@@ -203,6 +203,13 @@ function updateHud(): void {
   $('hud-net').innerHTML = net;
 }
 
+// Network-facing debug state updates on a timer too, because browsers pause
+// requestAnimationFrame in background tabs.
+setInterval(() => {
+  debug.connected = conn?.state === 'connected';
+  debug.remotePlayers = players.count;
+}, 250);
+
 // ---------------------------------------------------------------- loop
 const clock = new Clock();
 let fpsFrames = 0;
@@ -228,8 +235,6 @@ function frame(): void {
     updateHud();
   }
   debug.frames++;
-  debug.connected = conn?.state === 'connected';
-  debug.remotePlayers = players.count;
   debug.ready = true;
   requestAnimationFrame(frame);
 }

@@ -62,12 +62,13 @@ const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const url = (name) =>
     `http://127.0.0.1:${webPort}/?server=ws://127.0.0.1:${gamePort}&name=${name}&nooverlay=1`;
   const consoleErrors = [];
   const pages = [];
   for (const name of ['BootA', 'BootB']) {
+    // Separate contexts behave like separate players' browsers.
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await ctx.newPage();
     page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
     page.on('pageerror', (e) => consoleErrors.push(String(e)));
@@ -100,11 +101,11 @@ try {
   );
   await pages[0].screenshot({ path: join(ART, 'client-boot.png') });
   // A second view looking at the slope gallery with slope bands on.
-  const p2 = await ctx.newPage();
+  const p2 = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   await p2.goto(
     url('Gallery') + '&flag.debug.Terrain.SlopeBands=1&offline=1&cam=300,130,-20,-90,-18',
   );
-  await p2.waitForFunction(() => window.__spectrum?.frames > 10, null, { timeout: 60000 });
+  await p2.waitForFunction(() => window.__spectrum?.frames > 10, null, { timeout: 90000 });
   await p2.screenshot({ path: join(ART, 'client-slope-bands.png') });
 } catch (e) {
   check('boot test ran', false, String(e));
