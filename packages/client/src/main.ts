@@ -16,7 +16,10 @@ import {
   Autopilot,
   Btn,
   BUILD_VERSION,
-  DEFAULT_LOADOUT,
+  FlagState,
+  StructureKind,
+  StructureTable,
+  WEAPON_NAMES,
   FLAG_MOVEMENT_DEBUG,
   FLAG_NET_OVERLAY,
   FLAG_NET_STATS,
@@ -28,8 +31,12 @@ import {
   MoveMode,
   Maps,
   armorMovement,
-  armorCombat,
+  armorDef,
+  defaultLoadout,
   dequantizeYaw,
+  quantizePitch,
+  quantizeYaw,
+  viewDir,
   dmath,
   loadMap,
   movementChecksum,
@@ -40,8 +47,10 @@ import {
   WeaponKind,
   withSlot,
   worldFromMap,
+  STRUCTURE_ID_BASE,
   type ArmorClass,
   type GameEvent,
+  type Loadout,
   type MoveState,
   type Shot,
 } from '@spectrum/core';
@@ -65,6 +74,9 @@ import { CombatFx } from './render/combatFx.js';
 import { WeaponView } from './render/weaponView.js';
 import { CombatHud } from './ui/combatHud.js';
 import { NetOverlay } from './ui/netOverlay.js';
+import { BaseViews } from './render/base.js';
+import { MatchHud } from './ui/matchHud.js';
+import { LoadoutMenu } from './ui/loadoutMenu.js';
 
 /** State exposed for automated boot tests and the dev console. */
 interface DebugHandle {
@@ -91,6 +103,16 @@ interface DebugHandle {
     shots: number;
   } | null;
   combat: { kills: number; deaths: number; hits: number; projectiles: number };
+  /** Match state as the client sees it (boot test, video capture). */
+  match: {
+    phase: string;
+    captures: [number, number];
+    power: [boolean, boolean];
+    structures: number;
+    flags: number;
+    loadout: Loadout | null;
+    menuOpen: boolean;
+  };
   view: string;
   rejectReason: string;
   errors: string[];
@@ -117,6 +139,15 @@ const debug: DebugHandle = {
   view: 'first',
   rejectReason: '',
   combat: { kills: 0, deaths: 0, hits: 0, projectiles: 0 },
+  match: {
+    phase: '',
+    captures: [0, 0],
+    power: [true, true],
+    structures: 0,
+    flags: 0,
+    loadout: null,
+    menuOpen: false,
+  },
   errors: [],
   flags,
 };
@@ -166,8 +197,8 @@ scene.add(sun, sun.target);
 
 // ---------------------------------------------------------------- world
 const TICK_RATE = 60;
-const mapId = params.get('map') ?? 'test_terrain';
-const map = loadMap(Maps[mapId] ?? Maps.test_terrain!);
+const mapId = params.get('map') ?? 'ctf_frostline';
+const map = loadMap(Maps[mapId] ?? Maps.ctf_frostline!);
 const world = worldFromMap(map);
 const terrainView = createTerrain(map.terrain);
 terrainView.setSlopeBands(flags.get(FLAG_SLOPE_BANDS.name));
@@ -179,7 +210,18 @@ scene.add(players.root);
 const combatFx = new CombatFx(jetFx, world);
 scene.add(combatFx.root);
 const weaponView = new WeaponView(camera);
-const hud = new CombatHud(DEFAULT_LOADOUT);
+const hud = new CombatHud();
+const bases = new BaseViews();
+scene.add(bases.root);
+bases.onSmoke = (at) => jetFx.emit(at, smokeVel, 3);
+const smokeVel = new Vector3(0, 3, 0);
+const matchHud = new MatchHud();
+const menu = new LoadoutMenu();
+const TEAM_NAMES = [
+  map.def.bases.find((b) => b.team === 0)?.name ?? 'Sunflare',
+  map.def.bases.find((b) => b.team === 1)?.name ?? 'Tidewave',
+];
+const STATION_REACH = StructureTable.rows.Station!.range;
 const netOverlay = new NetOverlay();
 netOverlay.setVisible(flags.get(FLAG_NET_OVERLAY.name));
 let myTeam: 0 | 1 = 0;
@@ -190,6 +232,7 @@ const useController = flags.get(FLAG_NEW_SKI.name);
 const offline = params.has('offline');
 const armorParam = params.get('armor') as ArmorClass | null;
 let armor: ArmorClass = armorParam && ARMOR_CLASSES.includes(armorParam) ? armorParam : 'Medium';
+let loadout: Loadout = defaultLoadout(armor);
 let tuned = false;
 const controls = new Controls(canvas);
 const spectator = new Spectator(camera, map.terrain, canvas);
@@ -213,11 +256,10 @@ function createPlayer(
   online: boolean,
 ): void {
   player = new LocalPlayer(
-    armorMovement(armor),
+    loadout,
     world,
     spawn,
     TICK_RATE,
-    armorCombat(armor).health,
     conn?.welcome?.playerId ?? 0,
     online ? (frames) => conn?.sendInputs(frames, players.renderTick()) : null,
     {
@@ -227,14 +269,34 @@ function createPlayer(
       },
       onShots: (shots) => onShots(shots),
       onTeleport: (state) => startAttempt(state),
+      onLoadout: (l) => setLoadout(l),
     },
   );
   myTeam = team;
   hud.setVisible(true);
+  matchHud.setVisible(online);
+  setLoadout(loadout);
   if (selfAvatar) scene.remove(selfAvatar.root);
   selfAvatar = new Avatar(team, armor, null);
   scene.add(selfAvatar.root);
   startAttempt(player.state);
+}
+
+/** Our class or loadout changed: HUD slots, weapon keys, avatar. */
+function setLoadout(l: Loadout): void {
+  const classChanged = l.armor !== armor;
+  loadout = l;
+  armor = l.armor;
+  debug.match.loadout = l;
+  hud.setLoadout(l.weapons, l.grenade);
+  hud.grenadeMax = l.grenade >= 0 ? armorDef(l.armor).grenades : 0;
+  controls.slotCount = l.weapons.length;
+  controls.slot = Math.min(controls.slot, l.weapons.length - 1);
+  if (classChanged && selfAvatar) {
+    scene.remove(selfAvatar.root);
+    selfAvatar = new Avatar(myTeam, armor, null);
+    scene.add(selfAvatar.root);
+  }
 }
 
 /** Our inputs fired: predicted discs, an instant local tracer for hitscan, recoil. */
@@ -261,6 +323,7 @@ function onShots(shots: readonly Shot[]): void {
     combatFx.tracer(
       from,
       traceEnd.set(s.ox + s.dx * r.dist, s.oy + s.dy * r.dist, s.oz + s.dz * r.dist),
+      s.weapon,
     );
   }
 }
@@ -278,7 +341,7 @@ function onGameEvent(e: GameEvent): void {
       if (e.a === me) break; // drawn when we fired
       if (players.position(e.a, eventPos)) {
         eventPos.y += 1.5;
-        combatFx.tracer(eventPos, traceEnd.set(e.x, e.y, e.z));
+        combatFx.tracer(eventPos, traceEnd.set(e.x, e.y, e.z), e.w);
       }
       break;
     case 'hit':
@@ -286,7 +349,14 @@ function onGameEvent(e: GameEvent): void {
         hud.hit(false, e.direct);
         debug.combat.hits++;
       }
-      if (e.v === me) hud.damaged(e.dmg);
+      if (e.v === me) {
+        hud.damaged(e.dmg);
+        // Damage direction: toward the attacker (players or turrets), unknown for our own splash.
+        const at = e.a === me ? null : attackerPosition(e.a, eventPos);
+        matchHud.damagedFrom(
+          at && player ? Math.atan2(-(at.x - player.state.px), -(at.z - player.state.pz)) : null,
+        );
+      }
       break;
     case 'kill': {
       const mine = e.a === me || e.v === me;
@@ -304,8 +374,88 @@ function onGameEvent(e: GameEvent): void {
     }
     case 'spawn':
       break;
+    case 'flag': {
+      const mine = e.team === myTeam;
+      const who = e.by === me ? 'You' : players.name(e.by);
+      const flag = mine ? 'your flag' : `the ${TEAM_NAMES[e.team]} flag`;
+      const text: Record<typeof e.action, string> = {
+        take: `<b>${esc(who)}</b> took ${flag}!`,
+        drop: `<b>${esc(who)}</b> dropped ${flag}`,
+        return: `${mine ? 'Your' : `The ${TEAM_NAMES[e.team]}`} flag was returned`,
+        capture: `<b>${esc(who)}</b> captured ${flag}!`,
+      };
+      matchHud.toast(
+        text[e.action],
+        mine === (e.action === 'take' || e.action === 'capture') ? 'bad' : 'good',
+      );
+      break;
+    }
+    case 'structure': {
+      const s = bases.list().find((x) => x.id === e.id);
+      if (!s || s.kind === StructureKind.MiniTurret) break;
+      const kind = ['Generator', 'Inventory station', 'Sensor', 'Turret', 'Mini turret'][s.kind];
+      const mine = s.team === myTeam;
+      matchHud.toast(
+        `${mine ? 'Our' : 'Enemy'} ${kind} ${e.online ? 'repaired' : 'destroyed'}${e.by === me ? ' by you' : ''}`,
+        mine !== e.online ? 'bad' : 'good',
+      );
+      break;
+    }
+    case 'power':
+      matchHud.toast(
+        `${e.team === myTeam ? 'Our' : 'Enemy'} base power ${e.on ? 'restored' : 'is DOWN: turrets and stations offline'}`,
+        (e.team === myTeam) !== e.on ? 'bad' : 'good',
+      );
+      break;
+    case 'repair':
+      if (e.a === me) hud.hit(false, false);
+      break;
+    case 'deploy':
+      if (e.by === me) matchHud.toast('Mini turret deployed', 'good');
+      break;
+    case 'station':
+      break;
   }
 }
+
+/** Where an attacker is drawn: a player, or a turret (structure target ids). */
+function attackerPosition(id: number, out: Vector3): Vector3 | null {
+  if (players.position(id, out)) return out;
+  const s = bases.list().find((x) => x.id + STRUCTURE_ID_BASE === id);
+  return s ? out.set(s.x, s.y, s.z) : null;
+}
+
+function esc(s: string): string {
+  return s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+/** A powered friendly inventory station within reach, if any. */
+function stationInReach(): boolean {
+  if (!player) return false;
+  const st = player.state;
+  return bases
+    .list()
+    .some(
+      (s) =>
+        s.kind === StructureKind.Station &&
+        s.team === myTeam &&
+        s.online &&
+        s.powered &&
+        Math.hypot(s.x - st.px, s.y - st.py, s.z - st.pz) <= STATION_REACH + 1.8,
+    );
+}
+
+function openMenu(atStation: boolean): void {
+  if (!conn || conn.state !== 'connected') return;
+  menu.open(conn.loadout, atStation);
+  debug.match.menuOpen = true;
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+menu.onApply = (l, station) => conn?.send({ t: 'loadout', loadout: l, station });
+menu.onClose = () => {
+  debug.match.menuOpen = false;
+};
+matchHud.onVote = (mapId) => conn?.send({ t: 'vote', mapId });
 
 function startAttempt(state: MoveState): void {
   if (!player || !routePanel) return;
@@ -336,6 +486,7 @@ const tuning = offline
       tuned = movementChecksum(p) !== movementChecksum(armorMovement(a));
       if (!player) return;
       if (changedArmor) {
+        loadout = defaultLoadout(a);
         createPlayer([player.state.px, player.state.py, player.state.pz], 0, false);
       }
       player.setParams(p);
@@ -373,7 +524,7 @@ function sampleInput() {
     controls.pitch = -0.12;
     return f;
   }
-  const f = controls.sample(spectating || (tuning?.visible ?? false));
+  const f = controls.sample(spectating || (tuning?.visible ?? false) || menu.visible);
   // ?autofire=<slot> holds the trigger (boot test, demos): headless browsers have no pointer lock.
   if (autofire !== null) f.buttons = withSlot(f.buttons | Btn.Fire, Number(autofire) || 0);
   return f;
@@ -395,7 +546,7 @@ const netConditions = {
  * would let the server's silence timeout expire before we can say hello.
  */
 function connect(): void {
-  const c = new Connection(serverUrl, playerName, armor, netConditions);
+  const c = new Connection(serverUrl, playerName, loadout, netConditions);
   c.onWelcome = (w) => {
     if (w.mapId !== map.def.id && Maps[w.mapId] && params.get('map') !== w.mapId) {
       // The server runs another map: reload on it.
@@ -410,12 +561,37 @@ function connect(): void {
       $('overlay-error').textContent = msg;
     }
     armor = w.armor;
+    loadout = w.loadout;
     if (useController) createPlayer(w.spawn, w.team, true);
   };
   c.onSnapshot = (s) => {
     players.apply(s.tick, s.players);
     if (s.self && player) player.onServerState(s.self);
-    combatFx.applySnapshot(s.tick, s.projectiles, c.welcome?.playerId ?? -1);
+    bases.apply(s.structures, s.flags);
+    combatFx.applySnapshot(s.tick, s.newProjectiles, s.projectiles, c.welcome?.playerId ?? -1);
+  };
+  c.onLoadoutState = (m) => player?.expectLoadout(m.loadout, m.life);
+  c.onResult = (r) => {
+    if (r.action === 'loadout') {
+      const text = r.ok
+        ? r.when === 'now'
+          ? 'Loadout applied'
+          : 'Loadout set: applies when you respawn'
+        : `Loadout refused: ${r.reason ?? ''}`;
+      menu.result(r.ok, text);
+      matchHud.toast(esc(text), r.ok ? 'good' : 'bad');
+    } else if (!r.ok) {
+      matchHud.toast(
+        esc(`${r.action === 'deploy' ? 'Cannot deploy' : 'Vote refused'}: ${r.reason ?? ''}`),
+        'bad',
+      );
+    }
+  };
+  c.onMap = (m) => {
+    // The match moved to another map: reload on it and rejoin (same name).
+    params.set('map', m.mapId);
+    params.set('name', playerName);
+    location.replace(`${location.pathname}?${params.toString()}`);
   };
   c.onRoster = () => players.setRoster(c.roster);
   c.onEvent = (e) => onGameEvent(e);
@@ -432,7 +608,7 @@ overlay.addEventListener('click', () => {
 document.addEventListener('pointerlockchange', () =>
   overlay.classList.toggle(
     'hidden',
-    controls.locked || params.has('nooverlay') || (tuning?.visible ?? false),
+    controls.locked || params.has('nooverlay') || (tuning?.visible ?? false) || menu.visible,
   ),
 );
 canvas.addEventListener('click', () => {
@@ -442,6 +618,16 @@ canvas.addEventListener('click', () => {
 });
 
 function handleKeys(): void {
+  // Menus take their keys first (keyboard and controller).
+  for (const code of [...controls.pressed]) {
+    if (menu.key(code) || matchHud.voteKey(code, conn?.welcome?.mapPool ?? []))
+      controls.pressed.delete(code);
+  }
+  if (!menu.visible && player && conn) {
+    if (controls.take('KeyB') || controls.take('Pad9')) openMenu(stationInReach());
+    if ((controls.take('KeyE') || controls.take('Pad2')) && stationInReach()) openMenu(true);
+    if (controls.take('KeyQ') || controls.take('Pad1')) conn.send({ t: 'deploy' });
+  }
   if (controls.take('F1')) {
     flags.set(FLAG_SLOPE_BANDS.name, !flags.get(FLAG_SLOPE_BANDS.name));
     terrainView.setSlopeBands(flags.get(FLAG_SLOPE_BANDS.name));
@@ -475,13 +661,59 @@ function handleKeys(): void {
   controls.pressed.clear();
 }
 addEventListener('keydown', (e) => {
-  if (e.code.startsWith('F') && e.code.length <= 3) e.preventDefault();
+  if ((e.code.startsWith('F') && e.code.length <= 3) || e.code === 'Tab') e.preventDefault();
 });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
+
+function updateMatchHud(dt: number): void {
+  const m = conn?.match ?? null;
+  const online = conn?.state === 'connected' && !!player;
+  if (!online || !player) return;
+  const st = player.state;
+  const serverNow = players.clock.ready ? players.clock.now(performance.now()) : (m?.tick ?? 0);
+  const secondsLeft = m ? (m.ticksLeft - (serverNow - m.tick)) / TICK_RATE : 0;
+  matchHud.updateBar(m, secondsLeft, bases.flagStates(), myTeam, TEAM_NAMES);
+  const yaw = spectating ? spectator.yaw : controls.yaw;
+  matchHud.updateCompass(
+    yaw,
+    st.px,
+    st.pz,
+    MatchHud.markers(bases.flagStates(), bases.list(), myTeam),
+  );
+  matchHud.updateDamage(dt, yaw);
+  const carrying = bases
+    .flagStates()
+    .some((f) => f.state === FlagState.Carried && f.carrier === conn!.welcome!.playerId);
+  matchHud.setPrompt(
+    menu.visible
+      ? ''
+      : stationInReach()
+        ? '<span class="key">E</span> change loadout here'
+        : carrying
+          ? 'You have the flag: get it home!'
+          : '',
+  );
+  const showBoard = controls.held('Tab') || controls.padHeld(8) || m?.phase === 'ended';
+  const pool = conn!.welcome!.mapPool;
+  matchHud.showScoreboard(
+    showBoard,
+    conn!.scores?.rows ?? [],
+    conn!.roster,
+    conn!.welcome!.playerId,
+    TEAM_NAMES,
+    m?.captures ?? [0, 0],
+  );
+  matchHud.showVote(m, pool, (id) => (Maps[id]?.name as string | undefined) ?? id);
+  debug.match.phase = m?.phase ?? '';
+  debug.match.captures = m?.captures ?? [0, 0];
+  debug.match.power = m?.power ?? [true, true];
+  debug.match.structures = bases.list().length;
+  debug.match.flags = bases.flagStates().length;
+}
 
 const speedEl = $('hud-speed');
 const energyEl = $('hud-energy-fill');
@@ -557,6 +789,7 @@ let fpsFrames = 0;
 let fpsTime = 0;
 function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.1);
+  controls.pollPad(dt, menu.visible || (tuning?.visible ?? false));
   handleKeys();
   if (player) {
     player.smoothing = flags.get(FLAG_RECONCILE_SMOOTHING.name);
@@ -587,7 +820,30 @@ function frame(): void {
     const showSelf = (spectating || rig.mode === 'third') && cb.alive;
     weaponView.visible = !spectating && rig.mode === 'first' && cb.alive;
     weaponView.update(dt, cb.weapon, cb.switchTicks > 0, vel.length(), st.grounded);
-    hud.update(dt, cb, armorCombat(armor).health, TICK_RATE, killerName);
+    hud.update(dt, cb, player.maxHealth, TICK_RATE, killerName);
+    // Big Thump: show where a shot fired now would land.
+    const aiming = cb.alive && !spectating && WEAPON_NAMES[cb.weapon] === 'BigThump';
+    if (aiming && player.lastInput) {
+      const yq = quantizeYaw(controls.yaw);
+      const pq = quantizePitch(controls.pitch);
+      const [dx, dy, dz] = viewDir(yq, pq);
+      const def = WEAPONS[cb.weapon]!;
+      const k = def.inheritance;
+      combatFx.aim({
+        owner: -1,
+        counter: 0,
+        weapon: cb.weapon,
+        ox: st.px + dx * 0.5,
+        oy: st.py + player.params.eyeHeight + dy * 0.5,
+        oz: st.pz + dz * 0.5,
+        dx,
+        dy,
+        dz,
+        vx: dx * def.projectileSpeed + st.vx * k,
+        vy: dy * def.projectileSpeed + st.vy * k,
+        vz: dz * def.projectileSpeed + st.vz * k,
+      });
+    } else combatFx.aim(null);
     if (selfAvatar) {
       selfAvatar.root.visible = showSelf;
       selfAvatar.root.position.copy(feet);
@@ -626,8 +882,14 @@ function frame(): void {
     );
   }
   if (spectating) spectator.update(dt);
+  updateMatchHud(dt);
   routePanel?.update(dt);
   players.update(dt);
+  bases.update(dt, (id, out) => {
+    if (player && id === (conn?.welcome?.playerId ?? -2)) return player.renderPosition(out);
+    return players.position(id, out);
+  });
+  bases.face(camera);
   combatFx.update(dt, players.renderTick(), player?.clock.alpha ?? 0, TICK_RATE);
   netOverlay.update(conn, conn && player ? player.predictor.stats : null, {
     interpTicks: players.clock.ready

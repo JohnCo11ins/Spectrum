@@ -3,9 +3,13 @@ import {
   FixedStep,
   INPUT_REDUNDANCY,
   Predictor,
+  activeLoadout,
+  armorDef,
   cloneMoveState,
   createPlayerSim,
+  loadoutMovement,
   type ArmorMovement,
+  type Loadout,
   type InputFrame,
   type MoveState,
   type MoveWorld,
@@ -26,6 +30,8 @@ export interface TickHooks {
   onShots?: (shots: Shot[]) => void;
   /** Called after a respawn or other hard reset, with the new state. */
   onTeleport?: (state: MoveState) => void;
+  /** Our class or loadout changed (a new life after a station or a pick while dead). */
+  onLoadout?: (l: Loadout) => void;
 }
 
 /**
@@ -52,20 +58,26 @@ export class LocalPlayer {
   /** Hide corrections by fading them out (flag net.Reconcile.Smoothing); off snaps. */
   smoothing = true;
   private readonly shots: Shot[] = [];
+  /** Loadout the server will switch us to at life `life`. */
+  private pendingLoadout: { loadout: Loadout; life: number } | null = null;
+  loadout: Loadout;
 
   constructor(
-    params: ArmorMovement,
+    loadout: Loadout,
     world: MoveWorld,
     spawn: readonly [number, number, number],
     tickRate: number,
-    private readonly health: number,
     owner: number,
     /** Sends input frames to the server; null when offline. */
     private readonly send: ((frames: readonly InputFrame[]) => void) | null,
     private readonly hooks: TickHooks = {},
   ) {
-    const start = createPlayerSim(spawn, params, health);
+    this.loadout = loadout;
+    const params = loadoutMovement(loadout);
+    const active = activeLoadout(loadout);
+    const start = createPlayerSim(spawn, params, armorDef(loadout.armor).health, active);
     this.predictor = new Predictor(params, world, start, 1 / tickRate, owner);
+    this.predictor.loadout = active;
     this.clock = new FixedStep(tickRate);
     this.prev = cloneMoveState(start.move);
   }
@@ -76,6 +88,29 @@ export class LocalPlayer {
 
   get params(): ArmorMovement {
     return this.predictor.params;
+  }
+
+  get maxHealth(): number {
+    return armorDef(this.loadout.armor).health;
+  }
+
+  /** The server announced our loadout from life `life` on. */
+  expectLoadout(loadout: Loadout, life: number): void {
+    if (life === this.life) this.applyLoadout(loadout);
+    else this.pendingLoadout = { loadout, life };
+  }
+
+  /** Switch prediction to a class and loadout (movement, health, weapons). */
+  applyLoadout(l: Loadout): void {
+    this.loadout = l;
+    this.predictor.params = loadoutMovement(l);
+    this.predictor.loadout = activeLoadout(l);
+    this.hooks.onLoadout?.(l);
+  }
+
+  /** A new map: same player, new terrain and blocks. */
+  setWorld(world: MoveWorld): void {
+    this.predictor.world = world;
   }
 
   /** Swap movement parameters (offline tuning console only: the server would disagree). */
@@ -110,6 +145,10 @@ export class LocalPlayer {
       this.life = me.life; // first snapshot: our spawn state already matches
     } else if (me.life !== this.life) {
       this.life = me.life;
+      if (this.pendingLoadout && this.pendingLoadout.life <= me.life) {
+        this.applyLoadout(this.pendingLoadout.loadout);
+        this.pendingLoadout = null;
+      }
       this.teleport(me.s);
       return;
     }
@@ -148,7 +187,7 @@ export class LocalPlayer {
 
   /** Offline respawn. */
   resetTo(spawn: readonly [number, number, number]): void {
-    const sim = createPlayerSim(spawn, this.params, this.health);
+    const sim = createPlayerSim(spawn, this.params, this.maxHealth, activeLoadout(this.loadout));
     sim.combat.shots = this.predictor.sim.combat.shots;
     this.predictor.sim = sim;
     const s = sim.move;

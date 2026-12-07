@@ -11,8 +11,14 @@ import {
  * Keyboard and mouse state, sampled into one InputFrame per 60 Hz tick.
  *
  * Default bindings (GDD section 5): WASD move, mouse look, Space ski (hold),
- * Right mouse or Left Shift jet, C jump, Left mouse fire, E use, 1/2 or the
- * mouse wheel pick a weapon (the slot travels in every input frame).
+ * Right mouse or Left Shift jet, C jump, Left mouse fire, G or middle mouse
+ * grenade, E use, 1-4 or the mouse wheel pick a weapon (the slot travels in
+ * every input frame).
+ *
+ * Controller (standard mapping): left stick move, right stick look, A jump,
+ * LB ski, LT jet, RT fire, RB grenade, X use, Y next weapon, B deploy,
+ * Start loadout menu, Back scoreboard, d-pad and A/B in menus. Button presses
+ * arrive as edge-triggered codes like `Pad0` (button 0) in `pressed`.
  */
 export class Controls {
   yaw = 0;
@@ -26,6 +32,11 @@ export class Controls {
   private keys = new Set<string>();
   private mouse = 0;
   private seq = 0;
+  /** Controller state (null: none connected). */
+  private pad: { move: [number, number]; buttons: number; held: boolean[] } | null = null;
+  padSensitivity = 3.2;
+  /** True while a controller was the last device used (menus show pad glyphs). */
+  usingPad = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     addEventListener('keydown', (e) => {
@@ -55,6 +66,49 @@ export class Controls {
     });
   }
 
+  /**
+   * Read the first connected controller (call once per frame). Looks with the
+   * right stick, and turns button presses into edge codes for the game.
+   */
+  pollPad(dt: number, menuOpen: boolean): void {
+    const gp = navigator.getGamepads?.().find((g) => g && g.mapping === 'standard') ?? null;
+    if (!gp) {
+      this.pad = null;
+      return;
+    }
+    const dz = (v: number) => (Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85);
+    const held = gp.buttons.map((b) => b.pressed);
+    const prev = this.pad?.held ?? [];
+    held.forEach((h, i) => {
+      if (h && !prev[i]) {
+        this.pressed.add(`Pad${i}`);
+        this.usingPad = true;
+      }
+    });
+    const lx = dz(gp.axes[0] ?? 0);
+    const ly = dz(gp.axes[1] ?? 0);
+    const rx = dz(gp.axes[2] ?? 0);
+    const ry = dz(gp.axes[3] ?? 0);
+    if (lx || ly || rx || ry) this.usingPad = true;
+    let b = 0;
+    if (!menuOpen) {
+      // Cubic response curve: fine aim near the centre, fast turns at the edge.
+      this.yaw -= rx * rx * rx * this.padSensitivity * dt * 1.6;
+      this.pitch = Math.max(
+        -1.55,
+        Math.min(1.55, this.pitch - ry * ry * ry * this.padSensitivity * dt),
+      );
+      if (held[0]) b |= Btn.Jump;
+      if (held[4]) b |= Btn.Ski;
+      if (held[6] || (gp.buttons[6]?.value ?? 0) > 0.3) b |= Btn.Jet;
+      if (held[7] || (gp.buttons[7]?.value ?? 0) > 0.3) b |= Btn.Fire;
+      if (held[5]) b |= Btn.AltFire;
+      if (held[2]) b |= Btn.Use;
+      if (held[3] && !prev[3]) this.slot = (this.slot + 1) % this.slotCount;
+    }
+    this.pad = { move: menuOpen ? [0, 0] : [lx, -ly], buttons: b, held };
+  }
+
   get locked(): boolean {
     return document.pointerLockElement === this.canvas;
   }
@@ -64,6 +118,11 @@ export class Controls {
     return this.pressed.delete(code);
   }
 
+  /** A controller button held right now (standard mapping index). */
+  padHeld(i: number): boolean {
+    return this.pad?.held[i] ?? false;
+  }
+
   held(code: string): boolean {
     return this.keys.has(code);
   }
@@ -71,7 +130,8 @@ export class Controls {
   /** Build the next input frame. With the mouse released, only the view is sent. */
   sample(idle = false): InputFrame {
     const k = this.keys;
-    const active = this.locked && !idle;
+    const pad = idle ? null : this.pad;
+    const active = (this.locked || pad !== null) && !idle;
     let mx = 0;
     let my = 0;
     let b = 0;
@@ -85,9 +145,20 @@ export class Controls {
       if (k.has('KeyC')) b |= Btn.Jump;
       if (this.mouse & 1) b |= Btn.Fire;
       if (k.has('KeyE')) b |= Btn.Use;
+      if (k.has('KeyG') || this.mouse & 2) b |= Btn.AltFire;
       for (let i = 0; i < this.slotCount; i++) if (k.has(`Digit${i + 1}`)) this.slot = i;
     }
-    const len = Math.hypot(mx, my) || 1;
+    if (pad) {
+      mx += pad.move[0];
+      my += pad.move[1];
+      b |= pad.buttons;
+    }
+    if (!this.locked && !pad) {
+      mx = 0;
+      my = 0;
+      b = 0;
+    }
+    const len = Math.max(1, Math.hypot(mx, my));
     this.seq = (this.seq + 1) & 0xffff;
     return {
       seq: this.seq,
