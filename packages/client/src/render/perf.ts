@@ -69,6 +69,8 @@ export class Flythrough {
   private readonly curve: CatmullRomCurve3;
   private readonly look = new Vector3();
   private t = 0;
+  /** Wall clock of the previous update: the path follows real time, uncapped. */
+  private last = -1;
   done = false;
 
   constructor(
@@ -91,7 +93,14 @@ export class Flythrough {
     this.curve = new CatmullRomCurve3(pts, false, 'centripetal');
   }
 
-  update(dt: number, camera: PerspectiveCamera): void {
+  /**
+   * Advance along the path by real elapsed time, not the game's capped frame
+   * dt: a slow renderer (software rendering in CI) takes fewer frames over
+   * the same path instead of a longer run.
+   */
+  update(camera: PerspectiveCamera, now = performance.now()): void {
+    const dt = this.last < 0 ? 0 : (now - this.last) / 1000;
+    this.last = now;
     this.t = Math.min(1, this.t + dt / this.seconds);
     if (this.t >= 1) this.done = true;
     this.curve.getPointAt(this.t, camera.position);

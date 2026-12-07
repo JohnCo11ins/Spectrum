@@ -1131,7 +1131,7 @@ function frame(): void {
   (sky.material as unknown as { uniforms: { uTime: { value: number } } }).uniforms.uTime.value +=
     dt;
   if (flythrough) {
-    flythrough.update(dt, camera);
+    flythrough.update(camera);
     debug.perf = { ...perf!.summary(), progress: flythrough.progress, done: flythrough.done };
   }
   sound.updateListener(camera);

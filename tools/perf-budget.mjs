@@ -125,10 +125,20 @@ try {
   await page.waitForFunction(() => window.__spectrum?.ready, null, { timeout: 90000 });
   firstFrame = true;
   const downloadMB = bytes / 1048576;
-  await page.waitForFunction(() => window.__spectrum?.perf?.done, null, {
-    timeout: (SECONDS * 6 + 120) * 1000,
-    polling: 1000,
-  });
+  // The path follows real time, so the run takes about SECONDS however slow the frames are.
+  await page
+    .waitForFunction(() => window.__spectrum?.perf?.done, null, {
+      timeout: (SECONDS * 2 + 120) * 1000,
+      polling: 1000,
+    })
+    .catch(async (e) => {
+      const p = await page.evaluate(() => ({
+        progress: window.__spectrum?.perf?.progress,
+        frames: window.__spectrum?.perf?.frames,
+        fps: window.__spectrum?.fps,
+      }));
+      throw new Error(`${String(e).split('\n')[0]} (flythrough ${JSON.stringify(p)})`);
+    });
   summary = await page.evaluate(() => window.__spectrum.perf);
   const state = await page.evaluate(() => ({
     remote: window.__spectrum.remotePlayers,
@@ -163,6 +173,8 @@ try {
     downloadMB < BUDGET.downloadMB,
     `${downloadMB.toFixed(2)} MB before the first frame (budget ${BUDGET.downloadMB} MB)`,
   );
+  // Enough frames for the p95 numbers to mean something (one a second at least).
+  check('enough frames sampled', summary.frames >= SECONDS, `${summary.frames} frames`);
   check('players in view', state.remote >= Math.min(BOTS, 8), `${state.remote} remote players`);
   check('no runtime errors', errors.length === 0, errors.slice(0, 3).join(' | ') || 'none');
   summary = { ...summary, downloadMB, tier: TIER, seconds: SECONDS, remotePlayers: state.remote };
