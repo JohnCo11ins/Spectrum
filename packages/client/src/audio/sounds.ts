@@ -449,6 +449,96 @@ export const SOUNDS: SoundDef[] = [
       });
     },
   },
+  // Vehicles (Sprint 7). Engines are live loops (wind.ts); these are the one-shots.
+  {
+    id: 'sfx_vehicle_boost',
+    bus: 'sfx',
+    spatial: true,
+    priority: 4,
+    maxSeconds: 0.7,
+    gain: 0.6,
+    description: 'Vehicle boost kick: a rising roar-whoosh',
+    render: (rate) => {
+      const nz = noise(301);
+      const lp = lowpass(rate);
+      const sw = sweep(rate);
+      return make(
+        rate,
+        0.6,
+        (t) =>
+          (lp(nz(), 400 + t * 5000) * 1.2 + sw(t, 70, 160, 0.5) * 0.5) * env(t, 0.03, 0.18) * 0.8,
+      );
+    },
+  },
+  {
+    id: 'sfx_vehicle_impact',
+    bus: 'sfx',
+    spatial: true,
+    priority: 6,
+    maxSeconds: 0.5,
+    gain: 0.8,
+    description: 'Vehicle crash or roadkill: a hollow metal clonk',
+    render: (rate) => {
+      const nz = noise(307);
+      const lp = lowpass(rate);
+      return make(rate, 0.45, (t) => {
+        const ring = Math.sin(2 * Math.PI * 210 * t) * 0.6 + Math.sin(2 * Math.PI * 337 * t) * 0.4;
+        return (ring * env(t, 0.001, 0.09) + lp(nz(), 1800) * env(t, 0.001, 0.03)) * 0.8;
+      });
+    },
+  },
+  {
+    id: 'sfx_flare',
+    bus: 'sfx',
+    spatial: true,
+    priority: 6,
+    maxSeconds: 0.9,
+    gain: 0.6,
+    description: 'Flare: a pop and a fizzing hiss',
+    render: (rate) => {
+      const nz = noise(311);
+      const hp = highpass(rate);
+      const sw = sweep(rate);
+      return make(
+        rate,
+        0.8,
+        (t) =>
+          sw(t, 900, 300, 0.05) * env(t, 0.001, 0.02) +
+          hp(nz(), 2500) * env(t, 0.02, 0.3) * (0.7 + 0.3 * Math.sin(t * 160)) * 0.6,
+      );
+    },
+  },
+  {
+    id: 'sfx_vehicle_explosion',
+    bus: 'sfx',
+    spatial: true,
+    priority: 10,
+    maxSeconds: 2,
+    gain: 1,
+    description: 'Vehicle destroyed: a big round boom with a metal rattle tail',
+    render: (rate) => {
+      const sw = sweep(rate);
+      const nz = noise(313);
+      const lp = lowpass(rate);
+      const nz2 = noise(317);
+      return make(rate, 1.8, (t) => {
+        const sub = sw(t, 70, 25, 0.8) * env(t, 0.005, 0.45);
+        const burst = lp(nz(), 2600 * Math.exp(-t * 3) + 150) * env(t, 0.003, 0.4) * 1.2;
+        const rattle = (nz2() > 0.97 ? nz2() : 0) * env(t, 0.2, 0.4) * 0.7;
+        return Math.tanh((sub + burst + rattle) * 1.4) * 0.9;
+      });
+    },
+  },
+  {
+    id: 'sfx_ui_lock_warning',
+    bus: 'ui',
+    spatial: false,
+    priority: 9,
+    maxSeconds: 0.3,
+    gain: 0.45,
+    description: 'Missile lock warning: one sharp high beep (repeated by the HUD)',
+    render: (rate) => blip(rate, [[1760, 0]], 0.025),
+  },
   // UI (2D)
   {
     id: 'sfx_ui_hit',

@@ -72,9 +72,17 @@ export class CombatHud {
   setVisible(v: boolean): void {
     this.visible = v;
     this.health.show(v);
-    this.slots.show(v);
-    this.grenadeEl.show(v && !!this.grenadeName);
+    this.slots.show(v && !this.seated);
+    this.grenadeEl.show(v && !this.seated && !!this.grenadeName);
   }
+
+  /** In a vehicle the weapons are holstered: the slots give way to the vehicle HUD. */
+  setSeated(on: boolean): void {
+    if (on === this.seated) return;
+    this.seated = on;
+    this.setVisible(this.visible);
+  }
+  private seated = false;
 
   /** We hit someone: flash the marker (bigger and red on a kill). */
   hit(kill: boolean, direct: boolean): void {

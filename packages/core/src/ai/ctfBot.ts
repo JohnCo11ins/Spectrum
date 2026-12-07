@@ -7,6 +7,7 @@ import { traceHitscan } from '../combat/hitscan.js';
 import { hashFloat } from '../math/rng.js';
 import { FlagState, StructureKind, groundAt } from '../game/ctf.js';
 import type { TeamId } from '../terrain/map.js';
+import { SEATS, SeatRole, VEHICLES, VehicleKind } from '../vehicles/vehicle.js';
 
 /** What a bot knows about itself. */
 export interface BotSelf {
@@ -31,6 +32,26 @@ export interface BotSelf {
   grenades?: number;
   /** DT_Deployables row of the loadout (absent or 0: none). */
   deployable?: number;
+  /** Vehicle seat (vid -1 or absent: on foot). */
+  seat?: { vid: number; slot: number };
+}
+
+/** A vehicle as bots see it. */
+export interface BotVehicle {
+  id: number;
+  kind: number;
+  team: TeamId;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  /** 0..1 of max. */
+  health: number;
+  wreck: boolean;
+  /** Player id per seat, -1 empty. */
+  seats: readonly number[];
 }
 
 export interface BotPlayer {
@@ -77,6 +98,8 @@ export interface BotView {
   structures: readonly BotStructure[];
   /** Match is running (flags count). */
   playing: boolean;
+  /** Vehicles in play (absent: the host has none). */
+  vehicles?: readonly BotVehicle[];
 }
 
 export type BotRole = 'attack' | 'defend' | 'sapper';
@@ -133,6 +156,20 @@ export class CtfBot {
   private tripwireSet = false;
   /** Weapon picked last time (kept unless another is clearly better: switching costs time). */
   private weaponChoice = -1;
+  /** 0..1: how keen this bot is on taking a Skimmer (attackers under 0.5 do). */
+  private readonly vehicleAffinity: number;
+  /** Vehicle the bot wants its host to request now (-1: none). */
+  private wantsVehicle = -1;
+  /** No pad requests before this tick (after a refusal or a recent request). */
+  private vehicleBackoff = 0;
+  /** Walking to a friendly vehicle to get in (its id), or -1. */
+  private boarding = -1;
+  /** Use was held last frame (seat changes and exits trigger on the press). */
+  private useHeld = false;
+  /** Slot bits sent last frame: while seated a change asks for another seat. */
+  private lastSlot = 0;
+  private vehStuckAt: [number, number, number] = [0, 0, 0];
+  private vehStuckTicks = 0;
 
   constructor(
     readonly world: MoveWorld,
@@ -147,6 +184,7 @@ export class CtfBot {
     this.engageRange = opts.engageRange ?? 140;
     this.approach = opts.generatorApproach ?? [];
     this.noisePhase = hashFloat(seed, 2, 7) * 100;
+    this.vehicleAffinity = hashFloat(seed, 3, 7);
   }
 
   /** Forget the current plan (after a respawn). */
@@ -167,6 +205,18 @@ export class CtfBot {
     return w;
   }
 
+  /** The vehicle kind think() wants from the Launch Pad, once (-1: none). */
+  takeVehicle(): number {
+    const k = this.wantsVehicle;
+    this.wantsVehicle = -1;
+    return k;
+  }
+
+  /** The host refused the vehicle: wait a while before asking again. */
+  vehicleRefused(tick: number): void {
+    this.vehicleBackoff = tick + 60 * 30;
+  }
+
   /** The host reports that a deploy worked: stop trying this life. */
   deployed(): void {
     this.deployTries = Infinity;
@@ -176,6 +226,8 @@ export class CtfBot {
     const seq = (this.seq = (this.seq + 1) & 0xffff);
     const s = v.self;
     if (!s.alive) return { seq, moveX: 0, moveY: 0, buttons: 0, yaw: 0, pitch: 0 };
+    if (s.seat && s.seat.vid >= 0) return this.seated(v, seq, s.seat.vid, s.seat.slot);
+    this.planVehicle(v);
 
     const goal = this.goal(v);
     const target = this.pickEnemy(v);
@@ -339,6 +391,14 @@ export class CtfBot {
     if (jet) buttons |= Btn.Jet;
     if (fire) buttons |= Btn.Fire;
     if (alt) buttons |= Btn.AltFire;
+    if (this.boarding >= 0) {
+      const b = v.vehicles?.find((x) => x.id === this.boarding);
+      if (b && Math.hypot(b.x - s.x, b.y - s.y, b.z - s.z) < VEHICLES[b.kind]!.length * 0.5 + 3) {
+        if (!this.useHeld) buttons |= Btn.Use;
+      }
+    }
+    this.useHeld = (buttons & Btn.Use) !== 0;
+    this.lastSlot = slot;
     return {
       seq,
       moveX,
@@ -403,6 +463,16 @@ export class CtfBot {
 
     // Carrying: run home along a route.
     if (s.carrying) return this.followRoute(v, -1, own.home);
+
+    // Getting a vehicle: walk to the pad, or to the Ferry we are boarding.
+    if (this.boarding >= 0) {
+      const b = v.vehicles?.find((x) => x.id === this.boarding);
+      if (b) return [b.x, b.y, b.z, 0, -1];
+    }
+    if (this.padTrip(v)) {
+      const pad = this.ownPad(v)!;
+      return [pad.x, pad.y + 0.4, pad.z, 0, -1];
+    }
 
     if (v.playing) {
       // Our flag is lying somewhere: whoever is close returns it.
@@ -522,6 +592,156 @@ export class CtfBot {
     return [p[0], groundAt(this.world, p[0], p[1], s.y + 2), p[1], mode, id];
   }
 
+  /** The route (index) with the least enemy presence near its waypoints, heading `want`. */
+  private safestRoute(v: BotView, want: 1 | -1): number {
+    const s = v.self;
+    let best = 0;
+    let bestScore = Infinity;
+    this.routes.forEach((r, i) => {
+      let score = 0;
+      for (const p of v.players) {
+        if (p.team === s.team || !p.alive) continue;
+        for (const [x, z] of r) {
+          const d = Math.hypot(x - p.x, z - p.z);
+          if (d < 90) score += 1 - d / 90;
+        }
+      }
+      // Ties: prefer the route whose first leg (from here) is shortest.
+      const first = want === 1 ? r[0]! : r[r.length - 1]!;
+      score += Math.hypot(first[0] - s.x, first[1] - s.z) / 2000;
+      if (score < bestScore) [best, bestScore] = [i, score];
+    });
+    return best;
+  }
+
+  // ---------------------------------------------------------------- vehicles
+
+  private ownPad(v: BotView): BotStructure | undefined {
+    return v.structures.find(
+      (st) => st.kind === StructureKind.LaunchPad && st.team === v.self.team && st.online,
+    );
+  }
+
+  /**
+   * An attacker keen on vehicles, fresh at its base, heads for the pad when no
+   * team Skimmer is free nearby and the pad is not cooling down for it.
+   */
+  private padTrip(v: BotView): boolean {
+    const s = v.self;
+    if (!v.vehicles || !v.playing || s.carrying || this.role !== 'attack') return false;
+    if (this.vehicleAffinity >= 0.5 || v.tick < this.vehicleBackoff) return false;
+    const pad = this.ownPad(v);
+    if (!pad) return false;
+    const mine = v.vehicles.filter((x) => x.team === s.team && !x.wreck);
+    if (
+      mine.filter((x) => x.kind === VehicleKind.Skimmer).length >=
+      VEHICLES[VehicleKind.Skimmer]!.teamLimit
+    )
+      return false;
+    return Math.hypot(pad.x - s.x, pad.z - s.z) < 90;
+  }
+
+  /** On foot: decide on the pad (request on arrival) or boarding a friendly Ferry. */
+  private planVehicle(v: BotView): void {
+    const s = v.self;
+    const list = v.vehicles;
+    if (!list) return;
+    // Boarding: keep at it while the Ferry is still there, slow and has room.
+    if (this.boarding >= 0) {
+      const b = list.find((x) => x.id === this.boarding);
+      const room = b && b.seats.slice(0, VEHICLES[b.kind]!.seats).some((x) => x < 0);
+      if (!b || b.wreck || !room || Math.hypot(b.vx, b.vz) > 10 || s.carrying) this.boarding = -1;
+    }
+    if (this.boarding < 0 && this.role !== 'defend' && !s.carrying && v.playing) {
+      // A friendly Ferry with a human (or another bot) at the controls and a free seat: ride.
+      for (const b of list) {
+        if (b.team !== s.team || b.wreck || b.kind !== VehicleKind.Ferry || b.seats[0]! < 0)
+          continue;
+        if (!b.seats.slice(1, VEHICLES[b.kind]!.seats).some((x) => x < 0)) continue;
+        if (Math.hypot(b.vx, b.vz) > 8) continue;
+        if (Math.hypot(b.x - s.x, b.z - s.z) < 40) {
+          this.boarding = b.id;
+          break;
+        }
+      }
+    }
+    if (this.boarding < 0 && this.padTrip(v)) {
+      const pad = this.ownPad(v)!;
+      if (Math.hypot(pad.x - s.x, pad.y - s.y, pad.z - s.z) < 5) {
+        this.wantsVehicle = VehicleKind.Skimmer;
+        this.vehicleBackoff = v.tick + 60 * 5;
+      }
+    }
+  }
+
+  /** In a seat: drive (Skimmer), gun (Ferry belly) or ride, and get out at the right time. */
+  private seated(v: BotView, seq: number, vid: number, slot: number): InputFrame {
+    const s = v.self;
+    this.boarding = -1;
+    const veh = v.vehicles?.find((x) => x.id === vid);
+    let buttons = 0;
+    let moveX = 0;
+    let moveY = 0;
+    let yaw = 0;
+    let pitch = 0;
+    let leave = !veh || veh.wreck || veh.health < 0.25 || !v.playing;
+    const theirs = v.flags.find((f) => f.team !== s.team);
+    const flagD = theirs ? Math.hypot(theirs.x - s.x, theirs.z - s.z) : Infinity;
+    // Bases are no-vehicle zones: hop out short of the flag.
+    if (flagD < 110) leave = true;
+    // Stuck for three seconds: walk instead.
+    if (v.tick % 60 === 0) {
+      const moved = Math.hypot(
+        s.x - this.vehStuckAt[0],
+        s.y - this.vehStuckAt[1],
+        s.z - this.vehStuckAt[2],
+      );
+      this.vehStuckTicks = moved < 4 ? this.vehStuckTicks + 60 : 0;
+      this.vehStuckAt = [s.x, s.y, s.z];
+    }
+    const role = veh ? SEATS[veh.kind]![slot]?.role : undefined;
+    if (veh && role === SeatRole.Driver) {
+      if (this.vehStuckTicks >= 180) leave = true;
+      const goal = this.goal(v);
+      const around = this.detour(s.x, s.z, goal[0], goal[2], s.y);
+      const gx = (around ? around[0] : goal[0]) - s.x;
+      const gz = (around ? around[1] : goal[2]) - s.z;
+      yaw = Math.atan2(-gx, -gz);
+      const sp = Math.hypot(veh.vx, veh.vz);
+      const heading = sp > 2 ? Math.atan2(-veh.vx, -veh.vz) : yaw;
+      let turn = yaw - heading;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      moveY = Math.abs(turn) > 1 ? 50 : 127;
+      // Boost in pulses on the straights (energy comes back in between).
+      if (Math.abs(turn) < 0.3 && (v.tick + this.seed) % 300 < 140) buttons |= Btn.Jet;
+    } else if (veh) {
+      // Ferry rider: the belly gunner fights; bench riders wait for the drop.
+      // Riders give a parked Ferry ten seconds to fill up and go.
+      if (this.vehStuckTicks >= 600 && flagD > 300) leave = true;
+      const t = this.pickEnemy(v);
+      if (t && role === SeatRole.Gunner) {
+        const dx = t.x - s.x;
+        const dy = t.y + 1 - s.y;
+        const dz = t.z - s.z;
+        const d = Math.hypot(dx, dy, dz);
+        yaw = Math.atan2(-dx, -dz);
+        pitch = Math.asin(Math.max(-1, Math.min(1, dy / (d || 1))));
+        if (d < 120) buttons |= Btn.Fire;
+      }
+    }
+    if (leave && !this.useHeld) buttons |= Btn.Use;
+    this.useHeld = (buttons & Btn.Use) !== 0;
+    return {
+      seq,
+      moveX,
+      moveY,
+      // Same slot bits as before: a change would ask the vehicle for another seat.
+      buttons: withSlot(buttons, this.lastSlot),
+      yaw: quantizeYaw(yaw),
+      pitch: quantizePitch(Math.max(-1.5, Math.min(1.5, pitch))),
+    };
+  }
+
   /**
    * Follow a route toward the enemy base (dir 1) or home (dir -1), then go
    * straight for `end` once close or past the last waypoint.
@@ -540,7 +760,9 @@ export class CtfBot {
     const towardEnemy = s.team === 0 ? 1 : -1;
     const want = (dir * towardEnemy) as 1 | -1;
     if (this.route.length === 0 || this.routeDir !== want) {
-      const pick = Math.floor(hashFloat(this.seed, v.tick, 5) * this.routes.length);
+      let pick = Math.floor(hashFloat(this.seed, v.tick, 5) * this.routes.length);
+      // Carrying: take the route with the fewest enemies near it (threat-aware escape).
+      if (s.carrying && this.routes.length > 1) pick = this.safestRoute(v, want);
       const base = this.routes[pick % this.routes.length]!;
       this.route = want === 1 ? [...base] : [...base].reverse();
       this.routeDir = want;

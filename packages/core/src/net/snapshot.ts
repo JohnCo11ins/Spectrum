@@ -18,6 +18,8 @@ import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
  * The client's own state is sent exactly (float64), because prediction compares
  * it bit for bit, as a mask of the fields that changed.
  *
+ * Protocol v7 adds vehicle rows (kind, team, state bits, position, velocity,
+ * yaw/pitch/roll, health, and who sits in each seat).
  * Protocol v6 widens structure kinds to 4 bits (deployables) and adds a
  * spotted bit to player rows (team sensors).
  * Protocol v5 adds the match (phase, the tick the phase ends, captures, power,
@@ -87,6 +89,36 @@ export interface NetFlag {
   z: number;
 }
 
+/** A vehicle as seen in a snapshot (quantised). */
+export interface NetVehicle {
+  id: number;
+  kind: number;
+  team: 0 | 1;
+  /** Destroyed: a smoking wreck until it is removed. */
+  wreck: boolean;
+  boosting: boolean;
+  /** A flare is burning (missiles chase it). */
+  flare: boolean;
+  grounded: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  /** Quantised like InputFrame yaw / pitch (roll uses the pitch scale). */
+  yaw: number;
+  pitch: number;
+  roll: number;
+  /** 0..1 of max. */
+  health: number;
+  /** Player id per seat, -1 for empty (always 5 entries). */
+  seats: number[];
+}
+
+/** Seats carried per vehicle row. */
+export const NET_SEATS = 5;
+
 /** A projectile, at full precision as of `tick - age`... i.e. its state at the snapshot tick. */
 export interface NetProjectile {
   id: number;
@@ -155,6 +187,7 @@ export interface SnapshotFrame {
   players: NetPlayer[];
   structures: NetStructure[];
   flags: NetFlag[];
+  vehicles: NetVehicle[];
   /** Every projectile relevant to this client (the encoder sends only the new ones). */
   projectiles: NetProjectile[];
   match: NetMatch | null;
@@ -280,6 +313,61 @@ function flagFromRow(team: number, r: readonly number[]): NetFlag {
   };
 }
 
+const PITCH_Q = 32767 / (Math.PI / 2);
+const qAngle = (rad: number) => Math.max(-32767, Math.min(32767, Math.round(rad * PITCH_Q)));
+
+function vehicleRow(v: NetVehicle): number[] {
+  const seats: number[] = [];
+  for (let i = 0; i < NET_SEATS; i++) seats.push((v.seats[i] ?? -1) + 1);
+  return [
+    (v.kind & 7) |
+      (v.team << 3) |
+      ((v.wreck ? 1 : 0) << 4) |
+      ((v.boosting ? 1 : 0) << 5) |
+      ((v.flare ? 1 : 0) << 6) |
+      ((v.grounded ? 1 : 0) << 7),
+    clampI(v.x * POS_SCALE, 1 << 26),
+    clampI(v.y * POS_SCALE, 1 << 26),
+    clampI(v.z * POS_SCALE, 1 << 26),
+    clampI(v.vx * VEL_SCALE, 1 << 20),
+    clampI(v.vy * VEL_SCALE, 1 << 20),
+    clampI(v.vz * VEL_SCALE, 1 << 20),
+    v.yaw & 0xffff,
+    v.pitch,
+    v.roll,
+    u8(v.health),
+    ...seats,
+  ];
+}
+
+function vehicleFromRow(id: number, r: readonly number[]): NetVehicle {
+  const f = r[0]!;
+  return {
+    id,
+    kind: f & 7,
+    team: ((f >> 3) & 1) as 0 | 1,
+    wreck: ((f >> 4) & 1) === 1,
+    boosting: ((f >> 5) & 1) === 1,
+    flare: ((f >> 6) & 1) === 1,
+    grounded: ((f >> 7) & 1) === 1,
+    x: r[1]! / POS_SCALE,
+    y: r[2]! / POS_SCALE,
+    z: r[3]! / POS_SCALE,
+    vx: r[4]! / VEL_SCALE,
+    vy: r[5]! / VEL_SCALE,
+    vz: r[6]! / VEL_SCALE,
+    yaw: r[7]!,
+    pitch: r[8]!,
+    roll: r[9]!,
+    health: r[10]! / 255,
+    seats: r.slice(11, 11 + NET_SEATS).map((x) => x - 1),
+  };
+}
+
+/** Radians to the vehicle row's pitch/roll units, and back. */
+export const quantizeVehicleAngle = qAngle;
+export const dequantizeVehicleAngle = (q: number) => q / PITCH_Q;
+
 // ---------------------------------------------------------------- bytes
 
 class Writer {
@@ -379,7 +467,8 @@ class Reader {
       x += (b & 0x7f) * 2 ** shift;
       if (b < 0x80) return x;
       shift += 7;
-      if (shift > 35) throw new Error('varint too long');
+      // Up to 2^56: the own-state field mask has one bit per packed number (about 50 driving).
+      if (shift > 49) throw new Error('varint too long');
     }
   }
   sv(): number {
@@ -486,12 +575,15 @@ const sameRow = (a: readonly number[], b: readonly number[] | undefined) =>
 const PLAYER_LEN = 13;
 const STRUCTURE_LEN = 8;
 const FLAG_LEN = 5;
+const VEHICLE_LEN = 11 + NET_SEATS;
+const VEHICLE_WRAP = 1 << 7;
 
 /** What one side remembers of a snapshot: the rows, to diff the next one against. */
 interface Remembered {
   players: Map<number, number[]>;
   structures: Map<number, number[]>;
   flags: number[][];
+  vehicles: Map<number, number[]>;
   projectiles: Map<number, NetProjectile>;
   self: number[] | null;
   match: number[] | null;
@@ -531,6 +623,7 @@ export class SnapshotEncoder {
       players: new Map(),
       structures: new Map(),
       flags: [],
+      vehicles: new Map(),
       projectiles: new Map(),
       self: f.self ? [...f.self.s] : null,
       match: null,
@@ -570,6 +663,16 @@ export class SnapshotEncoder {
       writeRow(w, row, base?.flags[fl.team], 0);
       mem.flags[fl.team] = row;
     }
+    this.rows(
+      w,
+      f.vehicles,
+      (v) => v.id,
+      vehicleRow,
+      base?.vehicles,
+      mem.vehicles,
+      VEHICLE_WRAP,
+      true,
+    );
     // Projectiles: new ones in full, vanished ones by id.
     const fresh = f.projectiles.filter((p) => !base?.projectiles.has(p.id));
     const alive = new Set(f.projectiles.map((p) => p.id));
@@ -688,6 +791,7 @@ export class SnapshotDecoder {
         players: new Map(),
         structures: new Map(),
         flags: [],
+        vehicles: new Map(),
         projectiles: new Map(),
         self: null,
         match: null,
@@ -729,6 +833,14 @@ export class SnapshotDecoder {
         mem.flags[i] = row;
         flags.push(flagFromRow(i, row));
       }
+      const vehicles = this.readRows(
+        r,
+        base?.vehicles,
+        mem.vehicles,
+        VEHICLE_LEN,
+        VEHICLE_WRAP,
+        true,
+      ).map(([id, row]) => vehicleFromRow(id, row));
       const newProjectiles: NetProjectile[] = [];
       const nFresh = r.uv();
       for (let i = 0; i < nFresh; i++) {
@@ -777,6 +889,7 @@ export class SnapshotDecoder {
         players,
         structures,
         flags,
+        vehicles,
         projectiles: [...mem.projectiles.values()],
         newProjectiles,
         match,

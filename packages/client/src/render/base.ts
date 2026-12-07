@@ -28,6 +28,7 @@ import {
   beacon,
   forceField,
   jumpPad,
+  launchPad,
   motionSensor,
   remoteStation,
   sensor,
@@ -248,6 +249,10 @@ export class BaseViews {
         break;
       case StructureKind.JumpPad:
         a = jumpPad(gameMaterials, s.team, glow);
+        break;
+      case StructureKind.LaunchPad:
+        a = launchPad(gameMaterials, s.team, glow);
+        a.root.rotation.y = dequantizeYaw(s.yaw);
         break;
       default:
         a = turret(gameMaterials, s.team, glow, s.kind === StructureKind.MiniTurret);

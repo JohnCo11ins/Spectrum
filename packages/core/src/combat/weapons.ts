@@ -13,6 +13,8 @@ export const enum WeaponCategory {
   Grenade = 1,
   /** Fired by turrets only. */
   Structure = 2,
+  /** Vehicle guns, roadkills and wreck blasts (never in a loadout). */
+  Vehicle = 3,
 }
 
 /** Damage types: DT_Armor scales damage taken per type. */
@@ -76,12 +78,14 @@ export interface WeaponDef {
   proximityRadius: number;
   /** Mines: ticks after firing before the proximity trigger is live. */
   armTicks: number;
+  /** Damage multiplier against vehicles, on top of their armor (anti-vehicle weapons > 1). */
+  vehicleScale: number;
 }
 
 type R = [number, number];
 export const WeaponSchema: { [K in keyof WeaponDef]: R } = {
   kind: [0, 1],
-  category: [0, 2],
+  category: [0, 3],
   classes: [0, 7],
   damageType: [0, DAMAGE_TYPES.length - 1],
   damage: [0, 500],
@@ -116,6 +120,7 @@ export const WeaponSchema: { [K in keyof WeaponDef]: R } = {
   energyDrain: [0, 200],
   proximityRadius: [0, 20],
   armTicks: [0, 600],
+  vehicleScale: [0, 5],
 };
 
 export const WeaponTable = validateTable(weaponTable as DataTable<WeaponDef>, WeaponSchema);

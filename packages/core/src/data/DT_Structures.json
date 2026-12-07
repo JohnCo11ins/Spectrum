@@ -57,6 +57,13 @@
       "radius": 1.6,
       "height": 0.4,
       "range": 0
+    },
+    "LaunchPad": {
+      "health": 600,
+      "onlineFraction": 0.5,
+      "radius": 3.5,
+      "height": 0.4,
+      "range": 4
     }
   }
 }

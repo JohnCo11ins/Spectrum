@@ -30,6 +30,8 @@ export const enum StructureKind {
   RemoteStation = 7,
   ForceField = 8,
   JumpPad = 9,
+  /** Vehicle pad (Launch Pad): spawns vehicles while powered. */
+  LaunchPad = 10,
 }
 
 export const STRUCTURE_KIND_NAMES = [
@@ -43,6 +45,7 @@ export const STRUCTURE_KIND_NAMES = [
   'RemoteStation',
   'ForceField',
   'JumpPad',
+  'LaunchPad',
 ];
 
 /** Deployed structures that are part of the movement world (walls, pads). */
@@ -146,6 +149,8 @@ export interface GamePlayer {
   height: number;
   /** Wearing a sensor jammer: hidden from sensors, turrets engage only up close. */
   jammed?: boolean;
+  /** In a vehicle: can't pick up or return flags. */
+  mounted?: boolean;
 }
 
 export type CtfEvent =
@@ -185,6 +190,7 @@ const KIND_BY_NAME = {
   station: StructureKind.Station,
   sensor: StructureKind.Sensor,
   turret: StructureKind.Turret,
+  launchpad: StructureKind.LaunchPad,
 } as const;
 
 /** Gravity for dropped flags (m/s²). */
@@ -413,6 +419,16 @@ export class CtfGame {
       );
     }
     return [];
+  }
+
+  /** The friendly Launch Pad this player stands at (powered or not), if any. */
+  launchPadFor(p: GamePlayer): Structure | null {
+    const range = StructureTable.rows.LaunchPad!.range;
+    for (const s of this.structures) {
+      if (s.kind !== StructureKind.LaunchPad || s.team !== p.team) continue;
+      if (Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z) <= range + s.radius) return s;
+    }
+    return null;
   }
 
   /** The powered friendly inventory station this player can use, if any. */
@@ -696,7 +712,7 @@ export class CtfGame {
     }
 
     for (const p of players) {
-      if (!p.alive || !near(p, f.x, f.y, f.z, r.pickupRadius)) continue;
+      if (!p.alive || p.mounted || !near(p, f.x, f.y, f.z, r.pickupRadius)) continue;
       if (p.team === f.team) {
         if (f.state === FlagState.Dropped) {
           const sc = this.credit(p.id);

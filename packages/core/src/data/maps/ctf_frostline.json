@@ -409,7 +409,18 @@
           "kind": "sensor",
           "position": [-30, 0, -742],
           "on": "SensorMast"
+        },
+        {
+          "kind": "launchpad",
+          "position": [84, 0, -790],
+          "yawDeg": 180
         }
+      ],
+      "noVehicleZones": [
+        [0, -736, 13],
+        [0, -812, 20],
+        [-42, -800, 15],
+        [42, -800, 12]
       ],
       "botHints": {
         "generatorApproach": [

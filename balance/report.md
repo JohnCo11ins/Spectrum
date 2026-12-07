@@ -27,6 +27,10 @@ Target: every carried weapon kills a Medium with direct hits in 0.5–6 s (**out
 | Shove | explosive | 8 | 0.8 | 9 hits · 6 s | 14 hits · 9.8 s | 23 hits · 16.5 s |  |
 | Fizzle | energy | 15 | 0.8 | 5 hits · 3 s | 8 hits · 5.3 s | 11 hits · 7.5 s | drains 60 energy |
 | Tripwire | explosive | 75 | 1 | 1 hit · 0 s | 2 hits · 1 s | 3 hits · 2 s | mine, 4 m trigger |
+| SwiftBlaster | energy | 12 | 0.2 | 7 hits · 1 s | 10 hits · 1.5 s | 14 hits · 2.2 s |  |
+| FerryCannon | explosive | 40 | 0.8 | 2 hits · 0.8 s | 3 hits · 1.6 s | 5 hits · 3.2 s |  |
+| Roadkill | bullet | 50 | 0 | 2 hits · 0 s | 3 hits · 0 s | 3 hits · 0 s |  |
+| VehicleBlast | explosive | 60 | 0 | 2 hits · 0 s | 2 hits · 0 s | 4 hits · 0.1 s |  |
 
 ## Splash
 
@@ -43,26 +47,54 @@ Target: every carried weapon kills a Medium with direct hits in 0.5–6 s (**out
 | Shove | 10 | 2.4 | 20% | 4200 |
 | Fizzle | 9 | 4.5 | 30% | 300 |
 | Tripwire | 7 | 15 | 40% | 1800 |
+| SwiftBlaster | 2.5 | 3.6 | 0% | 250 |
+| FerryCannon | 6 | 8 | 0% | 1500 |
+| VehicleBlast | 9 | 9 | 0% | 2500 |
 
 ## Structures
 
 Seconds of sustained direct fire to take a structure from full health to destroyed (one attacker).
 
-| Weapon | Generator | Station | Sensor | MotionSensor | Beacon | RemoteStation | ForceField | JumpPad | BaseTurret | MiniTurret |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Ringer | 17.6 | 7.7 | 4.8 | 2.6 | 2.2 | 5.5 | 11 | 3.3 | 8.8 | 2.6 |
-| Buzzline | 9.5 | 4.2 | 2.6 | 1.4 | 1.2 | 3 | 6 | 1.8 | 4.8 | 1.4 |
-| Bouncer | 14.2 | 6.2 | 3.9 | 2.1 | 1.8 | 4.4 | 8.9 | 2.7 | 7.1 | 2.1 |
-| BigThump | 16 | 7 | 4.4 | 2.4 | 2 | 5 | 10 | 3 | 8 | 2.4 |
-| HandGrenade | 10 | 4.4 | 2.8 | 1.5 | 1.3 | 3.1 | 6.3 | 1.9 | 5 | 1.5 |
-| Sizzler | 45 | 19.7 | 12.4 | 6.8 | 5.6 | 14.1 | 28.1 | 8.4 | 22.5 | 6.8 |
-| Longshot | 12 | 5.3 | 3.3 | 1.8 | 1.5 | 3.7 | 7.5 | 2.3 | 6 | 1.8 |
-| Seeker | 48 | 21 | 13.2 | 7.2 | 6 | 15 | 30 | 9 | 24 | 7.2 |
-| Pip | 14.3 | 6.3 | 3.9 | 2.1 | 1.8 | 4.5 | 8.9 | 2.7 | 7.1 | 2.1 |
-| Zapper | 19 | 8.3 | 5.2 | 2.9 | 2.4 | 6 | 11.9 | 3.6 | 9.5 | 2.9 |
-| Grinder | 5 | 2.2 | 1.4 | 0.8 | 0.6 | 1.6 | 3.1 | 0.9 | 2.5 | 0.8 |
-| Shove | 75 | 32.8 | 20.6 | 11.3 | 9.4 | 23.4 | 46.9 | 14.1 | 37.5 | 11.3 |
-| Fizzle | 40 | 17.5 | 11 | 6 | 5 | 12.5 | 25 | 7.5 | 20 | 6 |
-| Tripwire | 10.7 | 4.7 | 2.9 | 1.6 | 1.3 | 3.3 | 6.7 | 2 | 5.3 | 1.6 |
+| Weapon | Generator | Station | Sensor | MotionSensor | Beacon | RemoteStation | ForceField | JumpPad | LaunchPad | BaseTurret | MiniTurret |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Ringer | 17.6 | 7.7 | 4.8 | 2.6 | 2.2 | 5.5 | 11 | 3.3 | 13.2 | 8.8 | 2.6 |
+| Buzzline | 9.5 | 4.2 | 2.6 | 1.4 | 1.2 | 3 | 6 | 1.8 | 7.1 | 4.8 | 1.4 |
+| Bouncer | 14.2 | 6.2 | 3.9 | 2.1 | 1.8 | 4.4 | 8.9 | 2.7 | 10.7 | 7.1 | 2.1 |
+| BigThump | 16 | 7 | 4.4 | 2.4 | 2 | 5 | 10 | 3 | 12 | 8 | 2.4 |
+| HandGrenade | 10 | 4.4 | 2.8 | 1.5 | 1.3 | 3.1 | 6.3 | 1.9 | 7.5 | 5 | 1.5 |
+| Sizzler | 45 | 19.7 | 12.4 | 6.8 | 5.6 | 14.1 | 28.1 | 8.4 | 33.8 | 22.5 | 6.8 |
+| Longshot | 12 | 5.3 | 3.3 | 1.8 | 1.5 | 3.7 | 7.5 | 2.3 | 9 | 6 | 1.8 |
+| Seeker | 48 | 21 | 13.2 | 7.2 | 6 | 15 | 30 | 9 | 36 | 24 | 7.2 |
+| Pip | 14.3 | 6.3 | 3.9 | 2.1 | 1.8 | 4.5 | 8.9 | 2.7 | 10.7 | 7.1 | 2.1 |
+| Zapper | 19 | 8.3 | 5.2 | 2.9 | 2.4 | 6 | 11.9 | 3.6 | 14.3 | 9.5 | 2.9 |
+| Grinder | 5 | 2.2 | 1.4 | 0.8 | 0.6 | 1.6 | 3.1 | 0.9 | 3.8 | 2.5 | 0.8 |
+| Shove | 75 | 32.8 | 20.6 | 11.3 | 9.4 | 23.4 | 46.9 | 14.1 | 56.3 | 37.5 | 11.3 |
+| Fizzle | 40 | 17.5 | 11 | 6 | 5 | 12.5 | 25 | 7.5 | 30 | 20 | 6 |
+| Tripwire | 10.7 | 4.7 | 2.9 | 1.6 | 1.3 | 3.3 | 6.7 | 2 | 8 | 5.3 | 1.6 |
 
 Repair: PatchBeam restores 60 health per second; a destroyed Generator comes back online after 6.7 s (50% health).
+
+## Vehicles
+
+| Vehicle | Seats | Health | Top speed (km/h) | Boost (s of energy) | Flares | Team limit | Pad cooldown (s) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Skimmer | 1 | 300 | 223 | 3.3 | 0 | 4 | 20 |
+| Swift | 1 | 400 | 342 | 3.6 | 3 | 2 | 40 |
+| Ferry | 5 | 900 | 187 | 6 | 4 | 1 | 60 |
+
+Direct hits to destroy each vehicle and the time at the refire rate, after its damage-type
+multipliers (explosives hit vehicles harder, bullets and energy less) and the weapon's
+`vehicleScale` (the Seeker is the anti-vehicle missile). Carried weapons only.
+
+| Weapon | Skimmer | Swift | Ferry |
+| --- | --- | --- | --- |
+| Ringer | 5 · 4.4 s | 7 · 6.6 s | 14 · 14.3 s |
+| Buzzline | 86 · 7.1 s | 115 · 9.5 s | 258 · 21.4 s |
+| Bouncer | 6 · 4 s | 7 · 4.8 s | 16 · 12 s |
+| BigThump | 3 · 4 s | 4 · 6 s | 7 · 12 s |
+| Sizzler | 24 · 6.5 s | 32 · 9.1 s | 71 · 20.8 s |
+| Longshot | 5 · 4.8 s | 7 · 7.2 s | 15 · 16.8 s |
+| Seeker | 2 · 3 s | 3 · 6 s | 6 · 15 s |
+| Pip | 27 · 6.5 s | 36 · 8.8 s | 81 · 20 s |
+| Zapper | 11 · 8.3 s | 15 · 11.7 s | 33 · 26.7 s |
+| Grinder | 75 · 4.5 s | 100 · 5.7 s | 225 · 12 s |

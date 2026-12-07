@@ -84,7 +84,13 @@ import {
   type Shot,
   type Target,
   type Vec3Tuple,
+  VEHICLE_FLAGS,
+  VEHICLE_ID_BASE,
+  VEHICLES,
+  vehicleId,
+  type ExternalChange,
 } from '@spectrum/core';
+import { VehicleSystem, type Rider, type VehicleHost } from './vehicles.js';
 import { silentLogger, type Logger } from './log.js';
 import { Telemetry, type MatchSummary } from './telemetry.js';
 
@@ -113,6 +119,8 @@ export interface GameServerOptions {
   botSeed?: number;
   /** Directory for per-match telemetry summaries, one JSON line per match (off when unset). */
   telemetryDir?: string;
+  /** Called with every gameplay event as it goes out (tests, tools). */
+  onEvent?: (e: GameEvent) => void;
 }
 
 interface Client {
@@ -176,6 +184,12 @@ export interface ServerStats {
   flagTakes: number;
   structuresDestroyed: number;
   structuresRestored: number;
+  /** Vehicles in play, seats taken, and launches, wrecks and roadkills so far. */
+  vehicles: number;
+  vehicleRiders: number;
+  vehiclesSpawned: number;
+  vehiclesDestroyed: number;
+  roadkills: number;
 }
 
 /** Minimum time between respawn requests (ms). */
@@ -271,6 +285,10 @@ export class GameServer {
   readonly telemetry: Telemetry;
   /** Summaries of the matches this server has finished, newest last (at most 20). */
   readonly matchSummaries: MatchSummary[] = [];
+  /** Vehicles (Sprint 7). */
+  readonly vehicles: VehicleSystem;
+  /** Shots the vehicle system fired this tick (gunner seats). */
+  private vehicleShots: { c: Client; shot: Shot }[] = [];
 
   constructor(private readonly opts: GameServerOptions = {}) {
     this.net = { ...netConfig(), ...opts.net };
@@ -284,8 +302,87 @@ export class GameServer {
     this.world = worldFromMap(this.map);
     this.game = new CtfGame(this.gameMap(), this.world, this.net.tickRate, this.mapPool, opts.ctf);
     this.telemetry = new Telemetry(mapId);
+    this.vehicles = new VehicleSystem(this.vehicleHost());
+    this.vehicles.padLookup = (id) => {
+      const s = this.game.structures.find((st) => st.id === id);
+      return s ? [s.x, s.z] : null;
+    };
     // Load the vote maps now, so changing map at the end of a match doesn't stall the loop.
     for (const id of this.mapPool) this.loadCached(id);
+  }
+
+  /** The server as the vehicle system sees it. */
+  private vehicleHost(): VehicleHost {
+    return {
+      tickRate: this.net.tickRate,
+      world: () => this.world,
+      rider: (id) => {
+        const c = this.clients.get(id);
+        return c ? this.rider(c) : null;
+      },
+      riders: () => {
+        const out: Rider[] = [];
+        for (const c of this.clients.values()) {
+          const r = this.rider(c);
+          if (r) out.push(r);
+        }
+        return out;
+      },
+      seated: (id) => {
+        const c = this.clients.get(id);
+        if (c?.move) c.recorder?.begin(c.move.sim);
+      },
+      change: (id, change) => this.changePlayer(id, change),
+      damagePlayer: (a, v, w, dmg, dvx, dvy, dvz) => this.damage(a, v, w, dmg, dvx, dvy, dvz, true),
+      blast: (owner, weapon, x, y, z) => {
+        const p: Projectile = {
+          id: -1,
+          owner,
+          weapon,
+          age: 0,
+          x,
+          y,
+          z,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          alive: false,
+        };
+        this.explode({ projectile: p, x, y, z, direct: -1, expired: false }, this.targets());
+      },
+      fire: (shooter, shot) => {
+        const c = this.clients.get(shooter);
+        if (c) this.vehicleShots.push({ c, shot });
+      },
+      event: (e) => {
+        if (e.k === 'vehicle' && e.action === 'destroyed') this.telemetry.vehicleDestroyed(e.kind);
+        this.events.push(e);
+      },
+    };
+  }
+
+  /** A connected player as a potential vehicle rider. */
+  private rider(c: Client): Rider | null {
+    const m = c.move;
+    if (!c.ready || !m) return null;
+    return {
+      id: c.id,
+      team: c.team,
+      sim: m.sim,
+      input: m.lastInput,
+      radius: m.params.radius,
+      height: m.params.height,
+      mass: m.params.mass,
+    };
+  }
+
+  /** A recorded server-side change to a player's sim. */
+  private changePlayer(id: number, change: Omit<ExternalChange, 'step'>): void {
+    const c = this.clients.get(id);
+    const m = c?.move;
+    if (!c || !m) return;
+    c.recorder?.change(change);
+    applyChange(m.sim, change, armorDef(c.loadout.armor).respawnTicks, m.maxHealth);
   }
 
   private loadCached(id: string): LoadedMap {
@@ -367,6 +464,14 @@ export class GameServer {
       flagTakes: this.counters.flagTakes,
       structuresDestroyed: this.counters.destroyed,
       structuresRestored: this.counters.restored,
+      vehicles: this.vehicles.vehicles.size,
+      vehicleRiders: [...this.vehicles.vehicles.values()].reduce(
+        (a, v) => a + v.seats.filter((x) => x >= 0).length,
+        0,
+      ),
+      vehiclesSpawned: this.vehicles.counters.spawned,
+      vehiclesDestroyed: this.vehicles.counters.destroyed,
+      roadkills: this.vehicles.counters.roadkills,
     };
   }
 
@@ -393,6 +498,26 @@ export class GameServer {
     m.state.mode = MoveMode.Airborne;
     c.recorder?.begin(m.sim);
     return true;
+  }
+
+  /** Test hook: an in-process player the test drives through player(id).receive(). */
+  addPuppet(name = 'Puppet', armor: ArmorClass = 'Medium'): number {
+    const id = this.allocId();
+    const c = this.newClient(id, null);
+    this.clients.set(id, c);
+    this.join(c, name, defaultLoadout(armor));
+    return id;
+  }
+
+  /** Test hook: handle a client message as if this player sent it. */
+  message(id: number, msg: ClientMsg): void {
+    const c = this.clients.get(id);
+    if (c) this.handle(c, msg);
+  }
+
+  /** Test hook: the team a player is on. */
+  teamOfPlayer(id: number): 0 | 1 | -1 {
+    return this.clients.get(id)?.team ?? -1;
   }
 
   /** Test hook: ids of in-process bots. */
@@ -438,6 +563,15 @@ export class GameServer {
       m.tick((e, f) => {
         c.recorder?.step(m.sim, f);
         if (e.selfHits) for (const h of e.selfHits) this.selfHit(c, h);
+        if (e.leftVehicle) this.vehicles.driverLeft(c.id, e.leftVehicle);
+        if (e.useRequest) {
+          const r = this.rider(c);
+          if (r) this.vehicles.use(r);
+        }
+        if (e.seatRequest >= 0) {
+          const r = this.rider(c);
+          if (r) this.vehicles.switchSeat(r, e.seatRequest);
+        }
       }, fired);
       for (const shot of fired) {
         shots.push({ c, shot });
@@ -449,6 +583,14 @@ export class GameServer {
       // The death timer counts down inside the simulation (stepCombat).
       if (!cb.alive && cb.respawnTicks <= 0) this.respawn(c);
     }
+
+    // 1b. Vehicles: unpiloted ones move, riders follow their seats, gunners fire, roadkills.
+    this.vehicles.step(tick, dt);
+    for (const vs of this.vehicleShots) {
+      shots.push(vs);
+      this.telemetry.shot(vs.shot.weapon);
+    }
+    this.vehicleShots = [];
 
     // 2. Game rules: flags, captures, the match clock; turrets pick targets and fire.
     const gps = this.gamePlayers();
@@ -484,7 +626,7 @@ export class GameServer {
     this.projectiles = this.projectiles.filter((p) => p.alive);
 
     // 5. Remember player hitboxes for lag compensation.
-    this.history.record(tick, this.playerTargets());
+    this.history.record(tick, this.playerTargets().concat(this.vehicles.targets()));
 
     // Events go out with the snapshots (30 Hz), each client only the ones that concern it.
     if (this.events.length && tick % this.snapshotEvery === 0) {
@@ -521,6 +663,7 @@ export class GameServer {
         vz: s.vz,
         height: m.params.height,
         jammed: PACKS[c.loadout.pack]?.jammer === 1,
+        mounted: m.sim.seat.vid >= 0,
       });
     }
     return out;
@@ -565,6 +708,7 @@ export class GameServer {
           this.projectiles = [];
           this.shotRewind.clear();
           this.telemetry.reset(this.map.def.id, this.clock.tick);
+          this.vehicles.clear();
           for (const c of this.clients.values()) if (c.move) this.respawn(c);
         } else if (e.phase === MatchPhase.Ended) {
           this.counters.matches++;
@@ -591,6 +735,7 @@ export class GameServer {
   private flushEvents(tick: number): void {
     const all = this.events;
     this.events = [];
+    if (this.opts.onEvent) for (const e of all) this.opts.onEvent(e);
     const everyone: GameEvent[] = [];
     const local: GameEvent[] = [];
     for (const e of all) {
@@ -654,6 +799,7 @@ export class GameServer {
     );
     this.projectiles = [];
     this.shotRewind.clear();
+    this.vehicles.clear();
     this.history = new HitboxHistory(60);
     this.log.info('map changed', { map: mapId, checksum: this.map.checksum });
     for (const c of this.clients.values()) {
@@ -810,10 +956,13 @@ export class GameServer {
           grenade: c.loadout.grenade,
           grenades: cb.grenades,
           deployable: c.loadout.deployable,
+          seat: { vid: m.sim.seat.vid, slot: m.sim.seat.slot },
         },
       });
       m.receive([frame]);
       if (bot.takeDeploy() && this.onDeploy(c, frame.yaw)) bot.deployed();
+      const kind = bot.takeVehicle();
+      if (kind >= 0 && !this.onVehicle(c, kind)) bot.vehicleRefused(tick);
     }
   }
 
@@ -835,12 +984,27 @@ export class GameServer {
         online: s.online,
         health: s.health / s.maxHealth,
       })),
+      vehicles: [...this.vehicles.vehicles.values()].map((v) => ({
+        id: v.id,
+        kind: v.state.kind,
+        team: v.team,
+        x: v.state.px,
+        y: v.state.py,
+        z: v.state.pz,
+        vx: v.state.vx,
+        vy: v.state.vy,
+        vz: v.state.vz,
+        health: v.state.health / VEHICLES[v.state.kind]!.health,
+        wreck: v.wreckTicks > 0,
+        seats: v.seats,
+      })),
     };
   }
 
   // ---------------------------------------------------------------- combat
 
   private teamOf(id: number): 0 | 1 | -1 {
+    if (id >= VEHICLE_ID_BASE) return this.vehicles.teamOf(id);
     if (id >= STRUCTURE_ID_BASE) return this.game.structure(id)?.team ?? -1;
     return this.clients.get(id)?.team ?? -1;
   }
@@ -850,6 +1014,8 @@ export class GameServer {
     for (const c of this.clients.values()) {
       const m = c.move;
       if (!m) continue;
+      // Riders in enclosed seats can't be hit: shots land on the vehicle.
+      if (m.sim.seat.vid >= 0 && this.vehicles.shielded(c.id)) continue;
       out.push({
         id: c.id,
         x: m.state.px,
@@ -864,9 +1030,9 @@ export class GameServer {
     return out;
   }
 
-  /** Players and structures. */
+  /** Players, structures and vehicles. */
   private targets(): Target[] {
-    return this.playerTargets().concat(this.game.targets());
+    return this.playerTargets().concat(this.game.targets(), this.vehicles.targets());
   }
 
   /**
@@ -885,7 +1051,7 @@ export class GameServer {
       if (past.length)
         seen = past
           .map((t) => ({ ...t, alive: alive.get(t.id) ?? false }))
-          .concat(now.filter((t) => t.id >= STRUCTURE_ID_BASE));
+          .concat(now.filter((t) => t.id >= STRUCTURE_ID_BASE && t.id < VEHICLE_ID_BASE));
     }
     const hit = stepProjectile(p, this.world, this.hittableBy(p.owner, seen), dt);
     if (hit) this.explode(hit, now);
@@ -966,7 +1132,7 @@ export class GameServer {
         this.history
           .at(viewTick)
           .map((t) => ({ ...t, alive: alive.get(t.id) ?? false }))
-          .concat(current.filter((t) => t.id >= STRUCTURE_ID_BASE)),
+          .concat(current.filter((t) => t.id >= STRUCTURE_ID_BASE && t.id < VEHICLE_ID_BASE)),
       );
     }
     const r = traceHitscan(
@@ -1009,7 +1175,9 @@ export class GameServer {
   }
 
   private repair(c: Client, targetId: number, amount: number): void {
-    if (targetId >= STRUCTURE_ID_BASE) {
+    if (targetId >= VEHICLE_ID_BASE) {
+      if (!this.vehicles.repair(targetId, amount)) return;
+    } else if (targetId >= STRUCTURE_ID_BASE) {
       const s = this.game.structure(targetId);
       if (!s || s.health >= s.maxHealth) return;
       for (const e of this.game.repairStructure(targetId, amount, c.id, c.team))
@@ -1037,6 +1205,21 @@ export class GameServer {
     drain = 0,
   ): void {
     const def = WEAPONS[weapon]!;
+    if (victimId >= VEHICLE_ID_BASE) {
+      const done = this.vehicles.damage(attacker, victimId, weapon, dmg, dvx, dvy, dvz);
+      if (done <= 0) return;
+      if (attacker < STRUCTURE_ID_BASE) this.telemetry.hit(weapon, done, false, true);
+      this.events.push({
+        k: 'hit',
+        a: attacker,
+        v: victimId,
+        w: weapon,
+        dmg: round2(done),
+        direct,
+        midair: false,
+      });
+      return;
+    }
     if (victimId >= STRUCTURE_ID_BASE) {
       if (dmg <= 0) return;
       const team = this.teamOf(attacker);
@@ -1161,6 +1344,7 @@ export class GameServer {
     }));
     const match = this.netMatch(tick);
     const scores = this.netScores();
+    const vehicles = this.vehicles.rows();
     const now = performance.now();
     if (now - this.p99Cache.at > 1000)
       this.p99Cache = { at: now, value: percentile(this.tickTimes, 0.99) };
@@ -1179,6 +1363,7 @@ export class GameServer {
         players: players.filter((p) => p.id !== c.id),
         structures,
         flags,
+        vehicles,
         match,
         scores,
         projectiles: projectiles.filter(
@@ -1260,6 +1445,7 @@ export class GameServer {
     this.saveRecording(c, why);
     // A carried flag drops on the next rules tick (the carrier is gone).
     this.game.removeDeployed(c.id);
+    this.vehicles.release(c.id);
     this.game.forget(c.id);
     this.log.info('player left', { id: c.id, name: c.name, why });
     this.broadcastRoster();
@@ -1376,6 +1562,9 @@ export class GameServer {
       case 'deploy':
         this.onDeploy(c);
         return;
+      case 'vehicle':
+        this.onVehicle(c, msg.kind);
+        return;
       case 'vote': {
         const ok = this.game.vote(c.id, msg.mapId);
         this.send(c, {
@@ -1430,6 +1619,9 @@ export class GameServer {
       disabledWeapons: Object.values(WEAPON_FLAGS)
         .filter((f) => !this.flags.get(f.name))
         .map((f) => weaponId(f.name.split('.')[2]!)),
+      disabledVehicles: VEHICLE_FLAGS.filter((f) => !this.flags.get(f.name)).map((f) =>
+        vehicleId(f.name.split('.')[1]!),
+      ),
       terrainChecksum: this.map.checksum,
       tickRate: this.net.tickRate,
       serverTick: this.clock.tick,
@@ -1495,6 +1687,23 @@ export class GameServer {
     }
     this.events.push({ k: 'station', id: st.id, by: c.id });
     this.send(c, { t: 'result', action: 'loadout', ok: true, when: 'now' });
+  }
+
+  /** A vehicle from the Launch Pad the player stands at; true if one came. */
+  onVehicle(c: Client, kind: number): boolean {
+    const r = this.rider(c);
+    if (!r) return false;
+    const gp = this.gamePlayers().find((p) => p.id === c.id);
+    const pad = gp ? this.game.launchPadFor(gp) : null;
+    const reason = this.vehicles.refuse(r, kind, pad, this.flags);
+    if (reason || !pad) {
+      this.send(c, { t: 'result', action: 'vehicle', ok: false, reason: reason ?? 'no pad' });
+      return false;
+    }
+    this.vehicles.spawn(r, kind, pad);
+    this.telemetry.vehicleSpawn(kind);
+    this.send(c, { t: 'result', action: 'vehicle', ok: true });
+    return true;
   }
 
   /** Place the player's deployable in front of them; true if it went down. */
@@ -1568,6 +1777,8 @@ export class GameServer {
   private respawn(c: Client, at?: Vec3Tuple): void {
     if (!c.move) return;
     this.saveRecording(c, 'respawn');
+    // A new life starts on foot (the vehicle, if any, goes on without them).
+    this.vehicles.release(c.id);
     const next = c.nextLoadout;
     // An inventory beacon the player placed is their respawn point while it stands.
     const spawn = at ?? this.game.beaconFor(c.id) ?? this.spawnFor(c);

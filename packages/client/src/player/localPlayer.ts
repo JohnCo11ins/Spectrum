@@ -16,6 +16,7 @@ import {
   type SelfState,
   type Shot,
   type StepEvents,
+  type VehicleState,
 } from '@spectrum/core';
 
 /** Corrections bigger than this snap instead of smoothing (m). */
@@ -48,6 +49,9 @@ export class LocalPlayer {
   readonly clock: FixedStep;
   /** State before the latest tick, for render interpolation. */
   private prev: MoveState;
+  /** Our driven vehicle before the latest tick (null on foot), and the drawn result. */
+  private prevVeh: VehicleState | null = null;
+  private readonly drawnVeh: VehicleState = {} as VehicleState;
   private recent: InputFrame[] = [];
   private life = -1;
   private readonly correction = new Vector3();
@@ -126,6 +130,8 @@ export class LocalPlayer {
     this.clock.advance(dt, () => {
       const f = sample();
       this.prev = cloneMoveState(this.predictor.state);
+      const veh = this.predictor.sim.veh;
+      this.prevVeh = veh ? { ...veh } : null;
       this.shots.length = 0;
       const e = this.predictor.apply(f, this.shots);
       if (this.shots.length) this.hooks.onShots?.(this.shots);
@@ -168,6 +174,8 @@ export class LocalPlayer {
     if (!this.smoothing || Math.hypot(dx, dy, dz) > SNAP_DISTANCE) {
       this.correction.set(0, 0, 0);
       this.prev = cloneMoveState(s);
+      const veh = this.predictor.sim.veh;
+      this.prevVeh = veh ? { ...veh } : null;
       return;
     }
     // Keep drawing where we were and fade the difference out.
@@ -177,12 +185,18 @@ export class LocalPlayer {
     this.prev.px -= dx;
     this.prev.py -= dy;
     this.prev.pz -= dz;
+    if (this.prevVeh) {
+      this.prevVeh.px -= dx;
+      this.prevVeh.py -= dy;
+      this.prevVeh.pz -= dz;
+    }
   }
 
   /** Jump to a server state with no smoothing (respawn). */
   teleport(packed: readonly number[]): void {
     this.predictor.reset(packed);
     this.prev = cloneMoveState(this.state);
+    this.prevVeh = null;
     this.correction.set(0, 0, 0);
     this.hooks.onTeleport?.(this.state);
   }
@@ -213,6 +227,29 @@ export class LocalPlayer {
       .add(this.correction);
   }
 
+  /**
+   * The vehicle we drive as drawn this frame: interpolated between ticks like
+   * our feet, with the same fading correction. Null when not driving.
+   */
+  renderVehicle(): VehicleState | null {
+    const s = this.predictor.sim.veh;
+    if (!s) return null;
+    const p = this.prevVeh && this.prevVeh.kind === s.kind ? this.prevVeh : s;
+    const a = this.clock.alpha;
+    const d = Object.assign(this.drawnVeh, s);
+    const c = this.correction;
+    d.px = p.px + (s.px - p.px) * a + c.x;
+    d.py = p.py + (s.py - p.py) * a + c.y;
+    d.pz = p.pz + (s.pz - p.pz) * a + c.z;
+    d.vx = p.vx + (s.vx - p.vx) * a;
+    d.vy = p.vy + (s.vy - p.vy) * a;
+    d.vz = p.vz + (s.vz - p.vz) * a;
+    d.yaw = p.yaw + wrap(s.yaw - p.yaw) * a;
+    d.pitch = p.pitch + (s.pitch - p.pitch) * a;
+    d.roll = p.roll + wrap(s.roll - p.roll) * a;
+    return d;
+  }
+
   renderVelocity(out: Vector3): Vector3 {
     const a = this.clock.alpha;
     const p = this.prev;
@@ -220,6 +257,8 @@ export class LocalPlayer {
     return out.set(p.vx + (s.vx - p.vx) * a, p.vy + (s.vy - p.vy) * a, p.vz + (s.vz - p.vz) * a);
   }
 }
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 function noEvents(): StepEvents {
   return {

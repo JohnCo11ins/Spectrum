@@ -10,6 +10,8 @@
  * v4: snapshots delta-compressed against the acked one (snapshot.ts), with
  * structures and flags; loadouts, stations, deployables, match state, scores,
  * map vote and map changes.
+ * v7 (Sprint 7): vehicles: a vehicle row per vehicle in snapshots, seat state
+ * in the player's own state, vehicle requests at Launch Pads, vehicle events.
  *
  * All encoding goes through encode()/decode() so Sprint 3 can swap in a
  * compact binary codec with quantised fields without touching game code.
@@ -22,7 +24,7 @@
 import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
 import type { Loadout } from '../combat/armor.js';
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Input frames per `input` message: the newest plus redundant copies of the previous ones. */
 export const INPUT_REDUNDANCY = 4;
@@ -81,7 +83,13 @@ export interface AckMsg {
   t: 'ack';
   tick: number;
 }
-export type ClientMsg = HelloMsg | RespawnMsg | PingMsg | AckMsg | LoadoutMsg | DeployMsg | VoteMsg;
+/** Ask the Launch Pad the player stands at for a vehicle (DT_Vehicles row index). */
+export interface VehicleMsg {
+  t: 'vehicle';
+  kind: number;
+}
+export type ClientMsg =
+  HelloMsg | RespawnMsg | PingMsg | AckMsg | LoadoutMsg | DeployMsg | VoteMsg | VehicleMsg;
 
 // ---- server -> client ----
 export interface WelcomeMsg {
@@ -103,6 +111,8 @@ export interface WelcomeMsg {
   selfSplash?: boolean;
   /** Weapon ids this server's flags turn off (`combat.Weapon.<Name>.Enabled`); hidden in menus. */
   disabledWeapons?: number[];
+  /** Vehicle kinds this server's flags turn off (`veh.<Name>.Enabled`). */
+  disabledVehicles?: number[];
   /** Maps in the end-of-match vote. */
   mapPool: string[];
 }
@@ -132,7 +142,7 @@ export interface LoadoutStateMsg {
 /** Answer to a loadout or deploy request. */
 export interface ActionResultMsg {
   t: 'result';
-  action: 'loadout' | 'deploy' | 'vote';
+  action: 'loadout' | 'deploy' | 'vote' | 'vehicle';
   ok: boolean;
   reason?: string;
   /** Loadout requests: applied now (station) or at the next respawn. */
@@ -198,7 +208,11 @@ export type GameEvent =
   | { k: 'structure'; id: number; online: boolean; by: number }
   | { k: 'power'; team: 0 | 1; on: boolean }
   | { k: 'deploy'; id: number; by: number }
-  | { k: 'station'; id: number; by: number };
+  | { k: 'station'; id: number; by: number }
+  /** A vehicle came off a Launch Pad (by: who asked), or was destroyed (by: who did it). */
+  | { k: 'vehicle'; id: number; kind: number; action: 'spawn' | 'destroyed'; by: number }
+  /** A player got into (seat >= 0) or out of (seat -1) a vehicle. */
+  | { k: 'seat'; id: number; vehicle: number; seat: number };
 
 export interface EventsMsg {
   t: 'events';
@@ -281,6 +295,10 @@ export function decodeClient(raw: string): ClientMsg | null {
         : null;
     case 'ack':
       return isNum(o.tick) ? { t: 'ack', tick: o.tick } : null;
+    case 'vehicle':
+      return isNum(o.kind) && Number.isInteger(o.kind) && o.kind >= 0 && o.kind < 16
+        ? { t: 'vehicle', kind: o.kind }
+        : null;
     default:
       return null;
   }

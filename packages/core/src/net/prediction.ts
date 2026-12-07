@@ -5,8 +5,10 @@ import type { ArmorMovement } from '../movement/params.js';
 import type { ActiveLoadout } from '../combat/armor.js';
 import type { MoveWorld } from '../movement/world.js';
 import type { Projectile } from '../combat/projectiles.js';
+import { VEHICLE_HEALTH_INDEX } from '../vehicles/vehicle.js';
 import {
   MOVE_PACKED_LENGTH,
+  VEHICLE_PACKED_AT,
   cloneOwn,
   clonePlayer,
   packPlayer,
@@ -27,6 +29,12 @@ export interface PredictionStats {
   combatResyncs: number;
   /** Hard resets (respawn). */
   snaps: number;
+  /**
+   * The server seated us or moved us between seats (entering a vehicle, a seat
+   * switch, a rider getting out): decided by the server, so resynced without
+   * counting as a misprediction.
+   */
+  seatChanges: number;
 }
 
 interface Entry {
@@ -52,6 +60,7 @@ export class Predictor {
     maxError: 0,
     combatResyncs: 0,
     snaps: 0,
+    seatChanges: 0,
   };
   private history: Entry[] = [];
   private readonly ctx: PlayerCtx;
@@ -117,10 +126,18 @@ export class Predictor {
     const entry = this.history[i]!;
     const predicted = entry.after;
     this.history.splice(0, i + 1);
-    const moveSame = same(predicted, server, 0, MOVE_PACKED_LENGTH);
-    if (moveSame && same(predicted, server, MOVE_PACKED_LENGTH, server.length)) return 0;
+    if (sameAll(predicted, server)) return 0;
+    const seatAt = VEHICLE_PACKED_AT - 4;
+    const seatMoved =
+      predicted[seatAt] !== server[seatAt] || predicted[seatAt + 1] !== server[seatAt + 1];
+    // Riders (not driving) are placed by the server each tick: never a misprediction.
+    const riding = (server[seatAt] ?? -1) >= 0 && server[seatAt + 1] !== 0;
+    const moveSame =
+      riding || (same(predicted, server, 0, MOVE_PACKED_LENGTH) && sameVehicle(predicted, server));
     let err = 0;
-    if (moveSame) {
+    if (seatMoved) {
+      this.stats.seatChanges++;
+    } else if (moveSame) {
       this.stats.combatResyncs++;
     } else {
       err = Math.hypot(
@@ -148,6 +165,18 @@ export class Predictor {
     this.history.length = 0;
     this.stats.snaps++;
   }
+}
+
+function sameAll(a: readonly number[], b: readonly number[]): boolean {
+  return same(a, b, 0, b.length);
+}
+
+/** The driven vehicle's motion matches (its health is the server's to change). */
+function sameVehicle(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = VEHICLE_PACKED_AT; i < b.length; i++)
+    if (i !== VEHICLE_PACKED_AT + VEHICLE_HEALTH_INDEX && a[i] !== b[i]) return false;
+  return true;
 }
 
 function same(a: readonly number[], b: readonly number[], from: number, to: number): boolean {

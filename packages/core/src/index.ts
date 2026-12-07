@@ -26,6 +26,9 @@ export * from './modes/routeTimer.js';
 export * from './modes/routeRun.js';
 export * from './combat/index.js';
 export * from './game/index.js';
+export * from './vehicles/vehicle.js';
+export * from './vehicles/guns.js';
+export * from './vehicles/flags.js';
 
 export const GAME_TITLE = 'Spectrum';
-export const BUILD_VERSION = '0.6.0-s06';
+export const BUILD_VERSION = '0.7.0-s07';

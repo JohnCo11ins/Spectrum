@@ -24,6 +24,7 @@ const TABLES: Record<string, string> = {
   packs: 'DT_Packs.json',
   turrets: 'DT_Turrets.json',
   structures: 'DT_Structures.json',
+  vehicles: 'DT_Vehicles.json',
 };
 
 interface Table {
@@ -167,7 +168,7 @@ function report(t: Record<string, Table>): string {
   );
   const hp = [...Object.values(structures), ...Object.values(turrets)].map((s) => s.health!);
   for (const [name, w] of Object.entries(weapons)) {
-    if (w.damage! <= 0 || w.category === 2) continue;
+    if (w.damage! <= 0 || w.category === 2 || w.category === 3) continue;
     const dps = (w.damage! * 60) / w.refireTicks!;
     out.push(`| ${name} | ${hp.map((h) => r1(h / dps)).join(' | ')} |`);
   }
@@ -181,6 +182,40 @@ function report(t: Record<string, Table>): string {
         `${r1((structures.Generator!.health! * structures.Generator!.onlineFraction!) / hps)} s ` +
         `(${Math.round(structures.Generator!.onlineFraction! * 100)}% health).`,
     );
+  }
+  const vehicles = t.vehicles?.rows ?? {};
+  if (Object.keys(vehicles).length) {
+    out.push(
+      '',
+      '## Vehicles',
+      '',
+      '| Vehicle | Seats | Health | Top speed (km/h) | Boost (s of energy) | Flares | Team limit | Pad cooldown (s) |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    );
+    for (const [name, v] of Object.entries(vehicles))
+      out.push(
+        `| ${name} | ${v.seats} | ${v.health} | ${Math.round(v.maxSpeed! * 3.6)} | ${r1(v.energyMax! / v.boostDrain!)} | ${v.flares} | ${v.teamLimit} | ${v.padCooldownSeconds} |`,
+      );
+    out.push(
+      '',
+      'Direct hits to destroy each vehicle and the time at the refire rate, after its damage-type',
+      "multipliers (explosives hit vehicles harder, bullets and energy less) and the weapon's",
+      '`vehicleScale` (the Seeker is the anti-vehicle missile). Carried weapons only.',
+      '',
+      `| Weapon | ${Object.keys(vehicles).join(' | ')} |`,
+      `| --- | ${Object.keys(vehicles)
+        .map(() => '---')
+        .join(' | ')} |`,
+    );
+    for (const [name, w] of Object.entries(weapons)) {
+      if (w.damage! <= 0 || w.category !== 0) continue;
+      const cells = Object.values(vehicles).map((v) => {
+        const dmg = w.damage! * v[takeKey[w.damageType!]!]! * (w.vehicleScale ?? 1);
+        const hits = Math.ceil(v.health! / dmg);
+        return `${hits} · ${r1(ticksToHit(w, hits) / 60)} s`;
+      });
+      out.push(`| ${name} | ${cells.join(' | ')} |`);
+    }
   }
   return out.join('\n') + '\n';
 }

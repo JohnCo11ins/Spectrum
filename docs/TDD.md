@@ -282,6 +282,42 @@ inside the Docker image).
 - **Sensors and jammers** are server-side rules (`CtfGame.stepSensors`); only the `spotted` bit
   goes on the wire.
 
+### Sprint 7 (in place): protocol v7, vehicles
+
+- **The driven vehicle lives in the driver's `PlayerSim`.** On the server, `sim.veh` *is* the
+  vehicle's state object, so the driver's step moves it. Prediction, reconciliation, input
+  redundancy and bug recordings cover vehicles with no new machinery. The client predicts its own
+  vehicle exactly (core test: bit-for-bit, shots included).
+- **Packed player:** movement (14) + combat (17) + seat (4: vehicle id, seat, Use held, slot bits
+  held) + the vehicle (16, only while driving). The snapshot's own-state mask is a varint.
+- **Other seats** are placed by the server every tick (`sitIn`) at the seat's position on the hull.
+  Their client treats that as a silent resync (`Predictor.stats.seatChanges`, not corrections). The
+  browser draws riders, its own included, at their seat on the vehicle as drawn that frame, so they
+  never lag the hull.
+- **Seat changes are server decisions.** A Use press on foot or a slot change while seated becomes
+  a request (`StepEvents.useRequest`, `seatRequest`) that the server's `VehicleSystem` grants or
+  ignores. A driver's exit (Use, death, the vehicle destroyed) happens inside the shared step, so
+  the driver predicts its own ejection.
+- **Hover physics:** four ray probes (terrain and box tops), spring and damper per probe, slope
+  gravity, grip against sideways slip, a parking brake when empty. **Flight:** throttle and boost
+  along the nose, lift `(speed + 1) / liftSpeed` capped at gravity (no stall), momentum turning
+  toward the nose, quadratic drag sets top speed. Both substep at most 0.5 m per step and collide
+  with terrain, boxes and no-vehicle zones. Crash damage is applied at most once per step.
+- **Server authority** for everything that hurts: crash damage, roadkills (30-tick repeat guard,
+  never teammates), hits on vehicles (lag-compensated: the hitbox history records vehicles),
+  destruction and wreck blasts. Enclosed riders are not targets; shots hit the hull.
+- **Counters:** a flare spawns a decoy target (`VEHICLE_FLARE_BASE + id`) that homing projectiles
+  prefer for its burn time. `Target.noLock` hides the vehicle meanwhile. `vehicleScale` per
+  weapon multiplies vehicle damage.
+- **Protocol v7:** `{t:'vehicle', kind}` from clients; vehicle rows after flags in snapshots
+  (16 bytes plus 5 seats; angles quantised like inputs); `vehicle` and `seat` events;
+  `welcome.disabledVehicles`.
+- **Remote vehicles** are interpolated at the remote render time (100 ms), with up to 8 ticks of
+  extrapolation.
+- **QA under latency** (`packages/server/test/vehicleQa.test.ts`): real WebSocket clients at
+  150 ms ± 20 ms with 1% loss enter, switch seats, eject at speed, exit as the driver and roadkill.
+  Every step is checked on both server and client.
+
 ## 5a. Client architecture (Sprint 5)
 
 - **Rendering.**

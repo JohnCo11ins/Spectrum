@@ -30,6 +30,20 @@ import {
 } from '../movement/movement.js';
 import type { ArmorMovement } from '../movement/params.js';
 import type { MoveWorld } from '../movement/world.js';
+import { Btn, inputSlot, withSlot } from '../movement/input.js';
+import {
+  VEHICLE_PACKED_LENGTH,
+  VEHICLES,
+  exitPosition,
+  packVehicle,
+  seatPosition,
+  stepVehicle,
+  unpackVehicle,
+  type VehicleShot,
+  type VehicleState,
+  type VehicleStepEvents,
+} from '../vehicles/vehicle.js';
+import { vehicleGun } from '../vehicles/guns.js';
 
 /** Everything simulated per player from inputs: movement plus combat (cooldowns, shots). */
 export interface PlayerSim {
@@ -41,7 +55,29 @@ export interface PlayerSim {
    * player; the server's own copy of each shot hits everyone else.
    */
   own: Projectile[];
+  /** Vehicle seat: which vehicle and seat, and the button edges that drive enter/exit. */
+  seat: SeatState;
+  /**
+   * The vehicle this player drives (seat 0), simulated inside the player's own
+   * step so the driver predicts it. On the server it is the vehicle's own state
+   * object; null when on foot or riding in another seat.
+   */
+  veh: VehicleState | null;
 }
+
+export interface SeatState {
+  /** Vehicle id, -1 on foot. */
+  vid: number;
+  /** Seat index (0: driver). */
+  slot: number;
+  /** Use button last step (edge detection). */
+  useHeld: number;
+  /** Loadout slot bits last step: a change while seated asks for that seat. */
+  slotHeld: number;
+}
+
+export const SEAT_PACKED_LENGTH = 4;
+const emptySeat = (): SeatState => ({ vid: -1, slot: 0, useHeld: 0, slotHeld: 0 });
 
 export interface PlayerCtx {
   params: ArmorMovement;
@@ -63,6 +99,13 @@ export interface SelfHit {
 
 export interface PlayerStepEvents extends StepEvents {
   selfHits: SelfHit[] | null;
+  /** Use pressed while not driving: the server tries to seat the player (or let a rider out). */
+  useRequest: boolean;
+  /** A loadout slot key pressed while seated: the server tries to move the player to that seat. */
+  seatRequest: number;
+  /** The driver left (Use, or died): the vehicle goes on unpiloted. */
+  leftVehicle: VehicleState | null;
+  vehicle: VehicleStepEvents | null;
 }
 
 /** Something the server did to a player outside its inputs. */
@@ -79,6 +122,8 @@ export interface ExternalChange {
   carry?: number;
   /** Energy drained (EMP). */
   drain?: number;
+  /** Damage to the vehicle this player drives (after the vehicle's armor). */
+  vehDamage?: number;
 }
 
 export const MOVE_PACKED_LENGTH = 14;
@@ -87,7 +132,9 @@ export const MOVE_PACKED_LENGTH = 14;
  * sent (each side flies its own copy from the same shot); `packPlayer(sim, true)`
  * appends them (a count, then 9 numbers each) for recordings and tests.
  */
-export const PLAYER_PACKED_LENGTH = MOVE_PACKED_LENGTH + COMBAT_PACKED_LENGTH;
+export const PLAYER_PACKED_LENGTH = MOVE_PACKED_LENGTH + COMBAT_PACKED_LENGTH + SEAT_PACKED_LENGTH;
+/** Where the driven vehicle starts in a packed player (present only while driving). */
+export const VEHICLE_PACKED_AT = PLAYER_PACKED_LENGTH;
 const OWN_PACKED = 9;
 /** Own shots tracked at once (a full magazine of discs in the air). */
 export const MAX_OWN_SHOTS = 8;
@@ -102,6 +149,8 @@ export function createPlayerSim(
     move: createMoveState(spawn[0], spawn[1], spawn[2], params),
     combat: createCombatState(health, loadout),
     own: [],
+    seat: emptySeat(),
+    veh: null,
   };
 }
 
@@ -126,8 +175,20 @@ export function stepPlayer(
 ): PlayerStepEvents {
   const f = sim.combat.alive ? input : { ...input, moveX: 0, moveY: 0, buttons: 0 };
   const params = sim.combat.carrying ? carrierMovement(ctx.params) : ctx.params;
+  const seat = sim.seat;
+  const useHeld = (f.buttons & Btn.Use) !== 0 ? 1 : 0;
+  const usePressed = useHeld === 1 && seat.useHeld === 0;
+  seat.useHeld = useHeld;
+  const slotBits = inputSlot(f.buttons);
+  const slotChanged = slotBits !== seat.slotHeld;
+  seat.slotHeld = slotBits;
+  if (seat.vid >= 0) return stepSeated(sim, f, ctx, params, shots, usePressed, slotChanged);
   const e = stepMovement(sim.move, f, params, ctx.world, ctx.dt) as PlayerStepEvents;
   e.selfHits = null;
+  e.useRequest = usePressed && sim.combat.alive;
+  e.seatRequest = -1;
+  e.leftVehicle = null;
+  e.vehicle = null;
   const self = ctx.loadout?.self;
   // Shots already in the air move first: a shot fired this step starts flying next step,
   // like the server's copy (spawned after the shooter's step, age 0).
@@ -151,6 +212,143 @@ export function stepPlayer(
   }
   return e;
 }
+
+const NO_EVENTS = (): PlayerStepEvents => ({
+  landed: false,
+  impactSpeed: 0,
+  speedLost: 0,
+  jumped: false,
+  launched: false,
+  hitBox: false,
+  selfHits: null,
+  useRequest: false,
+  seatRequest: -1,
+  leftVehicle: null,
+  vehicle: null,
+});
+
+/**
+ * A seated step. The driver steps the vehicle from its input and sits in it;
+ * Use (or death) gets out, predicted exactly. Other seats are placed by the
+ * server each tick (their vehicle belongs to its driver), so their step only
+ * keeps the combat timers going and reports Use and seat keys.
+ */
+function stepSeated(
+  sim: PlayerSim,
+  f: InputFrame,
+  ctx: PlayerCtx,
+  params: ArmorMovement,
+  shots: Shot[] | null,
+  usePressed: boolean,
+  slotChanged: boolean,
+): PlayerStepEvents {
+  const e = NO_EVENTS();
+  // Weapons stay holstered: no firing, no switching (the slot keys pick seats).
+  const holstered: InputFrame = { ...f, buttons: withSlot(0, sim.combat.slot) };
+  const v = sim.veh;
+  if (v && sim.seat.slot === 0) {
+    if (usePressed || !sim.combat.alive || v.health <= 0) {
+      leaveVehicle(sim, v);
+      e.leftVehicle = v;
+    } else {
+      const gun = vehicleGun(v.kind);
+      const muzzles: VehicleShot[] | null = shots ? [] : null;
+      e.vehicle = stepVehicle(
+        v,
+        f,
+        ctx.world,
+        ctx.dt,
+        muzzles,
+        gun >= 0 ? WEAPONS[gun]!.refireTicks : 0,
+      );
+      if (e.vehicle.fired) sim.combat.shots = (sim.combat.shots + 1) & 0xffff;
+      if (muzzles && shots)
+        for (const m of muzzles) shots.push(vehicleShot(m, v, gun, ctx.owner, sim.combat.shots));
+      sitIn(sim, v, 0);
+    }
+  } else {
+    e.useRequest = usePressed && sim.combat.alive;
+  }
+  if (slotChanged && sim.seat.vid >= 0) e.seatRequest = sim.seat.slotHeld;
+  stepCombat(
+    sim.combat,
+    sim.move,
+    holstered,
+    params,
+    ctx.owner,
+    null,
+    ctx.loadout ?? DEFAULT_ACTIVE_LOADOUT,
+  );
+  return e;
+}
+
+function vehicleShot(
+  m: VehicleShot,
+  v: VehicleState,
+  weapon: number,
+  owner: number,
+  counter: number,
+): Shot {
+  const def = WEAPONS[weapon]!;
+  const k = def.inheritance;
+  return {
+    owner,
+    counter,
+    weapon,
+    ox: m.ox,
+    oy: m.oy,
+    oz: m.oz,
+    dx: m.dx,
+    dy: m.dy,
+    dz: m.dz,
+    vx: m.dx * def.projectileSpeed + v.vx * k,
+    vy: m.dy * def.projectileSpeed + v.vy * k,
+    vz: m.dz * def.projectileSpeed + v.vz * k,
+  };
+}
+
+/** Put a rider at a seat of a vehicle, moving with it. */
+export function sitIn(sim: PlayerSim, v: VehicleState, seat: number): void {
+  const m = sim.move;
+  const p = seatPosition(v, seat);
+  m.px = p.x;
+  m.py = p.y;
+  m.pz = p.z;
+  m.vx = v.vx;
+  m.vy = v.vy;
+  m.vz = v.vz;
+  m.grounded = false;
+  m.mode = MoveMode.Airborne;
+  m.airTime = 0;
+}
+
+/** Get out of a vehicle: beside it, or ejected above it when it is fast or airborne. */
+export function leaveVehicle(sim: PlayerSim, v: VehicleState): void {
+  const out = exitPosition(v, sim.seat.slot);
+  const m = sim.move;
+  m.px = out.x;
+  m.py = out.y;
+  m.pz = out.z;
+  m.vx = out.vx;
+  m.vy = out.vy;
+  m.vz = out.vz;
+  m.grounded = false;
+  m.mode = MoveMode.Airborne;
+  sim.seat.vid = -1;
+  sim.seat.slot = 0;
+  sim.veh = null;
+}
+
+/** Seat a player (server): as driver they carry the vehicle's state in their own sim. */
+export function enterVehicle(sim: PlayerSim, vid: number, v: VehicleState, seat: number): void {
+  sim.seat.vid = vid;
+  sim.seat.slot = seat;
+  sim.veh = seat === 0 ? v : null;
+  sitIn(sim, v, seat);
+}
+
+/** True if the vehicle kind has this seat. */
+export const hasSeat = (kind: number, seat: number) => seat >= 0 && seat < VEHICLES[kind]!.seats;
 
 function stepOwnShots(
   sim: PlayerSim,
@@ -200,10 +398,18 @@ export function applyChange(
   maxHealth = Infinity,
 ): void {
   const m = sim.move;
-  m.vx += c.dvx;
-  m.vy += c.dvy;
-  m.vz += c.dvz;
-  if (c.dvy > 1 && m.grounded) {
+  if (sim.veh) {
+    // A driver's knockback moves the vehicle, scaled by its weight.
+    const k = 100 / VEHICLES[sim.veh.kind]!.mass;
+    sim.veh.vx += c.dvx * k;
+    sim.veh.vy += c.dvy * k;
+    sim.veh.vz += c.dvz * k;
+  } else if (sim.seat.vid < 0) {
+    m.vx += c.dvx;
+    m.vy += c.dvy;
+    m.vz += c.dvz;
+  }
+  if (c.dvy > 1 && m.grounded && sim.seat.vid < 0) {
     m.grounded = false;
     m.mode = MoveMode.Airborne;
   }
@@ -221,11 +427,25 @@ export function applyChange(
     sim.combat.health = Math.min(maxHealth, sim.combat.health + c.heal);
   if (c.carry !== undefined && sim.combat.alive) sim.combat.carrying = c.carry;
   if (c.drain) m.energy = Math.max(0, m.energy - c.drain);
+  if (c.vehDamage && sim.veh) {
+    // Negative: repaired, up to full.
+    const max = VEHICLES[sim.veh.kind]!.health;
+    sim.veh.health = Math.max(0, Math.min(max, sim.veh.health - c.vehDamage));
+  }
 }
 
 /** Movement and combat; with `withOwn`, then the own shots in flight. */
 export function packPlayer(sim: PlayerSim, withOwn = false): number[] {
-  const out = [...packState(sim.move), ...packCombat(sim.combat)];
+  const s = sim.seat;
+  const out = [
+    ...packState(sim.move),
+    ...packCombat(sim.combat),
+    s.vid,
+    s.slot,
+    s.useHeld,
+    s.slotHeld,
+  ];
+  if (sim.veh) out.push(...packVehicle(sim.veh));
   if (!withOwn) return out;
   out.push(sim.own.length);
   for (const p of sim.own) out.push(p.id, p.weapon, p.age, p.x, p.y, p.z, p.vx, p.vy, p.vz);
@@ -235,7 +455,18 @@ export function packPlayer(sim: PlayerSim, withOwn = false): number[] {
 export const cloneOwn = (own: readonly Projectile[]): Projectile[] => own.map((p) => ({ ...p }));
 
 export function unpackPlayer(a: readonly number[]): PlayerSim {
-  const at = MOVE_PACKED_LENGTH + COMBAT_PACKED_LENGTH;
+  const seatAt = MOVE_PACKED_LENGTH + COMBAT_PACKED_LENGTH;
+  const seat: SeatState = {
+    vid: a[seatAt] ?? -1,
+    slot: a[seatAt + 1] ?? 0,
+    useHeld: a[seatAt + 2] ?? 0,
+    slotHeld: a[seatAt + 3] ?? 0,
+  };
+  const driving = seat.vid >= 0 && seat.slot === 0;
+  const veh = driving
+    ? unpackVehicle(a.slice(VEHICLE_PACKED_AT, VEHICLE_PACKED_AT + VEHICLE_PACKED_LENGTH))
+    : null;
+  const at = VEHICLE_PACKED_AT + (veh ? VEHICLE_PACKED_LENGTH : 0);
   const n = Math.min(MAX_OWN_SHOTS, a[at] ?? 0);
   const own: Projectile[] = [];
   for (let i = 0; i < n; i++) {
@@ -257,8 +488,10 @@ export function unpackPlayer(a: readonly number[]): PlayerSim {
   }
   return {
     move: unpackState(a.slice(0, MOVE_PACKED_LENGTH)),
-    combat: unpackCombat(a.slice(MOVE_PACKED_LENGTH, at)),
+    combat: unpackCombat(a.slice(MOVE_PACKED_LENGTH, seatAt)),
     own,
+    seat,
+    veh,
   };
 }
 
@@ -267,5 +500,7 @@ export function clonePlayer(sim: PlayerSim): PlayerSim {
     move: { ...sim.move },
     combat: { ...sim.combat },
     own: cloneOwn(sim.own),
+    seat: { ...sim.seat },
+    veh: sim.veh ? { ...sim.veh } : null,
   };
 }

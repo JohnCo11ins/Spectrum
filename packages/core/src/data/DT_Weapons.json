@@ -38,7 +38,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Buzzline": {
       "kind": 1,
@@ -76,7 +77,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Bouncer": {
       "kind": 0,
@@ -114,7 +116,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "BigThump": {
       "kind": 0,
@@ -152,7 +155,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "PatchBeam": {
       "kind": 1,
@@ -190,7 +194,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "HandGrenade": {
       "kind": 0,
@@ -228,7 +233,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "BaseTurretBolt": {
       "kind": 0,
@@ -266,7 +272,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "MiniTurretBolt": {
       "kind": 0,
@@ -304,7 +311,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Sizzler": {
       "kind": 0,
@@ -342,7 +350,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Longshot": {
       "kind": 1,
@@ -380,7 +389,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Seeker": {
       "kind": 0,
@@ -418,7 +428,8 @@
       "lockConeDeg": 20,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 2.5
     },
     "Pip": {
       "kind": 0,
@@ -456,7 +467,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Zapper": {
       "kind": 1,
@@ -494,7 +506,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Grinder": {
       "kind": 1,
@@ -532,7 +545,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Shove": {
       "kind": 0,
@@ -570,7 +584,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Fizzle": {
       "kind": 0,
@@ -608,7 +623,8 @@
       "lockConeDeg": 0,
       "energyDrain": 60,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Tripwire": {
       "kind": 0,
@@ -646,7 +662,164 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 4,
-      "armTicks": 90
+      "armTicks": 90,
+      "vehicleScale": 1
+    },
+    "SwiftBlaster": {
+      "kind": 0,
+      "category": 3,
+      "classes": 0,
+      "damageType": 2,
+      "damage": 12,
+      "repair": 0,
+      "refireTicks": 10,
+      "switchTicks": 0,
+      "projectileSpeed": 180,
+      "inheritance": 1,
+      "gravityScale": 0,
+      "projectileRadius": 0.2,
+      "lifetimeTicks": 90,
+      "fuseTicks": 0,
+      "bounce": 0,
+      "splashRadius": 2.5,
+      "splashMinScale": 0.3,
+      "knockback": 250,
+      "selfDamageScale": 0,
+      "selfKnockbackScale": 0,
+      "range": 0,
+      "spreadDeg": 0.6,
+      "spreadPerShotDeg": 0,
+      "spreadMaxDeg": 0.6,
+      "spreadRecoverDegPerTick": 0,
+      "energyCost": 0,
+      "burst": 1,
+      "burstGapTicks": 0,
+      "spinUpTicks": 0,
+      "powerScaled": 0,
+      "homingDegPerSec": 0,
+      "lockRange": 0,
+      "lockConeDeg": 0,
+      "energyDrain": 0,
+      "proximityRadius": 0,
+      "armTicks": 0,
+      "vehicleScale": 1
+    },
+    "FerryCannon": {
+      "kind": 0,
+      "category": 3,
+      "classes": 0,
+      "damageType": 0,
+      "damage": 40,
+      "repair": 0,
+      "refireTicks": 48,
+      "switchTicks": 0,
+      "projectileSpeed": 110,
+      "inheritance": 0.5,
+      "gravityScale": 0.35,
+      "projectileRadius": 0.3,
+      "lifetimeTicks": 240,
+      "fuseTicks": 0,
+      "bounce": 0,
+      "splashRadius": 6,
+      "splashMinScale": 0.2,
+      "knockback": 1500,
+      "selfDamageScale": 0,
+      "selfKnockbackScale": 0,
+      "range": 0,
+      "spreadDeg": 0,
+      "spreadPerShotDeg": 0,
+      "spreadMaxDeg": 0,
+      "spreadRecoverDegPerTick": 0,
+      "energyCost": 0,
+      "burst": 1,
+      "burstGapTicks": 0,
+      "spinUpTicks": 0,
+      "powerScaled": 0,
+      "homingDegPerSec": 0,
+      "lockRange": 0,
+      "lockConeDeg": 0,
+      "energyDrain": 0,
+      "proximityRadius": 0,
+      "armTicks": 0,
+      "vehicleScale": 1
+    },
+    "Roadkill": {
+      "kind": 1,
+      "category": 3,
+      "classes": 0,
+      "damageType": 1,
+      "damage": 50,
+      "repair": 0,
+      "refireTicks": 1,
+      "switchTicks": 0,
+      "projectileSpeed": 0,
+      "inheritance": 0,
+      "gravityScale": 0,
+      "projectileRadius": 0,
+      "lifetimeTicks": 0,
+      "fuseTicks": 0,
+      "bounce": 0,
+      "splashRadius": 0,
+      "splashMinScale": 0,
+      "knockback": 0,
+      "selfDamageScale": 0,
+      "selfKnockbackScale": 0,
+      "range": 0,
+      "spreadDeg": 0,
+      "spreadPerShotDeg": 0,
+      "spreadMaxDeg": 0,
+      "spreadRecoverDegPerTick": 0,
+      "energyCost": 0,
+      "burst": 1,
+      "burstGapTicks": 0,
+      "spinUpTicks": 0,
+      "powerScaled": 0,
+      "homingDegPerSec": 0,
+      "lockRange": 0,
+      "lockConeDeg": 0,
+      "energyDrain": 0,
+      "proximityRadius": 0,
+      "armTicks": 0,
+      "vehicleScale": 1
+    },
+    "VehicleBlast": {
+      "kind": 0,
+      "category": 3,
+      "classes": 0,
+      "damageType": 0,
+      "damage": 60,
+      "repair": 0,
+      "refireTicks": 1,
+      "switchTicks": 0,
+      "projectileSpeed": 0,
+      "inheritance": 0,
+      "gravityScale": 0,
+      "projectileRadius": 0,
+      "lifetimeTicks": 1,
+      "fuseTicks": 1,
+      "bounce": 0,
+      "splashRadius": 9,
+      "splashMinScale": 0.15,
+      "knockback": 2500,
+      "selfDamageScale": 0,
+      "selfKnockbackScale": 0,
+      "range": 0,
+      "spreadDeg": 0,
+      "spreadPerShotDeg": 0,
+      "spreadMaxDeg": 0,
+      "spreadRecoverDegPerTick": 0,
+      "energyCost": 0,
+      "burst": 1,
+      "burstGapTicks": 0,
+      "spinUpTicks": 0,
+      "powerScaled": 0,
+      "homingDegPerSec": 0,
+      "lockRange": 0,
+      "lockConeDeg": 0,
+      "energyDrain": 0,
+      "proximityRadius": 0,
+      "armTicks": 0,
+      "vehicleScale": 1
     }
   }
 }
