@@ -1,6 +1,7 @@
-# Art Direction (preliminary)
+# Art Direction
 
-Status: preliminary, Sprint 1. The art director locks the full style guide in Sprint 5 (Gate 3).
+Status: **locked at Sprint 5** (vertical slice, Gate 3). The palette below is the one the asset
+validator enforces. Changing it takes its own PR, with gallery and Frostline screenshots.
 
 ## Target look
 
@@ -33,9 +34,44 @@ never adds noise at speed.
 | Foliage | Instanced, wind-animated, low-poly with soft gradient shading |
 | Outlines | Optional screen-space outline pass on characters and team structures for readability |
 | Post | Tone mapping (ACES), bloom on emissives, colour grading LUT, soft vignette |
-| Assets | glTF/GLB with KTX2 textures, Draco/meshopt compression, LODs; stored in Git LFS |
+| Assets | Code recipes from primitives and swatches, merged per material (ART_PIPELINE.md). Imported glTF/KTX2 goes through the same validator when it arrives |
 
-## Grey-box conventions (Sprints 1 to 4)
+## Locked palette (`packages/client/src/assets/swatches.ts`)
+
+Every asset material is one of these swatches; the validator rejects any other colour.
+
+| Group | Swatches |
+| --- | --- |
+| Snow and ice | snow `#f4f6ff`, snow shade `#c9d2f2`, ice `#a8e6f0` (faceted) |
+| Rock | rock `#8a86a8` (lavender grey), dark rock `#5d5a7d`, warm rock `#b49a8f`, all faceted |
+| Foliage and wood | pine `#3fa386` (mint teal), dark pine `#2a7366`, bark `#7a5a52` |
+| Accents | crystal `#c7a6ff`, peach `#ffc3a0`, mint `#9ff0cf`, sky `#9fd4ff` |
+| Structures | panel `#eceaf4`, panel shade `#c7c5d9`, trim `#2e3354`, metal `#9aa0bf`, lamp glow `#fff4d6` |
+| Characters | suit `#f2eef8`, suit dark `#363b5e`, visor `#bff6ff` |
+| **Reserved: teams** | Sunflare `#ff8a1f`, Tidewave `#19c8ff`, as team paint and team glow. Only on team assets: players, team structures, team effects |
+| **Reserved: hazard** | magenta `#ff2bd6`, only on hazards |
+
+Scene colours:
+
+- **Sky:** top `#2f7fff`, horizon `#bfe9ff`, ground `#ecdcd2`.
+- **Light:** sunlight `#ffd7a8`, sky fill `#8fc4ff`, fog `#c6e6ff`.
+
+These live in `render/palette.ts`, and environment art never uses the team colours.
+
+## Frostline (the vertical-slice map)
+
+- **Snow:** a bright snowfield with wind ripples and glints. Shaded snow goes blue, not grey.
+- **Rock and ice:** rock is banded lavender and warm on steep slopes; ice basins sit in the
+  hollows.
+- **Mountain ring:** rounded at the corners, so the horizon never shows a seam. Haze is light
+  enough that the far walls still read as mountains.
+- **Bases:** clean painted panels, dark trims, team-painted roofs, corner posts and every other wall
+  panel. Plazas carry a team border, so a base reads as orange or cyan from 1 km.
+- **Neutral blocks:** they become rock formations. The Spire is a lavender crystal tower, the
+  map's landmark from everywhere.
+- **Scatter:** forests, boulders, ice and lamps; decorative only, and kept off the routes.
+
+## Grey-box conventions (Sprints 1 to 4, historical)
 
 - Terrain: neutral lavender-to-warm grey by height with a 10 m / 100 m grid for reading speed and scale.
 - Slope bands (debug flag `debug.Terrain.SlopeBands`, F1): green < 15°, yellow < 30°, orange < 45°,

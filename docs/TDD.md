@@ -225,6 +225,64 @@ inside the Docker image).
   `tc netem` would be closer to the truth but needs the `sch_netem` kernel module, which the
   development and CI containers don't have.
 
+### Sprint 5 (in place): protocol v5, self-splash, the client
+
+- **Protocol v5.** Match state and scores ride in the binary snapshot. The JSON `match` and
+  `scores` messages are gone.
+  - The match (phase, phase end tick, captures, power, winner, votes for up to 8 maps) is one more
+    delta row.
+  - The scoreboard is one row per player, sent only when it changes. Pings are shown in 10 ms
+    steps with 15 ms hysteresis, so they don't churn. An unchanged scoreboard costs two bytes.
+  - Measured with 32 players on Frostline: 504 bytes per snapshot and 150 kbit/s down per player
+    (S04: 183).
+- **Self-splash in the player sim** (flag `net.SelfSplash.InSim`, on by default; the welcome says
+  whether the server uses it).
+  - A player's own explosive shots also fly inside their `PlayerSim` (`own`, at most 8). Their
+    splash on the shooter is applied there, through the same `applyChange` the server and the
+    replayer use. It happens at the same input on the server and in prediction, so disc jumps no
+    longer correct.
+  - The server's projectile no longer splashes its owner. Self hits come back from the step
+    (`PlayerStepEvents.selfHits`), and the server raises hit events and deaths from them.
+  - Own shots are not on the wire: each side flies its own copy from the same shot. The predictor
+    keeps `own` with each history entry and restores it on a reconcile. Recordings and tests pack
+    them (`packPlayer(sim, true)`).
+- **Transport:** WebSocket stays for the vertical slice. See
+  [ADR-0001](decisions/ADR-0001-transport.md) for the measurements and the triggers to revisit.
+- **Map change in place.** On a rotation the client rebuilds terrain, dressing, bases and collision
+  without reloading the page, and stays connected.
+
+## 5a. Client architecture (Sprint 5)
+
+- **Rendering.**
+  - Assets are code recipes merged per material (docs/ART_PIPELINE.md), on the locked palette.
+  - The terrain shader paints by slope and height.
+  - Scatter is instanced and seeded per map.
+  - Effects are GPU particles (`render/particles.ts`).
+  - Characters are one skinned 13-bone rig with procedural animation.
+- **Quality tiers** (`render/quality.ts`, chosen in Settings, applied on restart):
+
+  | Tier | Pixel ratio cap | Shadows | Grade / bloom | Scatter | View distance |
+  | --- | --- | --- | --- | --- | --- |
+  | Low | 1 | off | off / off | 40% | 3 km |
+  | Medium | 1 | 1024 | on / off | 70% | 4.5 km |
+  | High | 1.5 | 2048 | on / on | 100% | 6 km |
+  | Epic | 2 | 4096 | on / on | 100% | 6 km |
+
+- **Audio** (`audio/engine.ts`).
+  - Sound recipes are rendered once into buffers.
+  - Buses: effects, interface and ambience feed master. Each has a volume in Settings.
+  - World sounds use HRTF panning and are culled beyond 450 m.
+  - 24 voices, chosen by priority (an explosion beats a footstep), then a limiter.
+  - Wind follows speed on the ambience bus. The validator renders every sound and checks peak,
+    length and naming.
+- **UI framework** (`ui/framework.ts`).
+  - `h()` builds DOM once. `Bound` caches every write, so the per-frame HUD touches the DOM only
+    when a value changes; the boot test counts writes. `Pool` reuses children.
+  - `ScreenStack` runs the menus. Up and down move between items; left and right change sliders
+    and selects; OK activates; Back pops. It works the same from the keyboard, the mouse (hover
+    focuses) and a controller (`PadN` codes from the game loop).
+  - Settings are saved in localStorage (`spectrum.settings`).
+
 ## 6. Server hosting plan
 
 - One match per container (`packages/server/Dockerfile`), health check `/healthz`, status `/status`,
@@ -248,8 +306,14 @@ Server: 1 vCPU per 32-player match; 2 vCPU per 64-player match.
 
 ## 8. Performance budgets
 
-Enforced in CI from Sprint 5 (an automated flythrough of the benchmark map in headless Chromium with a
-GPU runner); a PR that breaks one is fixed or needs a budget exception from the tech lead.
+Enforced in CI from Sprint 5 by the `client-perf` job (`tools/perf-budget.mjs`): a 60 s flythrough
+of Frostline with 32 players in headless Chromium at High. A PR that breaks a budget is fixed or needs
+a budget exception from the tech lead.
+
+- CI renders in software, so it can't measure GPU frame time. The frame-logic limit there is
+  6 ms (`PERF_LOGIC_MS`).
+- The owner runs the same tool on recommended-spec hardware with `PERF_LOGIC_MS=4` for the GPU and
+  1440p numbers.
 
 | Budget | Value |
 | --- | --- |
@@ -263,6 +327,8 @@ GPU runner); a PR that breaks one is fixed or needs a budget exception from the 
 | Bandwidth per client | < 64 kbit/s up, < 256 kbit/s down at 32 players |
 | Sprint 1 measured | Server tick avg 0.01 ms, max 1.7 ms with 4 bots |
 | Sprint 2 measured | Server tick avg 0.1 ms, p99 0.4 ms, max 1.7 ms with 4 moving bots; one movement step about 1.5 µs |
+| Sprint 5 measured (client, High, CI) | Draw calls max 464; triangles max 1.66 M; frame logic p95 1.3 ms; heap 101 MB; initial download 0.78 MB |
+| Sprint 5 measured (server, 32 players) | Tick p99 2.0 ms; 150 kbit/s down per player |
 
 ## 9. Toolchain pin
 
@@ -297,7 +363,9 @@ Recorded here so every machine and CI runner builds the same thing. Upgrades are
 | CTF integration | Bots fill balanced teams and play; generator destroyed: turrets and stations unpowered, repaired: back; station loadout over the network | `packages/server/test/ctf.test.ts` |
 | CTF match load | 32 players (6 networked) on Frostline: 60 Hz, p99 under 4 ms, bandwidth under 256 kbit/s, every PR (90 s); nightly the whole 20-minute match | `tools/match-test.ts`, `npm run test:match` |
 | Balance tables | The data tables match the balance spreadsheets; the damage report is current | `tools/balance.ts`, `npm run balance:check` |
-| Client boot | Built client in headless Chromium: renders, connects, checksum, sees other client, prediction checked; offline skier reaches 150 km/h | `tools/client-boot-test.mjs` |
+| Client boot | Built client in headless Chromium. It renders, connects, verifies the checksum, sees the other client and checks prediction. The offline skier reaches 150 km/h. It goes through the main menu and a saved setting, and checks the in-place map change after a short match | `tools/client-boot-test.mjs` |
+| Client performance | Flythrough of Frostline with 32 players at High: draw calls, triangles, frame logic, heap, initial download (TDD 8) | `tools/perf-budget.mjs`, `npm run test:perf` (CI `client-perf`) |
+| Assets | Every asset recipe and sound against its budget, naming and the locked palette; `art/report.md` is current | `tools/assets.ts`, `npm run assets:check` |
 | Soak (nightly) | 8 bots, 15 min | `nightly.yml` |
 
 ## 11. Crash reporting and telemetry

@@ -24,11 +24,16 @@ restarts on code changes) and the client dev server (hot reload). The server run
 match on Frostline. Open a second tab to see two connected players, or fill the match with bots:
 `BOTS=32 MATCH_WARMUP=5 npm run dev` (bots leave as people join).
 
-Click to play: **WASD** move, **Space** ski (hold), **right mouse / Left Shift** jet, **C** jump,
+The main menu opens over the live scene. Enter a name, then **Play** (or **Practice offline**).
+**Settings** holds quality, field of view, mouse sensitivity, invert Y, volumes and control hints;
+they are saved in the browser, and a quality change applies on the next start. **Esc** (or
+controller Start) pauses.
+
+In the game: **WASD** move, **Space** ski (hold), **right mouse / Left Shift** jet, **C** jump,
 **left mouse** fire, **1-4 or wheel** weapon, **G / middle mouse** grenade, **Q** deploy,
 **E** at a station or **B** anywhere: class and loadout, **Tab** scoreboard, **R** respawn,
 **V** third person, **F3** movement debug, **F4** free camera, **F6** network overlay. A controller
-(standard mapping) works too; the start overlay lists its buttons.
+(standard mapping) works too; the Controls screen lists its buttons and drives the menus.
 
 To try the three lines of the route-timer map on the server: `MAP=route_timer npm run dev`. To tune
 movement without a server: http://localhost:5173/?offline=1&map=route_timer, then press **T**.
@@ -49,8 +54,10 @@ movement without a server: http://localhost:5173/?offline=1&map=route_timer, the
 | `cam` | `?cam=300,130,-20,-90,-18` | Start in the free camera at x,y,z with yaw/pitch in degrees |
 | `look` | `?look=0,-4` | Starting view direction for the player, yaw/pitch in degrees |
 | `flag.<name>` | `?flag.debug.Terrain.SlopeBands=1` | Turn a feature flag on |
-| `nooverlay` | `?nooverlay=1` | Hide the start overlay (screenshots) |
-| `quality` | `?quality=low` | No shadows or antialiasing, pixel ratio 1 (slow machines, CI) |
+| `nooverlay` | `?nooverlay=1` | Skip the main menu and go straight into the game (screenshots, tests) |
+| `quality` | `?quality=low` | Quality tier for this visit: `low`, `medium`, `high`, `epic` (TDD 5a); overrides Settings |
+| `perf` | `?perf=1` | Record every frame's timings and renderer counters into `window.__spectrum.perf` |
+| `flythrough` | `?flythrough=60` | Fly the map's benchmark path for that many seconds while recording (the `client-perf` job) |
 | `autofire` | `?autofire=0` | Hold the trigger with slot 0 or 1 (boot test, demos; headless browsers have no mouse) |
 
 Standard local test for anything replicated: two tabs with `?lag=150&loss=0.02`, F6 open.
@@ -74,7 +81,8 @@ curl localhost:7777/status    # tick rate, players, tick times
 
 Server environment variables: `PORT` (default 7777), `MAP` (default `ctf_frostline`; CTF maps
 rotate through the end-of-match vote), `BOTS` (fill up to this many players with bots; default 0),
-`MATCH_WARMUP` (warm-up seconds, default 20), `STRUCTURES=0` (flags only: no generators, stations or turrets; the network and smoke suites use it so turrets don't push the measured targets), `SPECTRUM_FLAGS`
+`MATCH_WARMUP` (warm-up seconds, default 20), `MATCH_SECONDS` (match length, default 1200),
+`MATCH_END` (end screen and vote, default 25 s; tests shorten both), `STRUCTURES=0` (flags only: no generators, stations or turrets; the network and smoke suites use it so turrets don't push the measured targets), `SPECTRUM_FLAGS`
 (`debug.Net.Stats=1,net.Projectile.FastForward=0,...`), `LOG_LEVEL` (`debug|info|warn|error`),
 `RECORD_DIR` (input recordings, off when unset).
 
@@ -84,6 +92,7 @@ rotate through the end-of-match vote), `BOTS` (fill up to this many players with
 npm run gate                  # everything below, in order
 npm run format:check
 npm run balance:check         # data tables match the balance spreadsheets
+npm run assets:check          # every asset and sound within budget, on palette; art/report.md current
 npm run typecheck
 npm test                      # unit + server integration
 npm run build
@@ -91,6 +100,17 @@ npm run test:functional       # test terrain on the built server, 2 clients
 npm run test:smoke            # 4 bots, 150 ms, 2% loss (SMOKE_SECONDS=300 in CI; default 30)
 npm run test:boot             # client in headless Chromium (needs Playwright; CI installs it)
 ```
+
+Client performance budgets (CI job `client-perf`; not in `gate`, it takes about two minutes):
+
+```bash
+npm run build
+npm run test:perf                                  # High tier, 60 s flythrough of Frostline, 32 players
+PERF_TIER=epic PERF_SECONDS=90 npm run test:perf
+PERF_LOGIC_MS=4 PERF_TIER=high npm run test:perf   # the recommended-spec limit, on real hardware
+```
+
+The report lands in `artifacts/perf-<tier>.json` (and the CI job summary).
 
 Network suite (CI runs each scenario as its own job on every PR, and the full matrix plus a 16-bot,
 30-minute soak nightly):
@@ -125,6 +145,19 @@ npm run balance:export        # writes packages/core/src/data/DT_*.json and bala
 
 `balance/report.md` shows hits and time to kill per weapon and class, splash, and how long
 structures take to destroy and repair. CI fails if the JSON tables differ from the spreadsheets.
+
+## Art and the asset gallery
+
+```bash
+npm run dev -w @spectrum/client      # then open http://localhost:5173/gallery.html?filter=char_
+npm run assets:report                # rewrite art/report.md after changing a recipe
+```
+
+How assets are made, and what the validator checks: [ART_PIPELINE.md](ART_PIPELINE.md).
+
+## Playtests
+
+Running the Gate 3 external playtest: [playtest/PLAYTEST_KIT.md](playtest/PLAYTEST_KIT.md).
 
 ## Bug replays
 

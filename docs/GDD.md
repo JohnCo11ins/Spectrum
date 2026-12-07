@@ -240,5 +240,9 @@ is a rare, deliberate action (popping off a crest), so it sits under a finger th
 
 ## 8. Presentation
 
-See [ART_DIRECTION.md](ART_DIRECTION.md). Audio: distinct in-flight sounds for each projectile, wind by
+See [ART_DIRECTION.md](ART_DIRECTION.md) (palette locked in Sprint 5). Front end (Sprint 5): main menu
+over the live scene, settings (quality, field of view, sensitivity, invert Y, volumes, hints), pause,
+controls; keyboard, mouse and controller throughout. Audio v1 (Sprint 5) has weapons, turrets,
+explosions, movement, interface sounds and wind; music and the announcer wait for the owner's
+decision on contractors or licensed packs. Audio target: distinct in-flight sounds for each projectile, wind by
 speed, mortar whistle, announcer for banner events, priority mixing.
