@@ -6,7 +6,7 @@ import {
   MovementAuthority,
   Predictor,
   WEAPONS,
-  armorCombat,
+  armorDef,
   armorMovement,
   createPlayerSim,
   loadMap,
@@ -228,7 +228,7 @@ describe('hitscan and lag compensation', () => {
 
 describe('prediction with weapons', () => {
   it('client-predicted shots match the server exactly on a clean link', () => {
-    const health = armorCombat('Medium').health;
+    const health = armorDef('Medium').health;
     const server = new MovementAuthority(p, world, spawn, { dt: DT, owner: 5, health });
     const client = new Predictor(p, world, server.sim, DT, 5);
     const cs: Shot[] = [];

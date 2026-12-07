@@ -19,6 +19,12 @@ export interface TerrainParams {
   };
   border: { width: number; height: number };
   features: TerrainFeature[];
+  /**
+   * 'point': the terrain is symmetric through the centre (x, z) -> (-x, -z), so
+   * two bases mirrored the same way play the same. Features are mirrored by the
+   * map loader; the noise is symmetrised here.
+   */
+  symmetry?: 'point';
 }
 
 export type TerrainFeature =
@@ -189,15 +195,19 @@ export function generateTerrain(p: TerrainParams): Heightfield {
     const z = hf.vertexZ(j);
     for (let i = 0; i < n; i++) {
       const x = hf.vertexX(i);
-      let h =
-        base.height +
-        base.amplitude * fbm(x / base.wavelength, z / base.wavelength, p.seed, base.octaves);
+      const noise = (sx: number, sz: number) =>
+        fbm(sx / base.wavelength, sz / base.wavelength, p.seed, base.octaves);
+      // Symmetric maps average the noise with its mirror (scaled to keep the amplitude).
+      const n0 = p.symmetry === 'point' ? (noise(x, z) + noise(-x, -z)) * 0.7 : noise(x, z);
+      let h = base.height + base.amplitude * n0;
 
       // Mountain ring keeps players inside the map without invisible walls.
       const edge = Math.min(hf.half - Math.abs(x), hf.half - Math.abs(z));
       const b = 1 - smoothstep(0, border.width, edge);
       if (b > 0) {
-        const crest = 0.55 + 0.45 * ridged(x / 220, z / 220, p.seed + 99, 4);
+        const rg = (sx: number, sz: number) => ridged(sx / 220, sz / 220, p.seed + 99, 4);
+        const r0 = p.symmetry === 'point' ? (rg(x, z) + rg(-x, -z)) * 0.5 : rg(x, z);
+        const crest = 0.55 + 0.45 * r0;
         h += border.height * b * b * crest;
       }
 
@@ -211,4 +221,19 @@ export function generateTerrain(p: TerrainParams): Heightfield {
     }
   }
   return hf;
+}
+
+/** The same feature mirrored through the map centre (point symmetry). */
+export function mirrorFeature(f: TerrainFeature): TerrainFeature {
+  const neg = (pts: [number, number][]): [number, number][] => pts.map(([x, z]) => [-x, -z]);
+  switch (f.type) {
+    case 'plateau':
+      return { ...f, x: -f.x, z: -f.z };
+    case 'slope':
+    case 'kicker':
+      return { ...f, x: -f.x, z: -f.z, yawDeg: f.yawDeg + 180 };
+    case 'skiRun':
+    case 'trench':
+      return { ...f, points: neg(f.points) };
+  }
 }

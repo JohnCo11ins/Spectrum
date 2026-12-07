@@ -6,12 +6,33 @@
     "seed": 1337,
     "size": 2048,
     "cell": 4,
-    "base": { "height": 40, "amplitude": 22, "wavelength": 380, "octaves": 5 },
-    "border": { "width": 260, "height": 320 },
+    "base": {
+      "height": 40,
+      "amplitude": 22,
+      "wavelength": 380,
+      "octaves": 5
+    },
+    "border": {
+      "width": 260,
+      "height": 320
+    },
     "features": [
-      { "type": "plateau", "x": 0, "z": -640, "radius": 70, "falloff": 140, "height": 72 },
-      { "type": "plateau", "x": 0, "z": 640, "radius": 70, "falloff": 140, "height": 72 },
-
+      {
+        "type": "plateau",
+        "x": 0,
+        "z": -640,
+        "radius": 70,
+        "falloff": 140,
+        "height": 72
+      },
+      {
+        "type": "plateau",
+        "x": 0,
+        "z": 640,
+        "radius": 70,
+        "falloff": 140,
+        "height": 72
+      },
       {
         "type": "slope",
         "x": 420,
@@ -56,7 +77,6 @@
         "baseHeight": 38,
         "falloff": 45
       },
-
       {
         "type": "skiRun",
         "points": [
@@ -75,7 +95,6 @@
         "rollerWavelength": 75,
         "falloff": 50
       },
-
       {
         "type": "kicker",
         "x": -160,
@@ -94,7 +113,15 @@
         "length": 26,
         "height": 7
       },
-      { "type": "kicker", "x": -40, "z": 0, "yawDeg": 0, "width": 24, "length": 34, "height": 10 }
+      {
+        "type": "kicker",
+        "x": -40,
+        "z": 0,
+        "yawDeg": 0,
+        "width": 24,
+        "length": 34,
+        "height": 10
+      }
     ]
   },
   "bases": [
@@ -103,11 +130,31 @@
       "name": "SunflareBase",
       "center": [0, -640],
       "blocks": [
-        { "name": "Keep", "position": [0, 0, -665], "size": [44, 18, 30] },
-        { "name": "GeneratorRoom", "position": [0, -6, -665], "size": [20, 6, 16] },
-        { "name": "FlagStand", "position": [0, 0, -600], "size": [6, 1.5, 6] },
-        { "name": "TowerWest", "position": [-45, 0, -640], "size": [10, 26, 10] },
-        { "name": "TowerEast", "position": [45, 0, -640], "size": [10, 26, 10] }
+        {
+          "name": "Keep",
+          "position": [0, 0, -665],
+          "size": [44, 18, 30]
+        },
+        {
+          "name": "GeneratorRoom",
+          "position": [0, -6, -665],
+          "size": [20, 6, 16]
+        },
+        {
+          "name": "FlagStand",
+          "position": [0, 0, -600],
+          "size": [6, 1.5, 6]
+        },
+        {
+          "name": "TowerWest",
+          "position": [-45, 0, -640],
+          "size": [10, 26, 10]
+        },
+        {
+          "name": "TowerEast",
+          "position": [45, 0, -640],
+          "size": [10, 26, 10]
+        }
       ],
       "spawns": [
         [-20, -630],
@@ -115,6 +162,39 @@
         [-30, -615],
         [30, -615],
         [0, -625]
+      ],
+      "structures": [
+        {
+          "kind": "flag",
+          "position": [0, 0, -600],
+          "on": "FlagStand"
+        },
+        {
+          "kind": "generator",
+          "position": [0, 0, -690]
+        },
+        {
+          "kind": "station",
+          "position": [-30, 0, -605]
+        },
+        {
+          "kind": "station",
+          "position": [30, 0, -605]
+        },
+        {
+          "kind": "turret",
+          "position": [-45, 0, -640],
+          "on": "TowerWest"
+        },
+        {
+          "kind": "turret",
+          "position": [45, 0, -640],
+          "on": "TowerEast"
+        },
+        {
+          "kind": "sensor",
+          "position": [-60, 0, -600]
+        }
       ]
     },
     {
@@ -122,11 +202,31 @@
       "name": "TidewaveBase",
       "center": [0, 640],
       "blocks": [
-        { "name": "Keep", "position": [0, 0, 665], "size": [44, 18, 30] },
-        { "name": "GeneratorRoom", "position": [0, -6, 665], "size": [20, 6, 16] },
-        { "name": "FlagStand", "position": [0, 0, 600], "size": [6, 1.5, 6] },
-        { "name": "TowerWest", "position": [-45, 0, 640], "size": [10, 26, 10] },
-        { "name": "TowerEast", "position": [45, 0, 640], "size": [10, 26, 10] }
+        {
+          "name": "Keep",
+          "position": [0, 0, 665],
+          "size": [44, 18, 30]
+        },
+        {
+          "name": "GeneratorRoom",
+          "position": [0, -6, 665],
+          "size": [20, 6, 16]
+        },
+        {
+          "name": "FlagStand",
+          "position": [0, 0, 600],
+          "size": [6, 1.5, 6]
+        },
+        {
+          "name": "TowerWest",
+          "position": [-45, 0, 640],
+          "size": [10, 26, 10]
+        },
+        {
+          "name": "TowerEast",
+          "position": [45, 0, 640],
+          "size": [10, 26, 10]
+        }
       ],
       "spawns": [
         [-20, 630],
@@ -134,6 +234,52 @@
         [-30, 615],
         [30, 615],
         [0, 625]
+      ],
+      "structures": [
+        {
+          "kind": "flag",
+          "position": [0, 0, 600],
+          "on": "FlagStand"
+        },
+        {
+          "kind": "generator",
+          "position": [0, 0, 690]
+        },
+        {
+          "kind": "station",
+          "position": [-30, 0, 605]
+        },
+        {
+          "kind": "station",
+          "position": [30, 0, 605]
+        },
+        {
+          "kind": "turret",
+          "position": [-45, 0, 640],
+          "on": "TowerWest"
+        },
+        {
+          "kind": "turret",
+          "position": [45, 0, 640],
+          "on": "TowerEast"
+        },
+        {
+          "kind": "sensor",
+          "position": [-60, 0, 600]
+        }
+      ]
+    }
+  ],
+  "modes": ["ctf"],
+  "botRoutes": [
+    {
+      "name": "Centre",
+      "points": [
+        [0, -620],
+        [0, -300],
+        [0, 0],
+        [0, 300],
+        [0, 620]
       ]
     }
   ]

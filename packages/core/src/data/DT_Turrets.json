@@ -1,0 +1,26 @@
+{
+  "table": "DT_Turrets",
+  "description": "Turrets. Each fires the DT_Weapons row named <row>Bolt. Distances in m, turn rate in deg per tick, times in ticks. needsPower: 1 = goes dark when its base's generators are down.",
+  "rows": {
+    "BaseTurret": {
+      "health": 400,
+      "range": 170,
+      "turnDegPerTick": 3,
+      "fireConeDeg": 4,
+      "needsPower": 1,
+      "radius": 1.1,
+      "height": 2.4,
+      "leadQuality": 0.9
+    },
+    "MiniTurret": {
+      "health": 120,
+      "range": 70,
+      "turnDegPerTick": 4,
+      "fireConeDeg": 6,
+      "needsPower": 0,
+      "radius": 0.6,
+      "height": 1.2,
+      "leadQuality": 0.6
+    }
+  }
+}

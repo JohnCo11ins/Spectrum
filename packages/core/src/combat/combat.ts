@@ -9,7 +9,11 @@ import {
 } from '../movement/input.js';
 import type { MoveState } from '../movement/movement.js';
 import type { ArmorMovement } from '../movement/params.js';
-import { DEFAULT_LOADOUT, WEAPONS, WeaponKind } from './weapons.js';
+import { WEAPONS, WeaponKind } from './weapons.js';
+import { activeLoadout, defaultLoadout, type ActiveLoadout } from './armor.js';
+
+/** Used when a caller passes no loadout (tests, tools). */
+export const DEFAULT_ACTIVE_LOADOUT: ActiveLoadout = activeLoadout(defaultLoadout('Medium'));
 
 /** Per-player combat state, simulated next to movement (and predicted for the local player). */
 export interface CombatState {
@@ -29,6 +33,12 @@ export interface CombatState {
   shots: number;
   /** While dead: ticks until respawn. */
   respawnTicks: number;
+  /** Grenades left. */
+  grenades: number;
+  /** Ticks until the next grenade can be thrown. */
+  grenadeCooldown: number;
+  /** 1 while carrying the enemy flag (set by the server; changes movement, see carrierMovement). */
+  carrying: number;
 }
 
 /** A shot fired this tick, in world space. */
@@ -51,17 +61,23 @@ export interface Shot {
   seq?: number;
 }
 
-export function createCombatState(health: number, loadout = DEFAULT_LOADOUT): CombatState {
+export function createCombatState(
+  health: number,
+  loadout: ActiveLoadout = DEFAULT_ACTIVE_LOADOUT,
+): CombatState {
   return {
     health,
     alive: true,
     slot: 0,
-    weapon: loadout[0]!,
+    weapon: loadout.weapons[0]!,
     switchTicks: 0,
     cooldown: 0,
     spread: 0,
     shots: 0,
     respawnTicks: 0,
+    grenades: loadout.grenades,
+    grenadeCooldown: 0,
+    carrying: 0,
   };
 }
 
@@ -74,6 +90,9 @@ const FIELDS = [
   'spread',
   'shots',
   'respawnTicks',
+  'grenades',
+  'grenadeCooldown',
+  'carrying',
 ] as const;
 
 export function packCombat(c: CombatState): number[] {
@@ -110,9 +129,10 @@ export function stepCombat(
   p: ArmorMovement,
   owner: number,
   out: Shot[] | null,
-  loadout = DEFAULT_LOADOUT,
+  loadout: ActiveLoadout = DEFAULT_ACTIVE_LOADOUT,
 ): void {
   if (c.cooldown > 0) c.cooldown--;
+  if (c.grenadeCooldown > 0) c.grenadeCooldown--;
   if (c.switchTicks > 0) c.switchTicks--;
   const active = WEAPONS[c.weapon]!;
   c.spread = Math.max(0, c.spread - active.spreadRecoverDegPerTick);
@@ -123,7 +143,7 @@ export function stepCombat(
   }
 
   const slot = inputSlot(input.buttons);
-  const wanted = loadout[slot];
+  const wanted = loadout.weapons[slot];
   if (slot !== c.slot && wanted !== undefined) {
     c.slot = slot;
     c.weapon = wanted;
@@ -131,27 +151,49 @@ export function stepCombat(
     c.spread = 0;
     return;
   }
+  // Grenade: thrown with AltFire, independent of the weapon in hand.
+  if (
+    (input.buttons & Btn.AltFire) !== 0 &&
+    loadout.grenade >= 0 &&
+    c.grenades > 0 &&
+    c.grenadeCooldown === 0
+  ) {
+    const g = WEAPONS[loadout.grenade]!;
+    c.grenades--;
+    c.grenadeCooldown = g.refireTicks;
+    c.shots = (c.shots + 1) & 0xffff;
+    if (out) out.push(makeShot(c, m, input, p, owner, loadout.grenade, 0));
+  }
   if ((input.buttons & Btn.Fire) === 0 || c.cooldown > 0 || c.switchTicks > 0) return;
   if (m.energy < active.energyCost) return;
 
   m.energy -= active.energyCost;
   c.cooldown = active.refireTicks;
   c.shots = (c.shots + 1) & 0xffff;
-  let [dx, dy, dz] = viewDir(input.yaw, input.pitch);
   const spreadDeg = active.spreadDeg + c.spread;
-  if (spreadDeg > 0) [dx, dy, dz] = applySpread(dx, dy, dz, spreadDeg, owner, c.shots);
   c.spread = Math.min(active.spreadMaxDeg, c.spread + active.spreadPerShotDeg);
-  if (!out) return;
-  const ox = m.px + dx * 0.5;
-  const oy = m.py + p.eyeHeight + dy * 0.5;
-  const oz = m.pz + dz * 0.5;
+  if (out) out.push(makeShot(c, m, input, p, owner, c.weapon, spreadDeg));
+}
+
+function makeShot(
+  c: CombatState,
+  m: MoveState,
+  input: InputFrame,
+  p: ArmorMovement,
+  owner: number,
+  weapon: number,
+  spreadDeg: number,
+): Shot {
+  const def = WEAPONS[weapon]!;
+  let [dx, dy, dz] = viewDir(input.yaw, input.pitch);
+  if (spreadDeg > 0) [dx, dy, dz] = applySpread(dx, dy, dz, spreadDeg, owner, c.shots);
   const shot: Shot = {
     owner,
     counter: c.shots,
-    weapon: c.weapon,
-    ox,
-    oy,
-    oz,
+    weapon,
+    ox: m.px + dx * 0.5,
+    oy: m.py + p.eyeHeight + dy * 0.5,
+    oz: m.pz + dz * 0.5,
     dx,
     dy,
     dz,
@@ -159,13 +201,13 @@ export function stepCombat(
     vy: 0,
     vz: 0,
   };
-  if (active.kind === WeaponKind.Projectile) {
-    const k = active.inheritance;
-    shot.vx = dx * active.projectileSpeed + m.vx * k;
-    shot.vy = dy * active.projectileSpeed + m.vy * k;
-    shot.vz = dz * active.projectileSpeed + m.vz * k;
+  if (def.kind === WeaponKind.Projectile) {
+    const k = def.inheritance;
+    shot.vx = dx * def.projectileSpeed + m.vx * k;
+    shot.vy = dy * def.projectileSpeed + m.vy * k;
+    shot.vz = dz * def.projectileSpeed + m.vz * k;
   }
-  out.push(shot);
+  return shot;
 }
 
 /** Deterministic cone spread: the same owner and shot number give the same direction everywhere. */

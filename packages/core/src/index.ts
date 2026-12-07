@@ -22,6 +22,7 @@ export * from './ai/autopilot.js';
 export * from './modes/routeTimer.js';
 export * from './modes/routeRun.js';
 export * from './combat/index.js';
+export * from './game/index.js';
 
 export const GAME_TITLE = 'Spectrum';
-export const BUILD_VERSION = '0.3.0-s03';
+export const BUILD_VERSION = '0.4.0-s04';

@@ -2,6 +2,7 @@ import type { Shot } from '../combat/combat.js';
 import type { InputFrame } from '../movement/input.js';
 import type { MoveState, StepEvents } from '../movement/movement.js';
 import type { ArmorMovement } from '../movement/params.js';
+import type { ActiveLoadout } from '../combat/armor.js';
 import type { MoveWorld } from '../movement/world.js';
 import {
   MOVE_PACKED_LENGTH,
@@ -77,6 +78,10 @@ export class Predictor {
 
   set owner(id: number) {
     this.ctx.owner = id;
+  }
+
+  set loadout(l: ActiveLoadout) {
+    this.ctx.loadout = l;
   }
 
   /** Predict one input. Shots fired by it are pushed into `shots`. */

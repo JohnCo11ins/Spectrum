@@ -1,9 +1,0 @@
-{
-  "table": "DT_ArmorCombat",
-  "description": "Combat values per armor class. Times in ticks (60 Hz).",
-  "rows": {
-    "Light": { "health": 75, "respawnTicks": 180 },
-    "Medium": { "health": 110, "respawnTicks": 180 },
-    "Heavy": { "health": 165, "respawnTicks": 180 }
-  }
-}

@@ -1,6 +1,7 @@
 import netTable from './DT_Net.json';
 import testTerrain from './maps/test_terrain.json';
 import routeTimer from './maps/route_timer.json';
+import ctfFrostline from './maps/ctf_frostline.json';
 import type { MapDef } from '../terrain/map.js';
 
 /**
@@ -65,7 +66,13 @@ export const Tables = {
 export const Maps: Record<string, MapDef> = {
   test_terrain: testTerrain as MapDef,
   route_timer: routeTimer as MapDef,
+  ctf_frostline: ctfFrostline as MapDef,
 };
+
+/** Maps that host Capture the Flag (the end-of-match vote offers these). */
+export const CTF_MAPS = Object.values(Maps)
+  .filter((m) => m.modes?.includes('ctf'))
+  .map((m) => m.id);
 
 export function netConfig(row = 'Default'): NetRow {
   return getRow(Tables.net, row);

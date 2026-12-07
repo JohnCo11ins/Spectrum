@@ -7,7 +7,9 @@ import {
   type CombatState,
   type Shot,
 } from '../combat/combat.js';
-import { DEFAULT_LOADOUT } from '../combat/weapons.js';
+import { DEFAULT_ACTIVE_LOADOUT } from '../combat/combat.js';
+import type { ActiveLoadout } from '../combat/armor.js';
+import { carrierMovement } from '../game/rules.js';
 import type { InputFrame } from '../movement/input.js';
 import {
   createMoveState,
@@ -31,7 +33,7 @@ export interface PlayerCtx {
   world: MoveWorld;
   dt: number;
   owner: number;
-  loadout?: readonly number[];
+  loadout?: ActiveLoadout;
 }
 
 export const MOVE_PACKED_LENGTH = 14;
@@ -41,10 +43,11 @@ export function createPlayerSim(
   spawn: readonly [number, number, number],
   params: ArmorMovement,
   health: number,
+  loadout: ActiveLoadout = DEFAULT_ACTIVE_LOADOUT,
 ): PlayerSim {
   return {
     move: createMoveState(spawn[0], spawn[1], spawn[2], params),
-    combat: createCombatState(health),
+    combat: createCombatState(health, loadout),
   };
 }
 
@@ -56,8 +59,9 @@ export function stepPlayer(
   shots: Shot[] | null,
 ): StepEvents {
   const f = sim.combat.alive ? input : { ...input, moveX: 0, moveY: 0, buttons: 0 };
-  const e = stepMovement(sim.move, f, ctx.params, ctx.world, ctx.dt);
-  stepCombat(sim.combat, sim.move, f, ctx.params, ctx.owner, shots, ctx.loadout ?? DEFAULT_LOADOUT);
+  const params = sim.combat.carrying ? carrierMovement(ctx.params) : ctx.params;
+  const e = stepMovement(sim.move, f, params, ctx.world, ctx.dt);
+  stepCombat(sim.combat, sim.move, f, params, ctx.owner, shots, ctx.loadout ?? DEFAULT_ACTIVE_LOADOUT);
   return e;
 }
 

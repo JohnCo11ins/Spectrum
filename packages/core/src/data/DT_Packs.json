@@ -1,0 +1,25 @@
+{
+  "table": "DT_Packs",
+  "description": "Back packs, one per loadout. classes: bitmask of armor classes allowed (1 Light, 2 Medium, 4 Heavy). Scales multiply the armor's movement row or the damage taken.",
+  "rows": {
+    "None": { "classes": 7, "energyRegenScale": 1, "jetForceScale": 1, "damageTakenScale": 1 },
+    "EnergyPack": {
+      "classes": 7,
+      "energyRegenScale": 1.5,
+      "jetForceScale": 1,
+      "damageTakenScale": 1
+    },
+    "BoostPack": {
+      "classes": 3,
+      "energyRegenScale": 1,
+      "jetForceScale": 1.15,
+      "damageTakenScale": 1
+    },
+    "ShieldPack": {
+      "classes": 6,
+      "energyRegenScale": 0.85,
+      "jetForceScale": 1,
+      "damageTakenScale": 0.8
+    }
+  }
+}
