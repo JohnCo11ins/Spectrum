@@ -3,11 +3,13 @@ import type { AddressInfo } from 'node:net';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
 import {
+  quantizeYaw,
   BUILD_VERSION,
   CTF_MAPS,
   CtfBot,
   CtfGame,
   DEPLOYABLES,
+  PACKS,
   FLAG_PROJECTILE_FAST_FORWARD,
   FLAG_SELF_SPLASH_PREDICTION,
   type SelfHit,
@@ -501,6 +503,7 @@ export class GameServer {
         vy: s.vy,
         vz: s.vz,
         height: m.params.height,
+        jammed: PACKS[c.loadout.pack]?.jammer === 1,
       });
     }
     return out;
@@ -874,7 +877,7 @@ export class GameServer {
       (t) => !(t.id === p.owner && this.ownsSplash(p.owner)),
     );
     for (const d of splash(hit, victims)) {
-      this.damage(p.owner, d.id, p.weapon, d.damage, d.dvx, d.dvy, d.dvz, d.direct);
+      this.damage(p.owner, d.id, p.weapon, d.damage, d.dvx, d.dvy, d.dvz, d.direct, d.drain);
     }
   }
 
@@ -953,12 +956,14 @@ export class GameServer {
     if (r.hit < 0) return;
     if (repair) return this.repair(c, r.hit, def.repair);
     const victim = this.clients.get(r.hit)?.move;
-    const kb = victim ? def.knockback / victim.params.mass : 0;
+    // Power-scaled shots (Longshot) hit as hard as the energy they drained.
+    const power = shot.power ?? 1;
+    const kb = victim ? (def.knockback * power) / victim.params.mass : 0;
     this.damage(
       c.id,
       r.hit,
       shot.weapon,
-      def.damage,
+      def.damage * power,
       shot.dx * kb,
       shot.dy * kb,
       shot.dz * kb,
@@ -992,6 +997,7 @@ export class GameServer {
     dvy: number,
     dvz: number,
     direct: boolean,
+    drain = 0,
   ): void {
     const def = WEAPONS[weapon]!;
     if (victimId >= STRUCTURE_ID_BASE) {
@@ -1014,7 +1020,7 @@ export class GameServer {
     if (!v || !m || !m.sim.combat.alive) return;
     const scaled = dmg * damageTaken(v.loadout.armor, def.damageType, v.loadout.pack);
     const midair = direct && !m.state.grounded && def.kind === WeaponKind.Projectile;
-    const change = { dvx, dvy, dvz, damage: scaled };
+    const change = { dvx, dvy, dvz, damage: scaled, ...(drain > 0 ? { drain } : {}) };
     v.recorder?.change(change);
     applyChange(m.sim, change, armorDef(v.loadout.armor).respawnTicks, m.maxHealth);
     this.events.push({
@@ -1077,6 +1083,7 @@ export class GameServer {
         energy: s.energy / m.params.energyMax,
         weapon: cb.weapon,
         life: m.life,
+        spotted: this.game.spotted.has(c.id),
       });
     }
     const structures: NetStructure[] = this.game.structures.map((s) => ({
@@ -1086,7 +1093,7 @@ export class GameServer {
       online: s.online,
       powered: s.powered,
       health: s.health / s.maxHealth,
-      yaw: s.turret ? quantYaw(s.turret.yaw) : 0,
+      yaw: s.turret ? quantYaw(s.turret.yaw) : quantizeYaw(s.yaw),
       pitch: s.turret ? quantPitch(s.turret.pitch) : 0,
       x: s.x,
       y: s.y,
@@ -1449,7 +1456,7 @@ export class GameServer {
     const def = DEPLOYABLES[c.loadout.deployable];
     const fail = (reason: string) =>
       this.send(c, { t: 'result', action: 'deploy', ok: false, reason });
-    if (!def || def.turret < 0) return fail('nothing to deploy');
+    if (!def || (def.turret < 0 && def.structure < 0)) return fail('nothing to deploy');
     const yaw = (m.lastInput.yaw / 65536) * Math.PI * 2;
     const d = def.range * 0.6;
     const at: [number, number, number] = [
@@ -1458,7 +1465,7 @@ export class GameServer {
       m.state.pz - Math.cos(yaw) * d,
     ];
     const gp = this.gamePlayers().find((p) => p.id === c.id)!;
-    const r = this.game.deploy(gp, c.loadout.deployable, at);
+    const r = this.game.deploy(gp, c.loadout.deployable, at, yaw);
     if (typeof r === 'string') return fail(r);
     this.events.push({ k: 'deploy', id: r.id, by: c.id });
     this.send(c, { t: 'result', action: 'deploy', ok: true });
@@ -1511,7 +1518,8 @@ export class GameServer {
     if (!c.move) return;
     this.saveRecording(c, 'respawn');
     const next = c.nextLoadout;
-    const spawn = at ?? this.spawnFor(c);
+    // An inventory beacon the player placed is their respawn point while it stands.
+    const spawn = at ?? this.game.beaconFor(c.id) ?? this.spawnFor(c);
     if (next) {
       const armorChanged = next.armor !== c.loadout.armor;
       if (next.deployable !== c.loadout.deployable) this.game.removeDeployed(c.id);

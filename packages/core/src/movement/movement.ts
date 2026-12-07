@@ -1,6 +1,6 @@
 import { Btn, dequantizeYaw, type InputFrame } from './input.js';
 import type { ArmorMovement } from './params.js';
-import { collideBox, type MoveWorld } from './world.js';
+import { JUMP_PAD_LAUNCH, collideBox, type MoveWorld } from './world.js';
 import type { SmoothSample } from '../terrain/heightfield.js';
 import { DEG2RAD, cos, sin } from '../math/dmath.js';
 
@@ -179,6 +179,20 @@ export function stepMovement(
     s.vz += s.nz * p.jumpImpulse * 0.5;
     s.grounded = false;
     ev.jumped = true;
+  }
+
+  // ---- jump pads: standing on one launches you straight up
+  if (world.pads?.length && s.vy < JUMP_PAD_LAUNCH * 0.5) {
+    for (const pad of world.pads) {
+      const dx = s.px - pad.x;
+      const dz = s.pz - pad.z;
+      if (dx * dx + dz * dz > pad.r * pad.r || s.py < pad.y - 0.5 || s.py > pad.y + 1.2) continue;
+      s.vy = JUMP_PAD_LAUNCH;
+      s.grounded = false;
+      s.mode = MoveMode.Airborne;
+      ev.launched = true;
+      break;
+    }
   }
 
   // ---- substeps

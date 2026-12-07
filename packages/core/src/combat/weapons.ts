@@ -53,6 +53,29 @@ export interface WeaponDef {
   spreadMaxDeg: number;
   spreadRecoverDegPerTick: number;
   energyCost: number;
+  /** Shots per trigger pull (burst weapons); 1 for single shots. */
+  burst: number;
+  /** Ticks between the shots of a burst. */
+  burstGapTicks: number;
+  /** Ticks the trigger must be held before the first shot (spin-up guns). */
+  spinUpTicks: number;
+  /**
+   * 1: the shot drains up to `energyCost` and its damage scales with what it
+   * drained (needs a quarter of it to fire at all). 0: a fixed energy cost.
+   */
+  powerScaled: number;
+  /** Homing turn rate (degrees per second), 0 for none. */
+  homingDegPerSec: number;
+  /** Homing: only targets within this range (m)... */
+  lockRange: number;
+  /** ...and this angle of the projectile's heading (degrees). */
+  lockConeDeg: number;
+  /** Energy drained from players at the centre of the splash (falls off like damage). */
+  energyDrain: number;
+  /** Mines: an enemy within this distance of the resting projectile sets it off (m). */
+  proximityRadius: number;
+  /** Mines: ticks after firing before the proximity trigger is live. */
+  armTicks: number;
 }
 
 type R = [number, number];
@@ -69,7 +92,7 @@ export const WeaponSchema: { [K in keyof WeaponDef]: R } = {
   inheritance: [0, 1],
   gravityScale: [0, 3],
   projectileRadius: [0, 2],
-  lifetimeTicks: [0, 1200],
+  lifetimeTicks: [0, 7200],
   fuseTicks: [0, 1200],
   bounce: [0, 0.95],
   splashRadius: [0, 30],
@@ -83,6 +106,16 @@ export const WeaponSchema: { [K in keyof WeaponDef]: R } = {
   spreadMaxDeg: [0, 30],
   spreadRecoverDegPerTick: [0, 10],
   energyCost: [0, 200],
+  burst: [1, 8],
+  burstGapTicks: [0, 60],
+  spinUpTicks: [0, 240],
+  powerScaled: [0, 1],
+  homingDegPerSec: [0, 720],
+  lockRange: [0, 1000],
+  lockConeDeg: [0, 90],
+  energyDrain: [0, 200],
+  proximityRadius: [0, 20],
+  armTicks: [0, 600],
 };
 
 export const WeaponTable = validateTable(weaponTable as DataTable<WeaponDef>, WeaponSchema);

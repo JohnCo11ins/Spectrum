@@ -1,5 +1,6 @@
 import type { LoadedMap, TeamId } from '../terrain/map.js';
-import type { MoveWorld } from '../movement/world.js';
+import { dequantizeYaw, quantizeYaw } from '../movement/input.js';
+import { setDeployed, type DeployedPiece, type MoveWorld } from '../movement/world.js';
 import type { Shot } from '../combat/combat.js';
 import type { Target } from '../combat/projectiles.js';
 import { traceHitscan } from '../combat/hitscan.js';
@@ -24,9 +25,47 @@ export const enum StructureKind {
   Sensor = 2,
   Turret = 3,
   MiniTurret = 4,
+  MotionSensor = 5,
+  Beacon = 6,
+  RemoteStation = 7,
+  ForceField = 8,
+  JumpPad = 9,
 }
 
-export const STRUCTURE_KIND_NAMES = ['Generator', 'Station', 'Sensor', 'Turret', 'MiniTurret'];
+export const STRUCTURE_KIND_NAMES = [
+  'Generator',
+  'Station',
+  'Sensor',
+  'Turret',
+  'MiniTurret',
+  'MotionSensor',
+  'Beacon',
+  'RemoteStation',
+  'ForceField',
+  'JumpPad',
+];
+
+/** Deployed structures that are part of the movement world (walls, pads). */
+export function deployedPieces(
+  structures: readonly {
+    kind: number;
+    online: boolean;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+  }[],
+): DeployedPiece[] {
+  const out: DeployedPiece[] = [];
+  for (const s of structures) {
+    if (!s.online) continue;
+    if (s.kind === StructureKind.ForceField)
+      out.push({ kind: 'wall', x: s.x, y: s.y, z: s.z, yaw: s.yaw });
+    else if (s.kind === StructureKind.JumpPad)
+      out.push({ kind: 'pad', x: s.x, y: s.y, z: s.z, yaw: 0 });
+  }
+  return out;
+}
 
 export const enum FlagState {
   Home = 0,
@@ -105,6 +144,8 @@ export interface GamePlayer {
   vy: number;
   vz: number;
   height: number;
+  /** Wearing a sensor jammer: hidden from sensors, turrets engage only up close. */
+  jammed?: boolean;
 }
 
 export type CtfEvent =
@@ -148,6 +189,8 @@ const KIND_BY_NAME = {
 
 /** Gravity for dropped flags (m/s²). */
 const FLAG_GRAVITY = 20;
+/** Fraction of its range at which a turret still sees a jammed player. */
+const JAMMED_TURRET_RANGE = 0.35;
 /** Turrets re-pick a target this often (ticks). */
 const RETARGET_TICKS = 12;
 
@@ -173,6 +216,8 @@ export class CtfGame {
   private repairCredit = new Map<number, number>();
   private carrierLast = new Map<number, GamePlayer>();
   private nextStructureId = 0;
+  /** Enemy players a team's sensors see this tick (ids). */
+  spotted = new Set<number>();
 
   constructor(
     readonly map: LoadedMap,
@@ -274,6 +319,12 @@ export class CtfGame {
 
   removeStructure(id: number): void {
     this.structures = this.structures.filter((s) => s.id !== id);
+    this.syncWorld();
+  }
+
+  /** Keep the movement world's deployed walls and pads in step with the structures. */
+  private syncWorld(): void {
+    setDeployed(this.world, deployedPieces(this.structures));
   }
 
   structure(targetId: number): Structure | undefined {
@@ -284,7 +335,8 @@ export class CtfGame {
   private needsPower(s: Structure): boolean {
     if (s.kind === StructureKind.Generator) return false;
     if (s.turret) return s.turret.def.needsPower === 1;
-    return true;
+    // Deployables carry their own power; map stations and sensors need the generator.
+    return s.owner < 0;
   }
 
   /** Recompute team power and each structure's powered state. Returns power changes. */
@@ -328,6 +380,7 @@ export class CtfGame {
     s.health = Math.max(0, s.health - amount);
     if (s.health > 0) return [];
     s.online = false;
+    if (s.kind === StructureKind.ForceField || s.kind === StructureKind.JumpPad) this.syncWorld();
     this.credit(by).destroys++;
     this.credit(by).score += this.rules.destroyScore;
     const out: CtfEvent[] = [{ k: 'structure', id: s.id, online: false, by }];
@@ -354,6 +407,7 @@ export class CtfGame {
         : { onlineFraction: 0.5 };
     if (!s.online && s.health >= s.maxHealth * def.onlineFraction) {
       s.online = true;
+      if (s.kind === StructureKind.ForceField || s.kind === StructureKind.JumpPad) this.syncWorld();
       return [{ k: 'structure', id: s.id, online: true, by } as CtfEvent].concat(
         this.updatePower(),
       );
@@ -367,7 +421,8 @@ export class CtfGame {
     let bestD = Infinity;
     const range = StructureTable.rows.Station!.range;
     for (const s of this.structures) {
-      if (s.kind !== StructureKind.Station || s.team !== p.team || !s.powered) continue;
+      const station = s.kind === StructureKind.Station || s.kind === StructureKind.RemoteStation;
+      if (!station || s.team !== p.team || !s.powered) continue;
       const d = Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z);
       if (d <= range + s.radius && d < bestD) {
         best = s;
@@ -385,17 +440,22 @@ export class CtfGame {
     p: GamePlayer,
     deployable: number,
     at: readonly [number, number, number],
+    yaw = 0,
   ): Structure | string {
     const def = DEPLOYABLES[deployable];
-    if (!def || def.turret < 0 || def.maxPerPlayer === 0) return 'nothing to deploy';
+    if (!def || (def.turret < 0 && def.structure < 0) || def.maxPerPlayer === 0)
+      return 'nothing to deploy';
     if (!p.alive) return 'dead';
-    const mine = this.structures.filter((s) => s.owner === p.id);
+    const kind = def.turret >= 0 ? StructureKind.MiniTurret : (def.structure as StructureKind);
+    const mine = this.structures.filter((s) => s.owner === p.id && s.kind === kind);
     if (mine.length >= def.maxPerPlayer) return 'already deployed';
-    const [x, , z] = at;
+    // Snap to the snapshot's 1 cm grid so clients rebuild walls and pads exactly.
+    const x = Math.round(at[0] * 100) / 100;
+    const z = Math.round(at[2] * 100) / 100;
     if (Math.hypot(x - p.x, z - p.z) > def.range + 1) return 'too far';
     const half = this.world.terrain.half - 5;
     if (Math.abs(x) > half || Math.abs(z) > half) return 'out of bounds';
-    const ground = this.world.terrain.smoothHeight(x, z);
+    const ground = Math.round(this.world.terrain.smoothHeight(x, z) * 100) / 100;
     if (Math.abs(ground - p.y) > 3) return 'needs ground';
     for (const b of this.world.boxes) {
       const dx = x - b.cx;
@@ -405,12 +465,41 @@ export class CtfGame {
     }
     for (const s of this.structures)
       if (Math.hypot(s.x - x, s.z - z) < s.radius + 2) return 'too close to another structure';
-    return this.addStructure(StructureKind.MiniTurret, p.team, [x, ground, z], 0, p.id);
+    // Walls face the player; the yaw goes over the wire quantised, so use the quantised value.
+    const wallYaw = kind === StructureKind.ForceField ? dequantizeYaw(quantizeYaw(yaw)) : 0;
+    const s = this.addStructure(kind, p.team, [x, ground, z], wallYaw, p.id);
+    this.syncWorld();
+    return s;
   }
 
   /** Remove everything a player deployed (they left or changed loadout). */
   removeDeployed(playerId: number): void {
     this.structures = this.structures.filter((s) => s.owner !== playerId);
+    this.syncWorld();
+  }
+
+  /** Where a player respawns if their inventory beacon is up, else null. */
+  beaconFor(playerId: number): [number, number, number] | null {
+    const b = this.structures.find(
+      (s) => s.owner === playerId && s.kind === StructureKind.Beacon && s.online,
+    );
+    return b ? [b.x + 1.5, b.y + 0.2, b.z] : null;
+  }
+
+  /** Recompute which players enemy sensors see (map sensors need power; motion sensors don't). */
+  private stepSensors(players: readonly GamePlayer[]): void {
+    this.spotted.clear();
+    for (const s of this.structures) {
+      const range =
+        s.kind === StructureKind.Sensor || s.kind === StructureKind.MotionSensor
+          ? StructureTable.rows[STRUCTURE_KIND_NAMES[s.kind]!]!.range
+          : 0;
+      if (range <= 0 || !s.powered) continue;
+      for (const p of players) {
+        if (!p.alive || p.team === s.team || p.jammed || this.spotted.has(p.id)) continue;
+        if (Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z) <= range) this.spotted.add(p.id);
+      }
+    }
   }
 
   // ------------------------------------------------------------ scores
@@ -448,6 +537,7 @@ export class CtfGame {
   step(players: readonly GamePlayer[]): CtfEvent[] {
     const out: CtfEvent[] = [];
     this.stepClock(players, out);
+    this.stepSensors(players);
     if (this.phase === MatchPhase.Playing) {
       const byId = new Map(players.map((p) => [p.id, p]));
       for (const f of this.flags) this.stepFlag(f, players, byId, out);
@@ -484,6 +574,7 @@ export class CtfGame {
       this.sendHome(f);
     }
     this.structures = this.structures.filter((s) => s.owner < 0);
+    this.syncWorld();
     for (const s of this.structures) {
       s.health = s.maxHealth;
       s.online = true;
@@ -673,6 +764,8 @@ export class CtfGame {
         for (const p of players) {
           if (!p.alive || p.team === s.team) continue;
           const d = Math.hypot(p.x - mx, p.y + p.height * 0.5 - my, p.z - mz);
+          // Jammed players show up only close to the turret.
+          if (p.jammed && d > t.def.range * JAMMED_TURRET_RANGE) continue;
           if (d < bestD && this.visible(mx, my, mz, p.x, p.y + p.height * 0.6, p.z, d)) {
             bestD = d;
             t.target = p.id;
@@ -770,4 +863,31 @@ export function groundAt(world: MoveWorld, x: number, z: number, y = Infinity): 
     if (top > g && top <= y + 0.5) g = top;
   }
   return g;
+}
+
+/**
+ * Client side of the deployed world: rebuild walls and pads from a snapshot's
+ * structures when they change (yaw arrives quantised). Returns the new key;
+ * pass the previous one to skip unchanged snapshots.
+ */
+export function syncDeployedWorld(
+  world: MoveWorld,
+  structures: readonly {
+    kind: number;
+    online: boolean;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+  }[],
+  prevKey: string,
+): string {
+  const pieces = deployedPieces(
+    structures
+      .filter((s) => s.kind === StructureKind.ForceField || s.kind === StructureKind.JumpPad)
+      .map((s) => ({ ...s, yaw: dequantizeYaw(s.yaw) })),
+  );
+  const key = pieces.map((p) => `${p.kind}${p.x},${p.y},${p.z},${p.yaw}`).join(';');
+  if (key !== prevKey) setDeployed(world, pieces);
+  return key;
 }

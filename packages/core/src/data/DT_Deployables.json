@@ -1,8 +1,55 @@
 {
   "table": "DT_Deployables",
-  "description": "Deployable items, one per loadout, placed with the Deploy key. classes: armor bitmask (1 Light, 2 Medium, 4 Heavy). turret: row of DT_Turrets it becomes (-1 none, else row index).",
+  "description": "Deployable items, one per loadout, placed with the Deploy key. classes: armor bitmask (1 Light, 2 Medium, 4 Heavy). turret: row of DT_Turrets it becomes (-1 none). structure: structure kind it becomes when not a turret (5 MotionSensor, 6 Beacon, 7 RemoteStation, 8 ForceField, 9 JumpPad; -1 none). maxPerPlayer: how many a player may have out at once. range: how far in front of the player it can be placed (m).",
   "rows": {
-    "None": { "classes": 7, "turret": -1, "maxPerPlayer": 0, "range": 0 },
-    "MiniTurret": { "classes": 6, "turret": 1, "maxPerPlayer": 1, "range": 6 }
+    "None": {
+      "classes": 7,
+      "turret": -1,
+      "maxPerPlayer": 0,
+      "range": 0,
+      "structure": -1
+    },
+    "MiniTurret": {
+      "classes": 6,
+      "turret": 1,
+      "maxPerPlayer": 1,
+      "range": 6,
+      "structure": -1
+    },
+    "MotionSensor": {
+      "classes": 7,
+      "turret": -1,
+      "maxPerPlayer": 2,
+      "range": 6,
+      "structure": 5
+    },
+    "InventoryBeacon": {
+      "classes": 7,
+      "turret": -1,
+      "maxPerPlayer": 1,
+      "range": 6,
+      "structure": 6
+    },
+    "RemoteStation": {
+      "classes": 6,
+      "turret": -1,
+      "maxPerPlayer": 1,
+      "range": 6,
+      "structure": 7
+    },
+    "ForceField": {
+      "classes": 6,
+      "turret": -1,
+      "maxPerPlayer": 1,
+      "range": 8,
+      "structure": 8
+    },
+    "JumpPad": {
+      "classes": 3,
+      "turret": -1,
+      "maxPerPlayer": 1,
+      "range": 6,
+      "structure": 9
+    }
   }
 }

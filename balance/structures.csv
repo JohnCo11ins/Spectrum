@@ -2,3 +2,8 @@ name,health,onlineFraction,radius,height,range
 Generator,800,0.5,1.4,2.8,0
 Station,350,0.5,1.2,2.4,4
 Sensor,220,0.5,0.8,4,300
+MotionSensor,120,0.5,0.5,1.6,60
+Beacon,100,0.5,0.6,1.2,0
+RemoteStation,250,0.5,1,1.8,4
+ForceField,500,0.5,2,4,0
+JumpPad,150,0.5,1.6,0.4,0

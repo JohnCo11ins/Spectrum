@@ -18,6 +18,8 @@ import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
  * The client's own state is sent exactly (float64), because prediction compares
  * it bit for bit, as a mask of the fields that changed.
  *
+ * Protocol v6 widens structure kinds to 4 bits (deployables) and adds a
+ * spotted bit to player rows (team sensors).
  * Protocol v5 adds the match (phase, the tick the phase ends, captures, power,
  * winner, map votes) as one more delta row, and the scoreboard as rows per
  * player sent only when they change (an unchanged scoreboard costs two bytes).
@@ -53,6 +55,8 @@ export interface NetPlayer {
   energy: number;
   weapon: number;
   life: number;
+  /** Seen by the viewer's team sensors (enemies only; marked on the HUD). */
+  spotted?: boolean;
 }
 
 /** A base structure: generator, station, sensor or turret. */
@@ -178,7 +182,8 @@ function playerRow(p: NetPlayer): number[] {
       (ARMOR_CLASSES.indexOf(p.armor) << 1) |
       ((p.alive ? 1 : 0) << 3) |
       ((p.mode & 3) << 4) |
-      ((p.carrying ? 1 : 0) << 6),
+      ((p.carrying ? 1 : 0) << 6) |
+      ((p.spotted ? 1 : 0) << 7),
     clampI(p.x * POS_SCALE, 1 << 26),
     clampI(p.y * POS_SCALE, 1 << 26),
     clampI(p.z * POS_SCALE, 1 << 26),
@@ -203,6 +208,7 @@ function playerFromRow(id: number, r: readonly number[]): NetPlayer {
     alive: ((f >> 3) & 1) === 1,
     mode: (f >> 4) & 3,
     carrying: ((f >> 6) & 1) === 1,
+    spotted: ((f >> 7) & 1) === 1,
     x: r[1]! / POS_SCALE,
     y: r[2]! / POS_SCALE,
     z: r[3]! / POS_SCALE,
@@ -224,7 +230,7 @@ const STRUCTURE_WRAP = 1 << 2;
 
 function structureRow(s: NetStructure): number[] {
   return [
-    s.kind | (s.team << 3) | ((s.online ? 1 : 0) << 4) | ((s.powered ? 1 : 0) << 5),
+    (s.kind & 15) | (s.team << 4) | ((s.online ? 1 : 0) << 5) | ((s.powered ? 1 : 0) << 6),
     u8(s.health),
     s.yaw & 0xffff,
     s.pitch,
@@ -239,10 +245,10 @@ function structureFromRow(id: number, r: readonly number[]): NetStructure {
   const f = r[0]!;
   return {
     id,
-    kind: f & 7,
-    team: ((f >> 3) & 1) as 0 | 1,
-    online: ((f >> 4) & 1) === 1,
-    powered: ((f >> 5) & 1) === 1,
+    kind: f & 15,
+    team: ((f >> 4) & 1) as 0 | 1,
+    online: ((f >> 5) & 1) === 1,
+    powered: ((f >> 6) & 1) === 1,
     health: r[1]! / 255,
     yaw: r[2]!,
     pitch: r[3]!,

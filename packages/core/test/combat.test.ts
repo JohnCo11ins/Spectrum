@@ -301,3 +301,152 @@ describe('self-splash in the player sim', () => {
     expect(pred.stats.combatResyncs).toBe(0);
   });
 });
+
+describe('Sprint 6 weapon mechanics', () => {
+  /** A loadout with this weapon in slot 0 (class from the weapon's allowed classes). */
+  function withWeapon(name: string, armor: 'Light' | 'Medium' | 'Heavy') {
+    const l = defaultLoadout(armor);
+    l.weapons = [weaponId(name)];
+    return activeLoadout(l);
+  }
+  function fireFor(name: string, armor: 'Light' | 'Medium' | 'Heavy', ticks: number, held = ticks) {
+    const pa = armorMovement(armor);
+    const sim = createPlayerSim(spawn, pa, armorDef(armor).health, withWeapon(name, armor));
+    const ctx = { params: pa, world, dt: DT, owner: 2, loadout: withWeapon(name, armor) };
+    const shots: { tick: number; shot: Shot }[] = [];
+    for (let i = 1; i <= ticks; i++) {
+      const out: Shot[] = [];
+      stepPlayer(sim, frame(i, i <= held ? Btn.Fire : 0), ctx, out);
+      for (const s of out) shots.push({ tick: i, shot: s });
+    }
+    return { sim, shots };
+  }
+
+  it('Sizzler fires a burst of three per trigger pull, spaced by the gap, even after release', () => {
+    const def = WEAPONS[weaponId('Sizzler')]!;
+    const { shots } = fireFor('Sizzler', 'Medium', 30, 1);
+    expect(shots.map((s) => s.tick)).toEqual([1, 1 + def.burstGapTicks, 1 + 2 * def.burstGapTicks]);
+  });
+
+  it('Grinder fires only after spinning up, then at its full rate', () => {
+    const def = WEAPONS[weaponId('Grinder')]!;
+    const { shots } = fireFor('Grinder', 'Heavy', def.spinUpTicks + 30);
+    expect(shots[0]!.tick).toBe(def.spinUpTicks);
+    expect(shots.length).toBe(Math.ceil(31 / def.refireTicks));
+  });
+
+  it('Longshot drains energy and scales its power with what it drained', () => {
+    const def = WEAPONS[weaponId('Longshot')]!;
+    const full = fireFor('Longshot', 'Light', 1);
+    expect(full.shots[0]!.shot.power ?? 1).toBe(1);
+    const pa = armorMovement('Light');
+    const lo = withWeapon('Longshot', 'Light');
+    const sim = createPlayerSim(spawn, pa, 75, lo);
+    sim.move.energy = def.energyCost * 0.5;
+    const out: Shot[] = [];
+    stepPlayer(sim, frame(1, Btn.Fire), { params: pa, world, dt: DT, owner: 2, loadout: lo }, out);
+    expect(out[0]!.power).toBeCloseTo(0.5, 1);
+    expect(sim.move.energy).toBeLessThan(1);
+    // Under a quarter of the cost: no shot.
+    const sim2 = createPlayerSim(spawn, pa, 75, lo);
+    sim2.move.energy = def.energyCost * 0.2;
+    const out2: Shot[] = [];
+    stepPlayer(
+      sim2,
+      frame(1, Btn.Fire),
+      { params: pa, world, dt: DT, owner: 2, loadout: lo },
+      out2,
+    );
+    expect(out2.length).toBe(0);
+  });
+
+  it('Seeker turns toward a target inside its cone and ignores one outside', () => {
+    const SEEKER = weaponId('Seeker');
+    const def = WEAPONS[SEEKER]!;
+    const a = sky(0, 0);
+    const shot: Shot = {
+      owner: 1,
+      counter: 1,
+      weapon: SEEKER,
+      ox: a.x,
+      oy: a.y,
+      oz: a.z,
+      dx: 0,
+      dy: 0,
+      dz: -1,
+      vx: 0,
+      vy: 0,
+      vz: -def.projectileSpeed,
+    };
+    // 10 degrees off the heading, 120 m out, a little to the side: inside the cone.
+    const inCone = target(7, a.x + 20, a.y - 1, a.z - 115);
+    const pr = spawnProjectile(shot);
+    let hit = null;
+    for (let i = 0; i < 300 && !hit; i++) hit = stepProjectile(pr, world, [inCone], DT);
+    expect(hit?.direct).toBe(7);
+    // Directly to the side: outside the cone, flies straight past.
+    const side = target(8, a.x + 60, a.y - 1, a.z - 10);
+    const p2 = spawnProjectile(shot);
+    for (let i = 0; i < 120; i++) stepProjectile(p2, world, [side], DT);
+    expect(Math.abs(p2.x - a.x)).toBeLessThan(1e-6);
+  });
+
+  it('Tripwire rests, arms, then goes off when an enemy comes within its radius', () => {
+    const TRIP = weaponId('Tripwire');
+    const def = WEAPONS[TRIP]!;
+    const g = map.terrain.sample(0, 0);
+    const shot: Shot = {
+      owner: 1,
+      counter: 1,
+      weapon: TRIP,
+      ox: 0,
+      oy: g + 1,
+      oz: 0,
+      dx: 0,
+      dy: -1,
+      dz: 0,
+      vx: 0,
+      vy: -2,
+      vz: 0,
+    };
+    const mine = spawnProjectile(shot);
+    for (let i = 0; i < 60; i++) stepProjectile(mine, world, [], DT);
+    expect(mine.vx === 0 && mine.vy === 0 && mine.vz === 0).toBe(true);
+    const near = target(5, mine.x + def.proximityRadius * 0.6, g, mine.z);
+    // Not armed yet: the enemy close by doesn't set it off.
+    expect(mine.age).toBeLessThan(def.armTicks);
+    expect(stepProjectile(mine, world, [near], DT)).toBeNull();
+    while (mine.age < def.armTicks) stepProjectile(mine, world, [], DT);
+    const hit = stepProjectile(mine, world, [near], DT);
+    expect(hit?.direct).toBe(5);
+    expect(splash(hit!, [near])[0]!.damage).toBeGreaterThan(0);
+  });
+
+  it('Fizzle splash drains energy, falling off with distance', () => {
+    const FIZ = weaponId('Fizzle');
+    const def = WEAPONS[FIZ]!;
+    const a = sky();
+    const proj = spawnProjectile({
+      owner: 1,
+      counter: 1,
+      weapon: FIZ,
+      ox: a.x,
+      oy: a.y,
+      oz: a.z,
+      dx: 0,
+      dy: 0,
+      dz: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+    });
+    const impact = { projectile: proj, x: a.x, y: a.y, z: a.z, direct: -1, expired: false };
+    const [near, far] = splash(impact, [
+      target(2, a.x + 1, a.y - 1, a.z),
+      target(3, a.x + 7, a.y - 1, a.z),
+    ]);
+    expect(near!.drain).toBeGreaterThan(far!.drain);
+    expect(near!.drain).toBeLessThanOrEqual(def.energyDrain);
+    expect(far!.drain).toBeGreaterThan(0);
+  });
+});

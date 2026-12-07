@@ -27,6 +27,14 @@ export interface PackDef {
   energyRegenScale: number;
   jetForceScale: number;
   damageTakenScale: number;
+  /** Health regenerated per second, after REGEN_DELAY_TICKS without damage. */
+  healthRegen: number;
+  /** Grenades on top of the class's count. */
+  extraGrenades: number;
+  /** One grenade back every this many seconds while below the maximum (0: never). */
+  grenadeRefillSeconds: number;
+  /** 1: hidden from enemy sensors; turrets engage only up close. */
+  jammer: number;
 }
 
 export interface DeployableDef {
@@ -36,6 +44,8 @@ export interface DeployableDef {
   maxPerPlayer: number;
   /** Max distance in front of the player it can be placed (m). */
   range: number;
+  /** Structure kind it becomes when it is not a turret (StructureKind), or -1. */
+  structure: number;
 }
 
 export const ArmorTable = validateTable(armorTable as DataTable<ArmorDef>, {
@@ -52,12 +62,17 @@ export const PackTable = validateTable(packTable as DataTable<PackDef>, {
   energyRegenScale: [0, 3],
   jetForceScale: [0, 3],
   damageTakenScale: [0, 2],
+  healthRegen: [0, 50],
+  extraGrenades: [0, 5],
+  grenadeRefillSeconds: [0, 300],
+  jammer: [0, 1],
 });
 export const DeployableTable = validateTable(deployTable as DataTable<DeployableDef>, {
   classes: [0, 7],
   turret: [-1, 16],
   maxPerPlayer: [0, 5],
   range: [0, 20],
+  structure: [-1, 15],
 });
 
 export const PACK_NAMES = Object.keys(PackTable.rows);
@@ -105,6 +120,10 @@ export interface ActiveLoadout {
   weapons: readonly number[];
   grenade: number;
   grenades: number;
+  /** Pack health regeneration (shared step, so prediction keeps it). */
+  regen?: { perTick: number; maxHealth: number };
+  /** Pack grenade refill: ticks per grenade (0: none). */
+  refillTicks?: number;
   /**
    * Self-splash in the player simulation (protocol v5): the player's own
    * explosive shots are flown inside their sim, and their splash on the
@@ -122,12 +141,22 @@ export interface SelfSplash {
   maxHealth: number;
 }
 
-export function activeLoadout(l: Loadout, selfSplash = false): ActiveLoadout {
+/** Ticks without damage before pack regeneration starts (4 s). */
+export const REGEN_DELAY_TICKS = 240;
+
+export function activeLoadout(l: Loadout, selfSplash = false, tickRate = 60): ActiveLoadout {
   const def = armorDef(l.armor);
+  const pack = PACKS[l.pack] ?? PACKS[0]!;
   return {
     weapons: l.weapons,
     grenade: l.grenade,
-    grenades: l.grenade >= 0 ? def.grenades : 0,
+    grenades: l.grenade >= 0 ? def.grenades + pack.extraGrenades : 0,
+    ...(pack.healthRegen > 0
+      ? { regen: { perTick: pack.healthRegen / tickRate, maxHealth: def.health } }
+      : {}),
+    ...(pack.grenadeRefillSeconds > 0 && l.grenade >= 0
+      ? { refillTicks: Math.round(pack.grenadeRefillSeconds * tickRate) }
+      : {}),
     ...(selfSplash
       ? {
           self: {

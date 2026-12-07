@@ -56,6 +56,7 @@ import {
   type Target,
   type WelcomeMsg,
   matchFromSnapshot,
+  syncDeployedWorld,
 } from '@spectrum/core';
 
 const mapCache = new Map<string, { map: LoadedMap; world: MoveWorld }>();
@@ -204,6 +205,7 @@ export class BotClient {
   private pingId = 0;
   private predictor: Predictor | null = null;
   private world: MoveWorld | null = null;
+  private deployedKey = '';
   private recent: InputFrame[] = [];
   private life = -1;
   private closing = false;
@@ -316,6 +318,7 @@ export class BotClient {
         const { map, world } = getMap(msg.mapId);
         this.stats.checksumOk = map.checksum === msg.terrainChecksum;
         this.world = world;
+        this.deployedKey = '';
         this.mapId = msg.mapId;
         this.match = msg.match;
         this.loadout = msg.loadout;
@@ -328,6 +331,7 @@ export class BotClient {
         const { map, world } = getMap(msg.mapId);
         this.stats.checksumOk = this.stats.checksumOk && map.checksum === msg.terrainChecksum;
         this.world = world;
+        this.deployedKey = '';
         this.mapId = msg.mapId;
         this.mapChanges++;
         if (this.predictor) this.predictor.world = world;
@@ -419,6 +423,8 @@ export class BotClient {
   }
 
   private onSnapshot(snap: SnapshotPacket): void {
+    if (this.world)
+      this.deployedKey = syncDeployedWorld(this.world, snap.structures, this.deployedKey);
     this.stats.snapshots++;
     this.snapshotBytes += snap.bytes;
     this.lastSnapshot = snap;

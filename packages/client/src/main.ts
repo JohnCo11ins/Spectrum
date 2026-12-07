@@ -54,6 +54,7 @@ import {
   type Loadout,
   type MoveState,
   type Shot,
+  syncDeployedWorld,
 } from '@spectrum/core';
 import { Palette } from './render/palette.js';
 import { createSky } from './render/sky.js';
@@ -302,6 +303,8 @@ let player: LocalPlayer | null = null;
 let selfAvatar: Avatar | null = null;
 let ghostAvatar: Avatar | null = null;
 let conn: Connection | null = null;
+/** Key of the deployed walls and pads last applied to the world (syncDeployedWorld). */
+let deployedKey = '';
 let offlineSpawn = map.spawns.find((s) => s.team === 0)!.position;
 
 function createPlayer(
@@ -628,6 +631,7 @@ function setMap(id: string): void {
   });
   map = loadMap(Maps[id]!);
   world = worldFromMap(map);
+  deployedKey = '';
   terrainView = createTerrain(map.terrain, sunDir);
   terrainView.setSlopeBands(flags.get(FLAG_SLOPE_BANDS.name));
   dressing = createDressing(map, quality.scatter);
@@ -669,6 +673,8 @@ function connect(): void {
   };
   c.onSnapshot = (s) => {
     players.apply(s.tick, s.players);
+    // Deployed walls and pads are part of the movement world: update it before reconciling.
+    deployedKey = syncDeployedWorld(world, s.structures, deployedKey);
     if (s.self && player) player.onServerState(s.self);
     bases.apply(s.structures, s.flags);
     combatFx.applySnapshot(s.tick, s.newProjectiles, s.projectiles, c.welcome?.playerId ?? -1);

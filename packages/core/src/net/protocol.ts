@@ -22,7 +22,7 @@
 import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
 import type { Loadout } from '../combat/armor.js';
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /** Input frames per `input` message: the newest plus redundant copies of the previous ones. */
 export const INPUT_REDUNDANCY = 4;

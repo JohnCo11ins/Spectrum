@@ -15,6 +15,15 @@ between `splashMinScale` and 100% of the damage depending on distance.
 | HandGrenade | explosive | 60 | 0.8 | 2 hits · 0.8 s | 2 hits · 0.8 s | 4 hits · 2.3 s |
 | BaseTurretBolt | energy | 12 | 0.5 | 7 hits · 3 s | 10 hits · 4.5 s | 14 hits · 6.5 s |
 | MiniTurretBolt | energy | 7 | 0.3 | 11 hits · 3.3 s | 16 hits · 5 s | 24 hits · 7.7 s |
+| Sizzler | energy | 16 | 0.9 | 5 hits · 3.6 s | 7 hits · 5.4 s | 11 hits · 9 s |
+| Longshot | energy | 80 | 1.2 | 1 hit · 0 s | 2 hits · 1.2 s | 3 hits · 2.4 s |
+| Seeker | explosive | 70 | 2.5 | 1 hit · 0 s | 2 hits · 2.5 s | 3 hits · 5 s |
+| Pip | energy | 14 | 0.3 | 6 hits · 1.3 s | 8 hits · 1.8 s | 12 hits · 2.8 s |
+| Zapper | energy | 35 | 0.8 | 3 hits · 1.7 s | 4 hits · 2.5 s | 5 hits · 3.3 s |
+| Grinder | bullet | 8 | 0.1 | 10 hits · 0.5 s | 14 hits · 0.7 s | 18 hits · 0.9 s |
+| Shove | explosive | 8 | 0.8 | 9 hits · 6 s | 14 hits · 9.8 s | 23 hits · 16.5 s |
+| Fizzle | energy | 15 | 0.8 | 5 hits · 3 s | 8 hits · 5.3 s | 11 hits · 7.5 s |
+| Tripwire | explosive | 75 | 1 | 1 hit · 0 s | 2 hits · 1 s | 3 hits · 2 s |
 
 ## Splash
 
@@ -26,17 +35,31 @@ between `splashMinScale` and 100% of the damage depending on distance.
 | HandGrenade | 8 | 12 | 40% | 1600 |
 | BaseTurretBolt | 3 | 3.6 | 0% | 350 |
 | MiniTurretBolt | 2 | 2.1 | 0% | 120 |
+| Sizzler | 1.5 | 8 | 0% | 150 |
+| Seeker | 5 | 14 | 50% | 1200 |
+| Shove | 10 | 2.4 | 20% | 4200 |
+| Fizzle | 9 | 4.5 | 30% | 300 |
+| Tripwire | 7 | 15 | 40% | 1800 |
 
 ## Structures
 
 Seconds of sustained direct fire to take a structure from full health to destroyed (one attacker).
 
-| Weapon | Generator | Station | Sensor | BaseTurret | MiniTurret |
-| --- | --- | --- | --- | --- | --- |
-| Ringer | 17.6 | 7.7 | 4.8 | 8.8 | 2.6 |
-| Buzzline | 9.5 | 4.2 | 2.6 | 4.8 | 1.4 |
-| Bouncer | 14.2 | 6.2 | 3.9 | 7.1 | 2.1 |
-| BigThump | 13.3 | 5.8 | 3.7 | 6.7 | 2 |
-| HandGrenade | 10 | 4.4 | 2.8 | 5 | 1.5 |
+| Weapon | Generator | Station | Sensor | MotionSensor | Beacon | RemoteStation | ForceField | JumpPad | BaseTurret | MiniTurret |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Ringer | 17.6 | 7.7 | 4.8 | 2.6 | 2.2 | 5.5 | 11 | 3.3 | 8.8 | 2.6 |
+| Buzzline | 9.5 | 4.2 | 2.6 | 1.4 | 1.2 | 3 | 6 | 1.8 | 4.8 | 1.4 |
+| Bouncer | 14.2 | 6.2 | 3.9 | 2.1 | 1.8 | 4.4 | 8.9 | 2.7 | 7.1 | 2.1 |
+| BigThump | 13.3 | 5.8 | 3.7 | 2 | 1.7 | 4.2 | 8.3 | 2.5 | 6.7 | 2 |
+| HandGrenade | 10 | 4.4 | 2.8 | 1.5 | 1.3 | 3.1 | 6.3 | 1.9 | 5 | 1.5 |
+| Sizzler | 45 | 19.7 | 12.4 | 6.8 | 5.6 | 14.1 | 28.1 | 8.4 | 22.5 | 6.8 |
+| Longshot | 12 | 5.3 | 3.3 | 1.8 | 1.5 | 3.7 | 7.5 | 2.3 | 6 | 1.8 |
+| Seeker | 28.6 | 12.5 | 7.9 | 4.3 | 3.6 | 8.9 | 17.9 | 5.4 | 14.3 | 4.3 |
+| Pip | 14.3 | 6.3 | 3.9 | 2.1 | 1.8 | 4.5 | 8.9 | 2.7 | 7.1 | 2.1 |
+| Zapper | 19 | 8.3 | 5.2 | 2.9 | 2.4 | 6 | 11.9 | 3.6 | 9.5 | 2.9 |
+| Grinder | 5 | 2.2 | 1.4 | 0.8 | 0.6 | 1.6 | 3.1 | 0.9 | 2.5 | 0.8 |
+| Shove | 75 | 32.8 | 20.6 | 11.3 | 9.4 | 23.4 | 46.9 | 14.1 | 37.5 | 11.3 |
+| Fizzle | 40 | 17.5 | 11 | 6 | 5 | 12.5 | 25 | 7.5 | 20 | 6 |
+| Tripwire | 10.7 | 4.7 | 2.9 | 1.6 | 1.3 | 3.3 | 6.7 | 2 | 5.3 | 1.6 |
 
 Repair: PatchBeam restores 60 health per second; a destroyed Generator comes back online after 6.7 s (50% health).
