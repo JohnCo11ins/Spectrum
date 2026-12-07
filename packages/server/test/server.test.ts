@@ -175,7 +175,10 @@ describe('authoritative movement', () => {
     expect(a.stats.inputsSent).toBeGreaterThan(100);
     expect(a.stats.maxServerSpeed).toBeGreaterThan(5);
     expect(a.stats.predictionChecks).toBeGreaterThan(30);
-    expect(a.stats.corrections).toBe(0);
+    // Exact, unless the test process stalled for 200 ms+ (busy CI runner): then the server
+    // steps the silent player with an idle input, and each such step costs one correction.
+    const idle = server!.player(w.playerId)!.stats.idleStepsAfterInput;
+    expect(a.stats.corrections).toBeLessThanOrEqual(idle);
   });
 
   it('keeps simulating a client that sends no input (no floating players)', async () => {

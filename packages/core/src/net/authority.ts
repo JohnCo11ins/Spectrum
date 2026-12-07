@@ -28,6 +28,8 @@ export interface AuthorityStats {
   overflow: number;
   /** Steps taken with an idle input because the client went quiet. */
   idleSteps: number;
+  /** ...of which after the first input arrived: each forces the client to correct once. */
+  idleStepsAfterInput: number;
 }
 
 /**
@@ -44,7 +46,13 @@ export class MovementAuthority {
   lastInput: InputFrame = emptyInput(0);
   /** Respawn counter. */
   life = 0;
-  readonly stats: AuthorityStats = { applied: 0, stale: 0, overflow: 0, idleSteps: 0 };
+  readonly stats: AuthorityStats = {
+    applied: 0,
+    stale: 0,
+    overflow: 0,
+    idleSteps: 0,
+    idleStepsAfterInput: 0,
+  };
   private queue: InputFrame[] = [];
   private newestSeq = -1;
   private tokens: number;
@@ -122,6 +130,7 @@ export class MovementAuthority {
       onStep?.(e, idle);
       this.tokens--;
       this.stats.idleSteps++;
+      if (this.newestSeq !== -1) this.stats.idleStepsAfterInput++;
       return 1;
     }
     return 0;
