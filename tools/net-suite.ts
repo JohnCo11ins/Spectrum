@@ -72,7 +72,7 @@ const report: Row[] = [];
 
 for (const sc of scenarios) {
   console.log(`\n== ${sc.name}: ${botCount} bots, ${seconds}s, ${JSON.stringify(sc.conditions)}`);
-  const server = await spawnServer();
+  const server = await spawnServer({ MAP: 'test_terrain' });
   let stopping = false;
   let crashed = false;
   void server.exited.then(() => (crashed = !stopping));

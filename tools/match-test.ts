@@ -1,0 +1,182 @@
+/**
+ * CTF match load test (Sprint 4). A full 32-player Capture the Flag match on
+ * the built dedicated server: in-process bots fill the server and a few
+ * networked BotClients (same CTF brain) take their slots, so the snapshot path
+ * is measured at full size. Fails on the Gate thresholds.
+ *
+ *   npm run test:match                     # PR: 32 players, 90 s on Frostline
+ *   MATCH_SOAK=1 npm run test:match        # nightly: a whole 20-minute match
+ *
+ * Env: MATCH_PLAYERS (32), MATCH_CLIENTS (networked, 6), MATCH_SECONDS, MATCH_SOAK, MAP.
+ */
+import { appendFileSync } from 'node:fs';
+import { BotClient } from '@spectrum/testkit';
+import { netConfig } from '@spectrum/core';
+import { Checks, sleep, spawnServer, writeArtifact } from './lib.js';
+
+const soak = process.env.MATCH_SOAK === '1';
+const players = Number(process.env.MATCH_PLAYERS ?? 32);
+const clientCount = Number(process.env.MATCH_CLIENTS ?? 6);
+const seconds = Number(process.env.MATCH_SECONDS ?? (soak ? 1260 : 90));
+const map = process.env.MAP ?? 'ctf_frostline';
+
+const LIMITS = {
+  minTickRateFraction: 0.95,
+  /** One core of the CI runner; the 16.6 ms frame is the hard limit, 4 ms our budget. */
+  p99TickMs: 4,
+  maxTickMs: 33,
+  /** Downstream per player at 30 Hz snapshots (TDD bandwidth budget). */
+  kbitPerPlayer: 256,
+};
+
+const net = netConfig();
+const c = new Checks();
+console.log(`== CTF match: ${map}, ${players} players (${clientCount} networked), ${seconds}s`);
+const server = await spawnServer({
+  MAP: map,
+  BOTS: String(players),
+  MATCH_WARMUP: '5',
+});
+let stopping = false;
+let crashed = false;
+void server.exited.then(() => (crashed = !stopping));
+
+type Status = {
+  achievedTickRate: number;
+  p99TickMs: number;
+  maxTickMs: number;
+  bytesOutPerSec: number;
+  avgSnapshotBytes: number;
+  players: number;
+  bots: number;
+  projectiles: number;
+  kills: number;
+  phase: string;
+  captures: [number, number];
+  matchesPlayed: number;
+  flagTakes: number;
+  structuresDestroyed: number;
+  structuresRestored: number;
+};
+const status: Status[] = [];
+const clients = Array.from(
+  { length: clientCount },
+  (_, i) =>
+    new BotClient({
+      url: server.url,
+      name: `Net${i + 1}`,
+      behaviour: 'ctf',
+      armor: (['Light', 'Medium', 'Heavy'] as const)[i % 3],
+      conditions: { latencyMs: 60, jitterMs: 10, loss: 0.005, seed: 300 + i },
+    }),
+);
+let maxProjectiles = 0;
+try {
+  await Promise.all(clients.map((b) => b.connect()));
+  const t0 = Date.now();
+  const end = t0 + seconds * 1000;
+  let nextLog = t0 + 30_000;
+  while (Date.now() < end && !crashed) {
+    await sleep(Math.min(3000, end - Date.now()));
+    if (crashed) break;
+    const s: Status = await (await fetch(`http://127.0.0.1:${server.port}/status`)).json();
+    status.push(s);
+    maxProjectiles = Math.max(maxProjectiles, s.projectiles);
+    if (Date.now() >= nextLog) {
+      nextLog += soak ? 60_000 : 30_000;
+      console.log(
+        `  ${Math.round((Date.now() - t0) / 1000)}s ${s.phase}: ${s.achievedTickRate.toFixed(1)} Hz, ` +
+          `p99 ${s.p99TickMs.toFixed(2)} ms, ${s.players} players, ${s.projectiles} projectiles, ` +
+          `${s.kills} kills, takes ${s.flagTakes}, caps ${s.captures.join('-')}, ` +
+          `destroyed ${s.structuresDestroyed}, snapshot ${s.avgSnapshotBytes.toFixed(0)} B`,
+      );
+    }
+  }
+  const ok = status.slice(2); // skip start-up
+  const minRate = Math.min(...ok.map((s) => s.achievedTickRate));
+  const p99 = Math.max(...ok.map((s) => s.p99TickMs));
+  const maxTick = Math.max(...ok.map((s) => s.maxTickMs));
+  const last = status[status.length - 1]!;
+  const kbps = (Math.max(...ok.map((s) => s.bytesOutPerSec)) * 8) / 1000 / clientCount;
+  const avgSnap = ok.reduce((a, s) => a + s.avgSnapshotBytes, 0) / Math.max(1, ok.length);
+  const clientSnap =
+    clients.reduce((a, b) => a + b.snapshotBytes / Math.max(1, b.stats.snapshots), 0) / clientCount;
+  const row = {
+    map,
+    players,
+    networked: clientCount,
+    seconds,
+    minTickRate: minRate,
+    p99TickMs: p99,
+    maxTickMs: maxTick,
+    maxProjectiles,
+    kbitPerPlayer: kbps,
+    avgSnapshotBytes: avgSnap,
+    clientAvgSnapshotBytes: clientSnap,
+    kills: last.kills,
+    flagTakes: last.flagTakes,
+    captures: last.captures,
+    structuresDestroyed: last.structuresDestroyed,
+    structuresRestored: last.structuresRestored,
+    matchesPlayed: last.matchesPlayed,
+    phase: last.phase,
+  };
+  console.log('  ' + JSON.stringify(row));
+
+  c.check('server did not crash', !crashed);
+  c.check(
+    'every networked client stayed connected',
+    clients.every((b) => !b.stats.closedUnexpectedly && b.stats.rejects.length === 0),
+  );
+  c.check(`server held ${players} players`, last.players === players, `${last.players}`);
+  c.check(
+    `server held ${net.tickRate} Hz`,
+    minRate >= net.tickRate * LIMITS.minTickRateFraction,
+    `min ${minRate.toFixed(1)} Hz`,
+  );
+  c.check(`tick p99 under ${LIMITS.p99TickMs} ms`, p99 < LIMITS.p99TickMs, `${p99.toFixed(2)} ms`);
+  c.check(`no hitch over ${LIMITS.maxTickMs} ms`, maxTick < LIMITS.maxTickMs, `${maxTick.toFixed(1)} ms`);
+  c.check(
+    `downstream under ${LIMITS.kbitPerPlayer} kbit/s per player`,
+    kbps < LIMITS.kbitPerPlayer,
+    `${kbps.toFixed(0)} kbit/s, ${avgSnap.toFixed(0)} B/snapshot`,
+  );
+  c.check(
+    'the match started',
+    status.some((s) => s.phase === 'playing'),
+  );
+  c.check('players fought', last.kills > 0, `${last.kills} kills, ${maxProjectiles} projectiles`);
+  if (soak) {
+    c.check(
+      'the match was contested (flag takes or a generator down)',
+      last.flagTakes + last.structuresDestroyed > 0,
+    );
+    c.check('the match ran to its end', last.matchesPlayed >= 1);
+  }
+  writeArtifact(soak ? 'match-soak.json' : 'match-test.json', {
+    limits: LIMITS,
+    result: row,
+    checks: c.results,
+  });
+  const table = [
+    '| Players | Min Hz | p99 tick | Max tick | Peak projectiles | kbit/s/player | Snapshot B | Kills | Takes | Caps | Gens down |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    `| ${players} | ${minRate.toFixed(1)} | ${p99.toFixed(2)} ms | ${maxTick.toFixed(1)} ms | ${maxProjectiles} | ${kbps.toFixed(0)} | ${avgSnap.toFixed(0)} | ${last.kills} | ${last.flagTakes} | ${last.captures.join('-')} | ${last.structuresDestroyed} |`,
+  ].join('\n');
+  writeArtifact(soak ? 'match-soak.md' : 'match-test.md', table + '\n');
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### CTF match\n\n${table}\n\n`);
+  console.log('\n' + table);
+} catch (e) {
+  c.check('match ran', false, String(e));
+} finally {
+  for (const b of clients) b.close();
+  stopping = true;
+  server.proc.kill('SIGTERM');
+  await server.exited;
+}
+if (!c.ok) {
+  console.error('\nMATCH TEST FAILED');
+  process.exit(1);
+}
+console.log('\nmatch test passed');

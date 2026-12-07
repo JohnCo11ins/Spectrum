@@ -10,7 +10,8 @@ import {
   PROTOCOL_VERSION,
   armorDef,
   armorMovement,
-  decodeSnapshot,
+  PLAYER_PACKED_LENGTH,
+  SnapshotDecoder,
   loadMap,
   packPlayer,
   quantizePitch,
@@ -52,7 +53,7 @@ describe('GameServer', () => {
       expect([...bot.roster.values()].map((p) => p.name).sort()).toEqual(['Alpha', 'Bravo']);
       // Snapshots carry the other player; our own state comes separately, exact.
       expect(bot.lastSnapshot!.players).toHaveLength(1);
-      expect(bot.lastSnapshot!.self!.s).toHaveLength(23);
+      expect(bot.lastSnapshot!.self!.s).toHaveLength(PLAYER_PACKED_LENGTH);
     }
     expect(server!.stats().players).toBe(2);
   });
@@ -137,12 +138,13 @@ describe('keepalive', () => {
     const ws = new WebSocket(url);
     let snapshots = 0;
     let closed = false;
+    const dec = new SnapshotDecoder();
     ws.on('open', () =>
       ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, name: 'Tabbed' })),
     );
     ws.on('message', (d, isBinary) => {
       if (!isBinary) return;
-      const snap = decodeSnapshot(d as Buffer)!;
+      const snap = dec.decode(d as Buffer)!;
       if (++snapshots % 10 === 0) ws.send(JSON.stringify({ t: 'ack', tick: snap.tick }));
     });
     ws.on('close', () => (closed = true));
@@ -283,14 +285,14 @@ describe('combat', () => {
     state.armed = false;
     const hits = victim.events.filter((e) => e.k === 'hit' && e.v === victim.playerId);
     expect(hits.length).toBeGreaterThanOrEqual(2);
-    expect(hits[0]).toMatchObject({ a: shooter.playerId, w: 0, dmg: 50, direct: true });
+    expect(hits[0]).toMatchObject({ a: shooter.playerId, w: 0, dmg: 55, direct: true });
     expect(victim.events.find((e) => e.k === 'kill')).toMatchObject({
       a: shooter.playerId,
       v: victim.playerId,
     });
     expect(shooter.stats.kills).toBe(1);
     expect(server!.player(victim.playerId)!.sim.combat.alive).toBe(false);
-    // Dead players respawn after DT_ArmorCombat.respawnTicks (3 s).
+    // Dead players respawn after DT_Armor.respawnTicks (3 s).
     await wait(3400);
     const v = server!.player(victim.playerId)!;
     expect(v.sim.combat.alive).toBe(true);

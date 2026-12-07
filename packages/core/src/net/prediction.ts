@@ -84,6 +84,10 @@ export class Predictor {
     this.ctx.loadout = l;
   }
 
+  set world(w: MoveWorld) {
+    this.ctx.world = w;
+  }
+
   /** Predict one input. Shots fired by it are pushed into `shots`. */
   apply(input: InputFrame, shots: Shot[] | null = null): StepEvents {
     const e = stepPlayer(this.sim, input, this.ctx, shots);
