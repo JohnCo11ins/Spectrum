@@ -32,6 +32,8 @@ jobs:
       - run: npm ci
       - name: Format
         run: npm run format:check
+      - name: Balance tables match the spreadsheets
+        run: npm run balance:check
       - name: Typecheck
         run: npm run typecheck
       - name: Unit and integration tests
@@ -103,6 +105,28 @@ jobs:
         if: always()
         with:
           name: net-suite-${{ matrix.scenario }}
+          path: artifacts/
+          if-no-files-found: ignore
+
+  ctf-match:
+    # Sprint 4: a 32-player CTF match on Frostline holds 60 Hz within the bandwidth budget
+    name: ctf-match
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @spectrum/server
+      - name: CTF match (32 players, 90 s)
+        run: npm run test:match
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctf-match
           path: artifacts/
           if-no-files-found: ignore
 

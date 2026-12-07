@@ -31,7 +31,13 @@ if (unknown.length) log.warn('unknown flags ignored', { unknown });
 
 const server = new GameServer({
   port: Number(process.env.PORT ?? 7777),
-  mapId: process.env.MAP ?? 'test_terrain',
+  mapId: process.env.MAP ?? 'ctf_frostline',
+  // BOTS=32 fills empty slots with in-process bots that leave as people join.
+  bots: Number(process.env.BOTS ?? 0),
+  // STRUCTURES=0 leaves out generators, stations, turrets and sensors (netcode tests).
+  noStructures: process.env.STRUCTURES === '0',
+  // MATCH_WARMUP=5 shortens warm-up (seconds) for tests and local play.
+  ...(process.env.MATCH_WARMUP ? { ctf: { warmupSeconds: Number(process.env.MATCH_WARMUP) } } : {}),
   flags,
   log,
   // RECORD_DIR=recordings saves every player life's inputs for bug replays (tools/replay-recording.ts).

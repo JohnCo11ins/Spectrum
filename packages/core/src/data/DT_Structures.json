@@ -1,0 +1,27 @@
+{
+  "table": "DT_Structures",
+  "description": "Base structures. A structure is destroyed at 0 health and comes back online once repaired to onlineFraction of max. Sizes in m (hit capsule). Generated from balance/structures.csv by `npm run balance:export`; edit the CSV, not this file.",
+  "rows": {
+    "Generator": {
+      "health": 800,
+      "onlineFraction": 0.5,
+      "radius": 1.4,
+      "height": 2.8,
+      "range": 0
+    },
+    "Station": {
+      "health": 350,
+      "onlineFraction": 0.5,
+      "radius": 1.2,
+      "height": 2.4,
+      "range": 4
+    },
+    "Sensor": {
+      "health": 220,
+      "onlineFraction": 0.5,
+      "radius": 0.8,
+      "height": 4,
+      "range": 300
+    }
+  }
+}

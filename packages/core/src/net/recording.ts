@@ -2,7 +2,7 @@ import { decodeInputs, encodeInputs } from '../movement/ghost.js';
 import type { InputFrame } from '../movement/input.js';
 import { MoveMode } from '../movement/movement.js';
 import type { ArmorClass, ArmorMovement } from '../movement/params.js';
-import { armorCombat } from '../combat/weapons.js';
+import { armorDef, type ActiveLoadout } from '../combat/armor.js';
 import type { MoveWorld } from '../movement/world.js';
 import { packPlayer, stepPlayer, unpackPlayer, type PlayerSim } from '../sim/player.js';
 
@@ -14,6 +14,10 @@ export interface ExternalChange {
   dvy: number;
   dvz: number;
   damage: number;
+  /** Health restored (repair beam). */
+  heal?: number;
+  /** New flag-carrying state (0/1). */
+  carry?: number;
 }
 
 /**
@@ -29,6 +33,7 @@ export interface InputRecording {
   owner: number;
   tickRate: number;
   params: ArmorMovement;
+  loadout?: ActiveLoadout;
   start: number[];
   frames: string;
   changes: ExternalChange[];
@@ -48,6 +53,7 @@ export class InputRecorder {
     readonly owner: number,
     readonly tickRate: number,
     readonly params: ArmorMovement,
+    readonly loadout: ActiveLoadout | undefined,
     /** Frames kept before the recording restarts from the current state (2 minutes at 60 Hz). */
     private readonly maxFrames = 7200,
   ) {}
@@ -64,8 +70,8 @@ export class InputRecorder {
     this.frames.push(f);
   }
 
-  change(dvx: number, dvy: number, dvz: number, damage: number): void {
-    this.changes.push({ step: this.frames.length, dvx, dvy, dvz, damage });
+  change(c: Omit<ExternalChange, 'step'>): void {
+    this.changes.push({ step: this.frames.length, ...c });
   }
 
   get length(): number {
@@ -80,6 +86,7 @@ export class InputRecorder {
       owner: this.owner,
       tickRate: this.tickRate,
       params: { ...this.params },
+      ...(this.loadout ? { loadout: this.loadout } : {}),
       start: this.start,
       frames: encodeInputs(this.frames),
       changes: [...this.changes],
@@ -97,8 +104,9 @@ export class InputRecorder {
  */
 export function applyChange(
   sim: PlayerSim,
-  c: { dvx: number; dvy: number; dvz: number; damage: number },
+  c: Omit<ExternalChange, 'step'>,
   respawnTicks: number,
+  maxHealth = Infinity,
 ): void {
   const m = sim.move;
   m.vx += c.dvx;
@@ -114,20 +122,30 @@ export function applyChange(
       sim.combat.health = 0;
       sim.combat.alive = false;
       sim.combat.respawnTicks = respawnTicks;
+      sim.combat.carrying = 0;
     }
   }
+  if (c.heal && sim.combat.alive)
+    sim.combat.health = Math.min(maxHealth, sim.combat.health + c.heal);
+  if (c.carry !== undefined && sim.combat.alive) sim.combat.carrying = c.carry;
 }
 
 /** Re-simulate a recording. Returns the final state; compare with `rec.end`. */
 export function replayRecording(rec: InputRecording, world: MoveWorld): PlayerSim {
   const sim = unpackPlayer(rec.start);
   const frames = decodeInputs(rec.frames);
-  const ctx = { params: rec.params, world, dt: 1 / rec.tickRate, owner: rec.owner };
-  const respawn = armorCombat(rec.armor).respawnTicks;
+  const ctx = {
+    params: rec.params,
+    world,
+    dt: 1 / rec.tickRate,
+    owner: rec.owner,
+    ...(rec.loadout ? { loadout: rec.loadout } : {}),
+  };
+  const { respawnTicks: respawn, health } = armorDef(rec.armor);
   let ci = 0;
   for (let i = 0; i <= frames.length; i++) {
     while (ci < rec.changes.length && rec.changes[ci]!.step === i)
-      applyChange(sim, rec.changes[ci++]!, respawn);
+      applyChange(sim, rec.changes[ci++]!, respawn, health);
     if (i < frames.length) stepPlayer(sim, frames[i]!, ctx, null);
   }
   return sim;

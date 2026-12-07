@@ -1,0 +1,8 @@
+{
+  "table": "DT_Deployables",
+  "description": "Deployable items, one per loadout, placed with the Deploy key. classes: armor bitmask (1 Light, 2 Medium, 4 Heavy). turret: row of DT_Turrets it becomes (-1 none, else row index).",
+  "rows": {
+    "None": { "classes": 7, "turret": -1, "maxPerPlayer": 0, "range": 0 },
+    "MiniTurret": { "classes": 6, "turret": 1, "maxPerPlayer": 1, "range": 6 }
+  }
+}

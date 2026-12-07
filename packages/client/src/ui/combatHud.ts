@@ -21,12 +21,22 @@ export class CombatHud {
   private vignette = el('div', 'hud-damage');
   private feed = el('div', 'hud-feed');
   private death = el('div', 'hud-death');
+  private grenadeEl = el('div', 'hud-grenades');
   private hitT = 0;
   private dmgT = 0;
   private audio: AudioContext | null = null;
 
-  constructor(loadout: readonly number[]) {
-    loadout.forEach((w, i) => {
+  constructor() {
+    this.death.className = 'hidden';
+    this.setVisible(false);
+  }
+
+  /** Rebuild the weapon slots for a loadout (spawn, station). */
+  setLoadout(weapons: readonly number[], grenade: number): void {
+    this.slots.innerHTML = '';
+    this.slotEls = [];
+    this.grenadeName = grenade >= 0 ? (WEAPON_NAMES[grenade] ?? '') : '';
+    weapons.forEach((w, i) => {
       const root = document.createElement('div');
       root.className = 'slot';
       root.innerHTML = `<span class="key">${i + 1}</span> ${WEAPON_NAMES[w] ?? '?'}`;
@@ -36,12 +46,13 @@ export class CombatHud {
       this.slots.appendChild(root);
       this.slotEls.push({ root, cd });
     });
-    this.death.className = 'hidden';
-    this.setVisible(false);
   }
+  private grenadeName = '';
+  /** Grenades the class carries (empty pips). */
+  grenadeMax = 0;
 
   setVisible(v: boolean): void {
-    for (const e of [this.health, this.slots]) e.classList.toggle('hidden', !v);
+    for (const e of [this.health, this.slots, this.grenadeEl]) e.classList.toggle('hidden', !v);
   }
 
   /** We hit someone: flash the marker (bigger and red on a kill) and tick. */
@@ -93,6 +104,9 @@ export class CombatHud {
         : 0;
       s.cd.style.width = `${Math.min(1, cd) * 100}%`;
     });
+    this.grenadeEl.innerHTML = this.grenadeName
+      ? `<span class="key">G</span> ${'●'.repeat(c.grenades)}${'○'.repeat(Math.max(0, this.grenadeMax - c.grenades))}`
+      : '';
     this.death.classList.toggle('hidden', c.alive);
     if (!c.alive) {
       const secs = Math.max(0, c.respawnTicks / tickRate);

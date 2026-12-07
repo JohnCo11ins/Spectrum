@@ -4,25 +4,38 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
 import {
   BUILD_VERSION,
+  CTF_MAPS,
+  CtfBot,
+  CtfGame,
+  DEPLOYABLES,
   FLAG_PROJECTILE_FAST_FORWARD,
   FixedStep,
   Flags,
   HitboxHistory,
   INPUT_REDUNDANCY,
   InputRecorder,
+  MATCH_PHASE_NAMES,
   Maps,
+  MatchPhase,
   MovementAuthority,
   PROTOCOL_VERSION,
+  STRUCTURE_ID_BASE,
+  SnapshotEncoder,
   WEAPONS,
   WeaponKind,
+  activeLoadout,
   applyChange,
-  armorCombat,
+  armorDef,
   armorMovement,
+  cleanLoadout,
+  damageTaken,
   decodeClient,
   decodeInput,
+  defaultLoadout,
   encode,
-  encodeSnapshot,
   loadMap,
+  loadoutMovement,
+  loadoutTablesChecksum,
   movementChecksum,
   netConfig,
   packPlayer,
@@ -31,20 +44,32 @@ import {
   splash,
   stepProjectile,
   traceHitscan,
+  validateLoadout,
   weaponsChecksum,
   worldFromMap,
   MoveMode,
   type ArmorClass,
+  type BotRole,
+  type BotView,
   type ClientMsg,
+  type CtfEvent,
+  type CtfRules,
   type GameEvent,
+  type GamePlayer,
   type Impact,
   type InputPacket,
   type InputRecording,
   type LoadedMap,
+  type Loadout,
+  type MatchMsg,
   type MoveWorld,
+  type NetFlag,
   type NetPlayer,
+  type NetProjectile,
   type NetRow,
+  type NetStructure,
   type Projectile,
+  type ScoreRow,
   type ServerMsg,
   type Shot,
   type Target,
@@ -61,20 +86,37 @@ export interface GameServerOptions {
   net?: Partial<NetRow>;
   /** Directory for input recordings written when players leave (off when unset). */
   recordDir?: string;
+  /** Fill the server with in-process bots up to this many players (0: no bots). */
+  bots?: number;
+  /** Override CTF rules (tests use short matches). */
+  ctf?: Partial<CtfRules>;
+  /** Maps in the end-of-match vote (default: every CTF map). */
+  mapPool?: string[];
+  /**
+   * Leave out base structures (generators, stations, turrets, sensors; flags stay). The
+   * network suite uses it to measure netcode alone: turrets near the spawns push targets
+   * after a shot is fired, which no client can predict.
+   */
+  noStructures?: boolean;
 }
 
 interface Client {
   id: number;
-  ws: WebSocket;
+  /** null for in-process bots. */
+  ws: WebSocket | null;
+  bot: CtfBot | null;
   name: string;
   ready: boolean;
-  armor: ArmorClass;
   team: 0 | 1;
+  /** Loadout of the current life. */
+  loadout: Loadout;
+  /** Loadout to apply at the next respawn (chosen while dead or away from a station). */
+  nextLoadout: Loadout | null;
   /** Authoritative player simulation; created on hello. */
   move: MovementAuthority | null;
   recorder: InputRecorder | null;
+  encoder: SnapshotEncoder;
   lastRespawnAt: number;
-  lastAckTick: number;
   lastSeen: number;
   msgWindowStart: number;
   msgCount: number;
@@ -87,8 +129,6 @@ interface Client {
   packetsExpected: number;
   packetsLost: number;
   lossPermille: number;
-  kills: number;
-  deaths: number;
 }
 
 export interface ServerStats {
@@ -97,6 +137,7 @@ export interface ServerStats {
   tick: number;
   tickRate: number;
   players: number;
+  bots: number;
   uptimeSec: number;
   avgTickMs: number;
   /** 99th percentile tick time over the last 600 ticks (10 s). */
@@ -109,30 +150,79 @@ export interface ServerStats {
   kills: number;
   /** Outgoing bytes per second over the last second (all clients). */
   bytesOutPerSec: number;
+  /** Average snapshot size over the last second (bytes). */
+  avgSnapshotBytes: number;
+  phase: string;
+  captures: [number, number];
+  power: [boolean, boolean];
+  matchesPlayed: number;
+  flagTakes: number;
+  structuresDestroyed: number;
+  structuresRestored: number;
 }
 
 /** Minimum time between respawn requests (ms). */
 const RESPAWN_COOLDOWN_MS = 1000;
 /** Below this height a player has fallen out of the world and is respawned. */
 const KILL_HEIGHT = -50;
-/** Projectile fast-forward cap (ms): the plan's 150 ms. */
 /** Projectiles farther than this from a client are left out of its snapshots (fogged out anyway). */
 const RELEVANT_PROJECTILE_M2 = 300 * 300;
+/** Projectile fast-forward cap (ms): the plan's 150 ms. */
 const MAX_FAST_FORWARD_MS = 150;
 /** Lag compensation never rewinds further than this (ms). */
 const MAX_REWIND_MS = 400;
+/** Scoreboard broadcast interval (ticks at 60 Hz: 3 s). */
+const SCORES_EVERY_TICKS = 180;
+
+const BOT_NAMES = [
+  'Ash',
+  'Birch',
+  'Cinder',
+  'Dune',
+  'Ember',
+  'Frost',
+  'Gale',
+  'Haze',
+  'Iris',
+  'Jade',
+  'Kestrel',
+  'Lumen',
+  'Moss',
+  'Nova',
+  'Onyx',
+  'Pike',
+  'Quill',
+  'Rook',
+  'Sable',
+  'Tarn',
+  'Umber',
+  'Vale',
+  'Wren',
+  'Yarrow',
+  'Zephyr',
+  'Alder',
+  'Brook',
+  'Comet',
+  'Drift',
+  'Echo',
+  'Flint',
+  'Grove',
+];
 
 /**
  * Headless authoritative game server: runs the fixed 60 Hz loop, simulates
  * every player from their input frames (clients never send positions or
- * damage), owns projectiles and hit detection, broadcasts binary snapshots
- * and JSON events, and serves health/status endpoints for orchestration.
+ * damage), owns projectiles, hit detection, base structures and the CTF
+ * match, runs in-process bots, broadcasts delta-compressed snapshots and JSON
+ * events, and serves health/status endpoints for orchestration.
  */
 export class GameServer {
-  readonly map: LoadedMap;
-  readonly world: MoveWorld;
+  map: LoadedMap;
+  world: MoveWorld;
+  game: CtfGame;
   readonly net: NetRow;
   readonly flags: Flags;
+  readonly mapPool: string[];
   private readonly log: Logger;
   private readonly clock: FixedStep;
   private http: Server | null = null;
@@ -146,30 +236,47 @@ export class GameServer {
   private maxTickMs = 0;
   private p99Cache = { at: 0, value: 0 };
   private rateWindow = { start: 0, ticks: 0, rate: 0 };
-  private bytesWindow = { start: 0, bytes: 0, rate: 0 };
+  private bytesWindow = { start: 0, bytes: 0, rate: 0, snapBytes: 0, snaps: 0, avgSnap: 0 };
   private kicked = 0;
   private kills = 0;
+  private counters = { matches: 0, flagTakes: 0, destroyed: 0, restored: 0 };
   private snapshotEvery: number;
   private projectiles: Projectile[] = [];
   /** Per projectile: how many ticks back its direct hits are judged (the shooter's view). */
   private shotRewind = new Map<number, number>();
   private history = new HitboxHistory(60);
   private events: GameEvent[] = [];
+  private matchDirty = true;
   /** performance.now() when each recent snapshot tick was sent (RTT measurement). */
   private snapshotSentAt = new Map<number, number>();
+  private loadedMaps = new Map<string, LoadedMap>();
+  private botCounter = 0;
   readonly recordings: InputRecording[] = [];
 
   constructor(private readonly opts: GameServerOptions = {}) {
-    const mapId = opts.mapId ?? 'test_terrain';
-    const def = Maps[mapId];
-    if (!def) throw new Error(`Unknown map ${mapId}`);
-    this.map = loadMap(def);
-    this.world = worldFromMap(this.map);
     this.net = { ...netConfig(), ...opts.net };
     this.flags = opts.flags ?? new Flags();
     this.log = opts.log ?? silentLogger;
     this.clock = new FixedStep(this.net.tickRate);
     this.snapshotEvery = Math.max(1, Math.round(this.net.tickRate / this.net.snapshotRate));
+    const mapId = opts.mapId ?? 'test_terrain';
+    this.mapPool = opts.mapPool ?? (CTF_MAPS.includes(mapId) ? CTF_MAPS : [mapId]);
+    this.map = this.loadCached(mapId);
+    this.world = worldFromMap(this.map);
+    this.game = new CtfGame(this.gameMap(), this.world, this.net.tickRate, this.mapPool, opts.ctf);
+    // Load the vote maps now, so changing map at the end of a match doesn't stall the loop.
+    for (const id of this.mapPool) this.loadCached(id);
+  }
+
+  private loadCached(id: string): LoadedMap {
+    let m = this.loadedMaps.get(id);
+    if (!m) {
+      const def = Maps[id];
+      if (!def) throw new Error(`Unknown map ${id}`);
+      m = loadMap(def);
+      this.loadedMaps.set(id, m);
+    }
+    return m;
   }
 
   async start(): Promise<number> {
@@ -185,6 +292,7 @@ export class GameServer {
     this.last = this.startedAt;
     this.rateWindow.start = this.startedAt;
     this.bytesWindow.start = this.startedAt;
+    this.fillBots();
     // Timer fires faster than the tick rate; FixedStep decides how many ticks are due.
     this.loop = setInterval(() => this.update(), Math.max(1, Math.floor(500 / this.net.tickRate)));
     this.log.info('server started', {
@@ -192,6 +300,7 @@ export class GameServer {
       map: this.map.def.id,
       checksum: this.map.checksum,
       tickRate: this.net.tickRate,
+      bots: this.opts.bots ?? 0,
       version: BUILD_VERSION,
     });
     return port;
@@ -203,7 +312,7 @@ export class GameServer {
     for (const c of this.clients.values()) {
       this.saveRecording(c, 'server stopped');
       this.send(c, { t: 'reject', reason });
-      c.ws.close(1001, reason);
+      c.ws?.close(1001, reason);
     }
     this.clients.clear();
     await new Promise<void>((r) => (this.wss ? this.wss.close(() => r()) : r()));
@@ -213,12 +322,14 @@ export class GameServer {
 
   stats(): ServerStats {
     const n = this.tickTimes.length || 1;
+    const ready = [...this.clients.values()].filter((c) => c.ready);
     return {
       version: BUILD_VERSION,
       map: this.map.def.id,
       tick: this.clock.tick,
       tickRate: this.net.tickRate,
-      players: [...this.clients.values()].filter((c) => c.ready).length,
+      players: ready.length,
+      bots: ready.filter((c) => c.bot).length,
       uptimeSec: (performance.now() - this.startedAt) / 1000,
       avgTickMs: this.tickTimes.reduce((a, b) => a + b, 0) / n,
       p99TickMs: percentile(this.tickTimes, 0.99),
@@ -228,12 +339,29 @@ export class GameServer {
       projectiles: this.projectiles.length,
       kills: this.kills,
       bytesOutPerSec: this.bytesWindow.rate,
+      avgSnapshotBytes: this.bytesWindow.avgSnap,
+      phase: MATCH_PHASE_NAMES[this.game.phase],
+      captures: [...this.game.captures],
+      power: [...this.game.power],
+      matchesPlayed: this.counters.matches,
+      flagTakes: this.counters.flagTakes,
+      structuresDestroyed: this.counters.destroyed,
+      structuresRestored: this.counters.restored,
     };
   }
 
   /** Test hook: the authoritative simulation of a player. */
   player(id: number): MovementAuthority | null {
     return this.clients.get(id)?.move ?? null;
+  }
+
+  /** Test hook: run ticks now, synchronously (no timer, no real time). */
+  simulate(ticks: number): void {
+    this.fillBots();
+    for (let i = 0; i < ticks; i++) {
+      this.tick(this.clock.tick);
+      this.clock.tick++;
+    }
   }
 
   /** Test/admin hook: put a player somewhere, at rest (restarts its input recording). */
@@ -245,6 +373,11 @@ export class GameServer {
     m.state.mode = MoveMode.Airborne;
     c.recorder?.begin(m.sim);
     return true;
+  }
+
+  /** Test hook: ids of in-process bots. */
+  botIds(): number[] {
+    return [...this.clients.values()].filter((c) => c.bot).map((c) => c.id);
   }
 
   // ---------------------------------------------------------------- loop
@@ -260,10 +393,12 @@ export class GameServer {
       this.rateWindow.start = now;
       this.rateWindow.ticks = 0;
     }
-    if (now - this.bytesWindow.start >= 1000) {
-      this.bytesWindow.rate = (this.bytesWindow.bytes * 1000) / (now - this.bytesWindow.start);
-      this.bytesWindow.start = now;
-      this.bytesWindow.bytes = 0;
+    const bw = this.bytesWindow;
+    if (now - bw.start >= 1000) {
+      bw.rate = (bw.bytes * 1000) / (now - bw.start);
+      bw.avgSnap = bw.snaps ? bw.snapBytes / bw.snaps : 0;
+      bw.start = now;
+      bw.bytes = bw.snapBytes = bw.snaps = 0;
     }
   }
 
@@ -271,8 +406,11 @@ export class GameServer {
     const t0 = performance.now();
     const dt = 1 / this.net.tickRate;
 
+    // 0. Bots decide their inputs from what they can see.
+    this.thinkBots(tick);
+
     // 1. Players: apply queued inputs, collect shots.
-    const shots: { c: Client; shot: Shot }[] = [];
+    const shots: { c: Client | null; shot: Shot }[] = [];
     for (const c of this.clients.values()) {
       const m = c.move;
       if (!m) continue;
@@ -280,22 +418,30 @@ export class GameServer {
       m.tick((_e, f) => c.recorder?.step(m.sim, f), fired);
       for (const shot of fired) shots.push({ c, shot });
       const st = m.state;
-      if (!(st.py > KILL_HEIGHT) || !Number.isFinite(st.px + st.pz)) this.respawn(c);
+      if (!(st.py > KILL_HEIGHT) || !Number.isFinite(st.px + st.pz)) this.kill(c, c.id, -1);
       const cb = m.sim.combat;
       // The death timer counts down inside the simulation (stepCombat).
       if (!cb.alive && cb.respawnTicks <= 0) this.respawn(c);
     }
+
+    // 2. Game rules: flags, captures, the match clock; turrets pick targets and fire.
+    const gps = this.gamePlayers();
+    for (const e of this.game.step(gps)) this.onGameEvent(e);
+    const turretShots: Shot[] = [];
+    this.game.stepTurrets(gps, turretShots);
+    for (const shot of turretShots) shots.push({ c: null, shot });
     const targets = this.targets();
 
-    // 2. Existing projectiles fly; impacts explode.
+    // 3. Existing projectiles fly; impacts explode.
     for (const p of this.projectiles) this.stepShot(p, tick, 0, targets, dt);
 
-    // 3. New shots: projectiles fast-forwarded by the shooter's latency, hitscan rewound.
+    // 4. New shots: projectiles fast-forwarded by the shooter's latency, hitscan rewound.
     for (const { c, shot } of shots) {
       const def = WEAPONS[shot.weapon]!;
       if (def.kind === WeaponKind.Projectile) {
         const p = spawnProjectile(shot);
         this.projectiles.push(p);
+        if (!c) continue; // turrets: server-side shooters, nothing to compensate
         const ff = this.flags.get(FLAG_PROJECTILE_FAST_FORWARD.name)
           ? Math.round((Math.min(c.rttMs, MAX_FAST_FORWARD_MS) / 1000) * this.net.tickRate)
           : 0;
@@ -304,30 +450,348 @@ export class GameServer {
         const lag = tick - this.viewTickFor(c, shot, tick);
         this.shotRewind.set(p.id, Math.max(0, lag - ff));
         for (let i = 0; i < ff && p.alive; i++) this.stepShot(p, tick, ff - i, targets, dt);
-      } else {
+      } else if (c) {
         this.hitscan(c, shot, tick, targets);
       }
     }
     for (const p of this.projectiles) if (!p.alive) this.shotRewind.delete(p.id);
     this.projectiles = this.projectiles.filter((p) => p.alive);
 
-    // 4. Remember hitboxes for lag compensation.
-    this.history.record(tick, this.targets());
+    // 5. Remember player hitboxes for lag compensation.
+    this.history.record(tick, this.playerTargets());
 
-    if (this.events.length) {
-      const raw = encode({ t: 'events', tick, e: this.events });
-      for (const c of this.clients.values()) if (c.ready) this.sendRaw(c, raw);
-      this.events = [];
+    // Events go out with the snapshots (30 Hz), each client only the ones that concern it.
+    if (this.events.length && tick % this.snapshotEvery === 0) {
+      this.flushEvents(tick);
     }
+    if (this.matchDirty || tick % this.net.tickRate === 0) this.broadcastMatch(tick);
+    if (tick % SCORES_EVERY_TICKS === 0) this.broadcastScores();
     if (tick % this.snapshotEvery === 0) this.broadcastSnapshot(tick);
-    if (tick % this.net.tickRate === 0) this.checkTimeouts();
+    if (tick % this.net.tickRate === 0) {
+      this.checkTimeouts();
+      this.fillBots();
+    }
     const ms = performance.now() - t0;
     this.tickTimes.push(ms);
     if (this.tickTimes.length > 600) this.tickTimes.shift();
     if (ms > this.maxTickMs) this.maxTickMs = ms;
   }
 
-  private targets(): Target[] {
+  // ---------------------------------------------------------------- game
+
+  private gamePlayers(): GamePlayer[] {
+    const out: GamePlayer[] = [];
+    for (const c of this.clients.values()) {
+      const m = c.move;
+      if (!c.ready || !m) continue;
+      const s = m.state;
+      out.push({
+        id: c.id,
+        team: c.team,
+        alive: m.sim.combat.alive,
+        x: s.px,
+        y: s.py,
+        z: s.pz,
+        vx: s.vx,
+        vy: s.vy,
+        vz: s.vz,
+        height: m.params.height,
+      });
+    }
+    return out;
+  }
+
+  private onGameEvent(e: CtfEvent): void {
+    switch (e.k) {
+      case 'carry': {
+        const c = this.clients.get(e.id);
+        const m = c?.move;
+        if (!c || !m) return;
+        const change = { dvx: 0, dvy: 0, dvz: 0, damage: 0, carry: e.on };
+        c.recorder?.change(change);
+        applyChange(m.sim, change, armorDef(c.loadout.armor).respawnTicks, m.maxHealth);
+        return;
+      }
+      case 'flag':
+        if (e.action === 'take') this.counters.flagTakes++;
+        this.events.push({ k: 'flag', team: e.team, action: e.action, by: e.by });
+        this.matchDirty = true;
+        this.log.info('flag', { team: e.team, action: e.action, by: e.by });
+        return;
+      case 'structure':
+        if (e.online) this.counters.restored++;
+        else this.counters.destroyed++;
+        this.events.push({ k: 'structure', id: e.id, online: e.online, by: e.by });
+        this.log.info('structure', { id: e.id, online: e.online, by: e.by });
+        return;
+      case 'power':
+        this.events.push({ k: 'power', team: e.team, on: e.on });
+        this.matchDirty = true;
+        this.log.info('power', { team: e.team, on: e.on });
+        return;
+      case 'phase':
+        this.matchDirty = true;
+        this.log.info('match phase', { phase: MATCH_PHASE_NAMES[e.phase] });
+        if (e.phase === MatchPhase.Playing) {
+          // Everyone starts the match fresh at their base.
+          this.projectiles = [];
+          this.shotRewind.clear();
+          for (const c of this.clients.values()) if (c.move) this.respawn(c);
+        } else if (e.phase === MatchPhase.Ended) {
+          this.counters.matches++;
+          this.broadcastScores();
+          this.log.info('match ended', {
+            captures: this.game.captures,
+            winner: this.game.winner(),
+          });
+        }
+        return;
+      case 'nextMap':
+        this.changeMap(e.mapId);
+        return;
+    }
+  }
+
+  /**
+   * Send this batch of events. Effects with a position (explosions, tracers) go only to
+   * clients within the projectile relevance range or involved in them; hits and repairs
+   * only to the two players involved. Kills, flags, structures, power and the rest go to
+   * everyone (kill feed, HUD). Measured with 32 players: tracers from the whole map were
+   * half of every client's downstream before this.
+   */
+  private flushEvents(tick: number): void {
+    const all = this.events;
+    this.events = [];
+    const everyone: GameEvent[] = [];
+    const local: GameEvent[] = [];
+    for (const e of all) {
+      if (e.k === 'boom' || e.k === 'trace' || e.k === 'hit' || e.k === 'repair') local.push(e);
+      else everyone.push(e);
+    }
+    const shared =
+      local.length === 0 && everyone.length ? encode({ t: 'events', tick, e: everyone }) : null;
+    for (const c of this.clients.values()) {
+      if (!c.ready || !c.ws) continue;
+      if (shared) {
+        this.sendRaw(c, shared);
+        continue;
+      }
+      const m = c.move?.state;
+      const near = (x: number, z: number) =>
+        !m || (x - m.px) ** 2 + (z - m.pz) ** 2 <= RELEVANT_PROJECTILE_M2;
+      const mine = everyone.slice();
+      for (const e of local) {
+        switch (e.k) {
+          case 'hit':
+          case 'repair':
+            if (e.a === c.id || e.v === c.id) mine.push(e);
+            break;
+          case 'trace':
+            if (e.a === c.id || e.hit === c.id || near(e.x, e.z) || this.nearPlayer(e.a, m))
+              mine.push(e);
+            break;
+          case 'boom':
+            if (Math.floor(e.id / 65536) === c.id || near(e.x, e.z)) mine.push(e);
+            break;
+        }
+      }
+      if (mine.length) this.sendRaw(c, encode({ t: 'events', tick, e: mine }));
+    }
+  }
+
+  /** Whether player `id` is within relevance range of a position (tracer shooters). */
+  private nearPlayer(id: number, m: { px: number; pz: number } | undefined): boolean {
+    const o = this.clients.get(id)?.move?.state;
+    if (!o || !m) return false;
+    return (o.px - m.px) ** 2 + (o.pz - m.pz) ** 2 <= RELEVANT_PROJECTILE_M2;
+  }
+
+  /** The map as the match sees it (without base structures when `noStructures`). */
+  private gameMap(): LoadedMap {
+    if (!this.opts.noStructures) return this.map;
+    return { ...this.map, structures: this.map.structures.filter((st) => st.kind === 'flag') };
+  }
+
+  /** Load another map: rebuild the world and the match, and start everyone a new life there. */
+  changeMap(mapId: string): void {
+    this.map = this.loadCached(mapId);
+    this.world = worldFromMap(this.map);
+    this.game = new CtfGame(
+      this.gameMap(),
+      this.world,
+      this.net.tickRate,
+      this.mapPool,
+      this.opts.ctf,
+    );
+    this.projectiles = [];
+    this.shotRewind.clear();
+    this.history = new HitboxHistory(60);
+    this.log.info('map changed', { map: mapId, checksum: this.map.checksum });
+    for (const c of this.clients.values()) {
+      if (!c.move) continue;
+      c.move.setWorld(this.world);
+      if (c.bot) c.bot = this.makeBot(c.id, c.team);
+      this.send(c, { t: 'map', mapId, terrainChecksum: this.map.checksum, team: c.team });
+      this.respawn(c);
+    }
+    this.matchDirty = true;
+  }
+
+  private matchMsg(tick: number): MatchMsg {
+    const g = this.game;
+    const msg: MatchMsg = {
+      t: 'match',
+      phase: MATCH_PHASE_NAMES[g.phase],
+      tick,
+      ticksLeft: g.phaseTicks,
+      captures: [...g.captures],
+      captureLimit: g.rules.captureLimit,
+      power: [...g.power],
+    };
+    if (g.phase === MatchPhase.Ended) {
+      msg.winner = g.winner();
+      const votes: Record<string, number> = {};
+      for (const m of g.mapPool) votes[m] = 0;
+      for (const m of g.votes.values()) votes[m] = (votes[m] ?? 0) + 1;
+      msg.votes = votes;
+    }
+    return msg;
+  }
+
+  private broadcastMatch(tick: number): void {
+    this.matchDirty = false;
+    const raw = encode(this.matchMsg(tick));
+    for (const c of this.clients.values()) if (c.ready) this.sendRaw(c, raw);
+  }
+
+  private broadcastScores(): void {
+    const rows: ScoreRow[] = [];
+    for (const c of this.clients.values()) {
+      if (!c.ready) continue;
+      const s = this.game.credit(c.id);
+      rows.push({ id: c.id, ...s, ping: Math.round(c.rttMs), bot: c.bot !== null });
+    }
+    const raw = encode({ t: 'scores', rows });
+    for (const c of this.clients.values()) if (c.ready) this.sendRaw(c, raw);
+  }
+
+  // ---------------------------------------------------------------- bots
+
+  private makeBot(id: number, team: 0 | 1): CtfBot {
+    const routes = (this.map.def.botRoutes ?? []).map((r) => r.points);
+    const skill = 0.35 + ((id * 37) % 50) / 100;
+    // Keep each team near half attackers, a quarter defenders, a quarter sappers.
+    const mates = [...this.clients.values()].filter((o) => o.bot && o.team === team && o.id !== id);
+    const count = (r: BotRole) => mates.filter((o) => o.bot!.role === r).length;
+    const n = mates.length + 1;
+    const role: BotRole =
+      count('attack') < Math.ceil(n * 0.5)
+        ? 'attack'
+        : count('defend') < Math.ceil(n * 0.25)
+          ? 'defend'
+          : 'sapper';
+    const generatorApproach = ([0, 1] as const).map(
+      (t) => this.map.def.bases.find((b) => b.team === t)?.botHints?.generatorApproach ?? [],
+    );
+    return new CtfBot(this.world, routes, id * 7919 + 13, { skill, role, generatorApproach });
+  }
+
+  /** Keep the player count at the bot target: bots join the smaller team and leave for humans. */
+  private fillBots(): void {
+    const target = Math.min(this.opts.bots ?? 0, this.net.maxPlayers);
+    const ready = () => [...this.clients.values()].filter((c) => c.ready);
+    let guard = 64;
+    while (ready().length < target && guard-- > 0) this.addBot();
+    while (ready().length > target && guard-- > 0) {
+      const bots = ready().filter((c) => c.bot);
+      if (bots.length === 0) break;
+      const [a, b] = this.teamCounts();
+      const bigger = a >= b ? 0 : 1;
+      const victim = bots.find((c) => c.team === bigger) ?? bots[0]!;
+      this.removeClient(victim, 'bot made room');
+    }
+  }
+
+  private addBot(): Client | null {
+    let id: number;
+    try {
+      id = this.allocId();
+    } catch {
+      return null;
+    }
+    const name = `Bot ${BOT_NAMES[this.botCounter++ % BOT_NAMES.length]}`;
+    const armors: ArmorClass[] = ['Light', 'Medium', 'Medium', 'Heavy'];
+    const armor = armors[id % armors.length]!;
+    const c = this.newClient(id, null);
+    this.clients.set(id, c);
+    c.bot = this.makeBot(id, 0); // provisional, so join() knows it's a bot; role picked below
+    this.join(c, name, defaultLoadout(armor));
+    c.bot = this.makeBot(id, c.team);
+    return c;
+  }
+
+  private thinkBots(tick: number): void {
+    let view: Omit<BotView, 'self'> | null = null;
+    for (const c of this.clients.values()) {
+      const bot = c.bot;
+      const m = c.move;
+      if (!bot || !m) continue;
+      view ??= this.botWorldView(tick);
+      const s = m.state;
+      const cb = m.sim.combat;
+      const frame = bot.think({
+        ...view,
+        self: {
+          id: c.id,
+          team: c.team,
+          alive: cb.alive,
+          x: s.px,
+          y: s.py,
+          z: s.pz,
+          vx: s.vx,
+          vy: s.vy,
+          vz: s.vz,
+          energy: s.energy,
+          grounded: s.grounded,
+          mode: s.mode,
+          carrying: cb.carrying === 1,
+          weapons: c.loadout.weapons,
+          params: m.params,
+        },
+      });
+      m.receive([frame]);
+    }
+  }
+
+  private botWorldView(tick: number): Omit<BotView, 'self'> {
+    const g = this.game;
+    return {
+      tick,
+      playing: g.phase === MatchPhase.Playing,
+      players: this.gamePlayers(),
+      flags: g.flags.map((f) => ({ ...f })),
+      structures: g.structures.map((s) => ({
+        id: s.id,
+        team: s.team,
+        kind: s.kind,
+        x: s.x,
+        y: s.y,
+        z: s.z,
+        height: s.height,
+        online: s.online,
+        health: s.health / s.maxHealth,
+      })),
+    };
+  }
+
+  // ---------------------------------------------------------------- combat
+
+  private teamOf(id: number): 0 | 1 | -1 {
+    if (id >= STRUCTURE_ID_BASE) return this.game.structure(id)?.team ?? -1;
+    return this.clients.get(id)?.team ?? -1;
+  }
+
+  private playerTargets(): Target[] {
     const out: Target[] = [];
     for (const c of this.clients.values()) {
       const m = c.move;
@@ -346,11 +810,17 @@ export class GameServer {
     return out;
   }
 
+  /** Players and structures. */
+  private targets(): Target[] {
+    return this.playerTargets().concat(this.game.targets());
+  }
+
   /**
-   * One projectile step. Direct hits are judged against the hitboxes the shooter
-   * saw (rewound, with today's alive state); the explosion's splash hits whoever is
-   * there now. `ahead`: ticks still to fast-forward (the projectile runs ahead of
-   * the server clock while it catches up with the shooter's timeline).
+   * One projectile step. Direct hits on players are judged against the hitboxes
+   * the shooter saw (rewound, with today's alive state); structures don't move;
+   * the explosion's splash hits whoever is there now. `ahead`: ticks still to
+   * fast-forward (the projectile runs ahead of the server clock while it
+   * catches up with the shooter's timeline).
    */
   private stepShot(p: Projectile, tick: number, ahead: number, now: Target[], dt: number): void {
     const back = (this.shotRewind.get(p.id) ?? 0) + ahead;
@@ -358,16 +828,19 @@ export class GameServer {
     if (back > 0) {
       const alive = new Map(now.map((t) => [t.id, t.alive]));
       const past = this.history.at(tick - back);
-      if (past.length) seen = past.map((t) => ({ ...t, alive: alive.get(t.id) ?? false }));
+      if (past.length)
+        seen = past
+          .map((t) => ({ ...t, alive: alive.get(t.id) ?? false }))
+          .concat(now.filter((t) => t.id >= STRUCTURE_ID_BASE));
     }
     const hit = stepProjectile(p, this.world, this.hittableBy(p.owner, seen), dt);
     if (hit) this.explode(hit, now);
   }
 
-  /** No friendly fire: the shooter's own team can't be hit, but the shooter can (disc jumps). */
+  /** No friendly fire: the shooter's team (players and structures) can't be hit; the shooter can (disc jumps). */
   private hittableBy(owner: number, targets: Target[]): Target[] {
-    const team = this.clients.get(owner)?.team;
-    return targets.filter((t) => t.id === owner || this.clients.get(t.id)?.team !== team);
+    const team = this.teamOf(owner);
+    return targets.filter((t) => t.id === owner || this.teamOf(t.id) !== team);
   }
 
   private explode(hit: Impact, targets: Target[]): void {
@@ -396,13 +869,24 @@ export class GameServer {
 
   private hitscan(c: Client, shot: Shot, tick: number, current: Target[]): void {
     const def = WEAPONS[shot.weapon]!;
-    // Rewind to what the shooter saw: their interpolated view tick, within limits.
-    const viewTick = this.viewTickFor(c, shot, tick);
-    // Rewound positions, but today's alive state: nobody is shot after they died.
-    const alive = new Map(current.map((t) => [t.id, t.alive]));
-    const targets = this.history
-      .at(viewTick)
-      .map((t) => ({ ...t, alive: alive.get(t.id) ?? false }));
+    const repair = def.repair > 0;
+    let targets: Target[];
+    if (repair) {
+      // Repair tools trace against teammates and our own structures, as they are now.
+      targets = current.filter((t) => t.id !== c.id && this.teamOf(t.id) === c.team);
+    } else {
+      // Rewind players to what the shooter saw: their interpolated view tick, within limits.
+      // Rewound positions, but today's alive state: nobody is shot after they died.
+      const viewTick = this.viewTickFor(c, shot, tick);
+      const alive = new Map(current.map((t) => [t.id, t.alive]));
+      targets = this.hittableBy(
+        c.id,
+        this.history
+          .at(viewTick)
+          .map((t) => ({ ...t, alive: alive.get(t.id) ?? false }))
+          .concat(current.filter((t) => t.id >= STRUCTURE_ID_BASE)),
+      );
+    }
     const r = traceHitscan(
       shot.ox,
       shot.oy,
@@ -413,7 +897,7 @@ export class GameServer {
       def.range,
       c.id,
       this.world,
-      this.hittableBy(c.id, targets),
+      targets,
     );
     this.events.push({
       k: 'trace',
@@ -424,20 +908,37 @@ export class GameServer {
       z: round2(shot.oz + shot.dz * r.dist),
       hit: r.hit,
     });
-    if (r.hit >= 0) {
-      const victim = this.clients.get(r.hit)?.move;
-      const kb = victim ? def.knockback / victim.params.mass : 0;
-      this.damage(
-        c.id,
-        r.hit,
-        shot.weapon,
-        def.damage,
-        shot.dx * kb,
-        shot.dy * kb,
-        shot.dz * kb,
-        true,
-      );
+    if (r.hit < 0) return;
+    if (repair) return this.repair(c, r.hit, def.repair);
+    const victim = this.clients.get(r.hit)?.move;
+    const kb = victim ? def.knockback / victim.params.mass : 0;
+    this.damage(
+      c.id,
+      r.hit,
+      shot.weapon,
+      def.damage,
+      shot.dx * kb,
+      shot.dy * kb,
+      shot.dz * kb,
+      true,
+    );
+  }
+
+  private repair(c: Client, targetId: number, amount: number): void {
+    if (targetId >= STRUCTURE_ID_BASE) {
+      const s = this.game.structure(targetId);
+      if (!s || s.health >= s.maxHealth) return;
+      for (const e of this.game.repairStructure(targetId, amount, c.id, c.team))
+        this.onGameEvent(e);
+    } else {
+      const v = this.clients.get(targetId);
+      const m = v?.move;
+      if (!v || !m || !m.sim.combat.alive || m.sim.combat.health >= m.maxHealth) return;
+      const change = { dvx: 0, dvy: 0, dvz: 0, damage: 0, heal: amount };
+      v.recorder?.change(change);
+      applyChange(m.sim, change, armorDef(v.loadout.armor).respawnTicks, m.maxHealth);
     }
+    this.events.push({ k: 'repair', a: c.id, v: targetId, amount });
   }
 
   private damage(
@@ -450,30 +951,63 @@ export class GameServer {
     dvz: number,
     direct: boolean,
   ): void {
+    const def = WEAPONS[weapon]!;
+    if (victimId >= STRUCTURE_ID_BASE) {
+      if (dmg <= 0) return;
+      const team = this.teamOf(attacker);
+      for (const e of this.game.damageStructure(victimId, dmg, attacker, team)) this.onGameEvent(e);
+      this.events.push({
+        k: 'hit',
+        a: attacker,
+        v: victimId,
+        w: weapon,
+        dmg: round2(dmg),
+        direct,
+        midair: false,
+      });
+      return;
+    }
     const v = this.clients.get(victimId);
     const m = v?.move;
     if (!v || !m || !m.sim.combat.alive) return;
-    const midair = direct && !m.state.grounded && WEAPONS[weapon]!.kind === WeaponKind.Projectile;
-    v.recorder?.change(dvx, dvy, dvz, dmg);
-    applyChange(m.sim, { dvx, dvy, dvz, damage: dmg }, armorCombat(v.armor).respawnTicks);
+    const scaled = dmg * damageTaken(v.loadout.armor, def.damageType, v.loadout.pack);
+    const midair = direct && !m.state.grounded && def.kind === WeaponKind.Projectile;
+    const change = { dvx, dvy, dvz, damage: scaled };
+    v.recorder?.change(change);
+    applyChange(m.sim, change, armorDef(v.loadout.armor).respawnTicks, m.maxHealth);
     this.events.push({
       k: 'hit',
       a: attacker,
       v: victimId,
       w: weapon,
-      dmg: round2(dmg),
+      dmg: round2(scaled),
       direct,
       midair,
     });
-    if (!m.sim.combat.alive) {
-      this.kills++;
-      v.deaths++;
-      const killer = this.clients.get(attacker);
-      if (killer && attacker !== victimId) killer.kills++;
-      this.events.push({ k: 'kill', a: attacker, v: victimId, w: weapon, midair });
-      this.log.info('kill', { a: attacker, v: victimId, weapon: WEAPONS[weapon] ? weapon : -1 });
-    }
+    if (!m.sim.combat.alive) this.died(v, attacker, weapon, midair);
   }
+
+  private died(v: Client, attacker: number, weapon: number, midair: boolean): void {
+    this.kills++;
+    this.game.kill(attacker, v.id, this.teamOf(attacker), v.team);
+    this.events.push({ k: 'kill', a: attacker, v: v.id, w: weapon, midair });
+    this.log.debug('kill', { a: attacker, v: v.id, weapon });
+  }
+
+  /** Killed by the world (fell out): dies at once, respawns on the timer. */
+  private kill(c: Client, attacker: number, weapon: number): void {
+    const m = c.move;
+    if (!m || !m.sim.combat.alive) {
+      if (m && !(m.state.py > KILL_HEIGHT)) this.respawn(c);
+      return;
+    }
+    const change = { dvx: -m.state.vx, dvy: -m.state.vy, dvz: -m.state.vz, damage: 1e6 };
+    c.recorder?.change(change);
+    applyChange(m.sim, change, armorDef(c.loadout.armor).respawnTicks, m.maxHealth);
+    this.died(c, attacker, weapon, false);
+  }
+
+  // ---------------------------------------------------------------- snapshots
 
   private broadcastSnapshot(tick: number): void {
     const players: NetPlayer[] = [];
@@ -485,8 +1019,9 @@ export class GameServer {
       players.push({
         id: c.id,
         team: c.team,
-        armor: c.armor,
+        armor: c.loadout.armor,
         alive: cb.alive,
+        carrying: cb.carrying === 1,
         mode: s.mode,
         x: s.px,
         y: s.py,
@@ -496,15 +1031,38 @@ export class GameServer {
         vz: s.vz,
         yaw: m.lastInput.yaw,
         pitch: m.lastInput.pitch,
-        health: cb.health / armorCombat(c.armor).health,
+        health: cb.health / m.maxHealth,
         energy: s.energy / m.params.energyMax,
         weapon: cb.weapon,
         life: m.life,
       });
     }
-    const projectiles = this.projectiles.map((p) => ({
+    const structures: NetStructure[] = this.game.structures.map((s) => ({
+      id: s.id,
+      kind: s.kind,
+      team: s.team,
+      online: s.online,
+      powered: s.powered,
+      health: s.health / s.maxHealth,
+      yaw: s.turret ? quantYaw(s.turret.yaw) : 0,
+      pitch: s.turret ? quantPitch(s.turret.pitch) : 0,
+      x: s.x,
+      y: s.y,
+      z: s.z,
+      owner: s.owner,
+    }));
+    const flags: NetFlag[] = this.game.flags.map((f) => ({
+      team: f.team,
+      state: f.state,
+      carrier: f.carrier,
+      x: f.x,
+      y: f.y,
+      z: f.z,
+    }));
+    const projectiles: NetProjectile[] = this.projectiles.map((p) => ({
       id: p.id,
       weapon: p.weapon,
+      age: p.age,
       x: p.x,
       y: p.y,
       z: p.z,
@@ -519,21 +1077,25 @@ export class GameServer {
     if (this.snapshotSentAt.size > 64)
       this.snapshotSentAt.delete(this.snapshotSentAt.keys().next().value!);
     for (const c of this.clients.values()) {
-      if (!c.ready || !c.move) continue;
+      if (!c.ready || !c.move || !c.ws) continue;
       const me = c.move.state;
-      const buf = encodeSnapshot({
+      const buf = c.encoder.encode({
         tick,
         serverTickMs: this.p99Cache.value,
         rttMs: c.rttMs,
         inputLossPermille: c.lossPermille,
         self: { ack: c.move.lastSeq, life: c.move.life, s: packPlayer(c.move.sim) },
         players: players.filter((p) => p.id !== c.id),
+        structures,
+        flags,
         projectiles: projectiles.filter(
           (p) =>
             Math.floor(p.id / 65536) === c.id ||
             (p.x - me.px) ** 2 + (p.y - me.py) ** 2 + (p.z - me.pz) ** 2 < RELEVANT_PROJECTILE_M2,
         ),
       });
+      this.bytesWindow.snapBytes += buf.byteLength;
+      this.bytesWindow.snaps++;
       this.sendRaw(c, buf);
     }
   }
@@ -541,6 +1103,7 @@ export class GameServer {
   private checkTimeouts(): void {
     const now = performance.now();
     for (const c of this.clients.values()) {
+      if (!c.ws) continue;
       if (now - c.lastSeen > this.net.clientTimeoutMs) this.kick(c, 'timed out');
       // Loss over the last second.
       if (c.packetsExpected > 0) {
@@ -553,19 +1116,21 @@ export class GameServer {
 
   // ---------------------------------------------------------- connections
 
-  private onConnect(ws: WebSocket): void {
+  private newClient(id: number, ws: WebSocket | null): Client {
     const now = performance.now();
-    const client: Client = {
-      id: this.allocId(),
+    return {
+      id,
       ws,
+      bot: null,
       name: '',
       ready: false,
-      armor: 'Medium',
       team: 0,
+      loadout: defaultLoadout('Medium'),
+      nextLoadout: null,
       move: null,
       recorder: null,
+      encoder: new SnapshotEncoder(),
       lastRespawnAt: 0,
-      lastAckTick: -1,
       lastSeen: now,
       msgWindowStart: now,
       msgCount: 0,
@@ -575,19 +1140,36 @@ export class GameServer {
       packetsExpected: 0,
       packetsLost: 0,
       lossPermille: 0,
-      kills: 0,
-      deaths: 0,
     };
+  }
+
+  private onConnect(ws: WebSocket): void {
+    let id: number;
+    try {
+      id = this.allocId();
+    } catch {
+      ws.close(4000, 'server full');
+      return;
+    }
+    const client = this.newClient(id, ws);
     this.clients.set(client.id, client);
     ws.on('message', (data: RawData, isBinary: boolean) => this.onMessage(client, data, isBinary));
     ws.on('close', () => {
-      if (this.clients.delete(client.id) && client.ready) {
-        this.saveRecording(client, 'left');
-        this.log.info('player left', { id: client.id, name: client.name });
-        this.broadcastRoster();
-      }
+      if (this.clients.get(client.id) === client) this.removeClient(client, 'left');
     });
     ws.on('error', (err) => this.log.warn('socket error', { id: client.id, err: String(err) }));
+  }
+
+  private removeClient(c: Client, why: string): void {
+    if (!this.clients.delete(c.id)) return;
+    if (!c.ready) return;
+    this.saveRecording(c, why);
+    // A carried flag drops on the next rules tick (the carrier is gone).
+    this.game.removeDeployed(c.id);
+    this.game.forget(c.id);
+    this.log.info('player left', { id: c.id, name: c.name, why });
+    this.broadcastRoster();
+    this.matchDirty = true;
   }
 
   /** Ids fit in one byte on the wire; reuse freed ones. */
@@ -629,6 +1211,8 @@ export class GameServer {
       const sample = now - sent;
       c.rttMs = c.rttMs === 0 ? sample : c.rttMs + (sample - c.rttMs) * 0.1;
     }
+    // ...and that snapshot is the client's delta baseline.
+    c.encoder.ack(pkt.lastSnapshotTick);
     const newest = pkt.frames[pkt.frames.length - 1]!.seq;
     if (c.newestSeq === -1) {
       c.packetsExpected++;
@@ -659,56 +1243,52 @@ export class GameServer {
             `protocol mismatch: server ${PROTOCOL_VERSION}, client ${msg.protocol}`,
           );
         }
-        const readyCount = [...this.clients.values()].filter((o) => o.ready).length;
-        if (readyCount >= this.net.maxPlayers) return this.kick(c, 'server full');
-        const armor = msg.armor ?? 'Medium';
-        const params = armorMovement(armor);
-        const moveChecksum = movementChecksum(params);
-        if (msg.moveChecksum !== undefined && msg.moveChecksum !== moveChecksum) {
+        const humans = [...this.clients.values()].filter((o) => o.ready && !o.bot).length;
+        if (humans >= this.net.maxPlayers) return this.kick(c, 'server full');
+        const armor = msg.loadout?.armor ?? msg.armor ?? 'Medium';
+        if (
+          msg.moveChecksum !== undefined &&
+          msg.moveChecksum !== movementChecksum(armorMovement(armor))
+        ) {
           return this.kick(c, `movement data mismatch for ${armor}: update your client`);
         }
-        const wsum = weaponsChecksum();
-        if (msg.weaponsChecksum !== undefined && msg.weaponsChecksum !== wsum) {
+        if (msg.weaponsChecksum !== undefined && msg.weaponsChecksum !== weaponsChecksum()) {
           return this.kick(c, 'weapon data mismatch: update your client');
         }
-        c.ready = true;
-        c.armor = armor;
-        c.name = msg.name.trim() || `Player${c.id}`;
-        c.team = this.smallerTeam();
-        const spawn = this.spawnFor(c);
-        c.move = new MovementAuthority(params, this.world, spawn, {
-          dt: 1 / this.net.tickRate,
-          owner: c.id,
-          health: armorCombat(armor).health,
-        });
-        if (this.opts.recordDir) {
-          c.recorder = new InputRecorder(this.map.def.id, armor, c.id, this.net.tickRate, params);
-          c.recorder.begin(c.move.sim);
+        if (msg.loadoutChecksum !== undefined && msg.loadoutChecksum !== loadoutTablesChecksum()) {
+          return this.kick(c, 'loadout data mismatch: update your client');
         }
-        this.send(c, {
-          t: 'welcome',
-          protocol: PROTOCOL_VERSION,
-          playerId: c.id,
-          mapId: this.map.def.id,
-          terrainChecksum: this.map.checksum,
-          tickRate: this.net.tickRate,
-          serverTick: this.clock.tick,
-          spawn,
-          team: c.team,
-          armor,
-          moveChecksum,
-          weaponsChecksum: wsum,
-        });
-        this.log.info('player joined', { id: c.id, name: c.name, team: c.team, armor });
-        this.broadcastRoster();
+        const loadout =
+          msg.loadout && validateLoadout(msg.loadout) === null
+            ? cleanLoadout(msg.loadout)
+            : defaultLoadout(armor);
+        this.join(c, msg.name.trim() || `Player${c.id}`, loadout);
+        // Make room: a bot leaves if the server is at its bot target.
+        this.fillBots();
         return;
       }
       case 'respawn': {
         const now = performance.now();
         if (now - c.lastRespawnAt < RESPAWN_COOLDOWN_MS) return;
         if (!c.move?.sim.combat.alive) return; // dead players wait for the timer
+        if (this.game.carriedBy(c.id)) return; // no teleporting home with the flag
         c.lastRespawnAt = now;
         this.respawn(c);
+        return;
+      }
+      case 'loadout':
+        return this.onLoadout(c, msg.loadout, msg.station);
+      case 'deploy':
+        return this.onDeploy(c);
+      case 'vote': {
+        const ok = this.game.vote(c.id, msg.mapId);
+        this.send(c, {
+          t: 'result',
+          action: 'vote',
+          ok,
+          ...(ok ? {} : { reason: 'no vote open for that map' }),
+        });
+        if (ok) this.matchDirty = true;
         return;
       }
       case 'ping':
@@ -720,7 +1300,7 @@ export class GameServer {
         });
         return;
       case 'ack':
-        if (msg.tick > c.lastAckTick && msg.tick <= this.clock.tick) c.lastAckTick = msg.tick;
+        c.encoder.ack(msg.tick);
         return;
       default: {
         // Compile error here means a client message type has no handler.
@@ -730,11 +1310,128 @@ export class GameServer {
     }
   }
 
-  private smallerTeam(): 0 | 1 {
-    let a = 0;
-    let b = 0;
-    for (const o of this.clients.values()) if (o.ready) o.team === 0 ? a++ : b++;
-    return a <= b ? 0 : 1;
+  /** A player (or bot) enters the match. */
+  private join(c: Client, name: string, loadout: Loadout): void {
+    c.ready = true;
+    c.name = name;
+    c.loadout = loadout;
+    c.team = this.teamForNewcomer(c);
+    const spawn = this.spawnFor(c);
+    const params = loadoutMovement(loadout);
+    const active = activeLoadout(loadout);
+    c.move = new MovementAuthority(params, this.world, spawn, {
+      dt: 1 / this.net.tickRate,
+      owner: c.id,
+      health: armorDef(loadout.armor).health,
+      loadout: active,
+    });
+    this.startRecorder(c);
+    this.send(c, {
+      t: 'welcome',
+      protocol: PROTOCOL_VERSION,
+      playerId: c.id,
+      mapId: this.map.def.id,
+      terrainChecksum: this.map.checksum,
+      tickRate: this.net.tickRate,
+      serverTick: this.clock.tick,
+      spawn,
+      team: c.team,
+      armor: loadout.armor,
+      moveChecksum: movementChecksum(armorMovement(loadout.armor)),
+      weaponsChecksum: weaponsChecksum(),
+      loadout,
+      match: this.matchMsg(this.clock.tick),
+      mapPool: this.mapPool,
+    });
+    this.log.info('player joined', {
+      id: c.id,
+      name,
+      team: c.team,
+      armor: loadout.armor,
+      bot: !!c.bot,
+    });
+    this.broadcastRoster();
+    this.matchDirty = true;
+  }
+
+  private startRecorder(c: Client): void {
+    if (!this.opts.recordDir || !c.move || c.bot) return;
+    c.recorder = new InputRecorder(
+      this.map.def.id,
+      c.loadout.armor,
+      c.id,
+      this.net.tickRate,
+      c.move.params,
+      c.move.loadout,
+    );
+    c.recorder.begin(c.move.sim);
+  }
+
+  private onLoadout(c: Client, requested: Loadout, station: boolean): void {
+    const reason = validateLoadout(requested);
+    if (reason) return this.send(c, { t: 'result', action: 'loadout', ok: false, reason });
+    const l = cleanLoadout(requested);
+    const m = c.move!;
+    if (!station || !m.sim.combat.alive) {
+      c.nextLoadout = l;
+      return this.send(c, { t: 'result', action: 'loadout', ok: true, when: 'respawn' });
+    }
+    const gp = this.gamePlayers().find((p) => p.id === c.id)!;
+    const st = this.game.stationFor(gp);
+    if (!st) {
+      return this.send(c, {
+        t: 'result',
+        action: 'loadout',
+        ok: false,
+        reason: 'no powered inventory station in reach',
+      });
+    }
+    // Applied on the server, in place: new class and loadout, full health and energy.
+    c.nextLoadout = l;
+    const carrying = m.sim.combat.carrying;
+    this.respawn(c, [m.state.px, m.state.py, m.state.pz]);
+    if (carrying) {
+      const change = { dvx: 0, dvy: 0, dvz: 0, damage: 0, carry: carrying };
+      c.recorder?.change(change);
+      applyChange(m.sim, change, armorDef(c.loadout.armor).respawnTicks, m.maxHealth);
+    }
+    this.events.push({ k: 'station', id: st.id, by: c.id });
+    this.send(c, { t: 'result', action: 'loadout', ok: true, when: 'now' });
+  }
+
+  private onDeploy(c: Client): void {
+    const m = c.move!;
+    const def = DEPLOYABLES[c.loadout.deployable];
+    const fail = (reason: string) =>
+      this.send(c, { t: 'result', action: 'deploy', ok: false, reason });
+    if (!def || def.turret < 0) return fail('nothing to deploy');
+    const yaw = (m.lastInput.yaw / 65536) * Math.PI * 2;
+    const d = def.range * 0.6;
+    const at: [number, number, number] = [
+      m.state.px - Math.sin(yaw) * d,
+      m.state.py,
+      m.state.pz - Math.cos(yaw) * d,
+    ];
+    const gp = this.gamePlayers().find((p) => p.id === c.id)!;
+    const r = this.game.deploy(gp, c.loadout.deployable, at);
+    if (typeof r === 'string') return fail(r);
+    this.events.push({ k: 'deploy', id: r.id, by: c.id });
+    this.send(c, { t: 'result', action: 'deploy', ok: true });
+  }
+
+  private teamCounts(except?: Client): [number, number] {
+    const n: [number, number] = [0, 0];
+    for (const o of this.clients.values()) if (o.ready && o !== except) n[o.team]++;
+    return n;
+  }
+
+  /** Balance on join: the smaller team; on a tie, the team that is behind. */
+  private teamForNewcomer(c: Client): 0 | 1 {
+    const [a, b] = this.teamCounts(c);
+    if (a !== b) return a < b ? 0 : 1;
+    const [ca, cb] = this.game.captures;
+    if (ca !== cb) return ca < cb ? 0 : 1;
+    return c.id % 2 === 0 ? 1 : 0;
   }
 
   /** Team spawn point farthest from the nearest living enemy. */
@@ -764,11 +1461,31 @@ export class GameServer {
     return [...best];
   }
 
-  private respawn(c: Client): void {
+  /** A new life: at a spawn point (or `at`), with the next loadout if one was chosen. */
+  private respawn(c: Client, at?: Vec3Tuple): void {
     if (!c.move) return;
     this.saveRecording(c, 'respawn');
-    c.move.respawn(this.spawnFor(c));
-    c.recorder?.begin(c.move.sim);
+    const next = c.nextLoadout;
+    const spawn = at ?? this.spawnFor(c);
+    if (next) {
+      const armorChanged = next.armor !== c.loadout.armor;
+      if (next.deployable !== c.loadout.deployable) this.game.removeDeployed(c.id);
+      c.loadout = next;
+      c.nextLoadout = null;
+      c.move.respawn(spawn, {
+        params: loadoutMovement(next),
+        health: armorDef(next.armor).health,
+        loadout: activeLoadout(next),
+      });
+      this.startRecorder(c);
+      if (armorChanged) this.broadcastRoster();
+    } else {
+      c.move.respawn(spawn);
+      c.recorder?.begin(c.move.sim);
+    }
+    // Prediction needs the loadout before the first snapshot of the new life.
+    this.send(c, { t: 'loadoutState', loadout: c.loadout, life: c.move.life });
+    c.bot?.reset();
     this.events.push({ k: 'spawn', id: c.id });
   }
 
@@ -791,18 +1508,20 @@ export class GameServer {
   private broadcastRoster(): void {
     const players = [...this.clients.values()]
       .filter((c) => c.ready)
-      .map((c) => ({ id: c.id, name: c.name, team: c.team, armor: c.armor }));
+      .map((c) => ({ id: c.id, name: c.name, team: c.team, armor: c.loadout.armor, bot: !!c.bot }));
     const raw = encode({ t: 'roster', players });
     for (const c of this.clients.values()) if (c.ready) this.sendRaw(c, raw);
   }
 
   private send(c: Client, msg: ServerMsg): void {
+    if (!c.ws) return;
     this.sendRaw(c, encode(msg));
   }
 
   private sendRaw(c: Client, data: string | ArrayBuffer): void {
-    if (c.ws.readyState !== c.ws.OPEN) return;
-    c.ws.send(data);
+    const ws = c.ws;
+    if (!ws || ws.readyState !== ws.OPEN) return;
+    ws.send(data);
     this.bytesWindow.bytes += typeof data === 'string' ? data.length : data.byteLength;
   }
 
@@ -810,10 +1529,8 @@ export class GameServer {
     this.kicked++;
     this.log.warn('kick', { id: c.id, reason });
     this.send(c, { t: 'reject', reason });
-    c.ws.close(4000, reason.slice(0, 100));
-    const wasReady = c.ready;
-    this.clients.delete(c.id);
-    if (wasReady) this.broadcastRoster();
+    c.ws?.close(4000, reason.slice(0, 100));
+    this.removeClient(c, `kicked: ${reason}`);
   }
 
   // ----------------------------------------------------------------- http
@@ -839,3 +1556,9 @@ function percentile(values: readonly number[], q: number): number {
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
+const quantYaw = (rad: number) => {
+  const t = (((rad / (Math.PI * 2)) % 1) + 1) % 1;
+  return Math.round(t * 65536) & 0xffff;
+};
+const quantPitch = (rad: number) =>
+  Math.max(-32767, Math.min(32767, Math.round((rad / (Math.PI / 2)) * 32767)));

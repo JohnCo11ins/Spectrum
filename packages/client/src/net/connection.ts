@@ -3,20 +3,26 @@ import {
   DelayLine,
   PERFECT,
   PROTOCOL_VERSION,
+  SnapshotDecoder,
   armorMovement,
   decodeServer,
-  decodeSnapshot,
   encode,
   encodeInput,
   isUnreliable,
+  loadoutTablesChecksum,
   movementChecksum,
   weaponsChecksum,
-  type ArmorClass,
+  type ActionResultMsg,
   type ClientMsg,
   type GameEvent,
   type InputFrame,
+  type Loadout,
+  type LoadoutStateMsg,
+  type MapMsg,
+  type MatchMsg,
   type NetConditions,
   type RosterEntry,
+  type ScoresMsg,
   type SnapshotPacket,
   type WelcomeMsg,
 } from '@spectrum/core';
@@ -35,7 +41,7 @@ export interface NetCounters {
 }
 
 /**
- * WebSocket connection to the dedicated server (protocol v3): binary inputs and
+ * WebSocket connection to the dedicated server (protocol v4): binary inputs and
  * snapshots, JSON for everything else, auto-retry, and the counters the net
  * overlay shows. Inputs and snapshots go through the emulated network as
  * unreliable traffic (they would be UDP in a shipping build).
@@ -62,6 +68,14 @@ export class Connection {
   onWelcome: (w: WelcomeMsg) => void = () => {};
   onEvent: (e: GameEvent) => void = () => {};
   onRoster: () => void = () => {};
+  onMatch: (m: MatchMsg) => void = () => {};
+  onScores: (s: ScoresMsg) => void = () => {};
+  onLoadoutState: (m: LoadoutStateMsg) => void = () => {};
+  onResult: (m: ActionResultMsg) => void = () => {};
+  onMap: (m: MapMsg) => void = () => {};
+  match: MatchMsg | null = null;
+  scores: ScoresMsg | null = null;
+  private decoder = new SnapshotDecoder();
   private ws: WebSocket | null = null;
   private pingId = 0;
   private snapsSinceAck = 0;
@@ -72,7 +86,8 @@ export class Connection {
   constructor(
     private readonly url: string,
     private readonly name: string,
-    private readonly armor: ArmorClass,
+    /** Loadout to join with (and to rejoin with after a reconnect). */
+    public loadout: Loadout,
     /** Emulated bad network for local testing (?lag=150&jitter=10&loss=0.02). */
     readonly conditions: NetConditions = PERFECT,
   ) {
@@ -95,6 +110,8 @@ export class Connection {
 
   private open(): void {
     this.state = 'connecting';
+    this.decoder = new SnapshotDecoder();
+    this.lastServerTick = 0;
     const ws = new WebSocket(this.url);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
@@ -103,9 +120,11 @@ export class Connection {
         t: 'hello',
         protocol: PROTOCOL_VERSION,
         name: this.name,
-        armor: this.armor,
-        moveChecksum: movementChecksum(armorMovement(this.armor)),
+        armor: this.loadout.armor,
+        moveChecksum: movementChecksum(armorMovement(this.loadout.armor)),
         weaponsChecksum: weaponsChecksum(),
+        loadoutChecksum: loadoutTablesChecksum(),
+        loadout: this.loadout,
       });
     ws.onmessage = (ev) => {
       const data = ev.data as Wire;
@@ -127,7 +146,7 @@ export class Connection {
   private receive(data: Wire): void {
     if (typeof data !== 'string') {
       this.win.bytesIn += data.byteLength;
-      const s = decodeSnapshot(data);
+      const s = this.decoder.decode(data);
       if (s) this.snapshot(s);
       return;
     }
@@ -138,6 +157,8 @@ export class Connection {
       case 'welcome':
         this.state = 'connected';
         this.welcome = msg;
+        this.match = msg.match;
+        this.loadout = msg.loadout;
         this.onWelcome(msg);
         break;
       case 'reject':
@@ -151,6 +172,25 @@ export class Connection {
         break;
       case 'events':
         for (const e of msg.e) this.onEvent(e);
+        break;
+      case 'match':
+        this.match = msg;
+        this.onMatch(msg);
+        break;
+      case 'scores':
+        this.scores = msg;
+        this.onScores(msg);
+        break;
+      case 'loadoutState':
+        this.loadout = msg.loadout;
+        this.onLoadoutState(msg);
+        break;
+      case 'result':
+        this.onResult(msg);
+        break;
+      case 'map':
+        if (this.welcome) this.welcome = { ...this.welcome, mapId: msg.mapId, team: msg.team };
+        this.onMap(msg);
         break;
       case 'pong':
         this.rttMs = performance.now() - msg.clientTime;

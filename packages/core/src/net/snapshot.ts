@@ -1,0 +1,659 @@
+import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
+
+/**
+ * Snapshot codec, protocol v4: delta compression against the client's acked
+ * snapshot.
+ *
+ * Every snapshot the server sends is remembered per client. Input packets tell
+ * the server the newest snapshot the client has (60 times a second), and the
+ * next snapshot is encoded as a difference from it. Entities (players,
+ * structures, flags) are rows of quantised integers. A row is sent as a bitmask
+ * of the fields that changed plus each change as a zig-zag varint. Rows new
+ * since the baseline are sent in full, and rows that disappeared are listed.
+ * Projectiles fly deterministically, so each one is sent once (full precision)
+ * when it first becomes relevant. After that the client simulates it, and the
+ * server's boom event ends it.
+ *
+ * The client's own state is sent exactly (float64), because prediction compares
+ * it bit for bit, as a mask of the fields that changed.
+ */
+
+export const BIN_SNAPSHOT = 2;
+/** baseTick value meaning "no baseline: everything is sent in full". */
+export const NO_BASELINE = 0xffffffff;
+
+const POS_SCALE = 100; // 1 cm
+const VEL_SCALE = 50; // 2 cm/s
+
+/** A remote player as seen in a snapshot (quantised). */
+export interface NetPlayer {
+  id: number;
+  team: 0 | 1;
+  armor: ArmorClass;
+  alive: boolean;
+  carrying: boolean;
+  mode: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  /** Quantised view yaw/pitch (InputFrame units). */
+  yaw: number;
+  pitch: number;
+  /** 0..1 of max. */
+  health: number;
+  energy: number;
+  weapon: number;
+  life: number;
+}
+
+/** A base structure: generator, station, sensor or turret. */
+export interface NetStructure {
+  id: number;
+  kind: number;
+  team: 0 | 1;
+  online: boolean;
+  powered: boolean;
+  /** 0..1 of max. */
+  health: number;
+  /** Turret aim, quantised like InputFrame yaw/pitch. */
+  yaw: number;
+  pitch: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Player who deployed it, or -1. */
+  owner: number;
+}
+
+export interface NetFlag {
+  team: 0 | 1;
+  state: number;
+  carrier: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** A projectile, at full precision as of `tick - age`... i.e. its state at the snapshot tick. */
+export interface NetProjectile {
+  id: number;
+  weapon: number;
+  /** Ticks since it was fired, at the snapshot tick. */
+  age: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+}
+
+export interface SelfState {
+  /** Last input sequence applied, -1 before the first. */
+  ack: number;
+  life: number;
+  /** packPlayer() of our authoritative state. */
+  s: number[];
+}
+
+/** One snapshot as the server builds it for one client. */
+export interface SnapshotFrame {
+  tick: number;
+  /** Server tick time, p99 over the last 10 s (ms). */
+  serverTickMs: number;
+  /** Server's round-trip estimate for this client (ms). */
+  rttMs: number;
+  /** Fraction of this client's input frames the server never received (per mille). */
+  inputLossPermille: number;
+  self: SelfState | null;
+  players: NetPlayer[];
+  structures: NetStructure[];
+  flags: NetFlag[];
+  /** Every projectile relevant to this client (the encoder sends only the new ones). */
+  projectiles: NetProjectile[];
+}
+
+/** A decoded snapshot: the full state at `tick`, plus which projectiles are new. */
+export interface SnapshotPacket extends SnapshotFrame {
+  baseTick: number;
+  /** Projectiles first sent in this snapshot (a subset of `projectiles`). */
+  newProjectiles: NetProjectile[];
+  /** Bytes on the wire. */
+  bytes: number;
+}
+
+// ---------------------------------------------------------------- rows
+
+const clampI = (v: number, lim: number) => Math.max(-lim, Math.min(lim, Math.round(v)));
+const u8 = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
+
+function playerRow(p: NetPlayer): number[] {
+  return [
+    p.team |
+      (ARMOR_CLASSES.indexOf(p.armor) << 1) |
+      ((p.alive ? 1 : 0) << 3) |
+      ((p.mode & 3) << 4) |
+      ((p.carrying ? 1 : 0) << 6),
+    clampI(p.x * POS_SCALE, 1 << 26),
+    clampI(p.y * POS_SCALE, 1 << 26),
+    clampI(p.z * POS_SCALE, 1 << 26),
+    clampI(p.vx * VEL_SCALE, 1 << 20),
+    clampI(p.vy * VEL_SCALE, 1 << 20),
+    clampI(p.vz * VEL_SCALE, 1 << 20),
+    p.yaw & 0xffff,
+    p.pitch,
+    u8(p.health),
+    u8(p.energy),
+    p.weapon,
+    p.life & 0xff,
+  ];
+}
+
+function playerFromRow(id: number, r: readonly number[]): NetPlayer {
+  const f = r[0]!;
+  return {
+    id,
+    team: (f & 1) as 0 | 1,
+    armor: ARMOR_CLASSES[(f >> 1) & 3] ?? 'Medium',
+    alive: ((f >> 3) & 1) === 1,
+    mode: (f >> 4) & 3,
+    carrying: ((f >> 6) & 1) === 1,
+    x: r[1]! / POS_SCALE,
+    y: r[2]! / POS_SCALE,
+    z: r[3]! / POS_SCALE,
+    vx: r[4]! / VEL_SCALE,
+    vy: r[5]! / VEL_SCALE,
+    vz: r[6]! / VEL_SCALE,
+    yaw: r[7]!,
+    pitch: r[8]!,
+    health: r[9]! / 255,
+    energy: r[10]! / 255,
+    weapon: r[11]!,
+    life: r[12]!,
+  };
+}
+
+/** Fields that wrap around (yaw): deltas take the short way. */
+const PLAYER_WRAP = 1 << 7;
+const STRUCTURE_WRAP = 1 << 2;
+
+function structureRow(s: NetStructure): number[] {
+  return [
+    s.kind | (s.team << 3) | ((s.online ? 1 : 0) << 4) | ((s.powered ? 1 : 0) << 5),
+    u8(s.health),
+    s.yaw & 0xffff,
+    s.pitch,
+    clampI(s.x * POS_SCALE, 1 << 26),
+    clampI(s.y * POS_SCALE, 1 << 26),
+    clampI(s.z * POS_SCALE, 1 << 26),
+    s.owner + 1,
+  ];
+}
+
+function structureFromRow(id: number, r: readonly number[]): NetStructure {
+  const f = r[0]!;
+  return {
+    id,
+    kind: f & 7,
+    team: ((f >> 3) & 1) as 0 | 1,
+    online: ((f >> 4) & 1) === 1,
+    powered: ((f >> 5) & 1) === 1,
+    health: r[1]! / 255,
+    yaw: r[2]!,
+    pitch: r[3]!,
+    x: r[4]! / POS_SCALE,
+    y: r[5]! / POS_SCALE,
+    z: r[6]! / POS_SCALE,
+    owner: r[7]! - 1,
+  };
+}
+
+function flagRow(f: NetFlag): number[] {
+  return [
+    f.state,
+    f.carrier + 1,
+    clampI(f.x * POS_SCALE, 1 << 26),
+    clampI(f.y * POS_SCALE, 1 << 26),
+    clampI(f.z * POS_SCALE, 1 << 26),
+  ];
+}
+
+function flagFromRow(team: number, r: readonly number[]): NetFlag {
+  return {
+    team: team as 0 | 1,
+    state: r[0]!,
+    carrier: r[1]! - 1,
+    x: r[2]! / POS_SCALE,
+    y: r[3]! / POS_SCALE,
+    z: r[4]! / POS_SCALE,
+  };
+}
+
+// ---------------------------------------------------------------- bytes
+
+class Writer {
+  buf = new Uint8Array(1024);
+  view = new DataView(this.buf.buffer);
+  n = 0;
+  private room(k: number): void {
+    if (this.n + k <= this.buf.length) return;
+    const next = new Uint8Array(Math.max(this.buf.length * 2, this.n + k));
+    next.set(this.buf);
+    this.buf = next;
+    this.view = new DataView(next.buffer);
+  }
+  u8(v: number): void {
+    this.room(1);
+    this.buf[this.n++] = v & 0xff;
+  }
+  u16(v: number): void {
+    this.room(2);
+    this.view.setUint16(this.n, v, true);
+    this.n += 2;
+  }
+  u32(v: number): void {
+    this.room(4);
+    this.view.setUint32(this.n, v >>> 0, true);
+    this.n += 4;
+  }
+  i32(v: number): void {
+    this.room(4);
+    this.view.setInt32(this.n, v, true);
+    this.n += 4;
+  }
+  f32(v: number): void {
+    this.room(4);
+    this.view.setFloat32(this.n, v, true);
+    this.n += 4;
+  }
+  f64(v: number): void {
+    this.room(8);
+    this.view.setFloat64(this.n, v, true);
+    this.n += 8;
+  }
+  /** Unsigned LEB128 (up to 2^53). */
+  uv(v: number): void {
+    let x = Math.floor(v);
+    while (x >= 0x80) {
+      this.u8((x % 0x80) | 0x80);
+      x = Math.floor(x / 0x80);
+    }
+    this.u8(x);
+  }
+  /** Zig-zag signed varint. */
+  sv(v: number): void {
+    this.uv(v >= 0 ? v * 2 : -v * 2 - 1);
+  }
+  done(): ArrayBuffer {
+    return this.buf.buffer.slice(0, this.n);
+  }
+}
+
+class Reader {
+  o = 0;
+  constructor(readonly v: DataView) {}
+  u8(): number {
+    return this.v.getUint8(this.o++);
+  }
+  u16(): number {
+    const x = this.v.getUint16(this.o, true);
+    this.o += 2;
+    return x;
+  }
+  u32(): number {
+    const x = this.v.getUint32(this.o, true);
+    this.o += 4;
+    return x;
+  }
+  i32(): number {
+    const x = this.v.getInt32(this.o, true);
+    this.o += 4;
+    return x;
+  }
+  f32(): number {
+    const x = this.v.getFloat32(this.o, true);
+    this.o += 4;
+    return x;
+  }
+  f64(): number {
+    const x = this.v.getFloat64(this.o, true);
+    this.o += 8;
+    return x;
+  }
+  uv(): number {
+    let x = 0;
+    let shift = 0;
+    for (;;) {
+      const b = this.u8();
+      x += (b & 0x7f) * 2 ** shift;
+      if (b < 0x80) return x;
+      shift += 7;
+      if (shift > 35) throw new Error('varint too long');
+    }
+  }
+  sv(): number {
+    const u = this.uv();
+    return u % 2 === 0 ? u / 2 : -(u + 1) / 2;
+  }
+}
+
+const wrap16 = (d: number) => ((((d + 32768) % 65536) + 65536) % 65536) - 32768;
+
+/** Row delta: field mask (varint) then a signed varint per changed field. */
+function writeRow(
+  w: Writer,
+  row: readonly number[],
+  base: readonly number[] | undefined,
+  wrapMask: number,
+): void {
+  let mask = 0;
+  for (let i = 0; i < row.length; i++) if (!base || row[i] !== base[i]) mask |= 1 << i;
+  w.uv(mask);
+  for (let i = 0; i < row.length; i++) {
+    if (!(mask & (1 << i))) continue;
+    const b = base ? base[i]! : 0;
+    const d = row[i]! - b;
+    w.sv(wrapMask & (1 << i) ? wrap16(d) : d);
+  }
+}
+
+function readRow(
+  r: Reader,
+  base: readonly number[] | undefined,
+  len: number,
+  wrapMask: number,
+): number[] {
+  const mask = r.uv();
+  const row = base ? [...base] : new Array<number>(len).fill(0);
+  for (let i = 0; i < len; i++) {
+    if (!(mask & (1 << i))) continue;
+    const d = r.sv();
+    row[i] = wrapMask & (1 << i) ? (row[i]! + d) & 0xffff : row[i]! + d;
+  }
+  return row;
+}
+
+const PLAYER_LEN = 13;
+const STRUCTURE_LEN = 8;
+const FLAG_LEN = 5;
+
+/** What one side remembers of a snapshot: the rows, to diff the next one against. */
+interface Remembered {
+  players: Map<number, number[]>;
+  structures: Map<number, number[]>;
+  flags: number[][];
+  projectiles: Map<number, NetProjectile>;
+  self: number[] | null;
+}
+
+/** How many sent snapshots are kept per client (2 s at 30 Hz, plus margin). */
+const HISTORY = 96;
+
+/**
+ * Server side, one per client: remembers what was sent at each tick and
+ * encodes each new snapshot against the newest one the client acknowledged.
+ */
+export class SnapshotEncoder {
+  private sent = new Map<number, Remembered>();
+  /** Newest snapshot tick the client says it has, or -1. */
+  acked = -1;
+  /** Snapshots sent without a baseline (start, or the baseline fell out of history). */
+  fullSnapshots = 0;
+
+  /** The client reports the newest snapshot it has received. */
+  ack(tick: number): void {
+    if (tick > this.acked && this.sent.has(tick)) this.acked = tick;
+  }
+
+  encode(f: SnapshotFrame): ArrayBuffer {
+    const base = this.acked >= 0 ? this.sent.get(this.acked) : undefined;
+    if (!base) this.fullSnapshots++;
+    const w = new Writer();
+    w.u8(BIN_SNAPSHOT);
+    w.u32(f.tick);
+    w.u32(base ? this.acked : NO_BASELINE);
+    w.u16(Math.min(65535, Math.round(f.serverTickMs * 100)));
+    w.u16(Math.min(65535, Math.round(f.rttMs)));
+    w.u16(Math.min(1000, Math.round(f.inputLossPermille)));
+    const mem: Remembered = {
+      players: new Map(),
+      structures: new Map(),
+      flags: [],
+      projectiles: new Map(),
+      self: f.self ? [...f.self.s] : null,
+    };
+
+    // Own state: exact, as a mask of changed float64 fields.
+    if (f.self) {
+      w.u8(1);
+      w.i32(f.self.ack);
+      w.u16(f.self.life & 0xffff);
+      const s = f.self.s;
+      const b = base?.self && base.self.length === s.length ? base.self : null;
+      w.u8(s.length);
+      let mask = 0;
+      for (let i = 0; i < s.length; i++) if (!b || !Object.is(s[i], b[i])) mask += 2 ** i;
+      w.uv(mask);
+      for (let i = 0; i < s.length; i++) if (Math.floor(mask / 2 ** i) % 2 === 1) w.f64(s[i]!);
+    } else w.u8(0);
+
+    // Players.
+    this.rows(w, f.players, (p) => p.id, playerRow, base?.players, mem.players, PLAYER_WRAP, false);
+    this.rows(
+      w,
+      f.structures,
+      (s) => s.id,
+      structureRow,
+      base?.structures,
+      mem.structures,
+      STRUCTURE_WRAP,
+      true,
+    );
+    // Flags: always two, by team.
+    w.u8(f.flags.length);
+    for (const fl of f.flags) {
+      const row = flagRow(fl);
+      writeRow(w, row, base?.flags[fl.team], 0);
+      mem.flags[fl.team] = row;
+    }
+    // Projectiles: new ones in full, vanished ones by id.
+    const fresh = f.projectiles.filter((p) => !base?.projectiles.has(p.id));
+    const alive = new Set(f.projectiles.map((p) => p.id));
+    const gone = base ? [...base.projectiles.keys()].filter((id) => !alive.has(id)) : [];
+    w.uv(fresh.length);
+    for (const p of fresh) {
+      w.u32(p.id);
+      w.u8(p.weapon);
+      w.u16(Math.min(65535, p.age));
+      w.f32(p.x);
+      w.f32(p.y);
+      w.f32(p.z);
+      w.f32(p.vx);
+      w.f32(p.vy);
+      w.f32(p.vz);
+    }
+    w.uv(gone.length);
+    for (const id of gone) w.u32(id);
+    // Remember what the client will hold: fresh at float32 precision, kept as first sent.
+    for (const p of f.projectiles) {
+      const prev = base?.projectiles.get(p.id);
+      mem.projectiles.set(p.id, prev ?? roundProjectile(p));
+    }
+
+    this.sent.set(f.tick, mem);
+    if (this.sent.size > HISTORY) {
+      const oldest = this.sent.keys().next().value!;
+      this.sent.delete(oldest);
+      if (this.acked === oldest) this.acked = -1;
+    }
+    return w.done();
+  }
+
+  private rows<T>(
+    w: Writer,
+    list: readonly T[],
+    id: (t: T) => number,
+    toRow: (t: T) => number[],
+    base: Map<number, number[]> | undefined,
+    mem: Map<number, number[]>,
+    wrapMask: number,
+    wideIds: boolean,
+  ): void {
+    w.uv(list.length);
+    for (const t of list) {
+      const i = id(t);
+      const row = toRow(t);
+      if (wideIds) w.uv(i);
+      else w.u8(i);
+      writeRow(w, row, base?.get(i), wrapMask);
+      mem.set(i, row);
+    }
+    // Every present row is listed (unchanged ones cost two bytes), so rows missing
+    // from the list are gone: no removal list needed.
+  }
+}
+
+function roundProjectile(p: NetProjectile): NetProjectile {
+  const f = Math.fround;
+  return { ...p, x: f(p.x), y: f(p.y), z: f(p.z), vx: f(p.vx), vy: f(p.vy), vz: f(p.vz) };
+}
+
+/**
+ * Client side: keeps the snapshots it decoded, to rebuild each new one from
+ * its baseline. Returns null for anything malformed or with an unknown baseline.
+ */
+export class SnapshotDecoder {
+  private kept = new Map<number, Remembered>();
+  /** Snapshots that referenced a baseline we no longer had (dropped). */
+  missingBaseline = 0;
+
+  decode(buf: ArrayBuffer | Uint8Array): SnapshotPacket | null {
+    const v =
+      buf instanceof Uint8Array
+        ? new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+        : new DataView(buf);
+    const r = new Reader(v);
+    try {
+      if (r.u8() !== BIN_SNAPSHOT) return null;
+      const tick = r.u32();
+      const baseTick = r.u32();
+      let base: Remembered | undefined;
+      if (baseTick !== NO_BASELINE) {
+        base = this.kept.get(baseTick);
+        if (!base) {
+          this.missingBaseline++;
+          return null;
+        }
+      }
+      const serverTickMs = r.u16() / 100;
+      const rttMs = r.u16();
+      const inputLossPermille = r.u16();
+      const mem: Remembered = {
+        players: new Map(),
+        structures: new Map(),
+        flags: [],
+        projectiles: new Map(),
+        self: null,
+      };
+      let self: SelfState | null = null;
+      if (r.u8() === 1) {
+        const ack = r.i32();
+        const life = r.u16();
+        const len = r.u8();
+        const b = base?.self && base.self.length === len ? base.self : null;
+        const mask = r.uv();
+        const s: number[] = [];
+        for (let i = 0; i < len; i++)
+          s.push(Math.floor(mask / 2 ** i) % 2 === 1 ? r.f64() : (b?.[i] ?? 0));
+        self = { ack, life, s };
+        mem.self = s;
+      }
+      const players = this.readRows(
+        r,
+        base?.players,
+        mem.players,
+        PLAYER_LEN,
+        PLAYER_WRAP,
+        false,
+      ).map(([id, row]) => playerFromRow(id, row));
+      const structures = this.readRows(
+        r,
+        base?.structures,
+        mem.structures,
+        STRUCTURE_LEN,
+        STRUCTURE_WRAP,
+        true,
+      ).map(([id, row]) => structureFromRow(id, row));
+      const nf = r.u8();
+      const flags: NetFlag[] = [];
+      for (let i = 0; i < nf; i++) {
+        const row = readRow(r, base?.flags[i], FLAG_LEN, 0);
+        mem.flags[i] = row;
+        flags.push(flagFromRow(i, row));
+      }
+      const newProjectiles: NetProjectile[] = [];
+      const nFresh = r.uv();
+      for (let i = 0; i < nFresh; i++) {
+        newProjectiles.push({
+          id: r.u32(),
+          weapon: r.u8(),
+          age: r.u16(),
+          x: r.f32(),
+          y: r.f32(),
+          z: r.f32(),
+          vx: r.f32(),
+          vy: r.f32(),
+          vz: r.f32(),
+        });
+      }
+      const nGone = r.uv();
+      const gone = new Set<number>();
+      for (let i = 0; i < nGone; i++) gone.add(r.u32());
+      if (base)
+        for (const [id, p] of base.projectiles) if (!gone.has(id)) mem.projectiles.set(id, p);
+      for (const p of newProjectiles) mem.projectiles.set(p.id, p);
+      if (r.o !== v.byteLength) return null;
+      this.kept.set(tick, mem);
+      while (this.kept.size > HISTORY) this.kept.delete(this.kept.keys().next().value!);
+      return {
+        tick,
+        baseTick,
+        serverTickMs,
+        rttMs,
+        inputLossPermille,
+        self,
+        players,
+        structures,
+        flags,
+        projectiles: [...mem.projectiles.values()],
+        newProjectiles,
+        bytes: v.byteLength,
+      };
+    } catch {
+      return null; // truncated or garbage
+    }
+  }
+
+  private readRows(
+    r: Reader,
+    base: Map<number, number[]> | undefined,
+    mem: Map<number, number[]>,
+    len: number,
+    wrapMask: number,
+    wideIds: boolean,
+  ): [number, number[]][] {
+    const n = r.uv();
+    if (n > 4096) throw new Error('too many rows');
+    const out: [number, number[]][] = [];
+    for (let k = 0; k < n; k++) {
+      const id = wideIds ? r.uv() : r.u8();
+      const row = readRow(r, base?.get(id), len, wrapMask);
+      mem.set(id, row);
+      out.push([id, row]);
+    }
+    return out;
+  }
+}

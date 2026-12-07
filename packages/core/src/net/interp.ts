@@ -1,4 +1,4 @@
-import type { NetPlayer } from './codec.js';
+import type { NetPlayer } from './snapshot.js';
 
 /** Remote players are drawn this far in the past so there are always two snapshots to blend. */
 export const INTERP_DELAY_TICKS = 6; // 100 ms at 60 Hz

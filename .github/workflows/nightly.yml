@@ -87,3 +87,25 @@ jobs:
           name: net-soak-${{ github.run_number }}
           path: artifacts/
           retention-days: 30
+
+  ctf-match-soak:
+    # Sprint 4 exit: a whole 20-minute 32-player CTF match on the dedicated server, no blockers
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @spectrum/server
+      - run: npm run test:match
+        env:
+          MATCH_SOAK: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctf-match-soak-${{ github.run_number }}
+          path: artifacts/
+          retention-days: 30

@@ -13,7 +13,7 @@ const botCount = Number(process.env.SMOKE_BOTS ?? 4);
 const conditions = { latencyMs: 150, jitterMs: 10, loss: 0.02, seed: 7 };
 
 const net = netConfig();
-const server = await spawnServer();
+const server = await spawnServer({ MAP: 'test_terrain', STRUCTURES: '0' });
 console.log(
   `smoke: server on ${server.port}, ${botCount} bots, ${seconds}s, ${JSON.stringify(conditions)}`,
 );

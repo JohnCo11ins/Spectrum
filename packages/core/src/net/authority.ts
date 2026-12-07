@@ -3,6 +3,7 @@ import type { Shot } from '../combat/combat.js';
 import type { MoveState, StepEvents } from '../movement/movement.js';
 import { createPlayerSim, stepPlayer, type PlayerCtx, type PlayerSim } from '../sim/player.js';
 import type { ArmorMovement } from '../movement/params.js';
+import type { ActiveLoadout } from '../combat/armor.js';
 import type { MoveWorld } from '../movement/world.js';
 
 export interface AuthorityOptions {
@@ -61,17 +62,18 @@ export class MovementAuthority {
   private readonly starveTicks: number;
   private readonly maxQueue: number;
   private readonly ctx: PlayerCtx;
-  private readonly health: number;
+  private health: number;
 
   constructor(
-    readonly params: ArmorMovement,
-    readonly world: MoveWorld,
+    public params: ArmorMovement,
+    public world: MoveWorld,
     spawn: readonly [number, number, number],
-    readonly opts: AuthorityOptions & { owner?: number; health?: number },
+    readonly opts: AuthorityOptions & { owner?: number; health?: number; loadout?: ActiveLoadout },
   ) {
     this.health = opts.health ?? 100;
-    this.sim = createPlayerSim(spawn, params, this.health);
+    this.sim = createPlayerSim(spawn, params, this.health, opts.loadout);
     this.ctx = { params, world, dt: opts.dt, owner: opts.owner ?? 0 };
+    if (opts.loadout) this.ctx.loadout = opts.loadout;
     this.maxBurst = opts.maxBurst ?? 10;
     this.starveTicks = opts.starveTicks ?? 12;
     this.maxQueue = opts.maxQueue ?? 32;
@@ -136,9 +138,37 @@ export class MovementAuthority {
     return 0;
   }
 
-  respawn(spawn: readonly [number, number, number]): void {
+  /** The map changed: simulate in the new world from the next respawn on. */
+  setWorld(world: MoveWorld): void {
+    this.world = world;
+    this.ctx.world = world;
+  }
+
+  get loadout(): ActiveLoadout | undefined {
+    return this.ctx.loadout;
+  }
+
+  get maxHealth(): number {
+    return this.health;
+  }
+
+  /**
+   * Start a new life at `spawn`, optionally with a new class and loadout (an
+   * inventory station, or the loadout picked while dead). The client sees the
+   * life counter change and resets its prediction to the new state.
+   */
+  respawn(
+    spawn: readonly [number, number, number],
+    next?: { params: ArmorMovement; health: number; loadout: ActiveLoadout },
+  ): void {
+    if (next) {
+      this.params = next.params;
+      this.ctx.params = next.params;
+      this.health = next.health;
+      this.ctx.loadout = next.loadout;
+    }
     const shots = this.sim.combat.shots;
-    this.sim = createPlayerSim(spawn, this.params, this.health);
+    this.sim = createPlayerSim(spawn, this.params, this.health, this.ctx.loadout);
     this.sim.combat.shots = shots; // keep projectile ids unique across lives
     this.life++;
   }

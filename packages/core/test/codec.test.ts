@@ -6,12 +6,13 @@ import {
   armorMovement,
   createPlayerSim,
   decodeInput,
-  decodeSnapshot,
   encodeInput,
-  encodeSnapshot,
   packPlayer,
-  snapshotBytes,
-  type SnapshotPacket,
+  NO_BASELINE,
+  SnapshotDecoder,
+  SnapshotEncoder,
+  type NetPlayer,
+  type SnapshotFrame,
 } from '../src/index.js';
 
 describe('binary codec', () => {
@@ -61,42 +62,86 @@ describe('binary codec', () => {
     expect(decodeInput(nan.buffer, 4)).toBeNull();
   });
 
-  it('round-trips a snapshot: self exact, others quantised', () => {
+  const player = (id: number, x: number, z: number, extra: Partial<NetPlayer> = {}): NetPlayer => ({
+    id,
+    team: 1,
+    armor: 'Heavy',
+    alive: true,
+    carrying: false,
+    mode: 3,
+    x,
+    y: -5.5,
+    z,
+    vx: 200.01,
+    vy: -9.99,
+    vz: 0.013,
+    yaw: 40000,
+    pitch: -1234,
+    health: 0.5,
+    energy: 1,
+    weapon: 1,
+    life: 300,
+    ...extra,
+  });
+
+  function frame(
+    tick: number,
+    players: NetPlayer[],
+    extra: Partial<SnapshotFrame> = {},
+  ): SnapshotFrame {
     const sim = createPlayerSim([1.234567891, 100.5, -3.3333333], armorMovement('Light'), 75);
-    sim.move.vx = 123.456789;
-    const snap: SnapshotPacket = {
-      tick: 77777,
+    sim.move.vx = 123.456789 + tick;
+    return {
+      tick,
       serverTickMs: 0.42,
       rttMs: 151,
       inputLossPermille: 12,
       self: { ack: 65535, life: 3, s: packPlayer(sim) },
-      players: [
+      players,
+      structures: [
         {
-          id: 9,
-          team: 1,
-          armor: 'Heavy',
-          alive: true,
-          mode: 3,
-          x: 1000.123,
-          y: -5.5,
-          z: -999.996,
-          vx: 200.01,
-          vy: -9.99,
-          vz: 0.013,
-          yaw: 40000,
-          pitch: -1234,
-          health: 0.5,
-          energy: 1,
-          weapon: 1,
-          life: 300,
+          id: 3,
+          kind: 3,
+          team: 0,
+          online: true,
+          powered: false,
+          health: 0.25,
+          yaw: 65000,
+          pitch: -300,
+          x: 10,
+          y: 80.5,
+          z: -700,
+          owner: -1,
         },
       ],
-      projectiles: [
-        { id: 9 * 65536 + 12, weapon: 0, x: 1.111, y: 2.222, z: 3.333, vx: 82, vy: 0, vz: -41 },
+      flags: [
+        { team: 0, state: 0, carrier: -1, x: 0, y: 76.1, z: -736 },
+        { team: 1, state: 1, carrier: 9, x: 5, y: 80, z: 700 },
       ],
+      projectiles: [
+        {
+          id: 9 * 65536 + 12,
+          weapon: 0,
+          age: 3,
+          x: 1.111,
+          y: 2.222,
+          z: 3.333,
+          vx: 82,
+          vy: 0,
+          vz: -41,
+        },
+      ],
+      ...extra,
     };
-    const back = decodeSnapshot(encodeSnapshot(snap))!;
-    expect(back.self!.s).toEqual(snap.self!.s);
+  }
+
+  it('round-trips a full snapshot: self exact, others quantised', () => {
+    const enc = new SnapshotEncoder();
+    const dec = new SnapshotDecoder();
+    const f = frame(77777, [player(9, 1000.123, -999.996, { carrying: true })]);
+    const back = dec.decode(enc.encode(f))!;
+    expect(back.baseTick).toBe(NO_BASELINE);
+    expect(back.self!.s).toEqual(f.self!.s);
     expect(back.self!.s.length).toBe(PLAYER_PACKED_LENGTH);
     expect(back.self!.ack).toBe(65535);
     const p = back.players[0]!;
@@ -105,6 +150,7 @@ describe('binary codec', () => {
       team: 1,
       armor: 'Heavy',
       alive: true,
+      carrying: true,
       mode: 3,
       yaw: 40000,
       pitch: -1234,
@@ -115,7 +161,19 @@ describe('binary codec', () => {
     expect(Math.abs(p.z + 999.996)).toBeLessThanOrEqual(0.005);
     expect(Math.abs(p.vx - 200.01)).toBeLessThanOrEqual(0.0101);
     expect(p.health).toBeCloseTo(0.5, 2);
-    expect(back.projectiles[0]!.id).toBe(9 * 65536 + 12);
+    expect(back.structures[0]).toMatchObject({
+      id: 3,
+      kind: 3,
+      team: 0,
+      online: true,
+      powered: false,
+      yaw: 65000,
+      pitch: -300,
+      owner: -1,
+    });
+    expect(back.flags[1]).toMatchObject({ team: 1, state: 1, carrier: 9 });
+    expect(back.newProjectiles[0]!.id).toBe(9 * 65536 + 12);
+    expect(back.newProjectiles[0]!.vz).toBe(-41);
     expect(back).toMatchObject({
       tick: 77777,
       serverTickMs: 0.42,
@@ -124,22 +182,85 @@ describe('binary codec', () => {
     });
   });
 
-  it('a truncated snapshot decodes to null', () => {
-    const buf = encodeSnapshot({
-      tick: 1,
-      serverTickMs: 0,
-      rttMs: 0,
-      inputLossPermille: 0,
-      self: null,
-      players: [],
-      projectiles: [],
-    });
-    expect(decodeSnapshot(buf.slice(0, 5))).toBeNull();
+  it('encodes against the acked baseline and rebuilds the same state', () => {
+    const enc = new SnapshotEncoder();
+    const dec = new SnapshotDecoder();
+    const players = (t: number) =>
+      Array.from({ length: 31 }, (_, i) => player(i + 2, 100 + i * 3 + t * 0.5, -50 + t * 0.4));
+    const full = enc.encode(frame(100, players(100)));
+    expect(dec.decode(full)).not.toBeNull();
+    enc.ack(100);
+    // Players moved a little, one left, one joined; the projectile is old news; yaw wraps.
+    const next = players(102).filter((p) => p.id !== 5);
+    next.push(player(200, 7, 7));
+    next[0]!.yaw = 10;
+    const f2 = frame(102, next, { projectiles: [] });
+    const delta = enc.encode(f2);
+    const back = dec.decode(delta)!;
+    expect(back.baseTick).toBe(100);
+    expect(delta.byteLength).toBeLessThan(full.byteLength * 0.75);
+    expect(back.players.map((p) => p.id)).toEqual(next.map((p) => p.id));
+    expect(back.players[0]!.yaw).toBe(10);
+    const again = new SnapshotDecoder().decode(new SnapshotEncoder().encode(f2))!;
+    expect(back.players).toEqual(again.players);
+    expect(back.self!.s).toEqual(f2.self!.s);
+    expect(back.projectiles).toHaveLength(0); // gone since the baseline
+    // A snapshot whose baseline the client doesn't have is dropped, not misread.
+    expect(new SnapshotDecoder().decode(delta)).toBeNull();
   });
 
-  it('a 16-player match fits the 256 kbit/s down budget without delta compression', () => {
-    // 32 players needs delta compression against the acked baseline (Sprint 4, with 32-player matches).
-    const bitsPerSec = snapshotBytes(15, 20) * 30 * 8;
+  it('sends a projectile once, at full precision', () => {
+    const enc = new SnapshotEncoder();
+    const dec = new SnapshotDecoder();
+    dec.decode(enc.encode(frame(1, [])));
+    enc.ack(1);
+    const b = dec.decode(enc.encode(frame(2, [])))!;
+    expect(b.newProjectiles).toHaveLength(0);
+    expect(b.projectiles).toHaveLength(1);
+  });
+
+  it('a truncated or padded snapshot decodes to null', () => {
+    const buf = new SnapshotEncoder().encode(frame(1, [player(2, 0, 0)]));
+    expect(new SnapshotDecoder().decode(buf.slice(0, 20))).toBeNull();
+    const padded = new Uint8Array(buf.byteLength + 1);
+    padded.set(new Uint8Array(buf));
+    expect(new SnapshotDecoder().decode(padded)).toBeNull();
+  });
+
+  it('a 32-player match fits the 256 kbit/s down budget with delta compression', () => {
+    // 31 others skiing at ~30 m/s, 20 projectiles in flight, a new projectile every snapshot.
+    const enc = new SnapshotEncoder();
+    const dec = new SnapshotDecoder();
+    let bytes = 0;
+    for (let k = 0; k < 60; k++) {
+      const t = 1000 + k * 2;
+      const ps = Array.from({ length: 31 }, (_, i) =>
+        player(i + 2, 100 * Math.cos(i + t / 60) + i, 100 * Math.sin(i + t / 60), {
+          vx: -30 * Math.sin(i + t / 60),
+          vz: 30 * Math.cos(i + t / 60),
+          vy: (t % 37) - 18,
+          yaw: (t * 300 + i * 999) & 0xffff,
+          pitch: (t * 13) % 3000,
+          energy: (t % 100) / 100,
+        }),
+      );
+      const proj = Array.from({ length: 20 }, (_, i) => ({
+        id: (2 + i) * 65536 + Math.floor(k / 2) + i * 100,
+        weapon: 0,
+        age: 1,
+        x: i,
+        y: 50,
+        z: k,
+        vx: 80,
+        vy: 0,
+        vz: 0,
+      }));
+      const buf = enc.encode(frame(t, ps, { projectiles: proj }));
+      bytes += buf.byteLength;
+      dec.decode(buf);
+      enc.ack(t);
+    }
+    const bitsPerSec = (bytes / 60) * 30 * 8;
     expect(bitsPerSec).toBeLessThan(256_000);
   });
 });

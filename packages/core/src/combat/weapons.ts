@@ -1,20 +1,34 @@
 import weaponTable from '../data/DT_Weapons.json';
-import armorCombatTable from '../data/DT_ArmorCombat.json';
 import { validateTable, type DataTable } from '../data/tables.js';
 import { fnv1a } from '../math/checksum.js';
-import type { ArmorClass } from '../movement/params.js';
 
 export const enum WeaponKind {
   Projectile = 0,
   Hitscan = 1,
 }
 
+export const enum WeaponCategory {
+  /** Carried in a loadout weapon slot. */
+  Carried = 0,
+  Grenade = 1,
+  /** Fired by turrets only. */
+  Structure = 2,
+}
+
+/** Damage types: DT_Armor scales damage taken per type. */
+export const DAMAGE_TYPES = ['Explosive', 'Bullet', 'Energy'] as const;
+export type DamageType = (typeof DAMAGE_TYPES)[number];
+
 /** One row of DT_Weapons. */
 export interface WeaponDef {
   kind: number;
-  /** Loadout slot (selected with the slot bits of the input frame). */
-  slot: number;
+  category: number;
+  /** Armor classes that may carry it (bitmask: 1 Light, 2 Medium, 4 Heavy). */
+  classes: number;
+  damageType: number;
   damage: number;
+  /** Health restored per hit on a friendly player or structure (repair tools). */
+  repair: number;
   refireTicks: number;
   switchTicks: number;
   projectileSpeed: number;
@@ -23,6 +37,10 @@ export interface WeaponDef {
   gravityScale: number;
   projectileRadius: number;
   lifetimeTicks: number;
+  /** Explode this many ticks after firing (0: only on contact). */
+  fuseTicks: number;
+  /** Restitution when hitting the world (0: explode on contact). */
+  bounce: number;
   splashRadius: number;
   /** Damage and knockback scale at the edge of the splash radius (1 at the centre). */
   splashMinScale: number;
@@ -40,8 +58,11 @@ export interface WeaponDef {
 type R = [number, number];
 export const WeaponSchema: { [K in keyof WeaponDef]: R } = {
   kind: [0, 1],
-  slot: [0, 3],
+  category: [0, 2],
+  classes: [0, 7],
+  damageType: [0, DAMAGE_TYPES.length - 1],
   damage: [0, 500],
+  repair: [0, 200],
   refireTicks: [1, 600],
   switchTicks: [0, 120],
   projectileSpeed: [0, 1000],
@@ -49,6 +70,8 @@ export const WeaponSchema: { [K in keyof WeaponDef]: R } = {
   gravityScale: [0, 3],
   projectileRadius: [0, 2],
   lifetimeTicks: [0, 1200],
+  fuseTicks: [0, 1200],
+  bounce: [0, 0.95],
   splashRadius: [0, 30],
   splashMinScale: [0, 1],
   knockback: [0, 10000],
@@ -62,36 +85,16 @@ export const WeaponSchema: { [K in keyof WeaponDef]: R } = {
   energyCost: [0, 200],
 };
 
-export interface ArmorCombat {
-  health: number;
-  respawnTicks: number;
-}
-
 export const WeaponTable = validateTable(weaponTable as DataTable<WeaponDef>, WeaponSchema);
-export const ArmorCombatTable = validateTable(armorCombatTable as DataTable<ArmorCombat>, {
-  health: [1, 1000],
-  respawnTicks: [0, 1200],
-});
 
 /** Weapon ids are row order in DT_Weapons; they go over the wire as one byte. */
 export const WEAPON_NAMES = Object.keys(WeaponTable.rows);
 export const WEAPONS: readonly WeaponDef[] = WEAPON_NAMES.map((n) => WeaponTable.rows[n]!);
 
-/** Default loadout: weapon id per slot. Sprint 4 makes loadouts selectable at stations. */
-export const DEFAULT_LOADOUT: readonly number[] = WEAPON_NAMES.map((_, i) => i).sort(
-  (a, b) => WEAPONS[a]!.slot - WEAPONS[b]!.slot,
-);
-
 export function weaponId(name: string): number {
   const i = WEAPON_NAMES.indexOf(name);
   if (i < 0) throw new Error(`DT_Weapons: no row ${name}`);
   return i;
-}
-
-export function armorCombat(armor: ArmorClass): ArmorCombat {
-  const row = ArmorCombatTable.rows[armor];
-  if (!row) throw new Error(`DT_ArmorCombat: no row ${armor}`);
-  return row;
 }
 
 /** Checksum of every weapon row, so client and server prove they fire the same weapons. */

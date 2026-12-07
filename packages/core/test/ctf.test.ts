@@ -1,0 +1,350 @@
+import { describe, expect, it } from 'vitest';
+import {
+  Btn,
+  CTF_MAPS,
+  CtfGame,
+  FlagState,
+  MatchPhase,
+  Maps,
+  PACK_NAMES,
+  STRUCTURE_ID_BASE,
+  StructureKind,
+  WEAPONS,
+  activeLoadout,
+  applyChange,
+  armorMovement,
+  carrierMovement,
+  createPlayerSim,
+  damageTaken,
+  defaultLoadout,
+  loadMap,
+  loadoutMovement,
+  quantizePitch,
+  spawnProjectile,
+  stepPlayer,
+  stepProjectile,
+  validateLoadout,
+  weaponId,
+  worldFromMap,
+  groundAt,
+  type GamePlayer,
+  type InputFrame,
+  type Shot,
+} from '../src/index.js';
+
+const map = loadMap(Maps.ctf_frostline!);
+const world = worldFromMap(map);
+const TICK = 60;
+
+function player(id: number, team: 0 | 1, at: readonly number[], alive = true): GamePlayer {
+  return { id, team, alive, x: at[0]!, y: at[1]!, z: at[2]!, vx: 0, vy: 0, vz: 0, height: 1.85 };
+}
+
+function playing(): CtfGame {
+  const g = new CtfGame(map, world, TICK, CTF_MAPS);
+  g.startMatch();
+  return g;
+}
+
+describe('loadouts', () => {
+  it('accepts every default loadout and refuses broken ones', () => {
+    for (const a of ['Light', 'Medium', 'Heavy'] as const)
+      expect(validateLoadout(defaultLoadout(a))).toBeNull();
+    const l = defaultLoadout('Medium');
+    expect(validateLoadout({ ...l, weapons: [...l.weapons, weaponId('PatchBeam')] })).toMatch(
+      /at most 3/,
+    );
+    expect(validateLoadout({ ...l, weapons: [weaponId('BigThump')] })).toMatch(/cannot carry/);
+    expect(validateLoadout({ ...l, weapons: [0, 0] })).toMatch(/duplicate/);
+    expect(validateLoadout({ ...l, weapons: [weaponId('BaseTurretBolt')] })).toMatch(
+      /not a carried/,
+    );
+    expect(validateLoadout({ ...l, grenade: weaponId('Ringer') })).toMatch(/grenade/);
+    expect(
+      validateLoadout({ ...defaultLoadout('Light'), pack: PACK_NAMES.indexOf('ShieldPack') }),
+    ).toMatch(/pack/);
+    expect(validateLoadout({ ...l, armor: 'Titan' })).toMatch(/armor/);
+    expect(validateLoadout({ ...l, weapons: [1.5] })).toMatch(/unknown weapon/);
+    expect(validateLoadout(null)).toMatch(/not a loadout/);
+    // Heavy gets the fourth slot.
+    expect(defaultLoadout('Heavy').weapons).toHaveLength(4);
+  });
+
+  it('packs change movement; damage types scale per class', () => {
+    const base = armorMovement('Medium');
+    const energy = loadoutMovement({
+      ...defaultLoadout('Medium'),
+      pack: PACK_NAMES.indexOf('EnergyPack'),
+    });
+    expect(energy.energyRegen).toBeCloseTo(base.energyRegen * 1.5);
+    expect(damageTaken('Heavy', 1)).toBeGreaterThan(damageTaken('Heavy', 0));
+    expect(damageTaken('Light', 0)).toBeGreaterThan(damageTaken('Medium', 0));
+    expect(damageTaken('Heavy', 0, PACK_NAMES.indexOf('ShieldPack'))).toBeCloseTo(0.9 * 0.8);
+  });
+
+  it('throws grenades with AltFire, limited by count', () => {
+    const l = activeLoadout(defaultLoadout('Light'));
+    const p = armorMovement('Light');
+    const sim = createPlayerSim(map.spawns[0]!.position, p, 75, l);
+    const shots: Shot[] = [];
+    const ctx = { params: p, world, dt: 1 / TICK, owner: 4, loadout: l };
+    for (let i = 0; i < 600; i++)
+      stepPlayer(
+        sim,
+        { seq: i, moveX: 0, moveY: 0, buttons: Btn.AltFire, yaw: 0, pitch: 0 },
+        ctx,
+        shots,
+      );
+    expect(shots).toHaveLength(l.grenades);
+    expect(shots.every((s) => s.weapon === l.grenade)).toBe(true);
+    expect(sim.combat.grenades).toBe(0);
+  });
+
+  it('carrying the flag slows you down (shared simulation)', () => {
+    const p = armorMovement('Light');
+    const c = carrierMovement(p);
+    expect(c.maxSpeed).toBeLessThan(p.maxSpeed);
+    expect(carrierMovement(p)).toBe(c); // cached per parameter set
+    const sim = createPlayerSim(map.spawns[0]!.position, p, 75);
+    applyChange(sim, { dvx: 0, dvy: 0, dvz: 0, damage: 0, carry: 1 }, 180);
+    expect(sim.combat.carrying).toBe(1);
+    applyChange(sim, { dvx: 0, dvy: 0, dvz: 0, damage: 500 }, 180);
+    expect(sim.combat.carrying).toBe(0); // dying drops it
+  });
+});
+
+describe('new projectiles', () => {
+  const sky = (x: number, z: number) => map.terrain.sample(x, z) + 40;
+  const shot = (
+    weapon: number,
+    x: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+  ): Shot => ({
+    owner: 1,
+    counter: 1,
+    weapon,
+    ox: x,
+    oy: sky(x, z),
+    oz: z,
+    dx: 0,
+    dy: 0,
+    dz: 1,
+    vx,
+    vy,
+    vz,
+  });
+
+  it('Bouncer bounces off the ground and explodes on its fuse', () => {
+    const w = weaponId('Bouncer');
+    const p = spawnProjectile(shot(w, 300, 300, 0, -10, 20));
+    let bounced = false;
+    let impact = null;
+    for (let i = 0; i < 600 && !impact; i++) {
+      const vy = p.vy;
+      impact = stepProjectile(p, world, [], 1 / TICK);
+      if (vy < 0 && p.vy > 0) bounced = true;
+    }
+    expect(bounced).toBe(true);
+    expect(impact?.expired).toBe(false);
+    expect(p.age).toBe(WEAPONS[w]!.fuseTicks);
+    expect(impact!.y).toBeGreaterThan(map.terrain.sample(impact!.x, impact!.z) - 0.5);
+  });
+
+  it('Big Thump arcs and explodes on contact', () => {
+    const w = weaponId('BigThump');
+    const p = spawnProjectile(shot(w, -300, 300, 0, 30, 40));
+    let top = -Infinity;
+    let impact = null;
+    for (let i = 0; i < 600 && !impact; i++) {
+      impact = stepProjectile(p, world, [], 1 / TICK);
+      top = Math.max(top, p.y);
+    }
+    expect(impact && !impact.expired).toBeTruthy();
+    expect(top).toBeGreaterThan(sky(-300, 300) + 15);
+    expect(Math.hypot(impact!.x + 300, impact!.z - 300)).toBeGreaterThan(80);
+  });
+
+  it('Patch Beam fires only with energy and needs no ammo', () => {
+    const l = activeLoadout({ ...defaultLoadout('Light'), weapons: [weaponId('PatchBeam')] });
+    const p = armorMovement('Light');
+    const sim = createPlayerSim(map.spawns[0]!.position, p, 75, l);
+    const shots: Shot[] = [];
+    const ctx = { params: p, world, dt: 1 / TICK, owner: 2, loadout: l };
+    const f = (i: number): InputFrame => ({
+      seq: i,
+      moveX: 0,
+      moveY: 0,
+      buttons: Btn.Fire,
+      yaw: 0,
+      pitch: quantizePitch(0),
+    });
+    for (let i = 0; i < 600; i++) stepPlayer(sim, f(i), ctx, shots);
+    const def = WEAPONS[weaponId('PatchBeam')]!;
+    // Sustained fire drains energy faster than it regenerates, so fewer shots than the refire allows.
+    expect(shots.length).toBeLessThan(600 / def.refireTicks);
+    expect(shots.length).toBeGreaterThan(30);
+  });
+});
+
+describe('Capture the Flag', () => {
+  it('loads a mirrored map with complete bases', () => {
+    expect(CTF_MAPS).toContain('ctf_frostline');
+    const g = new CtfGame(map, world, TICK);
+    for (const team of [0, 1]) {
+      const mine = g.structures.filter((s) => s.team === team);
+      expect(mine.filter((s) => s.kind === StructureKind.Generator)).toHaveLength(1);
+      expect(mine.filter((s) => s.kind === StructureKind.Station).length).toBeGreaterThanOrEqual(2);
+      expect(mine.filter((s) => s.kind === StructureKind.Turret)).toHaveLength(2);
+    }
+    const [a, b] = g.flags;
+    expect(a.home[0]).toBeCloseTo(-b.home[0]);
+    expect(a.home[2]).toBeCloseTo(-b.home[2]);
+    expect(a.home[1]).toBeCloseTo(b.home[1], 1);
+    expect(Math.abs(a.home[2] - b.home[2])).toBeGreaterThan(1400);
+  });
+
+  it('take, drop, return by touch, take again, capture', () => {
+    const g = playing();
+    const blueFlag = g.flags[1];
+    const red = player(1, 0, blueFlag.home);
+    let ev = g.step([red]);
+    expect(ev).toContainEqual({ k: 'carry', id: 1, on: 1 });
+    expect(blueFlag.state).toBe(FlagState.Carried);
+    // Carrier dies: the flag drops and falls.
+    red.alive = false;
+    ev = g.step([red]);
+    expect(ev).toContainEqual({ k: 'flag', team: 1, action: 'drop', by: 1 });
+    expect(blueFlag.state).toBe(FlagState.Dropped);
+    for (let i = 0; i < 120; i++) g.step([]);
+    expect(blueFlag.y).toBeCloseTo(groundAt(world, blueFlag.x, blueFlag.z, blueFlag.y), 3);
+    expect(blueFlag.vy).toBe(0);
+    // A defender touches it: returned home.
+    const blue = player(2, 1, [blueFlag.x, blueFlag.y, blueFlag.z]);
+    ev = g.step([blue]);
+    expect(ev).toContainEqual({ k: 'flag', team: 1, action: 'return', by: 2 });
+    expect(blueFlag.state).toBe(FlagState.Home);
+    expect(g.credit(2).returns).toBe(1);
+    // Take again and run it home.
+    const red2 = player(3, 0, blueFlag.home);
+    g.step([red2]);
+    const home = g.flags[0].home;
+    Object.assign(red2, { x: home[0], y: home[1], z: home[2] });
+    ev = g.step([red2]);
+    expect(ev).toContainEqual({ k: 'flag', team: 1, action: 'capture', by: 3 });
+    expect(ev).toContainEqual({ k: 'carry', id: 3, on: 0 });
+    expect(g.captures).toEqual([1, 0]);
+    expect(g.credit(3).score).toBe(g.rules.captureScore);
+    expect(blueFlag.state).toBe(FlagState.Home);
+  });
+
+  it('cannot capture while your own flag is away; dropped flags return on a timer', () => {
+    const g = playing();
+    const red = player(1, 0, g.flags[1].home);
+    const blue = player(2, 1, g.flags[0].home);
+    g.step([red, blue]); // both flags taken
+    Object.assign(red, { x: g.flags[0].home[0], y: g.flags[0].home[1], z: g.flags[0].home[2] });
+    Object.assign(blue, { x: 300, y: map.terrain.sample(300, 0), z: 0 });
+    const ev = g.step([red, blue]);
+    expect(ev.some((e) => e.k === 'flag' && e.action === 'capture')).toBe(false);
+    blue.alive = false;
+    g.step([red, blue]);
+    expect(g.flags[0].state).toBe(FlagState.Dropped);
+    const out = [];
+    for (let i = 0; i < g.rules.flagReturnSeconds * TICK + 1; i++) out.push(...g.step([red]));
+    expect(out).toContainEqual({ k: 'flag', team: 0, action: 'return', by: -1 });
+    // Own flag came home while red stood on the stand with the enemy flag: capture.
+    expect(out).toContainEqual({ k: 'flag', team: 1, action: 'capture', by: 1 });
+  });
+
+  it('destroying the generator cuts power to turrets and stations; repairing restores it', () => {
+    const g = playing();
+    const gen = g.structures.find((s) => s.kind === StructureKind.Generator && s.team === 1)!;
+    const station = g.structures.find((s) => s.kind === StructureKind.Station && s.team === 1)!;
+    const turret = g.structures.find((s) => s.kind === StructureKind.Turret && s.team === 1)!;
+    const gid = STRUCTURE_ID_BASE + gen.id;
+    expect(g.damageStructure(gid, 1e6, 7, 1)).toEqual([]); // no friendly damage
+    const ev = g.damageStructure(gid, 1e6, 7, 0);
+    expect(ev).toContainEqual({ k: 'structure', id: gen.id, online: false, by: 7 });
+    expect(ev).toContainEqual({ k: 'power', team: 1, on: false });
+    expect(station.powered || turret.powered).toBe(false);
+    const defender = player(9, 1, [station.x, station.y, station.z]);
+    expect(g.stationFor(defender)).toBeNull();
+    // Repairs below the online fraction don't bring it back.
+    expect(g.repairStructure(gid, gen.maxHealth * 0.3, 9, 1)).toEqual([]);
+    const back = g.repairStructure(gid, gen.maxHealth * 0.3, 9, 1);
+    expect(back).toContainEqual({ k: 'power', team: 1, on: true });
+    expect(station.powered && turret.powered).toBe(true);
+    expect(g.stationFor(defender)?.id).toBe(station.id);
+    expect(g.credit(7).destroys).toBe(1);
+    expect(g.credit(9).repairs).toBeGreaterThan(0);
+  });
+
+  it('powered turrets track and fire at enemies in sight, dark ones do not', () => {
+    const g = playing();
+    const turret = g.structures.find(
+      (s) => s.kind === StructureKind.Turret && s.team === 1 && s.y < 90,
+    )!;
+    const ground = map.terrain.sample(turret.x + 10, turret.z - 60);
+    const intruder = player(5, 0, [turret.x + 10, ground, turret.z - 60]);
+    intruder.vx = 12;
+    const shots: Shot[] = [];
+    for (let i = 0; i < 180; i++) g.stepTurrets([intruder], shots);
+    const mine = shots.filter((s) => s.owner === STRUCTURE_ID_BASE + turret.id);
+    expect(mine.length).toBeGreaterThan(2);
+    // Led ahead of a target moving +x (it stands 10 m to the turret's +x side).
+    expect(mine.at(-1)!.dx / Math.hypot(mine.at(-1)!.dx, mine.at(-1)!.dz)).toBeGreaterThan(
+      10 / Math.hypot(10, 60),
+    );
+    const gen = g.structures.find((s) => s.kind === StructureKind.Generator && s.team === 1)!;
+    g.damageStructure(STRUCTURE_ID_BASE + gen.id, 1e6, 5, 0);
+    const dark: Shot[] = [];
+    for (let i = 0; i < 180; i++) g.stepTurrets([intruder], dark);
+    expect(dark.filter((s) => s.owner === STRUCTURE_ID_BASE + turret.id)).toHaveLength(0);
+  });
+
+  it('runs warmup, match and end screen, then picks the voted map', () => {
+    const g = new CtfGame(map, world, TICK, CTF_MAPS, {
+      warmupSeconds: 1,
+      matchSeconds: 2,
+      endSeconds: 1,
+      minPlayersToStart: 2,
+    });
+    const ps = [player(1, 0, [0, 0, 0]), player(2, 1, [0, 0, 0])];
+    for (let i = 0; i < 200; i++) g.step([ps[0]!]);
+    expect(g.phase).toBe(MatchPhase.Warmup); // waits for enough players
+    const events = [];
+    for (let i = 0; i < 61; i++) events.push(...g.step(ps));
+    expect(g.phase).toBe(MatchPhase.Playing);
+    for (let i = 0; i < 120; i++) events.push(...g.step(ps));
+    expect(g.phase).toBe(MatchPhase.Ended);
+    expect(g.winner()).toBe(-1);
+    expect(g.vote(1, 'nowhere')).toBe(false);
+    expect(g.vote(1, 'test_terrain')).toBe(true);
+    for (let i = 0; i < 60; i++) events.push(...g.step(ps));
+    expect(events).toContainEqual({ k: 'nextMap', mapId: 'test_terrain' });
+  });
+
+  it('ends early at the capture limit', () => {
+    const g = playing();
+    g.captures[0] = g.rules.captureLimit;
+    g.step([]);
+    expect(g.phase).toBe(MatchPhase.Ended);
+    expect(g.winner()).toBe(0);
+  });
+
+  it('deploys mini turrets on open ground, one per player', () => {
+    const g = playing();
+    const at: [number, number, number] = [300, map.terrain.smoothHeight(300, -300), -300];
+    const p = player(4, 0, at);
+    const mt = defaultLoadout('Medium').deployable;
+    const s = g.deploy(p, mt, [303, 0, -300]);
+    expect(typeof s).toBe('object');
+    expect(g.deploy(p, mt, [296, 0, -300])).toBe('already deployed');
+    g.removeDeployed(4);
+    expect(g.deploy(p, mt, [330, 0, -300])).toBe('too far');
+    expect(g.deploy(p, 0, [303, 0, -300])).toBe('nothing to deploy');
+  });
+});

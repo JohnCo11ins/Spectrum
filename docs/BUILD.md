@@ -20,12 +20,15 @@ npm run dev
 ```
 
 Open **http://localhost:5173**. `npm run dev` starts both the dedicated server (ws://localhost:7777,
-restarts on code changes) and the client dev server (hot reload). Open a second tab to see two
-connected players.
+restarts on code changes) and the client dev server (hot reload). The server runs a Capture the Flag
+match on Frostline. Open a second tab to see two connected players, or fill the match with bots:
+`BOTS=32 MATCH_WARMUP=5 npm run dev` (bots leave as people join).
 
 Click to play: **WASD** move, **Space** ski (hold), **right mouse / Left Shift** jet, **C** jump,
-**left mouse** fire, **1/2 or wheel** Ringer (discs) / Buzzline (chaingun), **R** respawn,
-**V** third person, **F3** movement debug, **F4** free camera, **F6** network overlay.
+**left mouse** fire, **1-4 or wheel** weapon, **G / middle mouse** grenade, **Q** deploy,
+**E** at a station or **B** anywhere: class and loadout, **Tab** scoreboard, **R** respawn,
+**V** third person, **F3** movement debug, **F4** free camera, **F6** network overlay. A controller
+(standard mapping) works too; the start overlay lists its buttons.
 
 To try the three lines of the route-timer map on the server: `MAP=route_timer npm run dev`. To tune
 movement without a server: http://localhost:5173/?offline=1&map=route_timer, then press **T**.
@@ -38,7 +41,7 @@ movement without a server: http://localhost:5173/?offline=1&map=route_timer, the
 | `server` | `?server=ws://10.0.0.5:7777` | Connect to another server |
 | `name` | `?name=Ace` | Player name |
 | `offline` | `?offline=1` | Play without a server (enables the tuning console, T) |
-| `map` | `?map=route_timer` | Map to load (`test_terrain`, `route_timer`); online, the server's map wins |
+| `map` | `?map=route_timer` | Map to load (`ctf_frostline`, `test_terrain`, `route_timer`); online, the server's map wins |
 | `armor` | `?armor=Light` | Armor class: `Light`, `Medium`, `Heavy` |
 | `view` | `?view=third` | Start in third person |
 | `autopilot` | `?autopilot=Ridge` | Route maps: the autopilot skis a line (demos, screenshots, boot test) |
@@ -69,15 +72,18 @@ curl localhost:7777/healthz   # {"ok":true}
 curl localhost:7777/status    # tick rate, players, tick times
 ```
 
-Server environment variables: `PORT` (default 7777), `MAP` (default `test_terrain`),
-`SPECTRUM_FLAGS` (`debug.Net.Stats=1,net.Projectile.FastForward=0,...`), `LOG_LEVEL`
-(`debug|info|warn|error`), `RECORD_DIR` (input recordings, off when unset).
+Server environment variables: `PORT` (default 7777), `MAP` (default `ctf_frostline`; CTF maps
+rotate through the end-of-match vote), `BOTS` (fill up to this many players with bots; default 0),
+`MATCH_WARMUP` (warm-up seconds, default 20), `STRUCTURES=0` (flags only: no generators, stations or turrets; the network and smoke suites use it so turrets don't push the measured targets), `SPECTRUM_FLAGS`
+(`debug.Net.Stats=1,net.Projectile.FastForward=0,...`), `LOG_LEVEL` (`debug|info|warn|error`),
+`RECORD_DIR` (input recordings, off when unset).
 
 ## Tests (the CI merge gate, locally)
 
 ```bash
 npm run gate                  # everything below, in order
 npm run format:check
+npm run balance:check         # data tables match the balance spreadsheets
 npm run typecheck
 npm test                      # unit + server integration
 npm run build
@@ -97,6 +103,28 @@ NET_SOAK=1 npm run test:net                       # 16 bots, 30 min, 150 ms + 2%
 ```
 
 Reports land in `artifacts/net-suite.json` and `.md` (also the CI job summary).
+
+`NET_SCENARIOS=tcp150-loss2 npm run test:net` runs the bots through a TCP stall proxy instead of the
+message emulator: what loss does to a real WebSocket (see TDD 5, transport).
+
+CTF match load test (CI on every PR; nightly the whole 20-minute match):
+
+```bash
+npm run test:match                                # 32 players (6 networked), 90 s on Frostline
+MATCH_SOAK=1 npm run test:match                   # a whole 20-minute match plus the end screen
+```
+
+## Balance spreadsheets
+
+Weapon, armor, pack, turret and structure numbers live in `balance/*.csv` (open them in any
+spreadsheet app). After editing:
+
+```bash
+npm run balance:export        # writes packages/core/src/data/DT_*.json and balance/report.md
+```
+
+`balance/report.md` shows hits and time to kill per weapon and class, splash, and how long
+structures take to destroy and repair. CI fails if the JSON tables differ from the spreadsheets.
 
 ## Bug replays
 

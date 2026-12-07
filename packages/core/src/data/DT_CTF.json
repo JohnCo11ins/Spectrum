@@ -1,0 +1,27 @@
+{
+  "table": "DT_CTF",
+  "description": "Capture the Flag rules. Times in seconds unless noted, distances in m.",
+  "rows": {
+    "Default": {
+      "matchSeconds": 1200,
+      "captureLimit": 5,
+      "warmupSeconds": 20,
+      "minPlayersToStart": 2,
+      "endSeconds": 25,
+      "flagReturnSeconds": 30,
+      "pickupRadius": 2.2,
+      "captureRadius": 3,
+      "dropTossSpeed": 6,
+      "carrierMaxSpeedScale": 0.75,
+      "carrierEnergyRegenScale": 0.7,
+      "carrierJetForceScale": 0.9,
+      "teamImbalanceMax": 1,
+      "botFill": 32,
+      "captureScore": 100,
+      "returnScore": 15,
+      "killScore": 10,
+      "repairScorePer100": 5,
+      "destroyScore": 25
+    }
+  }
+}

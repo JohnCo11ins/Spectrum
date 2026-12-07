@@ -1,0 +1,33 @@
+{
+  "table": "DT_Armor",
+  "description": "Armor classes: combat values and loadout limits. Movement is the DT_ArmorMovement row of the same name. take* are damage multipliers per damage type. Generated from balance/armor.csv by `npm run balance:export`; edit the CSV, not this file.",
+  "rows": {
+    "Light": {
+      "health": 75,
+      "respawnTicks": 180,
+      "weaponSlots": 3,
+      "grenades": 3,
+      "takeExplosive": 1.1,
+      "takeBullet": 1,
+      "takeEnergy": 1
+    },
+    "Medium": {
+      "health": 110,
+      "respawnTicks": 180,
+      "weaponSlots": 3,
+      "grenades": 4,
+      "takeExplosive": 1,
+      "takeBullet": 1,
+      "takeEnergy": 1
+    },
+    "Heavy": {
+      "health": 165,
+      "respawnTicks": 180,
+      "weaponSlots": 4,
+      "grenades": 5,
+      "takeExplosive": 0.9,
+      "takeBullet": 1.15,
+      "takeEnergy": 1
+    }
+  }
+}

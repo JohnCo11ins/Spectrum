@@ -1,5 +1,5 @@
 import type { Heightfield, SmoothSample } from '../terrain/heightfield.js';
-import type { LoadedMap } from '../terrain/map.js';
+import type { LoadedMap, StructureKindName } from '../terrain/map.js';
 import { cos, sin } from '../math/dmath.js';
 
 /** Static oriented box (rotated about y) the player collides with. */
@@ -22,20 +22,42 @@ export interface MoveWorld {
 }
 
 export function worldFromMap(map: LoadedMap): MoveWorld {
-  return {
-    terrain: map.terrain,
-    boxes: map.blocks.map((b) => ({
-      cx: b.center[0],
-      cy: b.center[1],
-      cz: b.center[2],
-      hx: b.size[0] / 2,
-      hy: b.size[1] / 2,
-      hz: b.size[2] / 2,
-      c: cos(b.yaw),
-      s: sin(b.yaw),
-    })),
-  };
+  const boxes: CollisionBox[] = map.blocks.map((b) => ({
+    cx: b.center[0],
+    cy: b.center[1],
+    cz: b.center[2],
+    hx: b.size[0] / 2,
+    hy: b.size[1] / 2,
+    hz: b.size[2] / 2,
+    c: cos(b.yaw),
+    s: sin(b.yaw),
+  }));
+  // Base structures are solid too (a slightly smaller box than their hit capsule,
+  // so shots meet the structure before its box).
+  for (const st of map.structures ?? []) {
+    const size = STRUCTURE_BOX[st.kind];
+    if (!size) continue;
+    boxes.push({
+      cx: st.position[0],
+      cy: st.position[1] + size[1] / 2,
+      cz: st.position[2],
+      hx: size[0] / 2,
+      hy: size[1] / 2,
+      hz: size[0] / 2,
+      c: cos(st.yaw),
+      s: sin(st.yaw),
+    });
+  }
+  return { terrain: map.terrain, boxes };
 }
+
+/** Collision box (width, height) per structure kind; flags are not solid. */
+export const STRUCTURE_BOX: Partial<Record<StructureKindName, [number, number]>> = {
+  generator: [2, 2.6],
+  station: [1.6, 2.2],
+  sensor: [1, 3.8],
+  turret: [1.6, 1.6],
+};
 
 export interface BoxContact {
   /** Push-out vector applied to the player position. */

@@ -13,15 +13,21 @@ import {
   ServerClock,
   WEAPONS,
   WeaponKind,
-  armorCombat,
+  CtfBot,
+  FlagState,
+  SnapshotDecoder,
+  activeLoadout,
+  armorDef,
   armorMovement,
   createPlayerSim,
   decodeServer,
-  decodeSnapshot,
+  defaultLoadout,
   encode,
   encodeInput,
   isUnreliable,
   loadMap,
+  loadoutMovement,
+  loadoutTablesChecksum,
   movementChecksum,
   quantizePitch,
   quantizeYaw,
@@ -36,6 +42,9 @@ import {
   type GameEvent,
   type InputFrame,
   type LoadedMap,
+  type Loadout,
+  type MatchMsg,
+  type ScoresMsg,
   type MoveWorld,
   type NetConditions,
   type Projectile,
@@ -105,7 +114,7 @@ export interface BotStats {
   serverTickMs: number;
 }
 
-export type BotBehaviour = 'ski' | 'fight';
+export type BotBehaviour = 'ski' | 'fight' | 'ctf';
 
 export interface BotOptions {
   url: string;
@@ -114,8 +123,14 @@ export interface BotOptions {
   armor?: ArmorClass;
   /** Send no inputs (a silent client; the server should idle-step it). */
   passive?: boolean;
-  /** 'ski' (default): ski in circles. 'fight': chase and shoot the nearest enemy. */
+  /**
+   * 'ski' (default): ski in circles. 'fight': chase and shoot the nearest enemy.
+   * 'ctf': play Capture the Flag with the same brain as the server's bots, from
+   * what the snapshots show.
+   */
   behaviour?: BotBehaviour;
+  /** Starting loadout (default: the armor's default). */
+  loadout?: Loadout;
   /** Fighters: use only the disc launcher (more disc samples for hit-agreement measurements). */
   discOnly?: boolean;
   /** Scripted inputs (tests): return a frame to send instead of the behaviour's. */
@@ -164,6 +179,19 @@ export class BotClient {
   };
   welcome: WelcomeMsg | null = null;
   lastSnapshot: SnapshotPacket | null = null;
+  match: MatchMsg | null = null;
+  scores: ScoresMsg | null = null;
+  /** Current map (changes when the server loads the voted map). */
+  mapId = '';
+  mapChanges = 0;
+  /** Snapshot bytes received (delta-compressed), for bandwidth checks. */
+  snapshotBytes = 0;
+  loadout: Loadout | null = null;
+  /** Results of loadout/deploy/vote requests, newest last. */
+  readonly results: { action: string; ok: boolean; reason?: string; when?: string }[] = [];
+  private decoder = new SnapshotDecoder();
+  private pendingLoadout: { loadout: Loadout; life: number } | null = null;
+  private brain: CtfBot | null = null;
   readonly roster = new Map<number, RosterEntry>();
   /** Recent server events (capped). */
   readonly events: GameEvent[] = [];
@@ -222,7 +250,8 @@ export class BotClient {
         timeoutMs,
       );
       this.ws = new WebSocket(this.opts.url);
-      const armor = this.opts.armor ?? 'Medium';
+      const armor = this.opts.loadout?.armor ?? this.opts.armor ?? 'Medium';
+      const loadout = this.opts.loadout ?? defaultLoadout(armor);
       this.ws.on('open', () =>
         this.send({
           t: 'hello',
@@ -231,6 +260,8 @@ export class BotClient {
           armor,
           moveChecksum: movementChecksum(armorMovement(armor)),
           weaponsChecksum: weaponsChecksum(),
+          loadoutChecksum: loadoutTablesChecksum(),
+          loadout,
         }),
       );
       this.ws.on('message', (data, isBinary) => {
@@ -268,7 +299,7 @@ export class BotClient {
 
   private onServerMessage(raw: Wire): void {
     if (typeof raw !== 'string') {
-      const snap = decodeSnapshot(raw);
+      const snap = this.decoder.decode(raw);
       if (snap) this.onSnapshot(snap);
       return;
     }
@@ -284,11 +315,39 @@ export class BotClient {
         const { map, world } = getMap(msg.mapId);
         this.stats.checksumOk = map.checksum === msg.terrainChecksum;
         this.world = world;
+        this.mapId = msg.mapId;
+        this.match = msg.match;
+        this.loadout = msg.loadout;
         this.clock = new ServerClock(msg.tickRate);
         this.startBehaviour(world, msg);
         this.onWelcome(msg);
         return;
       }
+      case 'map': {
+        const { map, world } = getMap(msg.mapId);
+        this.stats.checksumOk = this.stats.checksumOk && map.checksum === msg.terrainChecksum;
+        this.world = world;
+        this.mapId = msg.mapId;
+        this.mapChanges++;
+        if (this.predictor) this.predictor.world = world;
+        if (this.welcome) this.welcome = { ...this.welcome, team: msg.team };
+        this.brain = this.opts.behaviour === 'ctf' ? this.makeBrain() : null;
+        this.flying = [];
+        return;
+      }
+      case 'loadoutState':
+        this.pendingLoadout = { loadout: msg.loadout, life: msg.life };
+        return;
+      case 'result':
+        this.results.push({ action: msg.action, ok: msg.ok, reason: msg.reason, when: msg.when });
+        if (this.results.length > 50) this.results.shift();
+        return;
+      case 'match':
+        this.match = msg;
+        return;
+      case 'scores':
+        this.scores = msg;
+        return;
       case 'reject':
         this.stats.rejects.push(msg.reason);
         this.onReject(msg.reason);
@@ -366,6 +425,7 @@ export class BotClient {
 
   private onSnapshot(snap: SnapshotPacket): void {
     this.stats.snapshots++;
+    this.snapshotBytes += snap.bytes;
     this.lastSnapshot = snap;
     this.stats.serverInputLossPermille = snap.inputLossPermille;
     this.stats.serverTickMs = snap.serverTickMs;
@@ -383,6 +443,12 @@ export class BotClient {
     if (me.life !== this.life) {
       if (this.life !== -1) this.stats.respawns++;
       this.life = me.life;
+      // A new life may come with a new class and loadout (station, or picked while dead).
+      if (this.pendingLoadout && this.pendingLoadout.life === me.life) {
+        this.applyLoadout(this.pendingLoadout.loadout);
+        this.pendingLoadout = null;
+      }
+      this.brain?.reset();
       this.predictor.reset(me.s);
     } else {
       const before = this.predictor.stats.corrections;
@@ -398,10 +464,33 @@ export class BotClient {
     this.stats.maxCorrectionM = ps.maxError;
   }
 
+  private applyLoadout(l: Loadout): void {
+    this.loadout = l;
+    if (!this.predictor) return;
+    this.predictor.params = loadoutMovement(l);
+    this.predictor.loadout = activeLoadout(l);
+  }
+
+  private makeBrain(): CtfBot {
+    const def = getMap(this.mapId).map.def;
+    const routes = (def.botRoutes ?? []).map((r) => r.points);
+    const generatorApproach = ([0, 1] as const).map(
+      (t) => def.bases.find((b) => b.team === t)?.botHints?.generatorApproach ?? [],
+    );
+    return new CtfBot(this.world!, routes, this.playerId * 7919 + 101, {
+      skill: 0.6,
+      generatorApproach,
+    });
+  }
+
   private startBehaviour(world: MoveWorld, w: WelcomeMsg): void {
-    const params = armorMovement(w.armor);
-    const start = createPlayerSim(w.spawn, params, armorCombat(w.armor).health);
+    const l = w.loadout;
+    const params = loadoutMovement(l);
+    const active = activeLoadout(l);
+    const start = createPlayerSim(w.spawn, params, armorDef(l.armor).health, active);
     this.predictor = new Predictor(params, world, start, 1 / w.tickRate, w.playerId);
+    this.predictor.loadout = active;
+    if (this.opts.behaviour === 'ctf') this.brain = this.makeBrain();
     const clock = new FixedStep(w.tickRate);
     const phase = (w.playerId * 1.7) % (2 * Math.PI);
     let last = performance.now();
@@ -457,10 +546,14 @@ export class BotClient {
   private inputTick(phase: number): void {
     const p = this.predictor!;
     const seq = ++this.seq & 0xffff;
-    const views = this.opts.behaviour === 'fight' ? this.view() : [];
+    const views = this.opts.behaviour !== 'ski' && this.opts.behaviour ? this.view() : [];
     const f =
       this.opts.script?.(seq, this) ??
-      (this.opts.behaviour === 'fight' ? this.fightInput(seq, views) : this.skiInput(seq, phase));
+      (this.opts.behaviour === 'fight'
+        ? this.fightInput(seq, views)
+        : this.opts.behaviour === 'ctf'
+          ? this.ctfInput(seq, views)
+          : this.skiInput(seq, phase));
     const shots: Shot[] = [];
     p.apply(f, shots);
     if (shots.length) this.onShots(shots);
@@ -471,12 +564,88 @@ export class BotClient {
     this.sendBinary(
       encodeInput({
         clientTime: now,
+        // Also the server's delta baseline: only ticks we decoded and kept.
         lastSnapshotTick: this.lastSnapshot?.tick ?? 0,
         viewTick: this.clock?.ready ? this.clock.renderTick(now) : 0,
         frames: this.recent,
       }),
     );
     this.stats.inputsSent++;
+  }
+
+  /** The shared CTF brain, fed from our prediction and the snapshots. */
+  private ctfInput(seq: number, views: RemoteView[]): InputFrame {
+    const p = this.predictor!;
+    const m = p.sim.move;
+    const snap = this.lastSnapshot;
+    const team = this.welcome!.team;
+    const f = this.brain!.think({
+      tick: this.seq,
+      playing: this.match?.phase === 'playing',
+      self: {
+        id: this.playerId,
+        team,
+        alive: p.sim.combat.alive,
+        x: m.px,
+        y: m.py,
+        z: m.pz,
+        vx: m.vx,
+        vy: m.vy,
+        vz: m.vz,
+        energy: m.energy,
+        grounded: m.grounded,
+        mode: m.mode,
+        carrying: p.sim.combat.carrying === 1,
+        weapons: this.loadout?.weapons ?? [],
+        params: p.params,
+      },
+      players: views.map((v) => ({
+        id: v.p.id,
+        team: v.p.team,
+        alive: v.p.alive,
+        x: v.x,
+        y: v.y,
+        z: v.z,
+        vx: v.vx,
+        vy: v.vy,
+        vz: v.vz,
+      })),
+      flags: (snap?.flags ?? []).map((fl) => ({
+        team: fl.team,
+        state: fl.state as FlagState,
+        carrier: fl.carrier,
+        x: fl.x,
+        y: fl.y,
+        z: fl.z,
+        home: this.flagHome(fl.team),
+      })),
+      structures: (snap?.structures ?? []).map((st) => ({
+        id: st.id,
+        team: st.team,
+        kind: st.kind,
+        x: st.x,
+        y: st.y,
+        z: st.z,
+        height: 2.5,
+        online: st.online,
+        health: st.health,
+      })),
+    });
+    return { ...f, seq };
+  }
+
+  private homes = new Map<string, [number, number, number]>();
+  private flagHome(team: 0 | 1): [number, number, number] {
+    const key = `${this.mapId}/${team}`;
+    let h = this.homes.get(key);
+    if (!h) {
+      const st = getMap(this.mapId).map.structures.find(
+        (s) => s.kind === 'flag' && s.team === team,
+      );
+      h = st ? [...st.position] : [0, 0, 0];
+      this.homes.set(key, h);
+    }
+    return h;
   }
 
   /** Ski in wide circles, jet now and then, hop occasionally. */

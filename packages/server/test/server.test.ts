@@ -8,9 +8,10 @@ import {
   Btn,
   Maps,
   PROTOCOL_VERSION,
-  armorCombat,
+  armorDef,
   armorMovement,
-  decodeSnapshot,
+  PLAYER_PACKED_LENGTH,
+  SnapshotDecoder,
   loadMap,
   packPlayer,
   quantizePitch,
@@ -25,7 +26,8 @@ let server: GameServer | null = null;
 const bots: BotClient[] = [];
 
 async function startServer(net = {}) {
-  server = new GameServer({ port: 0, host: '127.0.0.1', net });
+  // Without base structures: turrets near the test spawns would knock players around.
+  server = new GameServer({ port: 0, host: '127.0.0.1', net, noStructures: true });
   const port = await server.start();
   return { port, url: `ws://127.0.0.1:${port}` };
 }
@@ -52,7 +54,7 @@ describe('GameServer', () => {
       expect([...bot.roster.values()].map((p) => p.name).sort()).toEqual(['Alpha', 'Bravo']);
       // Snapshots carry the other player; our own state comes separately, exact.
       expect(bot.lastSnapshot!.players).toHaveLength(1);
-      expect(bot.lastSnapshot!.self!.s).toHaveLength(23);
+      expect(bot.lastSnapshot!.self!.s).toHaveLength(PLAYER_PACKED_LENGTH);
     }
     expect(server!.stats().players).toBe(2);
   });
@@ -137,12 +139,13 @@ describe('keepalive', () => {
     const ws = new WebSocket(url);
     let snapshots = 0;
     let closed = false;
+    const dec = new SnapshotDecoder();
     ws.on('open', () =>
       ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, name: 'Tabbed' })),
     );
     ws.on('message', (d, isBinary) => {
       if (!isBinary) return;
-      const snap = decodeSnapshot(d as Buffer)!;
+      const snap = dec.decode(d as Buffer)!;
       if (++snapshots % 10 === 0) ws.send(JSON.stringify({ t: 'ack', tick: snap.tick }));
     });
     ws.on('close', () => (closed = true));
@@ -241,7 +244,12 @@ describe('combat', () => {
    * fires the given slot until told to stop.
    */
   async function duel(slot: number, opts: { recordDir?: string } = {}) {
-    server = new GameServer({ port: 0, host: '127.0.0.1', recordDir: opts.recordDir });
+    server = new GameServer({
+      port: 0,
+      host: '127.0.0.1',
+      recordDir: opts.recordDir,
+      noStructures: true,
+    });
     const port = await server.start();
     const url = `ws://127.0.0.1:${port}`;
     const state = { armed: false, victim: -1 };
@@ -283,18 +291,18 @@ describe('combat', () => {
     state.armed = false;
     const hits = victim.events.filter((e) => e.k === 'hit' && e.v === victim.playerId);
     expect(hits.length).toBeGreaterThanOrEqual(2);
-    expect(hits[0]).toMatchObject({ a: shooter.playerId, w: 0, dmg: 50, direct: true });
+    expect(hits[0]).toMatchObject({ a: shooter.playerId, w: 0, dmg: 55, direct: true });
     expect(victim.events.find((e) => e.k === 'kill')).toMatchObject({
       a: shooter.playerId,
       v: victim.playerId,
     });
     expect(shooter.stats.kills).toBe(1);
     expect(server!.player(victim.playerId)!.sim.combat.alive).toBe(false);
-    // Dead players respawn after DT_ArmorCombat.respawnTicks (3 s).
+    // Dead players respawn after DT_Armor.respawnTicks (3 s).
     await wait(3400);
     const v = server!.player(victim.playerId)!;
     expect(v.sim.combat.alive).toBe(true);
-    expect(v.sim.combat.health).toBe(armorCombat('Light').health);
+    expect(v.sim.combat.health).toBe(armorDef('Light').health);
     expect(victim.events.some((e) => e.k === 'spawn' && e.id === victim.playerId)).toBe(true);
     expect(victim.stats.respawns).toBe(1);
   }, 15000);

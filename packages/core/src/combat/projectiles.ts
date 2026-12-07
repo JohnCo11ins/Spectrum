@@ -77,9 +77,26 @@ export function stepProjectile(
   if (!p.alive) return null;
   const def = WEAPONS[p.weapon]!;
   p.age++;
+  if (def.fuseTicks > 0 && p.age >= def.fuseTicks) {
+    // Timed fuse (grenades): explodes wherever it is.
+    p.alive = false;
+    return { projectile: p, x: p.x, y: p.y, z: p.z, direct: -1, expired: false };
+  }
   if (p.age > def.lifetimeTicks) {
     p.alive = false;
     return { projectile: p, x: p.x, y: p.y, z: p.z, direct: -1, expired: true };
+  }
+  const resting = p.vx === 0 && p.vy === 0 && p.vz === 0;
+  if (resting && def.bounce > 0) {
+    // A grenade at rest only waits for its fuse, but still goes off if someone walks into it.
+    for (const t of targets) {
+      if (!t.alive || t.id === p.owner) continue;
+      if (segmentCapsule(p.x, p.y, p.z, p.x, p.y, p.z, t, def.projectileRadius) >= 0) {
+        p.alive = false;
+        return { projectile: p, x: p.x, y: p.y, z: p.z, direct: t.id, expired: false };
+      }
+    }
+    return null;
   }
   const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
   const n = Math.min(64, Math.max(1, Math.ceil((speed * dt) / MAX_STEP)));
@@ -131,6 +148,29 @@ export function stepProjectile(
           hi = mid;
         else lo = mid;
       }
+      if (def.bounce > 0) {
+        // Bounce: stay at the last free point, reflect off the surface, lose energy.
+        p.x = ax + (bx - ax) * lo;
+        p.y = ay + (by - ay) * lo;
+        p.z = az + (bz - az) * lo;
+        const [nx, ny, nz] = worldNormal(world, bx, by, bz, def.projectileRadius);
+        const vn = p.vx * nx + p.vy * ny + p.vz * nz;
+        if (vn < 0) {
+          const tx = p.vx - vn * nx;
+          const ty = p.vy - vn * ny;
+          const tz = p.vz - vn * nz;
+          p.vx = tx * BOUNCE_FRICTION - vn * def.bounce * nx;
+          p.vy = ty * BOUNCE_FRICTION - vn * def.bounce * ny;
+          p.vz = tz * BOUNCE_FRICTION - vn * def.bounce * nz;
+        }
+        if (ny > 0.5 && p.vx * p.vx + p.vy * p.vy + p.vz * p.vz < REST_SPEED * REST_SPEED) {
+          p.vx = 0;
+          p.vy = 0;
+          p.vz = 0;
+          return null;
+        }
+        continue;
+      }
       p.x = ax + (bx - ax) * hi;
       p.y = ay + (by - ay) * hi;
       p.z = az + (bz - az) * hi;
@@ -139,6 +179,56 @@ export function stepProjectile(
     }
   }
   return null;
+}
+
+/** Tangential speed kept on a bounce. */
+const BOUNCE_FRICTION = 0.8;
+/** Below this speed on a floor, a bouncing projectile comes to rest (m/s). */
+const REST_SPEED = 1.5;
+
+/**
+ * Unit surface normal at a point touching the world: the face of a block the
+ * point is in, else the terrain slope (deterministic finite differences).
+ */
+export function worldNormal(
+  world: MoveWorld,
+  x: number,
+  y: number,
+  z: number,
+  r: number,
+): [number, number, number] {
+  const half = world.terrain.half;
+  if (x < -half) return [1, 0, 0];
+  if (x > half) return [-1, 0, 0];
+  if (z < -half) return [0, 0, 1];
+  if (z > half) return [0, 0, -1];
+  for (const b of world.boxes) {
+    const dx = x - b.cx;
+    const dz = z - b.cz;
+    const lx = dx * b.c - dz * b.s;
+    const lz = dx * b.s + dz * b.c;
+    const ly = y - b.cy;
+    const px = b.hx + r - Math.abs(lx);
+    const py = b.hy + r - Math.abs(ly);
+    const pz = b.hz + r - Math.abs(lz);
+    if (px < 0 || py < 0 || pz < 0) continue;
+    if (py <= px && py <= pz) return [0, Math.sign(ly) || 1, 0];
+    // Local axis back to world: inverse of the rotation above.
+    if (px <= pz) {
+      const sx = Math.sign(lx) || 1;
+      return [sx * b.c, 0, -sx * b.s];
+    }
+    const sz = Math.sign(lz) || 1;
+    return [sz * b.s, 0, sz * b.c];
+  }
+  const e = 0.5;
+  const hx = world.terrain.smoothHeight(x + e, z) - world.terrain.smoothHeight(x - e, z);
+  const hz = world.terrain.smoothHeight(x, z + e) - world.terrain.smoothHeight(x, z - e);
+  const nx = -hx;
+  const ny = 2 * e;
+  const nz = -hz;
+  const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+  return [nx / l, ny / l, nz / l];
 }
 
 function hitsWorld(world: MoveWorld, x: number, y: number, z: number, r: number): boolean {

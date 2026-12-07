@@ -7,6 +7,7 @@ import {
   MeshBasicMaterial,
   MeshToonMaterial,
   RingGeometry,
+  type Object3D,
   SphereGeometry,
   TorusGeometry,
   Vector3,
@@ -16,6 +17,7 @@ import {
   stepProjectile,
   spawnProjectile,
   WEAPONS,
+  WEAPON_NAMES,
   WeaponKind,
   type MoveWorld,
   type NetProjectile,
@@ -27,8 +29,10 @@ import type { JetFx } from './jetFx.js';
 
 const DISC_GEO = new CylinderGeometry(0.34, 0.34, 0.09, 20);
 const DISC_RING = new TorusGeometry(0.36, 0.05, 6, 24);
+const BALL_GEO = new SphereGeometry(1, 14, 10);
 const BLAST_GEO = new SphereGeometry(1, 20, 14);
 const WAVE_GEO = new RingGeometry(0.85, 1, 40);
+const MARK_GEO = new RingGeometry(0.8, 1, 48);
 const TRACER_GEO = new CylinderGeometry(0.035, 0.035, 1, 5, 1, true);
 TRACER_GEO.translate(0, 0.5, 0);
 TRACER_GEO.rotateX(Math.PI / 2); // along +z, from 0 to 1
@@ -36,21 +40,39 @@ TRACER_GEO.rotateX(Math.PI / 2); // along +z, from 0 to 1
 const HOT = new Color('#fff3a0');
 const WARM = new Color('#ff7a1f');
 
-/** Blend factor applied to the cross-track error of our own disc at each snapshot. */
+/** Blend factor applied to the cross-track error of our own disc when the server copy arrives. */
 const OWN_BLEND = 0.35;
+/** Ticks a mortar is simulated ahead to find where it lands (8 s). */
+const LANDING_LOOKAHEAD = 480;
+const W = (name: string) => WEAPON_NAMES.indexOf(name);
+const RINGER = W('Ringer');
+const BOUNCER = W('Bouncer');
+const BIG_THUMP = W('BigThump');
+const PATCH_BEAM = W('PatchBeam');
+const HAND_GRENADE = W('HandGrenade');
 
 interface DiscView {
   root: Group;
-  /** Our own disc, simulated locally (null for other players' discs). */
+  weapon: number;
+  /** Our own shot, simulated locally from the moment we fired. */
   predicted: Projectile | null;
-  /** Latest server copy and the tick it was sampled at. */
-  server: NetProjectile | null;
-  serverTick: number;
+  /**
+   * Someone else's shot: the server sends it once, then we fly it with the same
+   * deterministic step (no targets: hits are the server's call) at the delayed
+   * render time remote players are drawn at.
+   */
+  remote: Projectile | null;
+  /** Tick `remote` is at, and its position one tick earlier (interpolation). */
+  simTick: number;
+  firstTick: number;
+  prev: Vector3;
   lastSeen: number;
-  /** Visual offset toward the server path (own discs), decays to zero. */
+  /** Visual offset toward the server path (own shots), decays to zero. */
   offset: Vector3;
-  /** Predicted impact already shown (own discs): skip the server's boom unless far off. */
+  /** Predicted impact already shown (own shots): skip the server's boom unless far off. */
   impactAt: Vector3 | null;
+  /** Where a mortar will land (ring on the ground). */
+  marker: Mesh | null;
 }
 
 interface Blast {
@@ -64,16 +86,19 @@ interface Blast {
 interface Tracer {
   mesh: Mesh;
   age: number;
+  life: number;
 }
 
 /**
- * Projectiles and weapon effects. Our own discs are predicted: they appear the
+ * Projectiles and weapon effects. Our own shots are predicted: they appear the
  * moment we fire, fly with the same deterministic step as the server, and are
- * blended toward the server's copy when it arrives (only across the flight path:
- * along-track differences are just timing). Other players' discs are drawn from
- * snapshots at the same delayed render time as the players who fired them.
- * Explosions and tracers come from server events (splash and damage are only
- * ever decided by the server); our own predicted impacts show at once.
+ * blended toward the server's copy when it arrives (only across the flight
+ * path: along-track differences are just timing). Other shots arrive once, as
+ * full-precision state (protocol v4), and are flown locally at the delayed
+ * render time of the players who fired them; they disappear when the server
+ * says they are gone or exploded. Explosions and tracers come from server
+ * events (splash and damage are only ever decided by the server); our own
+ * predicted impacts show at once. Big Thump mortars show where they will land.
  */
 export class CombatFx {
   readonly root = new Group();
@@ -82,6 +107,33 @@ export class CombatFx {
   private tracers: Tracer[] = [];
   private readonly discMat = new MeshToonMaterial({ color: new Color('#3ff2e0') });
   private readonly enemyDiscMat = new MeshToonMaterial({ color: new Color('#ff5fa8') });
+  private readonly bouncerMat = new MeshToonMaterial({ color: new Color('#8dff3a') });
+  private readonly mortarMat = new MeshToonMaterial({ color: new Color('#3a2a6e') });
+  private readonly grenadeMat = new MeshToonMaterial({ color: new Color('#ffd23a') });
+  private readonly boltMat = new MeshBasicMaterial({ color: new Color('#ff3d2e') });
+  private readonly beamMat = new MeshBasicMaterial({
+    color: new Color('#7dffb0'),
+    transparent: true,
+    opacity: 0.85,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  private readonly markMat = new MeshBasicMaterial({
+    color: new Color('#ff3d6e'),
+    transparent: true,
+    opacity: 0.8,
+    depthWrite: false,
+    side: 2,
+  });
+  private readonly ownMarkMat = new MeshBasicMaterial({
+    color: new Color('#3ff2e0'),
+    transparent: true,
+    opacity: 0.8,
+    depthWrite: false,
+    side: 2,
+  });
+  /** Aim helper: where a Big Thump would land if fired now. */
+  readonly aimMarker = new Mesh(MARK_GEO, this.ownMarkMat);
   private readonly ringMat = new MeshBasicMaterial({
     color: new Color('#e9fffb'),
     transparent: true,
@@ -94,17 +146,52 @@ export class CombatFx {
 
   constructor(
     private readonly fx: JetFx,
-    private readonly world: MoveWorld,
-  ) {}
+    private world: MoveWorld,
+  ) {
+    this.aimMarker.rotation.x = -Math.PI / 2;
+    this.aimMarker.visible = false;
+    this.aimMarker.scale.setScalar(WEAPONS[BIG_THUMP]?.splashRadius ?? 8);
+    this.root.add(this.aimMarker);
+  }
+
+  /** A new map: drop everything in flight. */
+  setWorld(world: MoveWorld): void {
+    this.world = world;
+    for (const [id, v] of this.discs) this.remove(id, v);
+  }
+
+  /**
+   * Show where a Big Thump fired with this shot would land (null hides it).
+   * Simulated with the real projectile step, so the marker is exact for still air.
+   */
+  aim(shot: Shot | null): void {
+    if (!shot || shot.weapon !== BIG_THUMP) {
+      this.aimMarker.visible = false;
+      return;
+    }
+    const at = this.landing(spawnProjectile(shot));
+    this.aimMarker.visible = at !== null;
+    if (at) this.aimMarker.position.set(at.x, at.y + 0.25, at.z);
+  }
+
+  private landing(src: Projectile): Vector3 | null {
+    const p = { ...src };
+    for (let i = 0; i < LANDING_LOOKAHEAD; i++) {
+      const hit = stepProjectile(p, this.world, [], 1 / 60);
+      if (hit) return hit.expired ? null : new Vector3(hit.x, hit.y, hit.z);
+    }
+    return null;
+  }
 
   /** Predict shots our inputs just fired. */
   fire(shots: readonly Shot[]): void {
     for (const s of shots) {
       if (WEAPONS[s.weapon]!.kind !== WeaponKind.Projectile) continue;
       const p = spawnProjectile(s);
-      const v = this.discView(p.id, true);
+      const v = this.discView(p.id, true, s.weapon);
       v.predicted = p;
       v.root.position.set(p.x, p.y, p.z);
+      if (s.weapon === BIG_THUMP) this.mark(v, p, true);
     }
   }
 
@@ -117,27 +204,58 @@ export class CombatFx {
       if (hit && !hit.expired) {
         v.impactAt = new Vector3(hit.x, hit.y, hit.z);
         this.explosion(hit.x, hit.y, hit.z, WEAPONS[p.weapon]!.splashRadius);
+        this.unmark(v);
       }
     }
   }
 
-  /** Server projectiles from a snapshot. */
-  applySnapshot(tick: number, list: readonly NetProjectile[], selfId: number): void {
+  /**
+   * Server projectiles from a snapshot: `fresh` are first sent in it (full
+   * state at `tick`), `live` is every projectile still in flight.
+   */
+  applySnapshot(
+    tick: number,
+    fresh: readonly NetProjectile[],
+    live: readonly NetProjectile[],
+    selfId: number,
+  ): void {
     const now = performance.now();
-    for (const sp of list) {
+    for (const sp of live) {
+      const v = this.discs.get(sp.id);
+      if (v) v.lastSeen = now;
+    }
+    for (const sp of fresh) {
       const own = Math.floor(sp.id / 65536) === selfId;
-      const v = this.discView(sp.id, own);
-      v.server = sp;
-      v.serverTick = tick;
+      const v = this.discView(sp.id, own, sp.weapon);
       v.lastSeen = now;
       const p = v.predicted;
-      if (p && p.alive) {
+      if (p) {
+        if (!p.alive) continue;
         // Cross-track error between the server's path and ours.
         const d = this.tmp.set(sp.x - p.x, sp.y - p.y, sp.z - p.z);
         const dir = this.tmp2.set(p.vx, p.vy, p.vz).normalize();
         d.addScaledVector(dir, -d.dot(dir));
         if (d.lengthSq() < 25) v.offset.addScaledVector(d.sub(v.offset), OWN_BLEND);
+        continue;
       }
+      v.remote = {
+        id: sp.id,
+        owner: Math.floor(sp.id / 65536),
+        weapon: sp.weapon,
+        x: sp.x,
+        y: sp.y,
+        z: sp.z,
+        vx: sp.vx,
+        vy: sp.vy,
+        vz: sp.vz,
+        age: sp.age,
+        alive: true,
+      };
+      v.simTick = tick;
+      v.firstTick = tick;
+      v.prev.set(sp.x, sp.y, sp.z);
+      v.root.visible = false; // until the render time reaches it
+      if (sp.weapon === BIG_THUMP) this.mark(v, v.remote, false);
     }
   }
 
@@ -152,15 +270,17 @@ export class CombatFx {
     this.explosion(x, y, z, WEAPONS[weapon]?.splashRadius ?? 4);
   }
 
-  tracer(from: Vector3, to: Vector3): void {
+  /** A hitscan shot. The Patch Beam draws a thick green beam that lingers a little. */
+  tracer(from: Vector3, to: Vector3, weapon = -1): void {
     const len = from.distanceTo(to);
     if (len < 0.5) return;
-    const mesh = new Mesh(TRACER_GEO, this.ringMat);
+    const beam = weapon === PATCH_BEAM;
+    const mesh = new Mesh(TRACER_GEO, beam ? this.beamMat : this.ringMat);
     mesh.position.copy(from);
     mesh.lookAt(to);
-    mesh.scale.set(1, 1, len);
+    mesh.scale.set(beam ? 3.5 : 1, beam ? 3.5 : 1, len);
     this.root.add(mesh);
-    this.tracers.push({ mesh, age: 0 });
+    this.tracers.push({ mesh, age: 0, life: beam ? 0.12 : 0.09 });
   }
 
   /** Per frame. `renderTick`: the delayed time remote players are drawn at; `alpha`: tick blend. */
@@ -177,16 +297,29 @@ export class CombatFx {
         const k = p.alive ? alpha / tickRate : 0;
         v.root.position.set(p.x + p.vx * k, p.y + p.vy * k, p.z + p.vz * k).add(v.offset);
         v.offset.multiplyScalar(Math.pow(0.5, dt / 0.08));
-      } else if (v.server) {
-        if (now - v.lastSeen > 200) {
+      } else if (v.remote) {
+        const r = v.remote;
+        // Gone from the server for a while (or never confirmed): remove.
+        if (now - v.lastSeen > 300) {
           this.remove(id, v);
           continue;
         }
-        const s = v.server;
-        const t = (renderTick - v.serverTick) / tickRate;
-        v.root.position.set(s.x + s.vx * t, s.y + s.vy * t, s.z + s.vz * t);
+        while (r.alive && v.simTick < renderTick) {
+          v.prev.set(r.x, r.y, r.z);
+          stepProjectile(r, this.world, [], 1 / tickRate);
+          v.simTick++;
+        }
+        const f = Math.max(0, Math.min(1, 1 - (v.simTick - renderTick)));
+        // Hidden until the render time reaches the moment the server first sent it.
+        v.root.visible = r.alive && renderTick >= v.firstTick;
+        v.root.position.set(
+          v.prev.x + (r.x - v.prev.x) * f,
+          v.prev.y + (r.y - v.prev.y) * f,
+          v.prev.z + (r.z - v.prev.z) * f,
+        );
       }
-      v.root.rotation.y += dt * 18;
+      if (v.weapon === RINGER || v.weapon < 0) v.root.rotation.y += dt * 18;
+      else v.root.rotation.x += dt * 6;
     }
     for (let i = this.blasts.length - 1; i >= 0; i--) {
       const b = this.blasts[i]!;
@@ -210,7 +343,7 @@ export class CombatFx {
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const tr = this.tracers[i]!;
       tr.age += dt;
-      if (tr.age > 0.09) {
+      if (tr.age > tr.life) {
         this.root.remove(tr.mesh);
         this.tracers.splice(i, 1);
       }
@@ -245,30 +378,73 @@ export class CombatFx {
     for (let i = 0; i < 6; i++) this.fx.emit(at, this.tmp2.set(0, 6, 0), 6);
   }
 
-  private discView(id: number, own: boolean): DiscView {
+  private discView(id: number, own: boolean, weapon: number): DiscView {
     let v = this.discs.get(id);
     if (!v) {
       const root = new Group();
-      root.add(new Mesh(DISC_GEO, own ? this.discMat : this.enemyDiscMat));
-      const ring = new Mesh(DISC_RING, this.ringMat);
-      ring.rotation.x = Math.PI / 2;
-      root.add(ring);
+      root.add(...this.projectileMeshes(weapon, own));
       this.root.add(root);
       v = {
         root,
+        weapon,
         predicted: null,
-        server: null,
-        serverTick: 0,
+        remote: null,
+        simTick: 0,
+        firstTick: 0,
+        prev: new Vector3(),
         lastSeen: performance.now(),
         offset: new Vector3(),
         impactAt: null,
+        marker: null,
       };
       this.discs.set(id, v);
     }
     return v;
   }
 
+  /** A readable silhouette per weapon: discs, bouncy green balls, fat mortar shells, bolts. */
+  private projectileMeshes(weapon: number, own: boolean): Object3D[] {
+    const ball = (mat: Material, r: number) => {
+      const m = new Mesh(BALL_GEO, mat);
+      m.scale.setScalar(r);
+      return m;
+    };
+    if (weapon === BOUNCER) return [ball(this.bouncerMat, 0.32)];
+    if (weapon === HAND_GRENADE) return [ball(this.grenadeMat, 0.2)];
+    if (weapon === BIG_THUMP) {
+      const ring = new Mesh(DISC_RING, this.ringMat);
+      ring.scale.setScalar(1.6);
+      return [ball(this.mortarMat, 0.5), ring];
+    }
+    if (weapon !== RINGER && weapon >= 0 && WEAPONS[weapon]?.category === 2) {
+      const bolt = ball(this.boltMat, 0.18);
+      bolt.scale.z = 0.6;
+      return [bolt];
+    }
+    const disc = new Mesh(DISC_GEO, own ? this.discMat : this.enemyDiscMat);
+    const ring = new Mesh(DISC_RING, this.ringMat);
+    ring.rotation.x = Math.PI / 2;
+    return [disc, ring];
+  }
+
+  private mark(v: DiscView, p: Projectile, own: boolean): void {
+    const at = this.landing(p);
+    if (!at) return;
+    const m = new Mesh(MARK_GEO, own ? this.ownMarkMat : this.markMat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(at.x, at.y + 0.25, at.z);
+    m.scale.setScalar(WEAPONS[p.weapon]!.splashRadius);
+    this.root.add(m);
+    v.marker = m;
+  }
+
+  private unmark(v: DiscView): void {
+    if (v.marker) this.root.remove(v.marker);
+    v.marker = null;
+  }
+
   private remove(id: number, v: DiscView): void {
+    this.unmark(v);
     this.root.remove(v.root);
     this.discs.delete(id);
   }
