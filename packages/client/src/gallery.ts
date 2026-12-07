@@ -27,6 +27,8 @@ import { createSky } from './render/sky.js';
  */
 const params = new URLSearchParams(location.search);
 const filter = params.get('filter') ?? '';
+/** Show every asset this many times bigger (?scale=4 for the weapon models). */
+const scale = Number(params.get('scale') ?? 1) || 1;
 const renderer = new WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
@@ -63,11 +65,13 @@ let x = 0;
 const list = ASSETS.filter((a) => a.id.startsWith(filter) && !a.id.startsWith('prop_cloud'));
 for (const def of list) {
   const obj = def.build(mats);
+  obj.scale.setScalar(scale);
+  obj.rotation.y = Math.PI - 0.5; // assets face -Z; show the front (measured as shown)
+  obj.updateMatrixWorld(true);
   const box = new Box3().setFromObject(obj);
   const w = Math.max(box.max.x - box.min.x, 1.2);
   x += w / 2 + 1;
   obj.position.x = x - (box.min.x + box.max.x) / 2;
-  obj.rotation.y = Math.PI - 0.5; // assets face -Z; show the front
   x += w / 2 + 1;
   scene.add(obj);
   const label = document.createElement('span');

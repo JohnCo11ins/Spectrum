@@ -1,4 +1,10 @@
-import { AdditiveBlending, DoubleSide, MeshBasicMaterial, type Object3D } from 'three';
+import {
+  AdditiveBlending,
+  DoubleSide,
+  MeshBasicMaterial,
+  NormalBlending,
+  type Object3D,
+} from 'three';
 import type { MaterialLibrary } from './kit.js';
 import * as props from './props.js';
 import * as st from './structures.js';
@@ -46,6 +52,7 @@ const B = (
 const holo = () =>
   new MeshBasicMaterial({
     name: 'holo',
+    color: 0xff8a1f, // Sunflare, as the team-0 previews around it
     transparent: true,
     opacity: 0.18,
     side: DoubleSide,
@@ -189,7 +196,13 @@ export const ASSETS: AssetDef[] = [
     team: true,
     budget: B(900, 6, 6, 9),
     description: 'Force field wall: emitter posts and a team pane (8 x 4 m)',
-    build: (m) => st.forceField(m, 0, m.get('teamGlow', { team: 0, emissive: 0.6 }), holo()).root,
+    build: (m) => {
+      // As in game: a normal-blended wall, so it shows over bright snow.
+      const wall = holo();
+      wall.blending = NormalBlending;
+      wall.opacity = 0.35;
+      return st.forceField(m, 0, m.get('teamGlow', { team: 0, emissive: 0.6 }), wall).root;
+    },
   },
   {
     id: 'struct_jump_pad',

@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  NormalBlending,
   Color,
   CylinderGeometry,
   DoubleSide,
@@ -191,13 +192,14 @@ export class BaseViews {
   }
 
   /** A translucent team hologram material (station holograms, force field panes). */
-  private holo(color: Color, opacity = 0.18): MeshBasicMaterial {
+  private holo(color: Color, opacity = 0.18, additive = true): MeshBasicMaterial {
     const m = new MeshBasicMaterial({
       color,
       transparent: true,
       opacity,
       side: DoubleSide,
-      blending: AdditiveBlending,
+      // Additive glows on dark interiors; a wall over bright snow needs normal blending to show.
+      blending: additive ? AdditiveBlending : NormalBlending,
       depthWrite: false,
     });
     this.mats.push(m);
@@ -240,7 +242,7 @@ export class BaseViews {
         a = remoteStation(gameMaterials, s.team, glow, this.holo(team));
         break;
       case StructureKind.ForceField:
-        a = forceField(gameMaterials, s.team, glow, this.holo(team, 0.32));
+        a = forceField(gameMaterials, s.team, glow, this.holo(team, 0.35, false));
         // Walls face the way they were placed (the yaw arrives quantised).
         a.root.rotation.y = dequantizeYaw(s.yaw);
         break;
