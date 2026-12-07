@@ -133,9 +133,17 @@ const netConditions = {
   jitterMs: Number(params.get('jitter') ?? 0),
   loss: Number(params.get('loss') ?? 0),
 };
-const conn = params.get('offline') ? null : new Connection(serverUrl, playerName, netConditions);
-if (conn) {
-  conn.onWelcome = (w) => {
+const offline = params.has('offline');
+let conn: Connection | null = null;
+
+/**
+ * Connect only after shaders are compiled and the first frame is drawn. On slow
+ * GPUs the first frame can block the main thread for seconds; connecting first
+ * would let the server's silence timeout expire before we can say hello.
+ */
+function connect(): void {
+  const c = new Connection(serverUrl, playerName, netConditions);
+  c.onWelcome = (w) => {
     debug.checksumOk = w.terrainChecksum === map.checksum;
     if (!debug.checksumOk) {
       const msg = `Map mismatch: server ${toHex(w.terrainChecksum)} vs client ${toHex(map.checksum)}. Update your client.`;
@@ -143,7 +151,8 @@ if (conn) {
       $('overlay-error').textContent = msg;
     }
   };
-  conn.onSnapshot = (s) => players.apply(s.players, conn.welcome?.playerId ?? null);
+  c.onSnapshot = (s) => players.apply(s.players, c.welcome?.playerId ?? null);
+  conn = c;
 }
 let poseSeq = 0;
 setInterval(() => {
@@ -189,8 +198,12 @@ function updateHud(): void {
   $('hud-stats').textContent =
     `${debug.fps} fps · pos ${p.x.toFixed(0)}, ${p.y.toFixed(0)}, ${p.z.toFixed(0)} · ` +
     `${ground.toFixed(0)} m above ground · slope ${slope.toFixed(0)}° · fly ${spectator.speed.toFixed(0)} m/s`;
-  let net = 'offline mode';
-  if (conn) {
+  let net: string;
+  if (offline) {
+    net = 'offline mode';
+  } else if (!conn) {
+    net = 'loading…';
+  } else {
     net =
       conn.state === 'connected'
         ? `connected · ${players.count + 1} players · ${conn.rttMs.toFixed(0)} ms` +
@@ -212,7 +225,7 @@ function updateHud(): void {
 setInterval(() => {
   debug.connected = conn?.state === 'connected';
   debug.remotePlayers = players.count;
-  debug.connState = conn?.state ?? 'offline';
+  debug.connState = conn?.state ?? (offline ? 'offline' : 'loading');
   debug.rejectReason = conn?.rejectReason ?? '';
 }, 250);
 
@@ -244,4 +257,11 @@ function frame(): void {
   debug.ready = true;
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+
+// Warm up: compile every shader, draw the first frame, then connect.
+void renderer.compileAsync(scene, camera).then(() => {
+  requestAnimationFrame(() => {
+    frame();
+    if (!offline) requestAnimationFrame(() => connect());
+  });
+});
