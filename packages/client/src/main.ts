@@ -70,18 +70,20 @@ const $ = (id: string) => document.getElementById(id)!;
 $('hud-build').textContent = `v${BUILD_VERSION}`;
 
 // ---------------------------------------------------------------- renderer
+// Scalability preset (?quality=low|high). Sprint 5 expands this to Low/Medium/High/Epic.
+const lowQuality = params.get('quality') === 'low';
 const canvas = $('game') as HTMLCanvasElement;
 const renderer = new WebGLRenderer({
   canvas,
-  antialias: true,
+  antialias: !lowQuality,
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(lowQuality ? 1 : Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.toneMapping = ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !lowQuality;
 renderer.shadowMap.type = PCFSoftShadowMap;
 
 const scene = new Scene();
@@ -93,7 +95,7 @@ const sky = createSky(sunDir);
 scene.add(sky);
 scene.add(new HemisphereLight(Palette.skyHorizon, Palette.skyGround, 1.1));
 const sun = new DirectionalLight(Palette.sun, 2.6);
-sun.castShadow = true;
+sun.castShadow = !lowQuality;
 sun.shadow.mapSize.set(2048, 2048);
 const sc = sun.shadow.camera;
 sc.left = sc.bottom = -160;

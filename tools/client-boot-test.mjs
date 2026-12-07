@@ -82,38 +82,56 @@ try {
     `http://127.0.0.1:${webPort}/?server=ws://127.0.0.1:${gamePort}&name=${name}&nooverlay=1`;
   const consoleErrors = [];
   const pages = [];
-  for (const name of ['BootA', 'BootB']) {
-    const ctx = await (await launch()).newContext({ viewport: { width: 1280, height: 720 } });
-    const page = await ctx.newPage();
-    page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
-    page.on('pageerror', (e) => consoleErrors.push(String(e)));
-    await page.goto(url(name));
-    pages.push(page);
-  }
   const describe = (page) =>
     page.evaluate(() => {
       const d = window.__spectrum;
       return d ? JSON.stringify({ ...d, flags: undefined }) : 'no debug handle';
     });
-  for (const page of pages) {
-    await page.bringToFront();
+  const openClient = async (name) => {
+    // Small, low-quality windows: two software-rendered clients share the CI runner's CPU.
+    const ctx = await (await launch()).newContext({ viewport: { width: 640, height: 360 } });
+    const page = await ctx.newPage();
+    page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
+    page.on('pageerror', (e) => consoleErrors.push(String(e)));
+    await page.goto(url(name) + '&quality=low');
+    pages.push(page);
+    return page;
+  };
+  const waitFor = async (page, label, fn, timeout) => {
     try {
-      await page.waitForFunction(
-        () => window.__spectrum?.ready && window.__spectrum.frames > 10,
-        null,
-        { timeout: 90000 },
-      );
-      await page.waitForFunction(
-        () => window.__spectrum.connected && window.__spectrum.remotePlayers >= 1,
-        null,
-        { timeout: 45000 },
-      );
+      await page.waitForFunction(fn, null, { timeout });
     } catch (e) {
       throw new Error(
-        `${e.message}\n  page state: ${await describe(page)}\n  console: ${consoleErrors.join(' | ')}` +
+        `${label}: ${e.message}\n  page state: ${await describe(page)}\n  console: ${consoleErrors.join(' | ')}` +
           `\n  server log:\n    ${serverLog.slice(-15).join('\n    ')}`,
       );
     }
+  };
+  // Start B only once A is connected, like players joining one after another.
+  const a = await openClient('BootA');
+  await waitFor(
+    a,
+    'A connects',
+    () => window.__spectrum?.connected && window.__spectrum.frames > 5,
+    90000,
+  );
+  const b = await openClient('BootB');
+  for (const [label, page] of [
+    ['A', a],
+    ['B', b],
+  ]) {
+    await waitFor(
+      page,
+      `${label} renders`,
+      () => window.__spectrum?.ready && window.__spectrum.frames > 10,
+      90000,
+    );
+    await waitFor(
+      page,
+      `${label} sees the other client`,
+      () => window.__spectrum.connected && window.__spectrum.remotePlayers >= 1,
+      45000,
+    );
   }
   await pages[0].bringToFront();
   const state = await pages[0].evaluate(() => ({ ...window.__spectrum, flags: undefined }));
