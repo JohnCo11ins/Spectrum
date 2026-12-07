@@ -1,24 +1,18 @@
 import { decodeInputs, encodeInputs } from '../movement/ghost.js';
 import type { InputFrame } from '../movement/input.js';
-import { MoveMode } from '../movement/movement.js';
 import type { ArmorClass, ArmorMovement } from '../movement/params.js';
 import { armorDef, type ActiveLoadout } from '../combat/armor.js';
 import type { MoveWorld } from '../movement/world.js';
-import { packPlayer, stepPlayer, unpackPlayer, type PlayerSim } from '../sim/player.js';
+import {
+  applyChange,
+  packPlayer,
+  stepPlayer,
+  unpackPlayer,
+  type ExternalChange,
+  type PlayerSim,
+} from '../sim/player.js';
 
-/** Something the server did to a player outside its inputs, at a given step. */
-export interface ExternalChange {
-  /** Number of steps already applied when this happened. */
-  step: number;
-  dvx: number;
-  dvy: number;
-  dvz: number;
-  damage: number;
-  /** Health restored (repair beam). */
-  heal?: number;
-  /** New flag-carrying state (0/1). */
-  carry?: number;
-}
+export { applyChange, type ExternalChange };
 
 /**
  * A server-side recording of one player's life: start state, every input the
@@ -59,7 +53,7 @@ export class InputRecorder {
   ) {}
 
   begin(sim: PlayerSim): void {
-    this.start = packPlayer(sim);
+    this.start = packPlayer(sim, true);
     this.frames = [];
     this.changes = [];
   }
@@ -90,44 +84,11 @@ export class InputRecorder {
       start: this.start,
       frames: encodeInputs(this.frames),
       changes: [...this.changes],
-      end: packPlayer(sim),
+      end: packPlayer(sim, true),
       recordedAt: new Date().toISOString(),
       ...(note ? { note } : {}),
     };
   }
-}
-
-/**
- * Apply a server-side change to a player (shared by the server and the replayer,
- * so a recording reproduces it exactly): knockback, damage, death and the
- * respawn timer. Knocked upward off the ground counts as a launch.
- */
-export function applyChange(
-  sim: PlayerSim,
-  c: Omit<ExternalChange, 'step'>,
-  respawnTicks: number,
-  maxHealth = Infinity,
-): void {
-  const m = sim.move;
-  m.vx += c.dvx;
-  m.vy += c.dvy;
-  m.vz += c.dvz;
-  if (c.dvy > 1 && m.grounded) {
-    m.grounded = false;
-    m.mode = MoveMode.Airborne;
-  }
-  if (c.damage > 0 && sim.combat.alive) {
-    sim.combat.health -= c.damage;
-    if (sim.combat.health <= 0) {
-      sim.combat.health = 0;
-      sim.combat.alive = false;
-      sim.combat.respawnTicks = respawnTicks;
-      sim.combat.carrying = 0;
-    }
-  }
-  if (c.heal && sim.combat.alive)
-    sim.combat.health = Math.min(maxHealth, sim.combat.health + c.heal);
-  if (c.carry !== undefined && sim.combat.alive) sim.combat.carrying = c.carry;
 }
 
 /** Re-simulate a recording. Returns the final state; compare with `rec.end`. */

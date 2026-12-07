@@ -9,6 +9,8 @@ import {
   CtfGame,
   DEPLOYABLES,
   FLAG_PROJECTILE_FAST_FORWARD,
+  FLAG_SELF_SPLASH_PREDICTION,
+  type SelfHit,
   FixedStep,
   Flags,
   HitboxHistory,
@@ -21,6 +23,9 @@ import {
   PROTOCOL_VERSION,
   STRUCTURE_ID_BASE,
   SnapshotEncoder,
+  MAX_VOTE_MAPS,
+  type NetMatch,
+  type NetScore,
   WEAPONS,
   WeaponKind,
   activeLoadout,
@@ -69,7 +74,6 @@ import {
   type NetRow,
   type NetStructure,
   type Projectile,
-  type ScoreRow,
   type ServerMsg,
   type Shot,
   type Target,
@@ -122,6 +126,8 @@ interface Client {
   msgCount: number;
   /** Smoothed round trip measured from input packets' lastSnapshotTick (ms). */
   rttMs: number;
+  /** Ping shown on the scoreboard (moves in steps). */
+  pingShown: number;
   /** View tick of the newest input packet, per input sequence (for lag-compensated hitscan). */
   viewTicks: Map<number, number>;
   /** Input packet loss accounting (one packet per input frame). */
@@ -172,7 +178,6 @@ const MAX_FAST_FORWARD_MS = 150;
 /** Lag compensation never rewinds further than this (ms). */
 const MAX_REWIND_MS = 400;
 /** Scoreboard broadcast interval (ticks at 60 Hz: 3 s). */
-const SCORES_EVERY_TICKS = 180;
 
 const BOT_NAMES = [
   'Ash',
@@ -246,7 +251,6 @@ export class GameServer {
   private shotRewind = new Map<number, number>();
   private history = new HitboxHistory(60);
   private events: GameEvent[] = [];
-  private matchDirty = true;
   /** performance.now() when each recent snapshot tick was sent (RTT measurement). */
   private snapshotSentAt = new Map<number, number>();
   private loadedMaps = new Map<string, LoadedMap>();
@@ -415,7 +419,10 @@ export class GameServer {
       const m = c.move;
       if (!m) continue;
       const fired: Shot[] = [];
-      m.tick((_e, f) => c.recorder?.step(m.sim, f), fired);
+      m.tick((e, f) => {
+        c.recorder?.step(m.sim, f);
+        if (e.selfHits) for (const h of e.selfHits) this.selfHit(c, h);
+      }, fired);
       for (const shot of fired) shots.push({ c, shot });
       const st = m.state;
       if (!(st.py > KILL_HEIGHT) || !Number.isFinite(st.px + st.pz)) this.kill(c, c.id, -1);
@@ -464,8 +471,6 @@ export class GameServer {
     if (this.events.length && tick % this.snapshotEvery === 0) {
       this.flushEvents(tick);
     }
-    if (this.matchDirty || tick % this.net.tickRate === 0) this.broadcastMatch(tick);
-    if (tick % SCORES_EVERY_TICKS === 0) this.broadcastScores();
     if (tick % this.snapshotEvery === 0) this.broadcastSnapshot(tick);
     if (tick % this.net.tickRate === 0) {
       this.checkTimeouts();
@@ -515,7 +520,6 @@ export class GameServer {
       case 'flag':
         if (e.action === 'take') this.counters.flagTakes++;
         this.events.push({ k: 'flag', team: e.team, action: e.action, by: e.by });
-        this.matchDirty = true;
         this.log.info('flag', { team: e.team, action: e.action, by: e.by });
         return;
       case 'structure':
@@ -526,11 +530,9 @@ export class GameServer {
         return;
       case 'power':
         this.events.push({ k: 'power', team: e.team, on: e.on });
-        this.matchDirty = true;
         this.log.info('power', { team: e.team, on: e.on });
         return;
       case 'phase':
-        this.matchDirty = true;
         this.log.info('match phase', { phase: MATCH_PHASE_NAMES[e.phase] });
         if (e.phase === MatchPhase.Playing) {
           // Everyone starts the match fresh at their base.
@@ -539,7 +541,6 @@ export class GameServer {
           for (const c of this.clients.values()) if (c.move) this.respawn(c);
         } else if (e.phase === MatchPhase.Ended) {
           this.counters.matches++;
-          this.broadcastScores();
           this.log.info('match ended', {
             captures: this.game.captures,
             winner: this.game.winner(),
@@ -634,7 +635,6 @@ export class GameServer {
       this.send(c, { t: 'map', mapId, terrainChecksum: this.map.checksum, team: c.team });
       this.respawn(c);
     }
-    this.matchDirty = true;
   }
 
   private matchMsg(tick: number): MatchMsg {
@@ -658,21 +658,35 @@ export class GameServer {
     return msg;
   }
 
-  private broadcastMatch(tick: number): void {
-    this.matchDirty = false;
-    const raw = encode(this.matchMsg(tick));
-    for (const c of this.clients.values()) if (c.ready) this.sendRaw(c, raw);
+  /** Match state for snapshots (protocol v5): the phase end as a tick, so it rarely changes. */
+  private netMatch(tick: number): NetMatch {
+    const g = this.game;
+    const votes = g.mapPool.slice(0, MAX_VOTE_MAPS).map(() => 0);
+    if (g.phase === MatchPhase.Ended)
+      for (const m of g.votes.values()) {
+        const i = g.mapPool.indexOf(m);
+        if (i >= 0 && i < votes.length) votes[i]!++;
+      }
+    return {
+      phase: g.phase,
+      endTick: tick + g.phaseTicks,
+      captures: [g.captures[0]!, g.captures[1]!],
+      captureLimit: g.rules.captureLimit,
+      power: [g.power[0]!, g.power[1]!],
+      winner: g.phase === MatchPhase.Ended ? g.winner() : -2,
+      votes,
+    };
   }
 
-  private broadcastScores(): void {
-    const rows: ScoreRow[] = [];
+  /** The scoreboard for snapshots. Pings move in steps (with hysteresis) so rows stay unchanged. */
+  private netScores(): NetScore[] {
+    const rows: NetScore[] = [];
     for (const c of this.clients.values()) {
       if (!c.ready) continue;
-      const s = this.game.credit(c.id);
-      rows.push({ id: c.id, ...s, ping: Math.round(c.rttMs), bot: c.bot !== null });
+      if (Math.abs(c.rttMs - c.pingShown) >= 15) c.pingShown = Math.round(c.rttMs);
+      rows.push({ id: c.id, ...this.game.credit(c.id), ping: c.pingShown, bot: c.bot !== null });
     }
-    const raw = encode({ t: 'scores', rows });
-    for (const c of this.clients.values()) if (c.ready) this.sendRaw(c, raw);
+    return rows;
   }
 
   // ---------------------------------------------------------------- bots
@@ -855,9 +869,37 @@ export class GameServer {
       z: round2(hit.z),
       direct: hit.direct,
     });
-    for (const d of splash(hit, this.hittableBy(p.owner, targets))) {
+    // With self-splash in the sim, the shooter's own splash comes from their sim's copy.
+    const victims = this.hittableBy(p.owner, targets).filter(
+      (t) => !(t.id === p.owner && this.ownsSplash(p.owner)),
+    );
+    for (const d of splash(hit, victims)) {
       this.damage(p.owner, d.id, p.weapon, d.damage, d.dvx, d.dvy, d.dvz, d.direct);
     }
+  }
+
+  /** Self-splash in the player sim (flag; fixed per life through the loadout). */
+  private get selfSplash(): boolean {
+    return this.flags.get(FLAG_SELF_SPLASH_PREDICTION.name);
+  }
+
+  /** Whether a player's own splash is simulated in their sim (players, not turrets). */
+  private ownsSplash(id: number): boolean {
+    return id < STRUCTURE_ID_BASE && !!this.clients.get(id)?.move?.loadout?.self;
+  }
+
+  /** The player's sim splashed them with their own shot (disc jump): events, maybe a death. */
+  private selfHit(c: Client, h: SelfHit): void {
+    this.events.push({
+      k: 'hit',
+      a: c.id,
+      v: c.id,
+      w: h.weapon,
+      dmg: round2(h.damage),
+      direct: false,
+      midair: false,
+    });
+    if (c.move && !c.move.sim.combat.alive) this.died(c, c.id, h.weapon, false);
   }
 
   /** The server tick the shooter was looking at when they fired, clamped to the rewind limit. */
@@ -1070,6 +1112,8 @@ export class GameServer {
       vy: p.vy,
       vz: p.vz,
     }));
+    const match = this.netMatch(tick);
+    const scores = this.netScores();
     const now = performance.now();
     if (now - this.p99Cache.at > 1000)
       this.p99Cache = { at: now, value: percentile(this.tickTimes, 0.99) };
@@ -1088,6 +1132,8 @@ export class GameServer {
         players: players.filter((p) => p.id !== c.id),
         structures,
         flags,
+        match,
+        scores,
         projectiles: projectiles.filter(
           (p) =>
             Math.floor(p.id / 65536) === c.id ||
@@ -1135,6 +1181,7 @@ export class GameServer {
       msgWindowStart: now,
       msgCount: 0,
       rttMs: 0,
+      pingShown: 0,
       viewTicks: new Map(),
       newestSeq: -1,
       packetsExpected: 0,
@@ -1169,7 +1216,6 @@ export class GameServer {
     this.game.forget(c.id);
     this.log.info('player left', { id: c.id, name: c.name, why });
     this.broadcastRoster();
-    this.matchDirty = true;
   }
 
   /** Ids fit in one byte on the wire; reuse freed ones. */
@@ -1288,7 +1334,6 @@ export class GameServer {
           ok,
           ...(ok ? {} : { reason: 'no vote open for that map' }),
         });
-        if (ok) this.matchDirty = true;
         return;
       }
       case 'ping':
@@ -1318,7 +1363,7 @@ export class GameServer {
     c.team = this.teamForNewcomer(c);
     const spawn = this.spawnFor(c);
     const params = loadoutMovement(loadout);
-    const active = activeLoadout(loadout);
+    const active = activeLoadout(loadout, this.selfSplash);
     c.move = new MovementAuthority(params, this.world, spawn, {
       dt: 1 / this.net.tickRate,
       owner: c.id,
@@ -1331,6 +1376,7 @@ export class GameServer {
       protocol: PROTOCOL_VERSION,
       playerId: c.id,
       mapId: this.map.def.id,
+      selfSplash: this.selfSplash,
       terrainChecksum: this.map.checksum,
       tickRate: this.net.tickRate,
       serverTick: this.clock.tick,
@@ -1351,7 +1397,6 @@ export class GameServer {
       bot: !!c.bot,
     });
     this.broadcastRoster();
-    this.matchDirty = true;
   }
 
   private startRecorder(c: Client): void {
@@ -1475,7 +1520,7 @@ export class GameServer {
       c.move.respawn(spawn, {
         params: loadoutMovement(next),
         health: armorDef(next.armor).health,
-        loadout: activeLoadout(next),
+        loadout: activeLoadout(next, this.selfSplash),
       });
       this.startRecorder(c);
       if (armorChanged) this.broadcastRoster();

@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   Btn,
+  FLAG_SELF_SPLASH_PREDICTION,
+  Flags,
   Maps,
   PROTOCOL_VERSION,
   armorDef,
@@ -331,8 +333,55 @@ describe('combat', () => {
     expect(rec!.changes.length).toBeGreaterThanOrEqual(2);
     expect(rec!.changes.some((c) => Math.hypot(c.dvx, c.dvy, c.dvz) > 1)).toBe(true);
     const world = worldFromMap(loadMap(Maps.test_terrain!));
-    expect(packPlayer(replayRecording(rec!, world))).toEqual(rec!.end);
+    expect(packPlayer(replayRecording(rec!, world), true)).toEqual(rec!.end);
     expect(readdirSync(dir).some((f) => f.startsWith(`player${victim.playerId}-`))).toBe(true);
     rmSync(dir, { recursive: true, force: true });
   }, 15000);
+});
+
+describe('self-splash in the player sim', () => {
+  /** A Medium pilot standing still, firing discs at their own feet every half second. */
+  async function discJumper(selfSplash: boolean) {
+    const flags = new Flags();
+    flags.set(FLAG_SELF_SPLASH_PREDICTION.name, selfSplash);
+    server = new GameServer({ port: 0, host: '127.0.0.1', noStructures: true, flags });
+    const url = `ws://127.0.0.1:${await server.start()}`;
+    const bot = new BotClient({
+      url,
+      name: 'Jumper',
+      armor: 'Medium',
+      script: (seq) => ({
+        seq,
+        moveX: 0,
+        moveY: 0,
+        yaw: quantizeYaw(0),
+        pitch: quantizePitch(-1.5),
+        // Not on the first inputs: the first snapshot resets prediction (start-up race).
+        buttons: seq > 20 && seq % 30 < 2 ? withSlot(Btn.Fire, 0) : 0,
+      }),
+    });
+    bots.push(bot);
+    const w = await bot.connect();
+    await wait(3000);
+    const selfHits = bot.events.filter(
+      (e) => e.k === 'hit' && e.a === w.playerId && e.v === w.playerId,
+    );
+    const idle = server!.player(w.playerId)!.stats.idleStepsAfterInput;
+    return { bot, w, selfHits: selfHits.length, idle };
+  }
+
+  it('predicts disc jumps exactly: the shooter is pushed and hurt with no correction', async () => {
+    const { bot, w, selfHits, idle } = await discJumper(true);
+    expect(w.selfSplash).toBe(true);
+    expect(selfHits).toBeGreaterThanOrEqual(2);
+    expect(bot.stats.predictionChecks).toBeGreaterThan(30);
+    expect(bot.stats.corrections).toBeLessThanOrEqual(idle);
+  });
+
+  it('with the flag off the server pushes at server time and the shooter corrects', async () => {
+    const { bot, w, selfHits } = await discJumper(false);
+    expect(w.selfSplash).toBe(false);
+    expect(selfHits).toBeGreaterThanOrEqual(2);
+    expect(bot.stats.corrections).toBeGreaterThanOrEqual(2);
+  });
 });

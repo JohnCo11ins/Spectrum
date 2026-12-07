@@ -6,7 +6,11 @@ import {
   MovementAuthority,
   Predictor,
   WEAPONS,
+  activeLoadout,
   armorDef,
+  defaultLoadout,
+  PLAYER_PACKED_LENGTH,
+  unpackPlayer,
   armorMovement,
   createPlayerSim,
   loadMap,
@@ -253,5 +257,47 @@ describe('prediction with weapons', () => {
     expect(cs).toEqual(ss.map(({ seq: _seq, ...s }) => s));
     expect(client.stats.corrections).toBe(0);
     expect(client.stats.combatResyncs).toBe(0);
+  });
+});
+
+describe('self-splash in the player sim', () => {
+  const loadout = activeLoadout(defaultLoadout('Medium'), true);
+  const ctx = { params: p, world, dt: DT, owner: 4, loadout };
+
+  it('a disc at your feet lifts and hurts you, and the state round-trips with shots in flight', () => {
+    const sim = createPlayerSim(spawn, p, armorDef('Medium').health, loadout);
+    for (let i = 0; i < 60; i++) stepPlayer(sim, frame(i, 0), ctx, null); // land
+    stepPlayer(sim, frame(60, withSlot(Btn.Fire, 0), 0, -1.5), ctx, null);
+    expect(sim.own).toHaveLength(1);
+    expect(packPlayer(sim)).toHaveLength(PLAYER_PACKED_LENGTH); // not on the wire
+    const packed = packPlayer(sim, true);
+    expect(packed.length).toBe(PLAYER_PACKED_LENGTH + 1 + 9);
+    expect(packPlayer(unpackPlayer(packed), true)).toEqual(packed);
+    let hit = null;
+    for (let i = 61; i < 90 && !hit; i++) hit = stepPlayer(sim, frame(i, 0), ctx, null).selfHits;
+    expect(hit).toHaveLength(1);
+    expect(sim.own).toHaveLength(0);
+    expect(sim.move.vy).toBeGreaterThan(5);
+    expect(sim.combat.health).toBeLessThan(armorDef('Medium').health);
+  });
+
+  it('server and prediction agree bit for bit through a disc jump', () => {
+    const auth = new MovementAuthority(p, world, spawn, {
+      dt: DT,
+      owner: 4,
+      health: armorDef('Medium').health,
+      loadout,
+    });
+    const pred = new Predictor(p, world, auth.sim, DT, 4);
+    pred.loadout = loadout;
+    for (let i = 0; i < 150; i++) {
+      const f = frame(i, i % 40 === 20 ? withSlot(Btn.Fire, 0) : 0, 0, -1.5);
+      pred.apply(f);
+      auth.receive([f]);
+      auth.tick();
+      expect(pred.reconcile(packPlayer(auth.sim), auth.lastSeq)).toBe(0);
+    }
+    expect(pred.stats.corrections).toBe(0);
+    expect(pred.stats.combatResyncs).toBe(0);
   });
 });

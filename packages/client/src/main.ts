@@ -325,6 +325,7 @@ function createPlayer(
       onTeleport: (state) => startAttempt(state),
       onLoadout: (l) => setLoadout(l),
     },
+    online ? !!conn?.welcome?.selfSplash : true,
   );
   myTeam = team;
   hud.setVisible(true);

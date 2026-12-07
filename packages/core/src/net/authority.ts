@@ -1,7 +1,13 @@
 import { emptyInput, seqNewer, type InputFrame } from '../movement/input.js';
 import type { Shot } from '../combat/combat.js';
 import type { MoveState, StepEvents } from '../movement/movement.js';
-import { createPlayerSim, stepPlayer, type PlayerCtx, type PlayerSim } from '../sim/player.js';
+import {
+  createPlayerSim,
+  stepPlayer,
+  type PlayerCtx,
+  type PlayerSim,
+  type PlayerStepEvents,
+} from '../sim/player.js';
 import type { ArmorMovement } from '../movement/params.js';
 import type { ActiveLoadout } from '../combat/armor.js';
 import type { MoveWorld } from '../movement/world.js';
@@ -104,7 +110,10 @@ export class MovementAuthority {
    * One server tick. Returns the number of steps taken; shots fired go into
    * `shots`, each tagged with the input that fired it (for lag compensation).
    */
-  tick(onStep?: (e: StepEvents, input: InputFrame) => void, shots: Shot[] | null = null): number {
+  tick(
+    onStep?: (e: PlayerStepEvents, input: InputFrame) => void,
+    shots: Shot[] | null = null,
+  ): number {
     this.tokens = Math.min(this.tokens + 1, this.maxBurst);
     let steps = 0;
     while (this.queue.length > 0 && this.tokens >= 1) {

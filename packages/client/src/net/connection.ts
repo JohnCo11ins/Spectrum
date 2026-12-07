@@ -25,6 +25,7 @@ import {
   type ScoresMsg,
   type SnapshotPacket,
   type WelcomeMsg,
+  matchFromSnapshot,
 } from '@spectrum/core';
 
 export type ConnState = 'connecting' | 'connected' | 'offline' | 'rejected';
@@ -68,8 +69,6 @@ export class Connection {
   onWelcome: (w: WelcomeMsg) => void = () => {};
   onEvent: (e: GameEvent) => void = () => {};
   onRoster: () => void = () => {};
-  onMatch: (m: MatchMsg) => void = () => {};
-  onScores: (s: ScoresMsg) => void = () => {};
   onLoadoutState: (m: LoadoutStateMsg) => void = () => {};
   onResult: (m: ActionResultMsg) => void = () => {};
   onMap: (m: MapMsg) => void = () => {};
@@ -173,14 +172,6 @@ export class Connection {
       case 'events':
         for (const e of msg.e) this.onEvent(e);
         break;
-      case 'match':
-        this.match = msg;
-        this.onMatch(msg);
-        break;
-      case 'scores':
-        this.scores = msg;
-        this.onScores(msg);
-        break;
       case 'loadoutState':
         this.loadout = msg.loadout;
         this.onLoadoutState(msg);
@@ -210,6 +201,9 @@ export class Connection {
     this.serverRttMs = s.rttMs;
     this.inputLossPermille = s.inputLossPermille;
     this.serverTickMs = s.serverTickMs;
+    // Match and scoreboard ride in the snapshot (protocol v5).
+    if (s.match) this.match = matchFromSnapshot(s.match, s.tick, this.welcome?.mapPool ?? []);
+    this.scores = { t: 'scores', rows: s.scores };
     if (++this.snapsSinceAck >= ACK_EVERY_SNAPSHOTS) {
       this.snapsSinceAck = 0;
       this.send({ t: 'ack', tick: s.tick });

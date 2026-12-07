@@ -105,13 +105,39 @@ export interface ActiveLoadout {
   weapons: readonly number[];
   grenade: number;
   grenades: number;
+  /**
+   * Self-splash in the player simulation (protocol v5): the player's own
+   * explosive shots are flown inside their sim, and their splash on the
+   * shooter (disc jumps) is applied there, at the same input on the server and
+   * in prediction. Absent: the server applies it from its own projectile.
+   */
+  self?: SelfSplash;
 }
 
-export function activeLoadout(l: Loadout): ActiveLoadout {
+/** What the sim needs to hurt and push its own player. */
+export interface SelfSplash {
+  armor: ArmorClass;
+  pack: number;
+  respawnTicks: number;
+  maxHealth: number;
+}
+
+export function activeLoadout(l: Loadout, selfSplash = false): ActiveLoadout {
+  const def = armorDef(l.armor);
   return {
     weapons: l.weapons,
     grenade: l.grenade,
-    grenades: l.grenade >= 0 ? armorDef(l.armor).grenades : 0,
+    grenades: l.grenade >= 0 ? def.grenades : 0,
+    ...(selfSplash
+      ? {
+          self: {
+            armor: l.armor,
+            pack: l.pack,
+            respawnTicks: def.respawnTicks,
+            maxHealth: def.health,
+          },
+        }
+      : {}),
   };
 }
 

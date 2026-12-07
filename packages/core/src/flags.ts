@@ -122,6 +122,14 @@ export const FLAG_PROJECTILE_FAST_FORWARD = defineFlag({
   sprint: 3,
 });
 
+export const FLAG_SELF_SPLASH_PREDICTION = defineFlag({
+  name: 'net.SelfSplash.InSim',
+  default: true,
+  description:
+    "A player's own explosive shots also fly inside their simulation, and their splash on the shooter (disc jumps) is applied there: the same input on the server and in prediction, so disc jumps never correct. Off: the server's projectile pushes the shooter at server time and the client corrects.",
+  sprint: 5,
+});
+
 export const FLAG_RECONCILE_SMOOTHING = defineFlag({
   name: 'net.Reconcile.Smoothing',
   default: true,

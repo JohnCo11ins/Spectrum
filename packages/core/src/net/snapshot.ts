@@ -1,3 +1,4 @@
+import type { MatchMsg, MatchPhaseName } from './protocol.js';
 import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
 
 /**
@@ -16,6 +17,11 @@ import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
  *
  * The client's own state is sent exactly (float64), because prediction compares
  * it bit for bit, as a mask of the fields that changed.
+ *
+ * Protocol v5 adds the match (phase, the tick the phase ends, captures, power,
+ * winner, map votes) as one more delta row, and the scoreboard as rows per
+ * player sent only when they change (an unchanged scoreboard costs two bytes).
+ * Both used to be separate JSON messages.
  */
 
 export const BIN_SNAPSHOT = 2;
@@ -99,6 +105,39 @@ export interface SelfState {
   s: number[];
 }
 
+/** Map votes carried in the match row (the map pool is at most this long). */
+export const MAX_VOTE_MAPS = 8;
+
+/** Match state in a snapshot. */
+export interface NetMatch {
+  /** MatchPhase: 0 warm-up, 1 playing, 2 ended. */
+  phase: number;
+  /** Server tick the current phase ends (ticks left = endTick - tick). */
+  endTick: number;
+  captures: [number, number];
+  captureLimit: number;
+  power: [boolean, boolean];
+  /** Ended: 0/1, -1 draw; -2 while not ended. */
+  winner: number;
+  /** Votes per map, in the welcome's map pool order. */
+  votes: number[];
+}
+
+/** One scoreboard row in a snapshot (ping in ms, sent in 10 ms steps). */
+export interface NetScore {
+  id: number;
+  score: number;
+  kills: number;
+  deaths: number;
+  captures: number;
+  returns: number;
+  flagTakes: number;
+  repairs: number;
+  destroys: number;
+  ping: number;
+  bot: boolean;
+}
+
 /** One snapshot as the server builds it for one client. */
 export interface SnapshotFrame {
   tick: number;
@@ -114,6 +153,9 @@ export interface SnapshotFrame {
   flags: NetFlag[];
   /** Every projectile relevant to this client (the encoder sends only the new ones). */
   projectiles: NetProjectile[];
+  match: NetMatch | null;
+  /** The whole scoreboard (the encoder sends only rows that changed). */
+  scores: NetScore[];
 }
 
 /** A decoded snapshot: the full state at `tick`, plus which projectiles are new. */
@@ -376,6 +418,65 @@ function readRow(
   return row;
 }
 
+const MATCH_LEN = 7 + MAX_VOTE_MAPS;
+const SCORE_LEN = 10;
+
+function matchRow(m: NetMatch): number[] {
+  const row = [
+    m.phase,
+    m.endTick,
+    m.captures[0],
+    m.captures[1],
+    m.captureLimit,
+    (m.power[0] ? 1 : 0) | (m.power[1] ? 2 : 0),
+    m.winner + 2,
+  ];
+  for (let i = 0; i < MAX_VOTE_MAPS; i++) row.push(m.votes[i] ?? 0);
+  return row;
+}
+
+function matchFromRow(r: readonly number[]): NetMatch {
+  return {
+    phase: r[0]!,
+    endTick: r[1]!,
+    captures: [r[2]!, r[3]!],
+    captureLimit: r[4]!,
+    power: [(r[5]! & 1) !== 0, (r[5]! & 2) !== 0],
+    winner: r[6]! - 2,
+    votes: r.slice(7, 7 + MAX_VOTE_MAPS),
+  };
+}
+
+const scoreRow = (s: NetScore): number[] => [
+  s.score,
+  s.kills,
+  s.deaths,
+  s.captures,
+  s.returns,
+  s.flagTakes,
+  s.repairs,
+  s.destroys,
+  Math.min(1000, Math.round(s.ping / 10)),
+  s.bot ? 1 : 0,
+];
+
+const scoreFromRow = (id: number, r: readonly number[]): NetScore => ({
+  id,
+  score: r[0]!,
+  kills: r[1]!,
+  deaths: r[2]!,
+  captures: r[3]!,
+  returns: r[4]!,
+  flagTakes: r[5]!,
+  repairs: r[6]!,
+  destroys: r[7]!,
+  ping: r[8]! * 10,
+  bot: r[9] === 1,
+});
+
+const sameRow = (a: readonly number[], b: readonly number[] | undefined) =>
+  !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+
 const PLAYER_LEN = 13;
 const STRUCTURE_LEN = 8;
 const FLAG_LEN = 5;
@@ -387,6 +488,8 @@ interface Remembered {
   flags: number[][];
   projectiles: Map<number, NetProjectile>;
   self: number[] | null;
+  match: number[] | null;
+  scores: Map<number, number[]>;
 }
 
 /** How many sent snapshots are kept per client (2 s at 30 Hz, plus margin). */
@@ -424,6 +527,8 @@ export class SnapshotEncoder {
       flags: [],
       projectiles: new Map(),
       self: f.self ? [...f.self.s] : null,
+      match: null,
+      scores: new Map(),
     };
 
     // Own state: exact, as a mask of changed float64 fields.
@@ -482,6 +587,28 @@ export class SnapshotEncoder {
       const prev = base?.projectiles.get(p.id);
       mem.projectiles.set(p.id, prev ?? roundProjectile(p));
     }
+    // Match: one row against the baseline's.
+    if (f.match) {
+      w.u8(1);
+      const row = matchRow(f.match);
+      writeRow(w, row, base?.match ?? undefined, 0);
+      mem.match = row;
+    } else w.u8(0);
+    // Scores: only rows that changed, then the ids that left.
+    const changed: [number, number[]][] = [];
+    for (const sc of f.scores) {
+      const row = scoreRow(sc);
+      mem.scores.set(sc.id, row);
+      if (!sameRow(row, base?.scores.get(sc.id))) changed.push([sc.id, row]);
+    }
+    w.uv(changed.length);
+    for (const [id, row] of changed) {
+      w.uv(id);
+      writeRow(w, row, base?.scores.get(id), 0);
+    }
+    const left = base ? [...base.scores.keys()].filter((id) => !mem.scores.has(id)) : [];
+    w.uv(left.length);
+    for (const id of left) w.uv(id);
 
     this.sent.set(f.tick, mem);
     if (this.sent.size > HISTORY) {
@@ -557,6 +684,8 @@ export class SnapshotDecoder {
         flags: [],
         projectiles: new Map(),
         self: null,
+        match: null,
+        scores: new Map(),
       };
       let self: SelfState | null = null;
       if (r.u8() === 1) {
@@ -615,6 +744,20 @@ export class SnapshotDecoder {
       if (base)
         for (const [id, p] of base.projectiles) if (!gone.has(id)) mem.projectiles.set(id, p);
       for (const p of newProjectiles) mem.projectiles.set(p.id, p);
+      let match: NetMatch | null = null;
+      if (r.u8() === 1) {
+        mem.match = readRow(r, base?.match ?? undefined, MATCH_LEN, 0);
+        match = matchFromRow(mem.match);
+      }
+      if (base) for (const [id, row] of base.scores) mem.scores.set(id, row);
+      const nChanged = r.uv();
+      if (nChanged > 4096) return null;
+      for (let i = 0; i < nChanged; i++) {
+        const id = r.uv();
+        mem.scores.set(id, readRow(r, base?.scores.get(id), SCORE_LEN, 0));
+      }
+      const nLeft = r.uv();
+      for (let i = 0; i < nLeft; i++) mem.scores.delete(r.uv());
       if (r.o !== v.byteLength) return null;
       this.kept.set(tick, mem);
       while (this.kept.size > HISTORY) this.kept.delete(this.kept.keys().next().value!);
@@ -630,6 +773,8 @@ export class SnapshotDecoder {
         flags,
         projectiles: [...mem.projectiles.values()],
         newProjectiles,
+        match,
+        scores: [...mem.scores].map(([id, row]) => scoreFromRow(id, row)),
         bytes: v.byteLength,
       };
     } catch {
@@ -656,4 +801,26 @@ export class SnapshotDecoder {
     }
     return out;
   }
+}
+
+const PHASE_NAMES: readonly MatchPhaseName[] = ['warmup', 'playing', 'ended'];
+
+/** The match as clients use it (MatchMsg), from a snapshot's match row and the map pool. */
+export function matchFromSnapshot(m: NetMatch, tick: number, mapPool: readonly string[]): MatchMsg {
+  const msg: MatchMsg = {
+    t: 'match',
+    phase: PHASE_NAMES[m.phase] ?? 'playing',
+    tick,
+    ticksLeft: Math.max(0, m.endTick - tick),
+    captures: m.captures,
+    captureLimit: m.captureLimit,
+    power: m.power,
+  };
+  if (m.winner > -2) {
+    msg.winner = m.winner;
+    const votes: Record<string, number> = {};
+    mapPool.slice(0, MAX_VOTE_MAPS).forEach((id, i) => (votes[id] = m.votes[i] ?? 0));
+    msg.votes = votes;
+  }
+  return msg;
 }

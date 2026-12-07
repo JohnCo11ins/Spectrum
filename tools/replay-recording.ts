@@ -30,7 +30,7 @@ if (!def) {
 }
 const world = worldFromMap(loadMap(def));
 const t0 = performance.now();
-const end = packPlayer(replayRecording(rec, world));
+const end = packPlayer(replayRecording(rec, world), true);
 const ms = performance.now() - t0;
 const frames = Buffer.from(rec.frames, 'base64').length / 9;
 console.log(

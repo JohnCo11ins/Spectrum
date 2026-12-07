@@ -4,8 +4,10 @@ import type { MoveState, StepEvents } from '../movement/movement.js';
 import type { ArmorMovement } from '../movement/params.js';
 import type { ActiveLoadout } from '../combat/armor.js';
 import type { MoveWorld } from '../movement/world.js';
+import type { Projectile } from '../combat/projectiles.js';
 import {
   MOVE_PACKED_LENGTH,
+  cloneOwn,
   clonePlayer,
   packPlayer,
   stepPlayer,
@@ -30,6 +32,8 @@ export interface PredictionStats {
 interface Entry {
   input: InputFrame;
   after: number[];
+  /** Own shots in flight after this input (not on the wire: kept to rewind to). */
+  own: Projectile[];
 }
 
 /**
@@ -91,7 +95,7 @@ export class Predictor {
   /** Predict one input. Shots fired by it are pushed into `shots`. */
   apply(input: InputFrame, shots: Shot[] | null = null): StepEvents {
     const e = stepPlayer(this.sim, input, this.ctx, shots);
-    this.history.push({ input, after: packPlayer(this.sim) });
+    this.history.push({ input, after: packPlayer(this.sim), own: cloneOwn(this.sim.own) });
     if (this.history.length > this.maxHistory) this.history.shift();
     return e;
   }
@@ -110,7 +114,8 @@ export class Predictor {
     const i = this.history.findIndex((e) => e.input.seq === ack);
     if (i < 0) return 0; // already reconciled past this ack
     this.stats.checks++;
-    const predicted = this.history[i]!.after;
+    const entry = this.history[i]!;
+    const predicted = entry.after;
     this.history.splice(0, i + 1);
     const moveSame = same(predicted, server, 0, MOVE_PACKED_LENGTH);
     if (moveSame && same(predicted, server, MOVE_PACKED_LENGTH, server.length)) return 0;
@@ -127,9 +132,12 @@ export class Predictor {
       if (err > this.stats.maxError) this.stats.maxError = err;
     }
     this.sim = unpackPlayer(server);
+    // The server's own shots are ours: the same shots, flown the same way.
+    this.sim.own = cloneOwn(entry.own);
     for (const e of this.history) {
       stepPlayer(this.sim, e.input, this.ctx, null);
       e.after = packPlayer(this.sim);
+      e.own = cloneOwn(this.sim.own);
     }
     return err;
   }
