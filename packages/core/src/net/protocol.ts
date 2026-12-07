@@ -164,6 +164,8 @@ export interface WelcomeMsg {
   disabledWeapons?: number[];
   /** Vehicle kinds this server's flags turn off (`veh.<Name>.Enabled`). */
   disabledVehicles?: number[];
+  /** The server is a test range (target dummies; the client shows a damage meter). */
+  range?: boolean;
   /** Maps in the end-of-match vote. */
   mapPool: string[];
 }

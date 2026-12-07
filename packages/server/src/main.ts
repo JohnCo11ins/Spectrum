@@ -52,8 +52,22 @@ if (gs) {
 const server = new GameServer({
   port: Number(process.env.PORT ?? 7777),
   mapId: process.env.MAP ?? 'ctf_frostline',
+  // MAP_POOL=ctf_frostline,test_terrain: the maps in the end-of-match vote (default: every CTF map).
+  ...(process.env.MAP_POOL
+    ? {
+        mapPool: process.env.MAP_POOL.split(',')
+          .map((m) => m.trim())
+          .filter(Boolean),
+      }
+    : {}),
+  // MAX_PLAYERS=24: a smaller cap than the network table's (people plus bots).
+  ...(process.env.MAX_PLAYERS ? { net: { maxPlayers: Number(process.env.MAX_PLAYERS) } } : {}),
+  // ADMIN_TOKEN=<long random string> turns on the admin API (docs/COMMUNITY_SERVER.md).
+  ...(process.env.ADMIN_TOKEN ? { adminToken: process.env.ADMIN_TOKEN } : {}),
   // BOTS=32 fills empty slots with in-process bots that leave as people join.
   bots: Number(process.env.BOTS ?? 0),
+  // RANGE=1: weapon and vehicle test range (target dummies, no match end; see range.ts).
+  range: process.env.RANGE === '1',
   // STRUCTURES=0 leaves out generators, stations, turrets and sensors (netcode tests).
   noStructures: process.env.STRUCTURES === '0',
   // MATCH_WARMUP=5, MATCH_SECONDS=60, MATCH_END=5 shorten warm-up, the match and the end

@@ -1,6 +1,6 @@
 /**
  * The services' HTTP API (JSON). One process for now; the parts are separable (accounts, lobby,
- * fair play) when load asks for it. See TDD 9 for the endpoint list and who may call what.
+ * fair play) when load asks for it. See TDD 12 for the endpoint list and who may call what.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
@@ -53,6 +53,12 @@ export interface ServicesConfig {
   allowedReturns: string[];
   allocator?: Allocator;
   fetcher?: typeof fetch;
+  /**
+   * Proxies in front of us that append to X-Forwarded-For (0: none, use the socket address).
+   * Rate limits key on the client address, so behind a load balancer this must be set or every
+   * player shares the proxy's limit. nginx: 1. Google Cloud HTTPS load balancer: 2.
+   */
+  trustProxyHops?: number;
 }
 
 export function configFromEnv(env = process.env): ServicesConfig {
@@ -74,6 +80,7 @@ export function configFromEnv(env = process.env): ServicesConfig {
     oidc: env.OIDC_PROVIDERS ? (JSON.parse(env.OIDC_PROVIDERS) as OidcProviderConfig[]) : [],
     allowedOrigins: list(env.ALLOWED_ORIGINS, '*'),
     allowedReturns: list(env.ALLOWED_RETURNS, 'http://localhost:'),
+    trustProxyHops: Number(env.TRUST_PROXY_HOPS ?? 0),
   };
 }
 
@@ -193,6 +200,8 @@ export class Services {
   private http: Server | null = null;
   private authLimit = new RateLimit(20, 10);
   private apiLimit = new RateLimit(240, 60);
+  /** Allocations in flight, by region and protocol (quick play waits on them). */
+  private allocating = new Map<string, Promise<ServerEntry | null>>();
 
   constructor(readonly cfg: ServicesConfig) {
     this.store = new Store(cfg.dbPath);
@@ -301,6 +310,50 @@ export class Services {
     };
   }
 
+  /** Ask the fleet for a server and list it at once, so tickets can hold slots before it reports. */
+  private async allocate(region: string, protocol: number): Promise<ServerEntry | null> {
+    const got = await this.cfg.allocator!.allocate(region);
+    if (!got) return null;
+    // It may have registered itself already (then its own status wins).
+    return (
+      this.registry.get(got.id) ??
+      this.registry.upsert(
+        got.id,
+        {
+          name: 'Spectrum',
+          address: got.address,
+          region,
+          map: '',
+          mode: 'ctf',
+          protocol,
+          version: '',
+          humans: 0,
+          bots: 0,
+          maxPlayers: 32,
+          phase: 'warmup',
+          secondsLeft: 0,
+        },
+        { community: false, owner: '', ownerId: 0 },
+      )
+    );
+  }
+
+  /** The caller's address: the socket's, or the one our trusted proxies saw. */
+  private clientIp(req: IncomingMessage): string {
+    const hops = this.cfg.trustProxyHops ?? 0;
+    const xff = req.headers['x-forwarded-for'];
+    if (hops > 0 && typeof xff === 'string') {
+      const parts = xff
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      // Each trusted proxy appended one entry; anything further left the client could forge.
+      const ip = parts[parts.length - hops];
+      if (ip) return ip;
+    }
+    return req.socket.remoteAddress ?? '';
+  }
+
   // ---------------------------------------------------------------- routing
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -321,8 +374,11 @@ export class Services {
       res.end(JSON.stringify(body));
     };
     try {
-      const ip = req.socket.remoteAddress ?? '';
-      if (!this.apiLimit.take(ip)) throw new HttpError(429, 'slow down');
+      const ip = this.clientIp(req);
+      // Official game servers (fleet key) are exempt: many can share an address behind NAT, and
+      // each heartbeats every few seconds.
+      const fleet = sameKey(bearer(req), this.cfg.fleetKey);
+      if (!fleet && !this.apiLimit.take(ip)) throw new HttpError(429, 'slow down');
       const url = new URL(req.url ?? '/', 'http://x');
       const out = await this.route(req, res, url, req.method ?? 'GET', url.pathname.split('/'));
       if (out !== undefined) send(200, out);
@@ -345,7 +401,7 @@ export class Services {
   ): Promise<unknown> {
     if (seg.length > 4) throw new HttpError(404, 'not found');
     const [, a = '', b = '', c = ''] = seg;
-    const ip = req.socket.remoteAddress ?? '';
+    const ip = this.clientIp(req);
     const key = `${method} /${[a, b, c].filter(Boolean).join('/')}`;
 
     switch (key) {
@@ -465,7 +521,9 @@ export class Services {
       case 'POST /servers/' + b + '/heartbeat': {
         const prev = this.ownServer(req, b);
         const body = await readJson(req);
-        const e = this.registry.upsert(b, parseStatus(body.status), prev);
+        // Only the ownership carries over; everything else comes from this heartbeat.
+        const owner = { community: prev.community, owner: prev.owner, ownerId: prev.ownerId };
+        const e = this.registry.upsert(b, parseStatus(body.status), owner);
         // Accounts that connected used their reservation; banned ones must go.
         const accounts = Array.isArray(body.accounts) ? body.accounts.map(Number) : [];
         const kick: { account: number; reason: string }[] = [];
@@ -531,34 +589,33 @@ export class Services {
         const members = p ? p.members : [{ account: me.id, name: me.name }];
         const region = typeof body.region === 'string' ? body.region : undefined;
         const protocol = num(body.protocol, 'protocol');
-        let e = pickServer(this.registry, {
-          ...(region ? { region } : {}),
-          protocol,
-          size: members.length,
-        });
-        if (!e && this.cfg.allocator) {
-          const got = await this.cfg.allocator.allocate(region ?? REGIONS[0]);
-          if (got) {
-            // A fresh server: listed now so the party's tickets can hold slots before it reports.
-            e = this.registry.upsert(
-              got.id,
-              {
-                name: 'Spectrum',
-                address: got.address,
-                region: region ?? REGIONS[0],
-                map: '',
-                mode: 'ctf',
-                protocol,
-                version: '',
-                humans: 0,
-                bots: 0,
-                maxPlayers: 32,
-                phase: 'warmup',
-                secondsLeft: 0,
-              },
-              { community: false, owner: '', ownerId: 0 },
-            );
+        const pick = () =>
+          pickServer(this.registry, {
+            ...(region ? { region } : {}),
+            protocol,
+            size: members.length,
+          });
+        let e = pick();
+        // No room: scale up. Requests that arrive while a server is being allocated for their
+        // region wait for it and fill it, rather than each allocating their own (a rush of
+        // players would otherwise start one server per player).
+        for (let tries = 0; !e && this.cfg.allocator && tries < 4; tries++) {
+          const key = `${region ?? REGIONS[0]}/${protocol}`;
+          const pending = this.allocating.get(key);
+          if (pending) {
+            await pending;
+            e = pick();
+            continue;
           }
+          const job = this.allocate(region ?? REGIONS[0]!, protocol);
+          this.allocating.set(key, job);
+          try {
+            e = await job;
+          } finally {
+            this.allocating.delete(key);
+          }
+          if (!e) break; // the fleet is out of servers
+          if (this.registry.room(e) < members.length) e = pick();
         }
         if (!e) throw new HttpError(503, 'no server free right now, try again shortly');
         const tickets = new Map<number, string>();

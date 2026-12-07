@@ -1,11 +1,13 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { timingSafeEqual } from 'node:crypto';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
 import { ServicesLink } from '@spectrum/services/client';
 import type { AgonesSdk } from './agones.js';
 import {
   ChatGate,
+  InputWatch,
   KICK_BAN_MS,
   KickVotes,
   ReportLimits,
@@ -13,6 +15,15 @@ import {
   cleanChat,
   kickVotesNeeded,
 } from './fairPlay.js';
+import {
+  RANGE_RULES,
+  RANGE_SPOTS,
+  dummyInput,
+  placeSpot,
+  rangeOrigin,
+  spotName,
+  type RangeSpot,
+} from './range.js';
 import {
   quantizeYaw,
   BUILD_VERSION,
@@ -116,8 +127,18 @@ export interface GameServerOptions {
   net?: Partial<NetRow>;
   /** Directory for input recordings written when players leave (off when unset). */
   recordDir?: string;
+  /**
+   * Admin API token (community servers): GET /admin/players, POST /admin/kick, /admin/ban,
+   * /admin/map, /admin/say with `Authorization: Bearer <token>`. Empty or unset: no admin API.
+   */
+  adminToken?: string;
   /** Fill the server with in-process bots up to this many players (0: no bots). */
   bots?: number;
+  /**
+   * Weapon and vehicle test range: target dummies in front of team 0's base, a match that
+   * never ends, turrets that ignore the dummies (range.ts). Bots are replaced by the dummies.
+   */
+  range?: boolean;
   /** Override CTF rules (tests use short matches). */
   ctf?: Partial<CtfRules>;
   /** Maps in the end-of-match vote (default: every CTF map). */
@@ -326,6 +347,9 @@ export class GameServer {
   private startedAt = 0;
   private link: ServicesLink | null = null;
   private kickVotes = new KickVotes();
+  private inputWatch = new InputWatch();
+  /** Server-side cheat flags raised this session (tests, /status). */
+  readonly fairPlayFlags: { id: number; name: string; check: string; replay: string }[] = [];
   private tempBans = new TempBans();
   private reportLimits = new ReportLimits();
   /** Recent chat lines (attached to reports). */
@@ -349,6 +373,8 @@ export class GameServer {
   private snapshotSentAt = new Map<number, number>();
   private loadedMaps = new Map<string, LoadedMap>();
   private botCounter = 0;
+  /** Range mode: each dummy's spot, facing and input sequence, by client id. */
+  private dummies = new Map<number, { spot: RangeSpot; at: Vec3Tuple; yaw: number; seq: number }>();
   readonly recordings: InputRecording[] = [];
   /** Telemetry for the match in progress (TDD 11). */
   readonly telemetry: Telemetry;
@@ -369,7 +395,13 @@ export class GameServer {
     this.mapPool = opts.mapPool ?? (CTF_MAPS.includes(mapId) ? CTF_MAPS : [mapId]);
     this.map = this.loadCached(mapId);
     this.world = worldFromMap(this.map);
-    this.game = new CtfGame(this.gameMap(), this.world, this.net.tickRate, this.mapPool, opts.ctf);
+    this.game = new CtfGame(
+      this.gameMap(),
+      this.world,
+      this.net.tickRate,
+      this.mapPool,
+      opts.range ? { ...opts.ctf, ...RANGE_RULES } : opts.ctf,
+    );
     this.telemetry = new Telemetry(mapId);
     this.vehicles = new VehicleSystem(this.vehicleHost());
     this.vehicles.padLookup = (id) => {
@@ -675,7 +707,10 @@ export class GameServer {
     const gps = this.gamePlayers();
     for (const e of this.game.step(gps)) this.onGameEvent(e);
     const turretShots: Shot[] = [];
-    this.game.stepTurrets(gps, turretShots);
+    this.game.stepTurrets(
+      this.dummies.size ? gps.filter((p) => !this.dummies.has(p.id)) : gps,
+      turretShots,
+    );
     for (const shot of turretShots) shots.push({ c: null, shot });
     const targets = this.targets();
 
@@ -717,6 +752,7 @@ export class GameServer {
       this.fillBots();
       this.agonesTick();
       this.checkKickVotes();
+      this.checkInputRates();
     }
     const ms = performance.now() - t0;
     this.tickTimes.push(ms);
@@ -975,6 +1011,12 @@ export class GameServer {
 
   /** Keep the player count at the bot target: bots join the smaller team and leave for humans. */
   private fillBots(): void {
+    if (this.opts.range) {
+      // The range keeps one dummy per spot, whoever else is on.
+      let guard = RANGE_SPOTS.length;
+      while (this.dummies.size < RANGE_SPOTS.length && guard-- > 0) if (!this.addBot()) break;
+      return;
+    }
     const target = Math.min(this.opts.bots ?? 0, this.net.maxPlayers);
     const ready = () => [...this.clients.values()].filter((c) => c.ready);
     let guard = 64;
@@ -1000,16 +1042,25 @@ export class GameServer {
     } catch {
       return null;
     }
-    const name = `Bot ${BOT_NAMES[this.botCounter++ % BOT_NAMES.length]}`;
+    const spot = this.opts.range
+      ? RANGE_SPOTS.find((sp) => ![...this.dummies.values()].some((d) => d.spot === sp))
+      : undefined;
+    const name = spot ? spotName(spot) : `Bot ${BOT_NAMES[this.botCounter++ % BOT_NAMES.length]}`;
     const armors: ArmorClass[] = ['Light', 'Medium', 'Medium', 'Heavy'];
-    const armor = armors[id % armors.length]!;
+    const armor = spot?.armor ?? armors[id % armors.length]!;
     const c = this.newClient(id, null);
     this.clients.set(id, c);
+    if (spot) {
+      const spawn = rangeOrigin(this.map.spawns);
+      const enemy = this.map.def.bases.find((b) => b.team === 1)?.center ?? [0, 0];
+      const { at, yaw } = placeSpot(spot, spawn, enemy, (x, z) => this.map.terrain.sample(x, z));
+      this.dummies.set(id, { spot, at, yaw, seq: 0 });
+    }
     c.bot = this.makeBot(id, 0); // provisional, so join() knows it's a bot; role picked below
     this.join(c, name, defaultLoadout(armor));
     c.bot = this.makeBot(id, c.team);
     // Bots v1: a kit for the role, put on straight away (still in the spawn area).
-    const kit = botLoadout(c.bot.role, this.botSeedFor(id));
+    const kit = spot ? defaultLoadout(armor) : botLoadout(c.bot.role, this.botSeedFor(id));
     c.nextLoadout = loadoutFlagsReason(kit, this.flags) ? defaultLoadout(kit.armor) : kit;
     this.respawn(c);
     return c;
@@ -1021,6 +1072,12 @@ export class GameServer {
       const bot = c.bot;
       const m = c.move;
       if (!bot || !m) continue;
+      const dummy = this.dummies.get(c.id);
+      if (dummy) {
+        // A strafing dummy that drifted off its spot walks back on its next life.
+        m.receive([dummyInput(dummy.spot, ++dummy.seq, dummy.yaw, tick, this.net.tickRate)]);
+        continue;
+      }
       view ??= this.botWorldView(tick);
       const s = m.state;
       const cb = m.sim.combat;
@@ -1542,6 +1599,7 @@ export class GameServer {
 
   private removeClient(c: Client, why: string): void {
     if (!this.clients.delete(c.id)) return;
+    this.dummies.delete(c.id);
     if (!c.ready) return;
     this.saveRecording(c, why);
     // A carried flag drops on the next rules tick (the carrier is gone).
@@ -1549,6 +1607,7 @@ export class GameServer {
     this.vehicles.release(c.id);
     this.game.forget(c.id);
     this.kickVotes.left(c.id);
+    this.inputWatch.forget(c.id);
     if (c.voice) this.sendVoicePeers(c.team);
     this.log.info('player left', { id: c.id, name: c.name, why });
     this.broadcastRoster();
@@ -1761,6 +1820,7 @@ export class GameServer {
       disabledWeapons: Object.values(WEAPON_FLAGS)
         .filter((f) => !this.flags.get(f.name))
         .map((f) => weaponId(f.name.split('.')[2]!)),
+      ...(this.opts.range ? { range: true } : {}),
       disabledVehicles: VEHICLE_FLAGS.filter((f) => !this.flags.get(f.name)).map((f) =>
         vehicleId(f.name.split('.')[1]!),
       ),
@@ -1881,6 +1941,8 @@ export class GameServer {
 
   /** Balance on join: the smaller team; on a tie, the team that is behind. */
   private teamForNewcomer(c: Client): 0 | 1 {
+    // The range: people on team 0 at the base, dummies on team 1 in front of it.
+    if (this.opts.range) return this.dummies.has(c.id) ? 1 : 0;
     const [a, b] = this.teamCounts(c);
     if (c.party) {
       // Parties play together while their team has a free slot.
@@ -1930,7 +1992,7 @@ export class GameServer {
     this.vehicles.release(c.id);
     const next = c.nextLoadout;
     // An inventory beacon the player placed is their respawn point while it stands.
-    const spawn = at ?? this.game.beaconFor(c.id) ?? this.spawnFor(c);
+    const spawn = at ?? this.dummies.get(c.id)?.at ?? this.game.beaconFor(c.id) ?? this.spawnFor(c);
     if (next) {
       const armorChanged = next.armor !== c.loadout.armor;
       if (next.deployable !== c.loadout.deployable) this.game.removeDeployed(c.id);
@@ -2033,6 +2095,30 @@ export class GameServer {
     for (const o of this.clients.values())
       if (o.ready && o.ws && (!team || o.team === c.team))
         this.send(o, { t: 'chat', from: c.id, text, team });
+  }
+
+  /** Detection for input-rate cheats (the token bucket already blocks them; see fairPlay.ts). */
+  private checkInputRates(): void {
+    const now = performance.now();
+    for (const c of this.clients.values()) {
+      if (!c.move || c.bot) continue;
+      if (this.inputWatch.check(c.id, c.move.stats.overflow, now)) this.flag(c, 'input surplus');
+    }
+  }
+
+  /** A server-side cheat flag: logged, the life saved as a replay, filed with the services. */
+  private flag(c: Client, check: string): void {
+    const replay = this.saveRecording(c, `fair play flag: ${check}`);
+    this.fairPlayFlags.push({ id: c.id, name: c.name, check, replay });
+    this.log.warn('fair play flag', { id: c.id, name: c.name, check, replay });
+    if (this.link && c.account)
+      void this.link.report({
+        reporter: 0, // the server itself
+        target: c.account,
+        reason: 'cheating',
+        details: `server check: ${check} on ${this.map.def.id}`,
+        replay,
+      });
   }
 
   private onReport(c: Client, targetId: number, reason: string): void {
@@ -2232,6 +2318,90 @@ export class GameServer {
     };
     if (req.url === '/healthz') return json(200, { ok: true });
     if (req.url === '/status') return json(200, this.stats());
+    if (req.url?.startsWith('/admin/')) return void this.handleAdmin(req, json);
+    json(404, { error: 'not found' });
+  }
+
+  /** The admin API for server operators (community servers; see docs/COMMUNITY_SERVER.md). */
+  private async handleAdmin(
+    req: IncomingMessage,
+    json: (code: number, body: unknown) => void,
+  ): Promise<void> {
+    const token = this.opts.adminToken ?? '';
+    const given = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+    const a = Buffer.from(given);
+    const b = Buffer.from(token);
+    if (!token || a.length !== b.length || !timingSafeEqual(a, b))
+      return json(token ? 401 : 404, { error: token ? 'admin token required' : 'not found' });
+    let body: Record<string, unknown> = {};
+    if (req.method === 'POST') {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const c of req) {
+        size += (c as Buffer).length;
+        if (size > 4096) return json(413, { error: 'too large' });
+        chunks.push(c as Buffer);
+      }
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString() || '{}') as Record<string, unknown>;
+      } catch {
+        return json(400, { error: 'bad json' });
+      }
+    }
+    const target = () => {
+      const c = this.clients.get(Number(body.id));
+      return c && c.ready && !c.bot ? c : null;
+    };
+    const reason = typeof body.reason === 'string' ? cleanChat(body.reason) : '';
+    switch (`${req.method} ${req.url}`) {
+      case 'GET /admin/players':
+        return json(200, {
+          players: [...this.clients.values()]
+            .filter((c) => c.ready)
+            .map((c) => ({
+              id: c.id,
+              name: c.name,
+              team: c.team,
+              bot: !!c.bot,
+              account: c.account,
+              ping: c.pingShown,
+              ip: c.ip,
+            })),
+          map: this.map.def.id,
+          mapPool: this.mapPool,
+        });
+      case 'POST /admin/kick': {
+        const c = target();
+        if (!c) return json(404, { error: 'no such player' });
+        this.kick(c, `kicked by the server admin${reason ? `: ${reason}` : ''}`);
+        return json(200, { ok: true });
+      }
+      case 'POST /admin/ban': {
+        const c = target();
+        if (!c) return json(404, { error: 'no such player' });
+        const minutes = Math.min(7 * 24 * 60, Math.max(1, Number(body.minutes) || 60));
+        this.tempBans.add(
+          [c.account ? `a:${c.account}` : '', c.ip ? `ip:${c.ip}` : ''],
+          minutes * 60_000,
+          performance.now(),
+        );
+        this.kick(c, `banned by the server admin for ${minutes} min${reason ? `: ${reason}` : ''}`);
+        return json(200, { ok: true, minutes });
+      }
+      case 'POST /admin/map': {
+        const id = String(body.map ?? '');
+        if (!Maps[id]) return json(404, { error: `no map ${id}`, maps: Object.keys(Maps) });
+        this.changeMap(id);
+        return json(200, { ok: true, map: id });
+      }
+      case 'POST /admin/say': {
+        const text = cleanChat(String(body.text ?? ''));
+        if (!text) return json(400, { error: 'text required' });
+        for (const o of this.clients.values())
+          if (o.ready && o.ws) this.send(o, { t: 'chat', from: -1, text, team: false });
+        return json(200, { ok: true });
+      }
+    }
     json(404, { error: 'not found' });
   }
 }

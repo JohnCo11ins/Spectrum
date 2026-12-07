@@ -1,4 +1,4 @@
-# The online services. One replica: SQLite on a volume and the lobby in memory (TDD 9). Scale-out
+# The online services. One replica: SQLite on a volume and the lobby in memory (TDD 12). Scale-out
 # means Postgres and a shared lobby store first.
 apiVersion: apps/v1
 kind: Deployment
@@ -36,6 +36,10 @@ spec:
           env:
             - name: DB_PATH
               value: /data/spectrum.db
+            # Behind the Google Cloud HTTPS load balancer (client, then LB in X-Forwarded-For):
+            # rate limits key on the player's address, not the balancer's.
+            - name: TRUST_PROXY_HOPS
+              value: '2'
             - name: AGONES_CLIENT_CERT
               value: /etc/allocator/tls.crt
             - name: AGONES_CLIENT_KEY

@@ -61,7 +61,9 @@ export class Registry {
     const e: ServerEntry = {
       ...status,
       id,
-      ...owner,
+      community: owner.community,
+      owner: owner.owner,
+      ownerId: owner.ownerId,
       lastSeen: nowMs,
       reserved: prev?.reserved ?? new Map(),
     };

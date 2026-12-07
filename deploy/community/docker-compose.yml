@@ -1,0 +1,14 @@
+# Spectrum community server: `docker compose up -d` next to a filled-in server.env.
+# Use the image tag of the game version your players run (see the release page).
+services:
+  spectrum:
+    image: ghcr.io/johnco11ins/spectrum/server:${SPECTRUM_VERSION:-latest}
+    env_file: server.env
+    ports:
+      - '7777:7777'
+    volumes:
+      - spectrum-data:/data
+    restart: unless-stopped
+    stop_grace_period: 30s
+volumes:
+  spectrum-data:

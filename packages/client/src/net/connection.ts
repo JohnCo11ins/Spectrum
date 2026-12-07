@@ -23,6 +23,7 @@ import {
   type NetConditions,
   type RosterEntry,
   type ScoresMsg,
+  type ServerMsg,
   type SnapshotPacket,
   type WelcomeMsg,
   matchFromSnapshot,
@@ -72,6 +73,9 @@ export class Connection {
   onLoadoutState: (m: LoadoutStateMsg) => void = () => {};
   onResult: (m: ActionResultMsg) => void = () => {};
   onMap: (m: MapMsg) => void = () => {};
+  /** Chat, vote-kick state, voice peers and voice signalling (Sprint 8). */
+  onSocial: (m: Extract<ServerMsg, { t: 'chat' | 'votekick' | 'voicePeers' | 'rtc' }>) => void =
+    () => {};
   match: MatchMsg | null = null;
   scores: ScoresMsg | null = null;
   private decoder = new SnapshotDecoder();
@@ -89,6 +93,11 @@ export class Connection {
     public loadout: Loadout,
     /** Emulated bad network for local testing (?lag=150&jitter=10&loss=0.02). */
     readonly conditions: NetConditions = PERFECT,
+    /**
+     * Online play: a fresh join ticket before each (re)connect, from the services. Throwing
+     * rejects the connection with the error as the reason.
+     */
+    private readonly getTicket?: () => Promise<string>,
   ) {
     this.out = new DelayLine<Wire>(conditions, (m) => this.rawSend(m), 3);
     this.inn = new DelayLine<Wire>(conditions, (m) => this.receive(m), 5);
@@ -111,6 +120,17 @@ export class Connection {
     this.state = 'connecting';
     this.decoder = new SnapshotDecoder();
     this.lastServerTick = 0;
+    if (!this.getTicket) return this.openSocket(undefined);
+    this.getTicket().then(
+      (ticket) => this.openSocket(ticket),
+      (e: unknown) => {
+        this.state = 'rejected';
+        this.rejectReason = e instanceof Error ? e.message : 'could not get a join ticket';
+      },
+    );
+  }
+
+  private openSocket(ticket: string | undefined): void {
     const ws = new WebSocket(this.url);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
@@ -124,6 +144,7 @@ export class Connection {
         weaponsChecksum: weaponsChecksum(),
         loadoutChecksum: loadoutTablesChecksum(),
         loadout: this.loadout,
+        ...(ticket ? { ticket } : {}),
       });
     ws.onmessage = (ev) => {
       const data = ev.data as Wire;
@@ -182,6 +203,12 @@ export class Connection {
       case 'map':
         if (this.welcome) this.welcome = { ...this.welcome, mapId: msg.mapId, team: msg.team };
         this.onMap(msg);
+        break;
+      case 'chat':
+      case 'votekick':
+      case 'voicePeers':
+      case 'rtc':
+        this.onSocial(msg);
         break;
       case 'pong':
         this.rttMs = performance.now() - msg.clientTime;

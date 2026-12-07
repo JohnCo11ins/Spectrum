@@ -177,3 +177,34 @@ export class ReportLimits {
     this.made.clear();
   }
 }
+
+// ---------------------------------------------------------------- flags (server-side cheat checks)
+
+/**
+ * Input surplus: the server steps each player at most once per tick (a token bucket in
+ * core/net/authority.ts), so a speed hack that sends inputs faster than real time only fills
+ * the queue, which drops the extra frames. Dropping is the block; this check is the detection.
+ * More than INPUT_SURPLUS_FLAG dropped frames in one second (twice the tick rate, which a
+ * frozen tab catching up does not reach) flags the player once a minute at most.
+ */
+export const INPUT_SURPLUS_FLAG = 60;
+export const FLAG_COOLDOWN_MS = 60_000;
+
+export class InputWatch {
+  private last = new Map<number, { overflow: number; flaggedAt: number }>();
+
+  /** Called once a second per player with their dropped-frame count; true raises a flag. */
+  check(id: number, overflow: number, nowMs: number): boolean {
+    const w = this.last.get(id) ?? { overflow, flaggedAt: -Infinity };
+    const surplus = overflow - w.overflow;
+    w.overflow = overflow;
+    this.last.set(id, w);
+    if (surplus < INPUT_SURPLUS_FLAG || nowMs - w.flaggedAt < FLAG_COOLDOWN_MS) return false;
+    w.flaggedAt = nowMs;
+    return true;
+  }
+
+  forget(id: number): void {
+    this.last.delete(id);
+  }
+}

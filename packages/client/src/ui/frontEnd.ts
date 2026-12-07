@@ -1,6 +1,12 @@
 import { QUALITY_TIERS, type QualityTier } from '../render/quality.js';
 import { Bound, ScreenStack, h, type Screen } from './framework.js';
-import { SETTING_RANGES, cleanName, saveSettings, type Settings } from './settings.js';
+import {
+  PUSH_TO_TALK_KEYS,
+  SETTING_RANGES,
+  cleanName,
+  saveSettings,
+  type Settings,
+} from './settings.js';
 
 const QUALITY_LABEL: Record<QualityTier, string> = {
   low: 'Low (integrated graphics)',
@@ -27,6 +33,10 @@ const CONTROLS: [string, string][] = [
   ['Pause', 'Esc'],
   ['Free camera', 'F4'],
   ['Slope bands · net stats · movement debug · network', 'F1 · F2 · F3 · F6'],
+  ['Chat · team chat (online)', 'Enter · Y'],
+  ['Push to talk (team voice on)', 'X (Settings)'],
+  ['Vote yes · no (vote kick)', 'F9 · F10'],
+  ['Mute, report, vote kick', 'Esc → Players'],
   ['Tuning console (practice)', 'T'],
   ['Race your ghost (route map)', 'G'],
 ];
@@ -49,6 +59,7 @@ export class FrontEnd {
   private readonly nameInput: HTMLInputElement;
   private readonly serverInput: HTMLInputElement;
   private readonly pauseLoadout: HTMLButtonElement;
+  private readonly pausePlayers: HTMLButtonElement;
   private readonly pauseInfo = new Bound(h('div', { class: 'fe-status' }));
   private readonly restartNote = new Bound(h('div', { class: 'fe-note hidden' }));
 
@@ -60,6 +71,9 @@ export class FrontEnd {
   /** A setting changed (already saved). */
   onSetting: (s: Settings, key: keyof Settings) => void = () => {};
   onRestart: () => void = () => {};
+  /** Online services are configured: open the online screen. */
+  onOnline: () => void = () => {};
+  onPlayers: () => void = () => {};
 
   constructor(
     readonly settings: Settings,
@@ -70,6 +84,8 @@ export class FrontEnd {
       name: string;
       server: string;
       build: string;
+      /** Online services configured (sign-in, browser, quick play). */
+      online?: boolean;
     },
   ) {
     this.nameInput = h('input', {
@@ -99,10 +115,17 @@ export class FrontEnd {
           'div',
           { class: 'fe-card' },
           h('label', { class: 'fe-field' }, h('span', { text: 'Name' }), this.nameInput),
-          ctx.offline
+          ctx.online ? btn('Play online', () => this.onOnline(), 'primary') : null,
+          ctx.offline || ctx.online
             ? null
             : h('label', { class: 'fe-field' }, h('span', { text: 'Server' }), this.serverInput),
-          btn(ctx.offline ? 'Practice' : 'Play', () => this.play(), 'primary'),
+          ctx.online && !ctx.server
+            ? null
+            : btn(
+                ctx.offline ? 'Practice' : 'Play',
+                () => this.play(),
+                ctx.online ? '' : 'primary',
+              ),
           btn(ctx.offline ? 'Play online' : 'Practice offline', () => this.onPractice()),
           btn('Settings', () => this.stack.push(this.settingsScreen)),
           btn('Controls', () => this.stack.push(this.controls)),
@@ -116,6 +139,7 @@ export class FrontEnd {
     };
 
     this.pauseLoadout = btn('Class and loadout', () => this.onLoadout());
+    this.pausePlayers = btn('Players', () => this.onPlayers());
     this.pause = {
       name: 'pause',
       root: h(
@@ -128,6 +152,7 @@ export class FrontEnd {
           this.pauseInfo.el,
           btn('Resume', () => this.onResume(), 'primary'),
           this.pauseLoadout,
+          this.pausePlayers,
           btn('Settings', () => this.stack.push(this.settingsScreen)),
           btn('Controls', () => this.stack.push(this.controls)),
           btn('Main menu', () => this.onMainMenu()),
@@ -202,6 +227,7 @@ export class FrontEnd {
   showPause(info: string, canLoadout: boolean): void {
     this.pauseInfo.html(info);
     this.pauseLoadout.classList.toggle('hidden', !canLoadout);
+    this.pausePlayers.classList.toggle('hidden', !canLoadout || this.ctx.offline);
     if (!this.stack.has('pause')) this.stack.reset(this.pause);
   }
 
@@ -261,7 +287,7 @@ export class FrontEnd {
         on: { click: () => this.onRestart() },
       }),
     );
-    const check = (label: string, key: 'invertY' | 'hints') => {
+    const check = (label: string, key: 'invertY' | 'hints' | 'voice') => {
       const input = h('input', {
         class: 'ui-item ui-check',
         type: 'checkbox',
@@ -275,6 +301,17 @@ export class FrontEnd {
       });
       return h('label', { class: 'fe-row' }, h('span', { text: label }), input);
     };
+    const ptt = h(
+      'select',
+      { class: 'ui-item ui-select', 'aria-label': 'Push to talk', data: { setting: 'pushToTalk' } },
+      ...PUSH_TO_TALK_KEYS.map(([code, label]) =>
+        h('option', { value: code, text: label, selected: code === s.pushToTalk }),
+      ),
+    );
+    ptt.addEventListener('change', () => {
+      s.pushToTalk = ptt.value;
+      changed('pushToTalk');
+    });
     return h(
       'div',
       { class: 'fe-screen' },
@@ -294,6 +331,10 @@ export class FrontEnd {
         slider('Effects', 'sfx', pct),
         slider('Interface', 'ui', pct),
         slider('Wind and ambience', 'ambience', pct),
+        h('div', { class: 'fe-section', text: 'Team voice' }),
+        check('Team voice (microphone)', 'voice'),
+        h('label', { class: 'fe-row' }, h('span', { text: 'Push to talk' }), ptt),
+        slider('Voice volume', 'voiceVolume', pct),
         h('div', { class: 'fe-section', text: 'Interface' }),
         check('Show control hints', 'hints'),
         btn('Back', () => this.stack.pop()),

@@ -1175,3 +1175,199 @@ body.in-menu #compass {
   margin-top: 6px;
   min-height: 1em;
 }
+
+/* ---------------------------------------------------------------- online (Sprint 8) */
+.ol-card {
+  width: min(640px, 94vw);
+  max-height: 86vh;
+}
+.ol-head {
+  font-weight: 900;
+  font-size: 15px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin-top: 6px;
+}
+.ol-row,
+.ol-providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.ol-row .fe-field {
+  flex: 1;
+}
+.ol-code {
+  width: 9ch;
+  text-transform: uppercase;
+}
+.ol-codeShow {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 2px;
+  color: var(--sunflare);
+}
+.ol-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 13px;
+}
+.ol-dim {
+  opacity: 0.65;
+  font-size: 13px;
+}
+.ol-list table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.ol-list th {
+  text-align: left;
+  opacity: 0.6;
+  font-weight: 700;
+}
+.ol-list tr[data-server] {
+  cursor: pointer;
+}
+.ol-list tr[data-server]:hover,
+.ol-list tr[data-server]:focus {
+  background: rgba(25, 200, 255, 0.15);
+  outline: none;
+}
+.ol-list td {
+  padding: 4px 6px;
+}
+.bad {
+  color: #e8334a;
+}
+
+/* chat, vote, voice */
+#hud-chat {
+  position: fixed;
+  left: 26px;
+  bottom: 150px;
+  width: min(420px, 60vw);
+  font-size: 14px;
+  text-shadow: 0 2px 0 rgba(27, 31, 59, 0.7);
+  pointer-events: none;
+}
+#hud-chat .chat-feed div {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+#hud-chat b.team0 {
+  color: var(--sunflare);
+}
+#hud-chat b.team1 {
+  color: var(--tidewave);
+}
+#hud-chat.active .chat-feed {
+  background: rgba(27, 31, 59, 0.45);
+  border-radius: 10px;
+  padding: 4px 8px;
+}
+.chat-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+  pointer-events: auto;
+}
+.chat-row.team .chat-label {
+  color: #7dffa0;
+}
+.chat-label {
+  font-weight: 900;
+}
+.chat-input {
+  flex: 1;
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  background: rgba(27, 31, 59, 0.7);
+  color: #fff;
+  outline: none;
+}
+#hud-vote {
+  position: fixed;
+  top: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 14px;
+  background: rgba(27, 31, 59, 0.75);
+  font-size: 14px;
+  pointer-events: none;
+}
+#hud-speaking {
+  position: fixed;
+  left: 26px;
+  top: 40%;
+  font-size: 13px;
+  text-shadow: 0 2px 0 rgba(27, 31, 59, 0.7);
+  pointer-events: none;
+}
+body.in-menu #hud-chat,
+body.in-menu #hud-vote,
+body.in-menu #hud-speaking {
+  display: none;
+}
+.pl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.pl-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 10px;
+  border-left: 5px solid var(--sunflare);
+  background: rgba(27, 31, 59, 0.05);
+}
+.pl-row.team1 {
+  border-left-color: var(--tidewave);
+}
+.pl-name {
+  flex: 1;
+  font-weight: 700;
+}
+#hud-range {
+  position: fixed;
+  right: 26px;
+  top: 120px;
+  width: 300px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(27, 31, 59, 0.6);
+  font-size: 13px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+#hud-range .rg-title {
+  font-weight: 900;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--sunflare);
+}
+#hud-range .rg-keys {
+  opacity: 0.75;
+  font-size: 12px;
+}
+body.in-menu #hud-range {
+  display: none;
+}
+.ol-key {
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: rgba(27, 31, 59, 0.08);
+  border-radius: 8px;
+  padding: 6px 8px;
+  user-select: all;
+}

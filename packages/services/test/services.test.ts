@@ -413,6 +413,19 @@ describe('community servers, results and fair play', () => {
       owner: 'Hosty',
       name: 'Hosty CTF',
     });
+    // Heartbeats carry the live status (player count, phase), and the owner stays the same.
+    expect(
+      (
+        await api('POST', '/servers/gs-1/heartbeat', {
+          token: 'fleet-test',
+          body: { status: status({ humans: 12, phase: 'playing' }) },
+        })
+      ).status,
+    ).toBe(200);
+    const gs1 = (await api('GET', '/servers')).body.servers.find(
+      (s: { id: string }) => s.id === 'gs-1',
+    );
+    expect(gs1).toMatchObject({ humans: 12, phase: 'playing', community: false, room: 20 });
     // A community server can't speak for an official one.
     expect(
       (await api('POST', '/servers/gs-1/heartbeat', { token: key, body: { status: status() } }))

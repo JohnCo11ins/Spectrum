@@ -50,12 +50,29 @@ jobs:
         run: npm install --no-save playwright@${{ env.PLAYWRIGHT_VERSION }} && npx playwright install --with-deps chromium
       - name: Client boot test
         run: npm run test:boot
+      - name: Online client test (services, tickets, party, chat, voice)
+        run: npm run test:online
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: verify-artifacts
           path: artifacts/
           if-no-files-found: ignore
+
+  services-load:
+    # 1,000 simulated players: sign-in, parties, quick play, allocation and scale-down (Sprint 8)
+    name: services-load
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Services load test
+        run: npm run test:load
 
   network-smoke:
     # headless server + 4 bots, 150 ms, 2% loss, 5 min
@@ -182,7 +199,7 @@ jobs:
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
           done
       - name: Release script
-        run: shellcheck deploy/install-agones.sh
+        run: shellcheck deploy/install-agones.sh deploy/community/admin.sh
 
   server-image:
     # Linux dedicated server container builds and passes its health check
