@@ -1,6 +1,20 @@
 import WebSocket from 'ws';
 import {
   ACK_EVERY_SNAPSHOTS,
+  Btn,
+  FixedStep,
+  INPUT_REDUNDANCY,
+  Predictor,
+  armorMovement,
+  createMoveState,
+  encodeInputs,
+  movementChecksum,
+  quantizeYaw,
+  speedOf,
+  worldFromMap,
+  type ArmorClass,
+  type InputFrame,
+  type MoveWorld,
   Maps,
   PROTOCOL_VERSION,
   decodeServer,
@@ -11,20 +25,20 @@ import {
   type LoadedMap,
   type ServerMsg,
   type SnapshotMsg,
-  type Vec3Tuple,
   type WelcomeMsg,
   DelayLine,
   PERFECT,
   type NetConditions,
 } from '@spectrum/core';
 
-const mapCache = new Map<string, LoadedMap>();
-function getMap(id: string): LoadedMap {
+const mapCache = new Map<string, { map: LoadedMap; world: MoveWorld }>();
+function getMap(id: string): { map: LoadedMap; world: MoveWorld } {
   let m = mapCache.get(id);
   if (!m) {
     const def = Maps[id];
     if (!def) throw new Error(`Bot: unknown map ${id}`);
-    m = loadMap(def);
+    const map = loadMap(def);
+    m = { map, world: worldFromMap(map) };
     mapCache.set(id, m);
   }
   return m;
@@ -34,11 +48,18 @@ export interface BotStats {
   welcomed: boolean;
   checksumOk: boolean;
   snapshots: number;
-  posesSent: number;
+  inputsSent: number;
   rttMs: number[];
   rejects: string[];
-  /** Times the server reported our own position as something we never sent. */
-  selfDesyncs: number;
+  /** Server states compared with our prediction. */
+  predictionChecks: number;
+  /** Comparisons that differed (rewind and replay). */
+  corrections: number;
+  /** Largest position error at a correction (m). */
+  maxCorrectionM: number;
+  respawns: number;
+  /** Fastest speed the server reported for us (m/s): proves the server is moving us. */
+  maxServerSpeed: number;
   closedUnexpectedly: boolean;
 }
 
@@ -46,24 +67,30 @@ export interface BotOptions {
   url: string;
   name: string;
   conditions?: NetConditions;
-  /** Pose send rate in Hz. */
-  poseRate?: number;
+  armor?: ArmorClass;
+  /** Send no inputs (a silent client; the server should idle-step it). */
+  passive?: boolean;
 }
 
 /**
- * Headless client used by smoke and soak tests. It loads the same map as the
- * server and verifies the checksum, flies a deterministic pattern over the
- * terrain, pings, and checks the server's view of it stays consistent.
+ * Headless client used by tests. It loads the same map as the server and
+ * verifies the checksum, then plays like a real client: a 60 Hz input stream
+ * with redundancy, local prediction, and reconciliation against snapshots.
+ * Its stats show how often prediction disagreed with the server.
  */
 export class BotClient {
   readonly stats: BotStats = {
     welcomed: false,
     checksumOk: false,
     snapshots: 0,
-    posesSent: 0,
+    inputsSent: 0,
     rttMs: [],
     rejects: [],
-    selfDesyncs: 0,
+    predictionChecks: 0,
+    corrections: 0,
+    maxCorrectionM: 0,
+    respawns: 0,
+    maxServerSpeed: 0,
     closedUnexpectedly: false,
   };
   welcome: WelcomeMsg | null = null;
@@ -74,7 +101,9 @@ export class BotClient {
   private timers: NodeJS.Timeout[] = [];
   private seq = 0;
   private pingId = 0;
-  private sentPoses = new Map<string, number>();
+  private predictor: Predictor | null = null;
+  private recent: InputFrame[] = [];
+  private life = 0;
   private closing = false;
   private t0 = performance.now();
 
@@ -96,8 +125,15 @@ export class BotClient {
         timeoutMs,
       );
       this.ws = new WebSocket(this.opts.url);
+      const armor = this.opts.armor ?? 'Medium';
       this.ws.on('open', () =>
-        this.send({ t: 'hello', protocol: PROTOCOL_VERSION, name: this.opts.name }),
+        this.send({
+          t: 'hello',
+          protocol: PROTOCOL_VERSION,
+          name: this.opts.name,
+          armor,
+          moveChecksum: movementChecksum(armorMovement(armor)),
+        }),
       );
       this.ws.on('message', (data) => {
         const raw = data.toString();
@@ -136,9 +172,9 @@ export class BotClient {
       case 'welcome': {
         this.welcome = msg;
         this.stats.welcomed = true;
-        const map = getMap(msg.mapId);
+        const { map, world } = getMap(msg.mapId);
         this.stats.checksumOk = map.checksum === msg.terrainChecksum;
-        this.startBehaviour(map, msg.spawn);
+        this.startBehaviour(world, msg);
         this.onWelcome(msg);
         return;
       }
@@ -152,7 +188,20 @@ export class BotClient {
         if (this.stats.snapshots % ACK_EVERY_SNAPSHOTS === 0)
           this.send({ t: 'ack', tick: msg.tick });
         const me = msg.players.find((p) => p.id === this.welcome?.playerId);
-        if (me && this.seq > 0 && !this.sentPoses.has(me.pos.join(','))) this.stats.selfDesyncs++;
+        if (!me || !this.predictor) return;
+        const v = Math.hypot(me.s[3]!, me.s[4]!, me.s[5]!);
+        if (v > this.stats.maxServerSpeed) this.stats.maxServerSpeed = v;
+        if (me.life !== this.life) {
+          this.life = me.life;
+          this.stats.respawns++;
+          this.predictor.reset(me.s);
+        } else {
+          this.predictor.reconcile(me.s, me.ack);
+        }
+        const ps = this.predictor.stats;
+        this.stats.predictionChecks = ps.checks;
+        this.stats.corrections = ps.corrections;
+        this.stats.maxCorrectionM = ps.maxError;
         return;
       }
       case 'pong':
@@ -161,36 +210,58 @@ export class BotClient {
     }
   }
 
-  private startBehaviour(map: LoadedMap, spawn: Vec3Tuple): void {
-    // The spawn position is the server's initial view of us; it's a valid pose.
-    this.sentPoses.set(spawn.join(','), -1);
-    const rate = this.opts.poseRate ?? 30;
-    const phase = (this.welcome!.playerId * 1.7) % (2 * Math.PI);
+  private startBehaviour(world: MoveWorld, w: WelcomeMsg): void {
+    const params = armorMovement(w.armor);
+    const start = createMoveState(w.spawn[0], w.spawn[1], w.spawn[2], params);
+    this.predictor = new Predictor(params, world, start, 1 / w.tickRate);
+    const clock = new FixedStep(w.tickRate);
+    const phase = (w.playerId * 1.7) % (2 * Math.PI);
+    let last = performance.now();
+    if (!this.opts.passive) {
+      this.timers.push(
+        setInterval(() => {
+          const now = performance.now();
+          clock.advance((now - last) / 1000, () => this.inputTick(phase));
+          last = now;
+        }, 4),
+      );
+    }
     this.timers.push(
-      setInterval(() => {
-        const t = (performance.now() - this.t0) / 1000;
-        const r = 40 + 10 * Math.sin(t * 0.3 + phase);
-        const x = spawn[0] + r * Math.cos(t * 0.5 + phase);
-        const z =
-          spawn[2] +
-          r * Math.sin(t * 0.5 + phase) * (spawn[2] < 0 ? 1 : -1) +
-          60 * Math.sign(-spawn[2]);
-        const y = map.terrain.sample(x, z) + 2;
-        const pos: Vec3Tuple = [Math.fround(x), Math.fround(y), Math.fround(z)];
-        const seq = ++this.seq;
-        this.sentPoses.set(pos.join(','), seq);
-        if (this.sentPoses.size > 600) {
-          const oldest = this.sentPoses.keys().next().value;
-          if (oldest !== undefined) this.sentPoses.delete(oldest);
-        }
-        this.send({ t: 'pose', seq, pos, yaw: t % 6, pitch: 0 });
-        this.stats.posesSent++;
-      }, 1000 / rate),
       setInterval(
         () => this.send({ t: 'ping', id: ++this.pingId, clientTime: performance.now() }),
         1000,
       ),
     );
+  }
+
+  /** One 60 Hz input: ski in wide circles, jet now and then, hop occasionally. */
+  private inputTick(phase: number): void {
+    const p = this.predictor!;
+    const seq = ++this.seq & 0xffff;
+    const t = this.seq / 60;
+    const fast = speedOf(p.state) > 30;
+    const f: InputFrame = {
+      seq,
+      moveX: 0,
+      moveY: 127,
+      buttons:
+        Btn.Ski |
+        (t % 5 > 3.8 || (t % 5 > 2 && !fast) ? Btn.Jet : 0) |
+        (this.seq % 400 === 50 ? Btn.Jump : 0),
+      yaw: quantizeYaw(phase + t * 0.35),
+      pitch: 0,
+    };
+    p.apply(f);
+    this.recent.push(f);
+    if (this.recent.length > INPUT_REDUNDANCY) this.recent.shift();
+    this.send({ t: 'input', f: encodeInputs(this.recent) });
+    this.stats.inputsSent++;
+  }
+
+  /** Our predicted position (for tests). */
+  get predicted(): readonly [number, number, number] | null {
+    const s = this.predictor?.state;
+    return s ? [s.px, s.py, s.pz] : null;
   }
 
   send(msg: ClientMsg): void {

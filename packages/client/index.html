@@ -13,15 +13,25 @@
       <div id="hud-net"></div>
       <div id="hud-stats"></div>
     </div>
+    <pre id="hud-debug" class="hidden"></pre>
+    <div id="crosshair"></div>
+    <div id="hud-move">
+      <div id="hud-speed">0</div>
+      <div class="unit">km/h · <span id="hud-mode">-</span></div>
+      <div id="hud-energy"><div id="hud-energy-fill"></div></div>
+    </div>
     <div id="overlay">
       <div class="panel">
         <h1>SPECTRUM</h1>
-        <p class="sub">Sprint 1 · Proving Grounds (grey-box)</p>
-        <p>Click to fly</p>
+        <p class="sub">Sprint 2 · Movement core (grey-box)</p>
+        <p>Click to play</p>
         <ul>
-          <li><b>Mouse</b> look · <b>WASD</b> move · <b>Space / C</b> up / down</li>
-          <li><b>Shift</b> boost · <b>Wheel</b> fly speed · <b>Esc</b> release mouse</li>
-          <li><b>F1</b> toggle slope bands · <b>F2</b> net stats</li>
+          <li><b>Mouse</b> look · <b>WASD</b> move · <b>Space</b> ski (hold)</li>
+          <li><b>Right mouse / Left Shift</b> jet · <b>C</b> jump · <b>R</b> respawn</li>
+          <li><b>V</b> first/third person · <b>F4</b> free cam · <b>Esc</b> release mouse</li>
+          <li><b>F1</b> slope bands · <b>F2</b> net stats · <b>F3</b> movement debug</li>
+          <li>Offline (<code>?offline</code>): <b>T</b> tuning console · <b>1/2/3</b> armor</li>
+          <li>Route map (<code>?map=route_timer</code>): <b>G</b> race your ghost</li>
         </ul>
         <p id="overlay-error"></p>
       </div>

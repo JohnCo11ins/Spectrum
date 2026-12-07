@@ -1,8 +1,9 @@
 /**
  * Client boot test (CI merge gate): serves the built client, starts the built
  * headless server, opens two headless Chromium pages, and checks the game
- * renders, connects, verifies the map checksum and shows the other player.
- * Saves screenshots to artifacts/.
+ * renders, connects, verifies the map checksum, shows the other player and
+ * runs the player controller with server-checked prediction. Then drives the
+ * offline client down the route map's Ridge at speed. Saves screenshots to artifacts/.
  */
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -139,12 +140,42 @@ try {
   check('client connected to the dedicated server', state.connected);
   check('client map checksum matches server', state.checksumOk === true);
   check('client sees the other client', state.remotePlayers >= 1, `${state.remotePlayers}`);
+  check('player controller active', state.player !== null, state.view);
+  check(
+    'prediction checked against the server',
+    (state.player?.predictionChecks ?? 0) > 10,
+    `${state.player?.predictionChecks ?? 0} checks, ${state.player?.corrections ?? 0} corrections`,
+  );
+  check(
+    'loopback prediction (almost) never corrects',
+    (state.player?.corrections ?? 99) <= 2,
+    `${state.player?.corrections}`,
+  );
   check(
     'no runtime errors',
     consoleErrors.length === 0 && state.errors.length === 0,
     [...consoleErrors, ...state.errors].join(' | '),
   );
   await pages[0].screenshot({ path: join(ART, 'client-boot.png') });
+  // Offline: the autopilot drives the real client loop down the Ridge; it must reach speed.
+  for (const b of browsers.splice(0)) await b.close();
+  const p1 = await (await launch()).newPage({ viewport: { width: 1280, height: 720 } });
+  p1.on('pageerror', (e) => consoleErrors.push(String(e)));
+  await p1.goto(url('Skier') + '&offline=1&map=route_timer&autopilot=Ridge&armor=Light&view=third');
+  await waitFor(
+    p1,
+    'offline skier reaches 150 km/h',
+    () => (window.__spectrum?.player?.speedKmh ?? 0) > 150,
+    120000,
+  );
+  const drive = await p1.evaluate(() => window.__spectrum.player);
+  check(
+    'offline skier reaches speed on the Ridge',
+    drive.speedKmh > 150,
+    `${drive.speedKmh.toFixed(0)} km/h, ${drive.mode}`,
+  );
+  await p1.screenshot({ path: join(ART, 'client-ski-third-person.png') });
+  check('no runtime errors while skiing', consoleErrors.length === 0, consoleErrors.join(' | '));
   // A second view looking at the slope gallery with slope bands on (clients closed first).
   for (const b of browsers.splice(0)) await b.close();
   const p2 = await (await launch()).newPage({ viewport: { width: 1280, height: 720 } });

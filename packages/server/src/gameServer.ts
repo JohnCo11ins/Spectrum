@@ -5,6 +5,17 @@ import {
   BUILD_VERSION,
   FixedStep,
   Flags,
+  INPUT_REDUNDANCY,
+  MovementAuthority,
+  armorMovement,
+  decodeInputs,
+  isValidInput,
+  movementChecksum,
+  packState,
+  worldFromMap,
+  type ArmorClass,
+  type InputFrame,
+  type MoveWorld,
   Maps,
   PROTOCOL_VERSION,
   decodeClient,
@@ -34,10 +45,10 @@ interface Client {
   ws: WebSocket;
   name: string;
   ready: boolean;
-  pos: Vec3Tuple;
-  yaw: number;
-  pitch: number;
-  lastPoseSeq: number;
+  armor: ArmorClass;
+  /** Authoritative movement; created on hello. */
+  move: MovementAuthority | null;
+  lastRespawnAt: number;
   lastAckTick: number;
   lastSeen: number;
   msgWindowStart: number;
@@ -53,19 +64,28 @@ export interface ServerStats {
   players: number;
   uptimeSec: number;
   avgTickMs: number;
+  /** 99th percentile tick time over the last 600 ticks (10 s). */
+  p99TickMs: number;
   maxTickMs: number;
   /** Ticks per second actually achieved over the last measurement window. */
   achievedTickRate: number;
   kicked: number;
 }
 
+/** Minimum time between respawn requests (ms). */
+const RESPAWN_COOLDOWN_MS = 1000;
+/** Below this height a player has fallen out of the world and is respawned. */
+const KILL_HEIGHT = -50;
+
 /**
- * Headless authoritative game server. In Sprint 1 it loads the map, runs the
- * fixed 60 Hz loop, accepts clients, relays spectator poses and serves
+ * Headless authoritative game server. It loads the map, runs the fixed 60 Hz
+ * loop, accepts clients, simulates every player's movement from their input
+ * frames (clients never send positions), broadcasts snapshots and serves
  * health/status endpoints for orchestration.
  */
 export class GameServer {
   readonly map: LoadedMap;
+  readonly world: MoveWorld;
   readonly net: NetRow;
   readonly flags: Flags;
   private readonly log: Logger;
@@ -88,6 +108,7 @@ export class GameServer {
     const def = Maps[mapId];
     if (!def) throw new Error(`Unknown map ${mapId}`);
     this.map = loadMap(def);
+    this.world = worldFromMap(this.map);
     this.net = { ...netConfig(), ...opts.net };
     this.flags = opts.flags ?? new Flags();
     this.log = opts.log ?? silentLogger;
@@ -142,6 +163,7 @@ export class GameServer {
       players: [...this.clients.values()].filter((c) => c.ready).length,
       uptimeSec: (performance.now() - this.startedAt) / 1000,
       avgTickMs: this.tickTimes.reduce((a, b) => a + b, 0) / n,
+      p99TickMs: percentile(this.tickTimes, 0.99),
       maxTickMs: this.maxTickMs,
       achievedTickRate: this.rateWindow.rate,
       kicked: this.kicked,
@@ -165,6 +187,12 @@ export class GameServer {
 
   private tick(tick: number): void {
     const t0 = performance.now();
+    for (const c of this.clients.values()) {
+      if (!c.move) continue;
+      c.move.tick();
+      const st = c.move.state;
+      if (!(st.py > KILL_HEIGHT) || !Number.isFinite(st.px + st.pz)) this.respawn(c);
+    }
     if (tick % this.snapshotEvery === 0) this.broadcastSnapshot(tick);
     if (tick % this.net.tickRate === 0) this.checkTimeouts();
     const ms = performance.now() - t0;
@@ -176,7 +204,18 @@ export class GameServer {
   private broadcastSnapshot(tick: number): void {
     const players: PlayerState[] = [];
     for (const c of this.clients.values()) {
-      if (c.ready) players.push({ id: c.id, name: c.name, pos: c.pos, yaw: c.yaw, pitch: c.pitch });
+      if (!c.ready || !c.move) continue;
+      players.push({
+        id: c.id,
+        name: c.name,
+        team: c.team,
+        armor: c.armor,
+        s: packState(c.move.state),
+        yaw: c.move.lastInput.yaw,
+        pitch: c.move.lastInput.pitch,
+        ack: c.move.lastSeq,
+        life: c.move.life,
+      });
     }
     const raw = encode({ t: 'snapshot', tick, players });
     for (const c of this.clients.values()) if (c.ready) c.ws.send(raw);
@@ -198,10 +237,9 @@ export class GameServer {
       ws,
       name: '',
       ready: false,
-      pos: [0, 0, 0],
-      yaw: 0,
-      pitch: 0,
-      lastPoseSeq: -1,
+      armor: 'Medium',
+      move: null,
+      lastRespawnAt: 0,
       lastAckTick: -1,
       lastSeen: now,
       msgWindowStart: now,
@@ -244,12 +282,18 @@ export class GameServer {
         }
         const readyCount = [...this.clients.values()].filter((o) => o.ready).length;
         if (readyCount >= this.net.maxPlayers) return this.kick(c, 'server full');
+        const armor = msg.armor ?? 'Medium';
+        const params = armorMovement(armor);
+        const moveChecksum = movementChecksum(params);
+        if (msg.moveChecksum !== undefined && msg.moveChecksum !== moveChecksum) {
+          return this.kick(c, `movement data mismatch for ${armor}: update your client`);
+        }
         c.ready = true;
+        c.armor = armor;
         c.name = msg.name.trim() || `Player${c.id}`;
         c.team = (readyCount % 2) as 0 | 1;
-        const spawns = this.map.spawns.filter((s) => s.team === c.team);
-        const spawn = spawns[c.id % spawns.length]!.position;
-        c.pos = [...spawn];
+        const spawn = this.spawnFor(c);
+        c.move = new MovementAuthority(params, this.world, spawn, { dt: 1 / this.net.tickRate });
         this.send(c, {
           t: 'welcome',
           protocol: PROTOCOL_VERSION,
@@ -259,18 +303,30 @@ export class GameServer {
           tickRate: this.net.tickRate,
           serverTick: this.clock.tick,
           spawn,
+          team: c.team,
+          armor,
+          moveChecksum,
         });
-        this.log.info('player joined', { id: c.id, name: c.name, team: c.team });
+        this.log.info('player joined', { id: c.id, name: c.name, team: c.team, armor });
         return;
       }
-      case 'pose': {
-        if (msg.seq <= c.lastPoseSeq) return; // stale or duplicate
-        c.lastPoseSeq = msg.seq;
-        const h = this.map.terrain.half;
-        const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-        c.pos = [clamp(msg.pos[0], -h, h), clamp(msg.pos[1], -100, 2000), clamp(msg.pos[2], -h, h)];
-        c.yaw = msg.yaw;
-        c.pitch = clamp(msg.pitch, -Math.PI / 2, Math.PI / 2);
+      case 'input': {
+        let frames: InputFrame[];
+        try {
+          frames = decodeInputs(msg.f);
+        } catch {
+          return this.kick(c, 'malformed input');
+        }
+        if (frames.length === 0 || frames.length > INPUT_REDUNDANCY || !frames.every(isValidInput))
+          return this.kick(c, 'malformed input');
+        c.move!.receive(frames);
+        return;
+      }
+      case 'respawn': {
+        const now = performance.now();
+        if (now - c.lastRespawnAt < RESPAWN_COOLDOWN_MS) return;
+        c.lastRespawnAt = now;
+        this.respawn(c);
         return;
       }
       case 'ping':
@@ -290,6 +346,18 @@ export class GameServer {
         return this.kick(c, `unhandled message ${(unhandled as ClientMsg).t}`);
       }
     }
+  }
+
+  private spawnFor(c: Client): Vec3Tuple {
+    const spawns = this.map.spawns.filter((s) => s.team === c.team);
+    const list = spawns.length > 0 ? spawns : this.map.spawns;
+    return [...list[c.id % list.length]!.position];
+  }
+
+  private respawn(c: Client): void {
+    if (!c.move) return;
+    c.move.respawn(this.spawnFor(c));
+    this.log.info('respawn', { id: c.id });
   }
 
   private send(c: Client, msg: ServerMsg): void {
@@ -318,4 +386,10 @@ export class GameServer {
     if (req.url === '/status') return json(200, this.stats());
     json(404, { error: 'not found' });
   }
+}
+
+function percentile(values: readonly number[], q: number): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!;
 }
