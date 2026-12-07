@@ -355,6 +355,12 @@ if (cam && cam.length === 5 && cam.every(Number.isFinite)) {
   spectator.pitch = cam[4]! * dmath.DEG2RAD;
   spectating = true;
 }
+// ?look=yawDeg,pitchDeg sets the starting view direction (screenshots, demos).
+const look = params.get('look')?.split(',').map(Number);
+if (look && look.length === 2 && look.every(Number.isFinite)) {
+  controls.yaw = look[0]! * dmath.DEG2RAD;
+  controls.pitch = look[1]! * dmath.DEG2RAD;
+}
 if (offline && useController) createPlayer(offlineSpawn, 0, false);
 // ?autopilot=<line> drives the player down a route map line (demos, screenshots, boot test).
 const autoRoute = map.def.routes?.find((r) => r.name === params.get('autopilot'));

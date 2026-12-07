@@ -44,6 +44,7 @@ movement without a server: http://localhost:5173/?offline=1&map=route_timer, the
 | `autopilot` | `?autopilot=Ridge` | Route maps: the autopilot skis a line (demos, screenshots, boot test) |
 | `lag`, `jitter`, `loss` | `?lag=150&jitter=10&loss=0.02` | Emulate a bad connection (round-trip ms, ms, fraction) |
 | `cam` | `?cam=300,130,-20,-90,-18` | Start in the free camera at x,y,z with yaw/pitch in degrees |
+| `look` | `?look=0,-4` | Starting view direction for the player, yaw/pitch in degrees |
 | `flag.<name>` | `?flag.debug.Terrain.SlopeBands=1` | Turn a feature flag on |
 | `nooverlay` | `?nooverlay=1` | Hide the start overlay (screenshots) |
 | `quality` | `?quality=low` | No shadows or antialiasing, pixel ratio 1 (slow machines, CI) |

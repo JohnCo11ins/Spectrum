@@ -92,7 +92,8 @@ export class WeaponView {
     );
     this.light = new PointLight(new Color('#ffd58a'), 0, 8);
     this.root.add(this.flash, this.light);
-    this.root.position.set(0.24, -0.22, -0.42);
+    this.root.position.set(0.26, -0.24, -0.62);
+    this.root.scale.setScalar(0.55);
     camera.add(this.root);
   }
 

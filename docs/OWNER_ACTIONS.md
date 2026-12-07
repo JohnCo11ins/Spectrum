@@ -21,11 +21,19 @@ The development work does not wait on these unless marked **blocking**.
 | Movement playtest: 5 experienced FPS players rate movement 1 to 10 (exit criterion: average 7+) | Sprint 2 exit criterion | Run `MAP=route_timer npm run dev` (or host the built client and server), have each player try all three lines with each armor class for 15 minutes, then ask: "How good does moving feel, 1 to 10?" and "What felt wrong?". Use `?lag=150&loss=0.02` for half the session. Record the scores in `docs/sprints/S02.md`. Players can export their run times (Export CSV) and best ghosts from the route panel. |
 | Decide the Chute/Ridge risk labels | No | The Ridge ended up fastest (see S02.md, "Design change"); confirm or ask for a map change |
 
+## Gate 2 (end of Sprint 3)
+
+| Action | Blocking? | Notes |
+| --- | --- | --- |
+| Movement playtest **at 150 ms**: 5 experienced FPS players rate movement 1 to 10 (Gate 2: average 8+) | **Yes, Gate 2** | As the Sprint 2 playtest, but everyone plays online through `?lag=150&jitter=20&loss=0.02` (or a real server in another region), with discs and chaingun. Ask "How good does moving feel, 1 to 10?", "Did you ever get pulled back?", and "Did your disc hits count when they looked like hits?". F6 shows corrections per minute while they play. Record scores in `docs/sprints/S03.md`. |
+| Rent one small cloud VM in another region; run 8 to 16 player tests twice a week | Gate 2 (recommended) | Run the Docker image (`docs/BUILD.md`) with `RECORD_DIR=/data/recordings` so any "that should have hit" report can be replayed exactly (`npm run replay`). Also gives a real lossy link: the network suite emulates loss as dropped messages, while real WebSocket over TCP stalls instead (see TDD 5). |
+| Add the six `network-suite (…)` checks to branch protection | No | GitHub → Settings → Branches → edit the `main` rule → required checks. They appear after CI runs on the Sprint 3 PR. |
+| Gate 2 go / no-go | **Yes** | Read `docs/sprints/S03.md` (criteria and measurements) and the playtest scores |
+
 ## Later
 
 | Sprint | Action |
 | --- | --- |
-| 3 | Rent one small cloud VM in another region for playtests; run twice-weekly 8 to 16 player tests (Gate 2) |
 | 5 | Buy a domain; open a Discord; recruit 30 to 50 external testers under NDA (Gate 3); trademark search |
 | 5 to 9 | Decide on music, voice lines and final character art (contractors or licensed packs) |
 | 8 | Cloud account for production servers (Kubernetes); sign-in providers; anti-cheat decision |

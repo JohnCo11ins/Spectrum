@@ -33,6 +33,9 @@ const TRACER_GEO = new CylinderGeometry(0.035, 0.035, 1, 5, 1, true);
 TRACER_GEO.translate(0, 0.5, 0);
 TRACER_GEO.rotateX(Math.PI / 2); // along +z, from 0 to 1
 
+const HOT = new Color('#fff3a0');
+const WARM = new Color('#ff7a1f');
+
 /** Blend factor applied to the cross-track error of our own disc at each snapshot. */
 const OWN_BLEND = 0.35;
 
@@ -198,7 +201,9 @@ export class CombatFx {
       }
       const e = 1 - Math.pow(1 - t, 3);
       b.core.scale.setScalar(b.size * (0.25 + 0.75 * e));
-      (b.core.material as MeshBasicMaterial).opacity = 0.85 * (1 - t);
+      const cm = b.core.material as MeshBasicMaterial;
+      cm.opacity = 0.9 * (1 - t * t);
+      cm.color.lerpColors(HOT, WARM, Math.min(1, t * 2.5));
       b.wave.scale.setScalar(b.size * (0.3 + 1.2 * e));
       (b.wave.material as MeshBasicMaterial).opacity = 0.7 * (1 - t);
     }
@@ -215,19 +220,18 @@ export class CombatFx {
   private explosion(x: number, y: number, z: number, radius: number): void {
     const core = new Mesh(
       BLAST_GEO,
+      // Solid colour, not additive: additive washes out to white against bright snow and sky.
       new MeshBasicMaterial({
-        color: new Color('#fff2a8'),
+        color: new Color('#ff9f2e'),
         transparent: true,
-        blending: AdditiveBlending,
         depthWrite: false,
       }),
     );
     const wave = new Mesh(
       WAVE_GEO,
       new MeshBasicMaterial({
-        color: new Color('#ff8ad0'),
+        color: new Color('#ff4fa3'),
         transparent: true,
-        blending: AdditiveBlending,
         depthWrite: false,
         side: 2,
       }),

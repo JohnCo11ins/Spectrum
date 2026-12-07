@@ -14,6 +14,7 @@ import { appendFileSync } from 'node:fs';
 import { BotClient, type NetConditions } from '@spectrum/testkit';
 import { netConfig } from '@spectrum/core';
 import { Checks, sleep, spawnServer, writeArtifact } from './lib.js';
+import { binomCdf, wilson } from './stats.js';
 
 interface Scenario {
   name: string;
@@ -51,28 +52,6 @@ const LIMITS = {
   minTickRateFraction: 0.95,
   p99TickMs: 4,
 };
-
-/** P(X <= k) for X ~ Binomial(n, p). */
-function binomCdf(k: number, n: number, p: number): number {
-  let sum = 0;
-  let term = Math.pow(1 - p, n); // P(X = 0)
-  for (let i = 0; i <= k; i++) {
-    sum += term;
-    term *= ((n - i) / (i + 1)) * (p / (1 - p));
-  }
-  return Math.min(1, sum);
-}
-
-/** Wilson 95% interval for a proportion. */
-export function wilson(k: number, n: number): [number, number] {
-  if (n === 0) return [0, 1];
-  const z = 1.96;
-  const ph = k / n;
-  const d = 1 + (z * z) / n;
-  const c = ph + (z * z) / (2 * n);
-  const r = z * Math.sqrt((ph * (1 - ph)) / n + (z * z) / (4 * n * n));
-  return [(c - r) / d, (c + r) / d];
-}
 
 const net = netConfig();
 const c = new Checks();

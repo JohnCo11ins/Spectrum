@@ -139,7 +139,9 @@ inside the Docker image).
     own state exact (23 float64s: prediction compares bit for bit), other players at 25 bytes each
     (24-bit positions at 1 cm, 16-bit velocities at 2 cm/s, quantised view, health, energy, weapon,
     life), projectiles at 20 bytes each.
-  - Measured: about 145 kbit/s down per player with 8 fighting players; 16 players fit in 256 kbit/s.
+  - Relevance: a client only receives projectiles within 300 m of it (plus its own); players are
+    always sent.
+  - Measured: about 145 kbit/s down per player with 8 fighting players, under 256 kbit/s peak with 16.
     Delta compression against the acked baseline is **deferred to Sprint 4** (needed for 32 players,
     not for 16).
 - **Combat state is part of the predicted simulation** (`sim/player.ts`): movement plus weapon slot,
@@ -160,7 +162,7 @@ inside the Docker image).
   - **Splash and knockback** apply to whoever is there when the disc explodes on the server.
   - Why rewind the whole flight: fast-forward alone covers the round trip but not the 100 ms
     interpolation delay. With it alone, only 43% of the direct hits the shooter saw were confirmed at
-    0 ms. With the rewind the figure is 100% at 0 and 150 ms (network suite).
+    0 ms. With the rewind: 94.4% over a 30-minute, 16-bot soak at 150 ms and 2% loss (S03.md).
 - **Hitscan** (`combat/hitscan.ts`): terrain march plus capsule test. The server keeps one second
   of hitbox history (60 ticks) and rewinds to the view tick of the input that fired, within 400 ms.
   Rewound positions are combined with today's alive state, so nobody is shot after they died.
@@ -169,6 +171,9 @@ inside the Docker image).
 - **Death and respawn**: at 0 health a player drops their inputs, the respawn timer
   (`DT_ArmorCombat.respawnTicks`, 3 s) counts down inside the simulation, and the server respawns
   them at their team's spawn point farthest from enemies.
+- **View tick per input**: each input packet carries the server tick the client was drawing remote
+  players at for its newest frame; a redundant copy `k` frames older gets `viewTick − k`, so a lost
+  first packet doesn't shift lag compensation.
 - **Input recording** (`net/recording.ts`): with `RECORD_DIR` set, the server records every input
   and every server-side change (damage, knockback) per player life. `npm run replay -- <file>`
   re-simulates a life and checks it against the recorded end state, bit for bit.
