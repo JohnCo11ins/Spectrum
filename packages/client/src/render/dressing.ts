@@ -94,7 +94,21 @@ function baseBlocks(blocks: readonly ResolvedBlock[]): Group {
         local(0, h / 2 - Math.min(2, h * 0.18), 0),
         rot,
       );
-      // Recessed panels along the long faces.
+      // Team-painted corner posts: buildings read as Sunflare or Tidewave from any side.
+      for (const [sx, sz] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ] as const) {
+        b.add(
+          new BoxGeometry(0.7, h - 0.6, 0.7),
+          paint[k.team]!,
+          local(sx * (w / 2 - 0.2), 0.05, sz * (d / 2 - 0.2)),
+          rot,
+        );
+      }
+      // Recessed panels along the long faces, every other one in team paint.
       const along = w >= d;
       const len = along ? w : d;
       const n = Math.max(1, Math.floor(len / 4.5));
@@ -105,7 +119,7 @@ function baseBlocks(blocks: readonly ResolvedBlock[]): Group {
           const p = along ? local(t * len, -0.4, side * off) : local(side * off, -0.4, t * len);
           b.add(
             new BoxGeometry(along ? len / n - 0.8 : 0.06, h * 0.45, along ? 0.06 : len / n - 0.8),
-            shade,
+            i % 2 === 1 && n > 2 ? paint[k.team]! : shade,
             p,
             rot,
           );

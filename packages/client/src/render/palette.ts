@@ -10,7 +10,7 @@ export const Palette = {
   teamName: ['Sunflare', 'Tidewave'] as const,
   skyTop: new Color('#2f7fff'),
   skyHorizon: new Color('#bfe9ff'),
-  skyGround: new Color('#f7d9c4'),
+  skyGround: new Color('#ecdcd2'),
   sun: new Color('#fff1cf'),
   /** Directional light colour (the sky's sun disc stays paler). */
   sunLight: new Color('#ffd7a8'),

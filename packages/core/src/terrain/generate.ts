@@ -17,7 +17,12 @@ export interface TerrainParams {
     /** Optional overall tilt in metres of height per metre along x and z. */
     gradient?: [number, number];
   };
-  border: { width: number; height: number };
+  /**
+   * Mountain ring at the map edge. `corner` (m) rounds the ring's corners so the
+   * far walls curve into each other instead of meeting in a straight vertical
+   * seam (Sprint 5 art pass); absent or 0 keeps the square ring.
+   */
+  border: { width: number; height: number; corner?: number };
   features: TerrainFeature[];
   /**
    * 'point': the terrain is symmetric through the centre (x, z) -> (-x, -z), so
@@ -202,7 +207,15 @@ export function generateTerrain(p: TerrainParams): Heightfield {
       let h = base.height + base.amplitude * n0;
 
       // Mountain ring keeps players inside the map without invisible walls.
-      const edge = Math.min(hf.half - Math.abs(x), hf.half - Math.abs(z));
+      // Distance to the map edge; with a corner radius, to a rounded rectangle (identical
+      // away from the corners).
+      const r = Math.min(border.corner ?? 0, hf.half);
+      const qx = Math.abs(x) - (hf.half - r);
+      const qz = Math.abs(z) - (hf.half - r);
+      const edge =
+        r > 0
+          ? r - (Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0))
+          : Math.min(hf.half - Math.abs(x), hf.half - Math.abs(z));
       const b = 1 - smoothstep(0, border.width, edge);
       if (b > 0) {
         const rg = (sx: number, sz: number) => ridged(sx / 220, sz / 220, p.seed + 99, 4);

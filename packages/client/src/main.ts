@@ -195,12 +195,12 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.toneMapping = ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMappingExposure = 0.9;
 renderer.shadowMap.enabled = quality.shadows;
 renderer.shadowMap.type = PCFSoftShadowMap;
 
 const scene = new Scene();
-scene.fog = new FogExp2(Palette.fog, 0.00055);
+scene.fog = new FogExp2(Palette.fog, 0.00045);
 const camera = new PerspectiveCamera(80, innerWidth / innerHeight, 0.1, quality.viewDistance);
 scene.add(camera); // parent of the first-person weapon
 
