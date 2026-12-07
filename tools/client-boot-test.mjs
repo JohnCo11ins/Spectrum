@@ -186,12 +186,16 @@ try {
   for (const b of browsers.splice(0)) await b.close();
   const p1 = await (await launch()).newPage({ viewport: { width: 1280, height: 720 } });
   p1.on('pageerror', (e) => consoleErrors.push(String(e)));
-  await p1.goto(url('Skier') + '&offline=1&map=route_timer&autopilot=Ridge&armor=Light&view=third');
+  // Low quality: on a software-rendered runner below 10 fps the client caps its frame time, so
+  // the simulation runs slower than real time and the run takes longer.
+  await p1.goto(
+    url('Skier') + '&offline=1&map=route_timer&autopilot=Ridge&armor=Light&view=third&quality=low',
+  );
   await waitFor(
     p1,
     'offline skier reaches 150 km/h',
     () => (window.__spectrum?.player?.speedKmh ?? 0) > 150,
-    120000,
+    200000,
   );
   const drive = await p1.evaluate(() => window.__spectrum.player);
   check(
