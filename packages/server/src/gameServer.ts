@@ -184,6 +184,12 @@ export interface ServerStats {
   flagTakes: number;
   structuresDestroyed: number;
   structuresRestored: number;
+  /** Vehicles in play, seats taken, and launches, wrecks and roadkills so far. */
+  vehicles: number;
+  vehicleRiders: number;
+  vehiclesSpawned: number;
+  vehiclesDestroyed: number;
+  roadkills: number;
 }
 
 /** Minimum time between respawn requests (ms). */
@@ -458,6 +464,14 @@ export class GameServer {
       flagTakes: this.counters.flagTakes,
       structuresDestroyed: this.counters.destroyed,
       structuresRestored: this.counters.restored,
+      vehicles: this.vehicles.vehicles.size,
+      vehicleRiders: [...this.vehicles.vehicles.values()].reduce(
+        (a, v) => a + v.seats.filter((x) => x >= 0).length,
+        0,
+      ),
+      vehiclesSpawned: this.vehicles.counters.spawned,
+      vehiclesDestroyed: this.vehicles.counters.destroyed,
+      roadkills: this.vehicles.counters.roadkills,
     };
   }
 

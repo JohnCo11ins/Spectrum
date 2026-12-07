@@ -78,6 +78,8 @@ export interface WeaponDef {
   proximityRadius: number;
   /** Mines: ticks after firing before the proximity trigger is live. */
   armTicks: number;
+  /** Damage multiplier against vehicles, on top of their armor (anti-vehicle weapons > 1). */
+  vehicleScale: number;
 }
 
 type R = [number, number];
@@ -118,6 +120,7 @@ export const WeaponSchema: { [K in keyof WeaponDef]: R } = {
   energyDrain: [0, 200],
   proximityRadius: [0, 20],
   armTicks: [0, 600],
+  vehicleScale: [0, 5],
 };
 
 export const WeaponTable = validateTable(weaponTable as DataTable<WeaponDef>, WeaponSchema);

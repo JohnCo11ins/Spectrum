@@ -241,6 +241,11 @@ export class BotClient {
     this.inn = new DelayLine<Wire>(cond, (raw) => this.onServerMessage(raw), 23);
   }
 
+  /** Prediction counters (corrections, seat changes the server made). */
+  get prediction(): import('@spectrum/core').Predictor['stats'] | null {
+    return this.predictor?.stats ?? null;
+  }
+
   get playerId(): number {
     return this.welcome?.playerId ?? -1;
   }

@@ -195,11 +195,42 @@ turret, motion sensor, inventory beacon, force-field wall, remote station (per-t
 ### Balance targets
 
 - No single weapon above 25% of kills over a week of playtests, except the disc launcher.
-- Vehicles below 20% of kills.
+- Vehicles below 20% of kills (Sprint 7: 1.0% in simulated bot matches, `npm run report:telemetry`).
 - **Time to kill (Sprint 6):** every carried weapon kills a Medium with direct hits in 0.5 to 6 s.
   `balance/report.md` flags any weapon outside the band.
 - **Kill share** is measured by match telemetry (`npm run report:telemetry`). In 30 minutes of
   simulated 24-bot matches the worst weapon is the Seeker at 21.7% (Sprint 6 record).
+
+### Vehicles (Sprint 7, `DT_Vehicles`, tuned in `balance/vehicles.csv`)
+
+Vehicles get you across the map and through a defence. They must never replace infantry play.
+
+| Vehicle | Role | Seats | Health | Top speed | Weapon | Counters |
+| --- | --- | --- | --- | --- | --- | --- |
+| Skimmer (hover bike) | Fast solo transport, flag-runner support | 1, open | 300 | 223 km/h | none (roadkill) | Anything; the rider can be shot off |
+| Swift (light fighter) | Air superiority, harassment | 1, closed | 400 | 342 km/h | Swift Blaster (energy, nose guns) | Seeker; 3 flares |
+| Ferry (transport) | Squad drop-off, mobile gun | 5: pilot, belly gunner, 3 open benches | 900 | 187 km/h | Ferry Cannon (gunner, explosive) | Seeker, Big Thump, focused fire; 4 flares |
+
+- **Launch Pads**, one per base: stand on yours and press E to pick a vehicle. A pad needs base power
+  and must be clear. Team limits are Skimmer 4, Swift 2 and Ferry 1. Cooldowns per team are 20, 40
+  and 60 s.
+- **Seats:** E enters the nearest friendly vehicle's first free seat and exits again. While seated,
+  1 to 5 switch seats and weapons are holstered. A flag carrier can't get in, and riders can't pick
+  up flags.
+- **Exits:** step off beside the vehicle when it is slow and grounded. Above 12 m/s or in the air
+  you are ejected upward and keep your jet pack.
+- **Driving:** the view steers. W/S throttle, A/D strafe, Shift boosts on a vehicle energy pool, and
+  right mouse (or G) drops a flare. In the Ferry, Space climbs and C descends. Fliers never stall:
+  their lift fades in with airspeed and their momentum swings toward the nose.
+- **Damage:** explosives hit vehicles harder (×1.25 to 1.3), bullets and energy softer (×0.5 and
+  ×0.8). The Seeker deals ×2.5 against vehicles (`vehicleScale` column): two hits destroy a Skimmer,
+  six a Ferry. Crashes hurt the vehicle. Hitting an enemy above 14 to 20 m/s is a roadkill.
+- **Destruction:** riders are thrown out, the wreck burns for 6 to 8 s and explodes (Vehicle Blast,
+  9 m splash). An empty vehicle is removed after 45 to 60 s.
+- **No-vehicle zones** cover each base's keep, generator hall and armory, up to 22 m above the
+  ground. Vehicles bounce off them, so attackers bail out short of the flag.
+- **Kill switches:** `veh.Skimmer.Enabled`, `veh.Swift.Enabled`, `veh.Ferry.Enabled` (default on).
+  The pad menu greys out disabled vehicles.
 
 ## 4. Modes
 
@@ -270,7 +301,14 @@ courses with developer ghosts and leaderboards.
   - **Escort:** they ride alongside their carrier.
   - **Capping:** they hop onto flag stands, start the route home from the right waypoint and
     thrust home while carrying.
-- Vehicles (Sprint 7): drive the Skimmer, ride the Ferry.
+- Vehicles (Sprint 7, done):
+  - **Skimmer drivers:** about half the attackers walk to their Launch Pad when they spawn near it,
+    take a Skimmer if the team limit allows, drive their route with boost pulses and bail out
+    110 m short of the enemy flag, when stuck or below 25% health. Refusals back them off for 30 s.
+  - **Ferry riders:** attackers and sappers board a friendly piloted Ferry waiting within 40 m. The
+    belly gunner shoots enemies; riders hop off near the enemy base or after 10 s parked. Bots
+    don't fly the Swift or pilot the Ferry.
+  - **Threat-aware carriers:** a carrier picks the route home with the fewest enemies near it.
 
 ## 7. Controls (defaults)
 
@@ -284,7 +322,9 @@ courses with developer ghosts and leaderboards.
 | Fire | Left mouse | Right trigger |
 | Switch weapon | 1 to 4, wheel | Y / Triangle |
 | Grenade / pack / deploy | G or middle mouse / (passive) / Q | RB / - / LB |
-| Interact (inventory station) | E | X / Square |
+| Interact (inventory station, Launch Pad, enter/exit vehicle) | E | X / Square |
+| Vehicle: boost / flare / climb / descend | Shift / right mouse or G / Space / C | LT / RB / A / B |
+| Vehicle: change seat | 1 to 5 | - |
 | Loadout menu | B | Start |
 | Scoreboard | Tab (hold) | Back / Select (hold) |
 | Quick chat / ping | V / middle mouse | D-pad |

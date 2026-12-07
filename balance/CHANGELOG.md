@@ -4,6 +4,15 @@ Every balance change ships as a data-table change in `balance/*.csv` (exported w
 `npm run balance:export`), with one line here. Newest first. Evidence is the telemetry report
 (`npm run report:telemetry`) or a playtest.
 
+## Sprint 7
+
+- New sheet `vehicles.csv`: Skimmer, Swift, Ferry. First-pass numbers (GDD 3, Vehicles).
+- New weapon rows: Swift Blaster, Ferry Cannon, Roadkill, Vehicle Blast (category 3, vehicle).
+- New structure row: Launch Pad.
+- New weapon column **vehicleScale** (damage multiplier against vehicles, default 1). **Seeker**
+  1 → 2.5. Evidence: `balance/report.md` showed the lock-on counter needed 5 hits (12 s) to destroy a
+  Skimmer and 14 (39 s) for a Ferry. Now it takes 2 hits (3 s) and 6 (15 s).
+
 ## Sprint 6
 
 - **Seeker** damage 70 → 50, homing 90 → 45°/s, splash 5 → 4 m, refire 2.5 → 3 s. Evidence: it took

@@ -473,7 +473,7 @@ export class VehicleSystem {
     const v = this.vehicles.get(targetId - VEHICLE_ID_BASE);
     if (!v || v.wreckTicks > 0) return 0;
     const def = WEAPONS[weapon]!;
-    const scaled = vehicleDamage(v.state.kind, def.damageType, dmg);
+    const scaled = vehicleDamage(v.state.kind, def.damageType, dmg, def.vehicleScale);
     if (scaled <= 0) return 0;
     if (attacker >= 0 && attacker !== v.seats[0]) v.lastHitBy = attacker;
     const driver = v.seats[0]! >= 0 ? v.seats[0]! : -1;

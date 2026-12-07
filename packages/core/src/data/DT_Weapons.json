@@ -38,7 +38,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Buzzline": {
       "kind": 1,
@@ -76,7 +77,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Bouncer": {
       "kind": 0,
@@ -114,7 +116,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "BigThump": {
       "kind": 0,
@@ -152,7 +155,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "PatchBeam": {
       "kind": 1,
@@ -190,7 +194,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "HandGrenade": {
       "kind": 0,
@@ -228,7 +233,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "BaseTurretBolt": {
       "kind": 0,
@@ -266,7 +272,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "MiniTurretBolt": {
       "kind": 0,
@@ -304,7 +311,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Sizzler": {
       "kind": 0,
@@ -342,7 +350,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Longshot": {
       "kind": 1,
@@ -380,7 +389,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Seeker": {
       "kind": 0,
@@ -418,7 +428,8 @@
       "lockConeDeg": 20,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 2.5
     },
     "Pip": {
       "kind": 0,
@@ -456,7 +467,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Zapper": {
       "kind": 1,
@@ -494,7 +506,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Grinder": {
       "kind": 1,
@@ -532,7 +545,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Shove": {
       "kind": 0,
@@ -570,7 +584,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Fizzle": {
       "kind": 0,
@@ -608,7 +623,8 @@
       "lockConeDeg": 0,
       "energyDrain": 60,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Tripwire": {
       "kind": 0,
@@ -646,7 +662,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 4,
-      "armTicks": 90
+      "armTicks": 90,
+      "vehicleScale": 1
     },
     "SwiftBlaster": {
       "kind": 0,
@@ -684,7 +701,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "FerryCannon": {
       "kind": 0,
@@ -722,7 +740,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "Roadkill": {
       "kind": 1,
@@ -760,7 +779,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     },
     "VehicleBlast": {
       "kind": 0,
@@ -798,7 +818,8 @@
       "lockConeDeg": 0,
       "energyDrain": 0,
       "proximityRadius": 0,
-      "armTicks": 0
+      "armTicks": 0,
+      "vehicleScale": 1
     }
   }
 }

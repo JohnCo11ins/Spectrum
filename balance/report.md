@@ -73,3 +73,28 @@ Seconds of sustained direct fire to take a structure from full health to destroy
 | Tripwire | 10.7 | 4.7 | 2.9 | 1.6 | 1.3 | 3.3 | 6.7 | 2 | 8 | 5.3 | 1.6 |
 
 Repair: PatchBeam restores 60 health per second; a destroyed Generator comes back online after 6.7 s (50% health).
+
+## Vehicles
+
+| Vehicle | Seats | Health | Top speed (km/h) | Boost (s of energy) | Flares | Team limit | Pad cooldown (s) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Skimmer | 1 | 300 | 223 | 3.3 | 0 | 4 | 20 |
+| Swift | 1 | 400 | 342 | 3.6 | 3 | 2 | 40 |
+| Ferry | 5 | 900 | 187 | 6 | 4 | 1 | 60 |
+
+Direct hits to destroy each vehicle and the time at the refire rate, after its damage-type
+multipliers (explosives hit vehicles harder, bullets and energy less) and the weapon's
+`vehicleScale` (the Seeker is the anti-vehicle missile). Carried weapons only.
+
+| Weapon | Skimmer | Swift | Ferry |
+| --- | --- | --- | --- |
+| Ringer | 5 · 4.4 s | 7 · 6.6 s | 14 · 14.3 s |
+| Buzzline | 86 · 7.1 s | 115 · 9.5 s | 258 · 21.4 s |
+| Bouncer | 6 · 4 s | 7 · 4.8 s | 16 · 12 s |
+| BigThump | 3 · 4 s | 4 · 6 s | 7 · 12 s |
+| Sizzler | 24 · 6.5 s | 32 · 9.1 s | 71 · 20.8 s |
+| Longshot | 5 · 4.8 s | 7 · 7.2 s | 15 · 16.8 s |
+| Seeker | 2 · 3 s | 3 · 6 s | 6 · 15 s |
+| Pip | 27 · 6.5 s | 36 · 8.8 s | 81 · 20 s |
+| Zapper | 11 · 8.3 s | 15 · 11.7 s | 33 · 26.7 s |
+| Grinder | 75 · 4.5 s | 100 · 5.7 s | 225 · 12 s |

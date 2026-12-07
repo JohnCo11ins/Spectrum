@@ -279,10 +279,15 @@ export function createVehicle(
 }
 
 /** Damage after the vehicle's armor (damage type index: Explosive, Bullet, Energy). */
-export function vehicleDamage(kind: number, damageType: number, damage: number): number {
+export function vehicleDamage(
+  kind: number,
+  damageType: number,
+  damage: number,
+  weaponScale = 1,
+): number {
   const d = VEHICLES[kind]!;
   const k = damageType === 0 ? d.takeExplosive : damageType === 1 ? d.takeBullet : d.takeEnergy;
-  return damage * k;
+  return damage * k * weaponScale;
 }
 
 /** A seat's world position (yaw only: riders sit upright). */

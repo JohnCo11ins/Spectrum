@@ -7,7 +7,10 @@
  *   npm run test:match                     # PR: 32 players, 90 s on Frostline
  *   MATCH_SOAK=1 npm run test:match        # nightly: a whole 20-minute match
  *
- * Env: MATCH_PLAYERS (32), MATCH_CLIENTS (networked, 6), MATCH_SECONDS, MATCH_SOAK, MAP.
+ *   MATCH_PLAYERS=64 MATCH_LAG=150 npm run test:match   # Sprint 7: 64 players, vehicles, 150 ms
+ *
+ * Env: MATCH_PLAYERS (32), MATCH_CLIENTS (networked, 6), MATCH_SECONDS, MATCH_SOAK, MAP,
+ * MATCH_LAG (networked clients' latency in ms, default 60).
  */
 import { appendFileSync } from 'node:fs';
 import { BotClient } from '@spectrum/testkit';
@@ -19,6 +22,7 @@ const players = Number(process.env.MATCH_PLAYERS ?? 32);
 const clientCount = Number(process.env.MATCH_CLIENTS ?? 6);
 const seconds = Number(process.env.MATCH_SECONDS ?? (soak ? 1260 : 90));
 const map = process.env.MAP ?? 'ctf_frostline';
+const lag = Number(process.env.MATCH_LAG ?? 60);
 
 const LIMITS = {
   minTickRateFraction: 0.95,
@@ -57,6 +61,11 @@ type Status = {
   flagTakes: number;
   structuresDestroyed: number;
   structuresRestored: number;
+  vehicles: number;
+  vehicleRiders: number;
+  vehiclesSpawned: number;
+  vehiclesDestroyed: number;
+  roadkills: number;
 };
 const status: Status[] = [];
 const clients = Array.from(
@@ -67,10 +76,24 @@ const clients = Array.from(
       name: `Net${i + 1}`,
       behaviour: 'ctf',
       armor: (['Light', 'Medium', 'Heavy'] as const)[i % 3],
-      conditions: { latencyMs: 60, jitterMs: 10, loss: 0.005, seed: 300 + i },
+      conditions: { latencyMs: lag, jitterMs: lag >= 150 ? 20 : 10, loss: 0.005, seed: 300 + i },
     }),
 );
 let maxProjectiles = 0;
+let maxRiders = 0;
+/** Networked clients' prediction while driving: checks and corrections. */
+const driving = clients.map(() => ({ ticks: 0, corrections: 0, last: 0 }));
+const sampler = setInterval(() => {
+  clients.forEach((b, i) => {
+    const d = driving[i]!;
+    const corr = b.prediction?.corrections ?? 0;
+    if (b.sim?.veh) {
+      d.ticks++;
+      d.corrections += corr - d.last;
+    }
+    d.last = corr;
+  });
+}, 100);
 try {
   await Promise.all(clients.map((b) => b.connect()));
   const t0 = Date.now();
@@ -82,6 +105,7 @@ try {
     const s: Status = await (await fetch(`http://127.0.0.1:${server.port}/status`)).json();
     status.push(s);
     maxProjectiles = Math.max(maxProjectiles, s.projectiles);
+    maxRiders = Math.max(maxRiders, s.vehicleRiders);
     if (Date.now() >= nextLog) {
       nextLog += soak ? 60_000 : 30_000;
       console.log(
@@ -120,6 +144,13 @@ try {
     structuresRestored: last.structuresRestored,
     matchesPlayed: last.matchesPlayed,
     phase: last.phase,
+    lagMs: lag,
+    vehiclesSpawned: last.vehiclesSpawned,
+    vehiclesDestroyed: last.vehiclesDestroyed,
+    roadkills: last.roadkills,
+    maxVehicleRiders: maxRiders,
+    networkedDrivingSeconds: driving.reduce((a, d) => a + d.ticks, 0) / 10,
+    networkedDrivingCorrections: driving.reduce((a, d) => a + d.corrections, 0),
   };
   console.log('  ' + JSON.stringify(row));
 
@@ -174,6 +205,7 @@ try {
 } catch (e) {
   c.check('match ran', false, String(e));
 } finally {
+  clearInterval(sampler);
   for (const b of clients) b.close();
   stopping = true;
   server.proc.kill('SIGTERM');

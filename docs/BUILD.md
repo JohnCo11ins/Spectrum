@@ -134,7 +134,12 @@ CTF match load test (CI on every PR; nightly the whole 20-minute match):
 ```bash
 npm run test:match                                # 32 players (6 networked), 90 s on Frostline
 MATCH_SOAK=1 npm run test:match                   # a whole 20-minute match plus the end screen
+MATCH_PLAYERS=64 MATCH_LAG=150 npm run test:match # 64 players, networked clients at 150 ms (Sprint 7)
 ```
+
+The match report includes vehicle launches, wrecks, roadkills and peak riders. The vehicle QA plan
+(enter, seat switch, ejection, driver exit, roadkill at 150 ms with 1% loss) is part of `npm test`
+(`packages/server/test/vehicleQa.test.ts`).
 
 ## Balance spreadsheets
 

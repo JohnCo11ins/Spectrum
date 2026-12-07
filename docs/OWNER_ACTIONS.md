@@ -57,6 +57,13 @@ The development work does not wait on these unless marked **blocking**.
 | Decide on a mid-air damage bonus | No | Mid-airs are counted per weapon in telemetry. A bonus would be one data-table column; decide after the playtest week |
 | Character art (carried from Gate 3) | No | The recipe classes are near-final; imported art goes through `art/import/` and the validator |
 
+## Sprint 7
+
+| Action | Blocking? | Notes |
+| --- | --- | --- |
+| Vehicle playtest: rate the vehicles out of 10 (exit criterion: 7 or more) | Sprint 7 exit criterion | One session with 8 or more people on Frostline, 20 minutes. Ask each tester to fly the Swift, drive the Skimmer and ride or pilot the Ferry, then score "vehicles are fun" from 1 to 10. Record the average and the comments in `docs/sprints/S07.md`. Keep `TELEMETRY_DIR` on so the vehicle kill share (target under 20%) comes from real matches |
+| Decide the 64-player network budget | Before Sprint 8 | At 64 players the server holds 60 Hz but the tick p99 is 7.1 ms (budget 4 ms, written for 32) and downstream is 337 kbit/s per player (budget 256). Options: interest management (send far players less often), or a higher 64-player budget. See S07.md |
+
 ## Later
 
 | Sprint | Action |
