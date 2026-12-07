@@ -69,7 +69,7 @@ import { Connection } from './net/connection.js';
 import { Controls } from './input/controls.js';
 import { LocalPlayer } from './player/localPlayer.js';
 import { CameraRig } from './player/cameraRig.js';
-import { Avatar } from './render/avatar.js';
+import { Avatar, prewarmHandModels } from './render/avatar.js';
 import { Particles } from './render/particles.js';
 import { WindAudio } from './audio/wind.js';
 import { AudioEngine } from './audio/engine.js';
@@ -273,6 +273,8 @@ scene.add(bases.root);
 bases.onSmoke = (at) => fx.smoke(at);
 const matchHud = new MatchHud();
 const menu = new LoadoutMenu();
+// Third-person weapon models are built now, not mid-match when someone switches.
+prewarmHandModels();
 const teamNames = () => [
   map.def.bases.find((b) => b.team === 0)?.name ?? 'Sunflare',
   map.def.bases.find((b) => b.team === 1)?.name ?? 'Tidewave',

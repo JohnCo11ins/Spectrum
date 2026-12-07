@@ -13,7 +13,7 @@ import {
 } from 'three';
 import { MoveMode, type ArmorClass } from '@spectrum/core';
 import { pilot, type BoneName } from '../assets/character.js';
-import { weaponModel, type WeaponModelId } from '../assets/weapons.js';
+import { weaponModel, WEAPON_MODEL_IDS, type WeaponModelId } from '../assets/weapons.js';
 import { gameMaterials } from '../assets/shared.js';
 
 export function nameSprite(name: string): Sprite {
@@ -141,7 +141,7 @@ export class Avatar {
   private weaponId: WeaponModelId = 'ringer';
 
   private handModel(id: WeaponModelId): Group {
-    const w = weaponModel(gameMaterials, id, this.team);
+    const w = handTemplate(id, this.team).clone();
     w.position.set(0, -0.36, -0.12);
     w.rotation.x = Math.PI / 2;
     this.bones.foreR.add(w);
@@ -280,4 +280,25 @@ export class Avatar {
     });
     this.flameMat.dispose();
   }
+}
+
+/**
+ * Third-person weapon models, built once per weapon and team; avatars hold
+ * clones that share geometry and materials. Building a recipe takes
+ * milliseconds, and 30 players switching weapons used to rebuild one per switch.
+ */
+const handTemplates = new Map<string, Group>();
+function handTemplate(id: WeaponModelId, team: 0 | 1): Group {
+  const key = `${id}/${team}`;
+  let t = handTemplates.get(key);
+  if (!t) {
+    t = weaponModel(gameMaterials, id, team);
+    handTemplates.set(key, t);
+  }
+  return t;
+}
+
+/** Build every hand model up front (while loading), so no frame pays for one. */
+export function prewarmHandModels(): void {
+  for (const id of WEAPON_MODEL_IDS) for (const team of [0, 1] as const) handTemplate(id, team);
 }
