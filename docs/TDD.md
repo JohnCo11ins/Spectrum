@@ -199,8 +199,11 @@ inside the Docker image).
   - Our own state: a bitmask of the float64 fields that changed (prediction still compares exactly).
   - The client keeps 96 decoded snapshots; one whose baseline it no longer has is dropped (the next
     full one recovers).
-  - Measured with 32 players on Frostline: about 500 bytes per snapshot, 218 kbit/s down per player
-    including JSON (match state, scores, events), budget 256.
+  - Gameplay events (JSON) go out with the snapshots at 30 Hz, filtered per client: explosions and
+    tracers only within 300 m or about the client, hits and repairs only to the two players
+    involved; kills, flags, power and the rest to everyone.
+  - Measured with 32 players on Frostline: about 500 bytes per snapshot, 183 kbit/s down per player
+    including JSON (217 peak over a 20-minute match), budget 256.
 - **Game layer** (`core/src/game`, pure and deterministic): `CtfGame` owns flags, structures, power,
   turrets, scores, match phases and the map vote, and returns events; the server applies them
   (`onGameEvent`). Structures are hit targets with ids from 256 (`STRUCTURE_ID_BASE`) and infinite

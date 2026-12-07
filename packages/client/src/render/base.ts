@@ -38,6 +38,8 @@ interface StructureView {
   head: Group | null;
   barrel: Group | null;
   spinner: Mesh | null;
+  /** Parts shown only while working (station hologram). */
+  powerOnly: Mesh | null;
   /** Floating health bar. */
   bar: Mesh;
   barBack: Mesh;
@@ -103,6 +105,7 @@ export class BaseViews {
       v.glow.color.copy(!s.online ? DEAD : on ? Palette.team[s.team] : UNPOWERED);
       v.glow.emissive.copy(on ? Palette.team[s.team] : INK);
       v.glow.emissiveIntensity = on ? 0.55 : 0.05;
+      if (v.powerOnly) v.powerOnly.visible = on;
       v.bar.scale.x = Math.max(0.001, s.health);
       (v.bar.material as MeshBasicMaterial).color.set(
         !s.online ? '#ff3b3b' : s.health < 0.4 ? '#ffb02e' : '#7dff8a',
@@ -200,6 +203,7 @@ export class BaseViews {
     let head: Group | null = null;
     let barrel: Group | null = null;
     let spinner: Mesh | null = null;
+    let powerOnly: Mesh | null = null;
     let barY = 3.2;
     switch (s.kind) {
       case StructureKind.Generator: {
@@ -239,6 +243,7 @@ export class BaseViews {
         );
         holo.position.y = 1.5;
         root.add(holo);
+        powerOnly = holo;
         spinner = ring;
         barY = 3.0;
         break;
@@ -294,6 +299,7 @@ export class BaseViews {
       head,
       barrel,
       spinner,
+      powerOnly,
       bar,
       barBack,
       smoke: 0,
