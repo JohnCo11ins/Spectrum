@@ -69,6 +69,26 @@ Heavy is bulky with an oversized pack and chunky boots.
 - **Mid-airs:** hitting an airborne player with a direct projectile plays a special sound, a kill-feed
   callout and counts toward stats.
 
+- **No friendly fire.** Teammates cannot hurt or push each other; your own splash still does.
+- **Health and respawn** (`DT_ArmorCombat`): Light 75, Medium 110, Heavy 165 health; 3 s respawn at
+  your team's spawn point farthest from enemies.
+
+### Sprint 3 prototype loadout (`DT_Weapons`)
+
+| | Ringer (disc launcher) | Buzzline (rapid-fire) |
+| --- | --- | --- |
+| Slot | 1 | 2 |
+| Damage | 50 direct; splash falls off to 15% at 6.5 m | 7 per bullet |
+| Refire | 1.1 s | 12 rounds per second |
+| Projectile | 82 m/s, no gravity, inherits 50% of your velocity | Hitscan, 280 m range |
+| Knockback | 1400 (full on yourself: disc jumps) | 45 per bullet |
+| Self-damage | 30% of splash | none |
+| Spread | none | 0.5° growing 0.22° per shot to 4°, recovers over time |
+| Switch time | 0.3 s for either | |
+
+A Light dies to two direct discs; a Medium needs two discs and splash, or one disc and some chaingun.
+These are first-pass numbers for Gate 2 playtests, changed only in the data table.
+
 ### Launch arsenal
 
 | Weapon | Type | Role | Notes |
@@ -147,10 +167,11 @@ courses with developer ghosts and leaderboards.
 | Interact | E | X / Square |
 | Quick chat / ping | V / middle mouse | D-pad |
 
-**Sprint 2 development keys** (grey-box builds only; they move to the options menu when combat claims
-the keys in Sprints 3 and 4): R respawn, V first/third person (GDD target: quick chat), F4 free camera,
-F1 slope bands, F2 net stats, F3 movement debug overlay, T tuning console (offline), 1/2/3 armor class
-(offline), G race your ghost on route maps (GDD target: grenade).
+**Development keys** (grey-box builds only; they move to the options menu later): R respawn,
+V first/third person (GDD target: quick chat), F4 free camera, F1 slope bands, F2 net stats,
+F3 movement debug overlay, F6 network overlay, T tuning console (offline), G race your ghost on route
+maps (GDD target: grenade). Sprint 3 gave 1/2 back to weapon slots; offline, the armor class is now
+picked in the tuning console.
 
 **Why Space skis and C jumps:** skiing is held for most of a match, so it gets the biggest key; jumping
 is a rare, deliberate action (popping off a crest), so it sits under a finger that is otherwise free.

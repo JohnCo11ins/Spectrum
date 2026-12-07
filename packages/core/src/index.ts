@@ -24,4 +24,4 @@ export * from './modes/routeRun.js';
 export * from './combat/index.js';
 
 export const GAME_TITLE = 'Spectrum';
-export const BUILD_VERSION = '0.2.0-s02';
+export const BUILD_VERSION = '0.3.0-s03';

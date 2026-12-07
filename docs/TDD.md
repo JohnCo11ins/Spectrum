@@ -129,19 +129,57 @@ inside the Docker image).
 - Measured: with 150 ms latency and 10 ms jitter but no loss, zero corrections. On the smoke test
   (4 bots, 150 ms, 2% loss, 40 s) about 1 correction per 1,100 checks per bot, largest 0.24 m.
 
-### Sprint 3 (Gate 2)
+### Sprint 3 (in place): protocol v3, combat netcode
 
-- **Binary codec**: quantised position (1 cm), velocity, and rotation; delta-compressed snapshots against
-  the last acknowledged baseline.
-- Prediction, reconciliation and remote interpolation are in place from Sprint 2; Sprint 3 measures
-  them under the full network suite and tunes the buffer and correction smoothing.
-- **Projectiles**: pooled, deterministic ballistic step; client predicts its own shot; server spawns
-  the authoritative one fast-forwarded by the shooter's latency (capped 150 ms); client blends.
-- **Hitscan**: server keeps 1 s of hitbox history and rewinds to the shooter's view time.
-- **Transport risk**: TCP head-of-line blocking makes WebSocket stall under loss. Mitigations, in
-  order: input redundancy and generous interpolation buffer; **WebTransport datagrams** (unreliable,
-  unordered) where the browser supports it, falling back to WebSocket; WebRTC data channels as a last
-  resort. This is the main technical risk for Gate 2 and is measured by the network suite.
+- **Binary codec** for the two high-rate messages (`net/codec.ts`); everything else stays JSON.
+  - Input packet: client clock, newest snapshot tick seen (the server's RTT estimate), the
+    **view tick** (the server tick the client was drawing remote players at), then 1-4 input
+    frames of 9 bytes.
+  - Snapshot: tick, server tick p99, the client's RTT and input loss as the server sees them, our
+    own state exact (23 float64s: prediction compares bit for bit), other players at 25 bytes each
+    (24-bit positions at 1 cm, 16-bit velocities at 2 cm/s, quantised view, health, energy, weapon,
+    life), projectiles at 20 bytes each.
+  - Measured: about 145 kbit/s down per player with 8 fighting players; 16 players fit in 256 kbit/s.
+    Delta compression against the acked baseline is **deferred to Sprint 4** (needed for 32 players,
+    not for 16).
+- **Combat state is part of the predicted simulation** (`sim/player.ts`): movement plus weapon slot,
+  cooldown, switch delay, spread, health, alive and the respawn timer. Spread is a deterministic hash
+  of (player, shot number), so the client predicts exactly the shots the server will fire. Only the
+  server applies damage and knockback (`applyChange`); the predictor resyncs combat-only differences
+  without counting a movement correction.
+- **Projectiles** (`combat/projectiles.ts`): deterministic ballistic step, substeps of at most 0.75 m
+  so fast discs cannot tunnel, velocity inheritance from the table. Ids are `owner × 65536 + shot`,
+  the same on client and server.
+  - The client predicts its own discs instantly, flying them against the players as it sees them.
+    When the server's copy arrives, the client blends its disc toward the server's path (cross-track
+    only: along-track differences are timing, not error).
+  - The server spawns the disc **fast-forwarded by the shooter's round trip, capped at 150 ms**
+    (flag `net.Projectile.FastForward`). It judges **direct hits** against hitboxes rewound to the
+    shooter's view time: `lag − fast-forward` ticks back for the whole flight, where `lag` is the
+    shooter's view delay (100 ms interpolation plus half the round trip), capped at 400 ms.
+  - **Splash and knockback** apply to whoever is there when the disc explodes on the server.
+  - Why rewind the whole flight: fast-forward alone covers the round trip but not the 100 ms
+    interpolation delay. With it alone, only 43% of the direct hits the shooter saw were confirmed at
+    0 ms. With the rewind the figure is 100% at 0 and 150 ms (network suite).
+- **Hitscan** (`combat/hitscan.ts`): terrain march plus capsule test. The server keeps one second
+  of hitbox history (60 ticks) and rewinds to the view tick of the input that fired, within 400 ms.
+  Rewound positions are combined with today's alive state, so nobody is shot after they died.
+- **No friendly fire**: teammates are neither hit nor pushed. The shooter's own splash still hurts
+  (at 30%) and pushes at full strength, for disc jumps.
+- **Death and respawn**: at 0 health a player drops their inputs, the respawn timer
+  (`DT_ArmorCombat.respawnTicks`, 3 s) counts down inside the simulation, and the server respawns
+  them at their team's spawn point farthest from enemies.
+- **Input recording** (`net/recording.ts`): with `RECORD_DIR` set, the server records every input
+  and every server-side change (damage, knockback) per player life. `npm run replay -- <file>`
+  re-simulates a life and checks it against the recorded end state, bit for bit.
+- **Reconciliation smoothing** (flag `net.Reconcile.Smoothing`, default on): a correction's visual
+  offset fades with a 35 ms half-life; larger than 6 m snaps. Off: always snap (for A/B tests).
+- **Network debug overlay** (F6, flag `debug.Net.Overlay`): ping (ours and the server's), corrections
+  per minute with a 60 s sparkline, loss each way, server tick p99, bandwidth, interpolation depth.
+- **Transport risk (open)**: the network suite emulates loss as dropped messages, which is how UDP
+  or WebTransport datagrams behave. Real WebSocket over TCP turns loss into head-of-line stalls
+  instead. Sprint 4 adds WebTransport datagrams with WebSocket fallback, and measures a real lossy
+  link (tc netem) before Gate 3.
 
 ## 6. Server hosting plan
 
@@ -201,12 +239,15 @@ Recorded here so every machine and CI runner builds the same thing. Upgrades are
 
 | Test | What | Where |
 | --- | --- | --- |
-| Unit | Math, terrain, data tables, flags, protocol, fixed step, movement, replay | `packages/*/test`, Vitest |
+| Unit | Math, terrain, data tables, flags, protocol, binary codec, fixed step, movement, replay, weapons, projectiles, splash, hitscan, hitbox history | `packages/*/test`, Vitest |
 | Route | Autopilot skis all three lines with all classes; distinct times, 250 km/h, no glitches | `packages/core/test/routes.test.ts`; report `npm run report:routes` |
 | Replication | Authority + prediction through a lossy pipe: exact on clean links, converges after bursts, speed-hack cap, idle steps | `packages/core/test/replication.test.ts` |
 | Server integration | Join, teams, rejects, kicks, flood, max players, endpoints, tick rate, authoritative movement, respawn | `packages/server/test` |
 | Functional map test | Built server loads the test terrain; 2 clients agree and see each other | `tools/functional-test.ts` |
 | Network smoke | Built server + 4 playing bots, 150 ms, 2% loss, 5 min (CI): prediction agreement, p99 tick time | `tools/smoke-test.ts` |
+| Network suite | Fighting bots on the built server per scenario: 0/80/150/250 ms, 1/2/5% loss, 20 ms jitter. Corrections and mispredictions per minute, disc hit agreement, tick rate, p99, bandwidth. Every PR (90 s per scenario, in parallel) and nightly (3 min each) | `tools/net-suite.ts`, `npm run test:net` |
+| Network soak (nightly) | 16 fighting bots, 30 min, 150 ms + 2% loss: holds 60 Hz | `NET_SOAK=1 npm run test:net` |
+| Combat integration | Disc direct hit and knockback, two-disc kill, respawn timer, chaingun kill through lag compensation, recording replays a death exactly | `packages/server/test/server.test.ts` |
 | Client boot | Built client in headless Chromium: renders, connects, checksum, sees other client, prediction checked; offline skier reaches 150 km/h | `tools/client-boot-test.mjs` |
 | Soak (nightly) | 8 bots, 15 min | `nightly.yml` |
 

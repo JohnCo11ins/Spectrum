@@ -77,6 +77,35 @@ jobs:
           path: artifacts/
           if-no-files-found: ignore
 
+  network-suite:
+    # fighting bots under each network condition (Sprint 3, Gate 2): corrections/min, disc hit agreement
+    name: network-suite (${{ matrix.scenario }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [lat0, lat80, lat150-loss1, lat150-loss2, lat150-loss5, lat250]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @spectrum/server
+      - name: Network suite
+        run: npm run test:net
+        env:
+          NET_SCENARIOS: ${{ matrix.scenario }}
+          NET_SECONDS: '90'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: net-suite-${{ matrix.scenario }}
+          path: artifacts/
+          if-no-files-found: ignore
+
   server-image:
     # Linux dedicated server container builds and passes its health check
     name: server-image
