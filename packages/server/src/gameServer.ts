@@ -203,6 +203,8 @@ interface Client {
   encoder: SnapshotEncoder;
   lastRespawnAt: number;
   lastSeen: number;
+  /** Sent an input: loaded and playing (until then the longer loading timeout applies). */
+  sentInput: boolean;
   msgWindowStart: number;
   msgCount: number;
   /** Smoothed round trip measured from input packets' lastSnapshotTick (ms). */
@@ -245,9 +247,9 @@ export interface ServerStats {
   p99TickMs: number;
   maxTickMs: number;
   /**
-   * The server process's own CPU time per tick (user + system, `process.cpuUsage`). Unlike the
-   * wall-clock figures it leaves out time the process spent waiting for a core, so it judges the
-   * server rather than a busy test machine.
+   * The server process's own CPU time per tick (user + system, `process.cpuUsage`), capped at
+   * the tick's wall time. Unlike the wall-clock figures it leaves out time the process spent
+   * waiting for a core, so it judges the server rather than a busy test machine.
    */
   p99TickCpuMs: number;
   avgTickCpuMs: number;
@@ -758,7 +760,11 @@ export class GameServer {
     this.tickTimes.push(ms);
     if (this.tickTimes.length > 600) this.tickTimes.shift();
     const cpu = process.cpuUsage(cpu0);
-    this.tickCpuTimes.push((cpu.user + cpu.system) / 1000);
+    // Process-wide CPU time, capped at the tick's wall time: the tick runs on one thread, so
+    // anything beyond its wall time is other threads (V8's background compilers), which on a
+    // two-core CI runner can land inside a tick's window. (Per-thread CPU clocks are too coarse
+    // on some kernels: 4 ms steps.)
+    this.tickCpuTimes.push(Math.min((cpu.user + cpu.system) / 1000, ms));
     if (this.tickCpuTimes.length > 600) this.tickCpuTimes.shift();
     if (ms > this.maxTickMs) this.maxTickMs = ms;
   }
@@ -1530,7 +1536,10 @@ export class GameServer {
     const now = performance.now();
     for (const c of this.clients.values()) {
       if (!c.ws) continue;
-      if (now - c.lastSeen > this.net.clientTimeoutMs) this.kick(c, 'timed out');
+      // A client that hasn't sent an input is still loading the map: a slow machine can block
+      // its page (and its pings) for several seconds while building the map and its shaders.
+      const limit = c.sentInput ? this.net.clientTimeoutMs : this.net.loadingTimeoutMs;
+      if (now - c.lastSeen > limit) this.kick(c, 'timed out');
       // Loss over the last second.
       if (c.packetsExpected > 0) {
         c.lossPermille = (1000 * c.packetsLost) / c.packetsExpected;
@@ -1558,6 +1567,7 @@ export class GameServer {
       encoder: new SnapshotEncoder(),
       lastRespawnAt: 0,
       lastSeen: now,
+      sentInput: false,
       msgWindowStart: now,
       msgCount: 0,
       rttMs: 0,
@@ -1638,6 +1648,7 @@ export class GameServer {
       const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
       const pkt = decodeInput(buf, INPUT_REDUNDANCY);
       if (!pkt) return this.kick(c, 'malformed input');
+      c.sentInput = true;
       return this.onInput(c, pkt, now);
     }
     const msg = decodeClient(data.toString());

@@ -396,7 +396,7 @@ a budget exception from the tech lead.
 | Sprint 2 measured | Server tick avg 0.1 ms, p99 0.4 ms, max 1.7 ms with 4 moving bots; one movement step about 1.5 µs |
 | Sprint 5 measured (client, High, CI) | Draw calls max 464; triangles max 1.66 M; frame logic p95 1.3 ms; heap 101 MB; initial download 0.78 MB |
 | Sprint 5 measured (server, 32 players) | Tick p99 2.0 ms; 150 kbit/s down per player |
-| Sprint 8 measured (server CPU time) | 32 players: CPU p99 2.87 ms, wall p99 2.58 ms. 64 players at 150 ms: CPU p99 6.63 ms, wall 5.80 ms, 333 kbit/s down per player (nightly `ctf-match-64`) |
+| Sprint 8 measured (server CPU time, capped at wall time) | 32 players: CPU p99 2.64 ms, wall p99 2.75 ms. 64 players at 150 ms: CPU p99 7.33 ms (over the 7 ms budget; interest management in Sprint 9), 357 kbit/s down per player (nightly `ctf-match-64`) |
 
 ## 9. Toolchain pin
 
@@ -548,7 +548,7 @@ calculator before relying on them):
 
 | Item | Assumption | Per player-hour |
 | --- | --- | --- |
-| Game server compute | 32-player match uses about 17% of a core (CPU p99 2.87 ms per 16.7 ms tick); planned at 1 vCPU per match. e2-standard-4 node ($0.134/h) runs 4 matches = 128 players | $0.0010 |
+| Game server compute | 32-player match uses about 17% of a core (CPU p99 2.64 ms per 16.7 ms tick); planned at 1 vCPU per match. e2-standard-4 node ($0.134/h) runs 4 matches = 128 players | $0.0010 |
 | Egress | 150 kbit/s down per player measured at 32 players (67.5 MB/h); premium tier internet egress at about $0.12/GB | $0.0081 |
 | Warm buffer | 2 ready servers per region idle (4 regions): about 10% of compute at 1,000 players | $0.0001 |
 | Services, database, load balancer | One small pod and a regional load balancer: about $40 a month, spread over 1,000 concurrent players | $0.0001 |
@@ -556,6 +556,6 @@ calculator before relying on them):
 
 That is about $6.80 per concurrent player per month. Egress is nine tenths of it, so bandwidth
 work (interest management, the standard network tier at about $0.085/GB) saves more than server
-packing. At 64 players and 333 kbit/s the egress doubles: about $0.019 per player-hour. Spot
+packing. At 64 players and 357 kbit/s the egress doubles: about $0.019 per player-hour. Spot
 nodes cut compute by about 60%, but a preemption ends the match.
 

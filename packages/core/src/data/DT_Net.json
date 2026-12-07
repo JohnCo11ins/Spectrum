@@ -7,6 +7,7 @@
       "snapshotRate": 30,
       "maxPlayers": 64,
       "clientTimeoutMs": 10000,
+      "loadingTimeoutMs": 30000,
       "maxMessageBytes": 16384,
       "maxMessagesPerSecond": 240
     }

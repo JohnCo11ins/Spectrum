@@ -16,7 +16,7 @@ export interface SpawnedServer {
 /** Start the built headless server (dist/server.mjs) on an ephemeral port. */
 export async function spawnServer(env: Record<string, string> = {}): Promise<SpawnedServer> {
   const entry = join(ROOT, 'packages/server/dist/server.mjs');
-  const proc = spawn(process.execPath, ['--enable-source-maps', '--single-threaded-gc', entry], {
+  const proc = spawn(process.execPath, ['--enable-source-maps', entry], {
     env: { ...process.env, PORT: '0', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

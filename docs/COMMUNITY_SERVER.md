@@ -71,7 +71,7 @@ Or with Node.js:
 
 ```sh
 set -a; . ./server.env; set +a
-node --enable-source-maps --single-threaded-gc server.mjs
+node --enable-source-maps server.mjs
 ```
 
 The log shows `server started` and then `registered with services`. Check it from another

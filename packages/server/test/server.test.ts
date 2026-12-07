@@ -165,13 +165,32 @@ describe('keepalive', () => {
   });
 
   it('a silent client is kicked after the timeout', async () => {
-    const { url } = await startServer({ clientTimeoutMs: 1000 });
+    const { url } = await startServer({ clientTimeoutMs: 1000, loadingTimeoutMs: 1000 });
     const ws = new WebSocket(url);
     ws.on('open', () =>
       ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, name: 'Silent' })),
     );
     const code = await new Promise<number>((r) => ws.on('close', (c) => r(c)));
     expect(code).toBe(4000);
+  });
+});
+
+describe('loading grace', () => {
+  it('a client that has sent no input yet (loading the map) gets the longer loading timeout', async () => {
+    const { url } = await startServer({ clientTimeoutMs: 600, loadingTimeoutMs: 2500 });
+    // Hello, then silence: a page blocked while it builds the map.
+    const ws = new WebSocket(url);
+    let closedAt = 0;
+    const t0 = Date.now();
+    ws.on('open', () =>
+      ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, name: 'Loading' })),
+    );
+    ws.on('close', () => (closedAt = Date.now()));
+    await wait(1500);
+    expect(closedAt).toBe(0); // past the 600 ms timeout for players
+    await wait(2500);
+    expect(closedAt - t0).toBeGreaterThan(2000);
+    expect(server!.stats().kicked).toBe(1);
   });
 });
 

@@ -15,6 +15,8 @@ export interface NetRow {
   snapshotRate: number;
   maxPlayers: number;
   clientTimeoutMs: number;
+  /** Timeout before a client's first input: it is loading the map. */
+  loadingTimeoutMs: number;
   maxMessageBytes: number;
   maxMessagesPerSecond: number;
 }
@@ -26,6 +28,7 @@ const NetSchema: Schema<NetRow> = {
   snapshotRate: [5, 120],
   maxPlayers: [2, 128],
   clientTimeoutMs: [1000, 120000],
+  loadingTimeoutMs: [1000, 300000],
   maxMessageBytes: [256, 1 << 20],
   maxMessagesPerSecond: [10, 10000],
 };
