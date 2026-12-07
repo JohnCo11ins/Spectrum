@@ -2,6 +2,7 @@ import {
   GhostPlayer,
   GhostRecorder,
   RouteTimer,
+  loadDevGhosts,
   type ArmorClass,
   type ArmorMovement,
   type Ghost,
@@ -12,6 +13,7 @@ import {
   type RouteResult,
 } from '@spectrum/core';
 import { download } from './tuning.js';
+import type { ServicesApi, TrialRow } from '../online/services.js';
 
 interface RunRow extends RouteResult {
   armor: ArmorClass;
@@ -38,6 +40,12 @@ export class RoutePanel {
   private readonly clockEl: HTMLDivElement;
   private readonly listEl: HTMLDivElement;
   private flash = 0;
+  /** Developer ghosts for this course: raced until you have a ghost of your own. */
+  private devGhosts: Ghost[] = [];
+  /** Online leaderboard (when the services are configured). */
+  services: ServicesApi | null = null;
+  private board: TrialRow[] = [];
+  private boardNote = '';
 
   constructor(
     private readonly map: LoadedMap,
@@ -73,6 +81,7 @@ export class RoutePanel {
     });
     this.el.append(this.clockEl, this.listEl, row);
     document.body.appendChild(this.el);
+    void loadDevGhosts(map.def.id).then((g) => (this.devGhosts = g));
     this.render();
   }
 
@@ -80,8 +89,46 @@ export class RoutePanel {
   begin(armor: ArmorClass, params: ArmorMovement, start: MoveState): void {
     this.timer.reset();
     this.recorder = new GhostRecorder(this.map.def.id, armor, params, this.tickRate, start);
-    const best = this.ghostEnabled ? this.bestGhost(armor) : null;
+    const best = this.ghostEnabled ? (this.bestGhost(armor) ?? this.devGhost()) : null;
     this.ghost = best ? new GhostPlayer(best, this.world) : null;
+  }
+
+  /** The fastest developer ghost (any line; a ghost carries its own movement). */
+  private devGhost(): Ghost | null {
+    let best: Ghost | null = null;
+    for (const g of this.devGhosts)
+      if (!best || (g.timeSec ?? Infinity) < (best.timeSec ?? Infinity)) best = g;
+    return best;
+  }
+
+  /** Fetch the online leaderboard (call when the course loads and after posting a run). */
+  refreshBoard(): void {
+    const svc = this.services;
+    if (!svc) return;
+    svc
+      .trialBoard(this.map.def.id)
+      .then((b) => {
+        this.board = b.rows;
+        this.render();
+      })
+      .catch(() => {});
+  }
+
+  private submit(g: Ghost): void {
+    const svc = this.services;
+    if (!svc?.signedIn) return;
+    svc
+      .submitTrial(this.map.def.id, g)
+      .then((r) => {
+        this.boardNote = r.improved
+          ? `New best ${r.best.toFixed(2)} s · #${r.rank} on the leaderboard`
+          : `Best stays ${r.best.toFixed(2)} s · #${r.rank}`;
+        this.refreshBoard();
+      })
+      .catch((e: Error) => {
+        this.boardNote = e.message;
+        this.render();
+      });
   }
 
   /** Per simulation tick, after the player stepped. */
@@ -101,6 +148,7 @@ export class RoutePanel {
       if (!prev || (prev.timeSec ?? Infinity) > r.timeSec) {
         const g = this.recorder.finish({ label: `${r.route} ${armor}`, timeSec: r.timeSec });
         localStorage.setItem(this.ghostKey(armor, r.route), JSON.stringify(g));
+        this.submit(g);
       }
     }
     this.recorder = null;
@@ -146,6 +194,18 @@ export class RoutePanel {
                 `${r.route} · ${r.armor} · ${r.timeSec.toFixed(2)} s${r.tuned ? ' (tuned)' : ''}`,
             )
             .join('<br>')
+        : '') +
+      (this.services
+        ? '<br><b>Leaderboard</b><br>' +
+          (this.board
+            .slice(0, 5)
+            .map(
+              (r, i) =>
+                `${i + 1}. ${esc(r.name)} · ${r.route} · ${r.armor} · ${r.timeSec.toFixed(2)} s`,
+            )
+            .join('<br>') || '<span class="muted">no times yet</span>') +
+          (this.boardNote ? `<br><i>${esc(this.boardNote)}</i>` : '') +
+          (this.services.signedIn ? '' : '<br><span class="muted">sign in to post times</span>')
         : '');
   }
 
@@ -222,3 +282,6 @@ export class RoutePanel {
     }
   }
 }
+
+const esc = (t: string) =>
+  t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);

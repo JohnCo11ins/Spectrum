@@ -265,7 +265,15 @@ export type GameEvent =
   /** A vehicle came off a Launch Pad (by: who asked), or was destroyed (by: who did it). */
   | { k: 'vehicle'; id: number; kind: number; action: 'spawn' | 'destroyed'; by: number }
   /** A player got into (seat >= 0) or out of (seat -1) a vehicle. */
-  | { k: 'seat'; id: number; vehicle: number; seat: number };
+  | { k: 'seat'; id: number; vehicle: number; seat: number }
+  /** Arena: a round froze (everyone respawned in loadout row `loadout`), went live or ended. */
+  | {
+      k: 'round';
+      round: number;
+      state: 'freeze' | 'live' | 'end';
+      winner: 0 | 1 | -1;
+      loadout: number;
+    };
 
 export interface EventsMsg {
   t: 'events';

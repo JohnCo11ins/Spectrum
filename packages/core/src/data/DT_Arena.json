@@ -1,0 +1,19 @@
+{
+  "table": "DT_Arena",
+  "description": "Arena rules: rounds of elimination, no respawns inside a round. Times in seconds.",
+  "rows": {
+    "Default": {
+      "roundsToWin": 5,
+      "roundSeconds": 120,
+      "freezeSeconds": 6,
+      "postRoundSeconds": 5,
+      "warmupSeconds": 20,
+      "minPlayersToStart": 2,
+      "endSeconds": 20,
+      "killScore": 10,
+      "roundWinScore": 25,
+      "survivorScore": 5,
+      "botFill": 8
+    }
+  }
+}

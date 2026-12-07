@@ -37,7 +37,8 @@
     "balance:check": "tsx tools/balance.ts check",
     "balance:init": "tsx tools/balance.ts init",
     "assets:report": "tsx tools/assets.ts report",
-    "assets:check": "tsx tools/assets.ts check"
+    "assets:check": "tsx tools/assets.ts check",
+    "ghosts": "tsx tools/dev-ghosts.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

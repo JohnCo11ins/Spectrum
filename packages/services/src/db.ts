@@ -107,6 +107,17 @@ CREATE TABLE IF NOT EXISTS reports (
   created INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'open'
 );
+CREATE TABLE IF NOT EXISTS trial_times (
+  account INTEGER NOT NULL REFERENCES accounts(id),
+  course TEXT NOT NULL,
+  route TEXT NOT NULL,
+  armor TEXT NOT NULL,
+  ticks INTEGER NOT NULL,
+  ghost TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  PRIMARY KEY (account, course)
+);
+CREATE INDEX IF NOT EXISTS trial_times_rank ON trial_times (course, ticks);
 CREATE TABLE IF NOT EXISTS community_keys (
   hash TEXT PRIMARY KEY,
   owner INTEGER NOT NULL REFERENCES accounts(id),
@@ -249,6 +260,63 @@ export class Store {
         )
         .all(limit) as Row[]
     ).map((r) => ({ id: Number(r.id), name: String(r.name), value: Number(r.value) }));
+  }
+
+  // ---------------------------------------------------------------- time trials
+
+  /** Keep a verified run if it beats the player's best on the course. Returns their best. */
+  submitTrial(
+    account: number,
+    course: string,
+    run: { route: string; armor: string; ticks: number; ghost: string },
+  ): { ticks: number; improved: boolean; rank: number } {
+    const prev = this.db
+      .prepare('SELECT ticks FROM trial_times WHERE account = ? AND course = ?')
+      .get(account, course) as Row | undefined;
+    const improved = !prev || run.ticks < Number(prev.ticks);
+    if (improved)
+      this.db
+        .prepare(
+          `INSERT INTO trial_times (account, course, route, armor, ticks, ghost, created)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (account, course) DO UPDATE SET route = excluded.route,
+             armor = excluded.armor, ticks = excluded.ticks, ghost = excluded.ghost,
+             created = excluded.created`,
+        )
+        .run(account, course, run.route, run.armor, run.ticks, run.ghost, now());
+    const ticks = improved ? run.ticks : Number(prev!.ticks);
+    const ahead = this.db
+      .prepare('SELECT COUNT(*) AS n FROM trial_times WHERE course = ? AND ticks < ?')
+      .get(course, ticks) as Row;
+    return { ticks, improved, rank: Number(ahead.n) + 1 };
+  }
+
+  trialBoard(
+    course: string,
+    limit = 20,
+  ): { id: number; name: string; route: string; armor: string; ticks: number }[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT a.id, a.name, t.route, t.armor, t.ticks FROM trial_times t
+           JOIN accounts a ON a.id = t.account
+           WHERE t.course = ? ORDER BY t.ticks ASC, t.created ASC LIMIT ?`,
+        )
+        .all(course, limit) as Row[]
+    ).map((r) => ({
+      id: Number(r.id),
+      name: String(r.name),
+      route: String(r.route),
+      armor: String(r.armor),
+      ticks: Number(r.ticks),
+    }));
+  }
+
+  trialGhost(course: string, account: number): string | undefined {
+    const r = this.db
+      .prepare('SELECT ghost FROM trial_times WHERE course = ? AND account = ?')
+      .get(course, account) as Row | undefined;
+    return r ? String(r.ghost) : undefined;
   }
 
   // ---------------------------------------------------------------- reports

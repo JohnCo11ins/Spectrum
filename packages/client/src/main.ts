@@ -32,6 +32,8 @@ import {
   MoveMode,
   Maps,
   mapDef,
+  ARENA_LOADOUT_NAMES,
+  isArenaMap,
   armorMovement,
   armorDef,
   defaultLoadout,
@@ -67,6 +69,7 @@ import {
 import { Palette } from './render/palette.js';
 import { createSky } from './render/sky.js';
 import { createTerrain } from './render/terrain.js';
+import { t } from './i18n/index.js';
 import { applySceneTheme, themeFor } from './render/themes.js';
 import { createDressing } from './render/dressing.js';
 import { chooseQuality, saveQuality, type QualityTier } from './render/quality.js';
@@ -319,6 +322,7 @@ const bases = new BaseViews();
 scene.add(bases.root);
 bases.onSmoke = (at) => fx.smoke(at);
 const matchHud = new MatchHud();
+matchHud.arena = isArenaMap(map) ? { round: 0, state: 'freeze' } : null;
 const vehicleHud = new VehicleHud(
   document.body,
   (kind) => {
@@ -573,6 +577,32 @@ function onGameEvent(e: GameEvent): void {
       );
       break;
     }
+    case 'round': {
+      matchHud.arena = { round: e.round, state: e.state };
+      if (e.state === 'freeze') {
+        matchHud.toast(
+          esc(t('arena.round', { n: e.round, loadout: ARENA_LOADOUT_NAMES[e.loadout] ?? '' })),
+          'good',
+        );
+        sound.play('sfx_ui_flag_good');
+      } else if (e.state === 'live') {
+        matchHud.toast(`<b>${esc(t('arena.fight'))}</b>`, 'good');
+      } else {
+        const won = e.winner === myTeam;
+        matchHud.toast(
+          esc(
+            e.winner === -1
+              ? t('arena.draw')
+              : won
+                ? t('arena.won')
+                : t('arena.lost', { team: TEAM_NAMES[e.winner] ?? '' }),
+          ),
+          e.winner === -1 ? '' : won ? 'good' : 'bad',
+        );
+        if (e.winner !== -1) sound.play(won ? 'sfx_ui_flag_good' : 'sfx_ui_flag_bad');
+      }
+      break;
+    }
     case 'power':
       if (e.team === myTeam) sound.play(e.on ? 'sfx_ui_power_up' : 'sfx_ui_power_down');
       matchHud.toast(
@@ -814,6 +844,10 @@ const servicesUrl =
   params.get('services') ??
   ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SERVICES_URL || '');
 const services = servicesUrl ? new ServicesApi(servicesUrl) : null;
+if (routePanel) {
+  routePanel.services = services;
+  routePanel.refreshBoard();
+}
 const signInError = services?.takeRedirect() ?? null;
 const serverUrl = params.get('server') ?? (services ? '' : settings.server || defaultServer);
 const joining = (() => {
@@ -845,6 +879,7 @@ function setMap(id: string): void {
   deployedKey = '';
   theme = themeFor(map.def.theme);
   applySceneTheme(theme, { fog }, fill, sun);
+  matchHud.arena = isArenaMap(map) ? { round: 0, state: 'freeze' } : null;
   terrainView = createTerrain(map.terrain, sunDir, theme);
   terrainView.setSlopeBands(flags.get(FLAG_SLOPE_BANDS.name));
   dressing = createDressing(map, quality.scatter, theme.scatter);

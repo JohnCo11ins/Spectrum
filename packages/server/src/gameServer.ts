@@ -27,8 +27,11 @@ import {
 import {
   quantizeYaw,
   BUILD_VERSION,
+  ARENA_MAPS,
+  ArenaGame,
   CTF_MAPS,
   CtfBot,
+  isArenaMap,
   botLoadout,
   CtfGame,
   DEPLOYABLES,
@@ -92,6 +95,7 @@ import {
   type ClientMsg,
   type CtfEvent,
   type CtfRules,
+  type ArenaRules,
   type GameEvent,
   type GamePlayer,
   type Impact,
@@ -144,6 +148,8 @@ export interface GameServerOptions {
   range?: boolean;
   /** Override CTF rules (tests use short matches). */
   ctf?: Partial<CtfRules>;
+  /** Arena rule overrides (arena maps only). */
+  arena?: Partial<ArenaRules>;
   /** Maps in the end-of-match vote (default: every CTF map). */
   mapPool?: string[];
   /**
@@ -403,17 +409,16 @@ export class GameServer {
     const requested = opts.mapId ?? 'test_terrain';
     const mapId = this.sized(requested);
     this.mapPool = (
-      opts.mapPool ?? (CTF_MAPS.includes(splitMapId(requested).base) ? CTF_MAPS : [requested])
+      opts.mapPool ??
+      (CTF_MAPS.includes(splitMapId(requested).base)
+        ? CTF_MAPS
+        : ARENA_MAPS.includes(requested)
+          ? ARENA_MAPS
+          : [requested])
     ).map((id) => this.sized(id));
     this.map = this.loadCached(mapId);
     this.world = worldFromMap(this.map);
-    this.game = new CtfGame(
-      this.gameMap(),
-      this.world,
-      this.net.tickRate,
-      this.mapPool,
-      opts.range ? { ...opts.ctf, ...RANGE_RULES } : opts.ctf,
-    );
+    this.game = this.makeGame(opts.range ? { ...opts.ctf, ...RANGE_RULES } : opts.ctf);
     this.telemetry = new Telemetry(mapId);
     this.vehicles = new VehicleSystem(this.vehicleHost());
     this.vehicles.padLookup = (id) => {
@@ -496,6 +501,14 @@ export class GameServer {
     if (!c || !m) return;
     c.recorder?.change(change);
     applyChange(m.sim, change, armorDef(c.loadout.armor).respawnTicks, m.maxHealth);
+  }
+
+  /** The match for the current map: Arena rules on arena maps, else Capture the Flag. */
+  private makeGame(ctf: Partial<CtfRules> | undefined): CtfGame {
+    const map = this.gameMap();
+    return isArenaMap(map)
+      ? new ArenaGame(map, this.world, this.net.tickRate, this.mapPool, this.opts.arena, ctf)
+      : new CtfGame(map, this.world, this.net.tickRate, this.mapPool, ctf);
   }
 
   /** The id of `id` at this server's size: its player-count variant, if it has one. */
@@ -713,7 +726,7 @@ export class GameServer {
       if (!(st.py > KILL_HEIGHT) || !Number.isFinite(st.px + st.pz)) this.kill(c, c.id, -1);
       const cb = m.sim.combat;
       // The death timer counts down inside the simulation (stepCombat).
-      if (!cb.alive && cb.respawnTicks <= 0) this.respawn(c);
+      if (!cb.alive && cb.respawnTicks <= 0 && this.game.canRespawn()) this.respawn(c);
     }
 
     // 1b. Vehicles: unpiloted ones move, riders follow their seats, gunners fire, roadkills.
@@ -872,6 +885,20 @@ export class GameServer {
       case 'nextMap':
         this.changeMap(e.mapId);
         return;
+      case 'round': {
+        this.events.push({ ...e });
+        this.log.info('round', { round: e.round, state: e.state, winner: e.winner });
+        const forced = this.game.forcedLoadout();
+        if (e.state === 'freeze' && forced) {
+          // Everyone starts the round fresh, in the round's loadout.
+          this.projectiles = [];
+          for (const c of this.clients.values()) {
+            if (!c.move) continue;
+            this.respawn(c);
+          }
+        }
+        return;
+      }
     }
   }
 
@@ -940,13 +967,7 @@ export class GameServer {
   changeMap(mapId: string): void {
     this.map = this.loadCached(mapId);
     this.world = worldFromMap(this.map);
-    this.game = new CtfGame(
-      this.gameMap(),
-      this.world,
-      this.net.tickRate,
-      this.mapPool,
-      this.opts.ctf,
-    );
+    this.game = this.makeGame(this.opts.ctf);
     this.projectiles = [];
     this.shotRewind.clear();
     this.vehicles.clear();
@@ -1375,6 +1396,7 @@ export class GameServer {
     direct: boolean,
     drain = 0,
   ): void {
+    if (!this.game.damageOn()) return; // Arena freeze before a round
     const def = WEAPONS[weapon]!;
     if (victimId >= VEHICLE_ID_BASE) {
       const done = this.vehicles.damage(attacker, victimId, weapon, dmg, dvx, dvy, dvz);
@@ -1442,7 +1464,7 @@ export class GameServer {
   private kill(c: Client, attacker: number, weapon: number): void {
     const m = c.move;
     if (!m || !m.sim.combat.alive) {
-      if (m && !(m.state.py > KILL_HEIGHT)) this.respawn(c);
+      if (m && !(m.state.py > KILL_HEIGHT) && this.game.canRespawn()) this.respawn(c);
       return;
     }
     const change = { dvx: -m.state.vx, dvy: -m.state.vy, dvz: -m.state.vz, damage: 1e6 };
@@ -1787,6 +1809,7 @@ export class GameServer {
         if (now - c.lastRespawnAt < RESPAWN_COOLDOWN_MS) return;
         if (!c.move?.sim.combat.alive) return; // dead players wait for the timer
         if (this.game.carriedBy(c.id)) return; // no teleporting home with the flag
+        if (!this.game.canRespawn()) return; // Arena: no fresh life inside a round
         c.lastRespawnAt = now;
         this.respawn(c);
         return;
@@ -1912,6 +1935,13 @@ export class GameServer {
   }
 
   private onLoadout(c: Client, requested: Loadout, station: boolean): void {
+    if (this.game.forcedLoadout())
+      return this.send(c, {
+        t: 'result',
+        action: 'loadout',
+        ok: false,
+        reason: 'Arena rounds use a fixed loadout',
+      });
     const reason = validateLoadout(requested) ?? loadoutFlagsReason(requested, this.flags);
     if (reason) return this.send(c, { t: 'result', action: 'loadout', ok: false, reason });
     const l = cleanLoadout(requested);
@@ -2042,7 +2072,9 @@ export class GameServer {
     this.saveRecording(c, 'respawn');
     // A new life starts on foot (the vehicle, if any, goes on without them).
     this.vehicles.release(c.id);
-    const next = c.nextLoadout;
+    // Arena rounds force everyone into the round's loadout.
+    const forced = this.game.forcedLoadout();
+    const next = forced ? cleanLoadout(forced) : c.nextLoadout;
     // An inventory beacon the player placed is their respawn point while it stands.
     const spawn = at ?? this.dummies.get(c.id)?.at ?? this.game.beaconFor(c.id) ?? this.spawnFor(c);
     if (next) {

@@ -1,0 +1,425 @@
+{
+  "id": "ctf_verdance",
+  "name": "Verdance",
+  "theme": "grove",
+  "description": "Highland CTF map, 2.3 km of playable ground, point-symmetric. Bases 1.6 km apart on green shoulders; long rolling meadows on both flanks are the fastest ski lines in the game. Tarn Hill rises in the middle, reached by a gentle causeway or a forested glen.",
+  "modes": ["ctf"],
+  "mirrorBaseName": "Fernhollow",
+  "terrain": {
+    "seed": 5150,
+    "size": 2800,
+    "cell": 5,
+    "symmetry": "point",
+    "base": {
+      "height": 50,
+      "amplitude": 26,
+      "wavelength": 520,
+      "octaves": 4
+    },
+    "border": {
+      "width": 260,
+      "height": 300,
+      "corner": 620
+    },
+    "features": [
+      {
+        "type": "plateau",
+        "x": 0,
+        "z": -880,
+        "radius": 78,
+        "falloff": 130,
+        "height": 92,
+        "followBase": true
+      },
+      {
+        "type": "skiRun",
+        "points": [
+          [-80, -820],
+          [-380, -660],
+          [-620, -320],
+          [-580, 0]
+        ],
+        "width": 60,
+        "depth": 10,
+        "startHeight": 90,
+        "endHeight": 30,
+        "rollerAmplitude": 4,
+        "rollerWavelength": 80,
+        "falloff": 70
+      },
+      {
+        "type": "skiRun",
+        "points": [
+          [80, -820],
+          [380, -660],
+          [600, -340],
+          [560, 0]
+        ],
+        "width": 54,
+        "depth": 8,
+        "startHeight": 90,
+        "endHeight": 40,
+        "rollerAmplitude": 3,
+        "rollerWavelength": 120,
+        "falloff": 70
+      },
+      {
+        "type": "slope",
+        "x": 0,
+        "z": -420,
+        "yawDeg": 90,
+        "width": 46,
+        "length": 330,
+        "angleDeg": 6,
+        "baseHeight": 54,
+        "falloff": 60
+      },
+      {
+        "type": "plateau",
+        "x": 0,
+        "z": 0,
+        "radius": 60,
+        "falloff": 110,
+        "height": 96
+      },
+      {
+        "type": "trench",
+        "points": [
+          [-330, -260],
+          [-260, -120],
+          [-220, 40]
+        ],
+        "width": 22,
+        "floor": 30,
+        "falloff": 12
+      },
+      {
+        "type": "kicker",
+        "x": -520,
+        "z": -470,
+        "yawDeg": -120,
+        "width": 16,
+        "length": 13,
+        "height": 3.5
+      },
+      {
+        "type": "kicker",
+        "x": 590,
+        "z": -200,
+        "yawDeg": 95,
+        "width": 16,
+        "length": 13,
+        "height": 3
+      }
+    ]
+  },
+  "props": [
+    {
+      "name": "TarnStone",
+      "position": [0, 0, 0],
+      "size": [10, 30, 10],
+      "yawDeg": 45
+    },
+    {
+      "name": "TarnRingE",
+      "position": [26, 0, 0],
+      "size": [3, 4, 16]
+    },
+    {
+      "name": "TarnRingW",
+      "position": [-26, 0, 0],
+      "size": [3, 4, 16]
+    },
+    {
+      "name": "CausewayArch",
+      "position": [0, 0, -430],
+      "size": [28, 10, 3]
+    },
+    {
+      "name": "MeadowStone",
+      "position": [-380, 0, -660],
+      "size": [8, 14, 8],
+      "yawDeg": 30
+    },
+    {
+      "name": "ShepherdsCairn",
+      "position": [380, 0, -660],
+      "size": [8, 12, 8],
+      "yawDeg": 15
+    },
+    {
+      "name": "GlenRock",
+      "position": [-260, 0, -120],
+      "size": [9, 10, 8],
+      "yawDeg": 10
+    },
+    {
+      "name": "MidCover",
+      "position": [180, 0, -90],
+      "size": [14, 5, 4],
+      "yawDeg": 60
+    }
+  ],
+  "landmarks": [
+    {
+      "name": "Tarn Hill",
+      "x": 0,
+      "z": 0
+    },
+    {
+      "name": "Causeway Arch",
+      "x": 0,
+      "z": -430
+    },
+    {
+      "name": "Meadow Stone",
+      "x": -380,
+      "z": -660
+    },
+    {
+      "name": "Shepherd's Cairn",
+      "x": 380,
+      "z": -660
+    },
+    {
+      "name": "The Glen",
+      "x": -260,
+      "z": -120
+    },
+    {
+      "name": "West Meadow",
+      "x": -580,
+      "z": 0
+    }
+  ],
+  "botRoutes": [
+    {
+      "name": "West",
+      "points": [
+        [0, -880],
+        [-80, -820],
+        [-380, -660],
+        [-620, -320],
+        [-580, 0],
+        [-560, 0],
+        [-600, 340],
+        [-380, 660],
+        [-80, 820],
+        [0, 880]
+      ]
+    },
+    {
+      "name": "Centre",
+      "points": [
+        [0, -880],
+        [0, -780],
+        [0, -430],
+        [0, -120],
+        [0, 0],
+        [0, 120],
+        [0, 430],
+        [0, 780],
+        [0, 880]
+      ]
+    },
+    {
+      "name": "East",
+      "points": [
+        [0, -880],
+        [80, -820],
+        [380, -660],
+        [600, -340],
+        [560, 0],
+        [580, 0],
+        [620, 320],
+        [380, 660],
+        [80, 820],
+        [0, 880]
+      ]
+    }
+  ],
+  "bases": [
+    {
+      "team": 0,
+      "name": "Thornwood",
+      "center": [0, -880],
+      "blocks": [
+        {
+          "name": "Keep",
+          "position": [0, 0, -912],
+          "size": [26, 16, 18]
+        },
+        {
+          "name": "KeepDeck",
+          "position": [0, 16, -912],
+          "size": [30, 1, 22]
+        },
+        {
+          "name": "FlagPad",
+          "position": [0, 0, -836],
+          "size": [9, 1, 9]
+        },
+        {
+          "name": "GenWallBack",
+          "position": [-42, 0, -910],
+          "size": [22, 8, 2]
+        },
+        {
+          "name": "GenWallWest",
+          "position": [-52, 0, -900],
+          "size": [2, 8, 18]
+        },
+        {
+          "name": "GenWallEast",
+          "position": [-32, 0, -900],
+          "size": [2, 8, 18]
+        },
+        {
+          "name": "GenWallFrontL",
+          "position": [-49, 0, -891],
+          "size": [8, 8, 2]
+        },
+        {
+          "name": "GenWallFrontR",
+          "position": [-35, 0, -891],
+          "size": [8, 8, 2]
+        },
+        {
+          "name": "GenRoof",
+          "position": [-42, 8, -900],
+          "size": [22, 1, 22]
+        },
+        {
+          "name": "ArmoryPillarNW",
+          "position": [35, 0, -907],
+          "size": [1.5, 6, 1.5]
+        },
+        {
+          "name": "ArmoryPillarNE",
+          "position": [49, 0, -907],
+          "size": [1.5, 6, 1.5]
+        },
+        {
+          "name": "ArmoryPillarSW",
+          "position": [35, 0, -893],
+          "size": [1.5, 6, 1.5]
+        },
+        {
+          "name": "ArmoryPillarSE",
+          "position": [49, 0, -893],
+          "size": [1.5, 6, 1.5]
+        },
+        {
+          "name": "ArmoryRoof",
+          "position": [42, 6, -900],
+          "size": [17, 1, 17]
+        },
+        {
+          "name": "TurretPylon",
+          "position": [28, 0, -835],
+          "size": [4, 9, 4]
+        },
+        {
+          "name": "SensorMast",
+          "position": [-30, 0, -842],
+          "size": [3, 3, 3]
+        },
+        {
+          "name": "BunkerWest",
+          "position": [-70, 0, -860],
+          "size": [12, 4, 6],
+          "yawDeg": 20
+        },
+        {
+          "name": "BunkerEast",
+          "position": [70, 0, -860],
+          "size": [12, 4, 6],
+          "yawDeg": -20
+        }
+      ],
+      "spawns": [
+        [-20, -940],
+        [20, -940],
+        [-21, -922],
+        [21, -922],
+        [-22, -904],
+        [22, -904],
+        [-24, -888],
+        [24, -888],
+        [-8, -945],
+        [8, -945],
+        [-14, -958],
+        [14, -958]
+      ],
+      "structures": [
+        {
+          "kind": "flag",
+          "position": [0, 0, -836],
+          "on": "FlagPad"
+        },
+        {
+          "kind": "generator",
+          "position": [-42, 0, -903]
+        },
+        {
+          "kind": "station",
+          "position": [-48, 0, -905],
+          "yawDeg": 90
+        },
+        {
+          "kind": "station",
+          "position": [39, 0, -900],
+          "yawDeg": 90
+        },
+        {
+          "kind": "station",
+          "position": [45, 0, -900],
+          "yawDeg": -90
+        },
+        {
+          "kind": "turret",
+          "position": [0, 0, -912],
+          "on": "KeepDeck"
+        },
+        {
+          "kind": "turret",
+          "position": [28, 0, -835],
+          "on": "TurretPylon"
+        },
+        {
+          "kind": "sensor",
+          "position": [-30, 0, -842],
+          "on": "SensorMast"
+        },
+        {
+          "kind": "launchpad",
+          "position": [84, 0, -890],
+          "yawDeg": 180
+        }
+      ],
+      "noVehicleZones": [
+        [0, -836, 13],
+        [0, -912, 20],
+        [-42, -900, 15],
+        [42, -900, 12]
+      ],
+      "botHints": {
+        "generatorApproach": [
+          [-42, -872],
+          [-42, -888],
+          [-42, -896]
+        ]
+      }
+    }
+  ],
+  "variants": {
+    "16": {
+      "baseShift": 340,
+      "borderWidth": 520
+    },
+    "64": {
+      "baseShift": -160,
+      "borderWidth": 170
+    }
+  }
+}

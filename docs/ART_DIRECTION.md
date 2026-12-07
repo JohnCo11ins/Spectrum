@@ -71,6 +71,27 @@ These live in `render/palette.ts`, and environment art never uses the team colou
   map's landmark from everywhere.
 - **Scatter:** forests, boulders, ice and lamps; decorative only, and kept off the routes.
 
+## Map themes (Sprint 9, `packages/client/src/render/themes.ts`)
+
+Each map names a theme. A theme changes only the **scene light** (sky, sun, fill light, fog) and
+**which locked swatches** paint the terrain roles (ground, shade, basins, rock bands), and it
+weights the scatter. Terrain, props and bases stay on the locked palette, and team colours never
+appear in a theme. Frost is the default and reproduces Frostline exactly.
+
+| Theme | Maps | Light | Terrain roles | Scatter |
+|---|---|---|---|---|
+| frost | Frostline | late afternoon: peach sun, blue fill | snow / snowShade / ice basins / lavender rock | forests, ice shards, drifts |
+| ember | Emberfall, Kiln | high hot sun, peach haze | peach ground, rockWarm shade, sky-blue pools, bark-dark bands | sparse trees, no ice or snow |
+| grove | Verdance, Glade | bright noon, blue fill | mint ground, pine shade, sky-blue tarns | dense forest (2.2×) |
+| dusk | Duskreach | low orange sun, violet fill, pink horizon | snowShade lavender ground, crystal basins, trim-dark bands | crystal outcrops, some drifts |
+
+- The crystal outcrop (`prop_crystal_shards_0/1`) is the only new prop: crystal and sky swatches on
+  a dark rock base, the dusk sibling of the ice cluster.
+- Base lamps line the approach toward the map centre, whatever direction the bases face.
+- **Palette extension is a separate decision.** Sand and grass swatches would make Emberfall and
+  Verdance read more naturally, but changing the locked palette takes its own PR with gallery and
+  Frostline screenshots, so Sprint 9 builds every theme from existing swatches.
+
 ## Grey-box conventions (Sprints 1 to 4, historical)
 
 - Terrain: neutral lavender-to-warm grey by height with a 10 m / 100 m grid for reading speed and scale.

@@ -6,3 +6,4 @@ artifacts/
 .env
 .env.*
 .DS_Store
+crashes/

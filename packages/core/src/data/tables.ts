@@ -2,6 +2,12 @@ import netTable from './DT_Net.json';
 import testTerrain from './maps/test_terrain.json';
 import routeTimer from './maps/route_timer.json';
 import ctfFrostline from './maps/ctf_frostline.json';
+import ctfEmberfall from './maps/ctf_emberfall.json';
+import ctfVerdance from './maps/ctf_verdance.json';
+import ctfDuskreach from './maps/ctf_duskreach.json';
+import arenaKiln from './maps/arena_kiln.json';
+import arenaGlade from './maps/arena_glade.json';
+import trialCanyon from './maps/trial_canyon.json';
 import type { MapDef } from '../terrain/map.js';
 import { applyVariant, splitMapId } from '../terrain/variants.js';
 
@@ -77,6 +83,12 @@ export const Maps: Record<string, MapDef> = {
   test_terrain: testTerrain as MapDef,
   route_timer: routeTimer as MapDef,
   ctf_frostline: ctfFrostline as MapDef,
+  ctf_emberfall: ctfEmberfall as MapDef,
+  ctf_verdance: ctfVerdance as MapDef,
+  ctf_duskreach: ctfDuskreach as MapDef,
+  arena_kiln: arenaKiln as MapDef,
+  arena_glade: arenaGlade as MapDef,
+  trial_canyon: trialCanyon as unknown as MapDef,
 };
 
 /**
@@ -91,6 +103,11 @@ export function mapDef(id: string): MapDef | undefined {
   if (variant === '32' || !def.variants?.[variant]) return undefined;
   return applyVariant(def, variant);
 }
+
+/** Maps that host Arena (an arena server's vote offers these). */
+export const ARENA_MAPS = Object.values(Maps)
+  .filter((m) => m.modes?.includes('arena'))
+  .map((m) => m.id);
 
 /** Maps that host Capture the Flag (the end-of-match vote offers these). */
 export const CTF_MAPS = Object.values(Maps)

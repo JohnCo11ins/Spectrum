@@ -264,6 +264,21 @@ Vehicles get you across the map and through a defence. They must never replace i
 
 4v4 to 8v8, small maps without vehicles, rounds with fixed loadouts per round, competitive scoring.
 
+**As built in Sprint 9** (`DT_Arena`, `DT_ArenaLoadouts`, `game/arena.ts`):
+
+- Rounds of elimination: a 6 s freeze (everyone respawns at their side in the round's loadout and
+  nobody can be hurt), then up to 120 s live with **no respawns**. The round goes to the last team
+  standing; at the time limit, to the team with more players alive; otherwise it is a draw.
+- First to 5 rounds wins (at most 9 rounds); the match then ends with the usual winner screen,
+  scoreboard and vote between arena maps.
+- **Fixed loadouts:** everyone plays the same loadout each round, in a rotation of six
+  (Skirmish, Discs Only, Heavy Metal, Long Range, Brawl, Featherweight). No deployables; stations
+  and the loadout menu are refused while a round runs.
+- **Score:** kill 10; each player on the team that takes a round 25, plus 5 for being alive at the
+  end. The scoreboard's Caps column reads Rounds.
+- Round wins travel where CTF captures do (protocol and HUD unchanged); `round` events drive the
+  HUD clock ("ROUND 3 · GET READY") and toasts.
+
 ### Tutorial and Time Trials
 
 Interactive tutorial (walk, ski, jet, land on downslopes, lead a shot, grab a banner). Time-trial
@@ -281,6 +296,27 @@ courses with developer ghosts and leaderboards.
   base: a keep with the flag pad on its deck, a generator hall with one door, an armory with two
   stations, a third station by the generator, two turrets and a sensor mast. Three routes (West,
   Centre around the Spire, East) with landmarks along each.
+- **Sprint 9 CTF maps.** All share Frostline's base kit (keep, generator hall, armory, turrets,
+  sensor, launch pad), so the bases play the same and the terrain does the talking:
+  - **Emberfall** (`ctf_emberfall`, theme ember): 2.4 km. Bases Cinderhold and Ashgate on mesas
+    1.3 km apart above a sunken caldera. West: a long ski run; East: an ash ridge; Centre: down the
+    Ash Ramp past the Ember Stack, crossing a lava ravine.
+  - **Verdance** (`ctf_verdance`, theme grove): 2.8 km, the biggest map. Bases Thornwood and
+    Fernhollow 1.6 km apart. Two long rolling meadows (the fastest ski lines in the game) and a
+    causeway up to Tarn Hill in the middle, with a forested glen beside it.
+  - **Duskreach** (`ctf_duskreach`, theme dusk): 2.56 km. Bases Gloamspire and Starfall 1.4 km
+    apart on a high mesa. West Canyon: a sheltered ski line; the Rift: a cliff-walled shortcut;
+    the Reach: an exposed ridge over the centre to the Gloamshard.
+- **Player-count variants (Sprint 9).** Every CTF map has 16-, 32- and 64-player layouts. The
+  authored map is the 32-player one; `variants` in the map file moves the bases (and their pads)
+  toward or away from the centre and narrows or widens the mountain ring. A server picks the
+  variant for its `maxPlayers` (16 or fewer: `@16`; 33 or more: `@64`), e.g. `ctf_frostline@64`.
+  16-player flags are 40% closer, 64-player flags about 20% further apart.
+- **Arena maps (Sprint 9).** 800 m square, about 500 m playable, spawns and cover only:
+  - **Kiln** (`arena_kiln`, ember): a sunken volcanic bowl; teams start on opposite rims, the
+    floor is open but for the Chimney and a ring of basalt cover.
+  - **Glade** (`arena_glade`, grove): a terraced forest clearing; a high terrace, a ski chute and
+    kickers link the tiers round a sunken glade.
 
 ## 6. Bots
 

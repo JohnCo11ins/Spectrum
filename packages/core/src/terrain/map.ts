@@ -73,7 +73,7 @@ export interface MapDef {
    */
   mirrorBaseName?: string;
   /** Game modes the map supports (default: none, free play). */
-  modes?: ('ctf' | 'route')[];
+  modes?: ('ctf' | 'route' | 'arena')[];
   /** Named points for bots and docs (landmarks, route waypoints). */
   landmarks?: { name: string; x: number; z: number }[];
   /** Authored bot routes between the bases: x, z points (height follows the ground). */

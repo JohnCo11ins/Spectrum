@@ -189,6 +189,31 @@ export class ServicesApi {
   party(): Promise<{ party: PartyView | null }> {
     return this.call('GET', '/parties/mine');
   }
+
+  /** Time-trial leaderboard (fastest verified run per player). */
+  trialBoard(course: string): Promise<{ rows: TrialRow[] }> {
+    return this.call('GET', `/trials/${encodeURIComponent(course)}`);
+  }
+
+  /** Post a run; the services replay it and rank it. Full accounts only. */
+  submitTrial(
+    course: string,
+    ghost: unknown,
+  ): Promise<{ timeSec: number; route: string; best: number; improved: boolean; rank: number }> {
+    return this.call('POST', `/trials/${encodeURIComponent(course)}`, { ghost });
+  }
+
+  trialGhost(course: string, id: number): Promise<{ ghost: unknown }> {
+    return this.call('GET', `/trials/${encodeURIComponent(course)}/${id}`);
+  }
+}
+
+export interface TrialRow {
+  id: number;
+  name: string;
+  route: string;
+  armor: string;
+  timeSec: number;
 }
 
 /** Remember where to connect after the page reloads onto that server. */

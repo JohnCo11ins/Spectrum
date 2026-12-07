@@ -13,6 +13,7 @@ import {
   type ServerStatus,
   type ServicesConfig,
 } from '../src/index.js';
+import { loadDevGhosts } from '@spectrum/core';
 
 let svc: Services | null = null;
 const closers: (() => Promise<void> | void)[] = [];
@@ -378,6 +379,56 @@ describe('matchmaking and parties', () => {
       server: 'fresh-1',
       address: 'wss://eu-west.play.test/gs/fresh-1',
     });
+  });
+});
+
+describe('time-trial leaderboards', () => {
+  it('replays each run to rank it; refuses guests, tampered runs and unknown courses', async () => {
+    const { api, guest, svc } = await boot();
+    const [valley, ridge] = await loadDevGhosts('route_timer');
+    const racer = svc.store.createAccount('Racer', false);
+    const rt = svc.session(racer);
+    const rival = svc.session(svc.store.createAccount('Rival', false));
+
+    const g = await guest('Visitor');
+    expect(
+      (await api('POST', '/trials/route_timer', { token: g.token, body: { ghost: ridge } })).status,
+    ).toBe(403);
+    expect((await api('GET', '/trials/ctf_frostline')).status).toBe(404);
+
+    // The time comes from the replay, not from the client.
+    const lie = { ...valley!, timeSec: 1 };
+    const first = await api('POST', '/trials/route_timer', { token: rt, body: { ghost: lie } });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ route: 'Valley', improved: true, rank: 1 });
+    expect(first.body.timeSec).toBeCloseTo(valley!.timeSec!, 6);
+    // A faster line improves the personal best; a slower one later does not replace it.
+    expect(
+      (await api('POST', '/trials/route_timer', { token: rt, body: { ghost: ridge } })).body,
+    ).toMatchObject({ route: 'Ridge', improved: true });
+    expect(
+      (await api('POST', '/trials/route_timer', { token: rt, body: { ghost: valley } })).body,
+    ).toMatchObject({ improved: false, route: 'Valley' });
+    expect(
+      (await api('POST', '/trials/route_timer', { token: rival, body: { ghost: valley } })).body,
+    ).toMatchObject({ rank: 2 });
+
+    const tuned = { ...ridge!, params: { ...ridge!.params, jetForce: ridge!.params.jetForce * 3 } };
+    const refused = await api('POST', '/trials/route_timer', {
+      token: rival,
+      body: { ghost: tuned },
+    });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(/tuned movement/);
+
+    const board = await api('GET', '/trials/route_timer');
+    expect(
+      board.body.rows.map((r: { name: string; route: string }) => `${r.name} ${r.route}`),
+    ).toEqual(['Racer Ridge', 'Rival Valley']);
+    expect(board.body.rows[0].timeSec).toBeCloseTo(ridge!.timeSec!, 6);
+    // Race the leader: their ghost is served back.
+    const lead = await api('GET', `/trials/route_timer/${racer.id}`);
+    expect(lead.body.ghost.inputs).toBe(ridge!.inputs);
   });
 });
 

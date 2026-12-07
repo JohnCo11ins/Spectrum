@@ -1,0 +1,42 @@
+{
+  "table": "DT_ArenaLoadouts",
+  "description": "The fixed loadout everyone plays each Arena round, in rotation. Names refer to DT_Armor, DT_Weapons, DT_Packs. No deployables in Arena.",
+  "rows": {
+    "Skirmish": {
+      "armor": "Medium",
+      "weapons": ["Ringer", "Buzzline", "Seeker"],
+      "grenade": "HandGrenade",
+      "pack": "EnergyPack"
+    },
+    "Discs Only": {
+      "armor": "Light",
+      "weapons": ["Ringer", "Pip"],
+      "grenade": "Shove",
+      "pack": "EnergyPack"
+    },
+    "Heavy Metal": {
+      "armor": "Heavy",
+      "weapons": ["BigThump", "Buzzline", "Ringer"],
+      "grenade": "HandGrenade",
+      "pack": "ShieldPack"
+    },
+    "Long Range": {
+      "armor": "Light",
+      "weapons": ["Longshot", "Ringer"],
+      "grenade": "Fizzle",
+      "pack": "BoostPack"
+    },
+    "Brawl": {
+      "armor": "Heavy",
+      "weapons": ["Grinder", "Sizzler", "Ringer"],
+      "grenade": "HandGrenade",
+      "pack": "ShieldPack"
+    },
+    "Featherweight": {
+      "armor": "Light",
+      "weapons": ["Zapper", "Ringer", "Pip"],
+      "grenade": "Tripwire",
+      "pack": "BoostPack"
+    }
+  }
+}
