@@ -23,13 +23,15 @@
     "test:functional": "tsx tools/functional-test.ts",
     "test:smoke": "tsx tools/smoke-test.ts",
     "test:boot": "node tools/client-boot-test.mjs",
-    "gate": "npm run format:check && npm run balance:check && npm run typecheck && npm test && npm run build && npm run test:functional && npm run test:smoke && npm run test:boot",
+    "gate": "npm run format:check && npm run balance:check && npm run assets:check && npm run typecheck && npm test && npm run build && npm run test:functional && npm run test:smoke && npm run test:boot",
     "replay": "tsx tools/replay-recording.ts",
     "test:net": "tsx tools/net-suite.ts",
     "test:match": "tsx tools/match-test.ts",
     "balance:export": "tsx tools/balance.ts export",
     "balance:check": "tsx tools/balance.ts check",
-    "balance:init": "tsx tools/balance.ts init"
+    "balance:init": "tsx tools/balance.ts init",
+    "assets:report": "tsx tools/assets.ts report",
+    "assets:check": "tsx tools/assets.ts check"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

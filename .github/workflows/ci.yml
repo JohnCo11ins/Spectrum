@@ -34,6 +34,8 @@ jobs:
         run: npm run format:check
       - name: Balance tables match the spreadsheets
         run: npm run balance:check
+      - name: Assets within budget, on palette, report current
+        run: npm run assets:check
       - name: Typecheck
         run: npm run typecheck
       - name: Unit and integration tests
