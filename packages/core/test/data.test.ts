@@ -42,16 +42,13 @@ describe('feature flags', () => {
 });
 
 describe('protocol', () => {
-  it('round-trips an input message and tags it unreliable', () => {
-    const msg = { t: 'input', f: 'AQAAfwIAAAAA' } as const;
-    const back = decodeClient(encode(msg));
-    expect(back).toEqual(msg);
-    expect(isUnreliable(back!)).toBe(true);
+  it('tags acks unreliable and control messages reliable', () => {
+    expect(isUnreliable({ t: 'ack', tick: 3 })).toBe(true);
     expect(isUnreliable({ t: 'respawn' })).toBe(false);
   });
   it('rejects malformed client input', () => {
     expect(decodeClient('not json')).toBeNull();
-    expect(decodeClient('{"t":"input","f":5}')).toBeNull();
+    expect(decodeClient('{"t":"input","f":"AAAA"}')).toBeNull();
     expect(decodeClient('{"t":"pose","seq":1,"pos":[1,2,3],"yaw":0,"pitch":0}')).toBeNull();
     expect(decodeClient('{"t":"admin"}')).toBeNull();
   });

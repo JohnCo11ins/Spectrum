@@ -1,10 +1,12 @@
 /**
- * Wire protocol, version 2 (Sprint 2): JSON over WebSocket.
+ * Wire protocol, version 3 (Sprint 3).
  *
- * v2: clients send input frames, never positions. The server runs the shared
- * movement code (server authority) and snapshots carry each player's full
- * movement state plus the last input it processed, so clients can predict
- * their own movement and reconcile against the server.
+ * High-rate messages (input, snapshot) are binary: see codec.ts. Everything
+ * here is JSON: hello/welcome, roster, gameplay events, ping/pong, acks.
+ *
+ * v2: clients send input frames, never positions; the server simulates.
+ * v3: binary codec with quantised remote players, combat state, projectiles,
+ * events, roster, server-measured RTT and input loss.
  *
  * All encoding goes through encode()/decode() so Sprint 3 can swap in a
  * compact binary codec with quantised fields without touching game code.
@@ -16,7 +18,7 @@
 
 import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Input frames per `input` message: the newest plus redundant copies of the previous ones. */
 export const INPUT_REDUNDANCY = 4;
@@ -32,15 +34,8 @@ export interface HelloMsg {
   armor?: ArmorClass;
   /** movementChecksum() of the client's movement row: proves both sides run the same tuning. */
   moveChecksum?: number;
-}
-/**
- * Input frames, oldest first, packed 9 bytes each and base64 encoded
- * (`encodeInputs`). Up to INPUT_REDUNDANCY frames: repeating the last few
- * covers lost messages without a resend round trip.
- */
-export interface InputMsg {
-  t: 'input';
-  f: string;
+  /** weaponsChecksum() of the client's weapon table. */
+  weaponsChecksum?: number;
 }
 /** Ask to be put back at a spawn point (rate limited by the server). */
 export interface RespawnMsg {
@@ -60,7 +55,7 @@ export interface AckMsg {
   t: 'ack';
   tick: number;
 }
-export type ClientMsg = HelloMsg | InputMsg | RespawnMsg | PingMsg | AckMsg;
+export type ClientMsg = HelloMsg | RespawnMsg | PingMsg | AckMsg;
 
 // ---- server -> client ----
 export interface WelcomeMsg {
@@ -75,30 +70,39 @@ export interface WelcomeMsg {
   team: 0 | 1;
   armor: ArmorClass;
   moveChecksum: number;
+  weaponsChecksum: number;
 }
 export interface RejectMsg {
   t: 'reject';
   reason: string;
 }
-export interface PlayerState {
+export interface RosterEntry {
   id: number;
   name: string;
   team: 0 | 1;
   armor: ArmorClass;
-  /** Full movement state, packState() order. Numbers survive JSON exactly. */
-  s: number[];
-  /** View yaw/pitch of the last processed input (quantised, see InputFrame). */
-  yaw: number;
-  pitch: number;
-  /** Sequence of the last input the server applied, or -1 before the first. */
-  ack: number;
-  /** Increments on every respawn, so clients snap instead of smoothing. */
-  life: number;
 }
-export interface SnapshotMsg {
-  t: 'snapshot';
+/** Who is in the match (sent reliably on every join/leave). Snapshots refer to players by id. */
+export interface RosterMsg {
+  t: 'roster';
+  players: RosterEntry[];
+}
+
+/** Gameplay events, decided on the server. */
+export type GameEvent =
+  /** A projectile exploded (or a hitscan shot landed): effects. */
+  | { k: 'boom'; id: number; w: number; x: number; y: number; z: number; direct: number }
+  /** A hitscan shot: tracer from the shooter's muzzle to the end point. */
+  | { k: 'trace'; a: number; w: number; x: number; y: number; z: number; hit: number }
+  /** Damage dealt. midair: direct projectile hit on an airborne target. */
+  | { k: 'hit'; a: number; v: number; w: number; dmg: number; direct: boolean; midair: boolean }
+  | { k: 'kill'; a: number; v: number; w: number; midair: boolean }
+  | { k: 'spawn'; id: number };
+
+export interface EventsMsg {
+  t: 'events';
   tick: number;
-  players: PlayerState[];
+  e: GameEvent[];
 }
 export interface PongMsg {
   t: 'pong';
@@ -106,13 +110,17 @@ export interface PongMsg {
   clientTime: number;
   serverTick: number;
 }
-export type ServerMsg = WelcomeMsg | RejectMsg | SnapshotMsg | PongMsg;
+export type ServerMsg = WelcomeMsg | RejectMsg | RosterMsg | EventsMsg | PongMsg;
 
 export type AnyMsg = ClientMsg | ServerMsg;
 
-const UNRELIABLE = new Set<AnyMsg['t']>(['input', 'snapshot', 'ack']);
+const UNRELIABLE = new Set<AnyMsg['t']>(['ack']);
 
-/** Clients ack every Nth snapshot (30 Hz snapshots -> 3 acks per second). */
+/**
+ * Clients ack every Nth snapshot (30 Hz snapshots -> 3 acks per second). Input
+ * packets also carry the newest snapshot tick; the JSON ack keeps background
+ * tabs (which stop sending input) connected.
+ */
 export const ACK_EVERY_SNAPSHOTS = 10;
 
 export function isUnreliable(msg: AnyMsg): boolean {
@@ -142,11 +150,8 @@ export function decodeClient(raw: string): ClientMsg | null {
       if (typeof o.armor === 'string' && (ARMOR_CLASSES as readonly string[]).includes(o.armor))
         hello.armor = o.armor as ArmorClass;
       if (isNum(o.moveChecksum)) hello.moveChecksum = o.moveChecksum;
+      if (isNum(o.weaponsChecksum)) hello.weaponsChecksum = o.weaponsChecksum;
       return hello;
-    }
-    case 'input': {
-      if (typeof o.f !== 'string' || o.f.length > 64) return null;
-      return { t: 'input', f: o.f };
     }
     case 'respawn':
       return { t: 'respawn' };

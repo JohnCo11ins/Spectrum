@@ -113,3 +113,27 @@ export const FLAG_MOVEMENT_DEBUG = defineFlag({
     'Movement debug overlay: velocity arrow, mode, energy, ground normal, prediction stats (F3).',
   sprint: 2,
 });
+
+export const FLAG_PROJECTILE_FAST_FORWARD = defineFlag({
+  name: 'net.Projectile.FastForward',
+  default: true,
+  description:
+    "Server fast-forwards new projectiles by the shooter's round trip (capped at 150 ms) so they line up with the shooter's prediction. Off: spawn at the shooter's current position with no catch-up.",
+  sprint: 3,
+});
+
+export const FLAG_RECONCILE_SMOOTHING = defineFlag({
+  name: 'net.Reconcile.Smoothing',
+  default: true,
+  description:
+    'Fade prediction corrections out over about 100 ms instead of snapping the local player to the corrected position.',
+  sprint: 3,
+});
+
+export const FLAG_NET_OVERLAY = defineFlag({
+  name: 'debug.Net.Overlay',
+  default: false,
+  description:
+    'Network debug overlay: ping, corrections per minute, packet loss, server tick time, bandwidth (F6).',
+  sprint: 3,
+});

@@ -3,40 +3,71 @@ import {
   DelayLine,
   PERFECT,
   PROTOCOL_VERSION,
-  isUnreliable,
   armorMovement,
-  encodeInputs,
+  decodeServer,
+  decodeSnapshot,
+  encode,
+  encodeInput,
+  isUnreliable,
   movementChecksum,
+  weaponsChecksum,
   type ArmorClass,
+  type ClientMsg,
+  type GameEvent,
   type InputFrame,
   type NetConditions,
-  decodeServer,
-  encode,
-  type ClientMsg,
-  type ServerMsg,
-  type SnapshotMsg,
+  type RosterEntry,
+  type SnapshotPacket,
   type WelcomeMsg,
 } from '@spectrum/core';
 
 export type ConnState = 'connecting' | 'connected' | 'offline' | 'rejected';
 
-/** WebSocket connection to the dedicated server with auto-retry and ping tracking. */
+type Wire = string | ArrayBuffer;
+
+/** Rolling one-second network counters for the net overlay (F6). */
+export interface NetCounters {
+  snapshotsPerSec: number;
+  /** Snapshots that never arrived over the last second (from gaps in their ticks). */
+  snapshotLossPct: number;
+  kbitInPerSec: number;
+  kbitOutPerSec: number;
+}
+
+/**
+ * WebSocket connection to the dedicated server (protocol v3): binary inputs and
+ * snapshots, JSON for everything else, auto-retry, and the counters the net
+ * overlay shows. Inputs and snapshots go through the emulated network as
+ * unreliable traffic (they would be UDP in a shipping build).
+ */
 export class Connection {
   state: ConnState = 'connecting';
   welcome: WelcomeMsg | null = null;
   rejectReason = '';
+  /** Round trip from our own pings (ms). */
   rttMs = 0;
-  snapshotsPerSec = 0;
+  /** The server's view of our round trip and input loss, and its tick time (from snapshots). */
+  serverRttMs = 0;
+  inputLossPermille = 0;
+  serverTickMs = 0;
   lastServerTick = 0;
-  onSnapshot: (s: SnapshotMsg) => void = () => {};
+  readonly roster = new Map<number, RosterEntry>();
+  readonly counters: NetCounters = {
+    snapshotsPerSec: 0,
+    snapshotLossPct: 0,
+    kbitInPerSec: 0,
+    kbitOutPerSec: 0,
+  };
+  onSnapshot: (s: SnapshotPacket) => void = () => {};
   onWelcome: (w: WelcomeMsg) => void = () => {};
+  onEvent: (e: GameEvent) => void = () => {};
+  onRoster: () => void = () => {};
   private ws: WebSocket | null = null;
   private pingId = 0;
   private snapsSinceAck = 0;
-  private snapCount = 0;
-  private timers: number[] = [];
-  private out: DelayLine<ClientMsg>;
-  private inn: DelayLine<ServerMsg>;
+  private win = { snaps: 0, expected: 0, bytesIn: 0, bytesOut: 0, firstTick: -1 };
+  private out: DelayLine<Wire>;
+  private inn: DelayLine<Wire>;
 
   constructor(
     private readonly url: string,
@@ -45,21 +76,27 @@ export class Connection {
     /** Emulated bad network for local testing (?lag=150&jitter=10&loss=0.02). */
     readonly conditions: NetConditions = PERFECT,
   ) {
-    this.out = new DelayLine<ClientMsg>(conditions, (m) => this.rawSend(m), 3);
-    this.inn = new DelayLine<ServerMsg>(conditions, (m) => this.handle(m), 5);
-    this.timers.push(
-      window.setInterval(() => {
-        this.snapshotsPerSec = this.snapCount;
-        this.snapCount = 0;
-        this.send({ t: 'ping', id: ++this.pingId, clientTime: performance.now() });
-      }, 1000),
-    );
+    this.out = new DelayLine<Wire>(conditions, (m) => this.rawSend(m), 3);
+    this.inn = new DelayLine<Wire>(conditions, (m) => this.receive(m), 5);
+    window.setInterval(() => this.everySecond(), 1000);
     this.open();
+  }
+
+  private everySecond(): void {
+    const w = this.win;
+    const c = this.counters;
+    c.snapshotsPerSec = w.snaps;
+    c.snapshotLossPct = w.expected > 0 ? Math.max(0, 100 * (1 - w.snaps / w.expected)) : 0;
+    c.kbitInPerSec = (w.bytesIn * 8) / 1000;
+    c.kbitOutPerSec = (w.bytesOut * 8) / 1000;
+    this.win = { snaps: 0, expected: 0, bytesIn: 0, bytesOut: 0, firstTick: -1 };
+    this.send({ t: 'ping', id: ++this.pingId, clientTime: performance.now() });
   }
 
   private open(): void {
     this.state = 'connecting';
     const ws = new WebSocket(this.url);
+    ws.binaryType = 'arraybuffer';
     this.ws = ws;
     ws.onopen = () =>
       this.send({
@@ -68,10 +105,16 @@ export class Connection {
         name: this.name,
         armor: this.armor,
         moveChecksum: movementChecksum(armorMovement(this.armor)),
+        weaponsChecksum: weaponsChecksum(),
       });
     ws.onmessage = (ev) => {
-      const msg = decodeServer(String(ev.data));
-      if (msg) this.inn.push(msg, isUnreliable(msg));
+      const data = ev.data as Wire;
+      if (typeof data !== 'string') {
+        this.inn.push(data, true);
+        return;
+      }
+      const peek = decodeServer(data);
+      this.inn.push(data, peek ? isUnreliable(peek) : false);
     };
     ws.onclose = () => {
       if (this.state === 'rejected') return;
@@ -81,7 +124,16 @@ export class Connection {
     };
   }
 
-  private handle(msg: ServerMsg): void {
+  private receive(data: Wire): void {
+    if (typeof data !== 'string') {
+      this.win.bytesIn += data.byteLength;
+      const s = decodeSnapshot(data);
+      if (s) this.snapshot(s);
+      return;
+    }
+    this.win.bytesIn += data.length;
+    const msg = decodeServer(data);
+    if (!msg) return;
     switch (msg.t) {
       case 'welcome':
         this.state = 'connected';
@@ -92,14 +144,13 @@ export class Connection {
         this.state = 'rejected';
         this.rejectReason = msg.reason;
         break;
-      case 'snapshot':
-        this.snapCount++;
-        this.lastServerTick = msg.tick;
-        if (++this.snapsSinceAck >= ACK_EVERY_SNAPSHOTS) {
-          this.snapsSinceAck = 0;
-          this.send({ t: 'ack', tick: msg.tick });
-        }
-        this.onSnapshot(msg);
+      case 'roster':
+        this.roster.clear();
+        for (const p of msg.players) this.roster.set(p.id, p);
+        this.onRoster();
+        break;
+      case 'events':
+        for (const e of msg.e) this.onEvent(e);
         break;
       case 'pong':
         this.rttMs = performance.now() - msg.clientTime;
@@ -107,16 +158,44 @@ export class Connection {
     }
   }
 
-  /** Send input frames (oldest first, the newest plus redundant copies). */
-  sendInputs(frames: readonly InputFrame[]): void {
-    if (this.state === 'connected') this.send({ t: 'input', f: encodeInputs(frames) });
+  private snapshot(s: SnapshotPacket): void {
+    const w = this.win;
+    w.snaps++;
+    // Snapshots go out every other tick: count the ones we should have had.
+    if (this.lastServerTick > 0 && s.tick > this.lastServerTick)
+      w.expected += Math.max(1, Math.round((s.tick - this.lastServerTick) / 2));
+    else w.expected++;
+    if (s.tick <= this.lastServerTick) return; // late duplicate or reordered
+    this.lastServerTick = s.tick;
+    this.serverRttMs = s.rttMs;
+    this.inputLossPermille = s.inputLossPermille;
+    this.serverTickMs = s.serverTickMs;
+    if (++this.snapsSinceAck >= ACK_EVERY_SNAPSHOTS) {
+      this.snapsSinceAck = 0;
+      this.send({ t: 'ack', tick: s.tick });
+    }
+    this.onSnapshot(s);
+  }
+
+  /** Send input frames (oldest first) with the server tick we are looking at. */
+  sendInputs(frames: readonly InputFrame[], viewTick: number): void {
+    if (this.state !== 'connected') return;
+    const buf = encodeInput({
+      clientTime: performance.now(),
+      lastSnapshotTick: this.lastServerTick,
+      viewTick,
+      frames: [...frames],
+    });
+    this.out.push(buf, true);
   }
 
   send(msg: ClientMsg): void {
-    this.out.push(msg, isUnreliable(msg));
+    this.out.push(encode(msg), isUnreliable(msg));
   }
 
-  private rawSend(msg: ClientMsg): void {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(encode(msg));
+  private rawSend(m: Wire): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    this.win.bytesOut += typeof m === 'string' ? m.length : m.byteLength;
+    this.ws.send(m);
   }
 }

@@ -19,7 +19,7 @@ try {
   c.check('both clients verified the checksum', a.stats.checksumOk && b.stats.checksumOk);
   c.check(
     '2 clients connected',
-    (a.lastSnapshot?.players.length ?? 0) === 2 && (b.lastSnapshot?.players.length ?? 0) === 2,
+    [a, b].every((x) => x.roster.size === 2 && x.lastSnapshot?.players.length === 1),
   );
   c.check(
     'spawns are above ground',

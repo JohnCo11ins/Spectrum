@@ -94,13 +94,15 @@ export class MovementAuthority {
    * One server tick. Returns the number of steps taken; shots fired go into
    * `shots`, each tagged with the input that fired it (for lag compensation).
    */
-  tick(onStep?: (e: StepEvents) => void, shots: Shot[] | null = null): number {
+  tick(onStep?: (e: StepEvents, input: InputFrame) => void, shots: Shot[] | null = null): number {
     this.tokens = Math.min(this.tokens + 1, this.maxBurst);
     let steps = 0;
     while (this.queue.length > 0 && this.tokens >= 1) {
       const f = this.queue.shift()!;
+      const before = shots?.length ?? 0;
       const e = stepPlayer(this.sim, f, this.ctx, shots);
-      onStep?.(e);
+      if (shots) for (let i = before; i < shots.length; i++) shots[i]!.seq = f.seq;
+      onStep?.(e, f);
       this.lastSeq = f.seq;
       this.lastInput = f;
       this.tokens--;
@@ -117,7 +119,7 @@ export class MovementAuthority {
       // Idle: no movement keys, no buttons, same view. Prediction reconciles afterwards.
       const idle: InputFrame = { ...this.lastInput, moveX: 0, moveY: 0, buttons: 0 };
       const e = stepPlayer(this.sim, idle, this.ctx, shots);
-      onStep?.(e);
+      onStep?.(e, idle);
       this.tokens--;
       this.stats.idleSteps++;
       return 1;

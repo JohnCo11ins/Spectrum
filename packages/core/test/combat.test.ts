@@ -248,7 +248,9 @@ describe('prediction with weapons', () => {
       client.reconcile(packPlayer(server.sim), server.lastSeq);
     }
     expect(cs.length).toBeGreaterThan(20);
-    expect(cs).toEqual(ss);
+    // The server also tags each shot with the input that fired it (for lag compensation).
+    expect(ss.every((s) => typeof s.seq === 'number')).toBe(true);
+    expect(cs).toEqual(ss.map(({ seq: _seq, ...s }) => s));
     expect(client.stats.corrections).toBe(0);
     expect(client.stats.combatResyncs).toBe(0);
   });

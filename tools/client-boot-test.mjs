@@ -88,13 +88,13 @@ try {
       const d = window.__spectrum;
       return d ? JSON.stringify({ ...d, flags: undefined }) : 'no debug handle';
     });
-  const openClient = async (name) => {
+  const openClient = async (name, extra = '') => {
     // Small, low-quality windows: two software-rendered clients share the CI runner's CPU.
     const ctx = await (await launch()).newContext({ viewport: { width: 640, height: 360 } });
     const page = await ctx.newPage();
     page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
     page.on('pageerror', (e) => consoleErrors.push(String(e)));
-    await page.goto(url(name) + '&quality=low');
+    await page.goto(url(name) + '&quality=low' + extra);
     pages.push(page);
     return page;
   };
@@ -116,7 +116,8 @@ try {
     () => window.__spectrum?.connected && window.__spectrum.frames > 5,
     90000,
   );
-  const b = await openClient('BootB');
+  // B holds the trigger with discs, the net overlay open: exercises prediction, effects, HUD.
+  const b = await openClient('BootB', '&autofire=0&flag.debug.Net.Overlay=1');
   for (const [label, page] of [
     ['A', a],
     ['B', b],
@@ -157,6 +158,23 @@ try {
     [...consoleErrors, ...state.errors].join(' | '),
   );
   await pages[0].screenshot({ path: join(ART, 'client-boot.png') });
+  await waitFor(b, 'B fires discs', () => (window.__spectrum.player?.shots ?? 0) >= 3, 30000);
+  const fb = await b.evaluate(() => ({ ...window.__spectrum, flags: undefined }));
+  check(
+    'client fires predicted discs and the server accepts them',
+    fb.player.shots >= 3 && fb.player.corrections <= 2,
+    `${fb.player.shots} shots, ${fb.combat.projectiles} in flight, ${fb.player.corrections} corrections, ${fb.player.combatResyncs ?? 0} resyncs`,
+  );
+  check(
+    'net overlay visible',
+    await b.evaluate(
+      () =>
+        !document.getElementById('net-overlay').classList.contains('hidden') &&
+        document.getElementById('net-overlay').textContent.includes('corrections'),
+    ),
+  );
+  check('no runtime errors while firing', consoleErrors.length === 0, consoleErrors.join(' | '));
+  await b.screenshot({ path: join(ART, 'client-combat.png') });
   // Offline: the autopilot drives the real client loop down the Ridge; it must reach speed.
   for (const b of browsers.splice(0)) await b.close();
   const p1 = await (await launch()).newPage({ viewport: { width: 1280, height: 720 } });

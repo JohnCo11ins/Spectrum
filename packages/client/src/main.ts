@@ -14,9 +14,13 @@ import {
 import {
   ARMOR_CLASSES,
   Autopilot,
+  Btn,
   BUILD_VERSION,
+  DEFAULT_LOADOUT,
   FLAG_MOVEMENT_DEBUG,
+  FLAG_NET_OVERLAY,
   FLAG_NET_STATS,
+  FLAG_RECONCILE_SMOOTHING,
   FLAG_NEW_SKI,
   FLAG_SLOPE_BANDS,
   Flags,
@@ -31,9 +35,15 @@ import {
   movementChecksum,
   speedOf,
   toHex,
+  traceHitscan,
+  WEAPONS,
+  WeaponKind,
+  withSlot,
   worldFromMap,
   type ArmorClass,
+  type GameEvent,
   type MoveState,
+  type Shot,
 } from '@spectrum/core';
 import { Palette } from './render/palette.js';
 import { createSky } from './render/sky.js';
@@ -51,6 +61,10 @@ import { WindAudio } from './audio/wind.js';
 import { TuningConsole } from './ui/tuning.js';
 import { RoutePanel } from './ui/routePanel.js';
 import { DebugOverlay } from './ui/debugOverlay.js';
+import { CombatFx } from './render/combatFx.js';
+import { WeaponView } from './render/weaponView.js';
+import { CombatHud } from './ui/combatHud.js';
+import { NetOverlay } from './ui/netOverlay.js';
 
 /** State exposed for automated boot tests and the dev console. */
 interface DebugHandle {
@@ -71,7 +85,12 @@ interface DebugHandle {
     predictionChecks: number;
     corrections: number;
     maxCorrectionM: number;
+    health: number;
+    alive: boolean;
+    weapon: number;
+    shots: number;
   } | null;
+  combat: { kills: number; deaths: number; hits: number; projectiles: number };
   view: string;
   rejectReason: string;
   errors: string[];
@@ -97,6 +116,7 @@ const debug: DebugHandle = {
   player: null,
   view: 'first',
   rejectReason: '',
+  combat: { kills: 0, deaths: 0, hits: 0, projectiles: 0 },
   errors: [],
   flags,
 };
@@ -126,6 +146,7 @@ renderer.shadowMap.type = PCFSoftShadowMap;
 const scene = new Scene();
 scene.fog = new FogExp2(Palette.fog, 0.00055);
 const camera = new PerspectiveCamera(80, innerWidth / innerHeight, 0.1, 6000);
+scene.add(camera); // parent of the first-person weapon
 
 const sunDir = new Vector3(0.45, 0.7, 0.3).normalize();
 const sky = createSky(sunDir);
@@ -155,6 +176,14 @@ const jetFx = new JetFx();
 scene.add(jetFx.points);
 const players = new PlayerViews(TICK_RATE, jetFx);
 scene.add(players.root);
+const combatFx = new CombatFx(jetFx, world);
+scene.add(combatFx.root);
+const weaponView = new WeaponView(camera);
+const hud = new CombatHud(DEFAULT_LOADOUT);
+const netOverlay = new NetOverlay();
+netOverlay.setVisible(flags.get(FLAG_NET_OVERLAY.name));
+let myTeam: 0 | 1 = 0;
+let killerName = '';
 
 // ---------------------------------------------------------------- player
 const useController = flags.get(FLAG_NEW_SKI.name);
@@ -190,16 +219,92 @@ function createPlayer(
     TICK_RATE,
     armorCombat(armor).health,
     conn?.welcome?.playerId ?? 0,
-    online ? (frames) => conn?.sendInputs(frames) : null,
+    online ? (frames) => conn?.sendInputs(frames, players.renderTick()) : null,
     {
-      onTick: (input, state) => routePanel?.tick(input, state, speedOf(state), armor, tuned),
+      onTick: (input, state) => {
+        routePanel?.tick(input, state, speedOf(state), armor, tuned);
+        combatFx.stepPredicted(players.targets(myTeam), 1 / TICK_RATE);
+      },
+      onShots: (shots) => onShots(shots),
       onTeleport: (state) => startAttempt(state),
     },
   );
+  myTeam = team;
+  hud.setVisible(true);
   if (selfAvatar) scene.remove(selfAvatar.root);
   selfAvatar = new Avatar(team, armor, null);
   scene.add(selfAvatar.root);
   startAttempt(player.state);
+}
+
+/** Our inputs fired: predicted discs, an instant local tracer for hitscan, recoil. */
+function onShots(shots: readonly Shot[]): void {
+  combatFx.fire(shots);
+  for (const s of shots) {
+    weaponView.fired(s.weapon);
+    const def = WEAPONS[s.weapon]!;
+    if (def.kind !== WeaponKind.Hitscan) continue;
+    const r = traceHitscan(
+      s.ox,
+      s.oy,
+      s.oz,
+      s.dx,
+      s.dy,
+      s.dz,
+      def.range,
+      s.owner,
+      world,
+      players.targets(myTeam),
+    );
+    // Start the tracer at the gun, not the eye, so it reads in first person.
+    const from = muzzle.set(0.24, -0.2, -0.9).applyMatrix4(camera.matrixWorld);
+    combatFx.tracer(
+      from,
+      traceEnd.set(s.ox + s.dx * r.dist, s.oy + s.dy * r.dist, s.oz + s.dz * r.dist),
+    );
+  }
+}
+const muzzle = new Vector3();
+const traceEnd = new Vector3();
+const eventPos = new Vector3();
+
+function onGameEvent(e: GameEvent): void {
+  const me = conn?.welcome?.playerId ?? -1;
+  switch (e.k) {
+    case 'boom':
+      combatFx.boom(e.id, e.x, e.y, e.z, e.w);
+      break;
+    case 'trace':
+      if (e.a === me) break; // drawn when we fired
+      if (players.position(e.a, eventPos)) {
+        eventPos.y += 1.5;
+        combatFx.tracer(eventPos, traceEnd.set(e.x, e.y, e.z));
+      }
+      break;
+    case 'hit':
+      if (e.a === me && e.v !== me) {
+        hud.hit(false, e.direct);
+        debug.combat.hits++;
+      }
+      if (e.v === me) hud.damaged(e.dmg);
+      break;
+    case 'kill': {
+      const mine = e.a === me || e.v === me;
+      const name = (id: number) => (id === me ? playerName : players.name(id));
+      hud.killFeed(name(e.a), name(e.v), e.w, e.midair, mine);
+      if (e.a === me && e.v !== me) {
+        hud.hit(true, true);
+        debug.combat.kills++;
+      }
+      if (e.v === me) {
+        killerName = e.a === me ? '' : players.name(e.a);
+        debug.combat.deaths++;
+      }
+      break;
+    }
+    case 'spawn':
+      break;
+  }
 }
 
 function startAttempt(state: MoveState): void {
@@ -262,8 +367,12 @@ function sampleInput() {
     controls.pitch = -0.12;
     return f;
   }
-  return controls.sample(spectating || (tuning?.visible ?? false));
+  const f = controls.sample(spectating || (tuning?.visible ?? false));
+  // ?autofire=<slot> holds the trigger (boot test, demos): headless browsers have no pointer lock.
+  if (autofire !== null) f.buttons = withSlot(f.buttons | Btn.Fire, Number(autofire) || 0);
+  return f;
 }
+const autofire = params.get('autofire');
 
 // ---------------------------------------------------------------- network
 const serverUrl = params.get('server') ?? `ws://${location.hostname || 'localhost'}:7777`;
@@ -298,11 +407,12 @@ function connect(): void {
     if (useController) createPlayer(w.spawn, w.team, true);
   };
   c.onSnapshot = (s) => {
-    const selfId = c.welcome?.playerId ?? null;
-    players.apply(s.tick, s.players, selfId);
-    const me = s.players.find((p) => p.id === selfId);
-    if (me && player) player.onServerState(me);
+    players.apply(s.tick, s.players);
+    if (s.self && player) player.onServerState(s.self);
+    combatFx.applySnapshot(s.tick, s.projectiles, c.welcome?.playerId ?? -1);
   };
+  c.onRoster = () => players.setRoster(c.roster);
+  c.onEvent = (e) => onGameEvent(e);
   conn = c;
 }
 
@@ -331,6 +441,10 @@ function handleKeys(): void {
     terrainView.setSlopeBands(flags.get(FLAG_SLOPE_BANDS.name));
   }
   if (controls.take('F2')) flags.set(FLAG_NET_STATS.name, !flags.get(FLAG_NET_STATS.name));
+  if (controls.take('F6')) {
+    flags.set(FLAG_NET_OVERLAY.name, !flags.get(FLAG_NET_OVERLAY.name));
+    netOverlay.setVisible(flags.get(FLAG_NET_OVERLAY.name));
+  }
   if (controls.take('F3')) {
     flags.set(FLAG_MOVEMENT_DEBUG.name, !flags.get(FLAG_MOVEMENT_DEBUG.name));
     debugOverlay.setVisible(flags.get(FLAG_MOVEMENT_DEBUG.name));
@@ -351,10 +465,6 @@ function handleKeys(): void {
   if (controls.take('KeyT') && tuning) {
     tuning.toggle();
     if (tuning.visible) document.exitPointerLock();
-  }
-  if (offline && tuning) {
-    for (const [i, a] of ARMOR_CLASSES.entries())
-      if (controls.take(`Digit${i + 1}`)) tuning.setArmor(a);
   }
   controls.pressed.clear();
 }
@@ -397,7 +507,7 @@ function updateHud(): void {
           ? `<span class="bad">rejected: ${conn.rejectReason}</span>`
           : `<span class="bad">${conn.state} to ${serverUrl}…</span>`;
     if (flags.get(FLAG_NET_STATS.name) && conn.state === 'connected') {
-      net += `<br>snapshots ${conn.snapshotsPerSec}/s · server tick ${conn.lastServerTick} · map ${toHex(map.checksum)}`;
+      net += `<br>snapshots ${conn.counters.snapshotsPerSec}/s · server tick ${conn.lastServerTick} · map ${toHex(map.checksum)}`;
     }
   }
   $('hud-net').innerHTML = net;
@@ -411,6 +521,7 @@ setInterval(() => {
   debug.connState = conn?.state ?? (offline ? 'offline' : 'loading');
   debug.rejectReason = conn?.rejectReason ?? '';
   debug.view = spectating ? 'spectator' : rig.mode;
+  debug.combat.projectiles = combatFx.count;
   if (player) {
     const st = player.state;
     const ps = player.predictor.stats;
@@ -423,6 +534,10 @@ setInterval(() => {
       predictionChecks: ps.checks,
       corrections: ps.corrections,
       maxCorrectionM: ps.maxError,
+      health: player.predictor.sim.combat.health,
+      alive: player.predictor.sim.combat.alive,
+      weapon: player.predictor.sim.combat.weapon,
+      shots: player.predictor.sim.combat.shots,
     };
   }
 }, 250);
@@ -438,6 +553,7 @@ function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.1);
   handleKeys();
   if (player) {
+    player.smoothing = flags.get(FLAG_RECONCILE_SMOOTHING.name);
     player.update(dt, sampleInput);
     if (offline && player.state.py < -50) player.resetTo(offlineSpawn);
     const st = player.state;
@@ -461,7 +577,11 @@ function frame(): void {
       );
     }
     audio.update(vel.length(), jetting);
-    const showSelf = spectating || rig.mode === 'third';
+    const cb = player.predictor.sim.combat;
+    const showSelf = (spectating || rig.mode === 'third') && cb.alive;
+    weaponView.visible = !spectating && rig.mode === 'first' && cb.alive;
+    weaponView.update(dt, cb.weapon, cb.switchTicks > 0, vel.length(), st.grounded);
+    hud.update(dt, cb, armorCombat(armor).health, TICK_RATE, killerName);
     if (selfAvatar) {
       selfAvatar.root.visible = showSelf;
       selfAvatar.root.position.copy(feet);
@@ -502,6 +622,18 @@ function frame(): void {
   if (spectating) spectator.update(dt);
   routePanel?.update(dt);
   players.update(dt);
+  combatFx.update(dt, players.renderTick(), player?.clock.alpha ?? 0, TICK_RATE);
+  netOverlay.update(conn, conn && player ? player.predictor.stats : null, {
+    interpTicks: players.clock.ready
+      ? players.clock.now(performance.now()) - players.renderTick()
+      : 0,
+    projectiles: combatFx.count,
+    smoothing: flags.get(FLAG_RECONCILE_SMOOTHING.name),
+    emulated:
+      netConditions.latencyMs || netConditions.loss || netConditions.jitterMs
+        ? `${netConditions.latencyMs} ms, ±${netConditions.jitterMs} ms, ${(netConditions.loss * 100).toFixed(0)}% loss`
+        : '',
+  });
   jetFx.update(dt);
   // Keep the shadow frustum centred on the camera for crisp nearby shadows.
   sun.target.position.copy(camera.position);

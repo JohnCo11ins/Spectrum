@@ -47,6 +47,8 @@ export interface Shot {
   vx: number;
   vy: number;
   vz: number;
+  /** Input sequence that fired it (set by the server, for lag compensation). */
+  seq?: number;
 }
 
 export function createCombatState(health: number, loadout = DEFAULT_LOADOUT): CombatState {
@@ -114,7 +116,11 @@ export function stepCombat(
   if (c.switchTicks > 0) c.switchTicks--;
   const active = WEAPONS[c.weapon]!;
   c.spread = Math.max(0, c.spread - active.spreadRecoverDegPerTick);
-  if (!c.alive) return;
+  if (!c.alive) {
+    // The death timer is part of the simulation, so replays and prediction see it too.
+    if (c.respawnTicks > 0) c.respawnTicks--;
+    return;
+  }
 
   const slot = inputSlot(input.buttons);
   const wanted = loadout[slot];

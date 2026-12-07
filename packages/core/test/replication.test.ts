@@ -119,16 +119,9 @@ describe('server authority + client prediction', () => {
     expect(server.state.py).toBeLessThan(y0 + 50 - 10);
   });
 
-  it('decodes input messages and rejects junk', () => {
-    const f = encodeInputs([input(1), input(2)]);
-    expect(decodeClient(JSON.stringify({ t: 'input', f }))).toEqual({ t: 'input', f });
-    expect(decodeClient(JSON.stringify({ t: 'input', f: 'x'.repeat(200) }))).toBeNull();
+  it('decodes hello and rejects unknown armor', () => {
     expect(
-      decodeClient(JSON.stringify({ t: 'hello', protocol: 2, name: 'a', armor: 'Titan' })),
-    ).toEqual({
-      t: 'hello',
-      protocol: 2,
-      name: 'a',
-    });
+      decodeClient(JSON.stringify({ t: 'hello', protocol: 3, name: 'a', armor: 'Titan' })),
+    ).toEqual({ t: 'hello', protocol: 3, name: 'a' });
   });
 });
