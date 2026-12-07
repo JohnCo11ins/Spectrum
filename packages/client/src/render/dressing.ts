@@ -1,3 +1,4 @@
+import { themeFor, type Theme } from './themes.js';
 import {
   BoxGeometry,
   BufferGeometry,
@@ -301,7 +302,11 @@ function plazas(map: LoadedMap): Group {
   return g;
 }
 
-export function createDressing(map: LoadedMap, density = 1): Dressing {
+export function createDressing(
+  map: LoadedMap,
+  density = 1,
+  scatterTheme: Theme['scatter'] = themeFor('frost').scatter,
+): Dressing {
   const root = new Group();
   root.name = 'dressing';
   root.add(baseBlocks(map.blocks), neutralBlocks(map.blocks));
@@ -330,7 +335,7 @@ export function createDressing(map: LoadedMap, density = 1): Dressing {
   const scatter: Record<string, T[]> = {};
   const put = (id: string, t: T) => (scatter[id] ??= []).push(t);
   // Clustered forests: pick cluster centres, then trees around each.
-  const clusters = Math.round(110 * density);
+  const clusters = Math.round(110 * density * scatterTheme.forest);
   for (let c = 0; c < clusters; c++) {
     const cx = (rnd() * 2 - 1) * (half - 40);
     const cz = (rnd() * 2 - 1) * (half - 40);
@@ -367,18 +372,28 @@ export function createDressing(map: LoadedMap, density = 1): Dressing {
         rnd() * 6.28,
         0.7 + rnd() * 0.8,
       ]);
-    else if (s < 10 && rnd() < 0.35)
-      put(`prop_ice_shards_${Math.floor(rnd() * 2)}`, [x, y, z, rnd() * 6.28, 0.8 + rnd() * 0.6]);
-    else if (s < 14)
+    else if (s < 10 && rnd() < scatterTheme.shards)
+      put(`prop_${scatterTheme.shardSwatch}_shards_${Math.floor(rnd() * 2)}`, [
+        x,
+        y,
+        z,
+        rnd() * 6.28,
+        0.8 + rnd() * 0.6,
+      ]);
+    else if (s < 14 && rnd() < scatterTheme.drifts)
       put(`prop_snow_drift_${Math.floor(rnd() * 2)}`, [x, y, z, rnd() * 6.28, 0.8 + rnd() * 0.7]);
   }
   // Lamps along each base's approach (both sides of the line from the flag outwards).
   for (const [bx, bz] of bases) {
-    const dir = Math.sign(-bz) || 1;
+    // Toward the map centre, whichever way the bases face.
+    const len = Math.hypot(bx, bz) || 1;
+    const ux = -bx / len;
+    const uz = -bz / len;
     for (let i = 0; i < 6; i++) {
       for (const side of [-1, 1]) {
-        const x = bx + side * 14;
-        const z = bz + dir * (70 + i * 22);
+        const along = 70 + i * 22;
+        const x = bx + ux * along - uz * side * 14;
+        const z = bz + uz * along + ux * side * 14;
         put('prop_lamp_post', [x, hf.sample(x, z), z, 0, 1]);
       }
     }
@@ -410,6 +425,8 @@ export function createDressing(map: LoadedMap, density = 1): Dressing {
     prop_boulder_2: () => props.boulder(mats, 2),
     prop_ice_shards_0: () => props.iceShards(mats, 0),
     prop_ice_shards_1: () => props.iceShards(mats, 1),
+    prop_crystal_shards_0: () => props.crystalShards(mats, 0),
+    prop_crystal_shards_1: () => props.crystalShards(mats, 1),
     prop_snow_drift_0: () => props.snowDrift(mats, 0),
     prop_snow_drift_1: () => props.snowDrift(mats, 1),
     prop_lamp_post: () => props.lampPost(mats),

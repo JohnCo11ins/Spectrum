@@ -124,6 +124,37 @@ export interface RtcMsg {
   /** SDP or ICE candidate JSON. */
   data: string;
 }
+/**
+ * Quick chat (Sprint 9): a fixed line by key, so it needs no moderation and every player
+ * reads it in their own language (client string table `chat.q.<key>`).
+ */
+export const QUICK_CHAT = [
+  'needHelp',
+  'flagTaken',
+  'attacking',
+  'defending',
+  'carrierHere',
+  'genDown',
+  'onMyWay',
+  'thanks',
+  'niceShot',
+  'sorry',
+] as const;
+export type QuickKey = (typeof QUICK_CHAT)[number];
+export interface QuickMsg {
+  t: 'quick';
+  key: QuickKey;
+}
+/** A world ping (Sprint 9), shown to the team on screen, compass and command map. */
+export const MARK_KINDS = ['here', 'enemy', 'danger'] as const;
+export type MarkKind = (typeof MARK_KINDS)[number];
+export interface MarkMsg {
+  t: 'mark';
+  x: number;
+  y: number;
+  z: number;
+  kind: MarkKind;
+}
 export const CHAT_MAX = 120;
 export const RTC_DATA_MAX = 8192;
 
@@ -140,7 +171,9 @@ export type ClientMsg =
   | ReportMsg
   | VoteKickMsg
   | VoiceMsg
-  | RtcMsg;
+  | RtcMsg
+  | QuickMsg
+  | MarkMsg;
 
 // ---- server -> client ----
 export interface WelcomeMsg {
@@ -168,6 +201,12 @@ export interface WelcomeMsg {
   range?: boolean;
   /** Maps in the end-of-match vote. */
   mapPool: string[];
+  /**
+   * Input pool (Sprint 9). Aim assist works only on 'controller' servers, so a controller
+   * never gets help against mouse players. 'new' marks a protected new-player server.
+   */
+  inputPool?: 'mixed' | 'controller';
+  newPlayers?: boolean;
 }
 export interface RejectMsg {
   t: 'reject';
@@ -265,7 +304,15 @@ export type GameEvent =
   /** A vehicle came off a Launch Pad (by: who asked), or was destroyed (by: who did it). */
   | { k: 'vehicle'; id: number; kind: number; action: 'spawn' | 'destroyed'; by: number }
   /** A player got into (seat >= 0) or out of (seat -1) a vehicle. */
-  | { k: 'seat'; id: number; vehicle: number; seat: number };
+  | { k: 'seat'; id: number; vehicle: number; seat: number }
+  /** Arena: a round froze (everyone respawned in loadout row `loadout`), went live or ended. */
+  | {
+      k: 'round';
+      round: number;
+      state: 'freeze' | 'live' | 'end';
+      winner: 0 | 1 | -1;
+      loadout: number;
+    };
 
 export interface EventsMsg {
   t: 'events';
@@ -283,6 +330,19 @@ export interface ChatOutMsg {
   from: number;
   text: string;
   team: boolean;
+}
+export interface QuickOutMsg {
+  t: 'quick';
+  from: number;
+  key: QuickKey;
+}
+export interface MarkOutMsg {
+  t: 'mark';
+  from: number;
+  x: number;
+  y: number;
+  z: number;
+  kind: MarkKind;
 }
 export interface RtcOutMsg {
   t: 'rtc';
@@ -311,6 +371,8 @@ export interface VoteKickStateMsg {
 export type ServerMsg =
   | WelcomeMsg
   | ChatOutMsg
+  | QuickOutMsg
+  | MarkOutMsg
   | RtcOutMsg
   | VoicePeersMsg
   | VoteKickStateMsg
@@ -390,6 +452,20 @@ export function decodeClient(raw: string): ClientMsg | null {
     case 'chat':
       return typeof o.text === 'string' && o.text.length <= CHAT_MAX * 2
         ? { t: 'chat', text: o.text, team: o.team === true }
+        : null;
+    case 'quick':
+      return (QUICK_CHAT as readonly unknown[]).includes(o.key)
+        ? { t: 'quick', key: o.key as QuickKey }
+        : null;
+    case 'mark':
+      return isNum(o.x) &&
+        isNum(o.y) &&
+        isNum(o.z) &&
+        Math.abs(o.x) < 1e5 &&
+        Math.abs(o.y) < 1e5 &&
+        Math.abs(o.z) < 1e5 &&
+        (MARK_KINDS as readonly unknown[]).includes(o.kind)
+        ? { t: 'mark', x: o.x, y: o.y, z: o.z, kind: o.kind as MarkKind }
         : null;
     case 'report':
       return isNum(o.target) &&

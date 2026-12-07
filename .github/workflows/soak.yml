@@ -1,0 +1,43 @@
+# Gate 4: 64-player official servers run 4+ hours without crashes or memory growth.
+# Weekly (and on demand): four hours of 64 players, six networked clients at 150 ms, matches
+# cycling. Judges crashes, connections, players held and memory; tick and bandwidth figures are
+# reported (the nightly 10-minute ctf-match-64 gates those).
+name: Soak
+
+on:
+  schedule:
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: Hours to run
+        default: '4'
+
+permissions:
+  contents: read
+
+jobs:
+  ctf-64-hours:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @spectrum/server
+      - run: MATCH_SECONDS=$(( ${HOURS:-4} * 3600 )) npm run test:match
+        env:
+          HOURS: ${{ inputs.hours }}
+          MATCH_PLAYERS: '64'
+          MATCH_LAG: '150'
+      - run: cat artifacts/match-test.md >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: soak-64-${{ github.run_number }}
+          path: artifacts/
+          retention-days: 90

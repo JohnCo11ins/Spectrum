@@ -29,6 +29,8 @@ function newServer(flags?: Flags): { s: GameServer; events: GameEvent[] } {
   const s = new GameServer({
     port: 0,
     mapId: 'ctf_frostline',
+    // The scripted positions are on the authored (32-player) layout.
+    net: { maxPlayers: 32 },
     ctf: { warmupSeconds: 0, minPlayersToStart: 1 },
     onEvent: (e) => events.push(e),
     ...(flags ? { flags } : {}),

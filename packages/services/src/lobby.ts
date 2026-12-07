@@ -28,7 +28,17 @@ export interface ServerStatus {
   secondsLeft: number;
   /** Passworded community servers are listed but quick play skips them. */
   passworded?: boolean;
+  /** Matchmaking pool (Sprint 9): standard, new (protected new players) or controller. */
+  pool?: Pool;
 }
+
+export const POOLS = ['standard', 'new', 'controller'] as const;
+export type Pool = (typeof POOLS)[number];
+/**
+ * Accounts with fewer full matches than this play in the protected new-player pool (the
+ * guide asks for the first 10-20). Veterans are never matched into it.
+ */
+export const NEW_PLAYER_MATCHES = 15;
 
 export interface ServerEntry extends ServerStatus {
   id: string;
@@ -228,6 +238,8 @@ export interface QuickPlayRequest {
   region?: string;
   protocol: number;
   size: number;
+  /** Pool to match in (default standard). */
+  pool?: Pool;
 }
 
 /**
@@ -249,6 +261,7 @@ export function pickServer(
         !e.community &&
         !e.passworded &&
         e.protocol === req.protocol &&
+        (e.pool ?? 'standard') === (req.pool ?? 'standard') &&
         e.phase !== 'ended' &&
         (e.phase !== 'playing' || e.secondsLeft === 0 || e.secondsLeft > 120) &&
         reg.room(e, nowMs) >= req.size,

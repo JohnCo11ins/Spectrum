@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n/index.js';
 import {
   FlagState,
   StructureKind,
@@ -99,6 +100,8 @@ export class MatchHud {
   });
   private arcs = el('damage-arcs');
   private toasts = el('toasts');
+  /** Arena: the current round and its state (null on CTF maps). */
+  arena: { round: number; state: 'freeze' | 'live' | 'end' } | null = null;
   private board = bind(el('scoreboard'));
   private boardT = 0;
   private vote = bind(el('map-vote'));
@@ -150,15 +153,23 @@ export class MatchHud {
           ? m.winner === -1 || m.winner === undefined
             ? 'DRAW'
             : `${names[m.winner]!.toUpperCase()} WIN`
-          : clock,
+          : this.arena && this.arena.round > 0
+            ? `R${this.arena.round}${this.arena.state === 'freeze' ? ` · ${tr('arena.getReady')}` : ''} · ${clock}`
+            : clock,
     );
-    this.limit.text(`first to ${m.captureLimit}`);
+    this.limit.text(`first to ${m.captureLimit}${this.arena ? ' rounds' : ''}`);
     for (const t of [0, 1] as const) {
       const side = this.sides[t];
       const f = flags[t];
       side.bound.cls('mine', t === myTeam);
       side.name.text(names[t] ?? '');
       side.score.text(m.captures[t] ?? 0);
+      if (this.arena) {
+        // No flags or generators in Arena.
+        side.flag.text('').cls('alert', false);
+        side.power.text('').cls('alert', false);
+        continue;
+      }
       side.flag
         .text(`⚑ ${f ? FLAG_TEXT[f.state] : ''}`)
         .cls('alert', !!f && f.state !== FlagState.Home);
@@ -260,7 +271,7 @@ export class MatchHud {
         )
         .join('');
       return `<div class="sb-team" style="--team:${hex(t)}"><div class="sb-head">${names[t]} <b>${captures[t] ?? 0}</b></div>
-        <table><tr><th>Player</th><th>Score</th><th>K/D</th><th>Caps</th><th>Ret</th><th>Rep</th><th>Dest</th><th>Ping</th></tr>${body}</table></div>`;
+        <table><tr><th>Player</th><th>Score</th><th>K/D</th><th>${this.arena ? tr('arena.rounds') : 'Caps'}</th><th>Ret</th><th>Rep</th><th>Dest</th><th>Ping</th></tr>${body}</table></div>`;
     });
     this.board.html(cols.join(''));
   }

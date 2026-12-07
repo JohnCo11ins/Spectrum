@@ -6,6 +6,7 @@ import {
   withSlot,
   type InputFrame,
 } from '@spectrum/core';
+import { DEFAULT_BINDINGS, type Action, type Bindings } from './bindings.js';
 
 /**
  * Keyboard and mouse state, sampled into one InputFrame per 60 Hz tick.
@@ -20,6 +21,13 @@ import {
  * Y next weapon, Start loadout menu, Back scoreboard, d-pad and A/B in menus. Button presses
  * arrive as edge-triggered codes like `Pad0` (button 0) in `pressed`.
  */
+/** D-pad buttons for actions with no other controller button (W3C standard mapping). */
+const PAD_ACTIONS: Partial<Record<Action, string>> = {
+  quickChat: 'Pad12',
+  ping: 'Pad14',
+  map: 'Pad15',
+};
+
 export class Controls {
   yaw = 0;
   pitch = 0;
@@ -39,6 +47,13 @@ export class Controls {
   padSensitivity = 3.2;
   /** True while a controller was the last device used (menus show pad glyphs). */
   usingPad = false;
+  /** Key bindings (Settings → Key bindings). */
+  bindings: Bindings = DEFAULT_BINDINGS;
+  /**
+   * Aim assist for controllers: while it returns a slowdown (0 to 1) the right stick turns
+   * that much slower (the crosshair "sticks" near a target). Only set in controller pools.
+   */
+  aimFriction: (() => number) | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     addEventListener('keydown', (e) => {
@@ -53,7 +68,9 @@ export class Controls {
       this.mouse = 0;
     });
     addEventListener('mousedown', (e) => {
-      if (this.locked) this.mouse |= 1 << e.button;
+      if (!this.locked) return;
+      this.mouse |= 1 << e.button;
+      this.pressed.add(`Mouse${e.button}`);
     });
     addEventListener('mouseup', (e) => (this.mouse &= ~(1 << e.button)));
     addEventListener('contextmenu', (e) => this.locked && e.preventDefault());
@@ -98,10 +115,11 @@ export class Controls {
     let b = 0;
     if (!menuOpen) {
       // Cubic response curve: fine aim near the centre, fast turns at the edge.
-      this.yaw -= rx * rx * rx * this.padSensitivity * dt * 1.6;
+      const slow = 1 - Math.min(0.6, Math.max(0, this.aimFriction?.() ?? 0));
+      this.yaw -= rx * rx * rx * this.padSensitivity * dt * 1.6 * slow;
       this.pitch = Math.max(
         -1.55,
-        Math.min(1.55, this.pitch - ry * ry * ry * this.padSensitivity * dt),
+        Math.min(1.55, this.pitch - ry * ry * ry * this.padSensitivity * dt * slow),
       );
       if (held[0]) b |= Btn.Ski;
       if (held[1]) b |= Btn.Jump;
@@ -116,6 +134,26 @@ export class Controls {
 
   get locked(): boolean {
     return document.pointerLockElement === this.canvas;
+  }
+
+  /** An action's key or button is held right now. */
+  down(a: Action): boolean {
+    for (const c of this.bindings[a]) {
+      if (c.startsWith('Mouse')) {
+        if (this.mouse & (1 << Number(c.slice(5)))) return true;
+      } else if (this.keys.has(c)) return true;
+    }
+    return false;
+  }
+
+  /** Take an edge-triggered press of an action's key (true once per press). */
+  takeAction(a: Action): boolean {
+    let hit = false;
+    // Controller: the D-pad does team communication (standard mapping 12-15).
+    const pad = PAD_ACTIONS[a];
+    if (pad && this.pressed.delete(pad)) hit = true;
+    for (const c of this.bindings[a]) if (this.pressed.delete(c)) hit = true;
+    return hit;
   }
 
   /** Take an edge-triggered key press (true once per press). */
@@ -134,24 +172,24 @@ export class Controls {
 
   /** Build the next input frame. With the mouse released, only the view is sent. */
   sample(idle = false): InputFrame {
-    const k = this.keys;
     const pad = idle ? null : this.pad;
     const active = (this.locked || pad !== null) && !idle;
     let mx = 0;
     let my = 0;
     let b = 0;
     if (active) {
-      if (k.has('KeyW')) my += 1;
-      if (k.has('KeyS')) my -= 1;
-      if (k.has('KeyD')) mx += 1;
-      if (k.has('KeyA')) mx -= 1;
-      if (k.has('Space')) b |= Btn.Ski;
-      if (k.has('ShiftLeft') || this.mouse & 4) b |= Btn.Jet;
-      if (k.has('KeyC')) b |= Btn.Jump;
-      if (this.mouse & 1) b |= Btn.Fire;
-      if (k.has('KeyE')) b |= Btn.Use;
-      if (k.has('KeyG') || this.mouse & 2) b |= Btn.AltFire;
-      for (let i = 0; i < this.slotCount; i++) if (k.has(`Digit${i + 1}`)) this.slot = i;
+      if (this.down('forward')) my += 1;
+      if (this.down('back')) my -= 1;
+      if (this.down('right')) mx += 1;
+      if (this.down('left')) mx -= 1;
+      if (this.down('ski')) b |= Btn.Ski;
+      if (this.down('jet')) b |= Btn.Jet;
+      if (this.down('jump')) b |= Btn.Jump;
+      if (this.down('fire')) b |= Btn.Fire;
+      if (this.down('use')) b |= Btn.Use;
+      if (this.down('grenade')) b |= Btn.AltFire;
+      const slots: Action[] = ['weapon1', 'weapon2', 'weapon3', 'weapon4'];
+      for (let i = 0; i < Math.min(this.slotCount, 4); i++) if (this.down(slots[i]!)) this.slot = i;
     }
     if (pad) {
       mx += pad.move[0];

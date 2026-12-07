@@ -46,6 +46,33 @@ async function room(n: number) {
 const of = <T extends ServerMsg['t']>(b: BotClient, t: T) =>
   b.social.filter((m) => m.t === t) as Extract<ServerMsg, { t: T }>[];
 
+describe('quick chat and pings (Sprint 9)', () => {
+  it('reach the team only, by key and position; bad keys and off-map pings are dropped', async () => {
+    const { list, team } = await room(4);
+    const [a, ...rest] = list as [BotClient, ...BotClient[]];
+    const mate = rest.find((b) => team(b) === team(a))!;
+    const foe = rest.find((b) => team(b) !== team(a))!;
+    a.send({ t: 'quick', key: 'needHelp' });
+    a.send({ t: 'mark', x: 10, y: 5, z: -20, kind: 'enemy' });
+    await until(() => of(mate, 'mark').length === 1, 2000, 'team ping');
+    expect(of(mate, 'quick')[0]).toMatchObject({ from: a.playerId, key: 'needHelp' });
+    expect(of(mate, 'mark')[0]).toMatchObject({ from: a.playerId, x: 10, z: -20, kind: 'enemy' });
+    // Pings are rate limited (one per 0.75 s) and must be on the map.
+    a.send({ t: 'mark', x: 11, y: 5, z: -20, kind: 'here' });
+    await new Promise((r) => setTimeout(r, 800));
+    a.send({ t: 'mark', x: 1e4, y: 0, z: 0, kind: 'here' });
+    (a as unknown as { ws: { send(s: string): void } }).ws.send(
+      JSON.stringify({ t: 'quick', key: '<script>' }),
+    );
+    a.send({ t: 'chat', text: 'marker', team: true });
+    await until(() => of(mate, 'chat').length === 1, 2000, 'marker chat');
+    expect(of(mate, 'mark')).toHaveLength(1);
+    expect(of(mate, 'quick')).toHaveLength(1);
+    expect(of(foe, 'quick')).toHaveLength(0);
+    expect(of(foe, 'mark')).toHaveLength(0);
+  });
+});
+
 describe('chat', () => {
   it('team chat reaches the team, all chat everyone; text is cleaned and rate limited', async () => {
     const { list, team } = await room(4);

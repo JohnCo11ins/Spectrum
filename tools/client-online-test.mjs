@@ -110,10 +110,11 @@ async function openPage(name) {
   await page.waitForFunction(() => window.__spectrum?.ready, null, { timeout: 60000 });
   return page;
 }
-// In the match: connected, and the server's map (Frostline) loaded in place of the menu's.
+// In the match: connected, and the server's map (Frostline, sized for its 64 slots) loaded in
+// place of the menu's.
 const inMatch = (page, timeout) =>
   page.waitForFunction(
-    () => window.__spectrum?.connected && window.__spectrum.map === 'ctf_frostline',
+    () => window.__spectrum?.connected && window.__spectrum.map === 'ctf_frostline@64',
     null,
     { timeout },
   );

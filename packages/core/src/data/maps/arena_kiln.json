@@ -1,0 +1,193 @@
+{
+  "id": "arena_kiln",
+  "name": "Kiln",
+  "theme": "ember",
+  "description": "Arena map, a sunken volcanic bowl 500 m across. Teams start on opposite rims; the floor is open but for the Chimney and a ring of basalt cover, so the fight is about who controls the high lip.",
+  "modes": ["arena"],
+  "mirrorBaseName": "South Rim",
+  "terrain": {
+    "seed": 3301,
+    "size": 800,
+    "cell": 4,
+    "symmetry": "point",
+    "base": {
+      "height": 20,
+      "amplitude": 5,
+      "wavelength": 160,
+      "octaves": 3
+    },
+    "border": {
+      "width": 130,
+      "height": 170,
+      "corner": 200
+    },
+    "features": [
+      {
+        "type": "plateau",
+        "x": 0,
+        "z": -250,
+        "radius": 34,
+        "falloff": 50,
+        "height": 46
+      },
+      {
+        "type": "plateau",
+        "x": 0,
+        "z": 0,
+        "radius": 120,
+        "falloff": 90,
+        "height": 8
+      },
+      {
+        "type": "slope",
+        "x": -90,
+        "z": -210,
+        "yawDeg": 60,
+        "width": 26,
+        "length": 110,
+        "angleDeg": -14,
+        "baseHeight": 44,
+        "falloff": 18
+      },
+      {
+        "type": "kicker",
+        "x": 60,
+        "z": -140,
+        "yawDeg": 100,
+        "width": 12,
+        "length": 10,
+        "height": 3
+      },
+      {
+        "type": "kicker",
+        "x": -130,
+        "z": -60,
+        "yawDeg": 70,
+        "width": 12,
+        "length": 10,
+        "height": 2.5
+      }
+    ]
+  },
+  "props": [
+    {
+      "name": "Chimney",
+      "position": [0, 0, 0],
+      "size": [10, 34, 10],
+      "yawDeg": 15
+    },
+    {
+      "name": "BasaltA",
+      "position": [60, 0, -50],
+      "size": [8, 7, 6],
+      "yawDeg": 30
+    },
+    {
+      "name": "BasaltB",
+      "position": [-70, 0, -30],
+      "size": [10, 6, 6],
+      "yawDeg": 70
+    },
+    {
+      "name": "BasaltC",
+      "position": [20, 0, -95],
+      "size": [12, 5, 4],
+      "yawDeg": 10
+    },
+    {
+      "name": "BasaltD",
+      "position": [-25, 0, -60],
+      "size": [6, 9, 6],
+      "yawDeg": 45
+    }
+  ],
+  "landmarks": [
+    {
+      "name": "The Chimney",
+      "x": 0,
+      "z": 0
+    },
+    {
+      "name": "Basalt Ring",
+      "x": 60,
+      "z": -50
+    }
+  ],
+  "botRoutes": [
+    {
+      "name": "West",
+      "points": [
+        [0, -250],
+        [-60, -200],
+        [-110, -100],
+        [-70, -20],
+        [-60, 40],
+        [-90, 110],
+        [-60, 200],
+        [0, 250]
+      ]
+    },
+    {
+      "name": "Centre",
+      "points": [
+        [0, -250],
+        [0, -190],
+        [20, -95],
+        [-20, -20],
+        [20, 20],
+        [-20, 95],
+        [0, 190],
+        [0, 250]
+      ]
+    },
+    {
+      "name": "East",
+      "points": [
+        [0, -250],
+        [60, -200],
+        [90, -110],
+        [60, -40],
+        [70, 20],
+        [110, 100],
+        [60, 200],
+        [0, 250]
+      ]
+    }
+  ],
+  "bases": [
+    {
+      "team": 0,
+      "name": "North Rim",
+      "center": [0, -250],
+      "blocks": [
+        {
+          "name": "RimWallL",
+          "position": [-32, 0, -220],
+          "size": [16, 4, 2]
+        },
+        {
+          "name": "RimWallR",
+          "position": [32, 0, -220],
+          "size": [16, 4, 2]
+        },
+        {
+          "name": "RimHut",
+          "position": [0, 0, -270],
+          "size": [14, 6, 8]
+        }
+      ],
+      "spawns": [
+        [-27, -256],
+        [-9, -256],
+        [9, -256],
+        [27, -256],
+        [-27, -266],
+        [-9, -266],
+        [9, -266],
+        [27, -266],
+        [-18, -276],
+        [18, -276]
+      ]
+    }
+  ]
+}

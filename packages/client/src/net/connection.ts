@@ -74,8 +74,9 @@ export class Connection {
   onResult: (m: ActionResultMsg) => void = () => {};
   onMap: (m: MapMsg) => void = () => {};
   /** Chat, vote-kick state, voice peers and voice signalling (Sprint 8). */
-  onSocial: (m: Extract<ServerMsg, { t: 'chat' | 'votekick' | 'voicePeers' | 'rtc' }>) => void =
-    () => {};
+  onSocial: (
+    m: Extract<ServerMsg, { t: 'chat' | 'votekick' | 'voicePeers' | 'rtc' | 'quick' | 'mark' }>,
+  ) => void = () => {};
   match: MatchMsg | null = null;
   scores: ScoresMsg | null = null;
   private decoder = new SnapshotDecoder();
@@ -205,6 +206,8 @@ export class Connection {
         this.onMap(msg);
         break;
       case 'chat':
+      case 'quick':
+      case 'mark':
       case 'votekick':
       case 'voicePeers':
       case 'rtc':

@@ -1,0 +1,419 @@
+{
+  "id": "ctf_duskreach",
+  "name": "Duskreach",
+  "theme": "dusk",
+  "description": "Twilight CTF map, 2.1 km of playable ground, point-symmetric. A high mesa split by canyons: the West Canyon is a sheltered ski line, the Rift is a narrow cliff-walled shortcut, and the Reach is an exposed ridge over the centre. Bases 1.4 km apart.",
+  "modes": ["ctf"],
+  "mirrorBaseName": "Starfall",
+  "terrain": {
+    "seed": 9034,
+    "size": 2560,
+    "cell": 5,
+    "symmetry": "point",
+    "base": {
+      "height": 60,
+      "amplitude": 12,
+      "wavelength": 300,
+      "octaves": 5
+    },
+    "border": {
+      "width": 240,
+      "height": 300,
+      "corner": 560
+    },
+    "features": [
+      {
+        "type": "plateau",
+        "x": 0,
+        "z": -760,
+        "radius": 78,
+        "falloff": 130,
+        "height": 86,
+        "followBase": true
+      },
+      {
+        "type": "trench",
+        "points": [
+          [-150, -640],
+          [-380, -440],
+          [-430, -140],
+          [-320, 60]
+        ],
+        "width": 54,
+        "floor": 22,
+        "falloff": 22
+      },
+      {
+        "type": "skiRun",
+        "points": [
+          [-150, -640],
+          [-380, -440],
+          [-430, -140],
+          [-320, 60]
+        ],
+        "width": 40,
+        "depth": 6,
+        "startHeight": 40,
+        "endHeight": 20,
+        "rollerAmplitude": 2.5,
+        "rollerWavelength": 70,
+        "falloff": 20
+      },
+      {
+        "type": "trench",
+        "points": [
+          [170, -560],
+          [260, -320],
+          [210, -60]
+        ],
+        "width": 18,
+        "floor": 30,
+        "falloff": 6
+      },
+      {
+        "type": "skiRun",
+        "points": [
+          [0, -690],
+          [0, -360],
+          [0, 0]
+        ],
+        "width": 36,
+        "depth": -8,
+        "startHeight": 86,
+        "endHeight": 100,
+        "rollerAmplitude": 2,
+        "rollerWavelength": 100,
+        "falloff": 60
+      },
+      {
+        "type": "plateau",
+        "x": 0,
+        "z": 0,
+        "radius": 40,
+        "falloff": 70,
+        "height": 104
+      },
+      {
+        "type": "kicker",
+        "x": -405,
+        "z": -330,
+        "yawDeg": -105,
+        "width": 14,
+        "length": 12,
+        "height": 3.5
+      },
+      {
+        "type": "kicker",
+        "x": -420,
+        "z": -180,
+        "yawDeg": -95,
+        "width": 14,
+        "length": 12,
+        "height": 3
+      }
+    ]
+  },
+  "props": [
+    {
+      "name": "Gloamshard",
+      "position": [0, 0, 0],
+      "size": [8, 52, 8],
+      "yawDeg": 30
+    },
+    {
+      "name": "ReachGate",
+      "position": [0, 0, -380],
+      "size": [24, 9, 3]
+    },
+    {
+      "name": "CanyonArch",
+      "position": [-380, 14, -440],
+      "size": [20, 3, 4],
+      "yawDeg": -40
+    },
+    {
+      "name": "RiftPillar",
+      "position": [260, 0, -320],
+      "size": [6, 18, 6],
+      "yawDeg": 20
+    },
+    {
+      "name": "PrismRock",
+      "position": [-440, 0, -230],
+      "size": [8, 16, 7],
+      "yawDeg": 25
+    },
+    {
+      "name": "MesaCover",
+      "position": [120, 0, -120],
+      "size": [14, 5, 4],
+      "yawDeg": 70
+    },
+    {
+      "name": "MesaCover2",
+      "position": [-150, 0, -60],
+      "size": [12, 5, 4],
+      "yawDeg": 20
+    }
+  ],
+  "landmarks": [
+    {
+      "name": "Gloamshard",
+      "x": 0,
+      "z": 0
+    },
+    {
+      "name": "Reach Gate",
+      "x": 0,
+      "z": -380
+    },
+    {
+      "name": "Canyon Arch",
+      "x": -380,
+      "z": -440
+    },
+    {
+      "name": "The Rift",
+      "x": 240,
+      "z": -300
+    },
+    {
+      "name": "Prism Rock",
+      "x": -440,
+      "z": -230
+    },
+    {
+      "name": "Canyon Mouth",
+      "x": -320,
+      "z": 60
+    }
+  ],
+  "botRoutes": [
+    {
+      "name": "West",
+      "points": [
+        [0, -760],
+        [-150, -640],
+        [-380, -440],
+        [-430, -140],
+        [-320, 60],
+        [-210, 60],
+        [-260, 320],
+        [-170, 560],
+        [0, 760]
+      ]
+    },
+    {
+      "name": "Centre",
+      "points": [
+        [0, -760],
+        [0, -690],
+        [0, -380],
+        [-30, -90],
+        [0, 0],
+        [30, 90],
+        [0, 380],
+        [0, 690],
+        [0, 760]
+      ]
+    },
+    {
+      "name": "East",
+      "points": [
+        [0, -760],
+        [170, -560],
+        [260, -320],
+        [210, -60],
+        [320, -60],
+        [430, 140],
+        [380, 440],
+        [150, 640],
+        [0, 760]
+      ]
+    }
+  ],
+  "bases": [
+    {
+      "team": 0,
+      "name": "Gloamspire",
+      "center": [0, -760],
+      "blocks": [
+        {
+          "name": "Keep",
+          "position": [0, 0, -792],
+          "size": [26, 16, 18]
+        },
+        {
+          "name": "KeepDeck",
+          "position": [0, 16, -792],
+          "size": [30, 1, 22]
+        },
+        {
+          "name": "FlagPad",
+          "position": [0, 0, -716],
+          "size": [9, 1, 9]
+        },
+        {
+          "name": "GenWallBack",
+          "position": [-42, 0, -790],
+          "size": [22, 8, 2]
+        },
+        {
+          "name": "GenWallWest",
+          "position": [-52, 0, -780],
+          "size": [2, 8, 18]
+        },
+        {
+          "name": "GenWallEast",
+          "position": [-32, 0, -780],
+          "size": [2, 8, 18]
+        },
+        {
+          "name": "GenWallFrontL",
+          "position": [-49, 0, -771],
+          "size": [8, 8, 2]
+        },
+        {
+          "name": "GenWallFrontR",
+          "position": [-35, 0, -771],
+          "size": [8, 8, 2]
+        },
+        {
+          "name": "GenRoof",
+          "position": [-42, 8, -780],
+          "size": [22, 1, 22]
+        },
+        {
+          "name": "ArmoryPillarNW",
+          "position": [35, 0, -787],
+          "size": [1.5, 6, 1.5]
+        },
+        {
+          "name": "ArmoryPillarNE",
+          "position": [49, 0, -787],
+          "size": [1.5, 6, 1.5]
+        },
+        {
+          "name": "ArmoryPillarSW",
+          "position": [35, 0, -773],
+          "size": [1.5, 6, 1.5]
+        },
+        {
+          "name": "ArmoryPillarSE",
+          "position": [49, 0, -773],
+          "size": [1.5, 6, 1.5]
+        },
+        {
+          "name": "ArmoryRoof",
+          "position": [42, 6, -780],
+          "size": [17, 1, 17]
+        },
+        {
+          "name": "TurretPylon",
+          "position": [28, 0, -715],
+          "size": [4, 9, 4]
+        },
+        {
+          "name": "SensorMast",
+          "position": [-30, 0, -722],
+          "size": [3, 3, 3]
+        },
+        {
+          "name": "BunkerWest",
+          "position": [-70, 0, -740],
+          "size": [12, 4, 6],
+          "yawDeg": 20
+        },
+        {
+          "name": "BunkerEast",
+          "position": [70, 0, -740],
+          "size": [12, 4, 6],
+          "yawDeg": -20
+        }
+      ],
+      "spawns": [
+        [-20, -820],
+        [20, -820],
+        [-21, -802],
+        [21, -802],
+        [-22, -784],
+        [22, -784],
+        [-24, -768],
+        [24, -768],
+        [-8, -825],
+        [8, -825],
+        [-14, -838],
+        [14, -838]
+      ],
+      "structures": [
+        {
+          "kind": "flag",
+          "position": [0, 0, -716],
+          "on": "FlagPad"
+        },
+        {
+          "kind": "generator",
+          "position": [-42, 0, -783]
+        },
+        {
+          "kind": "station",
+          "position": [-48, 0, -785],
+          "yawDeg": 90
+        },
+        {
+          "kind": "station",
+          "position": [39, 0, -780],
+          "yawDeg": 90
+        },
+        {
+          "kind": "station",
+          "position": [45, 0, -780],
+          "yawDeg": -90
+        },
+        {
+          "kind": "turret",
+          "position": [0, 0, -792],
+          "on": "KeepDeck"
+        },
+        {
+          "kind": "turret",
+          "position": [28, 0, -715],
+          "on": "TurretPylon"
+        },
+        {
+          "kind": "sensor",
+          "position": [-30, 0, -722],
+          "on": "SensorMast"
+        },
+        {
+          "kind": "launchpad",
+          "position": [84, 0, -770],
+          "yawDeg": 180
+        }
+      ],
+      "noVehicleZones": [
+        [0, -716, 13],
+        [0, -792, 20],
+        [-42, -780, 15],
+        [42, -780, 12]
+      ],
+      "botHints": {
+        "generatorApproach": [
+          [-42, -752],
+          [-42, -768],
+          [-42, -776]
+        ]
+      }
+    }
+  ],
+  "variants": {
+    "16": {
+      "baseShift": 290,
+      "borderWidth": 460
+    },
+    "64": {
+      "baseShift": -130,
+      "borderWidth": 160
+    }
+  }
+}

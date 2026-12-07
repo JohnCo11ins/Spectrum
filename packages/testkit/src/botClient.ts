@@ -5,7 +5,7 @@ import {
   DelayLine,
   FixedStep,
   INPUT_REDUNDANCY,
-  Maps,
+  mapDef,
   PERFECT,
   PROTOCOL_VERSION,
   Predictor,
@@ -63,7 +63,7 @@ const mapCache = new Map<string, { map: LoadedMap; world: MoveWorld }>();
 function getMap(id: string): { map: LoadedMap; world: MoveWorld } {
   let m = mapCache.get(id);
   if (!m) {
-    const def = Maps[id];
+    const def = mapDef(id);
     if (!def) throw new Error(`Bot: unknown map ${id}`);
     const map = loadMap(def);
     m = { map, world: worldFromMap(map) };
@@ -322,7 +322,14 @@ export class BotClient {
 
   private handle(msg: ServerMsg): void {
     // Social and voice messages are kept for tests (chat, votes, voice signalling).
-    if (msg.t === 'chat' || msg.t === 'votekick' || msg.t === 'voicePeers' || msg.t === 'rtc') {
+    if (
+      msg.t === 'chat' ||
+      msg.t === 'quick' ||
+      msg.t === 'mark' ||
+      msg.t === 'votekick' ||
+      msg.t === 'voicePeers' ||
+      msg.t === 'rtc'
+    ) {
       this.social.push(msg);
       if (this.social.length > 200) this.social.shift();
       return;

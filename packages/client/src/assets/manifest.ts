@@ -87,6 +87,14 @@ export const ASSETS: AssetDef[] = [
     build: (m) => props.iceShards(m, v),
   })),
   ...[0, 1].map((v): AssetDef => ({
+    id: `prop_crystal_shards_${v}`,
+    category: 'prop',
+    team: false,
+    budget: B(600, 4, 4, 10),
+    description: 'Crystal outcrop on dark rock (Duskreach)',
+    build: (m) => props.crystalShards(m, v),
+  })),
+  ...[0, 1].map((v): AssetDef => ({
     id: `prop_snow_drift_${v}`,
     category: 'prop',
     team: false,

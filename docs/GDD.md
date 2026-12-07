@@ -264,6 +264,21 @@ Vehicles get you across the map and through a defence. They must never replace i
 
 4v4 to 8v8, small maps without vehicles, rounds with fixed loadouts per round, competitive scoring.
 
+**As built in Sprint 9** (`DT_Arena`, `DT_ArenaLoadouts`, `game/arena.ts`):
+
+- Rounds of elimination: a 6 s freeze (everyone respawns at their side in the round's loadout and
+  nobody can be hurt), then up to 120 s live with **no respawns**. The round goes to the last team
+  standing; at the time limit, to the team with more players alive; otherwise it is a draw.
+- First to 5 rounds wins (at most 9 rounds); the match then ends with the usual winner screen,
+  scoreboard and vote between arena maps.
+- **Fixed loadouts:** everyone plays the same loadout each round, in a rotation of six
+  (Skirmish, Discs Only, Heavy Metal, Long Range, Brawl, Featherweight). No deployables; stations
+  and the loadout menu are refused while a round runs.
+- **Score:** kill 10; each player on the team that takes a round 25, plus 5 for being alive at the
+  end. The scoreboard's Caps column reads Rounds.
+- Round wins travel where CTF captures do (protocol and HUD unchanged); `round` events drive the
+  HUD clock ("ROUND 3 · GET READY") and toasts.
+
 ### Tutorial and Time Trials
 
 Interactive tutorial (walk, ski, jet, land on downslopes, lead a shot, grab a banner). Time-trial
@@ -281,6 +296,27 @@ courses with developer ghosts and leaderboards.
   base: a keep with the flag pad on its deck, a generator hall with one door, an armory with two
   stations, a third station by the generator, two turrets and a sensor mast. Three routes (West,
   Centre around the Spire, East) with landmarks along each.
+- **Sprint 9 CTF maps.** All share Frostline's base kit (keep, generator hall, armory, turrets,
+  sensor, launch pad), so the bases play the same and the terrain does the talking:
+  - **Emberfall** (`ctf_emberfall`, theme ember): 2.4 km. Bases Cinderhold and Ashgate on mesas
+    1.3 km apart above a sunken caldera. West: a long ski run; East: an ash ridge; Centre: down the
+    Ash Ramp past the Ember Stack, crossing a lava ravine.
+  - **Verdance** (`ctf_verdance`, theme grove): 2.8 km, the biggest map. Bases Thornwood and
+    Fernhollow 1.6 km apart. Two long rolling meadows (the fastest ski lines in the game) and a
+    causeway up to Tarn Hill in the middle, with a forested glen beside it.
+  - **Duskreach** (`ctf_duskreach`, theme dusk): 2.56 km. Bases Gloamspire and Starfall 1.4 km
+    apart on a high mesa. West Canyon: a sheltered ski line; the Rift: a cliff-walled shortcut;
+    the Reach: an exposed ridge over the centre to the Gloamshard.
+- **Player-count variants (Sprint 9).** Every CTF map has 16-, 32- and 64-player layouts. The
+  authored map is the 32-player one; `variants` in the map file moves the bases (and their pads)
+  toward or away from the centre and narrows or widens the mountain ring. A server picks the
+  variant for its `maxPlayers` (16 or fewer: `@16`; 33 or more: `@64`), e.g. `ctf_frostline@64`.
+  16-player flags are 40% closer, 64-player flags about 20% further apart.
+- **Arena maps (Sprint 9).** 800 m square, about 500 m playable, spawns and cover only:
+  - **Kiln** (`arena_kiln`, ember): a sunken volcanic bowl; teams start on opposite rims, the
+    floor is open but for the Chimney and a ring of basalt cover.
+  - **Glade** (`arena_glade`, grove): a terraced forest clearing; a high terrace, a ski chute and
+    kickers link the tiers round a sunken glade.
 
 ## 6. Bots
 
@@ -327,13 +363,17 @@ courses with developer ghosts and leaderboards.
 | Vehicle: change seat | 1 to 5 | - |
 | Loadout menu | B | Start |
 | Scoreboard | Tab (hold) | Back / Select (hold) |
-| Quick chat / ping | V / middle mouse | D-pad |
+| Quick chat / ping / command map | Z / F / M | D-pad up / left / right (in quick chat: up next line, down send) |
+| First / third person | V | - |
+| Respawn | R | - |
 | Chat / team chat (online) | Enter / Y | - |
 | Push to talk (team voice) | X (Settings: Z, Caps Lock, Left Alt) | - |
 | Vote yes / no (vote kick) | F9 / F10 | - |
 
-**Development keys** (grey-box builds only; they move to the options menu later): R respawn,
-V first/third person (GDD target: quick chat), F4 free camera, F1 slope bands, F2 net stats,
+Every keyboard and mouse action can be rebound (Settings → Key bindings, two keys each; a key does
+one thing, so binding it moves it off any other action).
+
+**Development keys:** F4 free camera, F1 slope bands, F2 net stats,
 F3 movement debug overlay, F6 network overlay, T tuning console (offline), G race your ghost on route
 maps (GDD target: grenade). Sprint 3 gave 1/2 back to weapon slots; offline, the armor class is now
 picked in the tuning console.
@@ -359,6 +399,33 @@ is a rare, deliberate action (popping off a crest), so it sits under a finger th
 - **Community servers:** players with an account can host their own servers with house rules
   (docs/COMMUNITY_SERVER.md). They are listed in the browser, marked as community, and their
   results don't count.
+
+## 7b. Front end, accessibility and team talk (Sprint 9)
+
+- **Main menu:** Tutorial (the first button until it has been finished or skipped), Play online,
+  Practice, Time trials, Store (placeholder: looks only, after launch), Settings, Controls,
+  Feedback. Profile, quick play, browser and parties are under Play online (7a).
+- **Settings:** language (English, French, German, Spanish); video (quality, FOV 65 to 120);
+  controls (sensitivity, invert, aim assist, key bindings); accessibility (colour-blind correction
+  for protanopia, deuteranopia and tritanopia; subtitles; reduced motion: no speed FOV, landing dip,
+  camera roll or UI animation); audio (master, effects, interface, ambience, music, announcer, voice);
+  HUD (scale, opacity, kill feed, compass, speedometer); crosshair editor (cross, dot, circle or
+  chevron; size, gap, thickness, colour, outline, centre dot) with a live preview.
+- **Aim assist** works only with a controller on controller-pool servers (quick play puts a
+  controller player there). Mouse players never meet it.
+- **Quick chat (Z):** ten fixed lines (Need help, Our flag is taken, Attacking, Defending, Carrier
+  here, Generator down, On my way, Thanks, Nice shot, Sorry) to the team, shown in each reader's
+  language.
+- **Ping (F):** marks the enemy under the crosshair, or the ground; teammates see it on screen,
+  on the compass and on the map for 8 seconds.
+- **Command map (M):** the map from above with bases, flags, teammates and pings; click to ping,
+  shift-click to mark danger.
+- **Announcer and music:** a line for every match event (flags, generators, match start and end,
+  rounds, mid-airs, double kills, last alive), spoken in the player's language and captioned when
+  subtitles are on; a menu theme and a match-start fanfare.
+- **New players:** the tutorial (walk, ski, jet, land on a downslope, lead a shot, grab a flag);
+  then quick play keeps an account in the protected new-player pool for its first 15 matches,
+  with bots filling the teams. A party with one experienced player goes to the standard pool.
 
 ## 8. Presentation
 

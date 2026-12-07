@@ -107,6 +107,44 @@ CREATE TABLE IF NOT EXISTS reports (
   created INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'open'
 );
+CREATE TABLE IF NOT EXISTS trial_times (
+  account INTEGER NOT NULL REFERENCES accounts(id),
+  course TEXT NOT NULL,
+  route TEXT NOT NULL,
+  armor TEXT NOT NULL,
+  ticks INTEGER NOT NULL,
+  ghost TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  PRIMARY KEY (account, course)
+);
+CREATE INDEX IF NOT EXISTS trial_times_rank ON trial_times (course, ticks);
+CREATE TABLE IF NOT EXISTS onboarding_events (
+  client TEXT NOT NULL,
+  event TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  day INTEGER NOT NULL,
+  created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS onboarding_by_event ON onboarding_events (event, day);
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account INTEGER,
+  client TEXT NOT NULL,
+  text TEXT NOT NULL,
+  context TEXT NOT NULL DEFAULT '{}',
+  created INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open'
+);
+CREATE TABLE IF NOT EXISTS crash_events (
+  signature TEXT NOT NULL,
+  client TEXT NOT NULL,
+  day INTEGER NOT NULL,
+  message TEXT NOT NULL,
+  stack TEXT NOT NULL,
+  build TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  PRIMARY KEY (signature, client, day)
+);
 CREATE TABLE IF NOT EXISTS community_keys (
   hash TEXT PRIMARY KEY,
   owner INTEGER NOT NULL REFERENCES accounts(id),
@@ -249,6 +287,212 @@ export class Store {
         )
         .all(limit) as Row[]
     ).map((r) => ({ id: Number(r.id), name: String(r.name), value: Number(r.value) }));
+  }
+
+  // ---------------------------------------------------------------- time trials
+
+  /** Keep a verified run if it beats the player's best on the course. Returns their best. */
+  submitTrial(
+    account: number,
+    course: string,
+    run: { route: string; armor: string; ticks: number; ghost: string },
+  ): { ticks: number; improved: boolean; rank: number } {
+    const prev = this.db
+      .prepare('SELECT ticks FROM trial_times WHERE account = ? AND course = ?')
+      .get(account, course) as Row | undefined;
+    const improved = !prev || run.ticks < Number(prev.ticks);
+    if (improved)
+      this.db
+        .prepare(
+          `INSERT INTO trial_times (account, course, route, armor, ticks, ghost, created)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (account, course) DO UPDATE SET route = excluded.route,
+             armor = excluded.armor, ticks = excluded.ticks, ghost = excluded.ghost,
+             created = excluded.created`,
+        )
+        .run(account, course, run.route, run.armor, run.ticks, run.ghost, now());
+    const ticks = improved ? run.ticks : Number(prev!.ticks);
+    const ahead = this.db
+      .prepare('SELECT COUNT(*) AS n FROM trial_times WHERE course = ? AND ticks < ?')
+      .get(course, ticks) as Row;
+    return { ticks, improved, rank: Number(ahead.n) + 1 };
+  }
+
+  trialBoard(
+    course: string,
+    limit = 20,
+  ): { id: number; name: string; route: string; armor: string; ticks: number }[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT a.id, a.name, t.route, t.armor, t.ticks FROM trial_times t
+           JOIN accounts a ON a.id = t.account
+           WHERE t.course = ? ORDER BY t.ticks ASC, t.created ASC LIMIT ?`,
+        )
+        .all(course, limit) as Row[]
+    ).map((r) => ({
+      id: Number(r.id),
+      name: String(r.name),
+      route: String(r.route),
+      armor: String(r.armor),
+      ticks: Number(r.ticks),
+    }));
+  }
+
+  trialGhost(course: string, account: number): string | undefined {
+    const r = this.db
+      .prepare('SELECT ghost FROM trial_times WHERE course = ? AND account = ?')
+      .get(course, account) as Row | undefined;
+    return r ? String(r.ghost) : undefined;
+  }
+
+  // ---------------------------------------------------------------- alpha: onboarding, feedback, crashes
+
+  addOnboarding(client: string, events: { event: string; detail: string; at: number }[]): void {
+    const ins = this.db.prepare(
+      'INSERT INTO onboarding_events (client, event, detail, day, created) VALUES (?, ?, ?, ?, ?)',
+    );
+    for (const e of events) {
+      const at = Math.floor(e.at / 1000);
+      ins.run(client, e.event, e.detail, Math.floor(at / 86400), at);
+    }
+  }
+
+  /**
+   * Gate 4 numbers: the share of players who start the tutorial and finish it (and where the
+   * rest stop), and day-7 return: of the clients first seen on a day at least a week ago, the
+   * share seen again 7 or more days later.
+   */
+  onboardingReport(today = Math.floor(now() / 86400)): {
+    tutorial: {
+      started: number;
+      finished: number;
+      skipped: number;
+      rate: number;
+      reached: Record<string, number>;
+    };
+    retention: { cohortClients: number; returnedD7: number; d7Rate: number };
+    sessions: number;
+  } {
+    const count = (sql: string, ...a: (string | number)[]) =>
+      Number((this.db.prepare(sql).get(...a) as Row).n);
+    const started = count(
+      "SELECT COUNT(DISTINCT client) AS n FROM onboarding_events WHERE event = 'tutorial_start'",
+    );
+    const finished = count(
+      "SELECT COUNT(DISTINCT client) AS n FROM onboarding_events WHERE event = 'tutorial_done'",
+    );
+    const skipped = count(
+      "SELECT COUNT(DISTINCT client) AS n FROM onboarding_events WHERE event = 'tutorial_skip'",
+    );
+    const reached: Record<string, number> = {};
+    for (const r of this.db
+      .prepare(
+        "SELECT detail, COUNT(DISTINCT client) AS n FROM onboarding_events WHERE event = 'tutorial_step' GROUP BY detail ORDER BY detail",
+      )
+      .all() as Row[])
+      reached[String(r.detail)] = Number(r.n);
+    const firsts = this.db
+      .prepare(
+        "SELECT client, MIN(day) AS first, MAX(day) AS last FROM onboarding_events WHERE event = 'session_start' GROUP BY client",
+      )
+      .all() as Row[];
+    const cohort = firsts.filter((r) => Number(r.first) <= today - 7);
+    const returned = cohort.filter((r) => Number(r.last) >= Number(r.first) + 7).length;
+    return {
+      tutorial: { started, finished, skipped, rate: started ? finished / started : 0, reached },
+      retention: {
+        cohortClients: cohort.length,
+        returnedD7: returned,
+        d7Rate: cohort.length ? returned / cohort.length : 0,
+      },
+      sessions: count("SELECT COUNT(*) AS n FROM onboarding_events WHERE event = 'session_start'"),
+    };
+  }
+
+  addFeedback(account: number | null, client: string, text: string, context: string): number {
+    const r = this.db
+      .prepare(
+        'INSERT INTO feedback (account, client, text, context, created) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(account, client, text, context, now());
+    return Number(r.lastInsertRowid);
+  }
+
+  feedback(
+    limit = 200,
+  ): { id: number; account: number | null; text: string; context: unknown; created: number }[] {
+    return (
+      this.db.prepare('SELECT * FROM feedback ORDER BY id DESC LIMIT ?').all(limit) as Row[]
+    ).map((r) => ({
+      id: Number(r.id),
+      account: r.account === null ? null : Number(r.account),
+      text: String(r.text),
+      context: JSON.parse(String(r.context)) as unknown,
+      created: Number(r.created),
+    }));
+  }
+
+  /** One crash per signature, client and day (a crash loop counts once). */
+  addCrash(c: {
+    signature: string;
+    client: string;
+    message: string;
+    stack: string;
+    build: string;
+  }): void {
+    const t = now();
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO crash_events (signature, client, day, message, stack, build, created)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(c.signature, c.client, Math.floor(t / 86400), c.message, c.stack, c.build, t);
+  }
+
+  /**
+   * Crash bugs by occurrence over the last `days`: the share of active clients (those that
+   * started a session) that hit each signature. Gate 4 wants none above 1%.
+   */
+  crashReport(
+    days = 7,
+    today = Math.floor(now() / 86400),
+  ): {
+    activeClients: number;
+    crashes: {
+      signature: string;
+      message: string;
+      clients: number;
+      occurrence: number;
+      build: string;
+    }[];
+  } {
+    const from = today - days + 1;
+    const active = Number(
+      (
+        this.db
+          .prepare(
+            "SELECT COUNT(DISTINCT client) AS n FROM onboarding_events WHERE event = 'session_start' AND day >= ?",
+          )
+          .get(from) as Row
+      ).n,
+    );
+    const rows = this.db
+      .prepare(
+        `SELECT signature, MAX(message) AS message, MAX(build) AS build, COUNT(DISTINCT client) AS n
+         FROM crash_events WHERE day >= ? GROUP BY signature ORDER BY n DESC LIMIT 100`,
+      )
+      .all(from) as Row[];
+    return {
+      activeClients: active,
+      crashes: rows.map((r) => ({
+        signature: String(r.signature),
+        message: String(r.message),
+        build: String(r.build),
+        clients: Number(r.n),
+        occurrence: active ? Number(r.n) / active : 1,
+      })),
+    };
   }
 
   // ---------------------------------------------------------------- reports

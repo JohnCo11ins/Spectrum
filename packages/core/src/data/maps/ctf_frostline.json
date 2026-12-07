@@ -27,7 +27,8 @@
         "z": -780,
         "radius": 75,
         "falloff": 130,
-        "height": 78
+        "height": 78,
+        "followBase": true
       },
       {
         "type": "skiRun",
@@ -430,5 +431,15 @@
         ]
       }
     }
-  ]
+  ],
+  "variants": {
+    "16": {
+      "baseShift": 300,
+      "borderWidth": 480
+    },
+    "64": {
+      "baseShift": -140,
+      "borderWidth": 150
+    }
+  }
 }

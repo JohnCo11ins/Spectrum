@@ -1,0 +1,200 @@
+{
+  "id": "arena_glade",
+  "name": "Glade",
+  "theme": "grove",
+  "description": "Arena map, a terraced forest clearing. A raised ring of mossy terraces circles a sunken glade; ramps and kickers link the tiers, so chases go round and round and up and down.",
+  "modes": ["arena"],
+  "mirrorBaseName": "Sorrel",
+  "terrain": {
+    "seed": 4417,
+    "size": 800,
+    "cell": 4,
+    "symmetry": "point",
+    "base": {
+      "height": 30,
+      "amplitude": 8,
+      "wavelength": 200,
+      "octaves": 3
+    },
+    "border": {
+      "width": 130,
+      "height": 160,
+      "corner": 220
+    },
+    "features": [
+      {
+        "type": "plateau",
+        "x": 0,
+        "z": -240,
+        "radius": 34,
+        "falloff": 50,
+        "height": 40
+      },
+      {
+        "type": "plateau",
+        "x": 0,
+        "z": 0,
+        "radius": 70,
+        "falloff": 40,
+        "height": 18
+      },
+      {
+        "type": "plateau",
+        "x": -140,
+        "z": -80,
+        "radius": 40,
+        "falloff": 30,
+        "height": 44
+      },
+      {
+        "type": "slope",
+        "x": -140,
+        "z": -30,
+        "yawDeg": -90,
+        "width": 20,
+        "length": 60,
+        "angleDeg": 18,
+        "baseHeight": 24,
+        "falloff": 12
+      },
+      {
+        "type": "skiRun",
+        "points": [
+          [100, -200],
+          [150, -100],
+          [120, 0]
+        ],
+        "width": 26,
+        "depth": 5,
+        "startHeight": 40,
+        "endHeight": 22,
+        "rollerAmplitude": 1.5,
+        "rollerWavelength": 40,
+        "falloff": 20
+      },
+      {
+        "type": "kicker",
+        "x": 140,
+        "z": -120,
+        "yawDeg": 100,
+        "width": 12,
+        "length": 10,
+        "height": 3
+      }
+    ]
+  },
+  "props": [
+    {
+      "name": "GladeStone",
+      "position": [0, 0, 0],
+      "size": [8, 16, 8],
+      "yawDeg": 20
+    },
+    {
+      "name": "TerraceArch",
+      "position": [-140, 0, -80],
+      "size": [16, 8, 3],
+      "yawDeg": 30
+    },
+    {
+      "name": "RootA",
+      "position": [55, 0, -40],
+      "size": [10, 4, 4],
+      "yawDeg": 60
+    },
+    {
+      "name": "RootB",
+      "position": [-40, 0, -55],
+      "size": [9, 5, 4],
+      "yawDeg": 15
+    }
+  ],
+  "landmarks": [
+    {
+      "name": "Glade Stone",
+      "x": 0,
+      "z": 0
+    },
+    {
+      "name": "High Terrace",
+      "x": -140,
+      "z": -80
+    }
+  ],
+  "botRoutes": [
+    {
+      "name": "West",
+      "points": [
+        [0, -240],
+        [-80, -190],
+        [-140, -80],
+        [-120, 20],
+        [-120, 0],
+        [-150, 100],
+        [-100, 200],
+        [0, 240]
+      ]
+    },
+    {
+      "name": "Centre",
+      "points": [
+        [0, -240],
+        [0, -170],
+        [-20, -60],
+        [0, 0],
+        [20, 60],
+        [0, 170],
+        [0, 240]
+      ]
+    },
+    {
+      "name": "East",
+      "points": [
+        [0, -240],
+        [100, -200],
+        [150, -100],
+        [120, 0],
+        [120, -20],
+        [140, 80],
+        [80, 190],
+        [0, 240]
+      ]
+    }
+  ],
+  "bases": [
+    {
+      "team": 0,
+      "name": "Bracken",
+      "center": [0, -240],
+      "blocks": [
+        {
+          "name": "Hedge",
+          "position": [0, 0, -208],
+          "size": [26, 3, 2]
+        },
+        {
+          "name": "LogL",
+          "position": [-40, 0, -228],
+          "size": [3, 3, 14]
+        },
+        {
+          "name": "LogR",
+          "position": [40, 0, -228],
+          "size": [3, 3, 14]
+        }
+      ],
+      "spawns": [
+        [-27, -246],
+        [-9, -246],
+        [9, -246],
+        [27, -246],
+        [-27, -256],
+        [-9, -256],
+        [9, -256],
+        [27, -256],
+        [-18, -266],
+        [18, -266]
+      ]
+    }
+  ]
+}

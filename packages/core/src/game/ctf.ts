@@ -5,7 +5,7 @@ import type { Shot } from '../combat/combat.js';
 import type { Target } from '../combat/projectiles.js';
 import { traceHitscan } from '../combat/hitscan.js';
 import { WEAPONS } from '../combat/weapons.js';
-import { DEPLOYABLES } from '../combat/armor.js';
+import { DEPLOYABLES, type Loadout } from '../combat/armor.js';
 import {
   StructureTable,
   TURRET_NAMES,
@@ -161,7 +161,15 @@ export type CtfEvent =
   | { k: 'structure'; id: number; online: boolean; by: number }
   | { k: 'phase'; phase: MatchPhase }
   /** The end screen is over: load the next map. */
-  | { k: 'nextMap'; mapId: string };
+  | { k: 'nextMap'; mapId: string }
+  /** Arena: a round entered a state (loadout: DT_ArenaLoadouts row index; winner on 'end'). */
+  | {
+      k: 'round';
+      round: number;
+      state: 'freeze' | 'live' | 'end';
+      winner: TeamId | -1;
+      loadout: number;
+    };
 
 export interface PlayerScore {
   score: number;
@@ -249,7 +257,7 @@ export class CtfGame {
     this.updatePower();
   }
 
-  private secs(s: number): number {
+  protected secs(s: number): number {
     return Math.round(s * this.tickRate);
   }
 
@@ -544,6 +552,21 @@ export class CtfGame {
 
   // ------------------------------------------------------------ flags and clock
 
+  /** Whether players can be hurt now (Arena: not during the freeze before a round). */
+  damageOn(): boolean {
+    return true;
+  }
+
+  /** Whether dead players respawn on their timer (Arena: not inside a live round). */
+  canRespawn(): boolean {
+    return true;
+  }
+
+  /** A fixed loadout everyone must use now (Arena rounds), or null for free choice. */
+  forcedLoadout(): Loadout | null {
+    return null;
+  }
+
   /** The flag a player is carrying, if any. */
   carriedBy(id: number): Flag | null {
     return this.flags.find((f) => f.state === FlagState.Carried && f.carrier === id) ?? null;
@@ -561,7 +584,7 @@ export class CtfGame {
     return out;
   }
 
-  private stepClock(players: readonly GamePlayer[], out: CtfEvent[]): void {
+  protected stepClock(players: readonly GamePlayer[], out: CtfEvent[]): void {
     switch (this.phase) {
       case MatchPhase.Warmup:
         if (players.length < this.rules.minPlayersToStart) {

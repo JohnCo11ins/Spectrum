@@ -27,8 +27,11 @@ import {
 import {
   quantizeYaw,
   BUILD_VERSION,
+  ARENA_MAPS,
+  ArenaGame,
   CTF_MAPS,
   CtfBot,
+  isArenaMap,
   botLoadout,
   CtfGame,
   DEPLOYABLES,
@@ -45,6 +48,9 @@ import {
   InputRecorder,
   MATCH_PHASE_NAMES,
   Maps,
+  mapDef,
+  mapIdFor,
+  splitMapId,
   MatchPhase,
   MovementAuthority,
   PROTOCOL_VERSION,
@@ -89,6 +95,7 @@ import {
   type ClientMsg,
   type CtfEvent,
   type CtfRules,
+  type ArenaRules,
   type GameEvent,
   type GamePlayer,
   type Impact,
@@ -96,6 +103,7 @@ import {
   type InputRecording,
   type LoadedMap,
   type Loadout,
+  type MarkKind,
   type MatchMsg,
   type MoveWorld,
   type NetFlag,
@@ -104,6 +112,7 @@ import {
   type NetRow,
   type NetStructure,
   type Projectile,
+  type QuickKey,
   type ServerMsg,
   type Shot,
   type Target,
@@ -117,6 +126,9 @@ import {
 import { VehicleSystem, type Rider, type VehicleHost } from './vehicles.js';
 import { silentLogger, type Logger } from './log.js';
 import { Telemetry, type MatchSummary } from './telemetry.js';
+
+/** Matchmaking pools a server can belong to. */
+export type ServerPool = 'standard' | 'new' | 'controller';
 
 export interface GameServerOptions {
   port?: number;
@@ -141,8 +153,16 @@ export interface GameServerOptions {
   range?: boolean;
   /** Override CTF rules (tests use short matches). */
   ctf?: Partial<CtfRules>;
+  /** Arena rule overrides (arena maps only). */
+  arena?: Partial<ArenaRules>;
   /** Maps in the end-of-match vote (default: every CTF map). */
   mapPool?: string[];
+  /**
+   * Matchmaking pool (Sprint 9): 'new' is the protected new-player pool (quick play sends
+   * accounts with few matches here; bots fill it), 'controller' the controller-only pool
+   * (the only servers where aim assist works). Default 'standard'.
+   */
+  pool?: ServerPool;
   /**
    * Leave out base structures (generators, stations, turrets, sensors; flags stay). The
    * network suite uses it to measure netcode alone: turrets near the spawns push targets
@@ -230,6 +250,8 @@ interface Client {
   /** performance.now() at join (vote-kick eligibility). */
   joinedAt: number;
   chat: ChatGate;
+  /** performance.now() of the last world ping. */
+  lastMark: number;
   /** Voice chat switched on. */
   voice: boolean;
 }
@@ -242,6 +264,9 @@ export interface ServerStats {
   players: number;
   bots: number;
   uptimeSec: number;
+  /** V8 heap in use and resident set (MB): the soak watches them for growth. */
+  heapUsedMB: number;
+  rssMB: number;
   avgTickMs: number;
   /** 99th percentile tick time over the last 600 ticks (10 s). */
   p99TickMs: number;
@@ -393,17 +418,20 @@ export class GameServer {
     this.log = opts.log ?? silentLogger;
     this.clock = new FixedStep(this.net.tickRate);
     this.snapshotEvery = Math.max(1, Math.round(this.net.tickRate / this.net.snapshotRate));
-    const mapId = opts.mapId ?? 'test_terrain';
-    this.mapPool = opts.mapPool ?? (CTF_MAPS.includes(mapId) ? CTF_MAPS : [mapId]);
+    // Player-count variants: a map id without one becomes this server's size (`map@16`).
+    const requested = opts.mapId ?? 'test_terrain';
+    const mapId = this.sized(requested);
+    this.mapPool = (
+      opts.mapPool ??
+      (CTF_MAPS.includes(splitMapId(requested).base)
+        ? CTF_MAPS
+        : ARENA_MAPS.includes(requested)
+          ? ARENA_MAPS
+          : [requested])
+    ).map((id) => this.sized(id));
     this.map = this.loadCached(mapId);
     this.world = worldFromMap(this.map);
-    this.game = new CtfGame(
-      this.gameMap(),
-      this.world,
-      this.net.tickRate,
-      this.mapPool,
-      opts.range ? { ...opts.ctf, ...RANGE_RULES } : opts.ctf,
-    );
+    this.game = this.makeGame(opts.range ? { ...opts.ctf, ...RANGE_RULES } : opts.ctf);
     this.telemetry = new Telemetry(mapId);
     this.vehicles = new VehicleSystem(this.vehicleHost());
     this.vehicles.padLookup = (id) => {
@@ -488,10 +516,25 @@ export class GameServer {
     applyChange(m.sim, change, armorDef(c.loadout.armor).respawnTicks, m.maxHealth);
   }
 
+  /** The match for the current map: Arena rules on arena maps, else Capture the Flag. */
+  private makeGame(ctf: Partial<CtfRules> | undefined): CtfGame {
+    const map = this.gameMap();
+    return isArenaMap(map)
+      ? new ArenaGame(map, this.world, this.net.tickRate, this.mapPool, this.opts.arena, ctf)
+      : new CtfGame(map, this.world, this.net.tickRate, this.mapPool, ctf);
+  }
+
+  /** The id of `id` at this server's size: its player-count variant, if it has one. */
+  private sized(id: string): string {
+    if (splitMapId(id).variant) return id;
+    const def = Maps[id];
+    return def ? mapIdFor(def, this.net.maxPlayers) : id;
+  }
+
   private loadCached(id: string): LoadedMap {
     let m = this.loadedMaps.get(id);
     if (!m) {
-      const def = Maps[id];
+      const def = mapDef(id);
       if (!def) throw new Error(`Unknown map ${id}`);
       m = loadMap(def);
       this.loadedMaps.set(id, m);
@@ -558,6 +601,8 @@ export class GameServer {
       players: ready.length,
       bots: ready.filter((c) => c.bot).length,
       uptimeSec: (performance.now() - this.startedAt) / 1000,
+      heapUsedMB: process.memoryUsage().heapUsed / 1048576,
+      rssMB: process.memoryUsage.rss() / 1048576,
       avgTickMs: this.tickTimes.reduce((a, b) => a + b, 0) / n,
       p99TickMs: percentile(this.tickTimes, 0.99),
       maxTickMs: this.maxTickMs,
@@ -694,7 +739,7 @@ export class GameServer {
       if (!(st.py > KILL_HEIGHT) || !Number.isFinite(st.px + st.pz)) this.kill(c, c.id, -1);
       const cb = m.sim.combat;
       // The death timer counts down inside the simulation (stepCombat).
-      if (!cb.alive && cb.respawnTicks <= 0) this.respawn(c);
+      if (!cb.alive && cb.respawnTicks <= 0 && this.game.canRespawn()) this.respawn(c);
     }
 
     // 1b. Vehicles: unpiloted ones move, riders follow their seats, gunners fire, roadkills.
@@ -853,6 +898,20 @@ export class GameServer {
       case 'nextMap':
         this.changeMap(e.mapId);
         return;
+      case 'round': {
+        this.events.push({ ...e });
+        this.log.info('round', { round: e.round, state: e.state, winner: e.winner });
+        const forced = this.game.forcedLoadout();
+        if (e.state === 'freeze' && forced) {
+          // Everyone starts the round fresh, in the round's loadout.
+          this.projectiles = [];
+          for (const c of this.clients.values()) {
+            if (!c.move) continue;
+            this.respawn(c);
+          }
+        }
+        return;
+      }
     }
   }
 
@@ -921,13 +980,7 @@ export class GameServer {
   changeMap(mapId: string): void {
     this.map = this.loadCached(mapId);
     this.world = worldFromMap(this.map);
-    this.game = new CtfGame(
-      this.gameMap(),
-      this.world,
-      this.net.tickRate,
-      this.mapPool,
-      this.opts.ctf,
-    );
+    this.game = this.makeGame(this.opts.ctf);
     this.projectiles = [];
     this.shotRewind.clear();
     this.vehicles.clear();
@@ -1356,6 +1409,7 @@ export class GameServer {
     direct: boolean,
     drain = 0,
   ): void {
+    if (!this.game.damageOn()) return; // Arena freeze before a round
     const def = WEAPONS[weapon]!;
     if (victimId >= VEHICLE_ID_BASE) {
       const done = this.vehicles.damage(attacker, victimId, weapon, dmg, dvx, dvy, dvz);
@@ -1423,7 +1477,7 @@ export class GameServer {
   private kill(c: Client, attacker: number, weapon: number): void {
     const m = c.move;
     if (!m || !m.sim.combat.alive) {
-      if (m && !(m.state.py > KILL_HEIGHT)) this.respawn(c);
+      if (m && !(m.state.py > KILL_HEIGHT) && this.game.canRespawn()) this.respawn(c);
       return;
     }
     const change = { dvx: -m.state.vx, dvy: -m.state.vy, dvz: -m.state.vz, damage: 1e6 };
@@ -1515,6 +1569,7 @@ export class GameServer {
         inputLossPermille: c.lossPermille,
         self: { ack: c.move.lastSeq, life: c.move.life, s: packPlayer(c.move.sim) },
         players: players.filter((p) => p.id !== c.id),
+        hold: this.interestHold(c, players, tick),
         structures,
         flags,
         vehicles,
@@ -1530,6 +1585,27 @@ export class GameServer {
       this.bytesWindow.snaps++;
       this.sendRaw(c, buf);
     }
+  }
+
+  /**
+   * Interest management: the players this client gets a repeat of instead of an update. Within
+   * interestMidM every snapshot; beyond it every 2nd; beyond interestFarM every 3rd. Flag
+   * carriers always update. Staggered by id so each snapshot carries an even share.
+   */
+  private interestHold(c: Client, players: readonly NetPlayer[], tick: number): Set<number> {
+    const hold = new Set<number>();
+    const me = c.move!.state;
+    const mid2 = this.net.interestMidM ** 2;
+    const far2 = this.net.interestFarM ** 2;
+    const n = Math.floor(tick / this.snapshotEvery);
+    for (const p of players) {
+      if (p.id === c.id || p.carrying) continue;
+      const d2 = (p.x - me.px) ** 2 + (p.y - me.py) ** 2 + (p.z - me.pz) ** 2;
+      if (d2 <= mid2) continue;
+      const every = d2 > far2 ? 3 : 2;
+      if ((n + p.id) % every !== 0) hold.add(p.id);
+    }
+    return hold;
   }
 
   private checkTimeouts(): void {
@@ -1584,6 +1660,7 @@ export class GameServer {
       ip: '',
       joinedAt: now,
       chat: new ChatGate(),
+      lastMark: 0,
       voice: false,
     };
   }
@@ -1746,6 +1823,7 @@ export class GameServer {
         if (now - c.lastRespawnAt < RESPAWN_COOLDOWN_MS) return;
         if (!c.move?.sim.combat.alive) return; // dead players wait for the timer
         if (this.game.carriedBy(c.id)) return; // no teleporting home with the flag
+        if (!this.game.canRespawn()) return; // Arena: no fresh life inside a round
         c.lastRespawnAt = now;
         this.respawn(c);
         return;
@@ -1781,6 +1859,10 @@ export class GameServer {
         return;
       case 'chat':
         return this.onChat(c, msg.text, msg.team);
+      case 'quick':
+        return this.onQuick(c, msg.key);
+      case 'mark':
+        return this.onMark(c, msg.x, msg.y, msg.z, msg.kind);
       case 'report':
         return this.onReport(c, msg.target, msg.reason);
       case 'votekick':
@@ -1846,6 +1928,8 @@ export class GameServer {
       loadout,
       match: this.matchMsg(this.clock.tick),
       mapPool: this.mapPool,
+      inputPool: this.opts.pool === 'controller' ? 'controller' : 'mixed',
+      ...(this.opts.pool === 'new' ? { newPlayers: true } : {}),
     });
     this.log.info('player joined', {
       id: c.id,
@@ -1871,6 +1955,13 @@ export class GameServer {
   }
 
   private onLoadout(c: Client, requested: Loadout, station: boolean): void {
+    if (this.game.forcedLoadout())
+      return this.send(c, {
+        t: 'result',
+        action: 'loadout',
+        ok: false,
+        reason: 'Arena rounds use a fixed loadout',
+      });
     const reason = validateLoadout(requested) ?? loadoutFlagsReason(requested, this.flags);
     if (reason) return this.send(c, { t: 'result', action: 'loadout', ok: false, reason });
     const l = cleanLoadout(requested);
@@ -2001,7 +2092,9 @@ export class GameServer {
     this.saveRecording(c, 'respawn');
     // A new life starts on foot (the vehicle, if any, goes on without them).
     this.vehicles.release(c.id);
-    const next = c.nextLoadout;
+    // Arena rounds force everyone into the round's loadout.
+    const forced = this.game.forcedLoadout();
+    const next = forced ? cleanLoadout(forced) : c.nextLoadout;
     // An inventory beacon the player placed is their respawn point while it stands.
     const spawn = at ?? this.dummies.get(c.id)?.at ?? this.game.beaconFor(c.id) ?? this.spawnFor(c);
     if (next) {
@@ -2106,6 +2199,26 @@ export class GameServer {
     for (const o of this.clients.values())
       if (o.ready && o.ws && (!team || o.team === c.team))
         this.send(o, { t: 'chat', from: c.id, text, team });
+  }
+
+  /** Quick chat: a fixed line by key to the team, rate-limited like chat. */
+  private onQuick(c: Client, key: QuickKey): void {
+    if (!this.flags.get(FLAG_CHAT.name)) return;
+    if (c.chat.allow(`#q:${key}`, performance.now())) return;
+    for (const o of this.clients.values())
+      if (o.ready && o.ws && o.team === c.team) this.send(o, { t: 'quick', from: c.id, key });
+  }
+
+  /** A world ping to the team: at most one every 0.75 s per player. */
+  private onMark(c: Client, x: number, y: number, z: number, kind: MarkKind): void {
+    const now = performance.now();
+    if (now - c.lastMark < 750) return;
+    c.lastMark = now;
+    const half = this.world.terrain.size / 2;
+    if (Math.abs(x) > half || Math.abs(z) > half) return;
+    for (const o of this.clients.values())
+      if (o.ready && o.ws && o.team === c.team)
+        this.send(o, { t: 'mark', from: c.id, x, y, z, kind });
   }
 
   /** Detection for input-rate cheats (the token bucket already blocks them; see fairPlay.ts). */
@@ -2275,7 +2388,8 @@ export class GameServer {
       address: o.address,
       region: o.region,
       map: this.map.def.id,
-      mode: 'ctf',
+      mode: this.game instanceof ArenaGame ? 'arena' : 'ctf',
+      pool: this.opts.pool ?? 'standard',
       protocol: PROTOCOL_VERSION,
       version: BUILD_VERSION,
       humans: ready.filter((c) => !c.bot).length,
@@ -2400,8 +2514,8 @@ export class GameServer {
         return json(200, { ok: true, minutes });
       }
       case 'POST /admin/map': {
-        const id = String(body.map ?? '');
-        if (!Maps[id]) return json(404, { error: `no map ${id}`, maps: Object.keys(Maps) });
+        const id = this.sized(String(body.map ?? ''));
+        if (!mapDef(id)) return json(404, { error: `no map ${id}`, maps: Object.keys(Maps) });
         this.changeMap(id);
         return json(200, { ok: true, map: id });
       }
