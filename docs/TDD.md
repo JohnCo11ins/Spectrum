@@ -251,6 +251,37 @@ inside the Docker image).
 - **Map change in place.** On a rotation the client rebuilds terrain, dressing, bases and collision
   without reloading the page, and stays connected.
 
+### Sprint 6 (in place): protocol v6, combat breadth
+
+- **Protocol v6.**
+  - Structure rows carry a 4-bit kind (`kind & 15 | team << 4 | online << 5 | powered << 6`) for
+    the five new deployed kinds: motion sensor, beacon, remote station, force field and jump pad.
+  - Player rows gain a `spotted` bit (bit 7): an enemy motion sensor sees them.
+  - Clients and servers from different builds refuse each other cleanly.
+- **Deployed geometry in the movement world.**
+  - Force fields (boxes) and jump pads are part of the `MoveWorld` that movement collides with.
+    `setDeployed(world, pieces)` truncates `boxes` back to the map's `staticBoxes` and appends the
+    deployed ones.
+  - The server rebuilds it on deploy, removal, destruction, repair and match start
+    (`CtfGame.syncWorld`). Clients and test bots rebuild it from each snapshot's structures before
+    reconciling (`syncDeployedWorld`, keyed so it only rebuilds on change).
+  - Placement snaps to 1 cm and walls face a quantised yaw (`dequantizeYaw(quantizeYaw(yaw))`), so
+    the snapshot carries exactly the geometry the server uses. Prediction stays exact across pads
+    and walls (server test: a networked jump pad launch with no correction).
+- **New weapon mechanics in the shared step** (`stepCombat`, so prediction keeps them):
+  - bursts with their own timer;
+  - spin-up (+1 per held tick, −2 released);
+  - power-scaled shots, which drain up to the energy cost and need 25% of it to fire;
+  - pack health regen after a 4 s delay;
+  - pack grenade refill.
+  Every new field is in `CombatState` and packed with the player state.
+- **Projectiles:**
+  - homing steers with deterministic math (`dmath`) after 6 ticks;
+  - armed proximity mines;
+  - energy drain in splash results, applied through `applyChange`, like damage.
+- **Sensors and jammers** are server-side rules (`CtfGame.stepSensors`); only the `spotted` bit
+  goes on the wire.
+
 ## 5a. Client architecture (Sprint 5)
 
 - **Rendering.**
@@ -362,6 +393,9 @@ Recorded here so every machine and CI runner builds the same thing. Upgrades are
 | Snapshot codec | Full and delta round trips, baselines, projectiles sent once, malformed input, 32-player size budget | `packages/core/test/codec.test.ts` |
 | CTF integration | Bots fill balanced teams and play; generator destroyed: turrets and stations unpowered, repaired: back; station loadout over the network | `packages/server/test/ctf.test.ts` |
 | CTF match load | 32 players (6 networked) on Frostline: 60 Hz, p99 under 4 ms, bandwidth under 256 kbit/s, every PR (90 s); nightly the whole 20-minute match | `tools/match-test.ts`, `npm run test:match` |
+| Sprint 6 content | Burst, spin-up, charged shot, homing, mine and drain mechanics; jump pad and force field on server and client worlds; sensors and jammer; beacon respawn and remote station; repair and ammo packs | `packages/core/test/combat.test.ts`, `packages/core/test/ctf.test.ts` |
+| Sprint 6 networked | A deployed jump pad launches its owner with no prediction correction; a half-charged Longshot deals about half damage | `packages/server/test/server.test.ts` |
+| Bots v1 and telemetry | Every bot kit is a valid loadout and together they cover the arsenal; weapon choice by range and target; a 150 s 16-bot match places deployables, fires 8+ weapons and writes its telemetry summary | `packages/core/test/bots.test.ts`, `packages/server/test/ctf.test.ts` |
 | Balance tables | The data tables match the balance spreadsheets; the damage report is current | `tools/balance.ts`, `npm run balance:check` |
 | Client boot | Built client in headless Chromium. It renders, connects, verifies the checksum, sees the other client and checks prediction. The offline skier reaches 150 km/h. It goes through the main menu and a saved setting, and checks the in-place map change after a short match | `tools/client-boot-test.mjs` |
 | Client performance | Flythrough of Frostline with 32 players at High: draw calls, triangles, frame logic, heap, initial download (TDD 8) | `tools/perf-budget.mjs`, `npm run test:perf` (CI `client-perf`) |
@@ -374,4 +408,14 @@ Recorded here so every machine and CI runner builds the same thing. Upgrades are
   orchestrator restarts the container. Source maps ship with every build (the "symbols").
 - Client: errors collected in `window.__spectrum.errors`; a Sentry DSN (owner action) hooks both
   sides to Sentry's free tier.
-- Telemetry events (kills, weapon use, mid-airs, class picks) arrive in Sprint 6.
+- **Match telemetry (Sprint 6).** The server counts each match (`server/src/telemetry.ts`):
+  - per weapon: shots, player hits, damage, kills, mid-airs and structure damage;
+  - kills, suicides and mid-air kills;
+  - class, pack and deployable picks (one per life);
+  - deploys, grenades, flag takes and structures destroyed.
+
+  At match end the summary is logged (`match summary`) and appended to
+  `$TELEMETRY_DIR/matches.jsonl`. `npm run report:telemetry` turns it into the kill-share table
+  (target: no weapon above 25%). It reads a server's file, or with no argument simulates bot
+  matches in-process (24 bots, Frostline, simulated time: 5 minutes of match in about 15 s). No
+  personal data: players are not identified in the summary.

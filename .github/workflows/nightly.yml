@@ -109,3 +109,29 @@ jobs:
           name: ctf-match-soak-${{ github.run_number }}
           path: artifacts/
           retention-days: 30
+
+  telemetry-dashboard:
+    # Sprint 6: the daily balance dashboard. Simulated 24-bot matches (and, once playtest
+    # servers upload theirs, their matches.jsonl) → kill share per weapon against the 25% target.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run report:telemetry
+        env:
+          MATCHES: '8'
+          MATCH_SECONDS: '600'
+      - run: cat artifacts/telemetry.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telemetry-${{ github.run_number }}
+          path: |
+            artifacts/telemetry.md
+            artifacts/telemetry.jsonl
+          retention-days: 90

@@ -41,6 +41,8 @@ export class LoadoutMenu {
   private rows: Row[] = [];
   private status = '';
   onApply: (l: Loadout, station: boolean) => void = () => {};
+  /** Weapons the server turned off (welcome); never offered. */
+  disabled = new Set<number>();
   onClose: () => void = () => {};
 
   constructor() {
@@ -158,7 +160,7 @@ export class LoadoutMenu {
         set: (_l, id) => defaultLoadout(ARMOR_CLASSES[id] as ArmorClass),
       },
     ];
-    const weapons = carriable(armor);
+    const weapons = carriable(armor).filter((w) => !this.disabled.has(w));
     for (let slot = 0; slot < armorDef(armor).weaponSlots; slot++) {
       rows.push({
         title: `Weapon ${slot + 1}`,
@@ -178,7 +180,9 @@ export class LoadoutMenu {
         },
       });
     }
-    const grenades = WEAPONS.flatMap((w, i) => (w.category === 1 && w.classes & bit ? [i] : []));
+    const grenades = WEAPONS.flatMap((w, i) =>
+      w.category === 1 && w.classes & bit && !this.disabled.has(i) ? [i] : [],
+    );
     rows.push({
       title: 'Grenade',
       options: [

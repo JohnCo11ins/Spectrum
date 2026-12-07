@@ -9,7 +9,8 @@ import {
   type ArmorClass,
   type ArmorMovement,
 } from '../movement/params.js';
-import { DAMAGE_TYPES, WEAPONS, WeaponCategory, weaponId } from './weapons.js';
+import { DAMAGE_TYPES, WEAPONS, WEAPON_NAMES, WeaponCategory, weaponId } from './weapons.js';
+import { defineFlag, type FlagDef, type Flags } from '../flags.js';
 
 /** One row of DT_Armor: combat values and loadout limits of an armor class. */
 export interface ArmorDef {
@@ -259,4 +260,42 @@ export function loadoutTablesChecksum(): number {
     for (const row of Object.values(t.rows))
       nums.push(...Object.values(row as Record<string, number>));
   return fnv1a(new Float64Array(nums));
+}
+
+/**
+ * Kill switches for the Sprint 6 weapons and grenades (`combat.Weapon.<Name>.Enabled`,
+ * default on now that their art and audio are in). The server refuses a loadout
+ * with a disabled weapon; bots fall back to their class default.
+ */
+export const SPRINT6_WEAPONS = [
+  'Sizzler',
+  'Longshot',
+  'Seeker',
+  'Pip',
+  'Zapper',
+  'Grinder',
+  'Shove',
+  'Fizzle',
+  'Tripwire',
+] as const;
+export const WEAPON_FLAGS: Record<string, FlagDef> = Object.fromEntries(
+  SPRINT6_WEAPONS.map((n) => [
+    n,
+    defineFlag({
+      name: `combat.Weapon.${n}.Enabled`,
+      default: true,
+      description: `${n} can be picked in loadouts`,
+      sprint: 6,
+    }),
+  ]),
+);
+
+/** Why the flags refuse this loadout (a disabled weapon or grenade), or null. */
+export function loadoutFlagsReason(l: Loadout, flags: Flags): string | null {
+  for (const w of [...l.weapons, l.grenade]) {
+    const name = WEAPON_NAMES[w];
+    const f = name ? WEAPON_FLAGS[name] : undefined;
+    if (f && !flags.get(f.name)) return `${name} is disabled on this server`;
+  }
+  return null;
 }

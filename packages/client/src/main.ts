@@ -690,6 +690,7 @@ function setMap(id: string): void {
 function connect(): void {
   const c = new Connection(serverUrl, playerName, loadout, netConditions);
   c.onWelcome = (w) => {
+    menu.disabled = new Set(w.disabledWeapons ?? []);
     // The server runs another map: switch to it before spawning.
     if (w.mapId !== map.def.id && Maps[w.mapId]) setMap(w.mapId);
     debug.checksumOk = w.terrainChecksum === map.checksum;

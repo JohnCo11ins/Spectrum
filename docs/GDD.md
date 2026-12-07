@@ -97,6 +97,51 @@ Heavy is bulky with an oversized pack and chunky boots.
   Medium); Shield Pack takes 20% less damage but regenerates energy 15% slower (Medium, Heavy).
 - **Mini Turret:** one per player, placed up to 6 m in front of you with Q; 120 health, 70 m range.
 
+### Packs and deployables (Sprint 6)
+
+| Pack | Classes | Effect |
+| --- | --- | --- |
+| Energy | all | Energy regenerates 50% faster |
+| Boost | Light, Medium | 15% more jet force |
+| Shield | Medium, Heavy | 20% less damage taken, energy regenerates 15% slower |
+| Repair | all | 6 health a second, starting 4 s after the last hit |
+| Ammo | all | 2 extra grenades; one comes back every 20 s |
+| Jammer | Light, Medium | Hidden from motion sensors; turrets only see you inside 35% of their range; energy regenerates 10% slower |
+
+| Deployable | Classes | Per player | Health | What it does |
+| --- | --- | --- | --- | --- |
+| Mini Turret | Medium, Heavy | 1 | 120 | Shoots enemies within 70 m (needs no base power) |
+| Motion Sensor | all | 2 | 120 | Marks enemies within 60 m for the whole team (a diamond over their head) |
+| Inventory Beacon | all | 1 | 100 | You respawn at it while it stands |
+| Remote Station | Medium, Heavy | 1 | 250 | An inventory station anywhere (4 m reach) |
+| Force Field | Medium, Heavy | 1 | 500 | An 8 m by 4 m wall, square to where you face; blocks movement |
+| Jump Pad | Light, Medium | 1 | 150 | Launches anyone who steps on it 34 m/s straight up |
+
+- Deployed structures are placed up to 6–8 m in front of you (Q), snapped to 1 cm and a quantised
+  facing, so walls and pads are exactly the same on the server and in every client's prediction.
+- Teammates can repair them with the Patch Beam; enemies destroy them; changing your deployable
+  removes the old one.
+
+### Sprint 6 arsenal: 12 carried weapons, 4 grenades (`DT_Weapons`, tuned in `balance/weapons.csv`)
+
+The Sprint 4 six (below) plus:
+
+| | Sizzler | Longshot | Seeker | Pip | Zapper | Grinder |
+| --- | --- | --- | --- | --- | --- | --- |
+| Role | Mid-range burst | Long range (Light) | Anti-air lock-on | Sidearm | Close defence | Heavy suppression |
+| Damage | 16 energy × 3 | 80 energy at full charge | 50 explosive | 14 energy | 35 energy | 8 bullet |
+| Refire | 3-round burst every 0.9 s | 1.2 s | 3 s | 4/s | 0.8 s | 20/s after a 0.75 s spin-up |
+| Projectile | 150 m/s, flat | Hitscan 600 m | 55 m/s, turns 45°/s toward the nearest enemy in a 20° cone within 250 m | 120 m/s, flat | Hitscan 4.5 m | Hitscan 260 m, spread grows |
+| Special | Small splash (1.5 m) | Drains up to 40 energy; damage scales with what it drained (fires from 25%) | Crosshair ring shows a lock | | 2600 knockback | Barrels spin down twice as fast as they spin up |
+
+| Grenade | Pop (Hand Grenade) | Shove | Fizzle | Tripwire |
+| --- | --- | --- | --- | --- |
+| Effect | 60 explosive, 8 m | 8 damage, 4200 knockback, 10 m | 15 energy and drains 60 energy, 9 m | Mine: arms after 1.5 s, goes off when an enemy comes within 4 m, 75 explosive; lasts a minute |
+
+Mid-air hits (a direct projectile hit on an airborne player) are counted per weapon in telemetry and
+called out in the kill feed. There is no mid-air damage bonus: the decision waits for playtest
+telemetry.
+
 ### Sprint 4 arsenal (`DT_Weapons`, tuned in `balance/weapons.csv`)
 
 | | Ringer | Buzzline | Bouncer | Big Thump | Patch Beam | Hand Grenade |
@@ -151,7 +196,10 @@ turret, motion sensor, inventory beacon, force-field wall, remote station (per-t
 
 - No single weapon above 25% of kills over a week of playtests, except the disc launcher.
 - Vehicles below 20% of kills.
-- Time-to-kill targets per class are set in Sprint 6 from telemetry.
+- **Time to kill (Sprint 6):** every carried weapon kills a Medium with direct hits in 0.5 to 6 s.
+  `balance/report.md` flags any weapon outside the band.
+- **Kill share** is measured by match telemetry (`npm run report:telemetry`). In 30 minutes of
+  simulated 24-bot matches the worst weapon is the Seeker at 21.7% (Sprint 6 record).
 
 ## 4. Modes
 
@@ -209,7 +257,19 @@ courses with developer ghosts and leaderboards.
   map's authored routes, ski downhill, jet over obstacles and around blocks; take and carry flags,
   return dropped ones; destroy the enemy generator and repair their own with the Patch Beam; aim with
   imperfect lead that gets worse with target speed. They fill empty slots and leave as people join.
-- v1 (Sprint 6): choose loadouts by role, defend, repair, place deployables, lead by projectile speed.
+- v1 (Sprint 6, done):
+  - **Role kits** (`ai/botLoadouts.ts`) cover every weapon, grenade, pack and deployable.
+  - **Weapon choice** is scored from each weapon's data: range, splash, homing, spin-up, burst and
+    charge.
+  - **Aim:** they lead by projectile speed (half as much for homing shots). Their miss distance is
+    capped in metres, so long-range hitscan is usable.
+  - **Grenades:** thrown on a low arc. Defenders mine the flag stand.
+  - **Deployables:** defenders place theirs by the flag, sappers drop a beacon near the enemy
+    base, and attackers set jump pads outside home.
+  - **Repair:** defenders repair any damaged team structure.
+  - **Escort:** they ride alongside their carrier.
+  - **Capping:** they hop onto flag stands, start the route home from the right waypoint and
+    thrust home while carrying.
 - Vehicles (Sprint 7): drive the Skimmer, ride the Ferry.
 
 ## 7. Controls (defaults)

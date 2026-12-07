@@ -482,3 +482,32 @@ describe('Sprint 6 weapons on the server', () => {
     expect(dmg).toBeLessThan(full * 0.6);
   }, 10000);
 });
+
+describe('weapon kill switches', () => {
+  it('a disabled weapon is refused in loadouts and listed in the welcome', async () => {
+    const flags = new Flags();
+    flags.set('combat.Weapon.Seeker.Enabled', false);
+    server = new GameServer({ port: 0, host: '127.0.0.1', noStructures: true, flags });
+    const url = `ws://127.0.0.1:${await server.start()}`;
+    const seeker = weaponId('Seeker');
+    const bot = new BotClient({
+      url,
+      name: 'Picky',
+      passive: true,
+      loadout: { ...defaultLoadout('Medium'), weapons: [weaponId('Ringer'), seeker] },
+    });
+    bots.push(bot);
+    const w = await bot.connect();
+    expect(w.disabledWeapons).toEqual([seeker]);
+    // Asked for at join: the server falls back to the class default.
+    expect(w.loadout.weapons).not.toContain(seeker);
+    bot.send({
+      t: 'loadout',
+      loadout: { ...defaultLoadout('Medium'), weapons: [seeker] },
+      station: false,
+    });
+    await wait(300);
+    expect(bot.results.at(-1)).toMatchObject({ action: 'loadout', ok: false });
+    expect(bot.results.at(-1)!.reason).toContain('Seeker');
+  });
+});

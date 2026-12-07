@@ -101,6 +101,8 @@ export interface WelcomeMsg {
   match: MatchMsg;
   /** The player's own splash is simulated in their sim (predict it: activeLoadout(l, true)). */
   selfSplash?: boolean;
+  /** Weapon ids this server's flags turn off (`combat.Weapon.<Name>.Enabled`); hidden in menus. */
+  disabledWeapons?: number[];
   /** Maps in the end-of-match vote. */
   mapPool: string[];
 }

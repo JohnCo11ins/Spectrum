@@ -53,6 +53,9 @@ import {
   stepProjectile,
   traceHitscan,
   validateLoadout,
+  loadoutFlagsReason,
+  WEAPON_FLAGS,
+  weaponId,
   weaponsChecksum,
   worldFromMap,
   MoveMode,
@@ -771,7 +774,8 @@ export class GameServer {
     this.join(c, name, defaultLoadout(armor));
     c.bot = this.makeBot(id, c.team);
     // Bots v1: a kit for the role, put on straight away (still in the spawn area).
-    c.nextLoadout = botLoadout(c.bot.role, this.botSeedFor(id));
+    const kit = botLoadout(c.bot.role, this.botSeedFor(id));
+    c.nextLoadout = loadoutFlagsReason(kit, this.flags) ? defaultLoadout(kit.armor) : kit;
     this.respawn(c);
     return c;
   }
@@ -1348,7 +1352,9 @@ export class GameServer {
           return this.kick(c, 'loadout data mismatch: update your client');
         }
         const loadout =
-          msg.loadout && validateLoadout(msg.loadout) === null
+          msg.loadout &&
+          validateLoadout(msg.loadout) === null &&
+          loadoutFlagsReason(msg.loadout, this.flags) === null
             ? cleanLoadout(msg.loadout)
             : defaultLoadout(armor);
         this.join(c, msg.name.trim() || `Player${c.id}`, loadout);
@@ -1421,6 +1427,9 @@ export class GameServer {
       playerId: c.id,
       mapId: this.map.def.id,
       selfSplash: this.selfSplash,
+      disabledWeapons: Object.values(WEAPON_FLAGS)
+        .filter((f) => !this.flags.get(f.name))
+        .map((f) => weaponId(f.name.split('.')[2]!)),
       terrainChecksum: this.map.checksum,
       tickRate: this.net.tickRate,
       serverTick: this.clock.tick,
@@ -1457,7 +1466,7 @@ export class GameServer {
   }
 
   private onLoadout(c: Client, requested: Loadout, station: boolean): void {
-    const reason = validateLoadout(requested);
+    const reason = validateLoadout(requested) ?? loadoutFlagsReason(requested, this.flags);
     if (reason) return this.send(c, { t: 'result', action: 'loadout', ok: false, reason });
     const l = cleanLoadout(requested);
     const m = c.move!;
