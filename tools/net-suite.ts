@@ -102,7 +102,7 @@ for (const sc of scenarios) {
   console.log(
     `\n== ${sc.name}: ${botCount} bots, ${seconds}s, ${JSON.stringify(sc.tcp ?? sc.conditions)}`,
   );
-  const server = await spawnServer({ MAP: 'test_terrain' });
+  const server = await spawnServer({ MAP: 'test_terrain', STRUCTURES: '0' });
   const proxy = sc.tcp ? new StallProxy(server.port, { ...sc.tcp, seed: 77 }) : null;
   const url = proxy ? `ws://127.0.0.1:${await proxy.listen()}` : server.url;
   let stopping = false;

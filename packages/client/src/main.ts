@@ -232,7 +232,12 @@ const useController = flags.get(FLAG_NEW_SKI.name);
 const offline = params.has('offline');
 const armorParam = params.get('armor') as ArmorClass | null;
 let armor: ArmorClass = armorParam && ARMOR_CLASSES.includes(armorParam) ? armorParam : 'Medium';
-let loadout: Loadout = defaultLoadout(armor);
+/**
+ * Offline (route timer, tuning console) moves on the plain armor row: route times and ghosts are
+ * recorded without packs. Online, the server's loadout wins.
+ */
+const offlineLoadout = (a: ArmorClass): Loadout => ({ ...defaultLoadout(a), pack: 0 });
+let loadout: Loadout = offline ? offlineLoadout(armor) : defaultLoadout(armor);
 let tuned = false;
 const controls = new Controls(canvas);
 const spectator = new Spectator(camera, map.terrain, canvas);
@@ -486,7 +491,7 @@ const tuning = offline
       tuned = movementChecksum(p) !== movementChecksum(armorMovement(a));
       if (!player) return;
       if (changedArmor) {
-        loadout = defaultLoadout(a);
+        loadout = offlineLoadout(a);
         createPlayer([player.state.px, player.state.py, player.state.pz], 0, false);
       }
       player.setParams(p);

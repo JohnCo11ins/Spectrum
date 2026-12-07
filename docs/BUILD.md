@@ -74,7 +74,7 @@ curl localhost:7777/status    # tick rate, players, tick times
 
 Server environment variables: `PORT` (default 7777), `MAP` (default `ctf_frostline`; CTF maps
 rotate through the end-of-match vote), `BOTS` (fill up to this many players with bots; default 0),
-`MATCH_WARMUP` (warm-up seconds, default 20), `SPECTRUM_FLAGS`
+`MATCH_WARMUP` (warm-up seconds, default 20), `STRUCTURES=0` (flags only: no generators, stations or turrets; the network and smoke suites use it so turrets don't push the measured targets), `SPECTRUM_FLAGS`
 (`debug.Net.Stats=1,net.Projectile.FastForward=0,...`), `LOG_LEVEL` (`debug|info|warn|error`),
 `RECORD_DIR` (input recordings, off when unset).
 

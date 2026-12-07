@@ -92,6 +92,12 @@ export interface GameServerOptions {
   ctf?: Partial<CtfRules>;
   /** Maps in the end-of-match vote (default: every CTF map). */
   mapPool?: string[];
+  /**
+   * Leave out base structures (generators, stations, turrets, sensors; flags stay). The
+   * network suite uses it to measure netcode alone: turrets near the spawns push targets
+   * after a shot is fired, which no client can predict.
+   */
+  noStructures?: boolean;
 }
 
 interface Client {
@@ -257,7 +263,7 @@ export class GameServer {
     this.mapPool = opts.mapPool ?? (CTF_MAPS.includes(mapId) ? CTF_MAPS : [mapId]);
     this.map = this.loadCached(mapId);
     this.world = worldFromMap(this.map);
-    this.game = new CtfGame(this.map, this.world, this.net.tickRate, this.mapPool, opts.ctf);
+    this.game = new CtfGame(this.gameMap(), this.world, this.net.tickRate, this.mapPool, opts.ctf);
     // Load the vote maps now, so changing map at the end of a match doesn't stall the loop.
     for (const id of this.mapPool) this.loadCached(id);
   }
@@ -600,11 +606,23 @@ export class GameServer {
     return (o.px - m.px) ** 2 + (o.pz - m.pz) ** 2 <= RELEVANT_PROJECTILE_M2;
   }
 
+  /** The map as the match sees it (without base structures when `noStructures`). */
+  private gameMap(): LoadedMap {
+    if (!this.opts.noStructures) return this.map;
+    return { ...this.map, structures: this.map.structures.filter((st) => st.kind === 'flag') };
+  }
+
   /** Load another map: rebuild the world and the match, and start everyone a new life there. */
   changeMap(mapId: string): void {
     this.map = this.loadCached(mapId);
     this.world = worldFromMap(this.map);
-    this.game = new CtfGame(this.map, this.world, this.net.tickRate, this.mapPool, this.opts.ctf);
+    this.game = new CtfGame(
+      this.gameMap(),
+      this.world,
+      this.net.tickRate,
+      this.mapPool,
+      this.opts.ctf,
+    );
     this.projectiles = [];
     this.shotRewind.clear();
     this.history = new HitboxHistory(60);
