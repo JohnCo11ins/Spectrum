@@ -345,6 +345,7 @@ export class BotClient {
         return;
       case 'result':
         this.results.push({ action: msg.action, ok: msg.ok, reason: msg.reason, when: msg.when });
+        if (msg.action === 'deploy' && msg.ok) this.brain?.deployed();
         if (this.results.length > 50) this.results.shift();
         return;
       case 'reject':
@@ -602,6 +603,9 @@ export class BotClient {
         carrying: p.sim.combat.carrying === 1,
         weapons: this.loadout?.weapons ?? [],
         params: p.params,
+        grenade: this.loadout?.grenade ?? -1,
+        grenades: p.sim.combat.grenades,
+        deployable: this.loadout?.deployable ?? 0,
       },
       players: views.map((v) => ({
         id: v.p.id,
@@ -635,6 +639,7 @@ export class BotClient {
         health: st.health,
       })),
     });
+    if (this.brain!.takeDeploy()) this.send({ t: 'deploy' });
     return { ...f, seq };
   }
 

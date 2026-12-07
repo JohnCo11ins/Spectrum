@@ -17,7 +17,7 @@ between `splashMinScale` and 100% of the damage depending on distance.
 | MiniTurretBolt | energy | 7 | 0.3 | 11 hits · 3.3 s | 16 hits · 5 s | 24 hits · 7.7 s |
 | Sizzler | energy | 16 | 0.9 | 5 hits · 3.6 s | 7 hits · 5.4 s | 11 hits · 9 s |
 | Longshot | energy | 80 | 1.2 | 1 hit · 0 s | 2 hits · 1.2 s | 3 hits · 2.4 s |
-| Seeker | explosive | 70 | 2.5 | 1 hit · 0 s | 2 hits · 2.5 s | 3 hits · 5 s |
+| Seeker | explosive | 50 | 3 | 2 hits · 3 s | 3 hits · 6 s | 4 hits · 9 s |
 | Pip | energy | 14 | 0.3 | 6 hits · 1.3 s | 8 hits · 1.8 s | 12 hits · 2.8 s |
 | Zapper | energy | 35 | 0.8 | 3 hits · 1.7 s | 4 hits · 2.5 s | 5 hits · 3.3 s |
 | Grinder | bullet | 8 | 0.1 | 10 hits · 0.5 s | 14 hits · 0.7 s | 18 hits · 0.9 s |
@@ -36,7 +36,7 @@ between `splashMinScale` and 100% of the damage depending on distance.
 | BaseTurretBolt | 3 | 3.6 | 0% | 350 |
 | MiniTurretBolt | 2 | 2.1 | 0% | 120 |
 | Sizzler | 1.5 | 8 | 0% | 150 |
-| Seeker | 5 | 14 | 50% | 1200 |
+| Seeker | 4 | 10 | 50% | 1200 |
 | Shove | 10 | 2.4 | 20% | 4200 |
 | Fizzle | 9 | 4.5 | 30% | 300 |
 | Tripwire | 7 | 15 | 40% | 1800 |
@@ -54,7 +54,7 @@ Seconds of sustained direct fire to take a structure from full health to destroy
 | HandGrenade | 10 | 4.4 | 2.8 | 1.5 | 1.3 | 3.1 | 6.3 | 1.9 | 5 | 1.5 |
 | Sizzler | 45 | 19.7 | 12.4 | 6.8 | 5.6 | 14.1 | 28.1 | 8.4 | 22.5 | 6.8 |
 | Longshot | 12 | 5.3 | 3.3 | 1.8 | 1.5 | 3.7 | 7.5 | 2.3 | 6 | 1.8 |
-| Seeker | 28.6 | 12.5 | 7.9 | 4.3 | 3.6 | 8.9 | 17.9 | 5.4 | 14.3 | 4.3 |
+| Seeker | 48 | 21 | 13.2 | 7.2 | 6 | 15 | 30 | 9 | 24 | 7.2 |
 | Pip | 14.3 | 6.3 | 3.9 | 2.1 | 1.8 | 4.5 | 8.9 | 2.7 | 7.1 | 2.1 |
 | Zapper | 19 | 8.3 | 5.2 | 2.9 | 2.4 | 6 | 11.9 | 3.6 | 9.5 | 2.9 |
 | Grinder | 5 | 2.2 | 1.4 | 0.8 | 0.6 | 1.6 | 3.1 | 0.9 | 2.5 | 0.8 |

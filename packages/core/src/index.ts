@@ -21,6 +21,7 @@ export * from './sim/fixedStep.js';
 export * from './movement/index.js';
 export * from './ai/autopilot.js';
 export * from './ai/ctfBot.js';
+export * from './ai/botLoadouts.js';
 export * from './modes/routeTimer.js';
 export * from './modes/routeRun.js';
 export * from './combat/index.js';

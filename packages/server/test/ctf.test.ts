@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { BotClient } from '@spectrum/testkit';
 import { STRUCTURE_ID_BASE, defaultLoadout, StructureKind } from '@spectrum/core';
-import { GameServer } from '../src/index.js';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { GameServer, killShares, type MatchSummary } from '../src/index.js';
 
 let server: GameServer | null = null;
 const clients: BotClient[] = [];
@@ -81,6 +84,43 @@ describe('CTF match on Frostline (in-process bots, simulated time)', () => {
     expect(back.some((e) => e.k === 'power' && e.team === 0 && e.on)).toBe(true);
     expect(mine.every((s) => s.powered)).toBe(true);
   });
+});
+
+describe('bots v1 and match telemetry (simulated time)', () => {
+  it('bots spawn in role kits, place deployables, use the arsenal; the match summary is written', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spectrum-tel-'));
+    server = new GameServer({
+      port: 0,
+      mapId: 'ctf_frostline',
+      mapPool: ['ctf_frostline'],
+      bots: 16,
+      telemetryDir: dir,
+      ctf: { warmupSeconds: 1, matchSeconds: 150, captureLimit: 99 },
+    });
+    server.simulate(155 * TICKS_PER_SEC);
+    expect(server.matchSummaries.length).toBe(1);
+    const m = server.matchSummaries[0]!;
+    expect(m.map).toBe('ctf_frostline');
+    expect(m.bots).toBe(16);
+    expect(m.durationSeconds).toBeGreaterThanOrEqual(149);
+    // Role kits: all three classes, several packs, deployables placed.
+    expect(Object.keys(m.classPicks).sort()).toEqual(['Heavy', 'Light', 'Medium']);
+    expect(Object.keys(m.packPicks).length).toBeGreaterThanOrEqual(4);
+    expect(Object.values(m.deploys).reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+    // The arsenal in use: many weapons fire, several kill, grenades fly.
+    const fired = Object.entries(m.weapons).filter(([, w]) => w.shots > 0);
+    expect(fired.length).toBeGreaterThanOrEqual(8);
+    expect(Object.values(m.weapons).filter((w) => w.kills > 0).length).toBeGreaterThanOrEqual(4);
+    expect(m.grenadesThrown).toBeGreaterThan(0);
+    expect(m.kills).toBe(Object.values(m.weapons).reduce((a, w) => a + w.kills, 0));
+    const shares = killShares([m]);
+    expect(shares.reduce((a, s) => a + s.share, 0)).toBeCloseTo(1, 5);
+    // One JSON line per match in the telemetry file.
+    const lines = readFileSync(join(dir, 'matches.jsonl'), 'utf8').trim().split('\n');
+    expect(lines.length).toBe(1);
+    expect((JSON.parse(lines[0]!) as MatchSummary).kills).toBe(m.kills);
+    rmSync(dir, { recursive: true, force: true });
+  }, 60000);
 });
 
 describe('CTF over the network', () => {

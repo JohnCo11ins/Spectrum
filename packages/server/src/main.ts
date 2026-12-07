@@ -47,6 +47,8 @@ const server = new GameServer({
   log,
   // RECORD_DIR=recordings saves every player life's inputs for bug replays (tools/replay-recording.ts).
   ...(process.env.RECORD_DIR ? { recordDir: process.env.RECORD_DIR } : {}),
+  // TELEMETRY_DIR=telemetry appends a summary of every match to matches.jsonl (npm run report:telemetry).
+  ...(process.env.TELEMETRY_DIR ? { telemetryDir: process.env.TELEMETRY_DIR } : {}),
 });
 
 await server.start();

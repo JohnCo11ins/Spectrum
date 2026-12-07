@@ -1,12 +1,13 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
 import {
   quantizeYaw,
   BUILD_VERSION,
   CTF_MAPS,
   CtfBot,
+  botLoadout,
   CtfGame,
   DEPLOYABLES,
   PACKS,
@@ -82,6 +83,7 @@ import {
   type Vec3Tuple,
 } from '@spectrum/core';
 import { silentLogger, type Logger } from './log.js';
+import { Telemetry, type MatchSummary } from './telemetry.js';
 
 export interface GameServerOptions {
   port?: number;
@@ -104,6 +106,10 @@ export interface GameServerOptions {
    * after a shot is fired, which no client can predict.
    */
   noStructures?: boolean;
+  /** Added to every bot's seed: different bot matches from the same server setup (reports). */
+  botSeed?: number;
+  /** Directory for per-match telemetry summaries, one JSON line per match (off when unset). */
+  telemetryDir?: string;
 }
 
 interface Client {
@@ -258,6 +264,10 @@ export class GameServer {
   private loadedMaps = new Map<string, LoadedMap>();
   private botCounter = 0;
   readonly recordings: InputRecording[] = [];
+  /** Telemetry for the match in progress (TDD 11). */
+  readonly telemetry: Telemetry;
+  /** Summaries of the matches this server has finished, newest last (at most 20). */
+  readonly matchSummaries: MatchSummary[] = [];
 
   constructor(private readonly opts: GameServerOptions = {}) {
     this.net = { ...netConfig(), ...opts.net };
@@ -270,6 +280,7 @@ export class GameServer {
     this.map = this.loadCached(mapId);
     this.world = worldFromMap(this.map);
     this.game = new CtfGame(this.gameMap(), this.world, this.net.tickRate, this.mapPool, opts.ctf);
+    this.telemetry = new Telemetry(mapId);
     // Load the vote maps now, so changing map at the end of a match doesn't stall the loop.
     for (const id of this.mapPool) this.loadCached(id);
   }
@@ -425,7 +436,10 @@ export class GameServer {
         c.recorder?.step(m.sim, f);
         if (e.selfHits) for (const h of e.selfHits) this.selfHit(c, h);
       }, fired);
-      for (const shot of fired) shots.push({ c, shot });
+      for (const shot of fired) {
+        shots.push({ c, shot });
+        this.telemetry.shot(shot.weapon);
+      }
       const st = m.state;
       if (!(st.py > KILL_HEIGHT) || !Number.isFinite(st.px + st.pz)) this.kill(c, c.id, -1);
       const cb = m.sim.combat;
@@ -521,13 +535,19 @@ export class GameServer {
         return;
       }
       case 'flag':
-        if (e.action === 'take') this.counters.flagTakes++;
+        if (e.action === 'take') {
+          this.counters.flagTakes++;
+          this.telemetry.flagTake();
+        }
         this.events.push({ k: 'flag', team: e.team, action: e.action, by: e.by });
         this.log.info('flag', { team: e.team, action: e.action, by: e.by });
         return;
       case 'structure':
         if (e.online) this.counters.restored++;
-        else this.counters.destroyed++;
+        else {
+          this.counters.destroyed++;
+          this.telemetry.structureDestroyed();
+        }
         this.events.push({ k: 'structure', id: e.id, online: e.online, by: e.by });
         this.log.info('structure', { id: e.id, online: e.online, by: e.by });
         return;
@@ -541,6 +561,7 @@ export class GameServer {
           // Everyone starts the match fresh at their base.
           this.projectiles = [];
           this.shotRewind.clear();
+          this.telemetry.reset(this.map.def.id, this.clock.tick);
           for (const c of this.clients.values()) if (c.move) this.respawn(c);
         } else if (e.phase === MatchPhase.Ended) {
           this.counters.matches++;
@@ -548,6 +569,7 @@ export class GameServer {
             captures: this.game.captures,
             winner: this.game.winner(),
           });
+          this.endMatchTelemetry();
         }
         return;
       case 'nextMap':
@@ -710,7 +732,7 @@ export class GameServer {
     const generatorApproach = ([0, 1] as const).map(
       (t) => this.map.def.bases.find((b) => b.team === t)?.botHints?.generatorApproach ?? [],
     );
-    return new CtfBot(this.world, routes, id * 7919 + 13, { skill, role, generatorApproach });
+    return new CtfBot(this.world, routes, this.botSeedFor(id), { skill, role, generatorApproach });
   }
 
   /** Keep the player count at the bot target: bots join the smaller team and leave for humans. */
@@ -729,6 +751,10 @@ export class GameServer {
     }
   }
 
+  private botSeedFor(id: number): number {
+    return id * 7919 + 13 + (this.opts.botSeed ?? 0) * 104729;
+  }
+
   private addBot(): Client | null {
     let id: number;
     try {
@@ -744,6 +770,9 @@ export class GameServer {
     c.bot = this.makeBot(id, 0); // provisional, so join() knows it's a bot; role picked below
     this.join(c, name, defaultLoadout(armor));
     c.bot = this.makeBot(id, c.team);
+    // Bots v1: a kit for the role, put on straight away (still in the spawn area).
+    c.nextLoadout = botLoadout(c.bot.role, this.botSeedFor(id));
+    this.respawn(c);
     return c;
   }
 
@@ -774,9 +803,13 @@ export class GameServer {
           carrying: cb.carrying === 1,
           weapons: c.loadout.weapons,
           params: m.params,
+          grenade: c.loadout.grenade,
+          grenades: cb.grenades,
+          deployable: c.loadout.deployable,
         },
       });
       m.receive([frame]);
+      if (bot.takeDeploy() && this.onDeploy(c, frame.yaw)) bot.deployed();
     }
   }
 
@@ -1004,6 +1037,7 @@ export class GameServer {
       if (dmg <= 0) return;
       const team = this.teamOf(attacker);
       for (const e of this.game.damageStructure(victimId, dmg, attacker, team)) this.onGameEvent(e);
+      if (attacker < STRUCTURE_ID_BASE) this.telemetry.hit(weapon, dmg, false, true);
       this.events.push({
         k: 'hit',
         a: attacker,
@@ -1023,6 +1057,7 @@ export class GameServer {
     const change = { dvx, dvy, dvz, damage: scaled, ...(drain > 0 ? { drain } : {}) };
     v.recorder?.change(change);
     applyChange(m.sim, change, armorDef(v.loadout.armor).respawnTicks, m.maxHealth);
+    if (attacker !== victimId) this.telemetry.hit(weapon, scaled, midair, false);
     this.events.push({
       k: 'hit',
       a: attacker,
@@ -1039,6 +1074,7 @@ export class GameServer {
     this.kills++;
     this.game.kill(attacker, v.id, this.teamOf(attacker), v.team);
     this.events.push({ k: 'kill', a: attacker, v: v.id, w: weapon, midair });
+    this.telemetry.kill(weapon, midair, attacker === v.id || weapon < 0);
     this.log.debug('kill', { a: attacker, v: v.id, weapon });
   }
 
@@ -1332,7 +1368,8 @@ export class GameServer {
       case 'loadout':
         return this.onLoadout(c, msg.loadout, msg.station);
       case 'deploy':
-        return this.onDeploy(c);
+        this.onDeploy(c);
+        return;
       case 'vote': {
         const ok = this.game.vote(c.id, msg.mapId);
         this.send(c, {
@@ -1451,13 +1488,16 @@ export class GameServer {
     this.send(c, { t: 'result', action: 'loadout', ok: true, when: 'now' });
   }
 
-  private onDeploy(c: Client): void {
+  /** Place the player's deployable in front of them; true if it went down. */
+  private onDeploy(c: Client, qyaw?: number): boolean {
     const m = c.move!;
     const def = DEPLOYABLES[c.loadout.deployable];
-    const fail = (reason: string) =>
+    const fail = (reason: string) => {
       this.send(c, { t: 'result', action: 'deploy', ok: false, reason });
+      return false;
+    };
     if (!def || (def.turret < 0 && def.structure < 0)) return fail('nothing to deploy');
-    const yaw = (m.lastInput.yaw / 65536) * Math.PI * 2;
+    const yaw = ((qyaw ?? m.lastInput.yaw) / 65536) * Math.PI * 2;
     const d = def.range * 0.6;
     const at: [number, number, number] = [
       m.state.px - Math.sin(yaw) * d,
@@ -1468,7 +1508,9 @@ export class GameServer {
     const r = this.game.deploy(gp, c.loadout.deployable, at, yaw);
     if (typeof r === 'string') return fail(r);
     this.events.push({ k: 'deploy', id: r.id, by: c.id });
+    this.telemetry.deploy(c.loadout.deployable);
     this.send(c, { t: 'result', action: 'deploy', ok: true });
+    return true;
   }
 
   private teamCounts(except?: Client): [number, number] {
@@ -1539,7 +1581,29 @@ export class GameServer {
     // Prediction needs the loadout before the first snapshot of the new life.
     this.send(c, { t: 'loadoutState', loadout: c.loadout, life: c.move.life });
     c.bot?.reset();
+    this.telemetry.spawn(c.loadout);
     this.events.push({ k: 'spawn', id: c.id });
+  }
+
+  /** The match ended: summarise its telemetry, log it, append it to the telemetry file. */
+  private endMatchTelemetry(): void {
+    const all = [...this.clients.values()].filter((c) => c.ready);
+    const summary = this.telemetry.summary(this.clock.tick, this.net.tickRate, {
+      players: all.length,
+      bots: all.filter((c) => c.bot).length,
+      captures: [...this.game.captures],
+      winner: this.game.winner(),
+    });
+    this.matchSummaries.push(summary);
+    if (this.matchSummaries.length > 20) this.matchSummaries.shift();
+    this.log.info('match summary', { summary });
+    if (!this.opts.telemetryDir) return;
+    try {
+      mkdirSync(this.opts.telemetryDir, { recursive: true });
+      appendFileSync(`${this.opts.telemetryDir}/matches.jsonl`, JSON.stringify(summary) + '\n');
+    } catch (e) {
+      this.log.warn('telemetry not saved', { err: String(e) });
+    }
   }
 
   private saveRecording(c: Client, note: string): void {
