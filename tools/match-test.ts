@@ -135,7 +135,11 @@ try {
     `min ${minRate.toFixed(1)} Hz`,
   );
   c.check(`tick p99 under ${LIMITS.p99TickMs} ms`, p99 < LIMITS.p99TickMs, `${p99.toFixed(2)} ms`);
-  c.check(`no hitch over ${LIMITS.maxTickMs} ms`, maxTick < LIMITS.maxTickMs, `${maxTick.toFixed(1)} ms`);
+  c.check(
+    `no hitch over ${LIMITS.maxTickMs} ms`,
+    maxTick < LIMITS.maxTickMs,
+    `${maxTick.toFixed(1)} ms`,
+  );
   c.check(
     `downstream under ${LIMITS.kbitPerPlayer} kbit/s per player`,
     kbps < LIMITS.kbitPerPlayer,
