@@ -136,6 +136,13 @@ try {
     );
   }
   await pages[0].bringToFront();
+  // Slow software-rendered runners can take a while to get the first acks back.
+  await waitFor(
+    pages[0],
+    'prediction checks under way',
+    () => (window.__spectrum.player?.predictionChecks ?? 0) > 10,
+    45000,
+  ).catch(() => {});
   const state = await pages[0].evaluate(() => ({ ...window.__spectrum, flags: undefined }));
   check('client rendered frames', state.frames > 10, `${state.frames} frames`);
   check('client connected to the dedicated server', state.connected);
