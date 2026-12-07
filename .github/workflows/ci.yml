@@ -36,6 +36,8 @@ jobs:
         run: npm run typecheck
       - name: Unit and integration tests
         run: npm test
+      - name: Route report (times per armor class and line)
+        run: npm run report:routes
       - name: Build client and server
         run: npm run build
       - name: Functional test (test terrain on dedicated server, 2 clients)

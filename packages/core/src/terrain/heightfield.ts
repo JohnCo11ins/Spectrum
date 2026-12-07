@@ -64,6 +64,63 @@ export class Heightfield {
     return a + (b - a) * tz;
   }
 
+  /**
+   * Smooth height for movement collision: separable monotone cubic Hermite
+   * interpolation (Fritsch-Butland tangents). Like Catmull-Rom it has no slope
+   * creases at cell edges, so fast skiers never snag; unlike Catmull-Rom it
+   * never overshoots the grid heights, so cliff edges can't grow phantom lips.
+   * Planes are reproduced exactly. Writes height and gradient into `out`;
+   * the gradient is a central difference of this same surface, so normals
+   * always agree with heights.
+   */
+  sampleSmooth(x: number, z: number, out: SmoothSample = { h: 0, dx: 0, dz: 0 }): number {
+    const h = this.smoothHeight(x, z);
+    const e = SMOOTH_GRADIENT_EPS;
+    out.h = h;
+    out.dx = (this.smoothHeight(x + e, z) - this.smoothHeight(x - e, z)) / (2 * e);
+    out.dz = (this.smoothHeight(x, z + e) - this.smoothHeight(x, z - e)) / (2 * e);
+    return h;
+  }
+
+  /** Smooth height only (see sampleSmooth). */
+  smoothHeight(x: number, z: number): number {
+    const fx = (x + this.half) / this.cell;
+    const fz = (z + this.half) / this.cell;
+    const i = Math.floor(fx);
+    const j = Math.floor(fz);
+    const tx = fx - i;
+    const tz = fz - j;
+    const r0 = monotoneCubic(
+      this.heightAt(i - 1, j - 1),
+      this.heightAt(i, j - 1),
+      this.heightAt(i + 1, j - 1),
+      this.heightAt(i + 2, j - 1),
+      tx,
+    );
+    const r1 = monotoneCubic(
+      this.heightAt(i - 1, j),
+      this.heightAt(i, j),
+      this.heightAt(i + 1, j),
+      this.heightAt(i + 2, j),
+      tx,
+    );
+    const r2 = monotoneCubic(
+      this.heightAt(i - 1, j + 1),
+      this.heightAt(i, j + 1),
+      this.heightAt(i + 1, j + 1),
+      this.heightAt(i + 2, j + 1),
+      tx,
+    );
+    const r3 = monotoneCubic(
+      this.heightAt(i - 1, j + 2),
+      this.heightAt(i, j + 2),
+      this.heightAt(i + 1, j + 2),
+      this.heightAt(i + 2, j + 2),
+      tx,
+    );
+    return monotoneCubic(r0, r1, r2, r3, tz);
+  }
+
   /** Surface normal at (x, z) from central differences of the bilinear surface. */
   normal(x: number, z: number): Vec3 {
     const e = this.cell * 0.5;
@@ -95,4 +152,32 @@ export class Heightfield {
     }
     return { min, max };
   }
+}
+
+export interface SmoothSample {
+  h: number;
+  dx: number;
+  dz: number;
+}
+
+/** Step for the smooth surface's central-difference gradient (m). */
+const SMOOTH_GRADIENT_EPS = 0.05;
+
+/** Fritsch-Butland tangent at a vertex: harmonic mean of neighbouring slopes, 0 at extrema. */
+function tangent(d0: number, d1: number): number {
+  return d0 * d1 > 0 ? (2 * d0 * d1) / (d0 + d1) : 0;
+}
+
+/** Monotone cubic Hermite between p1 and p2 (unit spacing), t in [0, 1]. */
+function monotoneCubic(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const d0 = p1 - p0;
+  const d1 = p2 - p1;
+  const d2 = p3 - p2;
+  const m1 = tangent(d0, d1);
+  const m2 = tangent(d1, d2);
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    (2 * t3 - 3 * t2 + 1) * p1 + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * p2 + (t3 - t2) * m2
+  );
 }

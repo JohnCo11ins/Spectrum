@@ -1,6 +1,7 @@
 import { generateTerrain, type TerrainParams } from './generate.js';
 import type { Heightfield } from './heightfield.js';
 import { DEG2RAD } from '../math/dmath.js';
+import type { Waypoint } from '../ai/autopilot.js';
 
 export type TeamId = 0 | 1;
 
@@ -21,12 +22,33 @@ export interface BaseDef {
   spawns: [number, number][];
 }
 
+/** A timing gate: a vertical cylinder of `radius` around (x, z). */
+export interface CheckpointDef {
+  name: string;
+  kind: 'start' | 'finish' | 'gate';
+  x: number;
+  z: number;
+  radius: number;
+}
+
+/** An intended line through a route map, with waypoints for the autopilot. */
+export interface RouteDef {
+  name: string;
+  risk: 'low' | 'medium' | 'high';
+  description: string;
+  /** Name of the gate that identifies this line. */
+  gate: string;
+  waypoints: Waypoint[];
+}
+
 export interface MapDef {
   id: string;
   name: string;
   description: string;
   terrain: TerrainParams;
   bases: BaseDef[];
+  checkpoints?: CheckpointDef[];
+  routes?: RouteDef[];
 }
 
 export interface ResolvedBlock {
@@ -68,6 +90,20 @@ export function validateMapDef(m: MapDef): void {
   if (m.bases.length !== 2 || teams.size !== 2) fail('a map needs exactly two bases, one per team');
   for (const b of m.bases) {
     if (b.spawns.length === 0) fail(`base ${b.name} has no spawn points`);
+  }
+  if (m.checkpoints) {
+    const kinds = m.checkpoints.map((c) => c.kind);
+    if (
+      kinds.filter((k) => k === 'start').length !== 1 ||
+      kinds.filter((k) => k === 'finish').length !== 1
+    ) {
+      fail('a timed map needs exactly one start and one finish checkpoint');
+    }
+    const names = new Set(m.checkpoints.map((c) => c.name));
+    for (const r of m.routes ?? []) {
+      if (!names.has(r.gate)) fail(`route ${r.name} names unknown gate ${r.gate}`);
+      if (r.waypoints.length === 0) fail(`route ${r.name} has no waypoints`);
+    }
   }
 }
 

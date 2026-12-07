@@ -1,0 +1,20 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`determinism > golden run is pinned (changing movement code must be deliberate) 1`] = `
+[
+  8.5896454414,
+  36.2561386715,
+  -0.45538424413,
+  2.59026152109,
+  -0.646925102778,
+  -0.316380240359,
+  10.7333333333,
+  0,
+  1,
+  0,
+  10,
+  0,
+  2,
+  1,
+]
+`;
