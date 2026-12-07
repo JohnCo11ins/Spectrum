@@ -13,6 +13,8 @@ export const enum WeaponCategory {
   Grenade = 1,
   /** Fired by turrets only. */
   Structure = 2,
+  /** Vehicle guns, roadkills and wreck blasts (never in a loadout). */
+  Vehicle = 3,
 }
 
 /** Damage types: DT_Armor scales damage taken per type. */
@@ -81,7 +83,7 @@ export interface WeaponDef {
 type R = [number, number];
 export const WeaponSchema: { [K in keyof WeaponDef]: R } = {
   kind: [0, 1],
-  category: [0, 2],
+  category: [0, 3],
   classes: [0, 7],
   damageType: [0, DAMAGE_TYPES.length - 1],
   damage: [0, 500],

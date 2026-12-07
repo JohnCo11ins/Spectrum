@@ -14,7 +14,8 @@ export interface BlockDef {
   yawDeg?: number;
 }
 
-export type StructureKindName = 'generator' | 'station' | 'sensor' | 'turret' | 'flag';
+export type StructureKindName =
+  'generator' | 'station' | 'sensor' | 'turret' | 'flag' | 'launchpad';
 
 /** A base system placed on the map: generator, inventory station, sensor, turret or flag stand. */
 export interface StructurePlacement {
@@ -33,6 +34,8 @@ export interface BaseDef {
   blocks: BlockDef[];
   spawns: [number, number][];
   structures?: StructurePlacement[];
+  /** No-vehicle zones (x, z, radius): vehicles are pushed out (the flag stand, halls). */
+  noVehicleZones?: [number, number, number][];
   /** Hints for bots: the way into the generator (outside first, x, z points). */
   botHints?: { generatorApproach?: [number, number][] };
 }
@@ -103,7 +106,12 @@ export interface LoadedMap {
   blocks: ResolvedBlock[];
   spawns: { team: TeamId; position: [number, number, number] }[];
   structures: ResolvedStructure[];
+  /** No-vehicle zones, reaching NO_VEHICLE_ZONE_HEIGHT above the ground at their centre. */
+  noVehicle: { x: number; z: number; r: number; top: number }[];
 }
+
+/** No-vehicle zones reach this high above the ground (fliers above a base are fair game). */
+export const NO_VEHICLE_ZONE_HEIGHT = 22;
 
 /** Validate a map definition loaded from JSON. Throws with a readable message. */
 export function validateMapDef(m: MapDef): void {
@@ -183,6 +191,13 @@ export function expandSymmetry(def: MapDef): MapDef {
     center: mirrorXZ(b0.center),
     blocks: b0.blocks.map(mirrorBlock),
     spawns: b0.spawns.map((s) => mirrorXZ(s)),
+    ...(b0.noVehicleZones
+      ? {
+          noVehicleZones: b0.noVehicleZones.map(
+            ([x, z, r]) => [-x, -z, r] as [number, number, number],
+          ),
+        }
+      : {}),
     ...(b0.botHints?.generatorApproach
       ? { botHints: { generatorApproach: b0.botHints.generatorApproach.map((p) => mirrorXZ(p)) } }
       : {}),
@@ -228,6 +243,7 @@ export function loadMap(source: MapDef): LoadedMap {
   const blocks: ResolvedBlock[] = [];
   const spawns: LoadedMap['spawns'] = [];
   const structures: ResolvedStructure[] = [];
+  const noVehicle: LoadedMap['noVehicle'] = [];
   for (const b of def.props ?? []) {
     const [x, lift, z] = b.position;
     blocks.push({
@@ -264,9 +280,11 @@ export function loadMap(source: MapDef): LoadedMap {
         yaw: (b.yawDeg ?? 0) * DEG2RAD,
       });
     }
+    for (const [x, z, r] of base.noVehicleZones ?? [])
+      noVehicle.push({ x, z, r, top: terrain.sample(x, z) + NO_VEHICLE_ZONE_HEIGHT });
     for (const [x, z] of base.spawns) {
       spawns.push({ team: base.team, position: [x, terrain.sample(x, z) + 1, z] });
     }
   }
-  return { def, terrain, checksum: terrain.checksum(), blocks, spawns, structures };
+  return { def, terrain, checksum: terrain.checksum(), blocks, spawns, structures, noVehicle };
 }

@@ -24,6 +24,7 @@ const TABLES: Record<string, string> = {
   packs: 'DT_Packs.json',
   turrets: 'DT_Turrets.json',
   structures: 'DT_Structures.json',
+  vehicles: 'DT_Vehicles.json',
 };
 
 interface Table {
@@ -167,7 +168,7 @@ function report(t: Record<string, Table>): string {
   );
   const hp = [...Object.values(structures), ...Object.values(turrets)].map((s) => s.health!);
   for (const [name, w] of Object.entries(weapons)) {
-    if (w.damage! <= 0 || w.category === 2) continue;
+    if (w.damage! <= 0 || w.category === 2 || w.category === 3) continue;
     const dps = (w.damage! * 60) / w.refireTicks!;
     out.push(`| ${name} | ${hp.map((h) => r1(h / dps)).join(' | ')} |`);
   }

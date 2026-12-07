@@ -15,6 +15,10 @@ import {
   SnapshotEncoder,
   type NetPlayer,
   type SnapshotFrame,
+  type NetVehicle,
+  createVehicle,
+  enterVehicle,
+  unpackPlayer,
 } from '../src/index.js';
 
 describe('binary codec', () => {
@@ -120,6 +124,7 @@ describe('binary codec', () => {
         { team: 0, state: 0, carrier: -1, x: 0, y: 76.1, z: -736 },
         { team: 1, state: 1, carrier: 9, x: 5, y: 80, z: 700 },
       ],
+      vehicles: [],
       projectiles: [
         {
           id: 9 * 65536 + 12,
@@ -160,6 +165,49 @@ describe('binary codec', () => {
     power: [true, false],
     winner: -2,
     votes,
+  });
+
+  it('carries vehicles with seats, and a driver’s own state with the vehicle in it', () => {
+    const v: NetVehicle = {
+      id: 2,
+      kind: 2,
+      team: 1,
+      wreck: false,
+      boosting: true,
+      flare: false,
+      grounded: false,
+      x: 12.34,
+      y: 150.5,
+      z: -400.01,
+      vx: 40.02,
+      vy: -3.5,
+      vz: 0,
+      yaw: 65000,
+      pitch: -2000,
+      roll: 9000,
+      health: 0.6,
+      seats: [7, -1, 12, -1, -1],
+    };
+    const sim = createPlayerSim([0, 100, 0], armorMovement('Medium'), 110);
+    enterVehicle(sim, 2, createVehicle(2, 0, 100, 0, 1.25), 0);
+    const enc = new SnapshotEncoder();
+    const dec = new SnapshotDecoder();
+    const a = dec.decode(
+      enc.encode(frame(10, [], { vehicles: [v], self: { ack: 5, life: 1, s: packPlayer(sim) } })),
+    )!;
+    expect(a.vehicles).toHaveLength(1);
+    expect(a.vehicles[0]).toMatchObject({ ...v, health: 153 / 255 });
+    expect(a.self!.s).toEqual(packPlayer(sim));
+    expect(unpackPlayer(a.self!.s).veh).toEqual(sim.veh);
+    enc.ack(10);
+    const b = dec.decode(
+      enc.encode(frame(12, [], { vehicles: [{ ...v, yaw: 100, seats: [7, 3, 12, -1, -1] }] })),
+    )!;
+    // The yaw wrapped the short way, and the new gunner arrived.
+    expect(b.vehicles[0]!.yaw).toBe(100);
+    expect(b.vehicles[0]!.seats).toEqual([7, 3, 12, -1, -1]);
+    enc.ack(12);
+    expect(dec.decode(enc.encode(frame(14, [], { vehicles: [] })))!.vehicles).toEqual([]);
   });
 
   it('carries the match and scoreboard, sending unchanged scores for two bytes', () => {

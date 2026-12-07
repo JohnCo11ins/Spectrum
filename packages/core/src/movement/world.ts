@@ -37,6 +37,16 @@ export interface MoveWorld {
   /** Map boxes come first; deployed walls after them (setDeployed replaces those). */
   staticBoxes?: number;
   pads?: JumpPad[];
+  /** No-vehicle zones inside bases (vertical cylinders up to `top`): vehicles are pushed out. */
+  noVehicle?: NoVehicleZone[];
+}
+
+export interface NoVehicleZone {
+  x: number;
+  z: number;
+  r: number;
+  /** Height the zone reaches (m, world y). */
+  top: number;
 }
 
 /** A deployed piece of the world: a force field wall or a jump pad. */
@@ -102,7 +112,7 @@ export function worldFromMap(map: LoadedMap): MoveWorld {
       s: sin(st.yaw),
     });
   }
-  return { terrain: map.terrain, boxes };
+  return { terrain: map.terrain, boxes, noVehicle: map.noVehicle ?? [] };
 }
 
 /** Collision box (width, height) per structure kind; flags are not solid. */
@@ -111,6 +121,7 @@ export const STRUCTURE_BOX: Partial<Record<StructureKindName, [number, number]>>
   station: [1.6, 2.2],
   sensor: [1, 3.8],
   turret: [1.6, 1.6],
+  launchpad: [7, 0.35],
 };
 
 export interface BoxContact {

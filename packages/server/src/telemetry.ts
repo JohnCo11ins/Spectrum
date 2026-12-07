@@ -1,4 +1,5 @@
 import {
+  VEHICLE_NAMES,
   DEPLOYABLE_NAMES,
   PACK_NAMES,
   WEAPON_NAMES,
@@ -45,6 +46,9 @@ export interface MatchSummary {
   packPicks: Record<string, number>;
   deployablePicks: Record<string, number>;
   deploys: Record<string, number>;
+  /** Vehicles taken from Launch Pads and destroyed, by kind (Sprint 7; absent in older files). */
+  vehicleSpawns?: Record<string, number>;
+  vehiclesDestroyed?: Record<string, number>;
 }
 
 const blank = (): WeaponTelemetry => ({
@@ -86,6 +90,8 @@ export class Telemetry {
       packPicks: {},
       deployablePicks: {},
       deploys: {},
+      vehicleSpawns: {},
+      vehiclesDestroyed: {},
     };
   }
 
@@ -136,6 +142,14 @@ export class Telemetry {
 
   deploy(deployable: number): void {
     bump(this.s.deploys, DEPLOYABLE_NAMES[deployable] ?? '?');
+  }
+
+  vehicleSpawn(kind: number): void {
+    bump((this.s.vehicleSpawns ??= {}), VEHICLE_NAMES[kind] ?? '?');
+  }
+
+  vehicleDestroyed(kind: number): void {
+    bump((this.s.vehiclesDestroyed ??= {}), VEHICLE_NAMES[kind] ?? '?');
   }
 
   flagTake(): void {
@@ -190,4 +204,25 @@ export function killShares(
   return Object.entries(kills)
     .map(([weapon, k]) => ({ weapon, kills: k, share: total ? k / total : 0 }))
     .sort((a, b) => b.kills - a.kills);
+}
+
+/**
+ * Share of all kills made with vehicles (their guns, roadkills and wreck
+ * blasts). The Sprint 7 target: under 20%.
+ */
+export function vehicleKillShare(summaries: readonly MatchSummary[]): {
+  kills: number;
+  total: number;
+  share: number;
+} {
+  let kills = 0;
+  let total = 0;
+  for (const m of summaries)
+    for (const [name, w] of Object.entries(m.weapons)) {
+      const i = WEAPON_NAMES.indexOf(name);
+      if (i < 0 || WEAPONS[i]!.category === WeaponCategory.Structure) continue;
+      total += w.kills;
+      if (WEAPONS[i]!.category === WeaponCategory.Vehicle) kills += w.kills;
+    }
+  return { kills, total, share: total ? kills / total : 0 };
 }

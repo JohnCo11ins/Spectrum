@@ -13,6 +13,8 @@ export interface Target {
   height: number;
   alive: boolean;
   mass: number;
+  /** Homing shots ignore it (a vehicle hidden behind its flare). */
+  noLock?: boolean;
 }
 
 export interface Projectile {
@@ -211,7 +213,7 @@ function home(p: Projectile, def: WeaponDef, targets: readonly Target[], dt: num
   let by = 0;
   let bz = 0;
   for (const t of targets) {
-    if (!t.alive || t.id === p.owner) continue;
+    if (!t.alive || t.id === p.owner || t.noLock) continue;
     const dx = t.x - p.x;
     const dy = t.y + t.height * 0.5 - p.y;
     const dz = t.z - p.z;
