@@ -173,6 +173,9 @@ try {
   // A click is the user gesture that starts audio; firing then plays sounds. B must be in
   // front: background tabs get no animation frames.
   await b.bringToFront();
+  // Corrections from while B was a background tab (no frames, so the server idle-stepped it)
+  // are not prediction errors: count from here.
+  const corrBefore = await b.evaluate(() => window.__spectrum.player?.corrections ?? 0);
   await b.mouse.click(320, 180);
   await waitFor(b, 'B fires discs', () => (window.__spectrum.player?.shots ?? 0) >= 3, 30000);
   await waitFor(b, 'B plays sounds', () => (window.__spectrum.audio?.played ?? 0) > 0, 15000).catch(
@@ -181,8 +184,8 @@ try {
   const fb = await b.evaluate(() => ({ ...window.__spectrum, flags: undefined }));
   check(
     'client fires predicted discs and the server accepts them',
-    fb.player.shots >= 3 && fb.player.corrections <= 2,
-    `${fb.player.shots} shots, ${fb.combat.projectiles} in flight, ${fb.player.corrections} corrections, ${fb.player.combatResyncs ?? 0} resyncs`,
+    fb.player.shots >= 3 && fb.player.corrections - corrBefore <= 2,
+    `${fb.player.shots} shots, ${fb.combat.projectiles} in flight, ${fb.player.corrections - corrBefore} corrections while firing (${fb.player.corrections} in all), ${fb.player.combatResyncs ?? 0} resyncs`,
   );
   check(
     'net overlay visible',

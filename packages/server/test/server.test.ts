@@ -182,14 +182,19 @@ describe('authoritative movement', () => {
     bots.push(a);
     const w = await a.connect();
     expect(w.armor).toBe('Light');
-    await wait(2500);
+    // Count from after start-up: the first snapshot resets prediction (a start-up race on a
+    // busy runner can cost one correction that says nothing about determinism).
+    await wait(500);
+    const corrBefore = a.stats.corrections;
+    const idleBefore = server!.player(w.playerId)!.stats.idleStepsAfterInput;
+    await wait(2000);
     expect(a.stats.inputsSent).toBeGreaterThan(100);
     expect(a.stats.maxServerSpeed).toBeGreaterThan(5);
     expect(a.stats.predictionChecks).toBeGreaterThan(30);
     // Exact, unless the test process stalled for 200 ms+ (busy CI runner): then the server
     // steps the silent player with an idle input, and each such step costs one correction.
-    const idle = server!.player(w.playerId)!.stats.idleStepsAfterInput;
-    expect(a.stats.corrections).toBeLessThanOrEqual(idle);
+    const idle = server!.player(w.playerId)!.stats.idleStepsAfterInput - idleBefore;
+    expect(a.stats.corrections - corrBefore).toBeLessThanOrEqual(idle);
   });
 
   it('keeps simulating a client that sends no input (no floating players)', async () => {
