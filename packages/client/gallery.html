@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Spectrum · Asset gallery</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #bfe9ff;
+        font-family: 'Trebuchet MS', sans-serif;
+      }
+      canvas {
+        display: block;
+      }
+      #labels {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+      #labels span {
+        position: absolute;
+        transform: translate(-50%, 0);
+        color: #1b1f3b;
+        font-size: 12px;
+        font-weight: bold;
+        background: rgba(255, 255, 255, 0.7);
+        padding: 1px 6px;
+        border-radius: 6px;
+        white-space: nowrap;
+      }
+      #info {
+        position: fixed;
+        left: 12px;
+        top: 10px;
+        color: #1b1f3b;
+        font-weight: bold;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="info">Asset gallery · drag to orbit · ?filter=char_ · ?team=1</div>
+    <div id="labels"></div>
+    <script type="module" src="/src/gallery.ts"></script>
+  </body>
+</html>

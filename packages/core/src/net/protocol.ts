@@ -22,7 +22,7 @@
 import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
 import type { Loadout } from '../combat/armor.js';
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** Input frames per `input` message: the newest plus redundant copies of the previous ones. */
 export const INPUT_REDUNDANCY = 4;
@@ -99,6 +99,8 @@ export interface WelcomeMsg {
   weaponsChecksum: number;
   loadout: Loadout;
   match: MatchMsg;
+  /** The player's own splash is simulated in their sim (predict it: activeLoadout(l, true)). */
+  selfSplash?: boolean;
   /** Maps in the end-of-match vote. */
   mapPool: string[];
 }
@@ -164,7 +166,7 @@ export interface ScoreRow {
   ping: number;
   bot: boolean;
 }
-/** Scoreboard: every few seconds, and at the end of the match. */
+/** Scoreboard as clients use it (from the snapshot's score rows since protocol v5). */
 export interface ScoresMsg {
   t: 'scores';
   rows: ScoreRow[];
@@ -215,8 +217,6 @@ export type ServerMsg =
   | PongMsg
   | LoadoutStateMsg
   | ActionResultMsg
-  | MatchMsg
-  | ScoresMsg
   | MapMsg;
 
 export type AnyMsg = ClientMsg | ServerMsg;

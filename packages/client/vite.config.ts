@@ -7,5 +7,8 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: true,
     chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      input: { main: 'index.html', gallery: 'gallery.html' },
+    },
   },
 });

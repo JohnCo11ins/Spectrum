@@ -71,10 +71,12 @@ export class LocalPlayer {
     /** Sends input frames to the server; null when offline. */
     private readonly send: ((frames: readonly InputFrame[]) => void) | null,
     private readonly hooks: TickHooks = {},
+    /** Own splash simulated in the sim (the server's welcome says so; always offline). */
+    readonly selfSplash = false,
   ) {
     this.loadout = loadout;
     const params = loadoutMovement(loadout);
-    const active = activeLoadout(loadout);
+    const active = activeLoadout(loadout, selfSplash);
     const start = createPlayerSim(spawn, params, armorDef(loadout.armor).health, active);
     this.predictor = new Predictor(params, world, start, 1 / tickRate, owner);
     this.predictor.loadout = active;
@@ -104,7 +106,7 @@ export class LocalPlayer {
   applyLoadout(l: Loadout): void {
     this.loadout = l;
     this.predictor.params = loadoutMovement(l);
-    this.predictor.loadout = activeLoadout(l);
+    this.predictor.loadout = activeLoadout(l, this.selfSplash);
     this.hooks.onLoadout?.(l);
   }
 
@@ -187,7 +189,12 @@ export class LocalPlayer {
 
   /** Offline respawn. */
   resetTo(spawn: readonly [number, number, number]): void {
-    const sim = createPlayerSim(spawn, this.params, this.maxHealth, activeLoadout(this.loadout));
+    const sim = createPlayerSim(
+      spawn,
+      this.params,
+      this.maxHealth,
+      activeLoadout(this.loadout, this.selfSplash),
+    );
     sim.combat.shots = this.predictor.sim.combat.shots;
     this.predictor.sim = sim;
     const s = sim.move;

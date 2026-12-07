@@ -24,6 +24,8 @@ export class Controls {
   yaw = 0;
   pitch = 0;
   sensitivity = 0.0022;
+  /** Mouse Y inverted (Settings). */
+  invertY = false;
   /** Selected loadout slot. */
   slot = 0;
   slotCount = 2;
@@ -62,7 +64,10 @@ export class Controls {
     addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       this.yaw -= e.movementX * this.sensitivity;
-      this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch - e.movementY * this.sensitivity));
+      this.pitch = Math.max(
+        -1.55,
+        Math.min(1.55, this.pitch - e.movementY * this.sensitivity * (this.invertY ? -1 : 1)),
+      );
     });
   }
 

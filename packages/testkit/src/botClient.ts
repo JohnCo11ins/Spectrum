@@ -55,6 +55,7 @@ import {
   type SnapshotPacket,
   type Target,
   type WelcomeMsg,
+  matchFromSnapshot,
 } from '@spectrum/core';
 
 const mapCache = new Map<string, { map: LoadedMap; world: MoveWorld }>();
@@ -342,12 +343,6 @@ export class BotClient {
         this.results.push({ action: msg.action, ok: msg.ok, reason: msg.reason, when: msg.when });
         if (this.results.length > 50) this.results.shift();
         return;
-      case 'match':
-        this.match = msg;
-        return;
-      case 'scores':
-        this.scores = msg;
-        return;
       case 'reject':
         this.stats.rejects.push(msg.reason);
         this.onReject(msg.reason);
@@ -427,6 +422,9 @@ export class BotClient {
     this.stats.snapshots++;
     this.snapshotBytes += snap.bytes;
     this.lastSnapshot = snap;
+    if (snap.match)
+      this.match = matchFromSnapshot(snap.match, snap.tick, this.welcome?.mapPool ?? []);
+    this.scores = { t: 'scores', rows: snap.scores };
     this.stats.serverInputLossPermille = snap.inputLossPermille;
     this.stats.serverTickMs = snap.serverTickMs;
     this.clock?.observe(snap.tick, performance.now());
@@ -468,7 +466,7 @@ export class BotClient {
     this.loadout = l;
     if (!this.predictor) return;
     this.predictor.params = loadoutMovement(l);
-    this.predictor.loadout = activeLoadout(l);
+    this.predictor.loadout = activeLoadout(l, !!this.welcome?.selfSplash);
   }
 
   private makeBrain(): CtfBot {
@@ -486,7 +484,7 @@ export class BotClient {
   private startBehaviour(world: MoveWorld, w: WelcomeMsg): void {
     const l = w.loadout;
     const params = loadoutMovement(l);
-    const active = activeLoadout(l);
+    const active = activeLoadout(l, !!w.selfSplash);
     const start = createPlayerSim(w.spawn, params, armorDef(l.armor).health, active);
     this.predictor = new Predictor(params, world, start, 1 / w.tickRate, w.playerId);
     this.predictor.loadout = active;

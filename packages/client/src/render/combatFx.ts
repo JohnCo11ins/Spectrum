@@ -25,7 +25,7 @@ import {
   type Shot,
   type Target,
 } from '@spectrum/core';
-import type { JetFx } from './jetFx.js';
+import type { Particles } from './particles.js';
 
 const DISC_GEO = new CylinderGeometry(0.34, 0.34, 0.09, 20);
 const DISC_RING = new TorusGeometry(0.36, 0.05, 6, 24);
@@ -101,6 +101,9 @@ interface Tracer {
  * predicted impacts show at once. Big Thump mortars show where they will land.
  */
 export class CombatFx {
+  /** Hooks for audio: an explosion shown (own predicted or server), a remote projectile appearing. */
+  onExplosion: (at: Vector3, radius: number) => void = () => {};
+  onRemoteFire: (weapon: number, at: Vector3) => void = () => {};
   readonly root = new Group();
   private discs = new Map<number, DiscView>();
   private blasts: Blast[] = [];
@@ -145,7 +148,7 @@ export class CombatFx {
   private readonly tmp2 = new Vector3();
 
   constructor(
-    private readonly fx: JetFx,
+    private readonly fx: Particles,
     private world: MoveWorld,
   ) {
     this.aimMarker.rotation.x = -Math.PI / 2;
@@ -238,6 +241,7 @@ export class CombatFx {
         if (d.lengthSq() < 25) v.offset.addScaledVector(d.sub(v.offset), OWN_BLEND);
         continue;
       }
+      this.onRemoteFire(sp.weapon, this.tmp.set(sp.x, sp.y, sp.z));
       v.remote = {
         id: sp.id,
         owner: Math.floor(sp.id / 65536),
@@ -351,6 +355,7 @@ export class CombatFx {
   }
 
   private explosion(x: number, y: number, z: number, radius: number): void {
+    this.onExplosion(this.tmp.set(x, y, z), radius);
     const core = new Mesh(
       BLAST_GEO,
       // Solid colour, not additive: additive washes out to white against bright snow and sky.
@@ -375,7 +380,7 @@ export class CombatFx {
     this.root.add(core, wave);
     this.blasts.push({ core, wave, age: 0, life: 0.45, size: radius * 0.55 });
     const at = this.tmp.set(x, y, z);
-    for (let i = 0; i < 6; i++) this.fx.emit(at, this.tmp2.set(0, 6, 0), 6);
+    this.fx.explosion(at, radius);
   }
 
   private discView(id: number, own: boolean, weapon: number): DiscView {

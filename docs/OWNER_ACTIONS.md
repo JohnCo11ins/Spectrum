@@ -38,12 +38,23 @@ The development work does not wait on these unless marked **blocking**.
 | Add the `ctf-match` check to branch protection | No | GitHub → Settings → Branches → edit the `main` rule → required checks; it appears after CI runs on the Sprint 4 PR |
 | Real lossy-link test | Recommended before Gate 3 | The TCP stall model (S04.md) says WebSocket alone is borderline at 2% loss. On the cloud VM from Gate 2, `sudo tc qdisc add dev eth0 root netem delay 75ms 10ms loss 2%`, then run `npm run test:net` against it from another machine; send the numbers back so the WebTransport decision is made on real data |
 
+## Gate 3 (end of Sprint 5)
+
+| Action | Blocking? | Notes |
+| --- | --- | --- |
+| External playtest: 12 to 24 outside testers under NDA rate the game (Gate 3: 8/10 or better) | **Yes, Gate 3** | Follow [playtest/PLAYTEST_KIT.md](playtest/PLAYTEST_KIT.md): host setup, a 75-minute session script, the survey and the scoring. Paste the results template into `docs/sprints/S05.md`. |
+| Recommended-spec performance check: 120 fps at 1440p (Gate 3) | **Yes, Gate 3** | On a GTX 1660 / RTX 3050-class machine with 16 GB RAM, latest Chrome, display at 2560×1440, from a checkout: `npm ci && npm run build && npm install --no-save playwright && PERF_LOGIC_MS=4 PERF_TIER=high npm run test:perf`, but with a visible browser and the GPU in use. Simplest is to open the built client with `?flythrough=60&quality=high` against `BOTS=31 npm run dev:server` and read the fps in the top-left readout. Send back `artifacts/perf-high.json` or the readings. The tool checks every budget except GPU time, which needs the real GPU. |
+| Add the `client-perf` check to branch protection | No | GitHub → Settings → Branches → edit the `main` rule → required checks; it appears after CI runs on the Sprint 5 PR |
+| Real lossy-link test (carried from Sprint 4) | Recommended for Gate 3 | As in Sprint 4. The result decides ADR-0001's trigger: WebTransport moves into Sprint 6 if the worst player shows more than 3 mispredictions a minute at 2% loss |
+| Decide on final character art, music and voice | No | Audio v1 and the recipe characters are enough for Gate 3. Contractors or licensed packs go through `art/import/` and the asset validator |
+| Gate 3 go / no-go | **Yes** | Read `docs/sprints/S05.md`, the playtest results and the performance check |
+
 ## Later
 
 | Sprint | Action |
 | --- | --- |
-| 5 | Buy a domain; open a Discord; recruit 30 to 50 external testers under NDA (Gate 3); trademark search |
-| 5 to 9 | Decide on music, voice lines and final character art (contractors or licensed packs) |
+| 5 | Buy a domain; open a Discord; recruit 30 to 50 external testers under NDA (the Gate 3 playtest needs 12 to 24 of them); trademark search |
+| 6 to 9 | Music, voice lines and final character art (the decision is in Gate 3 above) |
 | 8 | Cloud account for production servers (Kubernetes); sign-in providers; anti-cheat decision |
 | 9 | Closed alpha with 200 to 1,000 players |
 | 10 | Store page, EULA, privacy policy, age ratings, payment provider if selling cosmetics; launch marketing |

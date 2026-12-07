@@ -36,8 +36,13 @@ const server = new GameServer({
   bots: Number(process.env.BOTS ?? 0),
   // STRUCTURES=0 leaves out generators, stations, turrets and sensors (netcode tests).
   noStructures: process.env.STRUCTURES === '0',
-  // MATCH_WARMUP=5 shortens warm-up (seconds) for tests and local play.
-  ...(process.env.MATCH_WARMUP ? { ctf: { warmupSeconds: Number(process.env.MATCH_WARMUP) } } : {}),
+  // MATCH_WARMUP=5, MATCH_SECONDS=60, MATCH_END=5 shorten warm-up, the match and the end
+  // screen (seconds) for tests and local play.
+  ctf: {
+    ...(process.env.MATCH_WARMUP ? { warmupSeconds: Number(process.env.MATCH_WARMUP) } : {}),
+    ...(process.env.MATCH_SECONDS ? { matchSeconds: Number(process.env.MATCH_SECONDS) } : {}),
+    ...(process.env.MATCH_END ? { endSeconds: Number(process.env.MATCH_END) } : {}),
+  },
   flags,
   log,
   // RECORD_DIR=recordings saves every player life's inputs for bug replays (tools/replay-recording.ts).

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type NetMatch,
+  type NetScore,
   Btn,
   INPUT_REDUNDANCY,
   PLAYER_PACKED_LENGTH,
@@ -131,9 +133,67 @@ describe('binary codec', () => {
           vz: -41,
         },
       ],
+      match: null,
+      scores: [],
       ...extra,
     };
   }
+
+  const score = (id: number, kills: number, ping = 40): NetScore => ({
+    id,
+    score: kills * 10,
+    kills,
+    deaths: 1,
+    captures: 0,
+    returns: 0,
+    flagTakes: 0,
+    repairs: 0,
+    destroys: 0,
+    ping,
+    bot: id > 10,
+  });
+  const match = (captures: [number, number], votes: number[] = []): NetMatch => ({
+    phase: 1,
+    endTick: 123456,
+    captures,
+    captureLimit: 5,
+    power: [true, false],
+    winner: -2,
+    votes,
+  });
+
+  it('carries the match and scoreboard, sending unchanged scores for two bytes', () => {
+    const enc = new SnapshotEncoder();
+    const dec = new SnapshotDecoder();
+    const rows = Array.from({ length: 32 }, (_, i) => score(i, i % 4, 30 + i));
+    const first = dec.decode(enc.encode(frame(10, [], { match: match([1, 2]), scores: rows })))!;
+    expect(first.match).toEqual(match([1, 2], [0, 0, 0, 0, 0, 0, 0, 0]));
+    expect(first.scores).toHaveLength(32);
+    expect(first.scores[5]).toEqual(score(5, 1, 40)); // 35 ms is sent in 10 ms steps
+    enc.ack(10);
+    // Nothing changed: the snapshot is no bigger than one with no match or scores at all.
+    const quiet = enc.encode(
+      frame(12, [], { match: match([1, 2]), scores: rows, projectiles: [] }),
+    );
+    const bare = new SnapshotEncoder();
+    bare.encode(frame(10, []));
+    bare.ack(10);
+    const empty = bare.encode(frame(12, [], { projectiles: [] }));
+    expect(quiet.byteLength - empty.byteLength).toBeLessThanOrEqual(3);
+    const q = dec.decode(quiet)!;
+    expect(q.scores).toHaveLength(32);
+    expect(q.match!.captures).toEqual([1, 2]);
+    enc.ack(12);
+    // A kill, a player leaving, a capture and a vote.
+    const next = rows.filter((r) => r.id !== 7).map((r) => (r.id === 3 ? score(3, 9, 33) : r));
+    const ended = { ...match([1, 3], [0, 2]), phase: 2, winner: 1 };
+    const back = dec.decode(enc.encode(frame(14, [], { match: ended, scores: next })))!;
+    expect(back.scores).toHaveLength(31);
+    expect(back.scores.find((r) => r.id === 3)).toEqual(score(3, 9, 30));
+    expect(back.scores.some((r) => r.id === 7)).toBe(false);
+    expect(back.match).toMatchObject({ phase: 2, winner: 1, captures: [1, 3] });
+    expect(back.match!.votes.slice(0, 2)).toEqual([0, 2]);
+  });
 
   it('round-trips a full snapshot: self exact, others quantised', () => {
     const enc = new SnapshotEncoder();

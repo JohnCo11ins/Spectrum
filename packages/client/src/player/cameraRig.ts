@@ -24,6 +24,8 @@ export const CameraFeel = {
  */
 export class CameraRig {
   mode: ViewMode = 'first';
+  /** Base FOV in degrees (Settings); speed adds CameraFeel.speedFov on top. */
+  baseFov = CameraFeel.baseFov;
   private fov = CameraFeel.baseFov;
   private roll = 0;
   private dip = 0;
@@ -33,7 +35,7 @@ export class CameraRig {
 
   constructor(
     readonly camera: PerspectiveCamera,
-    private readonly terrain: Heightfield,
+    public terrain: Heightfield,
   ) {}
 
   toggle(): void {
@@ -56,7 +58,7 @@ export class CameraRig {
   ): void {
     const speedKmh = vel.length() * 3.6;
     const t = MathUtils.clamp(speedKmh / CameraFeel.fullSpeedKmh, 0, 1.2);
-    const targetFov = CameraFeel.baseFov + CameraFeel.speedFov * t * t * (3 - 2 * Math.min(t, 1));
+    const targetFov = this.baseFov + CameraFeel.speedFov * t * t * (3 - 2 * Math.min(t, 1));
     this.fov = MathUtils.damp(this.fov, targetFov, 4, dt);
     if (Math.abs(this.camera.fov - this.fov) > 0.01) {
       this.camera.fov = this.fov;
