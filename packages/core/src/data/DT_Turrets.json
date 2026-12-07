@@ -1,6 +1,6 @@
 {
   "table": "DT_Turrets",
-  "description": "Turrets. Each fires the DT_Weapons row named <row>Bolt. Distances in m, turn rate in deg per tick, times in ticks. needsPower: 1 = goes dark when its base's generators are down.",
+  "description": "Turrets. Each fires the DT_Weapons row named <row>Bolt. Distances in m, turn rate in deg per tick, times in ticks. needsPower: 1 = goes dark when its base's generators are down. Generated from balance/turrets.csv by `npm run balance:export`; edit the CSV, not this file.",
   "rows": {
     "BaseTurret": {
       "health": 400,

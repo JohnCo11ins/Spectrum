@@ -1,6 +1,6 @@
 {
   "table": "DT_Weapons",
-  "description": "Weapon tuning. kind 0 = projectile, 1 = hitscan. category 0 = carried weapon, 1 = grenade, 2 = structure (turrets). classes: armor bitmask (1 Light, 2 Medium, 4 Heavy). damageType 0 explosive, 1 bullet, 2 energy (see DT_Armor take*). repair: health restored per hit on a friendly player or structure. fuseTicks: explode after this long (0 = on contact only); bounce: restitution off the world (0 = explode on contact). Distances in m, speeds in m/s, times in ticks (60 Hz), angles in degrees, impulses in N\u00b7s. Generated from balance/weapons.csv by `npm run balance:export`; edit the CSV, not this file.",
+  "description": "Weapon tuning. kind 0 = projectile, 1 = hitscan. category 0 = carried weapon, 1 = grenade, 2 = structure (turrets). classes: armor bitmask (1 Light, 2 Medium, 4 Heavy). damageType 0 explosive, 1 bullet, 2 energy (see DT_Armor take*). repair: health restored per hit on a friendly player or structure. fuseTicks: explode after this long (0 = on contact only); bounce: restitution off the world (0 = explode on contact). Distances in m, speeds in m/s, times in ticks (60 Hz), angles in degrees, impulses in N·s. Generated from balance/weapons.csv by `npm run balance:export`; edit the CSV, not this file.",
   "rows": {
     "Ringer": {
       "kind": 0,

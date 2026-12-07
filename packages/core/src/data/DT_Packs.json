@@ -1,8 +1,13 @@
 {
   "table": "DT_Packs",
-  "description": "Back packs, one per loadout. classes: bitmask of armor classes allowed (1 Light, 2 Medium, 4 Heavy). Scales multiply the armor's movement row or the damage taken.",
+  "description": "Back packs, one per loadout. classes: bitmask of armor classes allowed (1 Light, 2 Medium, 4 Heavy). Scales multiply the armor's movement row or the damage taken. Generated from balance/packs.csv by `npm run balance:export`; edit the CSV, not this file.",
   "rows": {
-    "None": { "classes": 7, "energyRegenScale": 1, "jetForceScale": 1, "damageTakenScale": 1 },
+    "None": {
+      "classes": 7,
+      "energyRegenScale": 1,
+      "jetForceScale": 1,
+      "damageTakenScale": 1
+    },
     "EnergyPack": {
       "classes": 7,
       "energyRegenScale": 1.5,
