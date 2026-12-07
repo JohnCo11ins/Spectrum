@@ -24,7 +24,8 @@ restarts on code changes) and the client dev server (hot reload). Open a second 
 connected players.
 
 Click to play: **WASD** move, **Space** ski (hold), **right mouse / Left Shift** jet, **C** jump,
-**R** respawn, **V** third person, **F3** movement debug, **F4** free camera.
+**left mouse** fire, **1/2 or wheel** Ringer (discs) / Buzzline (chaingun), **R** respawn,
+**V** third person, **F3** movement debug, **F4** free camera, **F6** network overlay.
 
 To try the three lines of the route-timer map on the server: `MAP=route_timer npm run dev`. To tune
 movement without a server: http://localhost:5173/?offline=1&map=route_timer, then press **T**.
@@ -43,11 +44,13 @@ movement without a server: http://localhost:5173/?offline=1&map=route_timer, the
 | `autopilot` | `?autopilot=Ridge` | Route maps: the autopilot skis a line (demos, screenshots, boot test) |
 | `lag`, `jitter`, `loss` | `?lag=150&jitter=10&loss=0.02` | Emulate a bad connection (round-trip ms, ms, fraction) |
 | `cam` | `?cam=300,130,-20,-90,-18` | Start in the free camera at x,y,z with yaw/pitch in degrees |
+| `look` | `?look=0,-4` | Starting view direction for the player, yaw/pitch in degrees |
 | `flag.<name>` | `?flag.debug.Terrain.SlopeBands=1` | Turn a feature flag on |
 | `nooverlay` | `?nooverlay=1` | Hide the start overlay (screenshots) |
 | `quality` | `?quality=low` | No shadows or antialiasing, pixel ratio 1 (slow machines, CI) |
+| `autofire` | `?autofire=0` | Hold the trigger with slot 0 or 1 (boot test, demos; headless browsers have no mouse) |
 
-Standard local test for anything replicated: two tabs with `?lag=150&loss=0.02`.
+Standard local test for anything replicated: two tabs with `?lag=150&loss=0.02`, F6 open.
 
 ## Production builds
 
@@ -67,7 +70,8 @@ curl localhost:7777/status    # tick rate, players, tick times
 ```
 
 Server environment variables: `PORT` (default 7777), `MAP` (default `test_terrain`),
-`SPECTRUM_FLAGS` (`debug.Net.Stats=1,...`), `LOG_LEVEL` (`debug|info|warn|error`).
+`SPECTRUM_FLAGS` (`debug.Net.Stats=1,net.Projectile.FastForward=0,...`), `LOG_LEVEL`
+(`debug|info|warn|error`), `RECORD_DIR` (input recordings, off when unset).
 
 ## Tests (the CI merge gate, locally)
 
@@ -80,6 +84,27 @@ npm run build
 npm run test:functional       # test terrain on the built server, 2 clients
 npm run test:smoke            # 4 bots, 150 ms, 2% loss (SMOKE_SECONDS=300 in CI; default 30)
 npm run test:boot             # client in headless Chromium (needs Playwright; CI installs it)
+```
+
+Network suite (CI runs each scenario as its own job on every PR, and the full matrix plus a 16-bot,
+30-minute soak nightly):
+
+```bash
+npm run build -w @spectrum/server
+npm run test:net                                  # all scenarios, 8 fighting bots, 40 s each
+NET_SCENARIOS=lat150-loss2 NET_SECONDS=90 npm run test:net
+NET_SOAK=1 npm run test:net                       # 16 bots, 30 min, 150 ms + 2% loss
+```
+
+Reports land in `artifacts/net-suite.json` and `.md` (also the CI job summary).
+
+## Bug replays
+
+Start the server with `RECORD_DIR=artifacts/recordings` and it writes one recording per player life
+(inputs plus every server-side hit). Replay one exactly, in a debugger if you like:
+
+```bash
+npm run replay -- artifacts/recordings/player3-life2-1765000000000.json
 ```
 
 Reports and screenshots land in `artifacts/`.

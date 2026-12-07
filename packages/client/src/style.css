@@ -226,3 +226,190 @@ body {
   line-height: 1.5;
   margin-bottom: 6px;
 }
+
+/* ---- combat HUD (Sprint 3) ---- */
+#hud-health {
+  position: fixed;
+  left: 24px;
+  bottom: 28px;
+  width: 240px;
+  height: 22px;
+  border-radius: 12px;
+  background: rgba(27, 31, 59, 0.45);
+  border: 3px solid rgba(255, 255, 255, 0.9);
+  overflow: hidden;
+  pointer-events: none;
+  box-shadow: 0 4px 0 rgba(27, 31, 59, 0.3);
+}
+#hud-health-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #47e891, #b6ff6a);
+  transition: width 90ms ease-out;
+}
+#hud-health-fill.low {
+  background: linear-gradient(90deg, #ff3d6e, #ff9f43);
+}
+#hud-health-text {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  font-weight: 900;
+  font-size: 15px;
+  line-height: 16px;
+  text-shadow: 0 2px 0 rgba(27, 31, 59, 0.6);
+}
+#hud-weapons {
+  position: fixed;
+  right: 24px;
+  bottom: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+#hud-weapons .slot {
+  position: relative;
+  min-width: 150px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: rgba(27, 31, 59, 0.45);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  font-weight: 800;
+  overflow: hidden;
+  text-shadow: 0 2px 0 rgba(27, 31, 59, 0.5);
+}
+#hud-weapons .slot.active {
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink);
+  border-color: #fff;
+  text-shadow: none;
+  transform: translateX(-8px);
+}
+#hud-weapons .key {
+  display: inline-block;
+  width: 20px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.25);
+  text-align: center;
+}
+#hud-weapons .slot.active .key {
+  background: var(--sunflare);
+  color: #fff;
+}
+#hud-weapons .cd {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  background: #19c8ff;
+}
+#hud-hitmark {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  opacity: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(45deg, transparent 44%, #fff 44%, #fff 56%, transparent 56%),
+    linear-gradient(-45deg, transparent 44%, #fff 44%, #fff 56%, transparent 56%);
+  -webkit-mask: radial-gradient(circle, transparent 5px, #000 6px);
+  mask: radial-gradient(circle, transparent 5px, #000 6px);
+}
+#hud-hitmark.direct {
+  filter: drop-shadow(0 0 3px #ffd23f);
+}
+#hud-hitmark.kill {
+  transform: scale(1.5);
+  filter: hue-rotate(-40deg) drop-shadow(0 0 4px #ff3d6e) saturate(4);
+  background:
+    linear-gradient(45deg, transparent 42%, #ff3d6e 42%, #ff3d6e 58%, transparent 58%),
+    linear-gradient(-45deg, transparent 42%, #ff3d6e 42%, #ff3d6e 58%, transparent 58%);
+}
+#hud-damage {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(255, 40, 90, 0.75));
+}
+#hud-feed {
+  position: fixed;
+  top: 12px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+  font-size: 14px;
+}
+#hud-feed > div {
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: rgba(27, 31, 59, 0.5);
+  text-shadow: 0 1px 0 rgba(27, 31, 59, 0.6);
+}
+#hud-feed > div.mine {
+  background: rgba(255, 138, 31, 0.85);
+}
+#hud-feed .w {
+  opacity: 0.85;
+  font-size: 12px;
+  font-weight: 800;
+  margin: 0 4px;
+}
+#hud-death {
+  position: fixed;
+  left: 50%;
+  top: 34%;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+  font-size: 18px;
+  text-shadow: 0 3px 0 rgba(27, 31, 59, 0.6);
+}
+#hud-death .big {
+  font-size: 56px;
+  font-weight: 900;
+  letter-spacing: 4px;
+  color: #ff5f8a;
+}
+#net-overlay {
+  position: fixed;
+  right: 14px;
+  top: 120px;
+  min-width: 300px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(27, 31, 59, 0.78);
+  font:
+    12px/1.5 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  pointer-events: none;
+}
+#net-overlay table {
+  border-collapse: collapse;
+}
+#net-overlay td {
+  padding: 0 8px 0 0;
+  white-space: nowrap;
+}
+#net-overlay .ok {
+  color: #7dffb2;
+}
+#net-overlay .warn {
+  color: #ffd23f;
+}
+#net-overlay .bad {
+  color: #ff6f8f;
+}
+#net-overlay .spark {
+  letter-spacing: -1px;
+  color: #9fd8ff;
+}

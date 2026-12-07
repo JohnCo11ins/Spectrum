@@ -1,10 +1,7 @@
 import { emptyInput, seqNewer, type InputFrame } from '../movement/input.js';
-import {
-  createMoveState,
-  stepMovement,
-  type MoveState,
-  type StepEvents,
-} from '../movement/movement.js';
+import type { Shot } from '../combat/combat.js';
+import type { MoveState, StepEvents } from '../movement/movement.js';
+import { createPlayerSim, stepPlayer, type PlayerCtx, type PlayerSim } from '../sim/player.js';
 import type { ArmorMovement } from '../movement/params.js';
 import type { MoveWorld } from '../movement/world.js';
 
@@ -31,6 +28,8 @@ export interface AuthorityStats {
   overflow: number;
   /** Steps taken with an idle input because the client went quiet. */
   idleSteps: number;
+  /** ...of which after the first input arrived: each forces the client to correct once. */
+  idleStepsAfterInput: number;
 }
 
 /**
@@ -40,14 +39,20 @@ export interface AuthorityStats {
  * which of its inputs the state includes.
  */
 export class MovementAuthority {
-  state: MoveState;
+  sim: PlayerSim;
   /** Last applied input sequence, -1 before the first. */
   lastSeq = -1;
   /** Last input applied (for view direction in snapshots). */
   lastInput: InputFrame = emptyInput(0);
   /** Respawn counter. */
   life = 0;
-  readonly stats: AuthorityStats = { applied: 0, stale: 0, overflow: 0, idleSteps: 0 };
+  readonly stats: AuthorityStats = {
+    applied: 0,
+    stale: 0,
+    overflow: 0,
+    idleSteps: 0,
+    idleStepsAfterInput: 0,
+  };
   private queue: InputFrame[] = [];
   private newestSeq = -1;
   private tokens: number;
@@ -55,14 +60,18 @@ export class MovementAuthority {
   private readonly maxBurst: number;
   private readonly starveTicks: number;
   private readonly maxQueue: number;
+  private readonly ctx: PlayerCtx;
+  private readonly health: number;
 
   constructor(
     readonly params: ArmorMovement,
     readonly world: MoveWorld,
     spawn: readonly [number, number, number],
-    readonly opts: AuthorityOptions,
+    readonly opts: AuthorityOptions & { owner?: number; health?: number },
   ) {
-    this.state = createMoveState(spawn[0], spawn[1], spawn[2], params);
+    this.health = opts.health ?? 100;
+    this.sim = createPlayerSim(spawn, params, this.health);
+    this.ctx = { params, world, dt: opts.dt, owner: opts.owner ?? 0 };
     this.maxBurst = opts.maxBurst ?? 10;
     this.starveTicks = opts.starveTicks ?? 12;
     this.maxQueue = opts.maxQueue ?? 32;
@@ -85,14 +94,23 @@ export class MovementAuthority {
     }
   }
 
-  /** One server tick. Returns the events of every step taken. */
-  tick(onStep?: (e: StepEvents) => void): number {
+  get state(): MoveState {
+    return this.sim.move;
+  }
+
+  /**
+   * One server tick. Returns the number of steps taken; shots fired go into
+   * `shots`, each tagged with the input that fired it (for lag compensation).
+   */
+  tick(onStep?: (e: StepEvents, input: InputFrame) => void, shots: Shot[] | null = null): number {
     this.tokens = Math.min(this.tokens + 1, this.maxBurst);
     let steps = 0;
     while (this.queue.length > 0 && this.tokens >= 1) {
       const f = this.queue.shift()!;
-      const e = stepMovement(this.state, f, this.params, this.world, this.opts.dt);
-      onStep?.(e);
+      const before = shots?.length ?? 0;
+      const e = stepPlayer(this.sim, f, this.ctx, shots);
+      if (shots) for (let i = before; i < shots.length; i++) shots[i]!.seq = f.seq;
+      onStep?.(e, f);
       this.lastSeq = f.seq;
       this.lastInput = f;
       this.tokens--;
@@ -108,17 +126,20 @@ export class MovementAuthority {
     if (++this.starved > patience && this.tokens >= 1) {
       // Idle: no movement keys, no buttons, same view. Prediction reconciles afterwards.
       const idle: InputFrame = { ...this.lastInput, moveX: 0, moveY: 0, buttons: 0 };
-      const e = stepMovement(this.state, idle, this.params, this.world, this.opts.dt);
-      onStep?.(e);
+      const e = stepPlayer(this.sim, idle, this.ctx, shots);
+      onStep?.(e, idle);
       this.tokens--;
       this.stats.idleSteps++;
+      if (this.newestSeq !== -1) this.stats.idleStepsAfterInput++;
       return 1;
     }
     return 0;
   }
 
   respawn(spawn: readonly [number, number, number]): void {
-    this.state = createMoveState(spawn[0], spawn[1], spawn[2], this.params);
+    const shots = this.sim.combat.shots;
+    this.sim = createPlayerSim(spawn, this.params, this.health);
+    this.sim.combat.shots = shots; // keep projectile ids unique across lives
     this.life++;
   }
 }

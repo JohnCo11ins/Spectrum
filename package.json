@@ -23,7 +23,9 @@
     "test:functional": "tsx tools/functional-test.ts",
     "test:smoke": "tsx tools/smoke-test.ts",
     "test:boot": "node tools/client-boot-test.mjs",
-    "gate": "npm run format:check && npm run typecheck && npm test && npm run build && npm run test:functional && npm run test:smoke && npm run test:boot"
+    "gate": "npm run format:check && npm run typecheck && npm test && npm run build && npm run test:functional && npm run test:smoke && npm run test:boot",
+    "replay": "tsx tools/replay-recording.ts",
+    "test:net": "tsx tools/net-suite.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -4,12 +4,13 @@ import {
   INPUT_REDUNDANCY,
   Predictor,
   cloneMoveState,
-  createMoveState,
+  createPlayerSim,
   type ArmorMovement,
   type InputFrame,
   type MoveState,
   type MoveWorld,
-  type PlayerState,
+  type SelfState,
+  type Shot,
   type StepEvents,
 } from '@spectrum/core';
 
@@ -21,6 +22,8 @@ const CORRECTION_HALF_LIFE = 0.035;
 export interface TickHooks {
   /** Called after every predicted tick with the input and the events it produced. */
   onTick?: (input: InputFrame, state: MoveState, events: StepEvents) => void;
+  /** Shots our inputs fired this tick (predicted projectiles, muzzle effects). */
+  onShots?: (shots: Shot[]) => void;
   /** Called after a respawn or other hard reset, with the new state. */
   onTeleport?: (state: MoveState) => void;
 }
@@ -46,20 +49,25 @@ export class LocalPlayer {
   frameEvents: StepEvents = noEvents();
   lastInput: InputFrame | null = null;
   lastCorrectionM = 0;
+  /** Hide corrections by fading them out (flag net.Reconcile.Smoothing); off snaps. */
+  smoothing = true;
+  private readonly shots: Shot[] = [];
 
   constructor(
     params: ArmorMovement,
     world: MoveWorld,
     spawn: readonly [number, number, number],
     tickRate: number,
+    private readonly health: number,
+    owner: number,
     /** Sends input frames to the server; null when offline. */
     private readonly send: ((frames: readonly InputFrame[]) => void) | null,
     private readonly hooks: TickHooks = {},
   ) {
-    const start = createMoveState(spawn[0], spawn[1], spawn[2], params);
-    this.predictor = new Predictor(params, world, start, 1 / tickRate);
+    const start = createPlayerSim(spawn, params, health);
+    this.predictor = new Predictor(params, world, start, 1 / tickRate, owner);
     this.clock = new FixedStep(tickRate);
-    this.prev = cloneMoveState(start);
+    this.prev = cloneMoveState(start.move);
   }
 
   get state(): MoveState {
@@ -81,7 +89,9 @@ export class LocalPlayer {
     this.clock.advance(dt, () => {
       const f = sample();
       this.prev = cloneMoveState(this.predictor.state);
-      const e = this.predictor.apply(f);
+      this.shots.length = 0;
+      const e = this.predictor.apply(f, this.shots);
+      if (this.shots.length) this.hooks.onShots?.(this.shots);
       this.lastInput = f;
       mergeEvents(this.frameEvents, e);
       if (this.send) {
@@ -94,8 +104,8 @@ export class LocalPlayer {
     this.correction.multiplyScalar(Math.pow(0.5, dt / CORRECTION_HALF_LIFE));
   }
 
-  /** Reconcile with our entry in a server snapshot. */
-  onServerState(me: PlayerState): void {
+  /** Reconcile with our authoritative state from a snapshot. */
+  onServerState(me: SelfState): void {
     if (this.life === -1) {
       this.life = me.life; // first snapshot: our spawn state already matches
     } else if (me.life !== this.life) {
@@ -114,7 +124,7 @@ export class LocalPlayer {
     const dx = bx - s.px;
     const dy = by - s.py;
     const dz = bz - s.pz;
-    if (Math.hypot(dx, dy, dz) > SNAP_DISTANCE) {
+    if (!this.smoothing || Math.hypot(dx, dy, dz) > SNAP_DISTANCE) {
       this.correction.set(0, 0, 0);
       this.prev = cloneMoveState(s);
       return;
@@ -138,8 +148,10 @@ export class LocalPlayer {
 
   /** Offline respawn. */
   resetTo(spawn: readonly [number, number, number]): void {
-    const s = createMoveState(spawn[0], spawn[1], spawn[2], this.params);
-    this.predictor.state = s;
+    const sim = createPlayerSim(spawn, this.params, this.health);
+    sim.combat.shots = this.predictor.sim.combat.shots;
+    this.predictor.sim = sim;
+    const s = sim.move;
     this.prev = cloneMoveState(s);
     this.correction.set(0, 0, 0);
     this.hooks.onTeleport?.(s);

@@ -14,13 +14,17 @@ export const PERFECT: NetConditions = { latencyMs: 0, jitterMs: 0, loss: 0 };
 
 /**
  * Delays and drops messages in one direction to emulate a bad connection.
- * Preserves ordering (like the TCP/WebSocket transport we use) by never
- * delivering a message before the one queued ahead of it.
+ * Preserves ordering (like the TCP/WebSocket transport we use): messages wait
+ * in one FIFO queue drained by a single timer, so a message can never overtake
+ * one queued ahead of it. (One timer per message did reorder: timers round to
+ * whole milliseconds, so two messages a fraction of a millisecond apart could
+ * fire in either order.)
  */
 export class DelayLine<T> {
   private lastDeliverAt = 0;
   private readonly rng: Rng;
-  private pending = new Set<ReturnType<typeof setTimeout>>();
+  private queue: { at: number; item: T }[] = [];
+  private timer: ReturnType<typeof setTimeout> | null = null;
   dropped = 0;
   delivered = 0;
 
@@ -41,21 +45,36 @@ export class DelayLine<T> {
     const now = performance.now();
     const at = Math.max(now + oneWay, this.lastDeliverAt);
     this.lastDeliverAt = at;
-    if (at - now <= 0) {
+    if (at <= now && this.queue.length === 0) {
       this.delivered++;
       this.deliver(item);
       return;
     }
-    const h = setTimeout(() => {
-      this.pending.delete(h);
+    this.queue.push({ at, item });
+    if (!this.timer) this.schedule();
+  }
+
+  private schedule(): void {
+    const head = this.queue[0];
+    if (!head) return;
+    this.timer = setTimeout(() => this.drain(), Math.max(0, head.at - performance.now()));
+  }
+
+  private drain(): void {
+    this.timer = null;
+    // Deliver everything that is due, in order (half a millisecond of timer slack).
+    const now = performance.now() + 0.5;
+    while (this.queue.length && this.queue[0]!.at <= now) {
+      const { item } = this.queue.shift()!;
       this.delivered++;
       this.deliver(item);
-    }, at - now);
-    this.pending.add(h);
+    }
+    this.schedule();
   }
 
   clear(): void {
-    for (const h of this.pending) clearTimeout(h);
-    this.pending.clear();
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.queue = [];
   }
 }

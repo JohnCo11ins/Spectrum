@@ -43,3 +43,47 @@ jobs:
           name: nightly-${{ github.run_number }}
           path: artifacts/
           retention-days: 14
+
+  network-suite:
+    # the full network matrix at 3 minutes per scenario, every night
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @spectrum/server
+      - run: npm run test:net
+        env:
+          NET_SECONDS: '180'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: net-suite-nightly-${{ github.run_number }}
+          path: artifacts/
+          retention-days: 30
+
+  network-soak:
+    # Gate 2: a 16-player server holds 60 Hz for 30 minutes of fighting at 150 ms and 2% loss
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @spectrum/server
+      - run: npm run test:net
+        env:
+          NET_SOAK: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: net-soak-${{ github.run_number }}
+          path: artifacts/
+          retention-days: 30

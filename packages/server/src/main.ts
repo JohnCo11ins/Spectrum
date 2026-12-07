@@ -34,6 +34,8 @@ const server = new GameServer({
   mapId: process.env.MAP ?? 'test_terrain',
   flags,
   log,
+  // RECORD_DIR=recordings saves every player life's inputs for bug replays (tools/replay-recording.ts).
+  ...(process.env.RECORD_DIR ? { recordDir: process.env.RECORD_DIR } : {}),
 });
 
 await server.start();

@@ -1,0 +1,52 @@
+{
+  "table": "DT_Weapons",
+  "description": "Weapon tuning. kind 0 = projectile, 1 = hitscan. Distances in m, speeds in m/s, times in ticks (60 Hz), angles in degrees, impulses in N·s.",
+  "rows": {
+    "Ringer": {
+      "kind": 0,
+      "slot": 0,
+      "damage": 50,
+      "refireTicks": 66,
+      "switchTicks": 18,
+      "projectileSpeed": 82,
+      "inheritance": 0.5,
+      "gravityScale": 0,
+      "projectileRadius": 0.22,
+      "lifetimeTicks": 300,
+      "splashRadius": 6.5,
+      "splashMinScale": 0.15,
+      "knockback": 1400,
+      "selfDamageScale": 0.3,
+      "selfKnockbackScale": 1,
+      "range": 0,
+      "spreadDeg": 0,
+      "spreadPerShotDeg": 0,
+      "spreadMaxDeg": 0,
+      "spreadRecoverDegPerTick": 0,
+      "energyCost": 0
+    },
+    "Buzzline": {
+      "kind": 1,
+      "slot": 1,
+      "damage": 7,
+      "refireTicks": 5,
+      "switchTicks": 18,
+      "projectileSpeed": 0,
+      "inheritance": 0,
+      "gravityScale": 0,
+      "projectileRadius": 0,
+      "lifetimeTicks": 0,
+      "splashRadius": 0,
+      "splashMinScale": 0,
+      "knockback": 45,
+      "selfDamageScale": 0,
+      "selfKnockbackScale": 0,
+      "range": 280,
+      "spreadDeg": 0.5,
+      "spreadPerShotDeg": 0.22,
+      "spreadMaxDeg": 4,
+      "spreadRecoverDegPerTick": 0.12,
+      "energyCost": 0
+    }
+  }
+}

@@ -1,7 +1,24 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { BotClient } from '@spectrum/testkit';
-import { PROTOCOL_VERSION } from '@spectrum/core';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  Btn,
+  Maps,
+  PROTOCOL_VERSION,
+  armorCombat,
+  armorMovement,
+  decodeSnapshot,
+  loadMap,
+  packPlayer,
+  quantizePitch,
+  quantizeYaw,
+  replayRecording,
+  withSlot,
+  worldFromMap,
+} from '@spectrum/core';
 import { GameServer } from '../src/index.js';
 
 let server: GameServer | null = null;
@@ -32,7 +49,10 @@ describe('GameServer', () => {
     for (const bot of [a, b]) {
       expect(bot.stats.checksumOk).toBe(true);
       expect(bot.stats.snapshots).toBeGreaterThan(5);
-      expect(bot.lastSnapshot!.players.map((p) => p.name).sort()).toEqual(['Alpha', 'Bravo']);
+      expect([...bot.roster.values()].map((p) => p.name).sort()).toEqual(['Alpha', 'Bravo']);
+      // Snapshots carry the other player; our own state comes separately, exact.
+      expect(bot.lastSnapshot!.players).toHaveLength(1);
+      expect(bot.lastSnapshot!.self!.s).toHaveLength(23);
     }
     expect(server!.stats().players).toBe(2);
   });
@@ -120,14 +140,15 @@ describe('keepalive', () => {
     ws.on('open', () =>
       ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, name: 'Tabbed' })),
     );
-    ws.on('message', (d) => {
-      const m = JSON.parse(d.toString());
-      if (m.t === 'snapshot' && ++snapshots % 10 === 0)
-        ws.send(JSON.stringify({ t: 'ack', tick: m.tick }));
+    ws.on('message', (d, isBinary) => {
+      if (!isBinary) return;
+      const snap = decodeSnapshot(d as Buffer)!;
+      if (++snapshots % 10 === 0) ws.send(JSON.stringify({ t: 'ack', tick: snap.tick }));
     });
     ws.on('close', () => (closed = true));
     await wait(2500);
     expect(closed).toBe(false);
+    expect(snapshots).toBeGreaterThan(40);
     expect(server!.stats().kicked).toBe(0);
     ws.close();
   });
@@ -154,7 +175,10 @@ describe('authoritative movement', () => {
     expect(a.stats.inputsSent).toBeGreaterThan(100);
     expect(a.stats.maxServerSpeed).toBeGreaterThan(5);
     expect(a.stats.predictionChecks).toBeGreaterThan(30);
-    expect(a.stats.corrections).toBe(0);
+    // Exact, unless the test process stalled for 200 ms+ (busy CI runner): then the server
+    // steps the silent player with an idle input, and each such step costs one correction.
+    const idle = server!.player(w.playerId)!.stats.idleStepsAfterInput;
+    expect(a.stats.corrections).toBeLessThanOrEqual(idle);
   });
 
   it('keeps simulating a client that sends no input (no floating players)', async () => {
@@ -163,7 +187,7 @@ describe('authoritative movement', () => {
     bots.push(a);
     const w = await a.connect();
     await wait(1600);
-    const me = a.lastSnapshot!.players.find((p) => p.id === w.playerId)!;
+    const me = a.lastSnapshot!.self!;
     expect(me.ack).toBe(-1);
     // Spawns are 1 m up: gravity has put the player on the ground.
     expect(me.s[1]!).toBeLessThan(w.spawn[1]);
@@ -187,12 +211,12 @@ describe('authoritative movement', () => {
     ws.close();
   });
 
-  it('kicks malformed input frames', async () => {
+  it('kicks malformed binary input', async () => {
     const { url } = await startServer();
     const bot = new BotClient({ url, name: 'Bad', passive: true });
     bots.push(bot);
     await bot.connect();
-    bot.sendRaw(JSON.stringify({ t: 'input', f: 'not base64!' }));
+    bot.sendRaw(new Uint8Array([1, 0, 0, 0]));
     await wait(200);
     expect(server!.stats().kicked).toBe(1);
   });
@@ -208,4 +232,99 @@ describe('authoritative movement', () => {
     await wait(300);
     expect(bot.stats.respawns).toBe(1);
   });
+});
+
+describe('combat', () => {
+  /**
+   * A scripted shooter and a passive victim placed 14 m in front of it. The
+   * shooter aims at the victim's authoritative position (a test shortcut) and
+   * fires the given slot until told to stop.
+   */
+  async function duel(slot: number, opts: { recordDir?: string } = {}) {
+    server = new GameServer({ port: 0, host: '127.0.0.1', recordDir: opts.recordDir });
+    const port = await server.start();
+    const url = `ws://127.0.0.1:${port}`;
+    const state = { armed: false, victim: -1 };
+    const eye = armorMovement('Medium').eyeHeight;
+    const shooter = new BotClient({
+      url,
+      name: 'Shooter',
+      script: (seq, bot) => {
+        const v = server!.player(state.victim);
+        const me = bot.sim?.move;
+        const f = { seq, moveX: 0, moveY: 0, buttons: withSlot(0, slot), yaw: 0, pitch: 0 };
+        if (!v || !me) return f;
+        const dx = v.state.px - me.px;
+        const dy = v.state.py + 1 - (me.py + eye);
+        const dz = v.state.pz - me.pz;
+        f.yaw = quantizeYaw(Math.atan2(-dx, -dz));
+        f.pitch = quantizePitch(Math.atan2(dy, Math.hypot(dx, dz)));
+        if (state.armed && v.sim.combat.alive) f.buttons |= Btn.Fire;
+        return f;
+      },
+    });
+    const victim = new BotClient({ url, name: 'Victim', armor: 'Light', passive: true });
+    bots.push(shooter, victim);
+    await shooter.connect();
+    const wv = await victim.connect();
+    state.victim = wv.playerId;
+    await wait(600);
+    const me = server.player(shooter.playerId)!.state;
+    server.teleport(wv.playerId, me.px, me.py + 0.3, me.pz - 14);
+    await wait(400);
+    state.armed = true;
+    return { shooter, victim, state };
+  }
+
+  it('a direct disc hit damages and knocks back; two kill a Light, who respawns after the timer', async () => {
+    const { shooter, victim, state } = await duel(0);
+    const until = Date.now() + 6000;
+    while (Date.now() < until && !victim.events.some((e) => e.k === 'kill')) await wait(50);
+    state.armed = false;
+    const hits = victim.events.filter((e) => e.k === 'hit' && e.v === victim.playerId);
+    expect(hits.length).toBeGreaterThanOrEqual(2);
+    expect(hits[0]).toMatchObject({ a: shooter.playerId, w: 0, dmg: 50, direct: true });
+    expect(victim.events.find((e) => e.k === 'kill')).toMatchObject({
+      a: shooter.playerId,
+      v: victim.playerId,
+    });
+    expect(shooter.stats.kills).toBe(1);
+    expect(server!.player(victim.playerId)!.sim.combat.alive).toBe(false);
+    // Dead players respawn after DT_ArmorCombat.respawnTicks (3 s).
+    await wait(3400);
+    const v = server!.player(victim.playerId)!;
+    expect(v.sim.combat.alive).toBe(true);
+    expect(v.sim.combat.health).toBe(armorCombat('Light').health);
+    expect(victim.events.some((e) => e.k === 'spawn' && e.id === victim.playerId)).toBe(true);
+    expect(victim.stats.respawns).toBe(1);
+  }, 15000);
+
+  it('the hitscan chaingun hits through lag compensation and kills', async () => {
+    const { shooter, victim, state } = await duel(1);
+    const until = Date.now() + 6000;
+    while (Date.now() < until && !victim.events.some((e) => e.k === 'kill')) await wait(50);
+    state.armed = false;
+    expect(shooter.events.some((e) => e.k === 'trace' && e.a === shooter.playerId)).toBe(true);
+    const hits = victim.events.filter((e) => e.k === 'hit' && e.w === 1);
+    expect(hits.length).toBeGreaterThanOrEqual(Math.ceil(75 / 7));
+    expect(shooter.stats.hitscanHits).toBe(hits.length);
+    expect(shooter.stats.kills).toBe(1);
+  }, 15000);
+
+  it('records inputs and server changes so a death replays exactly', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spectrum-rec-'));
+    const { victim, state } = await duel(0, { recordDir: dir });
+    const until = Date.now() + 6000;
+    while (Date.now() < until && !victim.events.some((e) => e.k === 'kill')) await wait(50);
+    state.armed = false;
+    await wait(3400); // respawn closes the life's recording
+    const rec = server!.recordings.find((r) => r.owner === victim.playerId);
+    expect(rec).toBeDefined();
+    expect(rec!.changes.length).toBeGreaterThanOrEqual(2);
+    expect(rec!.changes.some((c) => Math.hypot(c.dvx, c.dvy, c.dvz) > 1)).toBe(true);
+    const world = worldFromMap(loadMap(Maps.test_terrain!));
+    expect(packPlayer(replayRecording(rec!, world))).toEqual(rec!.end);
+    expect(readdirSync(dir).some((f) => f.startsWith(`player${victim.playerId}-`))).toBe(true);
+    rmSync(dir, { recursive: true, force: true });
+  }, 15000);
 });

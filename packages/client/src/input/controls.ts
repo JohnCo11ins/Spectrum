@@ -1,15 +1,26 @@
-import { Btn, quantizeAxis, quantizePitch, quantizeYaw, type InputFrame } from '@spectrum/core';
+import {
+  Btn,
+  quantizeAxis,
+  quantizePitch,
+  quantizeYaw,
+  withSlot,
+  type InputFrame,
+} from '@spectrum/core';
 
 /**
  * Keyboard and mouse state, sampled into one InputFrame per 60 Hz tick.
  *
  * Default bindings (GDD section 5): WASD move, mouse look, Space ski (hold),
- * Right mouse or Left Shift jet, C jump, Left mouse fire, E use.
+ * Right mouse or Left Shift jet, C jump, Left mouse fire, E use, 1/2 or the
+ * mouse wheel pick a weapon (the slot travels in every input frame).
  */
 export class Controls {
   yaw = 0;
   pitch = 0;
   sensitivity = 0.0022;
+  /** Selected loadout slot. */
+  slot = 0;
+  slotCount = 2;
   /** Edge-triggered actions (respawn, view toggles) read and cleared by the game. */
   readonly pressed = new Set<string>();
   private keys = new Set<string>();
@@ -33,6 +44,10 @@ export class Controls {
     });
     addEventListener('mouseup', (e) => (this.mouse &= ~(1 << e.button)));
     addEventListener('contextmenu', (e) => this.locked && e.preventDefault());
+    addEventListener('wheel', (e) => {
+      if (!this.locked || e.deltaY === 0) return;
+      this.slot = (this.slot + (e.deltaY > 0 ? 1 : this.slotCount - 1)) % this.slotCount;
+    });
     addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       this.yaw -= e.movementX * this.sensitivity;
@@ -70,6 +85,7 @@ export class Controls {
       if (k.has('KeyC')) b |= Btn.Jump;
       if (this.mouse & 1) b |= Btn.Fire;
       if (k.has('KeyE')) b |= Btn.Use;
+      for (let i = 0; i < this.slotCount; i++) if (k.has(`Digit${i + 1}`)) this.slot = i;
     }
     const len = Math.hypot(mx, my) || 1;
     this.seq = (this.seq + 1) & 0xffff;
@@ -77,7 +93,7 @@ export class Controls {
       seq: this.seq,
       moveX: quantizeAxis(mx / len),
       moveY: quantizeAxis(my / len),
-      buttons: b,
+      buttons: withSlot(b, this.slot),
       yaw: quantizeYaw(this.yaw),
       pitch: quantizePitch(this.pitch),
     };

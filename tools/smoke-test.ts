@@ -84,8 +84,8 @@ try {
     );
     c.check(
       `${name} sees all players`,
-      (b.lastSnapshot?.players.length ?? 0) === botCount,
-      `${b.lastSnapshot?.players.length ?? 0}`,
+      (b.lastSnapshot?.players.length ?? 0) === botCount - 1 && b.roster.size === botCount,
+      `${b.lastSnapshot?.players.length ?? 0} others, roster ${b.roster.size}`,
     );
   }
   const minRate = Math.min(...statusSamples.slice(1).map((s) => s.achievedTickRate));
