@@ -4,7 +4,7 @@ import {
   INPUT_REDUNDANCY,
   Predictor,
   cloneMoveState,
-  createMoveState,
+  createPlayerSim,
   type ArmorMovement,
   type InputFrame,
   type MoveState,
@@ -52,14 +52,16 @@ export class LocalPlayer {
     world: MoveWorld,
     spawn: readonly [number, number, number],
     tickRate: number,
+    private readonly health: number,
+    owner: number,
     /** Sends input frames to the server; null when offline. */
     private readonly send: ((frames: readonly InputFrame[]) => void) | null,
     private readonly hooks: TickHooks = {},
   ) {
-    const start = createMoveState(spawn[0], spawn[1], spawn[2], params);
-    this.predictor = new Predictor(params, world, start, 1 / tickRate);
+    const start = createPlayerSim(spawn, params, health);
+    this.predictor = new Predictor(params, world, start, 1 / tickRate, owner);
     this.clock = new FixedStep(tickRate);
-    this.prev = cloneMoveState(start);
+    this.prev = cloneMoveState(start.move);
   }
 
   get state(): MoveState {
@@ -138,8 +140,10 @@ export class LocalPlayer {
 
   /** Offline respawn. */
   resetTo(spawn: readonly [number, number, number]): void {
-    const s = createMoveState(spawn[0], spawn[1], spawn[2], this.params);
-    this.predictor.state = s;
+    const sim = createPlayerSim(spawn, this.params, this.health);
+    sim.combat.shots = this.predictor.sim.combat.shots;
+    this.predictor.sim = sim;
+    const s = sim.move;
     this.prev = cloneMoveState(s);
     this.correction.set(0, 0, 0);
     this.hooks.onTeleport?.(s);

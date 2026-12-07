@@ -12,11 +12,13 @@ export * from './net/protocol.js';
 export * from './net/conditioner.js';
 export * from './net/authority.js';
 export * from './net/prediction.js';
+export * from './sim/player.js';
 export * from './sim/fixedStep.js';
 export * from './movement/index.js';
 export * from './ai/autopilot.js';
 export * from './modes/routeTimer.js';
 export * from './modes/routeRun.js';
+export * from './combat/index.js';
 
 export const GAME_TITLE = 'Spectrum';
 export const BUILD_VERSION = '0.2.0-s02';

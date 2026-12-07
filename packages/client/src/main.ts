@@ -24,6 +24,7 @@ import {
   MoveMode,
   Maps,
   armorMovement,
+  armorCombat,
   dequantizeYaw,
   dmath,
   loadMap,
@@ -187,6 +188,8 @@ function createPlayer(
     world,
     spawn,
     TICK_RATE,
+    armorCombat(armor).health,
+    conn?.welcome?.playerId ?? 0,
     online ? (frames) => conn?.sendInputs(frames) : null,
     {
       onTick: (input, state) => routePanel?.tick(input, state, speedOf(state), armor, tuned),

@@ -1,23 +1,28 @@
+import type { Shot } from '../combat/combat.js';
 import type { InputFrame } from '../movement/input.js';
-import {
-  cloneMoveState,
-  packState,
-  stepMovement,
-  unpackState,
-  type MoveState,
-  type StepEvents,
-} from '../movement/movement.js';
+import type { MoveState, StepEvents } from '../movement/movement.js';
 import type { ArmorMovement } from '../movement/params.js';
 import type { MoveWorld } from '../movement/world.js';
+import {
+  MOVE_PACKED_LENGTH,
+  clonePlayer,
+  packPlayer,
+  stepPlayer,
+  unpackPlayer,
+  type PlayerCtx,
+  type PlayerSim,
+} from '../sim/player.js';
 
 export interface PredictionStats {
   /** Server states compared with our prediction. */
   checks: number;
-  /** Comparisons that differed and forced a rewind and replay. */
+  /** Comparisons where movement differed and forced a rewind and replay. */
   corrections: number;
   /** Largest position error seen at a correction (m). */
   maxError: number;
-  /** Server acks for inputs we no longer remember (history overflow): hard snaps. */
+  /** Combat-only differences (damage taken, a refused shot): resynced silently. */
+  combatResyncs: number;
+  /** Hard resets (respawn). */
   snaps: number;
 }
 
@@ -30,77 +35,106 @@ interface Entry {
  * Client-side prediction. Every local input is applied immediately and kept
  * with the state it produced. When a snapshot says "after input N the state
  * was S", the entry for N is compared with S; on any difference the state is
- * rewound to S and every newer input replayed. Movement is deterministic, so
- * on a clean connection predictions match bit for bit and nothing is replayed.
+ * rewound to S and every newer input replayed (without firing again).
+ * Movement is deterministic, so on a clean connection predictions match bit
+ * for bit and nothing is replayed.
  */
 export class Predictor {
-  state: MoveState;
-  readonly stats: PredictionStats = { checks: 0, corrections: 0, maxError: 0, snaps: 0 };
+  sim: PlayerSim;
+  readonly stats: PredictionStats = {
+    checks: 0,
+    corrections: 0,
+    maxError: 0,
+    combatResyncs: 0,
+    snaps: 0,
+  };
   private history: Entry[] = [];
+  private readonly ctx: PlayerCtx;
 
   constructor(
-    public params: ArmorMovement,
-    readonly world: MoveWorld,
-    state: MoveState,
-    readonly dt: number,
+    params: ArmorMovement,
+    world: MoveWorld,
+    sim: PlayerSim,
+    dt: number,
+    owner = 0,
     private readonly maxHistory = 180,
   ) {
-    this.state = cloneMoveState(state);
+    this.sim = clonePlayer(sim);
+    this.ctx = { params, world, dt, owner };
   }
 
-  /** Predict one input. */
-  apply(input: InputFrame): StepEvents {
-    const e = stepMovement(this.state, input, this.params, this.world, this.dt);
-    this.history.push({ input, after: packState(this.state) });
+  get state(): MoveState {
+    return this.sim.move;
+  }
+
+  get params(): ArmorMovement {
+    return this.ctx.params;
+  }
+
+  set params(p: ArmorMovement) {
+    this.ctx.params = p;
+  }
+
+  set owner(id: number) {
+    this.ctx.owner = id;
+  }
+
+  /** Predict one input. Shots fired by it are pushed into `shots`. */
+  apply(input: InputFrame, shots: Shot[] | null = null): StepEvents {
+    const e = stepPlayer(this.sim, input, this.ctx, shots);
+    this.history.push({ input, after: packPlayer(this.sim) });
     if (this.history.length > this.maxHistory) this.history.shift();
     return e;
   }
 
-  /** Inputs not yet acknowledged by the server, oldest first. */
+  /** Inputs not yet acknowledged by the server. */
   get pending(): number {
     return this.history.length;
   }
 
   /**
    * Compare the server's state after input `ack` with our prediction.
-   * Returns the position error in metres (0 when the prediction was exact).
+   * Returns the position error in metres (0 when movement was predicted exactly).
    */
   reconcile(server: readonly number[], ack: number): number {
     if (ack < 0) return 0;
     const i = this.history.findIndex((e) => e.input.seq === ack);
-    if (i < 0) {
-      // Already reconciled past this ack (an old or duplicate snapshot): nothing to do.
-      return 0;
-    }
+    if (i < 0) return 0; // already reconciled past this ack
     this.stats.checks++;
     const predicted = this.history[i]!.after;
     this.history.splice(0, i + 1);
-    if (sameState(predicted, server)) return 0;
-    const err = Math.hypot(
-      predicted[0]! - server[0]!,
-      predicted[1]! - server[1]!,
-      predicted[2]! - server[2]!,
-    );
-    this.stats.corrections++;
-    if (err > this.stats.maxError) this.stats.maxError = err;
-    this.state = unpackState(server);
+    const moveSame = same(predicted, server, 0, MOVE_PACKED_LENGTH);
+    if (moveSame && same(predicted, server, MOVE_PACKED_LENGTH, server.length)) return 0;
+    let err = 0;
+    if (moveSame) {
+      this.stats.combatResyncs++;
+    } else {
+      err = Math.hypot(
+        predicted[0]! - server[0]!,
+        predicted[1]! - server[1]!,
+        predicted[2]! - server[2]!,
+      );
+      this.stats.corrections++;
+      if (err > this.stats.maxError) this.stats.maxError = err;
+    }
+    this.sim = unpackPlayer(server);
     for (const e of this.history) {
-      stepMovement(this.state, e.input, this.params, this.world, this.dt);
-      e.after = packState(this.state);
+      stepPlayer(this.sim, e.input, this.ctx, null);
+      e.after = packPlayer(this.sim);
     }
     return err;
   }
 
-  /** Hard reset (respawn, or the server stopped acknowledging inputs we remember). */
+  /** Hard reset (respawn). */
   reset(server: readonly number[]): void {
-    this.state = unpackState(server);
+    this.sim = unpackPlayer(server);
     this.history.length = 0;
     this.stats.snaps++;
   }
 }
 
-function sameState(a: readonly number[], b: readonly number[]): boolean {
+function same(a: readonly number[], b: readonly number[], from: number, to: number): boolean {
   if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  for (let i = from; i < to; i++) if (a[i] !== b[i]) return false;
   return true;
 }

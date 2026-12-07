@@ -10,7 +10,7 @@ import {
   decodeInputs,
   encodeInputs,
   loadMap,
-  packState,
+  packPlayer,
   quantizeYaw,
   worldFromMap,
   type InputFrame,
@@ -37,7 +37,7 @@ function input(seq: number): InputFrame {
 /** Sends with redundancy through a lossy pipe; returns the predictor and authority after `n` ticks. */
 function run(n: number, lose: (i: number) => boolean, reorder = false) {
   const server = new MovementAuthority(p, world, spawn, { dt: DT });
-  const client = new Predictor(p, world, server.state, DT);
+  const client = new Predictor(p, world, server.sim, DT);
   const sent: InputFrame[] = [];
   const inflight: InputFrame[][] = [];
   let maxErr = 0;
@@ -52,7 +52,7 @@ function run(n: number, lose: (i: number) => boolean, reorder = false) {
     for (const m of inflight.splice(0)) server.receive(m);
     server.tick();
     if (i % 2 === 0)
-      maxErr = Math.max(maxErr, client.reconcile(packState(server.state), server.lastSeq));
+      maxErr = Math.max(maxErr, client.reconcile(packPlayer(server.sim), server.lastSeq));
   }
   return { server, client, maxErr };
 }
@@ -63,7 +63,7 @@ describe('server authority + client prediction', () => {
     expect(server.stats.applied).toBe(1200);
     expect(client.stats.corrections).toBe(0);
     expect(client.stats.checks).toBeGreaterThan(500);
-    expect(packState(client.state)).toEqual(packState(server.state));
+    expect(packPlayer(client.sim)).toEqual(packPlayer(server.sim));
   });
 
   it('redundancy covers isolated losses with no corrections', () => {
@@ -77,8 +77,8 @@ describe('server authority + client prediction', () => {
     expect(server.stats.applied).toBeLessThan(900);
     expect(client.stats.corrections).toBeGreaterThan(0);
     // After the final reconcile the client is back on the server's timeline.
-    client.reconcile(packState(server.state), server.lastSeq);
-    expect(packState(client.state)).toEqual(packState(server.state));
+    client.reconcile(packPlayer(server.sim), server.lastSeq);
+    expect(packPlayer(client.sim)).toEqual(packPlayer(server.sim));
   });
 
   it('ignores duplicate and stale frames', () => {

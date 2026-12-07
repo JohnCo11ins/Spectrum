@@ -6,7 +6,8 @@ import {
   INPUT_REDUNDANCY,
   Predictor,
   armorMovement,
-  createMoveState,
+  createPlayerSim,
+  armorCombat,
   encodeInputs,
   movementChecksum,
   quantizeYaw,
@@ -212,8 +213,8 @@ export class BotClient {
 
   private startBehaviour(world: MoveWorld, w: WelcomeMsg): void {
     const params = armorMovement(w.armor);
-    const start = createMoveState(w.spawn[0], w.spawn[1], w.spawn[2], params);
-    this.predictor = new Predictor(params, world, start, 1 / w.tickRate);
+    const start = createPlayerSim(w.spawn, params, armorCombat(w.armor).health);
+    this.predictor = new Predictor(params, world, start, 1 / w.tickRate, w.playerId);
     const clock = new FixedStep(w.tickRate);
     const phase = (w.playerId * 1.7) % (2 * Math.PI);
     let last = performance.now();

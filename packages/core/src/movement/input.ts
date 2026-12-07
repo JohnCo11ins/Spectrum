@@ -29,6 +29,12 @@ export const Btn = {
   Use: 32,
 } as const;
 
+/** Bits 6-7 of `buttons` select the loadout slot (0-3). */
+export const SLOT_SHIFT = 6;
+export const inputSlot = (buttons: number): number => (buttons >> SLOT_SHIFT) & 3;
+export const withSlot = (buttons: number, slot: number): number =>
+  (buttons & 0x3f) | ((slot & 3) << SLOT_SHIFT);
+
 export const INPUT_FRAME_BYTES = 9;
 
 export function emptyInput(seq = 0): InputFrame {
