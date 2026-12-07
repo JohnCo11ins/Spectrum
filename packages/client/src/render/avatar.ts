@@ -37,6 +37,30 @@ export function nameSprite(name: string): Sprite {
   return sprite;
 }
 
+/** Marker over a player your team's sensors spot: seen through walls. */
+let spotTexture: CanvasTexture | null = null;
+function spotSprite(): Sprite {
+  if (!spotTexture) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    g.translate(32, 32);
+    g.rotate(Math.PI / 4);
+    g.lineWidth = 8;
+    g.strokeStyle = 'rgba(27,31,59,0.85)';
+    g.strokeRect(-14, -14, 28, 28);
+    g.fillStyle = '#fff';
+    g.fillRect(-12, -12, 24, 24);
+    spotTexture = new CanvasTexture(c);
+  }
+  const s = new Sprite(new SpriteMaterial({ map: spotTexture, depthTest: false }));
+  s.scale.set(0.9, 0.9, 1);
+  s.position.y = 3.35;
+  s.renderOrder = 6;
+  s.visible = false;
+  return s;
+}
+
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const FLAME = new ConeGeometry(0.12, 0.9, 10, 1, true);
 FLAME.rotateX(Math.PI);
@@ -60,7 +84,7 @@ export class Avatar {
   private readonly skis: Object3D;
   private readonly flames: Mesh[] = [];
   private readonly flameMat: MeshBasicMaterial;
-  private readonly weapon: Group;
+  private weapon: Group;
   private readonly rest = new Map<BoneName, [number, number, number]>();
   private phase = 0;
   private t = 0;
@@ -69,7 +93,12 @@ export class Avatar {
   private lean = 0;
   private crouch = 0;
 
-  constructor(team: 0 | 1, armor: ArmorClass, name: string | null, ghost = false) {
+  constructor(
+    readonly team: 0 | 1,
+    armor: ArmorClass,
+    name: string | null,
+    ghost = false,
+  ) {
     if (ghost && !ghostMat) {
       ghostMat = new MeshStandardMaterial({
         color: '#ffffff',
@@ -102,12 +131,34 @@ export class Avatar {
       n.add(f);
       this.flames.push(f);
     }
-    // Weapon in the right hand (a Ringer for everyone: the held weapon isn't networked yet).
-    this.weapon = weaponModel(gameMaterials, 'ringer' satisfies WeaponModelId, team);
-    this.weapon.position.set(0, -0.36, -0.12);
-    this.weapon.rotation.x = Math.PI / 2;
-    this.bones.foreR.add(this.weapon);
+    // Weapon in the right hand (setWeapon follows the snapshot's weapon).
+    this.weapon = this.handModel('ringer');
     if (name) this.root.add(nameSprite(name));
+    this.root.add(this.spot);
+  }
+
+  private readonly spot = spotSprite();
+  private weaponId: WeaponModelId = 'ringer';
+
+  private handModel(id: WeaponModelId): Group {
+    const w = weaponModel(gameMaterials, id, this.team);
+    w.position.set(0, -0.36, -0.12);
+    w.rotation.x = Math.PI / 2;
+    this.bones.foreR.add(w);
+    return w;
+  }
+
+  /** Show the weapon this player holds. */
+  setWeapon(id: WeaponModelId): void {
+    if (id === this.weaponId) return;
+    this.weaponId = id;
+    this.bones.foreR.remove(this.weapon);
+    this.weapon = this.handModel(id);
+  }
+
+  /** Marked as spotted by our sensors (enemies only). */
+  setSpotted(on: boolean): void {
+    this.spot.visible = on;
   }
 
   /**

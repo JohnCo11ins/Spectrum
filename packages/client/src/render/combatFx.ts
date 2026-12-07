@@ -157,6 +157,9 @@ export class CombatFx {
     this.root.add(this.aimMarker);
   }
 
+  /** Players someone's homing shot may steer toward (set by the game: everyone not on their team). */
+  homingTargets: (owner: number) => Target[] = () => [];
+
   /** A new map: drop everything in flight. */
   setWorld(world: MoveWorld): void {
     this.world = world;
@@ -310,7 +313,9 @@ export class CombatFx {
         }
         while (r.alive && v.simTick < renderTick) {
           v.prev.set(r.x, r.y, r.z);
-          stepProjectile(r, this.world, [], 1 / tickRate);
+          // Homing shots steer toward the same players the server's copy can see.
+          const homing = WEAPONS[r.weapon]!.homingDegPerSec > 0;
+          stepProjectile(r, this.world, homing ? this.homingTargets(r.owner) : [], 1 / tickRate);
           v.simTick++;
         }
         const f = Math.max(0, Math.min(1, 1 - (v.simTick - renderTick)));

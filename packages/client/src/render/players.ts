@@ -2,6 +2,7 @@ import { Group, Vector3 } from 'three';
 import {
   MoveMode,
   RemoteBuffer,
+  WEAPON_NAMES,
   ServerClock,
   armorMovement,
   dequantizeYaw,
@@ -11,6 +12,7 @@ import {
   type Target,
 } from '@spectrum/core';
 import { Avatar } from './avatar.js';
+import { WEAPON_MODEL_FOR } from '../assets/weapons.js';
 import type { Particles } from './particles.js';
 
 interface Remote {
@@ -35,6 +37,8 @@ export class PlayerViews {
   private roster = new Map<number, RosterEntry>();
   private readonly tmp = new Vector3();
   private readonly nozzle = new Vector3();
+  /** Our team: enemies our sensors spot get a marker (-1 spectating: none). */
+  myTeam = -1;
 
   constructor(
     tickRate: number,
@@ -88,6 +92,9 @@ export class PlayerViews {
       if (!v) continue;
       const p = v.p;
       r.avatar.root.visible = p.alive;
+      r.avatar.setSpotted(!!p.spotted && this.myTeam >= 0 && p.team !== this.myTeam);
+      const model = WEAPON_MODEL_FOR[WEAPON_NAMES[p.weapon] ?? ''];
+      if (model) r.avatar.setWeapon(model);
       r.avatar.root.position.set(v.x, v.y, v.z);
       const ya = dequantizeYaw(v.yaw);
       let dy = dequantizeYaw(v.yawNext) - ya;
@@ -104,6 +111,11 @@ export class PlayerViews {
         }
       }
     }
+  }
+
+  /** Team of a player in the roster (-1 unknown). */
+  teamOf(id: number): number {
+    return this.roster.get(id)?.team ?? -1;
   }
 
   /** Enemy hitboxes as we see them this frame (for predicted projectiles). */

@@ -246,6 +246,27 @@ combatFx.onExplosion = (at, r) =>
   void sound.play('sfx_explosion', at, { gain: Math.min(1.3, 0.6 + r / 10) });
 combatFx.onRemoteFire = (w, at) => void sound.play(fireSound(w), at);
 const weaponView = new WeaponView(camera);
+const crosshair = $('crosshair');
+// Someone's homing shot steers toward everyone not on their team, ourselves included.
+combatFx.homingTargets = (owner) => {
+  const team = owner === conn?.welcome?.playerId ? myTeam : players.teamOf(owner);
+  const out = players.targets(team);
+  if (player && team !== myTeam && player.predictor.sim.combat.alive) {
+    const st = player.state;
+    const p = player.params;
+    out.push({
+      id: -2,
+      x: st.px,
+      y: st.py,
+      z: st.pz,
+      radius: p.radius,
+      height: p.height,
+      alive: true,
+      mass: p.mass,
+    });
+  }
+  return out;
+};
 const hud = new CombatHud();
 const bases = new BaseViews();
 scene.add(bases.root);
@@ -291,6 +312,12 @@ const FIRE_SOUND: Record<string, string> = {
   Bouncer: 'sfx_bouncer_fire',
   BigThump: 'sfx_big_thump_fire',
   PatchBeam: 'sfx_patch_beam',
+  Sizzler: 'sfx_sizzler_fire',
+  Longshot: 'sfx_longshot_fire',
+  Seeker: 'sfx_seeker_fire',
+  Pip: 'sfx_pip_fire',
+  Zapper: 'sfx_zapper_fire',
+  Grinder: 'sfx_grinder_fire',
 };
 const fireSound = (w: number) => FIRE_SOUND[WEAPON_NAMES[w] ?? ''] ?? 'sfx_ringer_fire';
 let stepClock = 0;
@@ -305,6 +332,8 @@ let ghostAvatar: Avatar | null = null;
 let conn: Connection | null = null;
 /** Key of the deployed walls and pads last applied to the world (syncDeployedWorld). */
 let deployedKey = '';
+/** Enemies our sensors spot (last snapshot). */
+let spottedCount = 0;
 let offlineSpawn = map.spawns.find((s) => s.team === 0)!.position;
 
 function createPlayer(
@@ -312,6 +341,8 @@ function createPlayer(
   team: 0 | 1,
   online: boolean,
 ): void {
+  weaponView.setTeam(team);
+  players.myTeam = team;
   player = new LocalPlayer(
     loadout,
     world,
@@ -675,6 +706,10 @@ function connect(): void {
     players.apply(s.tick, s.players);
     // Deployed walls and pads are part of the movement world: update it before reconciling.
     deployedKey = syncDeployedWorld(world, s.structures, deployedKey);
+    // First contact on our sensors: a soft ping.
+    const spotted = s.players.filter((p) => p.spotted && p.team !== myTeam).length;
+    if (spotted > 0 && spottedCount === 0 && useController) void sound.play('sfx_ui_spotted', null);
+    spottedCount = spotted;
     if (s.self && player) player.onServerState(s.self);
     bases.apply(s.structures, s.flags);
     combatFx.applySnapshot(s.tick, s.newProjectiles, s.projectiles, c.welcome?.playerId ?? -1);
@@ -1025,6 +1060,12 @@ function frame(): void {
       audio.land(ev.impactSpeed);
     }
     if (ev.jumped) sound.play('sfx_jump', feet);
+    // A launch while standing on a jump pad: the pad's boing.
+    if (
+      ev.launched &&
+      world.pads?.some((p) => Math.hypot(p.x - st.px, p.z - st.pz) < p.r + 1 && st.py < p.y + 4)
+    )
+      sound.play('sfx_jump_pad', feet);
     // Footsteps while walking, faster with speed.
     if (st.mode === MoveMode.Walking && vel.length() > 1.5) {
       stepClock -= dt * Math.min(3.2, 1 + vel.length() * 0.25);
@@ -1049,8 +1090,32 @@ function frame(): void {
     const cb = player.predictor.sim.combat;
     const showSelf = (spectating || rig.mode === 'third') && cb.alive;
     weaponView.visible = !spectating && rig.mode === 'first' && cb.alive;
+    const spinUp = WEAPONS[cb.weapon]?.spinUpTicks ?? 0;
+    if (spinUp > 0) weaponView.spinning(cb.spin / spinUp);
     weaponView.update(dt, cb.weapon, cb.switchTicks > 0, vel.length(), st.grounded);
     hud.update(dt, cb, player.maxHealth, TICK_RATE, killerName);
+    // Seeker: the crosshair locks when an enemy is inside the missile's cone and range.
+    const seeker = WEAPONS[cb.weapon]!;
+    let locked = false;
+    if (cb.alive && !spectating && seeker.homingDegPerSec > 0) {
+      const [lx, ly, lz] = viewDir(quantizeYaw(controls.yaw), quantizePitch(controls.pitch));
+      const ex = st.px;
+      const ey = st.py + player.params.eyeHeight;
+      const ez = st.pz;
+      const cone = Math.cos((seeker.lockConeDeg * Math.PI) / 180);
+      for (const t of players.targets(players.myTeam)) {
+        if (!t.alive) continue;
+        const dx = t.x - ex;
+        const dy = t.y + t.height * 0.5 - ey;
+        const dz = t.z - ez;
+        const d = Math.hypot(dx, dy, dz);
+        if (d > 1 && d < seeker.lockRange && (dx * lx + dy * ly + dz * lz) / d >= cone) {
+          locked = true;
+          break;
+        }
+      }
+    }
+    crosshair.classList.toggle('locked', locked);
     // Big Thump: show where a shot fired now would land.
     const aiming = cb.alive && !spectating && WEAPON_NAMES[cb.weapon] === 'BigThump';
     if (aiming && player.lastInput) {
