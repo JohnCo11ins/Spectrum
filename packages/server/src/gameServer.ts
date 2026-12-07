@@ -454,10 +454,9 @@ export class GameServer {
     // 5. Remember player hitboxes for lag compensation.
     this.history.record(tick, this.playerTargets());
 
-    if (this.events.length) {
-      const raw = encode({ t: 'events', tick, e: this.events });
-      for (const c of this.clients.values()) if (c.ready) this.sendRaw(c, raw);
-      this.events = [];
+    // Events go out with the snapshots (30 Hz), each client only the ones that concern it.
+    if (this.events.length && tick % this.snapshotEvery === 0) {
+      this.flushEvents(tick);
     }
     if (this.matchDirty || tick % this.net.tickRate === 0) this.broadcastMatch(tick);
     if (tick % SCORES_EVERY_TICKS === 0) this.broadcastScores();
@@ -545,6 +544,60 @@ export class GameServer {
         this.changeMap(e.mapId);
         return;
     }
+  }
+
+  /**
+   * Send this batch of events. Effects with a position (explosions, tracers) go only to
+   * clients within the projectile relevance range or involved in them; hits and repairs
+   * only to the two players involved. Kills, flags, structures, power and the rest go to
+   * everyone (kill feed, HUD). Measured with 32 players: tracers from the whole map were
+   * half of every client's downstream before this.
+   */
+  private flushEvents(tick: number): void {
+    const all = this.events;
+    this.events = [];
+    const everyone: GameEvent[] = [];
+    const local: GameEvent[] = [];
+    for (const e of all) {
+      if (e.k === 'boom' || e.k === 'trace' || e.k === 'hit' || e.k === 'repair') local.push(e);
+      else everyone.push(e);
+    }
+    const shared =
+      local.length === 0 && everyone.length ? encode({ t: 'events', tick, e: everyone }) : null;
+    for (const c of this.clients.values()) {
+      if (!c.ready || !c.ws) continue;
+      if (shared) {
+        this.sendRaw(c, shared);
+        continue;
+      }
+      const m = c.move?.state;
+      const near = (x: number, z: number) =>
+        !m || (x - m.px) ** 2 + (z - m.pz) ** 2 <= RELEVANT_PROJECTILE_M2;
+      const mine = everyone.slice();
+      for (const e of local) {
+        switch (e.k) {
+          case 'hit':
+          case 'repair':
+            if (e.a === c.id || e.v === c.id) mine.push(e);
+            break;
+          case 'trace':
+            if (e.a === c.id || e.hit === c.id || near(e.x, e.z) || this.nearPlayer(e.a, m))
+              mine.push(e);
+            break;
+          case 'boom':
+            if (Math.floor(e.id / 65536) === c.id || near(e.x, e.z)) mine.push(e);
+            break;
+        }
+      }
+      if (mine.length) this.sendRaw(c, encode({ t: 'events', tick, e: mine }));
+    }
+  }
+
+  /** Whether player `id` is within relevance range of a position (tracer shooters). */
+  private nearPlayer(id: number, m: { px: number; pz: number } | undefined): boolean {
+    const o = this.clients.get(id)?.move?.state;
+    if (!o || !m) return false;
+    return (o.px - m.px) ** 2 + (o.pz - m.pz) ** 2 <= RELEVANT_PROJECTILE_M2;
   }
 
   /** Load another map: rebuild the world and the match, and start everyone a new life there. */
