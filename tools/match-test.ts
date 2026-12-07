@@ -24,14 +24,28 @@ const seconds = Number(process.env.MATCH_SECONDS ?? (soak ? 1260 : 90));
 const map = process.env.MAP ?? 'ctf_frostline';
 const lag = Number(process.env.MATCH_LAG ?? 60);
 
-const LIMITS = {
-  minTickRateFraction: 0.95,
-  /** One core of the CI runner; the 16.6 ms frame is the hard limit, 4 ms our budget. */
-  p99TickMs: 4,
-  maxTickMs: 33,
-  /** Downstream per player at 30 Hz snapshots (TDD bandwidth budget). */
-  kbitPerPlayer: 256,
-};
+/**
+ * Budgets (TDD 8). The tick budget is judged on the server process's own CPU time per tick, so a
+ * busy runner (the networked clients share it) doesn't fail the server. Wall-clock ticks must
+ * still fit the 16.6 ms frame. 64-player matches have their own budget (owner decision, Sprint 7):
+ * interest management, which would bring them under the 32-player one, is planned before launch.
+ */
+const LIMITS =
+  players > 32
+    ? {
+        minTickRateFraction: 0.95,
+        p99TickCpuMs: 7,
+        p99TickMs: 1000 / 60,
+        maxTickMs: 33,
+        kbitPerPlayer: 384,
+      }
+    : {
+        minTickRateFraction: 0.95,
+        p99TickCpuMs: 4,
+        p99TickMs: 1000 / 60,
+        maxTickMs: 33,
+        kbitPerPlayer: 256,
+      };
 
 const net = netConfig();
 const c = new Checks();
@@ -48,6 +62,8 @@ void server.exited.then(() => (crashed = !stopping));
 type Status = {
   achievedTickRate: number;
   p99TickMs: number;
+  p99TickCpuMs: number;
+  avgTickCpuMs: number;
   maxTickMs: number;
   bytesOutPerSec: number;
   avgSnapshotBytes: number;
@@ -110,7 +126,7 @@ try {
       nextLog += soak ? 60_000 : 30_000;
       console.log(
         `  ${Math.round((Date.now() - t0) / 1000)}s ${s.phase}: ${s.achievedTickRate.toFixed(1)} Hz, ` +
-          `p99 ${s.p99TickMs.toFixed(2)} ms, ${s.players} players, ${s.projectiles} projectiles, ` +
+          `p99 ${s.p99TickMs.toFixed(2)} ms (cpu ${s.p99TickCpuMs.toFixed(2)}), ${s.players} players, ${s.projectiles} projectiles, ` +
           `${s.kills} kills, takes ${s.flagTakes}, caps ${s.captures.join('-')}, ` +
           `destroyed ${s.structuresDestroyed}, snapshot ${s.avgSnapshotBytes.toFixed(0)} B`,
       );
@@ -119,6 +135,8 @@ try {
   const ok = status.slice(2); // skip start-up
   const minRate = Math.min(...ok.map((s) => s.achievedTickRate));
   const p99 = Math.max(...ok.map((s) => s.p99TickMs));
+  const p99Cpu = Math.max(...ok.map((s) => s.p99TickCpuMs));
+  const avgCpu = ok.reduce((a, s) => a + s.avgTickCpuMs, 0) / Math.max(1, ok.length);
   const maxTick = Math.max(...ok.map((s) => s.maxTickMs));
   const last = status[status.length - 1]!;
   const kbps = (Math.max(...ok.map((s) => s.bytesOutPerSec)) * 8) / 1000 / clientCount;
@@ -132,6 +150,8 @@ try {
     seconds,
     minTickRate: minRate,
     p99TickMs: p99,
+    p99TickCpuMs: p99Cpu,
+    avgTickCpuMs: avgCpu,
     maxTickMs: maxTick,
     maxProjectiles,
     kbitPerPlayer: kbps,
@@ -165,7 +185,16 @@ try {
     minRate >= net.tickRate * LIMITS.minTickRateFraction,
     `min ${minRate.toFixed(1)} Hz`,
   );
-  c.check(`tick p99 under ${LIMITS.p99TickMs} ms`, p99 < LIMITS.p99TickMs, `${p99.toFixed(2)} ms`);
+  c.check(
+    `tick CPU p99 under ${LIMITS.p99TickCpuMs} ms`,
+    p99Cpu < LIMITS.p99TickCpuMs,
+    `${p99Cpu.toFixed(2)} ms (average ${avgCpu.toFixed(2)} ms)`,
+  );
+  c.check(
+    `wall-clock tick p99 fits the ${LIMITS.p99TickMs.toFixed(1)} ms frame`,
+    p99 < LIMITS.p99TickMs,
+    `${p99.toFixed(2)} ms`,
+  );
   c.check(
     `no hitch over ${LIMITS.maxTickMs} ms`,
     maxTick < LIMITS.maxTickMs,
@@ -194,9 +223,9 @@ try {
     checks: c.results,
   });
   const table = [
-    '| Players | Min Hz | p99 tick | Max tick | Peak projectiles | kbit/s/player | Snapshot B | Kills | Takes | Caps | Gens down |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
-    `| ${players} | ${minRate.toFixed(1)} | ${p99.toFixed(2)} ms | ${maxTick.toFixed(1)} ms | ${maxProjectiles} | ${kbps.toFixed(0)} | ${avgSnap.toFixed(0)} | ${last.kills} | ${last.flagTakes} | ${last.captures.join('-')} | ${last.structuresDestroyed} |`,
+    '| Players | Min Hz | p99 tick CPU | p99 tick wall | Max tick | Peak projectiles | kbit/s/player | Snapshot B | Kills | Takes | Caps | Gens down |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    `| ${players} | ${minRate.toFixed(1)} | ${p99Cpu.toFixed(2)} ms | ${p99.toFixed(2)} ms | ${maxTick.toFixed(1)} ms | ${maxProjectiles} | ${kbps.toFixed(0)} | ${avgSnap.toFixed(0)} | ${last.kills} | ${last.flagTakes} | ${last.captures.join('-')} | ${last.structuresDestroyed} |`,
   ].join('\n');
   writeArtifact(soak ? 'match-soak.md' : 'match-test.md', table + '\n');
   if (process.env.GITHUB_STEP_SUMMARY)

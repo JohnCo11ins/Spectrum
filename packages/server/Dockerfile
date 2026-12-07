@@ -20,4 +20,6 @@ COPY --from=build /src/packages/server/dist ./dist
 USER node
 EXPOSE 7777
 HEALTHCHECK --interval=10s --timeout=3s CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-CMD ["node", "--enable-source-maps", "dist/server.mjs"]
+# One match per container on 1 to 2 vCPUs: parallel GC threads would only compete with the
+# game for the same cores, and keeping GC on the main thread makes per-tick CPU time honest.
+CMD ["node", "--enable-source-maps", "--single-threaded-gc", "dist/server.mjs"]

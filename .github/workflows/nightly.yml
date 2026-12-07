@@ -110,6 +110,33 @@ jobs:
           path: artifacts/
           retention-days: 30
 
+  ctf-match-64:
+    # Sprint 8: 64 players (bots plus networked clients at 150 ms) for 10 minutes against the
+    # 64-player budgets (tick CPU p99 7 ms, 384 kbit/s per player). Gate 4 needs hours.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @spectrum/server
+      - run: npm run test:match
+        env:
+          MATCH_PLAYERS: '64'
+          MATCH_LAG: '150'
+          MATCH_SECONDS: '600'
+      - run: cat artifacts/match-test.md >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctf-match-64-${{ github.run_number }}
+          path: artifacts/
+          retention-days: 30
+
   telemetry-dashboard:
     # Sprint 6: the daily balance dashboard. Simulated 24-bot matches (and, once playtest
     # servers upload theirs, their matches.jsonl) → kill share per weapon against the 25% target.

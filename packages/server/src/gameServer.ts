@@ -168,6 +168,13 @@ export interface ServerStats {
   /** 99th percentile tick time over the last 600 ticks (10 s). */
   p99TickMs: number;
   maxTickMs: number;
+  /**
+   * The server process's own CPU time per tick (user + system, `process.cpuUsage`). Unlike the
+   * wall-clock figures it leaves out time the process spent waiting for a core, so it judges the
+   * server rather than a busy test machine.
+   */
+  p99TickCpuMs: number;
+  avgTickCpuMs: number;
   /** Ticks per second actually achieved over the last measurement window. */
   achievedTickRate: number;
   kicked: number;
@@ -263,6 +270,7 @@ export class GameServer {
   private last = 0;
   private startedAt = 0;
   private tickTimes: number[] = [];
+  private tickCpuTimes: number[] = [];
   private maxTickMs = 0;
   private p99Cache = { at: 0, value: 0 };
   private rateWindow = { start: 0, ticks: 0, rate: 0 };
@@ -451,6 +459,8 @@ export class GameServer {
       avgTickMs: this.tickTimes.reduce((a, b) => a + b, 0) / n,
       p99TickMs: percentile(this.tickTimes, 0.99),
       maxTickMs: this.maxTickMs,
+      p99TickCpuMs: percentile(this.tickCpuTimes, 0.99),
+      avgTickCpuMs: this.tickCpuTimes.reduce((a, b) => a + b, 0) / (this.tickCpuTimes.length || 1),
       achievedTickRate: this.rateWindow.rate,
       kicked: this.kicked,
       projectiles: this.projectiles.length,
@@ -549,6 +559,7 @@ export class GameServer {
 
   private tick(tick: number): void {
     const t0 = performance.now();
+    const cpu0 = process.cpuUsage();
     const dt = 1 / this.net.tickRate;
 
     // 0. Bots decide their inputs from what they can see.
@@ -640,6 +651,9 @@ export class GameServer {
     const ms = performance.now() - t0;
     this.tickTimes.push(ms);
     if (this.tickTimes.length > 600) this.tickTimes.shift();
+    const cpu = process.cpuUsage(cpu0);
+    this.tickCpuTimes.push((cpu.user + cpu.system) / 1000);
+    if (this.tickCpuTimes.length > 600) this.tickCpuTimes.shift();
     if (ms > this.maxTickMs) this.maxTickMs = ms;
   }
 
