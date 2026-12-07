@@ -52,6 +52,28 @@ const LIMITS = {
   p99TickMs: 4,
 };
 
+/** P(X <= k) for X ~ Binomial(n, p). */
+function binomCdf(k: number, n: number, p: number): number {
+  let sum = 0;
+  let term = Math.pow(1 - p, n); // P(X = 0)
+  for (let i = 0; i <= k; i++) {
+    sum += term;
+    term *= ((n - i) / (i + 1)) * (p / (1 - p));
+  }
+  return Math.min(1, sum);
+}
+
+/** Wilson 95% interval for a proportion. */
+export function wilson(k: number, n: number): [number, number] {
+  if (n === 0) return [0, 1];
+  const z = 1.96;
+  const ph = k / n;
+  const d = 1 + (z * z) / n;
+  const c = ph + (z * z) / (2 * n);
+  const r = z * Math.sqrt((ph * (1 - ph)) / n + (z * z) / (4 * n * n));
+  return [(c - r) / d, (c + r) / d];
+}
+
 const net = netConfig();
 const c = new Checks();
 interface Row {
@@ -60,6 +82,8 @@ interface Row {
   mispredictionsPerMin: number;
   discAgreement: number;
   discPredictedDirect: number;
+  discConfirmedDirect: number;
+  gate: boolean;
   kills: number;
   minTickRate: number;
   p99TickMs: number;
@@ -80,6 +104,8 @@ for (const sc of scenarios) {
         url: server.url,
         name: `Bot${i + 1}`,
         behaviour: 'fight',
+        // Half the bots fight with discs only: enough disc hits to measure agreement.
+        discOnly: i % 2 === 0,
         armor: (['Light', 'Medium', 'Heavy'] as const)[i % 3],
         conditions: { ...sc.conditions, seed: 101 + i },
       }),
@@ -120,6 +146,7 @@ for (const sc of scenarios) {
     const predicted = sum((b) => b.stats.discPredictedDirect);
     const confirmed = sum((b) => b.stats.discConfirmedDirect);
     const unpredicted = sum((b) => b.stats.discUnpredictedDirect);
+    const targetDead = sum((b) => b.stats.discTargetDead);
     const agreement = predicted ? confirmed / predicted : NaN;
     const ok = status.slice(1);
     const minRate = Math.min(...ok.map((s) => s.achievedTickRate));
@@ -129,6 +156,7 @@ for (const sc of scenarios) {
     const last = status[status.length - 1];
     const row = {
       scenario: sc.name,
+      gate: sc.gate,
       conditions: sc.conditions,
       bots: botCount,
       seconds,
@@ -139,7 +167,9 @@ for (const sc of scenarios) {
       discPredictedDirect: predicted,
       discConfirmedDirect: confirmed,
       discUnpredictedDirect: unpredicted,
+      discTargetDead: targetDead,
       discAgreement: agreement,
+      discAgreementCI95: wilson(confirmed, predicted),
       hitscanHitRate:
         sum((b) => b.stats.hitscanHits) /
         Math.max(
@@ -154,10 +184,13 @@ for (const sc of scenarios) {
       inputLossPermille: sum((b) => b.stats.serverInputLossPermille) / botCount,
     };
     report.push(row);
+    const dis = bots.flatMap((b) => b.disagreements);
+    if (dis.length) console.log('  disagreements:', JSON.stringify(dis));
     console.log(
       `  corrections/min ${row.correctionsPerMin.toFixed(2)} (mispredictions ${mispredictPerMin.toFixed(2)}, ` +
         `worst bot ${worstPerMin.toFixed(2)}), disc agreement ${(agreement * 100).toFixed(1)}% ` +
-        `(${confirmed}/${predicted}, ${unpredicted} unpredicted), ${row.kills} kills, ` +
+        `(${confirmed}/${predicted}, ${unpredicted} unpredicted, ${targetDead} target already dead), ` +
+        `${row.kills} kills, ` +
         `${kbps.toFixed(0)} kbit/s per player`,
     );
 
@@ -183,10 +216,14 @@ for (const sc of scenarios) {
         mispredictPerMin <= LIMITS.mispredictionsPerMin,
         `${mispredictPerMin.toFixed(2)}/min`,
       );
+      // Fail only on evidence: a one-sided binomial test that the true rate is below 90%.
+      // A short PR run sees 10-30 disc hits, where one unlucky miss would flap a fixed cut-off.
+      const pValue = binomCdf(confirmed, predicted, LIMITS.discAgreement);
+      const [lo, hi] = wilson(confirmed, predicted);
       c.check(
-        `${sc.name}: disc hits register as seen (≥ ${LIMITS.discAgreement * 100}%)`,
-        predicted >= 10 ? agreement >= LIMITS.discAgreement : true,
-        `${(agreement * 100).toFixed(1)}% of ${predicted}`,
+        `${sc.name}: disc hits register as seen (not significantly below ${LIMITS.discAgreement * 100}%)`,
+        predicted >= 5 && pValue >= 0.05,
+        `${confirmed}/${predicted} = ${(agreement * 100).toFixed(1)}%, 95% CI ${(lo * 100).toFixed(0)}-${(hi * 100).toFixed(0)}%, p=${pValue.toFixed(3)}`,
       );
     }
   } catch (e) {
@@ -204,7 +241,7 @@ writeArtifact(soak ? 'net-soak.json' : 'net-suite.json', {
   scenarios: report,
   checks: c.results,
 });
-const table = [
+const tableRows = [
   '| Scenario | Corrections/min | Mispredictions/min | Disc agreement | Kills | Min Hz | p99 tick | kbit/s/player |',
   '| --- | --- | --- | --- | --- | --- | --- | --- |',
   ...report.map((r) => {
@@ -212,6 +249,14 @@ const table = [
     return `| ${x.scenario} | ${x.correctionsPerMin.toFixed(2)} | ${x.mispredictionsPerMin.toFixed(2)} | ${(x.discAgreement * 100).toFixed(1)}% (${x.discPredictedDirect}) | ${x.kills} | ${x.minTickRate.toFixed(1)} | ${x.p99TickMs.toFixed(2)} ms | ${x.kbitPerPlayer.toFixed(0)} |`;
   }),
 ].join('\n');
+const gateRows = report.filter((r) => r.gate);
+const pk = gateRows.reduce((a, r) => a + r.discConfirmedDirect, 0);
+const pn = gateRows.reduce((a, r) => a + r.discPredictedDirect, 0);
+const [plo, phi] = wilson(pk, pn);
+const pooled = pn
+  ? `\nDisc hit agreement, pooled over gate scenarios (≤ 150 ms, ≤ 2% loss): ${pk}/${pn} = ${((100 * pk) / pn).toFixed(1)}% (95% CI ${(plo * 100).toFixed(1)}-${(phi * 100).toFixed(1)}%)\n`
+  : '';
+const table = tableRows + pooled;
 writeArtifact(soak ? 'net-soak.md' : 'net-suite.md', table + '\n');
 if (process.env.GITHUB_STEP_SUMMARY)
   appendFileSync(

@@ -116,6 +116,8 @@ const RESPAWN_COOLDOWN_MS = 1000;
 /** Below this height a player has fallen out of the world and is respawned. */
 const KILL_HEIGHT = -50;
 /** Projectile fast-forward cap (ms): the plan's 150 ms. */
+/** Projectiles farther than this from a client are left out of its snapshots (fogged out anyway). */
+const RELEVANT_PROJECTILE_M2 = 300 * 300;
 const MAX_FAST_FORWARD_MS = 150;
 /** Lag compensation never rewinds further than this (ms). */
 const MAX_REWIND_MS = 400;
@@ -518,6 +520,7 @@ export class GameServer {
       this.snapshotSentAt.delete(this.snapshotSentAt.keys().next().value!);
     for (const c of this.clients.values()) {
       if (!c.ready || !c.move) continue;
+      const me = c.move.state;
       const buf = encodeSnapshot({
         tick,
         serverTickMs: this.p99Cache.value,
@@ -525,7 +528,11 @@ export class GameServer {
         inputLossPermille: c.lossPermille,
         self: { ack: c.move.lastSeq, life: c.move.life, s: packPlayer(c.move.sim) },
         players: players.filter((p) => p.id !== c.id),
-        projectiles,
+        projectiles: projectiles.filter(
+          (p) =>
+            Math.floor(p.id / 65536) === c.id ||
+            (p.x - me.px) ** 2 + (p.y - me.py) ** 2 + (p.z - me.pz) ** 2 < RELEVANT_PROJECTILE_M2,
+        ),
       });
       this.sendRaw(c, buf);
     }
@@ -631,7 +638,12 @@ export class GameServer {
       c.packetsLost += gap - 1;
     }
     if (c.newestSeq === -1 || seqNewer(newest, c.newestSeq)) c.newestSeq = newest;
-    for (const f of pkt.frames) if (!c.viewTicks.has(f.seq)) c.viewTicks.set(f.seq, pkt.viewTick);
+    // The view tick belongs to the newest frame; the client's view advanced one tick per
+    // input, so a redundant copy k frames older was fired looking k ticks earlier.
+    for (const f of pkt.frames) {
+      if (c.viewTicks.has(f.seq)) continue;
+      c.viewTicks.set(f.seq, pkt.viewTick - ((newest - f.seq) & 0xffff));
+    }
     while (c.viewTicks.size > 240) c.viewTicks.delete(c.viewTicks.keys().next().value!);
     c.move!.receive(pkt.frames);
   }

@@ -92,6 +92,8 @@ export interface BotStats {
   damageTaken: number;
   /** Disc shots whose locally predicted flight hit a player directly. */
   discPredictedDirect: number;
+  /** ...of which the target had already died on the server before the disc arrived (excluded). */
+  discTargetDead: number;
   /** ...of which the server confirmed a direct hit on the same player. */
   discConfirmedDirect: number;
   /** Direct hits the server gave us that our prediction missed. */
@@ -114,6 +116,8 @@ export interface BotOptions {
   passive?: boolean;
   /** 'ski' (default): ski in circles. 'fight': chase and shoot the nearest enemy. */
   behaviour?: BotBehaviour;
+  /** Fighters: use only the disc launcher (more disc samples for hit-agreement measurements). */
+  discOnly?: boolean;
   /** Scripted inputs (tests): return a frame to send instead of the behaviour's. */
   script?: (seq: number, bot: BotClient) => InputFrame | null;
 }
@@ -150,6 +154,7 @@ export class BotClient {
     damageDealt: 0,
     damageTaken: 0,
     discPredictedDirect: 0,
+    discTargetDead: 0,
     discConfirmedDirect: 0,
     discUnpredictedDirect: 0,
     hitscanShots: 0,
@@ -178,6 +183,20 @@ export class BotClient {
   /** Predicted discs in flight, and the player each one hit directly in our prediction (-1: none). */
   private flying: Projectile[] = [];
   private predictedDirect = new Map<number, number>();
+  /** Per predicted disc: when we fired, where it hit in our prediction (diagnostics). */
+  private shotInfo = new Map<
+    number,
+    { firedAt: number; pushedAt: number; x: number; y: number; z: number }
+  >();
+  /** Disc hits we saw that the server judged differently (diagnostics for the net suite). */
+  readonly disagreements: {
+    predicted: number;
+    server: number;
+    flightMs: number;
+    pushedBeforeFireMs: number;
+    impactErrorM: number;
+  }[] = [];
+  private lastKillAt = new Map<number, number>();
   private strafe = 1;
   private lastPushedAt = -Infinity;
 
@@ -303,6 +322,7 @@ export class BotClient {
           this.stats.hitscanHits++;
         return;
       case 'kill':
+        this.lastKillAt.set(e.v, performance.now());
         if (e.a === me && e.v !== me) this.stats.kills++;
         if (e.v === me) this.stats.deaths++;
         return;
@@ -311,9 +331,31 @@ export class BotClient {
         const predicted = this.predictedDirect.get(e.id);
         this.predictedDirect.delete(e.id);
         if (predicted === undefined) return;
+        const info = this.shotInfo.get(e.id);
+        this.shotInfo.delete(e.id);
         if (predicted >= 0) {
+          // A target killed by someone else before our disc arrived can't be hit: nothing to
+          // register. Counted on its own, outside the agreement rate.
+          const died = this.lastKillAt.get(predicted);
+          const deadBefore =
+            e.direct !== predicted &&
+            died !== undefined &&
+            info !== undefined &&
+            died >= info.firedAt - 500;
+          if (deadBefore) {
+            this.stats.discTargetDead++;
+            return;
+          }
           this.stats.discPredictedDirect++;
           if (e.direct === predicted) this.stats.discConfirmedDirect++;
+          else if (info && this.disagreements.length < 100)
+            this.disagreements.push({
+              predicted,
+              server: e.direct,
+              flightMs: Math.round(performance.now() - info.firedAt),
+              pushedBeforeFireMs: Math.round(info.firedAt - info.pushedAt),
+              impactErrorM: Math.hypot(e.x - info.x, e.y - info.y, e.z - info.z),
+            });
         } else if (e.direct >= 0) {
           this.stats.discUnpredictedDirect++;
         }
@@ -485,7 +527,7 @@ export class BotClient {
         pitch: 0,
       };
     }
-    const disc = bestD < 120;
+    const disc = this.opts.discOnly || bestD < 120;
     const slot = disc ? 0 : 1;
     const def = WEAPONS[sim.combat.weapon]!;
     // Aim at the chest; lead discs by their flight time.
@@ -503,7 +545,8 @@ export class BotClient {
     }
     const yaw = Math.atan2(-ax, -az);
     const pitch = Math.atan2(ay, Math.hypot(ax, az));
-    const fire = sim.combat.alive && sim.combat.slot === slot && bestD < WEAPONS[1]!.range;
+    const fire =
+      sim.combat.alive && sim.combat.slot === slot && bestD < (disc ? 160 : WEAPONS[1]!.range);
     return {
       seq,
       moveX: 127 * this.strafe,
@@ -524,6 +567,9 @@ export class BotClient {
         const p = spawnProjectile(s);
         this.flying.push(p);
         this.predictedDirect.set(p.id, -1);
+        const now = performance.now();
+        this.shotInfo.set(p.id, { firedAt: now, pushedAt: this.lastPushedAt, x: 0, y: 0, z: 0 });
+        if (this.shotInfo.size > 200) this.shotInfo.delete(this.shotInfo.keys().next().value!);
       } else {
         this.stats.hitscanShots++;
       }
@@ -539,6 +585,8 @@ export class BotClient {
     for (const p of this.flying) {
       const hit = stepProjectile(p, this.world!, targets, dt);
       if (hit && hit.direct >= 0) this.predictedDirect.set(p.id, hit.direct);
+      const info = hit ? this.shotInfo.get(p.id) : undefined;
+      if (hit && info) Object.assign(info, { x: hit.x, y: hit.y, z: hit.z });
     }
     this.flying = this.flying.filter((p) => p.alive);
   }
