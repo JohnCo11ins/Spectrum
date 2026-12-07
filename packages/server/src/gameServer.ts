@@ -5,6 +5,15 @@ import { WebSocketServer, type WebSocket, type RawData } from 'ws';
 import { ServicesLink } from '@spectrum/services/client';
 import type { AgonesSdk } from './agones.js';
 import {
+  ChatGate,
+  KICK_BAN_MS,
+  KickVotes,
+  ReportLimits,
+  TempBans,
+  cleanChat,
+  kickVotesNeeded,
+} from './fairPlay.js';
+import {
   quantizeYaw,
   BUILD_VERSION,
   CTF_MAPS,
@@ -14,6 +23,8 @@ import {
   DEPLOYABLES,
   PACKS,
   FLAG_PROJECTILE_FAST_FORWARD,
+  FLAG_VOICE,
+  FLAG_CHAT,
   FLAG_SELF_SPLASH_PREDICTION,
   type SelfHit,
   FixedStep,
@@ -132,6 +143,10 @@ export interface GameServerOptions {
   agones?: AgonesSdk;
   /** The session is over (Agones shutdown sent): stop and exit. */
   onSessionOver?: () => void;
+  /** STUN/TURN servers handed to voice clients (ICE_SERVERS). */
+  iceServers?: { urls: string | string[]; username?: string; credential?: string }[];
+  /** Behind a TLS proxy: take the player's address from X-Forwarded-For. */
+  trustProxy?: boolean;
 }
 
 export interface OnlineOptions {
@@ -187,6 +202,13 @@ interface Client {
   /** Tick the player joined (play time for profiles). */
   joinTick: number;
   midairKills: number;
+  /** Remote address (vote-kick bans). */
+  ip: string;
+  /** performance.now() at join (vote-kick eligibility). */
+  joinedAt: number;
+  chat: ChatGate;
+  /** Voice chat switched on. */
+  voice: boolean;
 }
 
 export interface ServerStats {
@@ -303,6 +325,11 @@ export class GameServer {
   private last = 0;
   private startedAt = 0;
   private link: ServicesLink | null = null;
+  private kickVotes = new KickVotes();
+  private tempBans = new TempBans();
+  private reportLimits = new ReportLimits();
+  /** Recent chat lines (attached to reports). */
+  private chatLog: { from: number; text: string; at: number }[] = [];
   private tickTimes: number[] = [];
   private tickCpuTimes: number[] = [];
   private maxTickMs = 0;
@@ -441,7 +468,7 @@ export class GameServer {
   async start(): Promise<number> {
     this.http = createServer((req, res) => this.handleHttp(req, res));
     this.wss = new WebSocketServer({ server: this.http, maxPayload: this.net.maxMessageBytes });
-    this.wss.on('connection', (ws) => this.onConnect(ws));
+    this.wss.on('connection', (ws, req) => this.onConnect(ws, req));
     await new Promise<void>((resolve, reject) => {
       this.http!.once('error', reject);
       this.http!.listen(this.opts.port ?? 7777, this.opts.host ?? '0.0.0.0', resolve);
@@ -689,6 +716,7 @@ export class GameServer {
       this.checkTimeouts();
       this.fillBots();
       this.agonesTick();
+      this.checkKickVotes();
     }
     const ms = performance.now() - t0;
     this.tickTimes.push(ms);
@@ -765,6 +793,7 @@ export class GameServer {
           this.shotRewind.clear();
           this.telemetry.reset(this.map.def.id, this.clock.tick);
           this.vehicles.clear();
+          this.reportLimits.newMatch();
           for (const c of this.clients.values()) {
             c.joinTick = this.clock.tick;
             c.midairKills = 0;
@@ -1485,10 +1514,14 @@ export class GameServer {
       party: 0,
       joinTick: 0,
       midairKills: 0,
+      ip: '',
+      joinedAt: now,
+      chat: new ChatGate(),
+      voice: false,
     };
   }
 
-  private onConnect(ws: WebSocket): void {
+  private onConnect(ws: WebSocket, req?: IncomingMessage): void {
     let id: number;
     try {
       id = this.allocId();
@@ -1497,6 +1530,8 @@ export class GameServer {
       return;
     }
     const client = this.newClient(id, ws);
+    const fwd = this.opts.trustProxy ? String(req?.headers['x-forwarded-for'] ?? '') : '';
+    client.ip = fwd.split(',')[0]!.trim() || req?.socket.remoteAddress || '';
     this.clients.set(client.id, client);
     ws.on('message', (data: RawData, isBinary: boolean) => this.onMessage(client, data, isBinary));
     ws.on('close', () => {
@@ -1513,6 +1548,8 @@ export class GameServer {
     this.game.removeDeployed(c.id);
     this.vehicles.release(c.id);
     this.game.forget(c.id);
+    this.kickVotes.left(c.id);
+    if (c.voice) this.sendVoicePeers(c.team);
     this.log.info('player left', { id: c.id, name: c.name, why });
     this.broadcastRoster();
   }
@@ -1591,6 +1628,7 @@ export class GameServer {
         const humans = [...this.clients.values()].filter((o) => o.ready && !o.bot).length;
         if (humans >= this.net.maxPlayers) return this.kick(c, 'server full');
         let name = msg.name.trim() || `Player${c.id}`;
+        const banKeys = () => [c.account ? `a:${c.account}` : '', c.ip ? `ip:${c.ip}` : ''];
         if (this.link) {
           const t = msg.ticket ? this.link.verify(msg.ticket) : null;
           if (t && !('error' in t)) {
@@ -1607,6 +1645,8 @@ export class GameServer {
             );
           }
         }
+        const banned = this.tempBans.left(banKeys(), performance.now());
+        if (banned > 0) return this.kick(c, `vote-kicked: back in ${Math.ceil(banned / 60)} min`);
         const armor = msg.loadout?.armor ?? msg.armor ?? 'Medium';
         if (
           msg.moveChecksum !== undefined &&
@@ -1669,6 +1709,24 @@ export class GameServer {
       case 'ack':
         c.encoder.ack(msg.tick);
         return;
+      case 'chat':
+        return this.onChat(c, msg.text, msg.team);
+      case 'report':
+        return this.onReport(c, msg.target, msg.reason);
+      case 'votekick':
+        return this.onVoteKick(c, msg.target, msg.yes);
+      case 'voice':
+        if (!this.flags.get(FLAG_VOICE.name) || c.voice === msg.on) return;
+        c.voice = msg.on;
+        this.sendVoicePeers(c.team);
+        return;
+      case 'rtc': {
+        // Signalling only between teammates who both have voice on.
+        const to = this.clients.get(msg.to);
+        if (!c.voice || !to?.voice || to.team !== c.team || !to.ws) return;
+        this.send(to, { t: 'rtc', from: c.id, kind: msg.kind, data: msg.data });
+        return;
+      }
       default: {
         // Compile error here means a client message type has no handler.
         const unhandled: never = msg;
@@ -1918,19 +1976,19 @@ export class GameServer {
     }
   }
 
-  private saveRecording(c: Client, note: string): void {
-    if (!c.recorder || !c.move || c.recorder.length === 0 || !this.opts.recordDir) return;
+  private saveRecording(c: Client, note: string): string {
+    if (!c.recorder || !c.move || c.recorder.length === 0 || !this.opts.recordDir) return '';
     const rec = c.recorder.finish(c.move.sim, `${c.name}: ${note}`);
     this.recordings.push(rec);
     if (this.recordings.length > 20) this.recordings.shift();
+    const file = `player${c.id}-life${c.move.life}-${Date.now()}.json`;
     try {
       mkdirSync(this.opts.recordDir, { recursive: true });
-      writeFileSync(
-        `${this.opts.recordDir}/player${c.id}-life${c.move.life}-${Date.now()}.json`,
-        JSON.stringify(rec),
-      );
+      writeFileSync(`${this.opts.recordDir}/${file}`, JSON.stringify(rec));
+      return file;
     } catch (e) {
       this.log.warn('recording not saved', { err: String(e) });
+      return '';
     }
   }
 
@@ -1952,6 +2010,135 @@ export class GameServer {
     if (!ws || ws.readyState !== ws.OPEN) return;
     ws.send(data);
     this.bytesWindow.bytes += typeof data === 'string' ? data.length : data.byteLength;
+  }
+
+  // ----------------------------------------------------------------- fair play, chat, voice
+
+  private humansOn(team: 0 | 1): Client[] {
+    return [...this.clients.values()].filter((o) => o.ready && !o.bot && o.team === team);
+  }
+
+  private onChat(c: Client, raw: string, team: boolean): void {
+    if (!this.flags.get(FLAG_CHAT.name)) return;
+    const text = cleanChat(raw);
+    if (!text) return;
+    const now = performance.now();
+    const refused = c.chat.allow(text, now);
+    if (refused) {
+      this.send(c, { t: 'result', action: 'chat', ok: false, reason: refused });
+      return;
+    }
+    this.chatLog.push({ from: c.id, text, at: Date.now() });
+    if (this.chatLog.length > 200) this.chatLog.shift();
+    for (const o of this.clients.values())
+      if (o.ready && o.ws && (!team || o.team === c.team))
+        this.send(o, { t: 'chat', from: c.id, text, team });
+  }
+
+  private onReport(c: Client, targetId: number, reason: string): void {
+    const t = this.clients.get(targetId);
+    const reply = (ok: boolean, why?: string) =>
+      this.send(c, { t: 'result', action: 'report', ok, ...(why ? { reason: why } : {}) });
+    if (!t || t === c || t.bot) return reply(false, 'no such player');
+    const limited = this.reportLimits.allow(c.id, t.id);
+    if (limited) return reply(false, limited);
+    // The reported player's current life goes with the report, and their recent chat.
+    const replay = this.saveRecording(t, `reported by ${c.name}: ${reason}`);
+    const said = this.chatLog
+      .filter((l) => l.from === t.id)
+      .slice(-5)
+      .map((l) => l.text)
+      .join(' | ');
+    this.log.info('report', { by: c.id, target: t.id, reason, replay });
+    if (this.link && c.account && t.account)
+      void this.link.report({
+        reporter: c.account,
+        target: t.account,
+        reason,
+        details: `${t.name} on ${this.map.def.id}${said ? `; chat: ${said}` : ''}`,
+        replay,
+      });
+    reply(true);
+  }
+
+  private voteState(team: 0 | 1) {
+    const v = this.kickVotes.open.get(team);
+    return v
+      ? {
+          t: 'votekick' as const,
+          target: v.target,
+          by: v.by,
+          yes: v.yes.size,
+          needed: kickVotesNeeded(this.humansOn(team).length),
+          left: Math.max(0, Math.round((v.endsAt - performance.now()) / 1000)),
+        }
+      : { t: 'votekick' as const, target: -1, by: -1, yes: 0, needed: 0, left: 0 };
+  }
+
+  private sendVoteState(team: 0 | 1): void {
+    const msg = this.voteState(team);
+    for (const o of this.humansOn(team)) this.send(o, msg);
+  }
+
+  private onVoteKick(c: Client, targetId: number, yes: boolean): void {
+    const t = this.clients.get(targetId);
+    const reply = (ok: boolean, why?: string) =>
+      this.send(c, { t: 'result', action: 'votekick', ok, ...(why ? { reason: why } : {}) });
+    if (!t || t.bot || t.team !== c.team) return reply(false, 'only teammates can be voted out');
+    const now = performance.now();
+    const open = this.kickVotes.open.get(c.team);
+    if (open && open.target === t.id) {
+      this.kickVotes.cast(c.team, c.id, yes);
+    } else if (!open) {
+      const v = this.kickVotes.start(
+        c.team,
+        c.id,
+        t.id,
+        this.humansOn(c.team).length,
+        now - c.joinedAt,
+        now,
+      );
+      if (typeof v === 'string') return reply(false, v);
+      this.log.info('kick vote', { by: c.id, target: t.id });
+    } else {
+      return reply(false, 'a vote is already open');
+    }
+    reply(true);
+    this.checkKickVotes();
+    this.sendVoteState(c.team);
+  }
+
+  private checkKickVotes(): void {
+    const now = performance.now();
+    for (const team of [0, 1] as const) {
+      const v = this.kickVotes.open.get(team);
+      if (!v) continue;
+      const result = this.kickVotes.check(team, this.humansOn(team).length, now);
+      if (!result) continue;
+      const t = this.clients.get(v.target);
+      if (result === 'pass' && t) {
+        this.tempBans.add(
+          [t.account ? `a:${t.account}` : '', t.ip ? `ip:${t.ip}` : ''],
+          KICK_BAN_MS,
+          now,
+        );
+        this.log.info('vote kick passed', { target: t.id, yes: v.yes.size });
+        this.kick(t, 'removed by a team vote');
+      }
+      this.sendVoteState(team);
+    }
+  }
+
+  /** Tell a team's voice users who else has voice on (they connect to each other). */
+  private sendVoicePeers(team: 0 | 1): void {
+    const on = this.humansOn(team).filter((o) => o.voice);
+    const peers = on.map((o) => o.id);
+    for (const o of on)
+      this.send(o, {
+        t: 'voicePeers',
+        peers: peers.filter((id) => id !== o.id),
+        iceServers: this.opts.iceServers ?? [],
+      });
   }
 
   // ----------------------------------------------------------------- online services

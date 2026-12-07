@@ -73,6 +73,11 @@ const server = new GameServer({
   // listed in the server browser and quick play, players join with tickets, results reach
   // profiles. SERVICES_KEY is the fleet key (official) or a community key (csk_...).
   ...(agones ? { agones, onSessionOver: () => void shutdown('session over') } : {}),
+  // ICE_SERVERS='[{"urls":"stun:stun.example.com:3478"}]' for voice (TURN for players behind
+  // strict NATs). Without it voice works on LANs and between open networks only.
+  ...(process.env.ICE_SERVERS ? { iceServers: JSON.parse(process.env.ICE_SERVERS) } : {}),
+  // TRUST_PROXY=1 behind the regional TLS proxy: player addresses from X-Forwarded-For.
+  trustProxy: process.env.TRUST_PROXY === '1',
   ...(process.env.SERVICES_URL && process.env.SERVICES_KEY
     ? {
         online: {

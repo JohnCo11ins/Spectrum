@@ -145,3 +145,18 @@ export const FLAG_NET_OVERLAY = defineFlag({
     'Network debug overlay: ping, corrections per minute, packet loss, server tick time, bandwidth (F6).',
   sprint: 3,
 });
+
+export const FLAG_VOICE = defineFlag({
+  name: 'online.Voice.Enabled',
+  default: true,
+  description:
+    'Team voice chat (WebRTC between teammates, signalled through the game server). Kill switch.',
+  sprint: 8,
+});
+
+export const FLAG_CHAT = defineFlag({
+  name: 'online.Chat.Enabled',
+  default: true,
+  description: 'Text chat (team and all). Kill switch.',
+  sprint: 8,
+});
