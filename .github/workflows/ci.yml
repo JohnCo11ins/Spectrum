@@ -17,7 +17,8 @@ env:
 
 jobs:
   verify:
-    name: verify (format, types, unit, build, functional, client boot)
+    # format, types, unit, build, functional, client boot
+    name: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -51,7 +52,8 @@ jobs:
           if-no-files-found: ignore
 
   network-smoke:
-    name: network smoke (server + 4 bots, 150 ms, 2% loss, 5 min)
+    # headless server + 4 bots, 150 ms, 2% loss, 5 min
+    name: network-smoke
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -74,7 +76,8 @@ jobs:
           if-no-files-found: ignore
 
   server-image:
-    name: server image (Linux dedicated server container)
+    # Linux dedicated server container builds and passes its health check
+    name: server-image
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

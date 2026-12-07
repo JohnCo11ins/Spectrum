@@ -9,7 +9,8 @@ The development work does not wait on these unless marked **blocking**.
 | --- | --- | --- |
 | Review and sign off GDD, TDD, scope list and budget | **Yes, Gate 1** | Approve or request changes on the Sprint 1 pull request |
 | Choose a working title (see NAMES.md) | No | "Spectrum" is fine until Gate 3 |
-| Turn on branch protection for `main` | **Yes, Gate 1** | GitHub → Settings → Branches → Add rule for `main`: require a pull request with 1 approval, require status checks `verify`, `network-smoke`, `server-image`, require code-owner review, do not allow bypass. (Claude can't change repo settings.) |
+| Make the repository private | No | GitHub → Settings → General → Danger Zone → Change visibility → Private |
+| Branch protection for `main` | Done (Sprint 1) | Pull request required, status checks `verify`, `network-smoke`, `server-image` must pass, branch must be up to date, applies to admins too. No approval count yet because the owner is the only contributor; raise it to 1 (plus code-owner review) when a second person joins. |
 | Form the company, register the working title, IP assignment and work-for-hire contracts for anyone contributing; start a license register | **Yes, Gate 1** (legal) | Needs a lawyer or a formation service; not something Claude can do |
 | Optional: create a Sentry project and add its DSN as a repository secret `SENTRY_DSN` | No | Turns on crash reporting for client and server |
 
