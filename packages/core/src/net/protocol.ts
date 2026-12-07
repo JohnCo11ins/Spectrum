@@ -1,5 +1,5 @@
 /**
- * Wire protocol, version 3 (Sprint 3).
+ * Wire protocol, version 4 (Sprint 4).
  *
  * High-rate messages (input, snapshot) are binary: see codec.ts. Everything
  * here is JSON: hello/welcome, roster, gameplay events, ping/pong, acks.
@@ -7,6 +7,9 @@
  * v2: clients send input frames, never positions; the server simulates.
  * v3: binary codec with quantised remote players, combat state, projectiles,
  * events, roster, server-measured RTT and input loss.
+ * v4: snapshots delta-compressed against the acked one (snapshot.ts), with
+ * structures and flags; loadouts, stations, deployables, match state, scores,
+ * map vote and map changes.
  *
  * All encoding goes through encode()/decode() so Sprint 3 can swap in a
  * compact binary codec with quantised fields without touching game code.
@@ -17,8 +20,9 @@
  */
 
 import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
+import type { Loadout } from '../combat/armor.js';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** Input frames per `input` message: the newest plus redundant copies of the previous ones. */
 export const INPUT_REDUNDANCY = 4;
@@ -36,6 +40,28 @@ export interface HelloMsg {
   moveChecksum?: number;
   /** weaponsChecksum() of the client's weapon table. */
   weaponsChecksum?: number;
+  /** loadoutTablesChecksum() of the client's armor, pack and deployable tables. */
+  loadoutChecksum?: number;
+  /** Starting loadout (validated; the class default if refused or absent). */
+  loadout?: Loadout;
+}
+/**
+ * Choose a loadout. With `station`, apply it now at a nearby powered inventory
+ * station; otherwise it applies at the next respawn.
+ */
+export interface LoadoutMsg {
+  t: 'loadout';
+  loadout: Loadout;
+  station: boolean;
+}
+/** Place the loadout's deployable in front of the player. */
+export interface DeployMsg {
+  t: 'deploy';
+}
+/** End-of-match map vote. */
+export interface VoteMsg {
+  t: 'vote';
+  mapId: string;
 }
 /** Ask to be put back at a spawn point (rate limited by the server). */
 export interface RespawnMsg {
@@ -55,7 +81,7 @@ export interface AckMsg {
   t: 'ack';
   tick: number;
 }
-export type ClientMsg = HelloMsg | RespawnMsg | PingMsg | AckMsg;
+export type ClientMsg = HelloMsg | RespawnMsg | PingMsg | AckMsg | LoadoutMsg | DeployMsg | VoteMsg;
 
 // ---- server -> client ----
 export interface WelcomeMsg {
@@ -71,6 +97,10 @@ export interface WelcomeMsg {
   armor: ArmorClass;
   moveChecksum: number;
   weaponsChecksum: number;
+  loadout: Loadout;
+  match: MatchMsg;
+  /** Maps in the end-of-match vote. */
+  mapPool: string[];
 }
 export interface RejectMsg {
   t: 'reject';
@@ -81,11 +111,70 @@ export interface RosterEntry {
   name: string;
   team: 0 | 1;
   armor: ArmorClass;
+  bot?: boolean;
 }
 /** Who is in the match (sent reliably on every join/leave). Snapshots refer to players by id. */
 export interface RosterMsg {
   t: 'roster';
   players: RosterEntry[];
+}
+
+/** The player's loadout from life `life` on (prediction switches parameters then). */
+export interface LoadoutStateMsg {
+  t: 'loadoutState';
+  loadout: Loadout;
+  life: number;
+}
+/** Answer to a loadout or deploy request. */
+export interface ActionResultMsg {
+  t: 'result';
+  action: 'loadout' | 'deploy' | 'vote';
+  ok: boolean;
+  reason?: string;
+  /** Loadout requests: applied now (station) or at the next respawn. */
+  when?: 'now' | 'respawn';
+}
+export type MatchPhaseName = 'warmup' | 'playing' | 'ended';
+/** Match state: sent on every change and once a second. */
+export interface MatchMsg {
+  t: 'match';
+  phase: MatchPhaseName;
+  /** Server tick this was measured at, and ticks left in the phase. */
+  tick: number;
+  ticksLeft: number;
+  captures: [number, number];
+  captureLimit: number;
+  /** Team power (a working generator). */
+  power: [boolean, boolean];
+  /** Ended: 0/1, or -1 for a draw. */
+  winner?: number;
+  /** Ended: votes per map id. */
+  votes?: Record<string, number>;
+}
+export interface ScoreRow {
+  id: number;
+  score: number;
+  kills: number;
+  deaths: number;
+  captures: number;
+  returns: number;
+  flagTakes: number;
+  repairs: number;
+  destroys: number;
+  ping: number;
+  bot: boolean;
+}
+/** Scoreboard: every few seconds, and at the end of the match. */
+export interface ScoresMsg {
+  t: 'scores';
+  rows: ScoreRow[];
+}
+/** The server loaded another map: rebuild the world, then expect a new life. */
+export interface MapMsg {
+  t: 'map';
+  mapId: string;
+  terrainChecksum: number;
+  team: 0 | 1;
 }
 
 /** Gameplay events, decided on the server. */
@@ -97,7 +186,15 @@ export type GameEvent =
   /** Damage dealt. midair: direct projectile hit on an airborne target. */
   | { k: 'hit'; a: number; v: number; w: number; dmg: number; direct: boolean; midair: boolean }
   | { k: 'kill'; a: number; v: number; w: number; midair: boolean }
-  | { k: 'spawn'; id: number };
+  | { k: 'spawn'; id: number }
+  /** Health restored by a repair beam (target: player id, or structure target id). */
+  | { k: 'repair'; a: number; v: number; amount: number }
+  | { k: 'flag'; team: 0 | 1; action: 'take' | 'drop' | 'return' | 'capture'; by: number }
+  /** A structure was destroyed or came back online (id: structure id). */
+  | { k: 'structure'; id: number; online: boolean; by: number }
+  | { k: 'power'; team: 0 | 1; on: boolean }
+  | { k: 'deploy'; id: number; by: number }
+  | { k: 'station'; id: number; by: number };
 
 export interface EventsMsg {
   t: 'events';
@@ -110,7 +207,17 @@ export interface PongMsg {
   clientTime: number;
   serverTick: number;
 }
-export type ServerMsg = WelcomeMsg | RejectMsg | RosterMsg | EventsMsg | PongMsg;
+export type ServerMsg =
+  | WelcomeMsg
+  | RejectMsg
+  | RosterMsg
+  | EventsMsg
+  | PongMsg
+  | LoadoutStateMsg
+  | ActionResultMsg
+  | MatchMsg
+  | ScoresMsg
+  | MapMsg;
 
 export type AnyMsg = ClientMsg | ServerMsg;
 
@@ -151,8 +258,19 @@ export function decodeClient(raw: string): ClientMsg | null {
         hello.armor = o.armor as ArmorClass;
       if (isNum(o.moveChecksum)) hello.moveChecksum = o.moveChecksum;
       if (isNum(o.weaponsChecksum)) hello.weaponsChecksum = o.weaponsChecksum;
+      if (isNum(o.loadoutChecksum)) hello.loadoutChecksum = o.loadoutChecksum;
+      if (typeof o.loadout === 'object' && o.loadout !== null) hello.loadout = o.loadout as Loadout;
       return hello;
     }
+    case 'loadout':
+      // Shape only: the server validates the content (validateLoadout).
+      return typeof o.loadout === 'object' && o.loadout !== null
+        ? { t: 'loadout', loadout: o.loadout as Loadout, station: o.station === true }
+        : null;
+    case 'deploy':
+      return { t: 'deploy' };
+    case 'vote':
+      return typeof o.mapId === 'string' ? { t: 'vote', mapId: o.mapId.slice(0, 64) } : null;
     case 'respawn':
       return { t: 'respawn' };
     case 'ping':

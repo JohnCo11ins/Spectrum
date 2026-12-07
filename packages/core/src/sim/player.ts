@@ -61,7 +61,15 @@ export function stepPlayer(
   const f = sim.combat.alive ? input : { ...input, moveX: 0, moveY: 0, buttons: 0 };
   const params = sim.combat.carrying ? carrierMovement(ctx.params) : ctx.params;
   const e = stepMovement(sim.move, f, params, ctx.world, ctx.dt);
-  stepCombat(sim.combat, sim.move, f, params, ctx.owner, shots, ctx.loadout ?? DEFAULT_ACTIVE_LOADOUT);
+  stepCombat(
+    sim.combat,
+    sim.move,
+    f,
+    params,
+    ctx.owner,
+    shots,
+    ctx.loadout ?? DEFAULT_ACTIVE_LOADOUT,
+  );
   return e;
 }
 

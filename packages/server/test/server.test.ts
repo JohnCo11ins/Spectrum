@@ -8,7 +8,7 @@ import {
   Btn,
   Maps,
   PROTOCOL_VERSION,
-  armorCombat,
+  armorDef,
   armorMovement,
   decodeSnapshot,
   loadMap,
@@ -294,7 +294,7 @@ describe('combat', () => {
     await wait(3400);
     const v = server!.player(victim.playerId)!;
     expect(v.sim.combat.alive).toBe(true);
-    expect(v.sim.combat.health).toBe(armorCombat('Light').health);
+    expect(v.sim.combat.health).toBe(armorDef('Light').health);
     expect(victim.events.some((e) => e.k === 'spawn' && e.id === victim.playerId)).toBe(true);
     expect(victim.stats.respawns).toBe(1);
   }, 15000);

@@ -33,6 +33,8 @@ export interface BaseDef {
   blocks: BlockDef[];
   spawns: [number, number][];
   structures?: StructurePlacement[];
+  /** Hints for bots: the way into the generator (outside first, x, z points). */
+  botHints?: { generatorApproach?: [number, number][] };
 }
 
 /** A timing gate: a vertical cylinder of `radius` around (x, z). */
@@ -181,6 +183,9 @@ export function expandSymmetry(def: MapDef): MapDef {
     center: mirrorXZ(b0.center),
     blocks: b0.blocks.map(mirrorBlock),
     spawns: b0.spawns.map((s) => mirrorXZ(s)),
+    ...(b0.botHints?.generatorApproach
+      ? { botHints: { generatorApproach: b0.botHints.generatorApproach.map((p) => mirrorXZ(p)) } }
+      : {}),
     ...(b0.structures
       ? {
           structures: b0.structures.map((st) => ({

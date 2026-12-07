@@ -349,7 +349,9 @@ export class CtfGame {
       this.credit(by).score += whole * this.rules.repairScorePer100;
     }
     const def =
-      s.turret === null ? StructureTable.rows[STRUCTURE_KIND_NAMES[s.kind]!]! : { onlineFraction: 0.5 };
+      s.turret === null
+        ? StructureTable.rows[STRUCTURE_KIND_NAMES[s.kind]!]!
+        : { onlineFraction: 0.5 };
     if (!s.online && s.health >= s.maxHealth * def.onlineFraction) {
       s.online = true;
       return [{ k: 'structure', id: s.id, online: true, by } as CtfEvent].concat(
@@ -560,7 +562,10 @@ export class CtfGame {
         this.carrierLast.set(c.id, c);
         // Capture: carrier at their own flag stand while their flag is home.
         const own = this.flags[c.team];
-        if (own.state === FlagState.Home && near(c, own.home[0], own.home[1], own.home[2], r.captureRadius)) {
+        if (
+          own.state === FlagState.Home &&
+          near(c, own.home[0], own.home[1], own.home[2], r.captureRadius)
+        ) {
           this.captures[c.team]++;
           const sc = this.credit(c.id);
           sc.captures++;
@@ -728,9 +733,28 @@ export class CtfGame {
   }
 
   /** Line of sight through the world (terrain and blocks). */
-  visible(ax: number, ay: number, az: number, bx: number, by: number, bz: number, d: number): boolean {
+  visible(
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    d: number,
+  ): boolean {
     if (d < 1e-3) return true;
-    const r = traceHitscan(ax, ay, az, (bx - ax) / d, (by - ay) / d, (bz - az) / d, d, -1, this.world, []);
+    const r = traceHitscan(
+      ax,
+      ay,
+      az,
+      (bx - ax) / d,
+      (by - ay) / d,
+      (bz - az) / d,
+      d,
+      -1,
+      this.world,
+      [],
+    );
     return r.dist >= d - 0.75;
   }
 }

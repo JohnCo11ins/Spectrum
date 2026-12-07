@@ -4,13 +4,13 @@
   "rows": {
     "BaseTurret": {
       "health": 400,
-      "range": 170,
+      "range": 140,
       "turnDegPerTick": 3,
       "fireConeDeg": 4,
       "needsPower": 1,
       "radius": 1.1,
       "height": 2.4,
-      "leadQuality": 0.9
+      "leadQuality": 0.55
     },
     "MiniTurret": {
       "health": 120,

@@ -195,7 +195,13 @@
           "kind": "sensor",
           "position": [-60, 0, -600]
         }
-      ]
+      ],
+      "botHints": {
+        "generatorApproach": [
+          [0, -710],
+          [0, -698]
+        ]
+      }
     },
     {
       "team": 1,
@@ -267,7 +273,13 @@
           "kind": "sensor",
           "position": [-60, 0, 600]
         }
-      ]
+      ],
+      "botHints": {
+        "generatorApproach": [
+          [0, 710],
+          [0, 698]
+        ]
+      }
     }
   ],
   "modes": ["ctf"],

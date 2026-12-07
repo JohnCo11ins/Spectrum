@@ -151,7 +151,8 @@ export function validateLoadout(l: unknown): string | null {
   const armor = o.armor as ArmorClass;
   const bit = classBit(armor);
   const a = armorDef(armor);
-  const isId = (v: unknown, n: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < n;
+  const isId = (v: unknown, n: number) =>
+    Number.isInteger(v) && (v as number) >= 0 && (v as number) < n;
   if (!Array.isArray(o.weapons) || o.weapons.length < 1) return 'no weapons';
   if (o.weapons.length > a.weaponSlots) return `${armor} carries at most ${a.weaponSlots} weapons`;
   const seen = new Set<number>();
@@ -200,6 +201,7 @@ export function loadoutMovement(l: Loadout): ArmorMovement {
 export function loadoutTablesChecksum(): number {
   const nums: number[] = [];
   for (const t of [ArmorTable, PackTable, DeployableTable] as DataTable<object>[])
-    for (const row of Object.values(t.rows)) nums.push(...Object.values(row as Record<string, number>));
+    for (const row of Object.values(t.rows))
+      nums.push(...Object.values(row as Record<string, number>));
   return fnv1a(new Float64Array(nums));
 }

@@ -13,7 +13,7 @@ import {
   ServerClock,
   WEAPONS,
   WeaponKind,
-  armorCombat,
+  armorDef,
   armorMovement,
   createPlayerSim,
   decodeServer,
@@ -400,7 +400,7 @@ export class BotClient {
 
   private startBehaviour(world: MoveWorld, w: WelcomeMsg): void {
     const params = armorMovement(w.armor);
-    const start = createPlayerSim(w.spawn, params, armorCombat(w.armor).health);
+    const start = createPlayerSim(w.spawn, params, armorDef(w.armor).health);
     this.predictor = new Predictor(params, world, start, 1 / w.tickRate, w.playerId);
     const clock = new FixedStep(w.tickRate);
     const phase = (w.playerId * 1.7) % (2 * Math.PI);

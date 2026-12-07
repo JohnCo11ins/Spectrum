@@ -66,7 +66,7 @@ export class MovementAuthority {
 
   constructor(
     public params: ArmorMovement,
-    readonly world: MoveWorld,
+    public world: MoveWorld,
     spawn: readonly [number, number, number],
     readonly opts: AuthorityOptions & { owner?: number; health?: number; loadout?: ActiveLoadout },
   ) {
@@ -136,6 +136,12 @@ export class MovementAuthority {
       return 1;
     }
     return 0;
+  }
+
+  /** The map changed: simulate in the new world from the next respawn on. */
+  setWorld(world: MoveWorld): void {
+    this.world = world;
+    this.ctx.world = world;
   }
 
   get loadout(): ActiveLoadout | undefined {
