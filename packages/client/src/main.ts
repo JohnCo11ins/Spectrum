@@ -57,7 +57,9 @@ import {
 import { Palette } from './render/palette.js';
 import { createSky } from './render/sky.js';
 import { createTerrain } from './render/terrain.js';
-import { createBlocks } from './render/blocks.js';
+import { createDressing } from './render/dressing.js';
+import { chooseQuality } from './render/quality.js';
+import { createPost } from './render/post.js';
 import { PlayerViews } from './render/players.js';
 import { Spectator } from './spectator.js';
 import { Connection } from './net/connection.js';
@@ -65,7 +67,7 @@ import { Controls } from './input/controls.js';
 import { LocalPlayer } from './player/localPlayer.js';
 import { CameraRig } from './player/cameraRig.js';
 import { Avatar } from './render/avatar.js';
-import { JetFx } from './render/jetFx.js';
+import { Particles } from './render/particles.js';
 import { WindAudio } from './audio/wind.js';
 import { TuningConsole } from './ui/tuning.js';
 import { RoutePanel } from './ui/routePanel.js';
@@ -158,34 +160,36 @@ const $ = (id: string) => document.getElementById(id)!;
 $('hud-build').textContent = `v${BUILD_VERSION}`;
 
 // ---------------------------------------------------------------- renderer
-// Scalability preset (?quality=low|high). Sprint 5 expands this to Low/Medium/High/Epic.
-const lowQuality = params.get('quality') === 'low';
+// Quality tier: Settings, or ?quality=low|medium|high|epic (render/quality.ts).
+const quality = chooseQuality(params);
+const lowQuality = quality.tier === 'low';
 const canvas = $('game') as HTMLCanvasElement;
 const renderer = new WebGLRenderer({
   canvas,
-  antialias: !lowQuality,
+  antialias: quality.antialias && !quality.bloom, // the composer path does its own resolve
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(lowQuality ? 1 : Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.toneMapping = ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
-renderer.shadowMap.enabled = !lowQuality;
+renderer.toneMappingExposure = 0.95;
+renderer.shadowMap.enabled = quality.shadows;
 renderer.shadowMap.type = PCFSoftShadowMap;
 
 const scene = new Scene();
 scene.fog = new FogExp2(Palette.fog, 0.00055);
-const camera = new PerspectiveCamera(80, innerWidth / innerHeight, 0.1, 6000);
+const camera = new PerspectiveCamera(80, innerWidth / innerHeight, 0.1, quality.viewDistance);
 scene.add(camera); // parent of the first-person weapon
 
 const sunDir = new Vector3(0.45, 0.7, 0.3).normalize();
 const sky = createSky(sunDir);
 scene.add(sky);
-scene.add(new HemisphereLight(Palette.skyHorizon, Palette.skyGround, 1.1));
-const sun = new DirectionalLight(Palette.sun, 2.6);
-sun.castShadow = !lowQuality;
-sun.shadow.mapSize.set(2048, 2048);
+// Late-afternoon light: a peach sun and a strong blue sky fill (warm snow, blue shadows).
+scene.add(new HemisphereLight(Palette.skyFill, Palette.skyGround, 1.25));
+const sun = new DirectionalLight(Palette.sunLight, 3.0);
+sun.castShadow = quality.shadows;
+sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
 const sc = sun.shadow.camera;
 sc.left = sc.bottom = -160;
 sc.right = sc.top = 160;
@@ -194,27 +198,29 @@ sc.far = 1200;
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.6;
 scene.add(sun, sun.target);
+const post = createPost(renderer, scene, camera, quality);
 
 // ---------------------------------------------------------------- world
 const TICK_RATE = 60;
 const mapId = params.get('map') ?? 'ctf_frostline';
 const map = loadMap(Maps[mapId] ?? Maps.ctf_frostline!);
 const world = worldFromMap(map);
-const terrainView = createTerrain(map.terrain);
+const terrainView = createTerrain(map.terrain, sunDir);
 terrainView.setSlopeBands(flags.get(FLAG_SLOPE_BANDS.name));
-scene.add(terrainView.mesh, createBlocks(map.blocks));
-const jetFx = new JetFx();
-scene.add(jetFx.points);
-const players = new PlayerViews(TICK_RATE, jetFx);
+const dressing = createDressing(map, quality.scatter);
+scene.add(terrainView.mesh, dressing.root);
+const fx = new Particles();
+scene.add(...fx.points);
+fx.setViewport(innerHeight, camera.fov);
+const players = new PlayerViews(TICK_RATE, fx);
 scene.add(players.root);
-const combatFx = new CombatFx(jetFx, world);
+const combatFx = new CombatFx(fx, world);
 scene.add(combatFx.root);
 const weaponView = new WeaponView(camera);
 const hud = new CombatHud();
 const bases = new BaseViews();
 scene.add(bases.root);
-bases.onSmoke = (at) => jetFx.emit(at, smokeVel, 3);
-const smokeVel = new Vector3(0, 3, 0);
+bases.onSmoke = (at) => fx.smoke(at);
 const matchHud = new MatchHud();
 const menu = new LoadoutMenu();
 const TEAM_NAMES = [
@@ -672,6 +678,8 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  post.setSize(innerWidth, innerHeight);
+  fx.setViewport(innerHeight, camera.fov);
 });
 
 function updateMatchHud(dt: number): void {
@@ -852,11 +860,12 @@ function frame(): void {
     if (selfAvatar) {
       selfAvatar.root.visible = showSelf;
       selfAvatar.root.position.copy(feet);
-      selfAvatar.pose(controls.yaw, jetting, st.mode === MoveMode.Skiing, dt);
+      selfAvatar.pose(controls.yaw, st.mode, vel, dt);
+      if (showSelf && st.mode === MoveMode.Skiing) fx.spray(feet, vel, vel.length());
       if (jetting && showSelf) {
         for (const n of selfAvatar.nozzles) {
           n.getWorldPosition(nozzle);
-          jetFx.emit(nozzle, vel, 2);
+          fx.emit(nozzle, vel, 2, myTeam);
         }
       }
     }
@@ -864,12 +873,7 @@ function frame(): void {
       const g = routePanel.ghost.state;
       ghostAvatar.root.visible = !routePanel.ghost.done;
       ghostAvatar.root.position.set(g.px, g.py, g.pz);
-      ghostAvatar.pose(
-        Math.atan2(-g.vx, -g.vz),
-        g.mode === MoveMode.Jetting,
-        g.mode === MoveMode.Skiing,
-        dt,
-      );
+      ghostAvatar.pose(Math.atan2(-g.vx, -g.vz), g.mode, { x: g.vx, y: g.vy, z: g.vz }, dt);
     }
     const kmh = vel.length() * 3.6;
     speedEl.textContent = kmh.toFixed(0);
@@ -907,14 +911,14 @@ function frame(): void {
         ? `${netConditions.latencyMs} ms, ±${netConditions.jitterMs} ms, ${(netConditions.loss * 100).toFixed(0)}% loss`
         : '',
   });
-  jetFx.update(dt);
+  fx.update(dt);
   // Keep the shadow frustum centred on the camera for crisp nearby shadows.
   sun.target.position.copy(camera.position);
   sun.position.copy(camera.position).addScaledVector(sunDir, 500);
   sky.position.copy(camera.position);
   (sky.material as unknown as { uniforms: { uTime: { value: number } } }).uniforms.uTime.value +=
     dt;
-  renderer.render(scene, camera);
+  post.render();
 
   fpsFrames++;
   fpsTime += dt;

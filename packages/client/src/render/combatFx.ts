@@ -25,7 +25,7 @@ import {
   type Shot,
   type Target,
 } from '@spectrum/core';
-import type { JetFx } from './jetFx.js';
+import type { Particles } from './particles.js';
 
 const DISC_GEO = new CylinderGeometry(0.34, 0.34, 0.09, 20);
 const DISC_RING = new TorusGeometry(0.36, 0.05, 6, 24);
@@ -145,7 +145,7 @@ export class CombatFx {
   private readonly tmp2 = new Vector3();
 
   constructor(
-    private readonly fx: JetFx,
+    private readonly fx: Particles,
     private world: MoveWorld,
   ) {
     this.aimMarker.rotation.x = -Math.PI / 2;
@@ -375,7 +375,7 @@ export class CombatFx {
     this.root.add(core, wave);
     this.blasts.push({ core, wave, age: 0, life: 0.45, size: radius * 0.55 });
     const at = this.tmp.set(x, y, z);
-    for (let i = 0; i < 6; i++) this.fx.emit(at, this.tmp2.set(0, 6, 0), 6);
+    this.fx.explosion(at, radius);
   }
 
   private discView(id: number, own: boolean, weapon: number): DiscView {

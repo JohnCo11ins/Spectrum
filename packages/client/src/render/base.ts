@@ -1,6 +1,5 @@
 import {
   AdditiveBlending,
-  BoxGeometry,
   Color,
   CylinderGeometry,
   DoubleSide,
@@ -9,8 +8,6 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
-  SphereGeometry,
-  TorusGeometry,
   Vector3,
   type Material,
 } from 'three';
@@ -23,6 +20,18 @@ import {
   type NetStructure,
 } from '@spectrum/core';
 import { Palette } from './palette.js';
+import { gameMaterials } from '../assets/shared.js';
+import {
+  flag as flagAsset,
+  generator,
+  sensor,
+  station,
+  turret,
+  type StructureAsset,
+} from '../assets/structures.js';
+
+const BAR_GEO = new PlaneGeometry(1.6, 0.16);
+const BAR_FILL_GEO = new PlaneGeometry(1.6, 0.16).translate(0.8, 0, 0);
 
 const INK = new Color('#1b1f3b');
 const DEAD = new Color('#3a3d4f');
@@ -37,9 +46,9 @@ interface StructureView {
   /** Turret head (yaw) and barrel (pitch). */
   head: Group | null;
   barrel: Group | null;
-  spinner: Mesh | null;
+  spinner: Group | null;
   /** Parts shown only while working (station hologram). */
-  powerOnly: Mesh | null;
+  powerOnly: Group | null;
   /** Floating health bar. */
   bar: Mesh;
   barBack: Mesh;
@@ -51,7 +60,7 @@ interface StructureView {
 
 interface FlagView {
   root: Group;
-  cloth: Mesh;
+  cloth: Group;
   beacon: Mesh;
   state: number;
 }
@@ -61,7 +70,7 @@ interface FlagView {
  * inventory stations (pads with a hologram ring), base turrets and deployed
  * mini-turrets (aim follows the server), sensors, and the two flags. A working
  * structure glows in its team colour; unpowered ones go grey and stop moving,
- * destroyed ones go dark and smoke. Grey-box shapes: Sprint 5 replaces them.
+ * destroyed ones go dark and smoke. Models come from assets/structures.ts.
  */
 export class BaseViews {
   readonly root = new Group();
@@ -188,118 +197,55 @@ export class BaseViews {
   }
 
   private build(s: NetStructure): StructureView {
-    const root = new Group();
     const team = Palette.team[s.team];
+    // Per-structure state material: team glow when working, grey when off, dark when destroyed.
     const glow = this.material(team.clone(), 0.55);
-    const body = this.material(new Color('#e3e1ea'));
-    const dark = this.material(new Color('#2b2f4a'));
-    const box = (w: number, h: number, d: number, m: Material, y: number) => {
-      const mesh = new Mesh(new BoxGeometry(w, h, d), m);
-      mesh.position.y = y;
-      mesh.castShadow = true;
-      root.add(mesh);
-      return mesh;
-    };
-    let head: Group | null = null;
-    let barrel: Group | null = null;
-    let spinner: Mesh | null = null;
-    let powerOnly: Mesh | null = null;
-    let barY = 3.2;
+    let a: StructureAsset;
     switch (s.kind) {
-      case StructureKind.Generator: {
-        box(2.6, 0.6, 2.6, dark, 0.3);
-        const core = new Mesh(new CylinderGeometry(0.7, 0.7, 2.2, 8), glow);
-        core.position.y = 1.7;
-        root.add(core);
-        spinner = new Mesh(new TorusGeometry(1.15, 0.16, 8, 24), glow);
-        spinner.position.y = 1.7;
-        spinner.rotation.x = Math.PI / 2;
-        const tilt = new Group();
-        tilt.add(spinner);
-        root.add(tilt);
-        box(2.6, 0.4, 2.6, body, 3.0);
-        barY = 3.8;
+      case StructureKind.Generator:
+        a = generator(gameMaterials, s.team, glow);
         break;
-      }
       case StructureKind.Station: {
-        const pad = new Mesh(new CylinderGeometry(1.6, 1.8, 0.35, 20), body);
-        pad.position.y = 0.18;
-        root.add(pad);
-        const ring = new Mesh(new TorusGeometry(1.25, 0.08, 6, 32), glow);
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = 0.45;
-        root.add(ring);
-        box(0.5, 2.4, 0.5, dark, 1.2).position.x = -1.4;
-        const holo = new Mesh(
-          new CylinderGeometry(1.1, 1.1, 2.2, 20, 1, true),
-          new MeshBasicMaterial({
-            color: team,
-            transparent: true,
-            opacity: 0.18,
-            side: DoubleSide,
-            blending: AdditiveBlending,
-            depthWrite: false,
-          }),
-        );
-        holo.position.y = 1.5;
-        root.add(holo);
-        powerOnly = holo;
-        spinner = ring;
-        barY = 3.0;
+        const holo = new MeshBasicMaterial({
+          color: team,
+          transparent: true,
+          opacity: 0.18,
+          side: DoubleSide,
+          blending: AdditiveBlending,
+          depthWrite: false,
+        });
+        this.mats.push(holo);
+        a = station(gameMaterials, s.team, glow, holo);
         break;
       }
-      case StructureKind.Sensor: {
-        box(0.4, 3.5, 0.4, dark, 1.75);
-        spinner = new Mesh(new SphereGeometry(0.6, 12, 8), glow);
-        spinner.position.y = 3.8;
-        spinner.scale.y = 0.4;
-        root.add(spinner);
-        barY = 4.8;
+      case StructureKind.Sensor:
+        a = sensor(gameMaterials, s.team, glow);
         break;
-      }
-      case StructureKind.Turret:
-      case StructureKind.MiniTurret: {
-        const mini = s.kind === StructureKind.MiniTurret;
-        const sc = mini ? 0.55 : 1;
-        box(1.4 * sc, 1.0 * sc, 1.4 * sc, dark, 0.5 * sc);
-        head = new Group();
-        head.position.y = 1.4 * sc;
-        const dome = new Mesh(new SphereGeometry(0.75 * sc, 14, 10), glow);
-        dome.scale.y = 0.75;
-        head.add(dome);
-        barrel = new Group();
-        const gun = new Mesh(new BoxGeometry(0.22 * sc, 0.22 * sc, 1.6 * sc), body);
-        gun.position.z = -0.9 * sc;
-        barrel.add(gun);
-        head.add(barrel);
-        root.add(head);
-        barY = 2.6 * sc;
-        break;
-      }
+      default:
+        a = turret(gameMaterials, s.team, glow, s.kind === StructureKind.MiniTurret);
     }
+    const root = a.root;
     const barBack = new Mesh(
-      new PlaneGeometry(1.6, 0.16),
+      BAR_GEO,
       new MeshBasicMaterial({ color: INK, depthTest: false, transparent: true, opacity: 0.6 }),
     );
     const bar = new Mesh(
-      new PlaneGeometry(1.6, 0.16),
+      BAR_FILL_GEO,
       new MeshBasicMaterial({ color: '#7dff8a', depthTest: false }),
     );
-    bar.geometry.translate(0.8, 0, 0);
-    bar.position.set(-0.8, barY, 0.01);
-    barBack.position.set(0, barY, 0);
+    bar.position.set(-0.8, a.barY, 0.01);
+    barBack.position.set(0, a.barY, 0);
     bar.renderOrder = barBack.renderOrder = 5;
     root.add(barBack, bar);
-    root.rotation.y = 0;
     return {
       root,
       kind: s.kind,
       team: s.team,
       glow,
-      head,
-      barrel,
-      spinner,
-      powerOnly,
+      head: a.head,
+      barrel: a.barrel,
+      spinner: a.spinner,
+      powerOnly: a.powerOnly,
       bar,
       barBack,
       smoke: 0,
@@ -319,19 +265,8 @@ export class BaseViews {
   }
 
   private buildFlag(team: 0 | 1): FlagView {
-    const root = new Group();
     const color = Palette.team[team];
-    const pole = new Mesh(
-      new CylinderGeometry(0.06, 0.06, 2.8, 6),
-      this.material(new Color('#f4f1ea')),
-    );
-    pole.position.y = 1.4;
-    root.add(pole);
-    const clothGeo = new BoxGeometry(1.3, 0.85, 0.05);
-    clothGeo.translate(0.65, 0, 0);
-    const cloth = new Mesh(clothGeo, this.material(color.clone(), 0.6));
-    cloth.position.y = 2.3;
-    root.add(cloth);
+    const { root, cloth } = flagAsset(gameMaterials, team);
     const beacon = new Mesh(
       new CylinderGeometry(0.5, 0.5, 60, 10, 1, true),
       new MeshBasicMaterial({

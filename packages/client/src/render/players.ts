@@ -11,7 +11,7 @@ import {
   type Target,
 } from '@spectrum/core';
 import { Avatar } from './avatar.js';
-import type { JetFx } from './jetFx.js';
+import type { Particles } from './particles.js';
 
 interface Remote {
   avatar: Avatar;
@@ -38,7 +38,7 @@ export class PlayerViews {
 
   constructor(
     tickRate: number,
-    private readonly fx: JetFx,
+    private readonly fx: Particles,
   ) {
     this.clock = new ServerClock(tickRate);
   }
@@ -93,12 +93,14 @@ export class PlayerViews {
       let dy = dequantizeYaw(v.yawNext) - ya;
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       const jetting = p.mode === MoveMode.Jetting;
-      r.avatar.pose(ya + dy * v.k, jetting, p.mode === MoveMode.Skiing, dt);
+      this.tmp.set(v.vx, v.vy, v.vz);
+      r.avatar.pose(ya + dy * v.k, p.mode, this.tmp, dt);
+      if (p.alive && p.mode === MoveMode.Skiing)
+        this.fx.spray(r.avatar.root.position, this.tmp, this.tmp.length());
       if (jetting && p.alive) {
-        this.tmp.set(v.vx, v.vy, v.vz);
         for (const n of r.avatar.nozzles) {
           n.getWorldPosition(this.nozzle);
-          this.fx.emit(this.nozzle, this.tmp, 2);
+          this.fx.emit(this.nozzle, this.tmp, 2, p.team);
         }
       }
     }
