@@ -49,11 +49,18 @@ import {
   withSlot,
   worldFromMap,
   STRUCTURE_ID_BASE,
+  SEATS,
+  SeatRole,
+  VEHICLES,
+  VEHICLE_ID_BASE,
+  VEHICLE_NAMES,
   type ArmorClass,
   type GameEvent,
   type Loadout,
   type MoveState,
   type Shot,
+  type Target,
+  type NetProjectile,
   syncDeployedWorld,
 } from '@spectrum/core';
 import { Palette } from './render/palette.js';
@@ -64,6 +71,8 @@ import { chooseQuality, saveQuality, type QualityTier } from './render/quality.j
 import { createPost } from './render/post.js';
 import { Flythrough, PerfRecorder } from './render/perf.js';
 import { PlayerViews } from './render/players.js';
+import { VehicleViews } from './render/vehicles.js';
+import { VehicleHud } from './ui/vehicleHud.js';
 import { Spectator } from './spectator.js';
 import { Connection } from './net/connection.js';
 import { Controls } from './input/controls.js';
@@ -134,6 +143,8 @@ interface DebugHandle {
   /** The map on screen, and how many times it was swapped in place (no reload). */
   map: string;
   mapChanges: number;
+  /** Vehicles drawn, and the seat we sit in (vid -1 on foot). */
+  vehicles: { count: number; vid: number; slot: number; kind: number; menuOpen: boolean };
   flags: Flags;
 }
 declare global {
@@ -171,6 +182,7 @@ const debug: DebugHandle = {
   ui: { screen: '', hudWrites: 0 },
   map: '',
   mapChanges: 0,
+  vehicles: { count: 0, vid: -1, slot: 0, kind: -1, menuOpen: false },
   flags,
 };
 window.__spectrum = debug;
@@ -240,6 +252,21 @@ scene.add(...fx.points);
 fx.setViewport(innerHeight, camera.fov);
 const players = new PlayerViews(TICK_RATE, fx);
 scene.add(players.root);
+const vehicles = new VehicleViews(fx);
+scene.add(vehicles.root);
+/**
+ * What our shots can hit as we see it: enemy players (minus riders sealed
+ * inside a vehicle: hits land on the hull) and enemy vehicles.
+ */
+function enemyTargets(team: number = myTeam): Target[] {
+  const out = players.targets(team).filter((t) => {
+    const s = vehicles.seat(t.id, seatTmp);
+    return !s || s.exposed;
+  });
+  for (const t of vehicles.targets(team, VEHICLE_ID_BASE)) out.push(t);
+  return out;
+}
+const seatTmp = new Vector3();
 const combatFx = new CombatFx(fx, world);
 scene.add(combatFx.root);
 combatFx.onExplosion = (at, r) =>
@@ -250,7 +277,7 @@ const crosshair = $('crosshair');
 // Someone's homing shot steers toward everyone not on their team, ourselves included.
 combatFx.homingTargets = (owner) => {
   const team = owner === conn?.welcome?.playerId ? myTeam : players.teamOf(owner);
-  const out = players.targets(team);
+  const out = enemyTargets(team);
   if (player && team !== myTeam && player.predictor.sim.combat.alive) {
     const st = player.state;
     const p = player.params;
@@ -272,6 +299,18 @@ const bases = new BaseViews();
 scene.add(bases.root);
 bases.onSmoke = (at) => fx.smoke(at);
 const matchHud = new MatchHud();
+const vehicleHud = new VehicleHud(
+  document.body,
+  (kind) => {
+    conn?.send({ t: 'vehicle', kind });
+    vehicleHud.note(`Requesting a ${VEHICLE_NAMES[kind]}…`);
+  },
+  () => void sound.play('sfx_ui_lock_warning'),
+);
+/** Vehicles the server has switched off (welcome). */
+let disabledVehicles: string[] = [];
+/** An enemy missile is homing on us (last snapshot). */
+let lockedOn = false;
 const menu = new LoadoutMenu();
 // Third-person weapon models are built now, not mid-match when someone switches.
 prewarmHandModels();
@@ -355,7 +394,7 @@ function createPlayer(
     {
       onTick: (input, state) => {
         routePanel?.tick(input, state, speedOf(state), armor, tuned);
-        combatFx.stepPredicted(players.targets(myTeam), 1 / TICK_RATE);
+        combatFx.stepPredicted(enemyTargets(), 1 / TICK_RATE);
       },
       onShots: (shots) => onShots(shots),
       onTeleport: (state) => startAttempt(state),
@@ -408,7 +447,7 @@ function onShots(shots: readonly Shot[]): void {
       def.range,
       s.owner,
       world,
-      players.targets(myTeam),
+      enemyTargets(),
     );
     // Start the tracer at the gun, not the eye, so it reads in first person.
     const from = muzzle.set(0.24, -0.2, -0.9).applyMatrix4(camera.matrixWorld);
@@ -444,6 +483,10 @@ function onGameEvent(e: GameEvent): void {
         sound.play('sfx_ui_hit');
         hud.hit(false, e.direct);
         debug.combat.hits++;
+      }
+      if (player && e.v === VEHICLE_ID_BASE + player.predictor.sim.seat.vid) {
+        sound.play('sfx_vehicle_impact', null, { gain: Math.min(1, 0.4 + e.dmg / 80) });
+        hud.damaged(e.dmg * 0.5);
       }
       if (e.v === me) {
         sound.play('sfx_hurt', null, { gain: Math.min(1.2, 0.5 + e.dmg / 60) });
@@ -517,6 +560,39 @@ function onGameEvent(e: GameEvent): void {
       break;
     case 'station':
       break;
+    case 'vehicle': {
+      const name = VEHICLE_NAMES[e.kind] ?? 'Vehicle';
+      const pose = vehicles.pose(e.id);
+      if (e.action === 'spawn') {
+        if (e.by === me) {
+          matchHud.toast(
+            `${name} launched: <span class="key">Shift</span> boost, <span class="key">E</span> exit`,
+            'good',
+          );
+          vehicleHud.showMenu(false);
+        }
+        if (pose) sound.play('sfx_vehicle_boost', eventPos.set(pose.x, pose.y, pose.z));
+      } else {
+        const v = vehicles.get(e.id);
+        if (pose) {
+          eventPos.set(pose.x, pose.y + 1, pose.z);
+          fx.explosion(eventPos, 9, v ? v.team : null);
+          sound.play('sfx_vehicle_explosion', eventPos);
+          if (player && eventPos.distanceTo(camera.position) < 40) rig.kick(18);
+        }
+        if (v && (v.team === myTeam || e.by === me))
+          matchHud.toast(
+            v.team === myTeam
+              ? `Our ${name} was destroyed`
+              : `Enemy ${name} destroyed${e.by === me ? ' by you' : ''}`,
+            v.team === myTeam ? 'bad' : 'good',
+          );
+      }
+      break;
+    }
+    case 'seat':
+      if (e.id === me) sound.play('sfx_ui_click');
+      break;
   }
 }
 
@@ -545,6 +621,62 @@ function stationInReach(): boolean {
         s.powered &&
         Math.hypot(s.x - st.px, s.y - st.py, s.z - st.pz) <= STATION_REACH + 1.8,
     );
+}
+
+/**
+ * Lock warning: an enemy-looking homing missile within 220 m flying at us (or
+ * at the vehicle we sit in). The server knows the real target; this is what a
+ * pilot can see coming, and it is enough to time a flare.
+ */
+function missileIncoming(list: readonly NetProjectile[]): boolean {
+  if (!player || !player.predictor.sim.combat.alive) return false;
+  const st = player.state;
+  for (const p of list) {
+    if (!(WEAPONS[p.weapon]?.homingDegPerSec ?? 0)) continue;
+    const dx = st.px - p.x;
+    const dy = st.py + 1 - p.y;
+    const dz = st.pz - p.z;
+    const d = Math.hypot(dx, dy, dz);
+    const sp = Math.hypot(p.vx, p.vy, p.vz);
+    if (d < 4 || d > 220 || sp < 1) continue;
+    if ((dx * p.vx + dy * p.vy + dz * p.vz) / (d * sp) > 0.9) return true;
+  }
+  return false;
+}
+
+/** Our powered Launch Pad, when we stand on it on foot. */
+function padInReach(): boolean {
+  if (!player || player.predictor.sim.seat.vid >= 0) return false;
+  const st = player.state;
+  const pad = StructureTable.rows.LaunchPad!;
+  return bases
+    .list()
+    .some(
+      (s) =>
+        s.kind === StructureKind.LaunchPad &&
+        s.team === myTeam &&
+        Math.hypot(s.x - st.px, s.y - st.py, s.z - st.pz) <= pad.range + pad.radius,
+    );
+}
+
+/** A friendly vehicle with a free seat close enough to get in (for the prompt). */
+function vehicleInReach(): string | null {
+  if (!player || player.predictor.sim.seat.vid >= 0) return null;
+  const st = player.state;
+  for (const { net, pose } of vehicles.list()) {
+    if (net.team !== myTeam || net.wreck) continue;
+    const d = VEHICLES[net.kind]!;
+    if (Math.hypot(pose.x - st.px, pose.y - st.py, pose.z - st.pz) > d.length * 0.5 + 4) continue;
+    if (net.seats.slice(0, d.seats).some((x) => x < 0)) return VEHICLE_NAMES[net.kind] ?? null;
+  }
+  return null;
+}
+
+/** Vehicles of each kind our team has out (Launch Pad menu shows the limits). */
+function teamVehicleCounts(): number[] {
+  const out = VEHICLE_NAMES.map(() => 0);
+  for (const { net } of vehicles.list()) if (net.team === myTeam && !net.wreck) out[net.kind]!++;
+  return out;
 }
 
 function openMenu(atStation: boolean): void {
@@ -631,7 +763,11 @@ function sampleInput() {
     return f;
   }
   const f = controls.sample(
-    spectating || (tuning?.visible ?? false) || menu.visible || frontEnd.stack.open,
+    spectating ||
+      (tuning?.visible ?? false) ||
+      menu.visible ||
+      vehicleHud.menuOpen ||
+      frontEnd.stack.open,
   );
   // ?autofire=<slot> holds the trigger (boot test, demos): headless browsers have no pointer lock.
   if (autofire !== null) f.buttons = withSlot(f.buttons | Btn.Fire, Number(autofire) || 0);
@@ -670,6 +806,7 @@ function setMap(id: string): void {
   dressing = createDressing(map, quality.scatter);
   scene.add(terrainView.mesh, dressing.root);
   bases.clear();
+  vehicles.clear();
   combatFx.setWorld(world);
   player?.setWorld(world);
   spectator.terrain = map.terrain;
@@ -693,6 +830,7 @@ function connect(): void {
   const c = new Connection(serverUrl, playerName, loadout, netConditions);
   c.onWelcome = (w) => {
     menu.disabled = new Set(w.disabledWeapons ?? []);
+    disabledVehicles = (w.disabledVehicles ?? []).map((k) => VEHICLE_NAMES[k] ?? '');
     // The server runs another map: switch to it before spawning.
     if (w.mapId !== map.def.id && Maps[w.mapId]) setMap(w.mapId);
     debug.checksumOk = w.terrainChecksum === map.checksum;
@@ -715,6 +853,8 @@ function connect(): void {
     spottedCount = spotted;
     if (s.self && player) player.onServerState(s.self);
     bases.apply(s.structures, s.flags);
+    vehicles.apply(s.tick, s.vehicles);
+    lockedOn = missileIncoming(s.projectiles);
     combatFx.applySnapshot(s.tick, s.newProjectiles, s.projectiles, c.welcome?.playerId ?? -1);
   };
   c.onLoadoutState = (m) => player?.expectLoadout(m.loadout, m.life);
@@ -727,6 +867,12 @@ function connect(): void {
         : `Loadout refused: ${r.reason ?? ''}`;
       menu.result(r.ok, text);
       matchHud.toast(esc(text), r.ok ? 'good' : 'bad');
+    } else if (r.action === 'vehicle') {
+      if (r.ok) vehicleHud.showMenu(false);
+      else {
+        vehicleHud.note(`Refused: ${r.reason ?? ''}`);
+        matchHud.toast(esc(`No vehicle: ${r.reason ?? ''}`), 'bad');
+      }
     } else if (!r.ok) {
       matchHud.toast(
         esc(`${r.action === 'deploy' ? 'Cannot deploy' : 'Vote refused'}: ${r.reason ?? ''}`),
@@ -866,6 +1012,24 @@ function handleKeys(): void {
     if (menu.key(code) || matchHud.voteKey(code, conn?.welcome?.mapPool ?? []))
       controls.pressed.delete(code);
   }
+  if (vehicleHud.menuOpen) {
+    for (let k = 0; k < VEHICLE_NAMES.length; k++)
+      if (controls.take(`Digit${k + 1}`)) {
+        conn?.send({ t: 'vehicle', kind: k });
+        vehicleHud.note(`Requesting a ${VEHICLE_NAMES[k]}…`);
+      }
+    if (controls.take('Escape') || controls.take('KeyE') || !padInReach())
+      vehicleHud.showMenu(false);
+  } else if (
+    !menu.visible &&
+    player &&
+    conn &&
+    padInReach() &&
+    (controls.take('KeyE') || controls.take('Pad2'))
+  ) {
+    vehicleHud.showMenu(true, disabledVehicles, teamVehicleCounts());
+  }
+  debug.vehicles.menuOpen = vehicleHud.menuOpen;
   if (!menu.visible && player && conn) {
     if (controls.take('KeyB')) openMenu(stationInReach());
     if ((controls.take('KeyE') || controls.take('Pad2')) && stationInReach()) openMenu(true);
@@ -936,11 +1100,17 @@ function updateMatchHud(dt: number): void {
   matchHud.setPrompt(
     menu.visible
       ? ''
-      : stationInReach()
-        ? '<span class="key">E</span> change loadout here'
-        : carrying
-          ? 'You have the flag: get it home!'
-          : '',
+      : vehicleHud.menuOpen
+        ? ''
+        : padInReach()
+          ? '<span class="key">E</span> Launch Pad: pick a vehicle'
+          : vehicleInReach()
+            ? `<span class="key">E</span> get in the ${vehicleInReach()}`
+            : stationInReach()
+              ? '<span class="key">E</span> change loadout here'
+              : carrying
+                ? 'You have the flag: get it home!'
+                : '',
   );
   const showBoard = controls.held('Tab') || controls.padHeld(8) || m?.phase === 'ended';
   const pool = conn!.welcome!.mapPool;
@@ -1041,6 +1211,7 @@ setInterval(() => {
 // ---------------------------------------------------------------- loop
 const clock = new Clock();
 const feet = new Vector3();
+const ZERO = new Vector3();
 const vel = new Vector3();
 const nozzle = new Vector3();
 let fpsFrames = 0;
@@ -1078,7 +1249,32 @@ function frame(): void {
       }
     }
     const jetting = st.mode === MoveMode.Jetting;
-    if (!spectating) {
+    // Seated: the vehicle we drive comes from our prediction; other seats ride the drawn vehicle.
+    const seat = player.predictor.sim.seat;
+    const ownVeh = player.renderVehicle();
+    vehicles.ownId = ownVeh ? seat.vid : -1;
+    const seatedIn = seat.vid >= 0 ? vehicles.get(seat.vid) : null;
+    const seatedPose = seat.vid >= 0 ? (ownVeh ? null : vehicles.pose(seat.vid)) : null;
+    if (seat.vid >= 0 && (ownVeh || seatedPose)) {
+      const vp = ownVeh
+        ? { x: ownVeh.px, y: ownVeh.py, z: ownVeh.pz, vx: ownVeh.vx, vy: ownVeh.vy, vz: ownVeh.vz }
+        : seatedPose!;
+      const kind = ownVeh ? ownVeh.kind : (seatedIn?.kind ?? 0);
+      const d = VEHICLES[kind]!;
+      feet.set(vp.x, vp.y + d.height * 0.6, vp.z);
+      vel.set(vp.vx, vp.vy, vp.vz);
+      if (!spectating)
+        rig.updateVehicle(
+          dt,
+          feet,
+          vel,
+          controls.yaw,
+          controls.pitch,
+          4 + d.length * 1.2,
+          1.2 + d.height,
+        );
+      if (!ownVeh) vehicles.seat(conn?.welcome?.playerId ?? -2, feet);
+    } else if (!spectating) {
       rig.update(
         dt,
         feet,
@@ -1089,10 +1285,53 @@ function frame(): void {
         player.lastInput ? player.lastInput.moveX / 127 : 0,
       );
     }
-    audio.update(vel.length(), jetting);
+    audio.update(vel.length(), jetting && seat.vid < 0);
+    // Engines: ours (load = throttle) and the nearest other vehicle.
+    let near: { kind: number; speed: number; distance: number } | null = null;
+    for (const { net, pose } of vehicles.list()) {
+      if (net.id === seat.vid || net.wreck) continue;
+      const dist = Math.hypot(
+        pose.x - camera.position.x,
+        pose.y - camera.position.y,
+        pose.z - camera.position.z,
+      );
+      if (!near || dist < near.distance)
+        near = { kind: net.kind, speed: Math.hypot(pose.vx, pose.vy, pose.vz), distance: dist };
+    }
+    audio.vehicles(
+      seat.vid >= 0 && seatedIn
+        ? {
+            kind: seatedIn.kind,
+            speed: vel.length(),
+            load: ownVeh && player.lastInput ? Math.abs(player.lastInput.moveY) / 127 : 0.4,
+            boost: seatedIn.boosting,
+          }
+        : null,
+      near,
+    );
+    const myId = conn?.welcome?.playerId ?? -2;
+    vehicleHud.update(
+      dt,
+      seat.vid >= 0 ? seatedIn : null,
+      seat.slot,
+      myId,
+      (id) => players.name(id),
+      ownVeh ? { energy: ownVeh.energy, health: ownVeh.health, flares: ownVeh.flares } : null,
+      vel.length(),
+      lockedOn,
+    );
+    hud.setSeated(seat.vid >= 0);
+    debug.vehicles.count = vehicles.count;
+    debug.vehicles.vid = seat.vid;
+    debug.vehicles.slot = seat.slot;
+    debug.vehicles.kind = seatedIn?.kind ?? -1;
     const cb = player.predictor.sim.combat;
-    const showSelf = (spectating || rig.mode === 'third') && cb.alive;
-    weaponView.visible = !spectating && rig.mode === 'first' && cb.alive;
+    const mySeat = seat.vid >= 0 && seatedIn ? SEATS[seatedIn.kind]![seat.slot] : null;
+    const showSelf =
+      (spectating || rig.mode === 'third' || seat.vid >= 0) &&
+      cb.alive &&
+      (seat.vid < 0 || !!mySeat?.exposed);
+    weaponView.visible = !spectating && rig.mode === 'first' && cb.alive && seat.vid < 0;
     const spinUp = WEAPONS[cb.weapon]?.spinUpTicks ?? 0;
     if (spinUp > 0) weaponView.spinning(cb.spin / spinUp);
     weaponView.update(dt, cb.weapon, cb.switchTicks > 0, vel.length(), st.grounded);
@@ -1145,9 +1384,15 @@ function frame(): void {
     if (selfAvatar) {
       selfAvatar.root.visible = showSelf;
       selfAvatar.root.position.copy(feet);
-      selfAvatar.pose(controls.yaw, st.mode, vel, dt);
-      if (showSelf && st.mode === MoveMode.Skiing) fx.spray(feet, vel, vel.length());
-      if (jetting && showSelf) {
+      selfAvatar.pose(
+        seat.vid >= 0 ? (ownVeh?.yaw ?? seatedPose?.yaw ?? controls.yaw) : controls.yaw,
+        seat.vid >= 0 ? MoveMode.Walking : st.mode,
+        seat.vid >= 0 ? ZERO : vel,
+        dt,
+      );
+      if (showSelf && seat.vid < 0 && st.mode === MoveMode.Skiing)
+        fx.spray(feet, vel, vel.length());
+      if (jetting && showSelf && seat.vid < 0) {
         for (const n of selfAvatar.nozzles) {
           n.getWorldPosition(nozzle);
           fx.emit(nozzle, vel, 2, myTeam);
@@ -1165,7 +1410,13 @@ function frame(): void {
     energyEl
       .style('width', `${((100 * st.energy) / player.params.energyMax).toFixed(1)}%`)
       .cls('low', st.energy < player.params.energyMax * 0.2);
-    modeEl.text(MODE_NAMES[st.mode] ?? '');
+    modeEl.text(
+      seatedIn
+        ? mySeat?.role === SeatRole.Driver
+          ? 'Driving'
+          : 'Riding'
+        : (MODE_NAMES[st.mode] ?? ''),
+    );
     debugOverlay.update(
       feet,
       st,
@@ -1180,6 +1431,9 @@ function frame(): void {
   updateMatchHud(dt);
   routePanel?.update(dt);
   players.update(dt);
+  vehicles.update(dt, players.renderTick(), player ? player.renderVehicle() : null);
+  players.placeSeated((id, out) => vehicles.seat(id, out));
+  vehicles.face(camera);
   bases.update(dt, (id, out) => {
     if (player && id === (conn?.welcome?.playerId ?? -2)) return player.renderPosition(out);
     return players.position(id, out);

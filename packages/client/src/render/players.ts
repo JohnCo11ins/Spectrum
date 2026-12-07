@@ -15,6 +15,8 @@ import { Avatar } from './avatar.js';
 import { WEAPON_MODEL_FOR } from '../assets/weapons.js';
 import type { Particles } from './particles.js';
 
+const ZERO = new Vector3();
+
 interface Remote {
   avatar: Avatar;
   buffer: RemoteBuffer;
@@ -110,6 +112,24 @@ export class PlayerViews {
           this.fx.emit(this.nozzle, this.tmp, 2, p.team);
         }
       }
+    }
+  }
+
+  /**
+   * Riders: draw each seated remote at its seat on the vehicle as drawn this
+   * frame (so they never lag behind the hull), seated still, and hide those
+   * sealed inside a cockpit.
+   */
+  placeSeated(
+    seatOf: (id: number, out: Vector3) => { yaw: number; exposed: boolean } | null,
+  ): void {
+    for (const [id, r] of this.remotes) {
+      if (!r.view?.p.alive) continue;
+      const s = seatOf(id, this.tmp);
+      if (!s) continue;
+      r.avatar.root.position.copy(this.tmp);
+      r.avatar.root.visible = s.exposed;
+      r.avatar.pose(s.yaw, MoveMode.Walking, ZERO, 0);
     }
   }
 

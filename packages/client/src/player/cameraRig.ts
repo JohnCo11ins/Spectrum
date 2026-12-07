@@ -42,6 +42,49 @@ export class CameraRig {
     this.mode = this.mode === 'first' ? 'third' : 'first';
   }
 
+  /**
+   * Chase camera while seated in a vehicle: behind and above the vehicle
+   * along the view direction (which is also where the driver steers), so the
+   * camera leads and the vehicle swings into line under it. `distance` and
+   * `height` come from the vehicle's size. Speed widens the FOV as on foot.
+   */
+  updateVehicle(
+    dt: number,
+    centre: Vector3,
+    vel: Vector3,
+    yaw: number,
+    pitch: number,
+    distance: number,
+    height: number,
+  ): void {
+    this.speedFov(dt, vel, 0.6);
+    this.roll = MathUtils.damp(this.roll, 0, 6, dt);
+    this.lastYaw = yaw;
+    const cam = this.camera;
+    const back = this.tmp.set(
+      Math.sin(yaw) * Math.cos(pitch),
+      -Math.sin(pitch),
+      Math.cos(yaw) * Math.cos(pitch),
+    );
+    cam.position.copy(centre).addScaledVector(back, distance);
+    cam.position.y += height;
+    const ground = this.terrain.sample(cam.position.x, cam.position.z) + 0.8;
+    if (cam.position.y < ground) cam.position.y = ground;
+    // Look slightly down at the vehicle, along the aim.
+    cam.rotation.set(pitch - Math.atan2(height * 0.5, distance), yaw, 0, 'YXZ');
+  }
+
+  private speedFov(dt: number, vel: Vector3, scale = 1): void {
+    const speedKmh = vel.length() * 3.6;
+    const t = MathUtils.clamp(speedKmh / CameraFeel.fullSpeedKmh, 0, 1.2);
+    const targetFov = this.baseFov + CameraFeel.speedFov * scale * t * t * (3 - 2 * Math.min(t, 1));
+    this.fov = MathUtils.damp(this.fov, targetFov, 4, dt);
+    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
+      this.camera.fov = this.fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
   /** Call when the player lands hard (impact speed in m/s). */
   kick(impact: number): void {
     this.dipVel -= Math.min(impact, 40) * CameraFeel.landingKick * 10;
@@ -57,13 +100,7 @@ export class CameraRig {
     strafe: number,
   ): void {
     const speedKmh = vel.length() * 3.6;
-    const t = MathUtils.clamp(speedKmh / CameraFeel.fullSpeedKmh, 0, 1.2);
-    const targetFov = this.baseFov + CameraFeel.speedFov * t * t * (3 - 2 * Math.min(t, 1));
-    this.fov = MathUtils.damp(this.fov, targetFov, 4, dt);
-    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
-      this.camera.fov = this.fov;
-      this.camera.updateProjectionMatrix();
-    }
+    this.speedFov(dt, vel);
 
     // Roll into turns (yaw rate) and strafes, scaled by speed.
     let dyaw = yaw - this.lastYaw;

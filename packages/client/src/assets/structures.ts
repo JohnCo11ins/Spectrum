@@ -345,3 +345,45 @@ export function flag(mats: MaterialLibrary, team: 0 | 1): { root: Group; cloth: 
   root.add(cloth);
   return { root, cloth };
 }
+
+/** Launch Pad: a 7 m vehicle platform with chevrons, corner lamps and a console. */
+export function launchPad(mats: MaterialLibrary, team: 0 | 1, glow: Material): StructureAsset {
+  const b = new Builder(mats);
+  const paint = mats.get('teamPaint', { team });
+  b.add(new RoundedBoxGeometry(7, 0.35, 7, 2, 0.1), mats.get('trim'), [0, 0.175, 0]);
+  b.add(new BoxGeometry(6.4, 0.04, 6.4), mats.get('panel'), [0, 0.37, 0]);
+  // Chevrons pointing the launch direction (-Z).
+  for (const z of [-1.6, -0.4, 0.8])
+    for (const s of [-1, 1])
+      b.add(new BoxGeometry(1.5, 0.03, 0.32), paint, [s * 0.62, 0.4, z], [0, s * -0.6, 0]);
+  // Corner posts.
+  for (const [x, z] of [
+    [-3.2, -3.2],
+    [3.2, -3.2],
+    [-3.2, 3.2],
+    [3.2, 3.2],
+  ] as const)
+    b.add(new CylinderGeometry(0.12, 0.16, 1.2, 6), mats.get('metal'), [x, 0.95, z]);
+  // Console at the back edge.
+  b.add(new RoundedBoxGeometry(1.4, 1.2, 0.5, 2, 0.1), mats.get('panel'), [0, 0.95, 3.75]);
+  b.add(new BoxGeometry(1.1, 0.5, 0.05), mats.get('sky'), [0, 1.2, 3.48]);
+  const root = b.build('struct_launch_pad');
+  const lamps = new Builder(mats);
+  for (const [x, z] of [
+    [-3.2, -3.2],
+    [3.2, -3.2],
+    [-3.2, 3.2],
+    [3.2, 3.2],
+  ] as const)
+    lamps.add(new SphereGeometry(0.2, 8, 6), glow, [x, 1.65, z]);
+  root.add(lamps.build('lamps', false));
+  const spinner = part('spinner');
+  spinner.position.y = 0.42;
+  spinner.add(
+    new Builder(mats)
+      .add(new TorusGeometry(2.6, 0.07, 5, 40), glow, [0, 0, 0], [Math.PI / 2, 0, 0])
+      .build('ring', false),
+  );
+  root.add(spinner);
+  return { root, head: null, barrel: null, spinner, powerOnly: null, barY: 2.4 };
+}

@@ -33,7 +33,7 @@ const IMPORT_RULES: Record<string, number> = {
   '.ogg': 400_000,
   '.webm': 1_000_000,
 };
-const NAME = /^(prop|struct|char|weapon|fx|sfx|tex)_[a-z0-9]+(_[a-z0-9]+)*$/;
+const NAME = /^(prop|struct|char|weapon|veh|fx|sfx|tex)_[a-z0-9]+(_[a-z0-9]+)*$/;
 
 const errors: string[] = [];
 const fail = (id: string, msg: string) => errors.push(`${id}: ${msg}`);

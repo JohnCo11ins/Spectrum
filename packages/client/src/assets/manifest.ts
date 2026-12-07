@@ -9,9 +9,10 @@ import type { MaterialLibrary } from './kit.js';
 import * as props from './props.js';
 import * as st from './structures.js';
 import { pilot } from './character.js';
+import { VEHICLE_RECIPES } from './vehicles.js';
 import { weaponModel, WEAPON_MODEL_IDS } from './weapons.js';
 
-export type AssetCategory = 'prop' | 'struct' | 'char' | 'weapon';
+export type AssetCategory = 'prop' | 'struct' | 'char' | 'weapon' | 'veh';
 
 export interface AssetBudget {
   /** Triangles at full detail. */
@@ -213,6 +214,14 @@ export const ASSETS: AssetDef[] = [
     build: (m) => st.jumpPad(m, 0, m.get('teamGlow', { team: 0, emissive: 0.6 })).root,
   },
   {
+    id: 'struct_launch_pad',
+    category: 'struct',
+    team: true,
+    budget: B(1600, 7, 6, 8),
+    description: 'Launch Pad: 7 m vehicle platform, chevrons, lamps, console',
+    build: (m) => st.launchPad(m, 0, m.get('teamGlow', { team: 0, emissive: 0.6 })).root,
+  },
+  {
     id: 'struct_flag',
     category: 'struct',
     team: true,
@@ -227,6 +236,20 @@ export const ASSETS: AssetDef[] = [
     budget: B(a === 'Heavy' ? 6500 : 6000, 7, 7, 3),
     description: `${a} pilot (skinned, 13 bones)`,
     build: (m) => pilot(m, 0, a).root,
+  })),
+  ...(
+    [
+      ['skimmer', 'Skimmer hover bike: open saddle, side pods, rear thruster', 3],
+      ['swift', 'Swift light fighter: canopy, swept wings, twin engines', 5],
+      ['ferry', 'Ferry transport: glass nose, side benches, ducted fans, belly gun', 7.5],
+    ] as const
+  ).map(([id, description, size], kind): AssetDef => ({
+    id: `veh_${id}`,
+    category: 'veh',
+    team: true,
+    budget: B(kind === 2 ? 4000 : 2500, kind === 2 ? 14 : 8, 7, size),
+    description,
+    build: (m) => VEHICLE_RECIPES[kind]!(m, 0, m.get('teamGlow', { team: 0, emissive: 0.6 })).root,
   })),
   ...WEAPON_MODEL_IDS.map((id): AssetDef => ({
     id: `weapon_${id}`,

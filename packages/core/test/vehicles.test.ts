@@ -141,14 +141,14 @@ describe('flight model', () => {
     expect(v.vy).toBeGreaterThan(-25);
   });
 
-  it('the Ferry hovers, climbs on Jump and descends on Ski', () => {
+  it('the Ferry hovers, climbs on Ski (Space) and descends on Jump (C)', () => {
     const v = createVehicle(VehicleKind.Ferry, 0, ground(0, -690), -690, Math.PI);
-    drive(v, 120, (i) => frame(i, { buttons: Btn.Jump }));
+    drive(v, 120, (i) => frame(i, { buttons: Btn.Ski }));
     const top = v.py;
     expect(top - ground(v.px, v.pz)).toBeGreaterThan(5);
     drive(v, 60, (i) => frame(i));
     expect(Math.abs(v.py - top)).toBeLessThan(6);
-    drive(v, 120, (i) => frame(i, { buttons: Btn.Ski }));
+    drive(v, 120, (i) => frame(i, { buttons: Btn.Jump }));
     expect(v.py).toBeLessThan(top);
   });
 

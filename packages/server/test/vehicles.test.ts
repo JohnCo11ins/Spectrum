@@ -216,7 +216,7 @@ describe('seats', () => {
     const shotsBefore = events.filter((e) => e.k === 'boom' && e.w === cannon).length;
     d.run(240, {
       [mate]: () => ({ buttons: withSlot(Btn.Fire, 1), pitchRad: -0.4 }),
-      [a]: () => ({ buttons: Btn.Jump }),
+      [a]: () => ({ buttons: Btn.Ski }),
     });
     expect(v.seats[1]).toBe(mate);
     // Riders move with the Ferry as it climbs.

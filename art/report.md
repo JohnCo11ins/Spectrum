@@ -31,10 +31,14 @@ or the palette (docs/ART_PIPELINE.md).
 | `struct_remote_station` | 652 / 1200 (54%) | 5 / 8 | 5 / 7 | 2.2 | yes | Deployable inventory station |
 | `struct_force_field` | 724 / 900 (80%) | 5 / 6 | 5 / 6 | 9.0 | yes | Force field wall: emitter posts and a team pane (8 x 4 m) |
 | `struct_jump_pad` | 476 / 800 (60%) | 4 / 6 | 4 / 6 | 3.5 | yes | Jump pad with chevrons and a glowing ring |
+| `struct_launch_pad` | 1512 / 1600 (95%) | 7 / 7 | 6 / 6 | 7.5 | yes | Launch Pad: 7 m vehicle platform, chevrons, lamps, console |
 | `struct_flag` | 56 / 200 (28%) | 4 / 4 | 3 / 4 | 3.3 | yes | Team flag with a crystal finial |
 | `char_pilot_light` | 5410 / 6000 (90%) | 7 / 7 | 5 / 7 | 2.2 | yes | Light pilot (skinned, 13 bones) |
 | `char_pilot_medium` | 5854 / 6000 (98%) | 7 / 7 | 5 / 7 | 2.4 | yes | Medium pilot (skinned, 13 bones) |
 | `char_pilot_heavy` | 6082 / 6500 (94%) | 7 / 7 | 5 / 7 | 2.8 | yes | Heavy pilot (skinned, 13 bones) |
+| `veh_skimmer` | 1624 / 2500 (65%) | 7 / 8 | 7 / 7 | 2.6 | yes | Skimmer hover bike: open saddle, side pods, rear thruster |
+| `veh_swift` | 900 / 2500 (36%) | 7 / 8 | 7 / 7 | 4.6 | yes | Swift light fighter: canopy, swept wings, twin engines |
+| `veh_ferry` | 2972 / 4000 (74%) | 13 / 14 | 7 / 7 | 7.2 | yes | Ferry transport: glass nose, side benches, ducted fans, belly gun |
 | `weapon_ringer` | 868 / 1500 (58%) | 4 / 5 | 4 / 5 | 0.8 | yes | First-person weapon model |
 | `weapon_buzzline` | 892 / 1500 (59%) | 4 / 5 | 4 / 5 | 0.8 | yes | First-person weapon model |
 | `weapon_bouncer` | 680 / 1500 (45%) | 4 / 5 | 4 / 5 | 0.8 | yes | First-person weapon model |
@@ -47,7 +51,7 @@ or the palette (docs/ART_PIPELINE.md).
 | `weapon_zapper` | 440 / 1500 (29%) | 3 / 5 | 3 / 5 | 0.5 | yes | First-person weapon model |
 | `weapon_grinder` | 864 / 1500 (58%) | 4 / 5 | 4 / 5 | 0.9 | yes | First-person weapon model |
 
-40 assets, 35467 triangles in total (one of each).
+44 assets, 42475 triangles in total (one of each).
 
 ## Sounds
 
@@ -74,6 +78,11 @@ Rendered at 48 kHz from the recipes in `packages/client/src/audio/sounds.ts`.
 | `sfx_jump` | sfx | 0.22 | 0.43 | 0.058 | Jump: a little upward whoosh |
 | `sfx_hurt` | sfx | 0.25 | 0.89 | 0.223 | Taking damage: a padded thud |
 | `sfx_flag_alarm` | ambience | 1.00 | 0.25 | 0.124 | Base alarm when a flag is taken (heard near the base) |
+| `sfx_vehicle_boost` | sfx | 0.60 | 0.59 | 0.123 | Vehicle boost kick: a rising roar-whoosh |
+| `sfx_vehicle_impact` | sfx | 0.45 | 0.95 | 0.107 | Vehicle crash or roadkill: a hollow metal clonk |
+| `sfx_flare` | sfx | 0.80 | 0.95 | 0.114 | Flare: a pop and a fizzing hiss |
+| `sfx_vehicle_explosion` | sfx | 1.80 | 0.88 | 0.266 | Vehicle destroyed: a big round boom with a metal rattle tail |
+| `sfx_ui_lock_warning` | ui | 0.15 | 0.51 | 0.101 | Missile lock warning: one sharp high beep (repeated by the HUD) |
 | `sfx_ui_hit` | ui | 0.18 | 0.50 | 0.100 | Hit marker |
 | `sfx_ui_kill` | ui | 0.43 | 0.65 | 0.127 | Kill confirmed: two rising notes |
 | `sfx_ui_flag_good` | ui | 0.72 | 0.74 | 0.160 | Good flag news (we took, captured or returned): bright arpeggio |

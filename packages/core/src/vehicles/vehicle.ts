@@ -364,6 +364,8 @@ export interface VehicleShot {
 const MAX_SUBSTEP_TRAVEL = 0.5;
 const MAX_SUBSTEPS = 10;
 const GRAVITY = 20;
+/** Skid drag on a flier's belly, per second. */
+const SKID_FRICTION = 0.6;
 const sample: SmoothSample = { h: 0, dx: 0, dz: 0 };
 
 /** Ground under a point: terrain or the top of a box no higher than `below` (m). */
@@ -460,7 +462,7 @@ export function stepVehicle(
     v.px += v.vx * h;
     v.py += v.vy * h;
     v.pz += v.vz * h;
-    ev.crashDamage += collide(v, d, world, crash);
+    ev.crashDamage += collide(v, d, world, crash, h);
   }
 
   // ---- driver's gun (replays pass gun = null: the cooldown keeps step, nothing spawns)
@@ -604,8 +606,9 @@ function flightForces(
     // Lift: stall-free, it fades in with airspeed (hovering craft have it at a crawl).
     ay += GRAVITY * d.gravityScale * Math.min(1, (speed + 1) / d.liftSpeed);
     if (d.vertAccel > 0) {
-      if ((input.buttons & Btn.Jump) !== 0) ay += d.vertAccel;
-      if ((input.buttons & Btn.Ski) !== 0) ay -= d.vertAccel;
+      // Climb on the jet-pack's take-off key (Space), descend on the other (C).
+      if ((input.buttons & Btn.Ski) !== 0) ay += d.vertAccel;
+      if ((input.buttons & Btn.Jump) !== 0) ay -= d.vertAccel;
     }
   }
   v.vx += ax * h;
@@ -643,6 +646,7 @@ function collide(
   d: VehicleDef,
   world: MoveWorld,
   crash: { done: boolean },
+  h: number,
 ): number {
   let damage = 0;
   const hit = (into: number) => {
@@ -669,9 +673,10 @@ function collide(
       v.vy -= ny * vn;
       v.vz -= nz * vn;
       if (d.model === VehicleModel.Flight) {
-        // Belly landing: skids slow.
-        v.vx *= 0.985;
-        v.vz *= 0.985;
+        // Belly landing: skids slow (per second, whatever the substep count).
+        const f = Math.max(0, 1 - SKID_FRICTION * h);
+        v.vx *= f;
+        v.vz *= f;
       }
     }
     v.grounded = 1;
