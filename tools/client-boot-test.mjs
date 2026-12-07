@@ -60,24 +60,30 @@ const check = (name, ok, detail = '') => {
   if (!ok) failed = true;
 };
 
-const browser = await chromium.launch({
-  args: [
-    '--use-angle=swiftshader',
-    '--enable-unsafe-swiftshader',
-    // Several game windows run at once; keep background ones running like a real second player's PC.
-    '--disable-background-timer-throttling',
-    '--disable-renderer-backgrounding',
-    '--disable-backgrounding-occluded-windows',
-  ],
-});
+// One browser per client, like separate players' machines: a shared browser also
+// shares one GPU process, and with software rendering one page's shader compile
+// starves the other.
+const browsers = [];
+const launch = async () => {
+  const b = await chromium.launch({
+    args: [
+      '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader',
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows',
+    ],
+  });
+  browsers.push(b);
+  return b;
+};
 try {
   const url = (name) =>
     `http://127.0.0.1:${webPort}/?server=ws://127.0.0.1:${gamePort}&name=${name}&nooverlay=1`;
   const consoleErrors = [];
   const pages = [];
   for (const name of ['BootA', 'BootB']) {
-    // Separate contexts behave like separate players' browsers.
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const ctx = await (await launch()).newContext({ viewport: { width: 1280, height: 720 } });
     const page = await ctx.newPage();
     page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
     page.on('pageerror', (e) => consoleErrors.push(String(e)));
@@ -121,8 +127,9 @@ try {
     [...consoleErrors, ...state.errors].join(' | '),
   );
   await pages[0].screenshot({ path: join(ART, 'client-boot.png') });
-  // A second view looking at the slope gallery with slope bands on.
-  const p2 = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  // A second view looking at the slope gallery with slope bands on (clients closed first).
+  for (const b of browsers.splice(0)) await b.close();
+  const p2 = await (await launch()).newPage({ viewport: { width: 1280, height: 720 } });
   await p2.goto(
     url('Gallery') + '&flag.debug.Terrain.SlopeBands=1&offline=1&cam=300,130,-20,-90,-18',
   );
@@ -131,7 +138,7 @@ try {
 } catch (e) {
   check('boot test ran', false, String(e));
 } finally {
-  await browser.close();
+  for (const b of browsers) await b.close();
   server.kill('SIGTERM');
   web.close();
 }
