@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
+import { ServicesLink } from '@spectrum/services/client';
 import {
   quantizeYaw,
   BUILD_VERSION,
@@ -121,6 +122,26 @@ export interface GameServerOptions {
   telemetryDir?: string;
   /** Called with every gameplay event as it goes out (tests, tools). */
   onEvent?: (e: GameEvent) => void;
+  /**
+   * Online services (Sprint 8): register in the server browser, accept players by join ticket,
+   * upload match results, receive bans. Off when unset (LAN, tests, local play).
+   */
+  online?: OnlineOptions;
+}
+
+export interface OnlineOptions {
+  /** Services base URL. */
+  url: string;
+  /** Fleet key (official servers) or community key (`csk_...`). */
+  key: string;
+  /** Preferred server id (official: the Agones GameServer name). */
+  id?: string;
+  name: string;
+  region: string;
+  /** Address players connect to, as the browser sees it (ws:// or wss://). */
+  address: string;
+  /** Refuse players without a valid join ticket (default true). */
+  requireTicket?: boolean;
 }
 
 interface Client {
@@ -154,6 +175,13 @@ interface Client {
   packetsExpected: number;
   packetsLost: number;
   lossPermille: number;
+  /** Services account (from the join ticket); 0 for bots and ticketless players. */
+  account: number;
+  /** Party id from the ticket: parties play on one team. 0 when alone. */
+  party: number;
+  /** Tick the player joined (play time for profiles). */
+  joinTick: number;
+  midairKills: number;
 }
 
 export interface ServerStats {
@@ -269,6 +297,7 @@ export class GameServer {
   private loop: NodeJS.Timeout | null = null;
   private last = 0;
   private startedAt = 0;
+  private link: ServicesLink | null = null;
   private tickTimes: number[] = [];
   private tickCpuTimes: number[] = [];
   private maxTickMs = 0;
@@ -418,6 +447,7 @@ export class GameServer {
     this.rateWindow.start = this.startedAt;
     this.bytesWindow.start = this.startedAt;
     this.fillBots();
+    if (this.opts.online) await this.startOnline(this.opts.online);
     // Timer fires faster than the tick rate; FixedStep decides how many ticks are due.
     this.loop = setInterval(() => this.update(), Math.max(1, Math.floor(500 / this.net.tickRate)));
     this.log.info('server started', {
@@ -434,6 +464,8 @@ export class GameServer {
   async stop(reason = 'server shutting down'): Promise<void> {
     if (this.loop) clearInterval(this.loop);
     this.loop = null;
+    await this.link?.stop();
+    this.link = null;
     for (const c of this.clients.values()) {
       this.saveRecording(c, 'server stopped');
       this.send(c, { t: 'reject', reason });
@@ -723,7 +755,11 @@ export class GameServer {
           this.shotRewind.clear();
           this.telemetry.reset(this.map.def.id, this.clock.tick);
           this.vehicles.clear();
-          for (const c of this.clients.values()) if (c.move) this.respawn(c);
+          for (const c of this.clients.values()) {
+            c.joinTick = this.clock.tick;
+            c.midairKills = 0;
+            if (c.move) this.respawn(c);
+          }
         } else if (e.phase === MatchPhase.Ended) {
           this.counters.matches++;
           this.log.info('match ended', {
@@ -1273,6 +1309,8 @@ export class GameServer {
 
   private died(v: Client, attacker: number, weapon: number, midair: boolean): void {
     this.kills++;
+    const killer = attacker !== v.id ? this.clients.get(attacker) : undefined;
+    if (killer && midair && killer.team !== v.team) killer.midairKills++;
     this.game.kill(attacker, v.id, this.teamOf(attacker), v.team);
     this.events.push({ k: 'kill', a: attacker, v: v.id, w: weapon, midair });
     this.telemetry.kill(weapon, midair, attacker === v.id || weapon < 0);
@@ -1433,6 +1471,10 @@ export class GameServer {
       packetsExpected: 0,
       packetsLost: 0,
       lossPermille: 0,
+      account: 0,
+      party: 0,
+      joinTick: 0,
+      midairKills: 0,
     };
   }
 
@@ -1538,6 +1580,23 @@ export class GameServer {
         }
         const humans = [...this.clients.values()].filter((o) => o.ready && !o.bot).length;
         if (humans >= this.net.maxPlayers) return this.kick(c, 'server full');
+        let name = msg.name.trim() || `Player${c.id}`;
+        if (this.link) {
+          const t = msg.ticket ? this.link.verify(msg.ticket) : null;
+          if (t && !('error' in t)) {
+            // One connection per account: a reconnect replaces the old one.
+            for (const o of this.clients.values())
+              if (o !== c && o.account === t.sub) this.kick(o, 'signed in from another window');
+            c.account = t.sub;
+            c.party = t.party;
+            name = t.name;
+          } else if (this.opts.online?.requireTicket !== false) {
+            return this.kick(
+              c,
+              t ? `join refused: ${t.error}` : 'join through the server browser or quick play',
+            );
+          }
+        }
         const armor = msg.loadout?.armor ?? msg.armor ?? 'Medium';
         if (
           msg.moveChecksum !== undefined &&
@@ -1557,7 +1616,7 @@ export class GameServer {
           loadoutFlagsReason(msg.loadout, this.flags) === null
             ? cleanLoadout(msg.loadout)
             : defaultLoadout(armor);
-        this.join(c, msg.name.trim() || `Player${c.id}`, loadout);
+        this.join(c, name, loadout);
         // Make room: a bot leaves if the server is at its bot target.
         this.fillBots();
         return;
@@ -1612,6 +1671,7 @@ export class GameServer {
   private join(c: Client, name: string, loadout: Loadout): void {
     c.ready = true;
     c.name = name;
+    c.joinTick = this.clock.tick;
     c.loadout = loadout;
     c.team = this.teamForNewcomer(c);
     const spawn = this.spawnFor(c);
@@ -1754,6 +1814,13 @@ export class GameServer {
   /** Balance on join: the smaller team; on a tie, the team that is behind. */
   private teamForNewcomer(c: Client): 0 | 1 {
     const [a, b] = this.teamCounts(c);
+    if (c.party) {
+      // Parties play together while their team has a free slot.
+      const mate = [...this.clients.values()].find(
+        (o) => o !== c && o.ready && o.party === c.party,
+      );
+      if (mate && (mate.team === 0 ? a : b) < this.net.maxPlayers / 2) return mate.team;
+    }
     if (a !== b) return a < b ? 0 : 1;
     const [ca, cb] = this.game.captures;
     if (ca !== cb) return ca < cb ? 0 : 1;
@@ -1822,6 +1889,7 @@ export class GameServer {
   /** The match ended: summarise its telemetry, log it, append it to the telemetry file. */
   private endMatchTelemetry(): void {
     const all = [...this.clients.values()].filter((c) => c.ready);
+    this.uploadResults(all);
     const summary = this.telemetry.summary(this.clock.tick, this.net.tickRate, {
       players: all.length,
       bots: all.filter((c) => c.bot).length,
@@ -1874,6 +1942,66 @@ export class GameServer {
     if (!ws || ws.readyState !== ws.OPEN) return;
     ws.send(data);
     this.bytesWindow.bytes += typeof data === 'string' ? data.length : data.byteLength;
+  }
+
+  // ----------------------------------------------------------------- online services
+
+  private async startOnline(o: OnlineOptions): Promise<void> {
+    this.link = new ServicesLink({
+      url: o.url,
+      key: o.key,
+      ...(o.id ? { id: o.id } : {}),
+      status: () => this.onlineStatus(o),
+      accounts: () => [...this.clients.values()].filter((c) => c.account).map((c) => c.account),
+      onKick: (account, reason) => {
+        for (const c of this.clients.values())
+          if (c.account === account) this.kick(c, `banned: ${reason}`);
+      },
+      log: (msg, data) => this.log.info(msg, data ?? {}),
+    });
+    await this.link.start();
+  }
+
+  private onlineStatus(o: OnlineOptions) {
+    const ready = [...this.clients.values()].filter((c) => c.ready);
+    const g = this.game;
+    return {
+      name: o.name,
+      address: o.address,
+      region: o.region,
+      map: this.map.def.id,
+      mode: 'ctf',
+      protocol: PROTOCOL_VERSION,
+      version: BUILD_VERSION,
+      humans: ready.filter((c) => !c.bot).length,
+      bots: ready.filter((c) => c.bot).length,
+      maxPlayers: this.net.maxPlayers,
+      phase: MATCH_PHASE_NAMES[g.phase] ?? 'playing',
+      secondsLeft: Math.round(g.phaseTicks / this.net.tickRate),
+    };
+  }
+
+  /** Per-account lines for profiles. Bots and ticketless players don't count. */
+  private uploadResults(all: Client[]): void {
+    if (!this.link) return;
+    const winner = this.game.winner();
+    const lines = all
+      .filter((c) => c.account)
+      .map((c) => {
+        const s = this.game.credit(c.id);
+        return {
+          account: c.account,
+          result: (winner < 0 ? 0 : winner === c.team ? 1 : -1) as 1 | 0 | -1,
+          kills: s.kills,
+          deaths: s.deaths,
+          captures: s.captures,
+          flagTakes: s.flagTakes,
+          midairKills: c.midairKills,
+          playSeconds: Math.round((this.clock.tick - c.joinTick) / this.net.tickRate),
+        };
+      });
+    for (const c of all) c.midairKills = 0;
+    if (lines.length) void this.link.results(this.map.def.id, winner, lines);
   }
 
   private kick(c: Client, reason: string): void {

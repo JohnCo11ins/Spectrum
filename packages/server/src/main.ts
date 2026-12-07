@@ -49,6 +49,24 @@ const server = new GameServer({
   ...(process.env.RECORD_DIR ? { recordDir: process.env.RECORD_DIR } : {}),
   // TELEMETRY_DIR=telemetry appends a summary of every match to matches.jsonl (npm run report:telemetry).
   ...(process.env.TELEMETRY_DIR ? { telemetryDir: process.env.TELEMETRY_DIR } : {}),
+  // SERVICES_URL + SERVICES_KEY register the server with the online services (Sprint 8): it is
+  // listed in the server browser and quick play, players join with tickets, results reach
+  // profiles. SERVICES_KEY is the fleet key (official) or a community key (csk_...).
+  ...(process.env.SERVICES_URL && process.env.SERVICES_KEY
+    ? {
+        online: {
+          url: process.env.SERVICES_URL,
+          key: process.env.SERVICES_KEY,
+          // Official servers name themselves after their Agones GameServer (set by the fleet).
+          ...(process.env.SERVER_ID ? { id: process.env.SERVER_ID } : {}),
+          name: process.env.SERVER_NAME ?? 'Spectrum',
+          region: process.env.REGION ?? 'unknown',
+          address: process.env.PUBLIC_ADDRESS ?? `ws://localhost:${process.env.PORT ?? 7777}`,
+          // REQUIRE_TICKET=0: anyone may join (LAN parties, open community servers).
+          requireTicket: process.env.REQUIRE_TICKET !== '0',
+        },
+      }
+    : {}),
 });
 
 await server.start();

@@ -121,6 +121,8 @@ export type BotBehaviour = 'ski' | 'fight' | 'ctf';
 export interface BotOptions {
   url: string;
   name: string;
+  /** Join ticket from the online services (servers with REQUIRE_TICKET). */
+  ticket?: string;
   conditions?: NetConditions;
   armor?: ArmorClass;
   /** Send no inputs (a silent client; the server should idle-step it). */
@@ -270,6 +272,7 @@ export class BotClient {
           weaponsChecksum: weaponsChecksum(),
           loadoutChecksum: loadoutTablesChecksum(),
           loadout,
+          ...(this.opts.ticket ? { ticket: this.opts.ticket } : {}),
         }),
       );
       this.ws.on('message', (data, isBinary) => {

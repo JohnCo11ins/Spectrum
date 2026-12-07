@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "@spectrum/core": "*",
-    "ws": "^8.23.1"
+    "ws": "^8.23.1",
+    "@spectrum/services": "*"
   },
   "devDependencies": {
     "@types/ws": "^8.18.2"

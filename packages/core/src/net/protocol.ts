@@ -24,7 +24,7 @@
 import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
 import type { Loadout } from '../combat/armor.js';
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** Input frames per `input` message: the newest plus redundant copies of the previous ones. */
 export const INPUT_REDUNDANCY = 4;
@@ -46,6 +46,8 @@ export interface HelloMsg {
   loadoutChecksum?: number;
   /** Starting loadout (validated; the class default if refused or absent). */
   loadout?: Loadout;
+  /** Join ticket from the online services (Sprint 8): who this is, and that they may join. */
+  ticket?: string;
 }
 /**
  * Choose a loadout. With `station`, apply it now at a nearby powered inventory
@@ -275,6 +277,7 @@ export function decodeClient(raw: string): ClientMsg | null {
       if (isNum(o.moveChecksum)) hello.moveChecksum = o.moveChecksum;
       if (isNum(o.weaponsChecksum)) hello.weaponsChecksum = o.weaponsChecksum;
       if (isNum(o.loadoutChecksum)) hello.loadoutChecksum = o.loadoutChecksum;
+      if (typeof o.ticket === 'string' && o.ticket.length <= 2048) hello.ticket = o.ticket;
       if (typeof o.loadout === 'object' && o.loadout !== null) hello.loadout = o.loadout as Loadout;
       return hello;
     }

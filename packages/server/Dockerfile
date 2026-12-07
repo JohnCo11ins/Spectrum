@@ -5,12 +5,14 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/server/package.json packages/server/
+COPY packages/services/package.json packages/services/
 COPY packages/testkit/package.json packages/testkit/
 COPY packages/client/package.json packages/client/
 RUN npm ci --ignore-scripts
 COPY tsconfig.base.json ./
 COPY packages/core packages/core
 COPY packages/server packages/server
+COPY packages/services packages/services
 RUN npm run build -w @spectrum/server
 
 FROM node:22-slim

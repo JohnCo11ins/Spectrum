@@ -1,0 +1,17 @@
+{
+  "name": "@spectrum/services",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Online services: accounts and sign-in, profiles and stats, server registry and browser, matchmaking, parties, community servers, reports and bans.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tickets": "./src/tickets.ts",
+    "./client": "./src/serverClient.ts"
+  },
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/services.mjs",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --sourcemap --outfile=dist/services.mjs"
+  }
+}

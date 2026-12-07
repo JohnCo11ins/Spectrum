@@ -175,3 +175,19 @@ jobs:
           curl -sf localhost:7777/status
           docker stop srv
           docker logs srv
+      - name: Build services image
+        run: docker build -f packages/services/Dockerfile -t spectrum-services:ci .
+      - name: Boot services image and check health
+        # Production mode refuses dev secrets, so give it throwaway ones.
+        run: |
+          openssl genpkey -algorithm ed25519 -out ticket.pem
+          docker run -d --name svc -p 8080:8080 \
+            -e SESSION_SECRET=ci-only -e FLEET_KEY=ci-only -e ALLOWED_ORIGINS=http://localhost \
+            -e TICKET_KEY_PEM="$(cat ticket.pem)" spectrum-services:ci
+          for i in $(seq 1 30); do
+            if curl -sf localhost:8080/healthz; then echo; break; fi
+            sleep 1
+          done
+          curl -sf localhost:8080/config
+          docker stop svc
+          docker logs svc
