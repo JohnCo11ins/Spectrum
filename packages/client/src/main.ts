@@ -37,6 +37,8 @@ interface DebugHandle {
   fps: number;
   frames: number;
   remotePlayers: number;
+  connState: string;
+  rejectReason: string;
   errors: string[];
   flags: Flags;
 }
@@ -56,6 +58,8 @@ const debug: DebugHandle = {
   fps: 0,
   frames: 0,
   remotePlayers: 0,
+  connState: 'none',
+  rejectReason: '',
   errors: [],
   flags,
 };
@@ -208,6 +212,8 @@ function updateHud(): void {
 setInterval(() => {
   debug.connected = conn?.state === 'connected';
   debug.remotePlayers = players.count;
+  debug.connState = conn?.state ?? 'offline';
+  debug.rejectReason = conn?.rejectReason ?? '';
 }, 250);
 
 // ---------------------------------------------------------------- loop

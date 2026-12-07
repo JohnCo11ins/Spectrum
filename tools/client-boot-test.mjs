@@ -37,6 +37,8 @@ const server = spawn(process.execPath, [join(ROOT, 'packages/server/dist/server.
   env: { ...process.env, PORT: '0' },
   stdio: ['ignore', 'pipe', 'inherit'],
 });
+const serverLog = [];
+server.stdout.on('data', (c) => serverLog.push(...c.toString().split('\n').filter(Boolean)));
 const gamePort = await new Promise((resolve, reject) => {
   const t = setTimeout(() => reject(new Error('server start timeout')), 15000);
   server.stdout.on('data', (c) => {
@@ -95,7 +97,8 @@ try {
       );
     } catch (e) {
       throw new Error(
-        `${e.message}\n  page state: ${await describe(page)}\n  console: ${consoleErrors.join(' | ')}`,
+        `${e.message}\n  page state: ${await describe(page)}\n  console: ${consoleErrors.join(' | ')}` +
+          `\n  server log:\n    ${serverLog.slice(-15).join('\n    ')}`,
       );
     }
   }
