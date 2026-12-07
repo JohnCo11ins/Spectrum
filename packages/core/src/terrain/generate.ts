@@ -9,12 +9,30 @@ export interface TerrainParams {
   size: number;
   /** Grid cell size in metres. */
   cell: number;
-  base: { height: number; amplitude: number; wavelength: number; octaves: number };
+  base: {
+    height: number;
+    amplitude: number;
+    wavelength: number;
+    octaves: number;
+    /** Optional overall tilt in metres of height per metre along x and z. */
+    gradient?: [number, number];
+  };
   border: { width: number; height: number };
   features: TerrainFeature[];
 }
 
-export type TerrainFeature = PlateauFeature | SlopeFeature | SkiRunFeature | KickerFeature;
+export type TerrainFeature =
+  PlateauFeature | SlopeFeature | SkiRunFeature | KickerFeature | TrenchFeature;
+
+/** Steep-walled ravine along a polyline: the ground is lowered to `floor`. */
+export interface TrenchFeature {
+  type: 'trench';
+  points: [number, number][];
+  width: number;
+  floor: number;
+  /** Wall width in metres; small values give cliffs. */
+  falloff: number;
+}
 
 /** Flattened disc, e.g. a base pad. */
 export interface PlateauFeature {
@@ -141,6 +159,12 @@ function applyFeature(f: TerrainFeature, x: number, z: number, h: number): numbe
       const r = clamp(hit.dist / halfW, 0, 1);
       const trough = f.depth * (r * r - 1);
       return lerp(h, along + roller + trough, w);
+    }
+    case 'trench': {
+      const hit = polylineDistance(x, z, f.points);
+      const w = 1 - smoothstep(f.width / 2, f.width / 2 + f.falloff, hit.dist);
+      if (w <= 0) return h;
+      return Math.min(h, lerp(h, f.floor, w));
     }
     case 'kicker': {
       const { u, v } = toLocal(x, z, f.x, f.z, f.yawDeg);

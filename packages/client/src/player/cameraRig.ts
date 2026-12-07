@@ -1,0 +1,108 @@
+import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
+import type { Heightfield } from '@spectrum/core';
+
+export type ViewMode = 'first' | 'third';
+
+/** Camera feel numbers. Kept together so the tuning pass in Sprint 6 has one place to look. */
+export const CameraFeel = {
+  baseFov: 80,
+  /** Extra FOV at fullSpeedKmh, for a sense of speed. */
+  speedFov: 22,
+  fullSpeedKmh: 250,
+  /** Max roll (radians) from turning and strafing at speed. */
+  maxRoll: 0.07,
+  thirdDistance: 6.5,
+  thirdHeight: 1.6,
+  /** Landing dip strength per m/s of impact. */
+  landingKick: 0.012,
+};
+
+/**
+ * First/third-person camera on the local player. Adds speed-based FOV, a
+ * gentle roll into turns, and a short dip on hard landings, all smoothed so
+ * nothing snaps.
+ */
+export class CameraRig {
+  mode: ViewMode = 'first';
+  private fov = CameraFeel.baseFov;
+  private roll = 0;
+  private dip = 0;
+  private dipVel = 0;
+  private lastYaw = 0;
+  private readonly tmp = new Vector3();
+
+  constructor(
+    readonly camera: PerspectiveCamera,
+    private readonly terrain: Heightfield,
+  ) {}
+
+  toggle(): void {
+    this.mode = this.mode === 'first' ? 'third' : 'first';
+  }
+
+  /** Call when the player lands hard (impact speed in m/s). */
+  kick(impact: number): void {
+    this.dipVel -= Math.min(impact, 40) * CameraFeel.landingKick * 10;
+  }
+
+  update(
+    dt: number,
+    feet: Vector3,
+    vel: Vector3,
+    eyeHeight: number,
+    yaw: number,
+    pitch: number,
+    strafe: number,
+  ): void {
+    const speedKmh = vel.length() * 3.6;
+    const t = MathUtils.clamp(speedKmh / CameraFeel.fullSpeedKmh, 0, 1.2);
+    const targetFov = CameraFeel.baseFov + CameraFeel.speedFov * t * t * (3 - 2 * Math.min(t, 1));
+    this.fov = MathUtils.damp(this.fov, targetFov, 4, dt);
+    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
+      this.camera.fov = this.fov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Roll into turns (yaw rate) and strafes, scaled by speed.
+    let dyaw = yaw - this.lastYaw;
+    dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    this.lastYaw = yaw;
+    const yawRate = dt > 0 ? dyaw / dt : 0;
+    const speedK = MathUtils.clamp(speedKmh / 120, 0, 1);
+    const targetRoll = MathUtils.clamp(
+      (yawRate * 0.02 - strafe * 0.5) * CameraFeel.maxRoll * speedK,
+      -CameraFeel.maxRoll,
+      CameraFeel.maxRoll,
+    );
+    this.roll = MathUtils.damp(this.roll, targetRoll, 6, dt);
+
+    // Landing dip: a critically damped spring back to zero.
+    // Semi-implicit Euler in small fixed substeps stays stable at any frame rate.
+    const k = 120;
+    const c = 2 * Math.sqrt(k);
+    for (let left = dt; left > 0; left -= 1 / 240) {
+      const h = Math.min(left, 1 / 240);
+      this.dipVel += (-k * this.dip - c * this.dipVel) * h;
+      this.dip += this.dipVel * h;
+    }
+    this.dip = MathUtils.clamp(this.dip, -0.6, 0.3);
+
+    const cam = this.camera;
+    const eye = this.tmp.copy(feet);
+    eye.y += eyeHeight + this.dip;
+    if (this.mode === 'first') {
+      cam.position.copy(eye);
+    } else {
+      const back = new Vector3(
+        Math.sin(yaw) * Math.cos(pitch),
+        -Math.sin(pitch),
+        Math.cos(yaw) * Math.cos(pitch),
+      );
+      cam.position.copy(eye).addScaledVector(back, CameraFeel.thirdDistance);
+      cam.position.y += CameraFeel.thirdHeight;
+      const ground = this.terrain.sample(cam.position.x, cam.position.z) + 0.6;
+      if (cam.position.y < ground) cam.position.y = ground;
+    }
+    cam.rotation.set(pitch, yaw, this.roll, 'YXZ');
+  }
+}

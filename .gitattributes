@@ -17,3 +17,7 @@
 *.mp3      filter=lfs diff=lfs merge=lfs -text lockable
 *.psd      filter=lfs diff=lfs merge=lfs -text lockable
 *.spp      filter=lfs diff=lfs merge=lfs -text lockable
+
+# Exception: documentation screenshots are small, regenerable captures (not editable art), stored as
+# plain git objects so docs render everywhere without LFS access. Keep them WebP and under 300 kB.
+docs/media/**/*.webp binary

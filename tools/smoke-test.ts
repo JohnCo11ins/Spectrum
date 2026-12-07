@@ -1,7 +1,7 @@
 /**
  * Network smoke test (CI merge gate): headless server plus 4 bot clients at
  * 150 ms latency and 2% loss. Duration from SMOKE_SECONDS (CI uses 300).
- * Fails on crashes, refused connections, checksum mismatches, desyncs,
+ * Fails on crashes, refused connections, checksum mismatches, mispredictions,
  * starved snapshot streams or a server that can't hold its tick rate.
  */
 import { BotClient } from '@spectrum/testkit';
@@ -38,6 +38,7 @@ try {
     tick: number;
     achievedTickRate: number;
     maxTickMs: number;
+    p99TickMs: number;
     players: number;
   }[] = [];
   const end = Date.now() + seconds * 1000;
@@ -60,7 +61,17 @@ try {
       s.snapshots >= expected * 0.85,
       `${s.snapshots} of ~${Math.round(expected)}`,
     );
-    c.check(`${name} no self desyncs`, s.selfDesyncs === 0, `${s.selfDesyncs}`);
+    c.check(
+      `${name} moved by the server from its inputs`,
+      s.inputsSent > seconds * 50 && s.maxServerSpeed > 5,
+      `${s.inputsSent} inputs, max ${(s.maxServerSpeed * 3.6).toFixed(0)} km/h`,
+    );
+    // Redundancy covers isolated losses; only bursts longer than the window mispredict.
+    c.check(
+      `${name} prediction agrees with server`,
+      s.predictionChecks > seconds * 10 && s.corrections <= s.predictionChecks * 0.02,
+      `${s.corrections} corrections in ${s.predictionChecks} checks, max ${s.maxCorrectionM.toFixed(2)} m`,
+    );
     c.check(
       `${name} not disconnected`,
       !s.closedUnexpectedly && s.rejects.length === 0,
@@ -79,12 +90,16 @@ try {
   }
   const minRate = Math.min(...statusSamples.slice(1).map((s) => s.achievedTickRate));
   const maxTick = Math.max(...statusSamples.map((s) => s.maxTickMs));
+  const p99 = Math.max(...statusSamples.map((s) => s.p99TickMs));
   c.check(
     'server held tick rate',
     statusSamples.length < 2 || minRate >= net.tickRate * 0.95,
     `min ${minRate.toFixed(1)} Hz`,
   );
-  c.check('server tick time under budget (8 ms)', maxTick < 8, `max ${maxTick.toFixed(2)} ms`);
+  // Budget from the TDD: < 4 ms per tick. Judged on p99 so one OS preemption on a shared CI
+  // runner can't fail the gate; the max only has to stay below a visible hitch (2 frames).
+  c.check('server tick p99 under budget (4 ms)', p99 < 4, `p99 ${p99.toFixed(2)} ms`);
+  c.check('server never hitched (max < 33 ms)', maxTick < 33, `max ${maxTick.toFixed(2)} ms`);
 
   writeArtifact('smoke-report.json', {
     seconds,

@@ -42,16 +42,17 @@ describe('feature flags', () => {
 });
 
 describe('protocol', () => {
-  it('round-trips a pose and tags it unreliable', () => {
-    const msg = { t: 'pose', seq: 3, pos: [1, 2, 3], yaw: 0.5, pitch: -0.1 } as const;
-    const back = decodeClient(encode({ ...msg, pos: [1, 2, 3] }));
+  it('round-trips an input message and tags it unreliable', () => {
+    const msg = { t: 'input', f: 'AQAAfwIAAAAA' } as const;
+    const back = decodeClient(encode(msg));
     expect(back).toEqual(msg);
     expect(isUnreliable(back!)).toBe(true);
+    expect(isUnreliable({ t: 'respawn' })).toBe(false);
   });
   it('rejects malformed client input', () => {
     expect(decodeClient('not json')).toBeNull();
-    expect(decodeClient('{"t":"pose","seq":1,"pos":[1,2],"yaw":0,"pitch":0}')).toBeNull();
-    expect(decodeClient('{"t":"pose","seq":1,"pos":[1,2,"x"],"yaw":0,"pitch":0}')).toBeNull();
+    expect(decodeClient('{"t":"input","f":5}')).toBeNull();
+    expect(decodeClient('{"t":"pose","seq":1,"pos":[1,2,3],"yaw":0,"pitch":0}')).toBeNull();
     expect(decodeClient('{"t":"admin"}')).toBeNull();
   });
   it('truncates long names', () => {

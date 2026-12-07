@@ -4,6 +4,11 @@ import {
   PERFECT,
   PROTOCOL_VERSION,
   isUnreliable,
+  armorMovement,
+  encodeInputs,
+  movementChecksum,
+  type ArmorClass,
+  type InputFrame,
   type NetConditions,
   decodeServer,
   encode,
@@ -36,6 +41,7 @@ export class Connection {
   constructor(
     private readonly url: string,
     private readonly name: string,
+    private readonly armor: ArmorClass,
     /** Emulated bad network for local testing (?lag=150&jitter=10&loss=0.02). */
     readonly conditions: NetConditions = PERFECT,
   ) {
@@ -55,7 +61,14 @@ export class Connection {
     this.state = 'connecting';
     const ws = new WebSocket(this.url);
     this.ws = ws;
-    ws.onopen = () => this.send({ t: 'hello', protocol: PROTOCOL_VERSION, name: this.name });
+    ws.onopen = () =>
+      this.send({
+        t: 'hello',
+        protocol: PROTOCOL_VERSION,
+        name: this.name,
+        armor: this.armor,
+        moveChecksum: movementChecksum(armorMovement(this.armor)),
+      });
     ws.onmessage = (ev) => {
       const msg = decodeServer(String(ev.data));
       if (msg) this.inn.push(msg, isUnreliable(msg));
@@ -92,6 +105,11 @@ export class Connection {
         this.rttMs = performance.now() - msg.clientTime;
         break;
     }
+  }
+
+  /** Send input frames (oldest first, the newest plus redundant copies). */
+  sendInputs(frames: readonly InputFrame[]): void {
+    if (this.state === 'connected') this.send({ t: 'input', f: encodeInputs(frames) });
   }
 
   send(msg: ClientMsg): void {

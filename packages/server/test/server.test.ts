@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { BotClient } from '@spectrum/testkit';
+import { PROTOCOL_VERSION } from '@spectrum/core';
 import { GameServer } from '../src/index.js';
 
 let server: GameServer | null = null;
@@ -32,7 +33,6 @@ describe('GameServer', () => {
       expect(bot.stats.checksumOk).toBe(true);
       expect(bot.stats.snapshots).toBeGreaterThan(5);
       expect(bot.lastSnapshot!.players.map((p) => p.name).sort()).toEqual(['Alpha', 'Bravo']);
-      expect(bot.stats.selfDesyncs).toBe(0);
     }
     expect(server!.stats().players).toBe(2);
   });
@@ -117,7 +117,9 @@ describe('keepalive', () => {
     const ws = new WebSocket(url);
     let snapshots = 0;
     let closed = false;
-    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: 1, name: 'Tabbed' })));
+    ws.on('open', () =>
+      ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, name: 'Tabbed' })),
+    );
     ws.on('message', (d) => {
       const m = JSON.parse(d.toString());
       if (m.t === 'snapshot' && ++snapshots % 10 === 0)
@@ -133,8 +135,77 @@ describe('keepalive', () => {
   it('a silent client is kicked after the timeout', async () => {
     const { url } = await startServer({ clientTimeoutMs: 1000 });
     const ws = new WebSocket(url);
-    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: 1, name: 'Silent' })));
+    ws.on('open', () =>
+      ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, name: 'Silent' })),
+    );
     const code = await new Promise<number>((r) => ws.on('close', (c) => r(c)));
     expect(code).toBe(4000);
+  });
+});
+
+describe('authoritative movement', () => {
+  it('moves players from their inputs, and loopback prediction matches the server exactly', async () => {
+    const { url } = await startServer();
+    const a = new BotClient({ url, name: 'Skier', armor: 'Light' });
+    bots.push(a);
+    const w = await a.connect();
+    expect(w.armor).toBe('Light');
+    await wait(2500);
+    expect(a.stats.inputsSent).toBeGreaterThan(100);
+    expect(a.stats.maxServerSpeed).toBeGreaterThan(5);
+    expect(a.stats.predictionChecks).toBeGreaterThan(30);
+    expect(a.stats.corrections).toBe(0);
+  });
+
+  it('keeps simulating a client that sends no input (no floating players)', async () => {
+    const { url } = await startServer();
+    const a = new BotClient({ url, name: 'Afk', passive: true });
+    bots.push(a);
+    const w = await a.connect();
+    await wait(1600);
+    const me = a.lastSnapshot!.players.find((p) => p.id === w.playerId)!;
+    expect(me.ack).toBe(-1);
+    // Spawns are 1 m up: gravity has put the player on the ground.
+    expect(me.s[1]!).toBeLessThan(w.spawn[1]);
+  });
+
+  it('rejects a client whose movement table differs', async () => {
+    const { url } = await startServer();
+    const ws = new WebSocket(url);
+    const reason = await new Promise<string>((resolve) => {
+      ws.on('open', () =>
+        ws.send(
+          JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, name: 'x', moveChecksum: 1 }),
+        ),
+      );
+      ws.on('message', (d) => {
+        const m = JSON.parse(d.toString());
+        if (m.t === 'reject') resolve(m.reason);
+      });
+    });
+    expect(reason).toMatch(/movement data mismatch/);
+    ws.close();
+  });
+
+  it('kicks malformed input frames', async () => {
+    const { url } = await startServer();
+    const bot = new BotClient({ url, name: 'Bad', passive: true });
+    bots.push(bot);
+    await bot.connect();
+    bot.sendRaw(JSON.stringify({ t: 'input', f: 'not base64!' }));
+    await wait(200);
+    expect(server!.stats().kicked).toBe(1);
+  });
+
+  it('respawns on request, at most once per cooldown', async () => {
+    const { url } = await startServer();
+    const bot = new BotClient({ url, name: 'Again' });
+    bots.push(bot);
+    await bot.connect();
+    await wait(300);
+    bot.send({ t: 'respawn' });
+    bot.send({ t: 'respawn' });
+    await wait(300);
+    expect(bot.stats.respawns).toBe(1);
   });
 });

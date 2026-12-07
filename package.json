@@ -19,6 +19,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
+    "report:routes": "tsx tools/route-report.ts",
     "test:functional": "tsx tools/functional-test.ts",
     "test:smoke": "tsx tools/smoke-test.ts",
     "test:boot": "node tools/client-boot-test.mjs",

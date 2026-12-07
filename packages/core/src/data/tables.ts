@@ -1,5 +1,6 @@
 import netTable from './DT_Net.json';
 import testTerrain from './maps/test_terrain.json';
+import routeTimer from './maps/route_timer.json';
 import type { MapDef } from '../terrain/map.js';
 
 /**
@@ -63,6 +64,7 @@ export const Tables = {
 
 export const Maps: Record<string, MapDef> = {
   test_terrain: testTerrain as MapDef,
+  route_timer: routeTimer as MapDef,
 };
 
 export function netConfig(row = 'Default'): NetRow {

@@ -97,3 +97,19 @@ export const FLAG_NET_STATS = defineFlag({
   description: 'Show ping, snapshot rate and server tick in the corner.',
   sprint: 1,
 });
+
+export const FLAG_NEW_SKI = defineFlag({
+  name: 'jet.Movement.UseNewSki',
+  default: true,
+  description:
+    'Sprint 2 player controller: skiing, jetting and walking on the shared movement code. Off falls back to the Sprint 1 free-fly spectator (kill switch).',
+  sprint: 2,
+});
+
+export const FLAG_MOVEMENT_DEBUG = defineFlag({
+  name: 'debug.Movement.Overlay',
+  default: false,
+  description:
+    'Movement debug overlay: velocity arrow, mode, energy, ground normal, prediction stats (F3).',
+  sprint: 2,
+});

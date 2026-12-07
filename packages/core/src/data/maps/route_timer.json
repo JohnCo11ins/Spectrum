@@ -1,0 +1,329 @@
+{
+  "id": "route_timer",
+  "name": "Three Lines",
+  "description": "Route-timer test map: start on the north summit, finish in the south bowl. Three intended lines of different risk: the Valley (safe, long), the Chute (sheltered canyon with a step-down ravine gap) and the Ridge (fastest, but exposed and launched by big rollers).",
+  "terrain": {
+    "seed": 4242,
+    "size": 2048,
+    "cell": 4,
+    "base": {
+      "height": 170,
+      "amplitude": 18,
+      "wavelength": 300,
+      "octaves": 5,
+      "gradient": [0, -0.15]
+    },
+    "border": {
+      "width": 220,
+      "height": 260
+    },
+    "features": [
+      {
+        "type": "plateau",
+        "x": 0,
+        "z": -810,
+        "radius": 55,
+        "falloff": 90,
+        "height": 300
+      },
+      {
+        "type": "plateau",
+        "x": 0,
+        "z": 810,
+        "radius": 75,
+        "falloff": 120,
+        "height": 44
+      },
+      {
+        "type": "skiRun",
+        "points": [
+          [-40, -770],
+          [-300, -610],
+          [-520, -320],
+          [-570, 40],
+          [-470, 400],
+          [-260, 650],
+          [-50, 780]
+        ],
+        "width": 80,
+        "depth": 10,
+        "startHeight": 292,
+        "endHeight": 46,
+        "rollerAmplitude": 2,
+        "rollerWavelength": 90,
+        "falloff": 90
+      },
+      {
+        "type": "skiRun",
+        "points": [
+          [0, -760],
+          [0, -420],
+          [20, 0],
+          [0, 420],
+          [0, 770]
+        ],
+        "width": 56,
+        "depth": 4,
+        "startHeight": 296,
+        "endHeight": 46,
+        "rollerAmplitude": 16,
+        "rollerWavelength": 210,
+        "falloff": 70
+      },
+      {
+        "type": "skiRun",
+        "points": [
+          [40, -770],
+          [200, -640],
+          [330, -470],
+          [420, -300],
+          [430, -195]
+        ],
+        "width": 60,
+        "depth": 10,
+        "startHeight": 294,
+        "endHeight": 146,
+        "rollerAmplitude": 0,
+        "rollerWavelength": 100,
+        "falloff": 50
+      },
+      {
+        "type": "skiRun",
+        "points": [
+          [430, -147],
+          [425, 0],
+          [390, 250],
+          [250, 560],
+          [50, 780]
+        ],
+        "width": 64,
+        "depth": 10,
+        "startHeight": 132,
+        "endHeight": 46,
+        "rollerAmplitude": 0,
+        "rollerWavelength": 100,
+        "falloff": 50
+      },
+      {
+        "type": "trench",
+        "points": [
+          [300, -170],
+          [560, -170]
+        ],
+        "width": 20,
+        "floor": 40,
+        "falloff": 8
+      }
+    ]
+  },
+  "bases": [
+    {
+      "team": 0,
+      "name": "StartSummit",
+      "center": [0, -810],
+      "blocks": [
+        {
+          "name": "GateWest",
+          "position": [-22, 0, -770],
+          "size": [3, 12, 3]
+        },
+        {
+          "name": "GateEast",
+          "position": [22, 0, -770],
+          "size": [3, 12, 3]
+        }
+      ],
+      "spawns": [
+        [0, -815],
+        [-10, -815],
+        [10, -815]
+      ]
+    },
+    {
+      "team": 1,
+      "name": "FinishBowl",
+      "center": [0, 810],
+      "blocks": [
+        {
+          "name": "GateWest",
+          "position": [-30, 0, 790],
+          "size": [3, 12, 3]
+        },
+        {
+          "name": "GateEast",
+          "position": [30, 0, 790],
+          "size": [3, 12, 3]
+        }
+      ],
+      "spawns": [[0, 830]]
+    }
+  ],
+  "checkpoints": [
+    {
+      "name": "Start",
+      "kind": "start",
+      "x": 0,
+      "z": -810,
+      "radius": 40
+    },
+    {
+      "name": "Finish",
+      "kind": "finish",
+      "x": 0,
+      "z": 790,
+      "radius": 45
+    },
+    {
+      "name": "ValleyGate",
+      "kind": "gate",
+      "x": -565,
+      "z": 40,
+      "radius": 70
+    },
+    {
+      "name": "RidgeGate",
+      "kind": "gate",
+      "x": 20,
+      "z": 0,
+      "radius": 50
+    },
+    {
+      "name": "ChuteGate",
+      "kind": "gate",
+      "x": 430,
+      "z": -100,
+      "radius": 55
+    }
+  ],
+  "routes": [
+    {
+      "name": "Valley",
+      "risk": "low",
+      "description": "Wide, gentle, winding valley to the west. Hard to mess up, longest distance.",
+      "gate": "ValleyGate",
+      "waypoints": [
+        {
+          "x": -40,
+          "z": -770,
+          "radius": 30
+        },
+        {
+          "x": -300,
+          "z": -610,
+          "radius": 40
+        },
+        {
+          "x": -520,
+          "z": -320,
+          "radius": 40
+        },
+        {
+          "x": -570,
+          "z": 40,
+          "radius": 40
+        },
+        {
+          "x": -470,
+          "z": 400,
+          "radius": 40
+        },
+        {
+          "x": -260,
+          "z": 650,
+          "radius": 40
+        },
+        {
+          "x": -20,
+          "z": 790,
+          "radius": 20
+        }
+      ]
+    },
+    {
+      "name": "Ridge",
+      "risk": "high",
+      "description": "Straight down the exposed spine over big rollers. Fastest line, but you are visible from everywhere and the crests launch you.",
+      "gate": "RidgeGate",
+      "waypoints": [
+        {
+          "x": 0,
+          "z": -760,
+          "radius": 30
+        },
+        {
+          "x": 0,
+          "z": -420,
+          "radius": 35
+        },
+        {
+          "x": 20,
+          "z": 0,
+          "radius": 35
+        },
+        {
+          "x": 0,
+          "z": 420,
+          "radius": 35
+        },
+        {
+          "x": 0,
+          "z": 785,
+          "radius": 20
+        }
+      ]
+    },
+    {
+      "name": "Chute",
+      "risk": "medium",
+      "description": "Sheltered canyon to the east with a step-down gap over a ravine. Carry speed over the gap or face a long climb out.",
+      "gate": "ChuteGate",
+      "waypoints": [
+        {
+          "x": 40,
+          "z": -770,
+          "radius": 25
+        },
+        {
+          "x": 200,
+          "z": -640,
+          "radius": 30
+        },
+        {
+          "x": 330,
+          "z": -470,
+          "radius": 30
+        },
+        {
+          "x": 420,
+          "z": -300,
+          "radius": 30
+        },
+        {
+          "x": 430,
+          "z": -147,
+          "radius": 30
+        },
+        {
+          "x": 425,
+          "z": 0,
+          "radius": 30
+        },
+        {
+          "x": 390,
+          "z": 250,
+          "radius": 30
+        },
+        {
+          "x": 250,
+          "z": 560,
+          "radius": 30
+        },
+        {
+          "x": 20,
+          "z": 790,
+          "radius": 20
+        }
+      ]
+    }
+  ]
+}

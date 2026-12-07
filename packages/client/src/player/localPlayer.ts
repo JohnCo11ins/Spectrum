@@ -1,0 +1,184 @@
+import { Vector3 } from 'three';
+import {
+  FixedStep,
+  INPUT_REDUNDANCY,
+  Predictor,
+  cloneMoveState,
+  createMoveState,
+  type ArmorMovement,
+  type InputFrame,
+  type MoveState,
+  type MoveWorld,
+  type PlayerState,
+  type StepEvents,
+} from '@spectrum/core';
+
+/** Corrections bigger than this snap instead of smoothing (m). */
+const SNAP_DISTANCE = 6;
+/** Visual correction half-life: most of an error disappears within ~100 ms. */
+const CORRECTION_HALF_LIFE = 0.035;
+
+export interface TickHooks {
+  /** Called after every predicted tick with the input and the events it produced. */
+  onTick?: (input: InputFrame, state: MoveState, events: StepEvents) => void;
+  /** Called after a respawn or other hard reset, with the new state. */
+  onTeleport?: (state: MoveState) => void;
+}
+
+/**
+ * The player we control. Runs the shared movement code at a fixed 60 Hz on
+ * our own inputs (client prediction), sends every input with the last few
+ * repeated, and reconciles against the server's state in each snapshot.
+ *
+ * Rendering never touches the simulation: it reads `renderPosition`, which
+ * interpolates between the last two ticks (silky motion at any frame rate)
+ * and adds a decaying offset that hides small corrections.
+ */
+export class LocalPlayer {
+  readonly predictor: Predictor;
+  readonly clock: FixedStep;
+  /** State before the latest tick, for render interpolation. */
+  private prev: MoveState;
+  private recent: InputFrame[] = [];
+  private life = -1;
+  private readonly correction = new Vector3();
+  /** Strongest events since the last frame (camera shake, audio). */
+  frameEvents: StepEvents = noEvents();
+  lastInput: InputFrame | null = null;
+  lastCorrectionM = 0;
+
+  constructor(
+    params: ArmorMovement,
+    world: MoveWorld,
+    spawn: readonly [number, number, number],
+    tickRate: number,
+    /** Sends input frames to the server; null when offline. */
+    private readonly send: ((frames: readonly InputFrame[]) => void) | null,
+    private readonly hooks: TickHooks = {},
+  ) {
+    const start = createMoveState(spawn[0], spawn[1], spawn[2], params);
+    this.predictor = new Predictor(params, world, start, 1 / tickRate);
+    this.clock = new FixedStep(tickRate);
+    this.prev = cloneMoveState(start);
+  }
+
+  get state(): MoveState {
+    return this.predictor.state;
+  }
+
+  get params(): ArmorMovement {
+    return this.predictor.params;
+  }
+
+  /** Swap movement parameters (offline tuning console only: the server would disagree). */
+  setParams(p: ArmorMovement): void {
+    this.predictor.params = p;
+  }
+
+  /** Advance real time; runs as many fixed ticks as are due. */
+  update(dt: number, sample: () => InputFrame): void {
+    this.frameEvents = noEvents();
+    this.clock.advance(dt, () => {
+      const f = sample();
+      this.prev = cloneMoveState(this.predictor.state);
+      const e = this.predictor.apply(f);
+      this.lastInput = f;
+      mergeEvents(this.frameEvents, e);
+      if (this.send) {
+        this.recent.push(f);
+        if (this.recent.length > INPUT_REDUNDANCY) this.recent.shift();
+        this.send(this.recent);
+      }
+      this.hooks.onTick?.(f, this.predictor.state, e);
+    });
+    this.correction.multiplyScalar(Math.pow(0.5, dt / CORRECTION_HALF_LIFE));
+  }
+
+  /** Reconcile with our entry in a server snapshot. */
+  onServerState(me: PlayerState): void {
+    if (this.life === -1) {
+      this.life = me.life; // first snapshot: our spawn state already matches
+    } else if (me.life !== this.life) {
+      this.life = me.life;
+      this.teleport(me.s);
+      return;
+    }
+    const before = this.state;
+    const bx = before.px;
+    const by = before.py;
+    const bz = before.pz;
+    const err = this.predictor.reconcile(me.s, me.ack);
+    if (err === 0) return;
+    this.lastCorrectionM = err;
+    const s = this.state;
+    const dx = bx - s.px;
+    const dy = by - s.py;
+    const dz = bz - s.pz;
+    if (Math.hypot(dx, dy, dz) > SNAP_DISTANCE) {
+      this.correction.set(0, 0, 0);
+      this.prev = cloneMoveState(s);
+      return;
+    }
+    // Keep drawing where we were and fade the difference out.
+    this.correction.x += dx;
+    this.correction.y += dy;
+    this.correction.z += dz;
+    this.prev.px -= dx;
+    this.prev.py -= dy;
+    this.prev.pz -= dz;
+  }
+
+  /** Jump to a server state with no smoothing (respawn). */
+  teleport(packed: readonly number[]): void {
+    this.predictor.reset(packed);
+    this.prev = cloneMoveState(this.state);
+    this.correction.set(0, 0, 0);
+    this.hooks.onTeleport?.(this.state);
+  }
+
+  /** Offline respawn. */
+  resetTo(spawn: readonly [number, number, number]): void {
+    const s = createMoveState(spawn[0], spawn[1], spawn[2], this.params);
+    this.predictor.state = s;
+    this.prev = cloneMoveState(s);
+    this.correction.set(0, 0, 0);
+    this.hooks.onTeleport?.(s);
+  }
+
+  /** Feet position for this frame: interpolated between ticks plus the fading correction. */
+  renderPosition(out: Vector3): Vector3 {
+    const a = this.clock.alpha;
+    const p = this.prev;
+    const s = this.state;
+    return out
+      .set(p.px + (s.px - p.px) * a, p.py + (s.py - p.py) * a, p.pz + (s.pz - p.pz) * a)
+      .add(this.correction);
+  }
+
+  renderVelocity(out: Vector3): Vector3 {
+    const a = this.clock.alpha;
+    const p = this.prev;
+    const s = this.state;
+    return out.set(p.vx + (s.vx - p.vx) * a, p.vy + (s.vy - p.vy) * a, p.vz + (s.vz - p.vz) * a);
+  }
+}
+
+function noEvents(): StepEvents {
+  return {
+    landed: false,
+    impactSpeed: 0,
+    speedLost: 0,
+    jumped: false,
+    launched: false,
+    hitBox: false,
+  };
+}
+
+function mergeEvents(into: StepEvents, e: StepEvents): void {
+  into.landed ||= e.landed;
+  into.impactSpeed = Math.max(into.impactSpeed, e.impactSpeed);
+  into.speedLost = Math.max(into.speedLost, e.speedLost);
+  into.jumped ||= e.jumped;
+  into.launched ||= e.launched;
+  into.hitBox ||= e.hitBox;
+}
