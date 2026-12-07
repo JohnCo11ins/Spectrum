@@ -192,7 +192,7 @@ try {
     clients.every((b) => !b.stats.closedUnexpectedly && b.stats.rejects.length === 0),
   );
   c.check(`server held ${players} players`, last.players === players, `${last.players}`);
-  c.check(
+  judge(
     `server held ${net.tickRate} Hz`,
     minRate >= net.tickRate * LIMITS.minTickRateFraction,
     `min ${minRate.toFixed(1)} Hz`,

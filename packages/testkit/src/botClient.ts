@@ -5,7 +5,7 @@ import {
   DelayLine,
   FixedStep,
   INPUT_REDUNDANCY,
-  Maps,
+  mapDef,
   PERFECT,
   PROTOCOL_VERSION,
   Predictor,
@@ -63,7 +63,7 @@ const mapCache = new Map<string, { map: LoadedMap; world: MoveWorld }>();
 function getMap(id: string): { map: LoadedMap; world: MoveWorld } {
   let m = mapCache.get(id);
   if (!m) {
-    const def = Maps[id];
+    const def = mapDef(id);
     if (!def) throw new Error(`Bot: unknown map ${id}`);
     const map = loadMap(def);
     m = { map, world: worldFromMap(map) };

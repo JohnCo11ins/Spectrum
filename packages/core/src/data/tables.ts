@@ -3,6 +3,7 @@ import testTerrain from './maps/test_terrain.json';
 import routeTimer from './maps/route_timer.json';
 import ctfFrostline from './maps/ctf_frostline.json';
 import type { MapDef } from '../terrain/map.js';
+import { applyVariant, splitMapId } from '../terrain/variants.js';
 
 /**
  * Data tables: every tunable value lives in a JSON table, never hard-coded.
@@ -77,6 +78,19 @@ export const Maps: Record<string, MapDef> = {
   route_timer: routeTimer as MapDef,
   ctf_frostline: ctfFrostline as MapDef,
 };
+
+/**
+ * A map by id, including player-count variants (`ctf_frostline@16`). Use this instead of
+ * indexing Maps, which holds only the authored maps.
+ */
+export function mapDef(id: string): MapDef | undefined {
+  const { base, variant } = splitMapId(id);
+  const def = Maps[base];
+  if (!def) return undefined;
+  if (!variant) return id === base ? def : undefined;
+  if (variant === '32' || !def.variants?.[variant]) return undefined;
+  return applyVariant(def, variant);
+}
 
 /** Maps that host Capture the Flag (the end-of-match vote offers these). */
 export const CTF_MAPS = Object.values(Maps)

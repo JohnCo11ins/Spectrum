@@ -31,6 +31,7 @@ import {
   MODE_NAMES,
   MoveMode,
   Maps,
+  mapDef,
   armorMovement,
   armorDef,
   defaultLoadout,
@@ -66,6 +67,7 @@ import {
 import { Palette } from './render/palette.js';
 import { createSky } from './render/sky.js';
 import { createTerrain } from './render/terrain.js';
+import { applySceneTheme, themeFor } from './render/themes.js';
 import { createDressing } from './render/dressing.js';
 import { chooseQuality, saveQuality, type QualityTier } from './render/quality.js';
 import { createPost } from './render/post.js';
@@ -227,7 +229,8 @@ renderer.shadowMap.enabled = quality.shadows;
 renderer.shadowMap.type = PCFSoftShadowMap;
 
 const scene = new Scene();
-scene.fog = new FogExp2(Palette.fog, 0.00045);
+const fog = new FogExp2(Palette.fog, 0.00045);
+scene.fog = fog;
 const camera = new PerspectiveCamera(80, innerWidth / innerHeight, 0.1, quality.viewDistance);
 scene.add(camera); // parent of the first-person weapon
 
@@ -235,7 +238,8 @@ const sunDir = new Vector3(0.45, 0.7, 0.3).normalize();
 const sky = createSky(sunDir);
 scene.add(sky);
 // Late-afternoon light: a peach sun and a strong blue sky fill (warm snow, blue shadows).
-scene.add(new HemisphereLight(Palette.skyFill, Palette.skyGround, 1.25));
+const fill = new HemisphereLight(Palette.skyFill, Palette.skyGround, 1.25);
+scene.add(fill);
 const sun = new DirectionalLight(Palette.sunLight, 3.0);
 sun.castShadow = quality.shadows;
 sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
@@ -254,12 +258,14 @@ const perf = params.has('perf') || params.has('flythrough') ? new PerfRecorder(r
 // ---------------------------------------------------------------- world
 const TICK_RATE = 60;
 const mapId = params.get('map') ?? 'ctf_frostline';
-let map = loadMap(Maps[mapId] ?? Maps.ctf_frostline!);
+let map = loadMap(mapDef(mapId) ?? Maps.ctf_frostline!);
 debug.map = map.def.id;
 let world = worldFromMap(map);
-let terrainView = createTerrain(map.terrain, sunDir);
+let theme = themeFor(map.def.theme);
+applySceneTheme(theme, { fog }, fill, sun);
+let terrainView = createTerrain(map.terrain, sunDir, theme);
 terrainView.setSlopeBands(flags.get(FLAG_SLOPE_BANDS.name));
-let dressing = createDressing(map, quality.scatter);
+let dressing = createDressing(map, quality.scatter, theme.scatter);
 scene.add(terrainView.mesh, dressing.root);
 const fx = new Particles();
 scene.add(...fx.points);
@@ -834,12 +840,14 @@ function setMap(id: string): void {
   dressing.root.traverse((o) => {
     if ((o as { geometry?: { dispose(): void } }).geometry) (o as Mesh).geometry.dispose();
   });
-  map = loadMap(Maps[id]!);
+  map = loadMap(mapDef(id)!);
   world = worldFromMap(map);
   deployedKey = '';
-  terrainView = createTerrain(map.terrain, sunDir);
+  theme = themeFor(map.def.theme);
+  applySceneTheme(theme, { fog }, fill, sun);
+  terrainView = createTerrain(map.terrain, sunDir, theme);
   terrainView.setSlopeBands(flags.get(FLAG_SLOPE_BANDS.name));
-  dressing = createDressing(map, quality.scatter);
+  dressing = createDressing(map, quality.scatter, theme.scatter);
   scene.add(terrainView.mesh, dressing.root);
   bases.clear();
   vehicles.clear();
@@ -877,7 +885,7 @@ function connect(): void {
     menu.disabled = new Set(w.disabledWeapons ?? []);
     disabledVehicles = (w.disabledVehicles ?? []).map((k) => VEHICLE_NAMES[k] ?? '');
     // The server runs another map: switch to it before spawning.
-    if (w.mapId !== map.def.id && Maps[w.mapId]) setMap(w.mapId);
+    if (w.mapId !== map.def.id && mapDef(w.mapId)) setMap(w.mapId);
     debug.checksumOk = w.terrainChecksum === map.checksum;
     if (!debug.checksumOk) {
       const msg = `Map mismatch: server ${toHex(w.terrainChecksum)} vs client ${toHex(map.checksum)}. Update your client.`;
@@ -941,7 +949,7 @@ function connect(): void {
   c.onMap = (m) => {
     // The match moved to another map: rebuild the world in place. The server keeps us
     // connected and respawns us there; our next state teleports the player.
-    if (!Maps[m.mapId]) {
+    if (!mapDef(m.mapId)) {
       debug.errors.push(`Unknown map ${m.mapId}: update your client`);
       return;
     }
@@ -1297,7 +1305,7 @@ function updateMatchHud(dt: number): void {
     TEAM_NAMES,
     m?.captures ?? [0, 0],
   );
-  matchHud.showVote(m, pool, (id) => (Maps[id]?.name as string | undefined) ?? id);
+  matchHud.showVote(m, pool, (id) => mapDef(id)?.name ?? id);
   debug.match.phase = m?.phase ?? '';
   debug.match.captures = m?.captures ?? [0, 0];
   debug.match.power = m?.power ?? [true, true];

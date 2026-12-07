@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, Mesh, MeshStandardMaterial, Vector3 } from 'three';
 import type { Heightfield } from '@spectrum/core';
 import { Palette } from './palette.js';
-import { Swatches } from '../assets/swatches.js';
+import { swatchColor, themeFor, type Theme } from './themes.js';
 
 export interface TerrainView {
   mesh: Mesh;
@@ -15,7 +15,12 @@ export interface TerrainView {
  * the basins, lavender rock with warm bands on steep faces. F1 shows the
  * slope bands with the 10 m / 100 m grid.
  */
-export function createTerrain(hf: Heightfield, sunDir?: Vector3): TerrainView {
+export function createTerrain(
+  hf: Heightfield,
+  sunDir?: Vector3,
+  theme: Theme = themeFor('frost'),
+): TerrainView {
+  const tt = theme.terrain;
   const n = hf.verts;
   const positions = new Float32Array(n * n * 3);
   const normals = new Float32Array(n * n * 3);
@@ -60,12 +65,14 @@ export function createTerrain(hf: Heightfield, sunDir?: Vector3): TerrainView {
 
   const uniforms = {
     uSlopeBands: { value: 0 },
-    uSnow: { value: new Color(Swatches.snow.color) },
-    uSnowShade: { value: new Color(Swatches.snowShade.color) },
-    uRock: { value: new Color(Swatches.rock.color) },
-    uRockDark: { value: new Color(Swatches.rockDark.color) },
-    uRockWarm: { value: new Color(Swatches.rockWarm.color) },
-    uIce: { value: new Color(Swatches.ice.color) },
+    // Theme roles, all locked palette swatches (frost: snow, ice and lavender rock).
+    uSnow: { value: swatchColor(tt.ground) },
+    uSnowShade: { value: swatchColor(tt.groundShade) },
+    uRock: { value: swatchColor(tt.rock) },
+    uRockDark: { value: swatchColor(tt.rockDark) },
+    uRockWarm: { value: swatchColor(tt.rockWarm) },
+    uIce: { value: swatchColor(tt.basin) },
+    uGlint: { value: tt.glint },
     uGridMinor: { value: Palette.gridMinor },
     uGridMajor: { value: Palette.gridMajor },
     uSunDir: { value: (sunDir ?? new Vector3(0.45, 0.7, 0.3)).clone().normalize() },
@@ -90,6 +97,7 @@ export function createTerrain(hf: Heightfield, sunDir?: Vector3): TerrainView {
          varying vec3 vWorldN;
          uniform float uSlopeBands;
          uniform vec3 uSnow, uSnowShade, uRock, uRockDark, uRockWarm, uIce, uGridMinor, uGridMajor, uSunDir;
+         uniform float uGlint;
          float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
          float tn(vec2 p) {
            vec2 i = floor(p), f = fract(p);
@@ -124,7 +132,7 @@ export function createTerrain(hf: Heightfield, sunDir?: Vector3): TerrainView {
          // Sparkle: tiny glints that twinkle with the view.
          float glint = step(0.992, th(floor(xz * 9.0)));
          float camD = length(vWorldPos - cameraPosition);
-         snow += glint * 0.25 * smoothstep(60.0, 8.0, camD) * smoothstep(1.0, 4.0, camD);
+         snow += glint * 0.25 * uGlint * smoothstep(60.0, 8.0, camD) * smoothstep(1.0, 4.0, camD);
          // Ice in the low basins.
          float iceT = smoothstep(14.0, 8.0, vWorldPos.y + (big - 0.5) * 6.0) * smoothstep(12.0, 4.0, slopeDeg);
          vec3 base = mix(snow, uIce, iceT * 0.85);

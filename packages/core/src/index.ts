@@ -6,6 +6,7 @@ export * from './terrain/heightfield.js';
 export * from './terrain/noise.js';
 export * from './terrain/generate.js';
 export * from './terrain/map.js';
+export * from './terrain/variants.js';
 export * from './data/tables.js';
 export * from './flags.js';
 export * from './net/protocol.js';

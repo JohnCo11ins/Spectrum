@@ -90,6 +90,33 @@ export function boulder(mats: MaterialLibrary, variant = 0): Group {
   return b.build(`prop_boulder_${variant}`);
 }
 
+/** Lavender crystal outcrop on a dark rock base (Duskreach): the ice cluster's sibling. */
+export function crystalShards(mats: MaterialLibrary, variant = 0): Group {
+  const b = new Builder(mats);
+  const rnd = recipeRng(911 + variant * 23);
+  const n = 4 + variant * 3;
+  for (let i = 0; i < n; i++) {
+    const h = 2.5 + rnd() * 4.5;
+    const a = rnd() * Math.PI * 2;
+    const r = i === 0 ? 0 : 0.8 + rnd() * 1.4;
+    b.add(
+      new OctahedronGeometry(0.65, 0),
+      mats.get(i % 4 === 0 ? 'sky' : 'crystal', { emissive: 0.14 }),
+      [Math.cos(a) * r, h * 0.45, Math.sin(a) * r],
+      [(rnd() - 0.5) * 0.5, rnd() * 3, (rnd() - 0.5) * 0.5],
+      [0.7 + rnd() * 0.5, h, 0.7 + rnd() * 0.5],
+    );
+  }
+  b.add(
+    lumpy(new SphereGeometry(2.6, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2), 77 + variant, 0.45),
+    mats.get('rockDark'),
+    [0, -0.2, 0],
+    [0, 0, 0],
+    [1, 0.4, 1],
+  );
+  return b.build(`prop_crystal_shards_${variant}`);
+}
+
 export function iceShards(mats: MaterialLibrary, variant = 0): Group {
   const b = new Builder(mats);
   const rnd = recipeRng(501 + variant * 17);

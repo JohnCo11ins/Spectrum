@@ -100,7 +100,7 @@ describe('bots v1 and match telemetry (simulated time)', () => {
     server.simulate(155 * TICKS_PER_SEC);
     expect(server.matchSummaries.length).toBe(1);
     const m = server.matchSummaries[0]!;
-    expect(m.map).toBe('ctf_frostline');
+    expect(m.map).toBe('ctf_frostline@64');
     expect(m.bots).toBe(16);
     expect(m.durationSeconds).toBeGreaterThanOrEqual(149);
     // Role kits: all three classes, several packs, deployables placed.

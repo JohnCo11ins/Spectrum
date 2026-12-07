@@ -32,8 +32,12 @@ export interface TerrainParams {
   symmetry?: 'point';
 }
 
-export type TerrainFeature =
-  PlateauFeature | SlopeFeature | SkiRunFeature | KickerFeature | TrenchFeature;
+export type TerrainFeature = (
+  PlateauFeature | SlopeFeature | SkiRunFeature | KickerFeature | TrenchFeature
+) & {
+  /** Moves with team 0's base in player-count variants (its pad, its approach). */
+  followBase?: boolean;
+};
 
 /** Steep-walled ravine along a polyline: the ground is lowered to `floor`. */
 export interface TrenchFeature {

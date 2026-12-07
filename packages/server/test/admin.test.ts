@@ -49,7 +49,8 @@ describe('admin API (community servers)', () => {
       'Alpha',
       'Bravo',
     ]);
-    expect(list.body.mapPool).toEqual(['test_terrain', 'ctf_frostline']);
+    // A 64-slot server sizes the pool to the 64-player variant.
+    expect(list.body.mapPool).toEqual(['test_terrain', 'ctf_frostline@64']);
 
     expect((await admin('POST', '/admin/say', { text: 'restart in 5 minutes' })).status).toBe(200);
     await wait(200);
@@ -64,7 +65,7 @@ describe('admin API (community servers)', () => {
     expect((await admin('POST', '/admin/map', { map: 'ctf_frostline' })).body).toMatchObject({
       ok: true,
     });
-    expect((await admin('GET', '/admin/players')).body.map).toBe('ctf_frostline');
+    expect((await admin('GET', '/admin/players')).body.map).toBe('ctf_frostline@64');
 
     expect((await admin('POST', '/admin/kick', { id: a.playerId, reason: 'afk' })).status).toBe(
       200,

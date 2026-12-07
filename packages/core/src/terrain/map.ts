@@ -63,6 +63,8 @@ export interface MapDef {
   id: string;
   name: string;
   description: string;
+  /** Visual theme (client render/themes.ts): sky, light, terrain swatches, scatter. Default 'frost'. */
+  theme?: string;
   /** Neutral blocks (landmarks, cover) that belong to no base. */
   props?: BlockDef[];
   /**
@@ -80,6 +82,18 @@ export interface MapDef {
   bases: BaseDef[];
   checkpoints?: CheckpointDef[];
   routes?: RouteDef[];
+  /**
+   * Player-count variants of a point-symmetric map. The map as authored is the 32-player
+   * layout; '16' and '64' adjust it (map id `name@16`). See terrain/variants.ts.
+   */
+  variants?: Partial<Record<'16' | '64', MapVariant>>;
+}
+
+export interface MapVariant {
+  /** Metres to move the bases toward the centre (negative: apart). */
+  baseShift?: number;
+  /** Mountain ring width: wider shrinks the playable ground. */
+  borderWidth?: number;
 }
 
 export interface ResolvedBlock {

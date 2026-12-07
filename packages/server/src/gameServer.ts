@@ -45,6 +45,9 @@ import {
   InputRecorder,
   MATCH_PHASE_NAMES,
   Maps,
+  mapDef,
+  mapIdFor,
+  splitMapId,
   MatchPhase,
   MovementAuthority,
   PROTOCOL_VERSION,
@@ -396,8 +399,12 @@ export class GameServer {
     this.log = opts.log ?? silentLogger;
     this.clock = new FixedStep(this.net.tickRate);
     this.snapshotEvery = Math.max(1, Math.round(this.net.tickRate / this.net.snapshotRate));
-    const mapId = opts.mapId ?? 'test_terrain';
-    this.mapPool = opts.mapPool ?? (CTF_MAPS.includes(mapId) ? CTF_MAPS : [mapId]);
+    // Player-count variants: a map id without one becomes this server's size (`map@16`).
+    const requested = opts.mapId ?? 'test_terrain';
+    const mapId = this.sized(requested);
+    this.mapPool = (
+      opts.mapPool ?? (CTF_MAPS.includes(splitMapId(requested).base) ? CTF_MAPS : [requested])
+    ).map((id) => this.sized(id));
     this.map = this.loadCached(mapId);
     this.world = worldFromMap(this.map);
     this.game = new CtfGame(
@@ -491,10 +498,17 @@ export class GameServer {
     applyChange(m.sim, change, armorDef(c.loadout.armor).respawnTicks, m.maxHealth);
   }
 
+  /** The id of `id` at this server's size: its player-count variant, if it has one. */
+  private sized(id: string): string {
+    if (splitMapId(id).variant) return id;
+    const def = Maps[id];
+    return def ? mapIdFor(def, this.net.maxPlayers) : id;
+  }
+
   private loadCached(id: string): LoadedMap {
     let m = this.loadedMaps.get(id);
     if (!m) {
-      const def = Maps[id];
+      const def = mapDef(id);
       if (!def) throw new Error(`Unknown map ${id}`);
       m = loadMap(def);
       this.loadedMaps.set(id, m);
@@ -2427,8 +2441,8 @@ export class GameServer {
         return json(200, { ok: true, minutes });
       }
       case 'POST /admin/map': {
-        const id = String(body.map ?? '');
-        if (!Maps[id]) return json(404, { error: `no map ${id}`, maps: Object.keys(Maps) });
+        const id = this.sized(String(body.map ?? ''));
+        if (!mapDef(id)) return json(404, { error: `no map ${id}`, maps: Object.keys(Maps) });
         this.changeMap(id);
         return json(200, { ok: true, map: id });
       }

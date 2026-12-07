@@ -14,6 +14,8 @@ or the palette (docs/ART_PIPELINE.md).
 | `prop_boulder_2` | 243 / 1200 (20%) | 3 / 4 | 3 / 4 | 11.5 |  | Faceted boulder with a snow blanket |
 | `prop_ice_shards_0` | 80 / 600 (13%) | 3 / 4 | 3 / 4 | 8.0 |  | Cluster of ice and crystal shards |
 | `prop_ice_shards_1` | 96 / 600 (16%) | 3 / 4 | 3 / 4 | 9.4 |  | Cluster of ice and crystal shards |
+| `prop_crystal_shards_0` | 72 / 600 (12%) | 3 / 4 | 3 / 4 | 8.3 |  | Crystal outcrop on dark rock (Duskreach) |
+| `prop_crystal_shards_1` | 96 / 600 (16%) | 3 / 4 | 3 / 4 | 6.0 |  | Crystal outcrop on dark rock (Duskreach) |
 | `prop_snow_drift_0` | 90 / 300 (30%) | 1 / 1 | 1 / 1 | 13.4 |  | Low snow drift |
 | `prop_snow_drift_1` | 90 / 300 (30%) | 1 / 1 | 1 / 1 | 11.4 |  | Low snow drift |
 | `prop_cairn` | 248 / 400 (62%) | 4 / 4 | 4 / 4 | 7.7 |  | Stacked-stone trail marker with a pennant (landmark) |
@@ -51,7 +53,7 @@ or the palette (docs/ART_PIPELINE.md).
 | `weapon_zapper` | 440 / 1500 (29%) | 3 / 5 | 3 / 5 | 0.5 | yes | First-person weapon model |
 | `weapon_grinder` | 864 / 1500 (58%) | 4 / 5 | 4 / 5 | 0.9 | yes | First-person weapon model |
 
-44 assets, 42475 triangles in total (one of each).
+46 assets, 42643 triangles in total (one of each).
 
 ## Sounds
 
