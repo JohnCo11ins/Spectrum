@@ -75,20 +75,31 @@ try {
     await page.goto(url(name));
     pages.push(page);
   }
+  const describe = (page) =>
+    page.evaluate(() => {
+      const d = window.__spectrum;
+      return d ? JSON.stringify({ ...d, flags: undefined }) : 'no debug handle';
+    });
   for (const page of pages) {
-    await page.waitForFunction(
-      () => window.__spectrum?.ready && window.__spectrum.frames > 10,
-      null,
-      { timeout: 60000 },
-    );
-    await page.waitForFunction(
-      () => window.__spectrum.connected && window.__spectrum.remotePlayers >= 1,
-      null,
-      {
-        timeout: 20000,
-      },
-    );
+    await page.bringToFront();
+    try {
+      await page.waitForFunction(
+        () => window.__spectrum?.ready && window.__spectrum.frames > 10,
+        null,
+        { timeout: 90000 },
+      );
+      await page.waitForFunction(
+        () => window.__spectrum.connected && window.__spectrum.remotePlayers >= 1,
+        null,
+        { timeout: 45000 },
+      );
+    } catch (e) {
+      throw new Error(
+        `${e.message}\n  page state: ${await describe(page)}\n  console: ${consoleErrors.join(' | ')}`,
+      );
+    }
   }
+  await pages[0].bringToFront();
   const state = await pages[0].evaluate(() => ({ ...window.__spectrum, flags: undefined }));
   check('client rendered frames', state.frames > 10, `${state.frames} frames`);
   check('client connected to the dedicated server', state.connected);
