@@ -32,11 +32,27 @@ export interface RemoteView {
  * packets are late, and never blends across a respawn. Shared by the client
  * renderer and the test bots, so both see remote players the same way.
  */
+function isHold(a: NetPlayer, b: NetPlayer): boolean {
+  return (
+    (b.vx !== 0 || b.vy !== 0 || b.vz !== 0) &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.z === b.z &&
+    a.vx === b.vx &&
+    a.vy === b.vy &&
+    a.vz === b.vz
+  );
+}
+
 export class RemoteBuffer {
   private samples: RemoteSample[] = [];
 
   push(tick: number, p: NetPlayer): void {
     const last = this.samples[this.samples.length - 1];
+    // Interest management holds far players: the server repeats their last row on snapshots
+    // that skip them. A moving player can't be in the same place twice, so an identical moving
+    // sample is a hold: skip it and interpolate across the gap instead of pausing.
+    if (last && last.p.life === p.life && isHold(last.p, p)) return;
     if (last && last.p.life !== p.life) this.samples.length = 0;
     if (!last || tick > last.tick || last.p.life !== p.life) this.samples.push({ tick, p });
     if (this.samples.length > 30) this.samples.shift();

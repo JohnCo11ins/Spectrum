@@ -318,6 +318,22 @@ inside the Docker image).
   150 ms ± 20 ms with 1% loss enter, switch seats, eject at speed, exit as the driver and roadkill.
   Every step is checked on both server and client.
 
+### Interest management (Sprint 9)
+
+- **Players by distance.** Each client gets every player within `interestMidM` (250 m) in every
+  snapshot (30 Hz); beyond it every 2nd (15 Hz); beyond `interestFarM` (600 m) every 3rd (10 Hz).
+  Flag carriers always update. Updates are staggered by player id. A skipped player is *held*:
+  the encoder repeats the row the client already has (`SnapshotFrame.hold`), which costs two
+  bytes and needs no protocol change. `RemoteBuffer` skips a moving player's identical sample, so
+  the Hermite curve spans the gap instead of pausing.
+- **Projectiles** were already filtered by distance (`RELEVANT_PROJECTILE_M2`) and the shooter.
+- **Projectile broad phase.** `stepProjectile` keeps only the targets within the projectile's
+  reach this tick (speed × dt plus gravity's pull, a sphere, so bounces are covered) before the
+  exact capsule test. Results are identical (`projectileBroadPhase.test.ts` fuzzes every weapon
+  against random players with and without it).
+- **Effect at 64 players** (150 ms, 2 minutes): tick CPU p99 7.33 → 3.81 ms; down per player
+  401 → 234 kbit/s; snapshots 1,110 → 746 bytes.
+
 ## 5a. Client architecture (Sprint 5)
 
 - **Rendering.**
@@ -391,11 +407,12 @@ a budget exception from the tech lead.
 | JS heap | < 600 MB |
 | Initial download | < 25 MB before first match; < 150 MB total cached |
 | Server tick time (CPU, p99) | < 4 ms at 32 players; < 7 ms at 64 players (Sprint 8). The wall-clock p99 must also fit the 16.7 ms tick |
-| Bandwidth per client | < 64 kbit/s up; < 256 kbit/s down at 32 players, < 384 kbit/s at 64 (Sprint 8). Interest management before launch brings 64 back toward 256 |
+| Bandwidth per client | < 64 kbit/s up; < 256 kbit/s down at 32 players, < 384 kbit/s at 64 (Sprint 8). Interest management (Sprint 9) measures 234 kbit/s at 64 |
 | Sprint 1 measured | Server tick avg 0.01 ms, max 1.7 ms with 4 bots |
 | Sprint 2 measured | Server tick avg 0.1 ms, p99 0.4 ms, max 1.7 ms with 4 moving bots; one movement step about 1.5 µs |
 | Sprint 5 measured (client, High, CI) | Draw calls max 464; triangles max 1.66 M; frame logic p95 1.3 ms; heap 101 MB; initial download 0.78 MB |
 | Sprint 5 measured (server, 32 players) | Tick p99 2.0 ms; 150 kbit/s down per player |
+| Sprint 9 measured | 64 players at 150 ms with interest management and the projectile broad phase: CPU p99 3.81 ms, wall p99 4.18 ms, 234 kbit/s down per player |
 | Sprint 8 measured (server CPU time, capped at wall time) | 32 players: CPU p99 2.64 ms, wall p99 2.75 ms. 64 players at 150 ms: CPU p99 7.33 ms (over the 7 ms budget; interest management in Sprint 9), 357 kbit/s down per player (nightly `ctf-match-64`) |
 
 ## 9. Toolchain pin

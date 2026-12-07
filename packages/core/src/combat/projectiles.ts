@@ -70,6 +70,14 @@ const MAX_STEP = 0.75;
  * and the server's copy follow the same path. Returns the impact, if any.
  * The owner can't be hit directly by their own projectile (only by splash).
  */
+/** Targets within a projectile's reach this tick (reused: stepProjectile is not re-entrant). */
+const near: Target[] = [];
+let broadPhase = true;
+/** Tests only: compare results with and without the broad phase. */
+export function setProjectileBroadPhase(on: boolean): void {
+  broadPhase = on;
+}
+
 export function stepProjectile(
   p: Projectile,
   world: MoveWorld,
@@ -110,6 +118,22 @@ export function stepProjectile(
   const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
   const n = Math.min(64, Math.max(1, Math.ceil((speed * dt) / MAX_STEP)));
   const h = dt / n;
+  // Broad phase: no projectile gets farther this tick than its speed plus gravity's pull, even
+  // off a bounce (bounces only slow it), so only targets within that reach can be hit. The exact
+  // test below is unchanged; this only skips targets it would reject (same results everywhere).
+  const reach = speed * dt + gravity * Math.abs(def.gravityScale) * dt * dt + def.projectileRadius;
+  near.length = 0;
+  for (const t of targets) {
+    if (!t.alive || t.id === p.owner) continue;
+    const xz = reach + t.radius;
+    if (!broadPhase) {
+      near.push(t);
+      continue;
+    }
+    if (Math.abs(t.x - p.x) > xz || Math.abs(t.z - p.z) > xz) continue;
+    if (p.y + reach < t.y || p.y - reach > t.y + t.height) continue;
+    near.push(t);
+  }
   for (let i = 0; i < n; i++) {
     p.vy -= gravity * def.gravityScale * h;
     const ax = p.x;
@@ -121,8 +145,7 @@ export function stepProjectile(
     // Players first: a direct hit wins over the ground just behind them.
     let best = -1;
     let bestT = 2;
-    for (const t of targets) {
-      if (!t.alive || t.id === p.owner) continue;
+    for (const t of near) {
       const hitT = segmentCapsule(ax, ay, az, bx, by, bz, t, def.projectileRadius);
       if (hitT >= 0 && hitT < bestT) {
         bestT = hitT;

@@ -193,6 +193,11 @@ export interface SnapshotFrame {
   match: NetMatch | null;
   /** The whole scoreboard (the encoder sends only rows that changed). */
   scores: NetScore[];
+  /**
+   * Interest management: players to hold this snapshot. A held player is sent as the row the
+   * client already has (two bytes), so far players update at a lower rate. Server side only.
+   */
+  hold?: ReadonlySet<number>;
 }
 
 /** A decoded snapshot: the full state at `tick`, plus which projectiles are new. */
@@ -645,7 +650,17 @@ export class SnapshotEncoder {
     } else w.u8(0);
 
     // Players.
-    this.rows(w, f.players, (p) => p.id, playerRow, base?.players, mem.players, PLAYER_WRAP, false);
+    this.rows(
+      w,
+      f.players,
+      (p) => p.id,
+      playerRow,
+      base?.players,
+      mem.players,
+      PLAYER_WRAP,
+      false,
+      f.hold,
+    );
     this.rows(
       w,
       f.structures,
@@ -737,11 +752,13 @@ export class SnapshotEncoder {
     mem: Map<number, number[]>,
     wrapMask: number,
     wideIds: boolean,
+    hold?: ReadonlySet<number>,
   ): void {
     w.uv(list.length);
     for (const t of list) {
       const i = id(t);
-      const row = toRow(t);
+      const held = hold?.has(i) ? base?.get(i) : undefined;
+      const row = held ?? toRow(t);
       if (wideIds) w.uv(i);
       else w.u8(i);
       writeRow(w, row, base?.get(i), wrapMask);

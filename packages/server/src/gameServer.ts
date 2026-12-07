@@ -242,6 +242,9 @@ export interface ServerStats {
   players: number;
   bots: number;
   uptimeSec: number;
+  /** V8 heap in use and resident set (MB): the soak watches them for growth. */
+  heapUsedMB: number;
+  rssMB: number;
   avgTickMs: number;
   /** 99th percentile tick time over the last 600 ticks (10 s). */
   p99TickMs: number;
@@ -558,6 +561,8 @@ export class GameServer {
       players: ready.length,
       bots: ready.filter((c) => c.bot).length,
       uptimeSec: (performance.now() - this.startedAt) / 1000,
+      heapUsedMB: process.memoryUsage().heapUsed / 1048576,
+      rssMB: process.memoryUsage.rss() / 1048576,
       avgTickMs: this.tickTimes.reduce((a, b) => a + b, 0) / n,
       p99TickMs: percentile(this.tickTimes, 0.99),
       maxTickMs: this.maxTickMs,
@@ -1515,6 +1520,7 @@ export class GameServer {
         inputLossPermille: c.lossPermille,
         self: { ack: c.move.lastSeq, life: c.move.life, s: packPlayer(c.move.sim) },
         players: players.filter((p) => p.id !== c.id),
+        hold: this.interestHold(c, players, tick),
         structures,
         flags,
         vehicles,
@@ -1530,6 +1536,27 @@ export class GameServer {
       this.bytesWindow.snaps++;
       this.sendRaw(c, buf);
     }
+  }
+
+  /**
+   * Interest management: the players this client gets a repeat of instead of an update. Within
+   * interestMidM every snapshot; beyond it every 2nd; beyond interestFarM every 3rd. Flag
+   * carriers always update. Staggered by id so each snapshot carries an even share.
+   */
+  private interestHold(c: Client, players: readonly NetPlayer[], tick: number): Set<number> {
+    const hold = new Set<number>();
+    const me = c.move!.state;
+    const mid2 = this.net.interestMidM ** 2;
+    const far2 = this.net.interestFarM ** 2;
+    const n = Math.floor(tick / this.snapshotEvery);
+    for (const p of players) {
+      if (p.id === c.id || p.carrying) continue;
+      const d2 = (p.x - me.px) ** 2 + (p.y - me.py) ** 2 + (p.z - me.pz) ** 2;
+      if (d2 <= mid2) continue;
+      const every = d2 > far2 ? 3 : 2;
+      if ((n + p.id) % every !== 0) hold.add(p.id);
+    }
+    return hold;
   }
 
   private checkTimeouts(): void {

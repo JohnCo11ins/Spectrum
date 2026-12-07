@@ -23,6 +23,12 @@ const clientCount = Number(process.env.MATCH_CLIENTS ?? 6);
 const seconds = Number(process.env.MATCH_SECONDS ?? (soak ? 1260 : 90));
 const map = process.env.MAP ?? 'ctf_frostline';
 const lag = Number(process.env.MATCH_LAG ?? 60);
+/**
+ * Hours-long runs (Gate 4: 64 players for 4+ hours) judge stability: crashes, connections and
+ * memory growth. Their tick and bandwidth figures are reported; the 10-minute runs gate those
+ * (a long run on a shared runner would be judged on its noisiest minute).
+ */
+const long = seconds >= 1800;
 
 /**
  * Budgets (TDD 8). The tick budget is judged on the server process's own CPU time per tick, so a
@@ -54,12 +60,16 @@ const server = await spawnServer({
   MAP: map,
   BOTS: String(players),
   MATCH_WARMUP: '5',
+  // The server's own match length: MATCH_SECONDS is this test's duration, not one match's.
+  MATCH_SECONDS: process.env.SERVER_MATCH_SECONDS ?? '1200',
 });
 let stopping = false;
 let crashed = false;
 void server.exited.then(() => (crashed = !stopping));
 
 type Status = {
+  heapUsedMB: number;
+  rssMB: number;
   achievedTickRate: number;
   p99TickMs: number;
   p99TickCpuMs: number;
@@ -174,6 +184,8 @@ try {
   };
   console.log('  ' + JSON.stringify(row));
 
+  const judge = (name: string, pass: boolean, detail: string) =>
+    long ? c.info(name, `${detail}; gated by the 10-minute run`) : c.check(name, pass, detail);
   c.check('server did not crash', !crashed);
   c.check(
     'every networked client stayed connected',
@@ -185,22 +197,22 @@ try {
     minRate >= net.tickRate * LIMITS.minTickRateFraction,
     `min ${minRate.toFixed(1)} Hz`,
   );
-  c.check(
+  judge(
     `tick CPU p99 under ${LIMITS.p99TickCpuMs} ms`,
     p99Cpu < LIMITS.p99TickCpuMs,
     `${p99Cpu.toFixed(2)} ms (average ${avgCpu.toFixed(2)} ms)`,
   );
-  c.check(
+  judge(
     `wall-clock tick p99 fits the ${LIMITS.p99TickMs.toFixed(1)} ms frame`,
     p99 < LIMITS.p99TickMs,
     `${p99.toFixed(2)} ms`,
   );
-  c.check(
+  judge(
     `no hitch over ${LIMITS.maxTickMs} ms`,
     maxTick < LIMITS.maxTickMs,
     `${maxTick.toFixed(1)} ms`,
   );
-  c.check(
+  judge(
     `downstream under ${LIMITS.kbitPerPlayer} kbit/s per player`,
     kbps < LIMITS.kbitPerPlayer,
     `${kbps.toFixed(0)} kbit/s, ${avgSnap.toFixed(0)} B/snapshot`,
@@ -210,6 +222,27 @@ try {
     status.some((s) => s.phase === 'playing'),
   );
   c.check('players fought', last.kills > 0, `${last.kills} kills, ${maxProjectiles} projectiles`);
+  if (long) {
+    // Memory: heaps saw-tooth with garbage collection, so compare the lows. The lowest heap in
+    // the last quarter of the run against the lowest after warm-up (second quarter).
+    const q = Math.floor(ok.length / 4);
+    const low = (from: number, to: number, k: 'heapUsedMB' | 'rssMB') =>
+      Math.min(...ok.slice(from, to).map((s) => s[k]));
+    const heapEarly = low(q, 2 * q, 'heapUsedMB');
+    const heapLate = low(3 * q, ok.length, 'heapUsedMB');
+    const rssEarly = low(q, 2 * q, 'rssMB');
+    const rssLate = low(3 * q, ok.length, 'rssMB');
+    c.check(
+      'no memory growth: heap low in the last quarter within 25% of the second quarter',
+      heapLate < heapEarly * 1.25,
+      `${heapEarly.toFixed(1)} → ${heapLate.toFixed(1)} MB heap, ${rssEarly.toFixed(0)} → ${rssLate.toFixed(0)} MB resident`,
+    );
+    c.check(
+      'matches kept cycling',
+      last.matchesPlayed >= Math.floor(seconds / 1500),
+      `${last.matchesPlayed} played`,
+    );
+  }
   if (soak) {
     c.check(
       'the match was contested (flag takes or a generator down)',

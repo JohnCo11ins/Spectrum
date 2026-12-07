@@ -17,6 +17,10 @@ export interface NetRow {
   clientTimeoutMs: number;
   /** Timeout before a client's first input: it is loading the map. */
   loadingTimeoutMs: number;
+  /** Players beyond this distance (m) update every 2nd snapshot (interest management). */
+  interestMidM: number;
+  /** Players beyond this distance (m) update every 3rd snapshot. */
+  interestFarM: number;
   maxMessageBytes: number;
   maxMessagesPerSecond: number;
 }
@@ -29,6 +33,8 @@ const NetSchema: Schema<NetRow> = {
   maxPlayers: [2, 128],
   clientTimeoutMs: [1000, 120000],
   loadingTimeoutMs: [1000, 300000],
+  interestMidM: [50, 100000],
+  interestFarM: [50, 100000],
   maxMessageBytes: [256, 1 << 20],
   maxMessagesPerSecond: [10, 10000],
 };

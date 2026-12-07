@@ -11,6 +11,7 @@ import {
   encodeInput,
   packPlayer,
   NO_BASELINE,
+  RemoteBuffer,
   SnapshotDecoder,
   SnapshotEncoder,
   type NetPlayer,
@@ -208,6 +209,35 @@ describe('binary codec', () => {
     expect(b.vehicles[0]!.seats).toEqual([7, 3, 12, -1, -1]);
     enc.ack(12);
     expect(dec.decode(enc.encode(frame(14, [], { vehicles: [] })))!.vehicles).toEqual([]);
+  });
+
+  it('holds far players: the row the client has, two bytes, skipped by the remote buffer', () => {
+    const enc = new SnapshotEncoder();
+    const dec = new SnapshotDecoder();
+    const buf = new RemoteBuffer();
+    const a = dec.decode(enc.encode(frame(10, [player(4, 100, 0)])))!;
+    buf.push(10, a.players[0]!);
+    enc.ack(10);
+    // The player moved, but is held this snapshot: the client gets its old row back.
+    const heldBytes = enc.encode(frame(12, [player(4, 105, 0)], { hold: new Set([4]) }));
+    const b = dec.decode(heldBytes)!;
+    expect(b.players[0]!.x).toBe(a.players[0]!.x);
+    buf.push(12, b.players[0]!);
+    expect(buf.latest!.tick).toBe(10); // a moving player twice in one place: skipped
+    enc.ack(12);
+    // Released: the real position arrives, against the held baseline.
+    const freshBytes = enc.encode(frame(14, [player(4, 110, 0)]));
+    const c = dec.decode(freshBytes)!;
+    expect(c.players[0]!.x).toBeCloseTo(110, 2);
+    buf.push(14, c.players[0]!);
+    expect(buf.latest!.tick).toBe(14);
+    expect(heldBytes.byteLength).toBeLessThan(freshBytes.byteLength);
+    // A player standing still is never mistaken for a hold.
+    const still = new RemoteBuffer();
+    const p0 = { ...player(5, 0, 0), vx: 0, vy: 0, vz: 0 };
+    still.push(1, p0);
+    still.push(3, { ...p0 });
+    expect(still.latest!.tick).toBe(3);
   });
 
   it('carries the match and scoreboard, sending unchanged scores for two bytes', () => {

@@ -62,6 +62,10 @@ export class Checks {
     this.results.push({ name, pass, detail });
     console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
   }
+  /** Reported, not judged (a figure another run gates). */
+  info(name: string, detail: string): void {
+    console.log(`INFO  ${name}  (${detail})`);
+  }
   get ok(): boolean {
     return this.results.every((r) => r.pass);
   }
