@@ -411,3 +411,59 @@ describe('counters: missiles and flares', () => {
     expect(flared.direct).not.toBe(VEHICLE_ID_BASE + v.id);
   });
 });
+
+describe('bots and vehicles', () => {
+  it('attacking bots take Skimmers from their pad and drive them out', () => {
+    const events: GameEvent[] = [];
+    const s = new GameServer({
+      port: 0,
+      mapId: 'ctf_frostline',
+      bots: 16,
+      ctf: { warmupSeconds: 1 },
+      onEvent: (e) => events.push(e),
+    });
+    server = s;
+    let drove = 0;
+    for (let i = 0; i < 60; i++) {
+      s.simulate(60);
+      for (const id of s.botIds()) {
+        const v = vehicleOf(s, id);
+        if (v && v.seats[0] === id && Math.hypot(v.state.vx, v.state.vz) > 15) drove++;
+      }
+    }
+    const spawns = events.filter((e) => e.k === 'vehicle' && e.action === 'spawn');
+    expect(spawns.length).toBeGreaterThan(0);
+    expect(spawns.every((e) => e.k === 'vehicle' && e.kind === VehicleKind.Skimmer)).toBe(true);
+    // A bot was at speed on a Skimmer for a good few seconds (sampled once a second).
+    expect(drove).toBeGreaterThan(3);
+  }, 60000);
+
+  it('bots board a friendly Ferry that waits for them', () => {
+    const { s } = newServer();
+    const a = s.addPuppet('Pilot');
+    s.simulate(2);
+    atPad(s, a);
+    s.simulate(1);
+    s.message(a, { t: 'vehicle', kind: VehicleKind.Ferry });
+    const v = vehicleOf(s, a)!;
+    expect(v).toBeTruthy();
+    // Fill the server with bots, then bring the pilot's teammates next to the Ferry.
+    (s as unknown as { opts: { bots: number } }).opts.bots = 8;
+    s.simulate(30);
+    const mates = s.botIds().filter((id) => s.teamOfPlayer(id) === s.teamOfPlayer(a));
+    expect(mates.length).toBeGreaterThan(1);
+    mates.forEach((id, i) =>
+      s.teleport(id, v.state.px + 6 + i * 2, v.state.py + 1, v.state.pz + 4),
+    );
+    const d = new Driver(s);
+    const boarded = new Set<number>();
+    for (let k = 0; k < 6 * 60; k++) {
+      d.run(1, { [a]: () => ({}) });
+      for (const id of v.seats.slice(1)) if (id >= 0) boarded.add(id);
+    }
+    expect(boarded.size).toBeGreaterThan(0);
+    expect([...boarded].every((id) => mates.includes(id))).toBe(true);
+    // They stay aboard while the pilot waits a few seconds.
+    expect(v.seats.slice(1).filter((x) => x >= 0).length).toBeGreaterThan(0);
+  }, 30000);
+});

@@ -86,6 +86,7 @@ import {
   type Vec3Tuple,
   VEHICLE_FLAGS,
   VEHICLE_ID_BASE,
+  VEHICLES,
   vehicleId,
   type ExternalChange,
 } from '@spectrum/core';
@@ -941,10 +942,13 @@ export class GameServer {
           grenade: c.loadout.grenade,
           grenades: cb.grenades,
           deployable: c.loadout.deployable,
+          seat: { vid: m.sim.seat.vid, slot: m.sim.seat.slot },
         },
       });
       m.receive([frame]);
       if (bot.takeDeploy() && this.onDeploy(c, frame.yaw)) bot.deployed();
+      const kind = bot.takeVehicle();
+      if (kind >= 0 && !this.onVehicle(c, kind)) bot.vehicleRefused(tick);
     }
   }
 
@@ -965,6 +969,20 @@ export class GameServer {
         height: s.height,
         online: s.online,
         health: s.health / s.maxHealth,
+      })),
+      vehicles: [...this.vehicles.vehicles.values()].map((v) => ({
+        id: v.id,
+        kind: v.state.kind,
+        team: v.team,
+        x: v.state.px,
+        y: v.state.py,
+        z: v.state.pz,
+        vx: v.state.vx,
+        vy: v.state.vy,
+        vz: v.state.vz,
+        health: v.state.health / VEHICLES[v.state.kind]!.health,
+        wreck: v.wreckTicks > 0,
+        seats: v.seats,
       })),
     };
   }

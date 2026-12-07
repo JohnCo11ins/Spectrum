@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOT_KITS,
+  CtfBot,
+  FlagState,
+  armorMovement,
+  Maps,
+  loadMap,
+  worldFromMap,
+  type BotView,
   WEAPONS,
   botLoadout,
   kitLoadout,
@@ -58,5 +65,67 @@ describe('bots v1 weapon choice', () => {
 
   it('never picks a splash weapon point blank', () => {
     expect(weaponScore(WEAPONS[weaponId('Ringer')]!, me, still, 2, false)).toBeLessThan(0);
+  });
+});
+
+describe('bots: threat-aware carrier routes', () => {
+  it('a carrier runs home along the route with fewer enemies near it', () => {
+    const world = worldFromMap(loadMap(Maps.ctf_frostline!));
+    // Two routes from team 0's base (z = 0) to team 1's (z = -1000): west and east.
+    const west: [number, number][] = [
+      [-300, -250],
+      [-300, -500],
+      [-300, -750],
+    ];
+    const east: [number, number][] = [
+      [300, -250],
+      [300, -500],
+      [300, -750],
+    ];
+    const view = (enemyX: number): BotView => ({
+      tick: 100,
+      playing: true,
+      self: {
+        id: 1,
+        team: 0,
+        alive: true,
+        x: 0,
+        y: 0,
+        z: -950,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        energy: 100,
+        grounded: true,
+        mode: 0,
+        carrying: true,
+        weapons: [],
+        params: armorMovement('Light'),
+      },
+      players: [0, 1, 2].map((i) => ({
+        id: 10 + i,
+        team: 1 as const,
+        alive: true,
+        x: enemyX,
+        y: 0,
+        z: -500 + i * 40,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+      })),
+      flags: [
+        { team: 0, state: FlagState.Home, carrier: -1, x: 0, y: 0, z: 0, home: [0, 0, 0] },
+        { team: 1, state: FlagState.Carried, carrier: 1, x: 0, y: 0, z: -950, home: [0, 0, -1000] },
+      ],
+      structures: [],
+    });
+    for (const [enemyX, safeX] of [
+      [-300, 300],
+      [300, -300],
+    ] as const) {
+      const bot = new CtfBot(world, [west, east], 7, { role: 'attack' });
+      const goal = (bot as unknown as { goal(v: BotView): number[] }).goal(view(enemyX));
+      expect(Math.sign(goal[0]!)).toBe(Math.sign(safeX));
+    }
   });
 });

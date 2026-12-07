@@ -346,6 +346,7 @@ export class BotClient {
       case 'result':
         this.results.push({ action: msg.action, ok: msg.ok, reason: msg.reason, when: msg.when });
         if (msg.action === 'deploy' && msg.ok) this.brain?.deployed();
+        if (msg.action === 'vehicle' && !msg.ok) this.brain?.vehicleRefused(this.seq);
         if (this.results.length > 50) this.results.shift();
         return;
       case 'reject':
@@ -606,6 +607,7 @@ export class BotClient {
         grenade: this.loadout?.grenade ?? -1,
         grenades: p.sim.combat.grenades,
         deployable: this.loadout?.deployable ?? 0,
+        seat: { vid: p.sim.seat.vid, slot: p.sim.seat.slot },
       },
       players: views.map((v) => ({
         id: v.p.id,
@@ -638,8 +640,24 @@ export class BotClient {
         online: st.online,
         health: st.health,
       })),
+      vehicles: (snap?.vehicles ?? []).map((nv) => ({
+        id: nv.id,
+        kind: nv.kind,
+        team: nv.team,
+        x: nv.x,
+        y: nv.y,
+        z: nv.z,
+        vx: nv.vx,
+        vy: nv.vy,
+        vz: nv.vz,
+        health: nv.health,
+        wreck: nv.wreck,
+        seats: nv.seats,
+      })),
     });
     if (this.brain!.takeDeploy()) this.send({ t: 'deploy' });
+    const kind = this.brain!.takeVehicle();
+    if (kind >= 0) this.send({ t: 'vehicle', kind });
     return { ...f, seq };
   }
 
