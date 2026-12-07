@@ -1,0 +1,41 @@
+# Tagged release: sprint demo builds (sprint-NN) and launch builds (vX.Y.Z-ea).
+name: Release
+
+on:
+  push:
+    tags: ['sprint-*', 'v*']
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck && npm test
+      - run: npm run build
+      - name: Package builds and symbols (source maps)
+        run: |
+          mkdir -p release
+          tar -czf release/spectrum-client-${GITHUB_REF_NAME}.tar.gz -C packages/client/dist .
+          tar -czf release/spectrum-server-${GITHUB_REF_NAME}.tar.gz -C packages/server/dist .
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --title "$GITHUB_REF_NAME" --notes "Automated build for $GITHUB_REF_NAME. See docs/sprints for exit-criteria results." --verify-tag
+      - name: Push server image to GHCR
+        run: |
+          IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/server
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build -f packages/server/Dockerfile -t "$IMAGE:$GITHUB_REF_NAME" .
+          docker push "$IMAGE:$GITHUB_REF_NAME"

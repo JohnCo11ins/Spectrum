@@ -1,0 +1,10 @@
+{
+  "name": "@spectrum/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared simulation: deterministic math, terrain, data tables, feature flags, protocol. Runs on client and server.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

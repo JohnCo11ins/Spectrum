@@ -1,0 +1,96 @@
+# The CI merge gate. Required for every pull request into main.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLAYWRIGHT_VERSION: 1.63.0
+
+jobs:
+  verify:
+    # format, types, unit, build, functional, client boot
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Format
+        run: npm run format:check
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit and integration tests
+        run: npm test
+      - name: Build client and server
+        run: npm run build
+      - name: Functional test (test terrain on dedicated server, 2 clients)
+        run: npm run test:functional
+      - name: Install headless Chromium
+        run: npm install --no-save playwright@${{ env.PLAYWRIGHT_VERSION }} && npx playwright install --with-deps chromium
+      - name: Client boot test
+        run: npm run test:boot
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verify-artifacts
+          path: artifacts/
+          if-no-files-found: ignore
+
+  network-smoke:
+    # headless server + 4 bots, 150 ms, 2% loss, 5 min
+    name: network-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @spectrum/server
+      - name: Smoke test
+        run: npm run test:smoke
+        env:
+          SMOKE_SECONDS: '300'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-report
+          path: artifacts/
+          if-no-files-found: ignore
+
+  server-image:
+    # Linux dedicated server container builds and passes its health check
+    name: server-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -f packages/server/Dockerfile -t spectrum-server:ci .
+      - name: Boot image and check health
+        run: |
+          docker run -d --name srv -p 7777:7777 spectrum-server:ci
+          for i in $(seq 1 30); do
+            if curl -sf localhost:7777/healthz; then echo; break; fi
+            sleep 1
+          done
+          curl -sf localhost:7777/status
+          docker stop srv
+          docker logs srv

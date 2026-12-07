@@ -1,0 +1,50 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { Flags } from '@spectrum/core';
+import { GameServer } from './gameServer.js';
+import { createLogger, type LogLevel } from './log.js';
+
+const log = createLogger((process.env.LOG_LEVEL as LogLevel) ?? 'info');
+
+/** Crash handler: log the error, write a crash report for later upload, exit non-zero. */
+function crash(kind: string, err: unknown): never {
+  const report = {
+    kind,
+    time: new Date().toISOString(),
+    error: err instanceof Error ? { message: err.message, stack: err.stack } : String(err),
+    node: process.version,
+  };
+  log.error('crash', report);
+  try {
+    mkdirSync('crashes', { recursive: true });
+    writeFileSync(`crashes/crash-${Date.now()}.json`, JSON.stringify(report, null, 2));
+  } catch {
+    /* best effort */
+  }
+  process.exit(1);
+}
+process.on('uncaughtException', (e) => crash('uncaughtException', e));
+process.on('unhandledRejection', (e) => crash('unhandledRejection', e));
+
+const flags = new Flags();
+const unknown = flags.applyString(process.env.SPECTRUM_FLAGS);
+if (unknown.length) log.warn('unknown flags ignored', { unknown });
+
+const server = new GameServer({
+  port: Number(process.env.PORT ?? 7777),
+  mapId: process.env.MAP ?? 'test_terrain',
+  flags,
+  log,
+});
+
+await server.start();
+
+let stopping = false;
+async function shutdown(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  log.info('shutdown requested', { signal });
+  await server.stop('server shutting down');
+  process.exit(0);
+}
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));

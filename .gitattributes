@@ -1,0 +1,19 @@
+# Text normalisation
+* text=auto eol=lf
+
+# Binary assets live in Git LFS and are lockable: lock before you edit,
+# unlock when merged (binary files cannot be merged).
+*.glb      filter=lfs diff=lfs merge=lfs -text lockable
+*.gltf     filter=lfs diff=lfs merge=lfs -text lockable
+*.fbx      filter=lfs diff=lfs merge=lfs -text lockable
+*.blend    filter=lfs diff=lfs merge=lfs -text lockable
+*.png      filter=lfs diff=lfs merge=lfs -text lockable
+*.jpg      filter=lfs diff=lfs merge=lfs -text lockable
+*.ktx2     filter=lfs diff=lfs merge=lfs -text lockable
+*.hdr      filter=lfs diff=lfs merge=lfs -text lockable
+*.exr      filter=lfs diff=lfs merge=lfs -text lockable
+*.wav      filter=lfs diff=lfs merge=lfs -text lockable
+*.ogg      filter=lfs diff=lfs merge=lfs -text lockable
+*.mp3      filter=lfs diff=lfs merge=lfs -text lockable
+*.psd      filter=lfs diff=lfs merge=lfs -text lockable
+*.spp      filter=lfs diff=lfs merge=lfs -text lockable

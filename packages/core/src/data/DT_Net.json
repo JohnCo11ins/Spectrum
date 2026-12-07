@@ -1,0 +1,14 @@
+{
+  "table": "DT_Net",
+  "description": "Network and server tunables.",
+  "rows": {
+    "Default": {
+      "tickRate": 60,
+      "snapshotRate": 30,
+      "maxPlayers": 64,
+      "clientTimeoutMs": 10000,
+      "maxMessageBytes": 16384,
+      "maxMessagesPerSecond": 240
+    }
+  }
+}
