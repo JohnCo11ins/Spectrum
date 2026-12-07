@@ -26,7 +26,8 @@ let server: GameServer | null = null;
 const bots: BotClient[] = [];
 
 async function startServer(net = {}) {
-  server = new GameServer({ port: 0, host: '127.0.0.1', net });
+  // Without base structures: turrets near the test spawns would knock players around.
+  server = new GameServer({ port: 0, host: '127.0.0.1', net, noStructures: true });
   const port = await server.start();
   return { port, url: `ws://127.0.0.1:${port}` };
 }
@@ -243,7 +244,12 @@ describe('combat', () => {
    * fires the given slot until told to stop.
    */
   async function duel(slot: number, opts: { recordDir?: string } = {}) {
-    server = new GameServer({ port: 0, host: '127.0.0.1', recordDir: opts.recordDir });
+    server = new GameServer({
+      port: 0,
+      host: '127.0.0.1',
+      recordDir: opts.recordDir,
+      noStructures: true,
+    });
     const port = await server.start();
     const url = `ws://127.0.0.1:${port}`;
     const state = { armed: false, victim: -1 };

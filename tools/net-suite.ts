@@ -72,6 +72,8 @@ const scenarios = soak
     : DEFAULT;
 
 /** Thresholds (TDD "Network test suite"). */
+/** Per-scenario significance level for the disc agreement test (see the check). */
+const DISC_ALPHA = 0.01;
 const LIMITS = {
   /** Unexplained corrections (not caused by knockback) per bot-minute, averaged. */
   mispredictionsPerMin: 3,
@@ -229,11 +231,13 @@ for (const sc of scenarios) {
       );
       // Fail only on evidence: a one-sided binomial test that the true rate is below 90%.
       // A short PR run sees 10-30 disc hits, where one unlucky miss would flap a fixed cut-off.
+      // Alpha 0.01 per scenario: five gate scenarios at 0.05 each would fail a healthy build
+      // about one run in four (Bonferroni: 5 × 0.01 ≈ 5% for the whole suite).
       const pValue = binomCdf(confirmed, predicted, LIMITS.discAgreement);
       const [lo, hi] = wilson(confirmed, predicted);
       c.check(
         `${sc.name}: disc hits register as seen (not significantly below ${LIMITS.discAgreement * 100}%)`,
-        predicted >= 5 && pValue >= 0.05,
+        predicted >= 5 && pValue >= DISC_ALPHA,
         `${confirmed}/${predicted} = ${(agreement * 100).toFixed(1)}%, 95% CI ${(lo * 100).toFixed(0)}-${(hi * 100).toFixed(0)}%, p=${pValue.toFixed(3)}`,
       );
     }
