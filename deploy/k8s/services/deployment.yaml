@@ -1,0 +1,76 @@
+# The online services. One replica: SQLite on a volume and the lobby in memory (TDD 9). Scale-out
+# means Postgres and a shared lobby store first.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spectrum-services
+  labels:
+    app: spectrum-services
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: spectrum-services
+  template:
+    metadata:
+      labels:
+        app: spectrum-services
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: services
+          image: spectrum-services
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: spectrum-services
+            - secretRef:
+                name: spectrum-services
+          env:
+            - name: DB_PATH
+              value: /data/spectrum.db
+            - name: AGONES_CLIENT_CERT
+              value: /etc/allocator/tls.crt
+            - name: AGONES_CLIENT_KEY
+              value: /etc/allocator/tls.key
+            - name: AGONES_CA
+              value: /etc/allocator/ca.crt
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: '1'
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: allocator
+              mountPath: /etc/allocator
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: spectrum-services-data
+        - name: allocator
+          secret:
+            secretName: allocator-client
+            optional: true

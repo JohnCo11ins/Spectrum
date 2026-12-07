@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
 import { ServicesLink } from '@spectrum/services/client';
+import type { AgonesSdk } from './agones.js';
 import {
   quantizeYaw,
   BUILD_VERSION,
@@ -127,6 +128,10 @@ export interface GameServerOptions {
    * upload match results, receive bans. Off when unset (LAN, tests, local play).
    */
   online?: OnlineOptions;
+  /** Agones SDK (Sprint 8): Ready, health, self-allocation, shutdown after the session. */
+  agones?: AgonesSdk;
+  /** The session is over (Agones shutdown sent): stop and exit. */
+  onSessionOver?: () => void;
 }
 
 export interface OnlineOptions {
@@ -448,6 +453,10 @@ export class GameServer {
     this.bytesWindow.start = this.startedAt;
     this.fillBots();
     if (this.opts.online) await this.startOnline(this.opts.online);
+    if (this.opts.agones)
+      await this.opts.agones
+        .ready()
+        .catch((e) => this.log.warn('agones ready failed', { error: String(e) }));
     // Timer fires faster than the tick rate; FixedStep decides how many ticks are due.
     this.loop = setInterval(() => this.update(), Math.max(1, Math.floor(500 / this.net.tickRate)));
     this.log.info('server started', {
@@ -679,6 +688,7 @@ export class GameServer {
     if (tick % this.net.tickRate === 0) {
       this.checkTimeouts();
       this.fillBots();
+      this.agonesTick();
     }
     const ms = performance.now() - t0;
     this.tickTimes.push(ms);
@@ -1945,6 +1955,17 @@ export class GameServer {
   }
 
   // ----------------------------------------------------------------- online services
+
+  private agonesTick(): void {
+    const a = this.opts.agones;
+    if (!a || a.shuttingDown) return;
+    let humans = 0;
+    for (const c of this.clients.values()) if (c.ready && !c.bot) humans++;
+    if (a.tick(humans, this.game.phase === MatchPhase.Ended)) {
+      this.log.info('session over: shutting down for a fresh server', { humans });
+      void a.shutdown().then(() => this.opts.onSessionOver?.());
+    }
+  }
 
   private async startOnline(o: OnlineOptions): Promise<void> {
     this.link = new ServicesLink({

@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { Flags } from '@spectrum/core';
 import { GameServer } from './gameServer.js';
+import { AgonesSdk, publicAddress } from './agones.js';
 import { createLogger, type LogLevel } from './log.js';
 
 const log = createLogger((process.env.LOG_LEVEL as LogLevel) ?? 'info');
@@ -29,6 +30,25 @@ const flags = new Flags();
 const unknown = flags.applyString(process.env.SPECTRUM_FLAGS);
 if (unknown.length) log.warn('unknown flags ignored', { unknown });
 
+// Agones (Sprint 8): the SDK sidecar names this server and says where players reach it.
+const agones = process.env.AGONES_SDK_HTTP_PORT
+  ? new AgonesSdk({
+      port: Number(process.env.AGONES_SDK_HTTP_PORT),
+      idleSeconds: Number(process.env.IDLE_SECONDS ?? 120),
+      log: (msg, data) => log.info(msg, data ?? {}),
+    })
+  : null;
+const gs = agones ? await agones.gameServer() : null;
+if (gs) {
+  process.env.SERVER_ID ??= gs.name;
+  // e.g. wss://{region}.play.example.com/gs/{name} behind the regional TLS proxy.
+  process.env.PUBLIC_ADDRESS ??= publicAddress(
+    process.env.PUBLIC_ADDRESS_TEMPLATE ?? 'ws://{address}:{port}',
+    gs,
+    process.env.REGION ?? 'unknown',
+  );
+}
+
 const server = new GameServer({
   port: Number(process.env.PORT ?? 7777),
   mapId: process.env.MAP ?? 'ctf_frostline',
@@ -52,6 +72,7 @@ const server = new GameServer({
   // SERVICES_URL + SERVICES_KEY register the server with the online services (Sprint 8): it is
   // listed in the server browser and quick play, players join with tickets, results reach
   // profiles. SERVICES_KEY is the fleet key (official) or a community key (csk_...).
+  ...(agones ? { agones, onSessionOver: () => void shutdown('session over') } : {}),
   ...(process.env.SERVICES_URL && process.env.SERVICES_KEY
     ? {
         online: {

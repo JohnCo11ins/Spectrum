@@ -156,6 +156,34 @@ jobs:
           path: artifacts/
           if-no-files-found: ignore
 
+  deploy-check:
+    # Sprint 8: hosting config stays valid. Terraform formats and validates (no cloud access
+    # needed); every Kubernetes overlay renders and passes schema checks (Agones CRDs from the
+    # community schema catalog when present).
+    name: deploy-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Terraform format and validate
+        working-directory: deploy/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false
+          terraform validate
+      - name: Kubernetes manifests
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          for d in deploy/k8s/services deploy/k8s/regions/*; do
+            echo "== $d"
+            kubectl kustomize "$d" | ./kubeconform -strict -summary -ignore-missing-schemas \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          done
+      - name: Release script
+        run: shellcheck deploy/install-agones.sh
+
   server-image:
     # Linux dedicated server container builds and passes its health check
     name: server-image

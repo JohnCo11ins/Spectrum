@@ -1,0 +1,69 @@
+# One Agones fleet of match servers per region (the region overlays rename it spectrum-<region>,
+# which is what the services' allocator selects on). One match per GameServer.
+apiVersion: agones.dev/v1
+kind: Fleet
+metadata:
+  name: spectrum
+spec:
+  replicas: 4
+  scheduling: Packed
+  strategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: spectrum-server
+    spec:
+      ports:
+        - name: default
+          portPolicy: Dynamic
+          containerPort: 7777
+          protocol: TCP
+      health:
+        # The server pings every second from its game loop; three missed periods restart it.
+        initialDelaySeconds: 30
+        periodSeconds: 5
+        failureThreshold: 3
+      sdkServer:
+        logLevel: Info
+      template:
+        spec:
+          terminationGracePeriodSeconds: 30
+          containers:
+            - name: spectrum-server
+              image: spectrum-server
+              env:
+                - name: PORT
+                  value: '7777'
+                - name: MAP
+                  value: ctf_frostline
+                - name: BOTS
+                  value: '16'
+                - name: REGION
+                  value: unset
+                - name: SERVER_NAME
+                  value: Spectrum
+                - name: PUBLIC_ADDRESS_TEMPLATE
+                  valueFrom:
+                    configMapKeyRef:
+                      name: spectrum-game
+                      key: PUBLIC_ADDRESS_TEMPLATE
+                - name: SERVICES_URL
+                  valueFrom:
+                    configMapKeyRef:
+                      name: spectrum-game
+                      key: SERVICES_URL
+                - name: SERVICES_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: spectrum-game
+                      key: FLEET_KEY
+              resources:
+                # Measured (S08): a 32-player match averages under 1 ms of CPU per 16.7 ms tick.
+                # Request half a core, allow a full one for spikes. 64-player fleets double these.
+                requests:
+                  cpu: 500m
+                  memory: 256Mi
+                limits:
+                  cpu: 1000m
+                  memory: 512Mi

@@ -1,0 +1,26 @@
+# The services run in one "home" cluster (EU West); game fleets run in every region.
+# Secrets (spectrum-services, allocator-client) are created by the deploy pipeline, not stored here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: spectrum
+resources:
+  - deployment.yaml
+  - service.yaml
+  - pvc.yaml
+images:
+  - name: spectrum-services
+    newName: ghcr.io/johnco11ins/spectrum-services
+    newTag: 0.8.0-s08
+configMapGenerator:
+  - name: spectrum-services
+    literals:
+      - PORT=8080
+      - NODE_ENV=production
+      - PUBLIC_URL=https://api.spectrum.example
+      - ALLOWED_ORIGINS=https://play.spectrum.example
+      - ALLOWED_RETURNS=https://play.spectrum.example/
+      - AGONES_NAMESPACE=spectrum
+      - AGONES_FLEET_PREFIX=spectrum-
+      - GAME_ADDRESS_TEMPLATE=wss://{region}.play.spectrum.example/gs/{name}
+generatorOptions:
+  disableNameSuffixHash: true
