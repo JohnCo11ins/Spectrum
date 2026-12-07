@@ -31,6 +31,8 @@ export class OnlineMenu {
   readonly screen: Screen;
   /** A server to join was chosen (browser, quick play, or the party leader's pick). */
   onJoin: (p: { server: string; address: string }) => void = () => {};
+  /** Playing with a controller: quick play asks for the controller pool. */
+  usingPad: () => boolean = () => false;
 
   private account: Account | null = null;
   private party: PartyView | null = null;
@@ -320,7 +322,9 @@ export class OnlineMenu {
   private async quickPlay(): Promise<void> {
     this.note('Finding a match…');
     try {
-      this.place(await this.api.quickPlay(PROTOCOL_VERSION, this.regionSelect.value));
+      this.place(
+        await this.api.quickPlay(PROTOCOL_VERSION, this.regionSelect.value, this.usingPad()),
+      );
     } catch (e) {
       this.note(e instanceof Error ? e.message : 'no match', true);
     }

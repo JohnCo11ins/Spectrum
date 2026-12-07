@@ -159,6 +159,16 @@ export class PlayerViews {
     return out;
   }
 
+  /** Live players on a team as drawn this frame (command map). */
+  team(team: number): { id: number; x: number; z: number }[] {
+    const out: { id: number; x: number; z: number }[] = [];
+    for (const r of this.remotes.values()) {
+      const v = r.view;
+      if (v && v.p.team === team && v.p.alive) out.push({ id: v.p.id, x: v.x, z: v.z });
+    }
+    return out;
+  }
+
   /** Where a player is drawn this frame (effects, kill cam). */
   position(id: number, out: Vector3): Vector3 | null {
     const v = this.remotes.get(id)?.view;

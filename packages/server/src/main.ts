@@ -65,7 +65,11 @@ const server = new GameServer({
   // ADMIN_TOKEN=<long random string> turns on the admin API (docs/COMMUNITY_SERVER.md).
   ...(process.env.ADMIN_TOKEN ? { adminToken: process.env.ADMIN_TOKEN } : {}),
   // BOTS=32 fills empty slots with in-process bots that leave as people join.
-  bots: Number(process.env.BOTS ?? 0),
+  bots: Number(process.env.BOTS ?? (process.env.POOL === 'new' ? 16 : 0)),
+  // POOL=new: protected new-player server (bot fill on by default); POOL=controller.
+  ...(process.env.POOL === 'new' || process.env.POOL === 'controller'
+    ? { pool: process.env.POOL }
+    : {}),
   // RANGE=1: weapon and vehicle test range (target dummies, no match end; see range.ts).
   range: process.env.RANGE === '1',
   // STRUCTURES=0 leaves out generators, stations, turrets and sensors (netcode tests).

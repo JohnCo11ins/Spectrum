@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   Maps,
   isTrialMap,
@@ -21,9 +22,12 @@ import {
   Registry,
   TICKET_SEC,
   newServerId,
+  NEW_PLAYER_MATCHES,
+  POOLS,
   pickServer,
   publicServer,
   type Allocator,
+  type Pool,
   type Party,
   type ServerEntry,
   type ServerStatus,
@@ -151,6 +155,44 @@ function sameKey(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/** The matchmaking pool for a group: controller on request, new while everyone is new. */
+export function matchPool(controller: boolean, matches: number[]): Pool {
+  if (controller) return 'controller';
+  return matches.length > 0 && matches.every((m) => m < NEW_PLAYER_MATCHES) ? 'new' : 'standard';
+}
+
+/** Events the client's onboarding reporter may send (anything else is dropped). */
+const ONBOARDING_EVENTS = new Set([
+  'session_start',
+  'tutorial_start',
+  'tutorial_step',
+  'tutorial_done',
+  'tutorial_skip',
+  'match_start',
+  'match_end',
+]);
+
+/** An anonymous client id: the reporter's random UUID, or a placeholder. */
+function clientId(v: unknown): string {
+  return typeof v === 'string' && /^[\w-]{8,64}$/.test(v) ? v : 'unknown';
+}
+
+/**
+ * Group crashes by what went wrong and where: the message with numbers stripped, and the
+ * first stack frame without its line and column (builds move those).
+ */
+export function crashSignature(message: string, stack: string): string {
+  const msg = message.replace(/\d+/g, 'N').slice(0, 120);
+  const frame =
+    stack
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => l.startsWith('at ') || l.includes('@'))
+      ?.replace(/:\d+:\d+\)?$/, '')
+      .replace(/\?[^\s)]*/, '') ?? '';
+  return createHash('sha1').update(`${msg}|${frame}`).digest('hex').slice(0, 16);
+}
+
 /** Small per-key token bucket for sign-in, reports and other abusable endpoints. */
 class RateLimit {
   private buckets = new Map<string, { tokens: number; at: number }>();
@@ -199,6 +241,7 @@ function parseStatus(o: unknown): ServerStatus {
     phase: typeof s.phase === 'string' ? s.phase.slice(0, 16) : 'playing',
     secondsLeft: Math.max(0, Math.floor(Number(s.secondsLeft) || 0)),
     passworded: s.passworded === true,
+    pool: (POOLS as readonly unknown[]).includes(s.pool) ? (s.pool as Pool) : 'standard',
   };
 }
 
@@ -215,6 +258,7 @@ export class Services {
   private apiLimit = new RateLimit(240, 60);
   /** Replaying a run costs CPU: a few submissions a minute per player. */
   private trialLimit = new RateLimit(6, 3);
+  private alphaLimit = new RateLimit(30, 10);
   private trialMaps = new Map<string, LoadedMap>();
   /** Allocations in flight, by region and protocol (quick play waits on them). */
   private allocating = new Map<string, Promise<ServerEntry | null>>();
@@ -648,12 +692,21 @@ export class Services {
         const members = p ? p.members : [{ account: me.id, name: me.name }];
         const region = typeof body.region === 'string' ? body.region : undefined;
         const protocol = num(body.protocol, 'protocol');
-        const pick = () =>
+        // Pools: controller players (who asked for it) play together; a group where everyone
+        // is new plays in the protected new-player pool, falling back to standard when no
+        // new-player server has room. One veteran in the party: standard.
+        const pool = matchPool(
+          body.input === 'controller',
+          members.map((m) => this.store.stats(m.account).matches),
+        );
+        const pickIn = (pl: Pool) =>
           pickServer(this.registry, {
             ...(region ? { region } : {}),
             protocol,
             size: members.length,
+            pool: pl,
           });
+        const pick = () => pickIn(pool) ?? (pool === 'new' ? pickIn('standard') : null);
         let e = pick();
         // No room: scale up. Requests that arrive while a server is being allocated for their
         // region wait for it and fill it, rather than each allocating their own (a rush of
@@ -683,7 +736,7 @@ export class Services {
           if (acc) tickets.set(m.account, this.ticketFor(acc, e, p?.id ?? 0));
         }
         if (p) p.match = { server: e.id, address: e.address, tickets, at: Date.now() };
-        return { server: e.id, address: e.address, ticket: tickets.get(me.id) };
+        return { server: e.id, address: e.address, ticket: tickets.get(me.id), pool: e.pool };
       }
 
       // ---------------------------------------------------------------- parties
@@ -739,6 +792,66 @@ export class Services {
         });
         return { ok: true, report: id };
       }
+      // ---------------------------------------------------------------- closed alpha
+      case 'POST /onboarding': {
+        if (!this.alphaLimit.take(ip)) throw new HttpError(429, 'slow down');
+        const body = await readJson(req);
+        const client = clientId(body.client);
+        const events = (Array.isArray(body.events) ? body.events : [])
+          .slice(0, 50)
+          .flatMap((e: unknown) => {
+            const o = e as Record<string, unknown>;
+            const event = typeof o?.event === 'string' ? o.event : '';
+            if (!ONBOARDING_EVENTS.has(event)) return [];
+            const at = Number(o.at);
+            return [
+              {
+                event,
+                detail: typeof o.detail === 'string' ? o.detail.slice(0, 60) : '',
+                // Clients' clocks drift: keep what they say only if it is within a day of ours.
+                at: Number.isFinite(at) && Math.abs(at - Date.now()) < 86_400_000 ? at : Date.now(),
+              },
+            ];
+          });
+        this.store.addOnboarding(client, events);
+        return { ok: true, stored: events.length };
+      }
+      case 'POST /feedback': {
+        if (!this.alphaLimit.take(ip)) throw new HttpError(429, 'slow down');
+        const body = await readJson(req);
+        const text = str(body.text, 'text', 4000).trim();
+        if (text.length < 3) throw new HttpError(400, 'tell us a little more');
+        const me = bearer(req) ? this.user(req) : null;
+        const context = JSON.stringify(body.context ?? {}).slice(0, 8000);
+        return {
+          ok: true,
+          id: this.store.addFeedback(me?.id ?? null, clientId(body.client), text, context),
+        };
+      }
+      case 'POST /crash': {
+        if (!this.alphaLimit.take(ip)) throw new HttpError(429, 'slow down');
+        const body = await readJson(req);
+        const message = str(body.message, 'message', 500);
+        const stack = typeof body.stack === 'string' ? body.stack.slice(0, 4000) : '';
+        this.store.addCrash({
+          signature: crashSignature(message, stack),
+          client: clientId(body.client),
+          message,
+          stack,
+          build: typeof body.build === 'string' ? body.build.slice(0, 40) : '',
+        });
+        return { ok: true };
+      }
+      case 'GET /admin/onboarding':
+        this.admin(req);
+        return this.store.onboardingReport();
+      case 'GET /admin/feedback':
+        this.admin(req);
+        return { feedback: this.store.feedback() };
+      case 'GET /admin/crashes':
+        this.admin(req);
+        return this.store.crashReport(Number(url.searchParams.get('days') ?? 7) || 7);
+
       case 'GET /admin/reports':
         this.admin(req);
         return {

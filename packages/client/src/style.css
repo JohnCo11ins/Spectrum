@@ -1,4 +1,6 @@
 :root {
+  --hud-scale: 1;
+  --hud-opacity: 1;
   --sunflare: #ff8a1f;
   --tidewave: #19c8ff;
   --ink: #1b1f3b;
@@ -91,24 +93,35 @@ body {
 .muted {
   opacity: 0.65;
 }
+/* The crosshair is an SVG drawn from Settings (ui/crosshair.ts), centred on a zero-size box. */
 #crosshair {
   position: fixed;
   left: 50%;
   top: 50%;
-  width: 8px;
-  height: 8px;
-  margin: -4px 0 0 -4px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 2px rgba(27, 31, 59, 0.55);
+  width: 0;
+  height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   pointer-events: none;
 }
-/* Seeker lock: the crosshair grows a ring when an enemy is inside the missile's cone. */
-#crosshair.locked {
-  box-shadow:
-    0 0 0 9px rgba(255, 255, 255, 0.85),
-    0 0 0 11px rgba(27, 31, 59, 0.6);
+#crosshair svg {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  left: 0;
+  top: 0;
+}
+/* Seeker lock: a ring around the crosshair when an enemy is inside the missile's cone. */
+#crosshair.locked::after {
+  content: '';
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  left: -13px;
+  top: -13px;
   border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 2px rgba(27, 31, 59, 0.6);
 }
 #hud-move {
   position: fixed;
@@ -1370,4 +1383,206 @@ body.in-menu #hud-range {
   border-radius: 8px;
   padding: 6px 8px;
   user-select: all;
+}
+
+/* ---------------------------------------------------------------- Sprint 9 */
+/* HUD customisation (Settings → HUD): scale, opacity and hideable parts. */
+#hud,
+#hud-move,
+#hud-feed,
+#compass,
+#crosshair {
+  zoom: var(--hud-scale);
+  opacity: var(--hud-opacity);
+}
+body.no-killfeed #hud-feed,
+body.no-compass #compass,
+body.no-speed #hud-move {
+  display: none;
+}
+body.reduced-motion *,
+body.reduced-motion *::before,
+body.reduced-motion *::after {
+  animation-duration: 0.001s !important;
+  transition-duration: 0.001s !important;
+}
+.fe-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.fe-feedback {
+  min-height: 120px;
+  resize: vertical;
+  font: inherit;
+}
+.fe-xhair {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fe-xhair-preview {
+  height: 90px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(160deg, #8fd3ff, #d8f1ff 55%, #f4f7ff);
+}
+.fe-bind {
+  min-width: 150px;
+}
+/* Tutorial: a card at the top with the step, its hint and a progress bar. */
+.tut-card {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, 92vw);
+  padding: 14px 18px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--ink);
+  box-shadow: 0 6px 0 rgba(27, 31, 59, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 20;
+}
+.tut-title {
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: var(--sunflare);
+}
+.tut-text {
+  font-size: 18px;
+  font-weight: 700;
+}
+.tut-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(27, 31, 59, 0.12);
+  overflow: hidden;
+}
+.tut-bar-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--tidewave), var(--sunflare));
+  transition: width 0.2s;
+}
+/* Quick chat (Z): numbered lines on the left. */
+#quick-chat {
+  position: fixed;
+  left: 24px;
+  top: 34%;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.93);
+  color: var(--ink);
+  box-shadow: 0 5px 0 rgba(27, 31, 59, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 700;
+  z-index: 15;
+}
+.qc-title {
+  font-weight: 900;
+  color: var(--sunflare);
+  letter-spacing: 1px;
+}
+.qc-row.on {
+  color: var(--sunflare);
+}
+.qc-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+/* World pings: glyph, who and how far, pinned over the spot. */
+#pings {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.ping {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: -14px 0 0 -40px;
+  width: 80px;
+  text-align: center;
+  color: #fff;
+  font-weight: 800;
+  text-shadow: 0 2px 0 rgba(27, 31, 59, 0.7);
+}
+.ping-glyph {
+  font-size: 26px;
+  line-height: 1;
+}
+.ping-enemy .ping-glyph,
+.ping-danger .ping-glyph {
+  color: #ffd23f;
+}
+.ping-label,
+.ping-dist {
+  font-size: 11px;
+  white-space: nowrap;
+}
+body:not(.reduced-motion) .ping-glyph {
+  animation: ping-pop 0.5s ease-out;
+}
+@keyframes ping-pop {
+  from {
+    transform: scale(2.2);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+/* Command map (M). */
+#command-map {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 14px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--ink);
+  box-shadow: 0 8px 0 rgba(27, 31, 59, 0.3);
+  text-align: center;
+  z-index: 25;
+}
+#command-map canvas {
+  width: min(640px, 80vh, 92vw);
+  height: min(640px, 80vh, 92vw);
+  border-radius: 14px;
+  cursor: crosshair;
+  display: block;
+  margin: 6px 0;
+}
+.cm-title {
+  font-weight: 900;
+  font-size: 20px;
+  letter-spacing: 1px;
+}
+.cm-hint {
+  font-size: 12px;
+  opacity: 0.7;
+}
+/* Subtitles for the announcer. */
+#subtitle {
+  position: fixed;
+  left: 50%;
+  bottom: 120px;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: rgba(27, 31, 59, 0.78);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 800;
+  pointer-events: none;
+  z-index: 30;
 }

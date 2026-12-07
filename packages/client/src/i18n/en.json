@@ -50,6 +50,8 @@
   "ping.enemy": "Enemy spotted",
   "ping.here": "Go here",
   "ping.danger": "Danger",
+  "map.title": "Command map",
+  "map.hint": "Click to ping · M or Esc to close",
   "settings.language": "Language",
   "settings.fov": "Field of view",
   "settings.colorblind": "Colour-blind mode",

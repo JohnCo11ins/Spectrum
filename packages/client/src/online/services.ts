@@ -165,8 +165,13 @@ export class ServicesApi {
     return this.call('POST', '/join', { server });
   }
 
-  quickPlay(protocol: number, region: string): Promise<Placement> {
-    return this.call('POST', '/matchmaking/quickplay', { protocol, ...(region ? { region } : {}) });
+  /** `controller`: match in the controller pool (the only one where aim assist works). */
+  quickPlay(protocol: number, region: string, controller = false): Promise<Placement> {
+    return this.call('POST', '/matchmaking/quickplay', {
+      protocol,
+      ...(region ? { region } : {}),
+      ...(controller ? { input: 'controller' } : {}),
+    });
   }
 
   createParty(): Promise<PartyView> {

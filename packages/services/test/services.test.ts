@@ -2,10 +2,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import {
+  NEW_PLAYER_MATCHES,
   Registry,
   Services,
   ServicesLink,
+  Store,
   cleanName,
+  crashSignature,
+  matchPool,
   pickServer,
   signTicket,
   verifyTicket,
@@ -571,5 +575,122 @@ describe('community servers, results and fair play', () => {
     });
     expect(verifyTicket(k.keys.publicPem, t, 's1')).toMatchObject({ sub: 5, party: 3 });
     k.store.close();
+  });
+});
+
+describe('new-player and controller pools', () => {
+  it('new groups play in the new pool, one veteran means standard, controllers their own', () => {
+    expect(matchPool(false, [0, 3])).toBe('new');
+    expect(matchPool(false, [2, NEW_PLAYER_MATCHES])).toBe('standard');
+    expect(matchPool(true, [0])).toBe('controller');
+    const reg = new Registry();
+    const own = { community: false, owner: '', ownerId: 0 };
+    reg.upsert('std', status({ humans: 20 }), own);
+    reg.upsert('rookies', status({ humans: 4, pool: 'new' }), own);
+    reg.upsert('pads', status({ humans: 6, pool: 'controller' }), own);
+    expect(pickServer(reg, { protocol: 7, size: 1 })?.id).toBe('std');
+    expect(pickServer(reg, { protocol: 7, size: 1, pool: 'new' })?.id).toBe('rookies');
+    expect(pickServer(reg, { protocol: 7, size: 1, pool: 'controller' })?.id).toBe('pads');
+  });
+
+  it('quick play sends a brand-new account to the new-player server', async () => {
+    const { api, base, guest } = await boot();
+    for (const [id, pool] of [
+      ['gs-std', 'standard'],
+      ['gs-new', 'new'],
+    ] as const) {
+      const link = new ServicesLink({
+        url: base,
+        key: 'fleet-test',
+        id,
+        status: () => status({ pool, humans: pool === 'standard' ? 20 : 2 }),
+        accounts: () => [],
+      });
+      await link.start();
+      closers.push(() => link.stop());
+    }
+    const g = await guest('Rookie');
+    const q = await api('POST', '/matchmaking/quickplay', {
+      token: g.token,
+      body: { protocol: 7 },
+    });
+    expect(q.status).toBe(200);
+    expect(q.body).toMatchObject({ server: 'gs-new', pool: 'new' });
+  });
+});
+
+describe('closed alpha: onboarding, feedback, crashes', () => {
+  it('reports tutorial completion from anonymous clients and ignores unknown events', async () => {
+    const { api } = await boot();
+    const now = Date.now();
+    const send = (client: string, events: string[]) =>
+      api('POST', '/onboarding', {
+        body: { client, events: events.map((event) => ({ event, detail: 'walk', at: now })) },
+      });
+    expect(
+      (await send('client-aaaa', ['tutorial_start', 'tutorial_step', 'tutorial_done'])).body,
+    ).toMatchObject({ stored: 3 });
+    await send('client-bbbb', ['tutorial_start', 'tutorial_skip', 'rm -rf']);
+    await send('client-cccc', ['tutorial_start', 'tutorial_done']);
+    expect((await api('GET', '/admin/onboarding')).status).toBe(401);
+    const r = (await api('GET', '/admin/onboarding', { token: 'admin-test' })).body;
+    expect(r.tutorial).toMatchObject({ started: 3, finished: 2, skipped: 1 });
+    expect(r.tutorial.rate).toBeCloseTo(2 / 3);
+    expect(r.tutorial.reached.walk).toBe(1);
+  });
+
+  it('measures day-7 return over clients first seen at least a week ago', () => {
+    const store = new Store(':memory:');
+    const day = 86_400_000;
+    const t0 = 20_000 * day;
+    store.addOnboarding('back', [{ event: 'session_start', detail: '', at: t0 }]);
+    store.addOnboarding('back', [{ event: 'session_start', detail: '', at: t0 + 8 * day }]);
+    store.addOnboarding('gone', [{ event: 'session_start', detail: '', at: t0 }]);
+    store.addOnboarding('new', [{ event: 'session_start', detail: '', at: t0 + 9 * day }]);
+    const r = store.onboardingReport(20_010);
+    expect(r.retention).toEqual({ cohortClients: 2, returnedD7: 1, d7Rate: 0.5 });
+    store.close();
+  });
+
+  it('stores feedback and groups crashes by signature with an occurrence rate', async () => {
+    const { api } = await boot();
+    expect((await api('POST', '/feedback', { body: { text: 'ok' } })).status).toBe(400);
+    expect(
+      (
+        await api('POST', '/feedback', {
+          body: { client: 'client-aaaa', text: 'Skiing feels great', context: { map: 'x' } },
+        })
+      ).status,
+    ).toBe(200);
+    const fb = (await api('GET', '/admin/feedback', { token: 'admin-test' })).body.feedback;
+    expect(fb[0]).toMatchObject({ text: 'Skiing feels great', context: { map: 'x' } });
+
+    const now = Date.now();
+    for (let i = 0; i < 4; i++)
+      await api('POST', '/onboarding', {
+        body: { client: `client-${i}aaaa`, events: [{ event: 'session_start', at: now }] },
+      });
+    const crash = (client: string, line: number) =>
+      api('POST', '/crash', {
+        body: {
+          client,
+          message: `Cannot read properties of undefined (reading 'x') at tick ${line}`,
+          stack: `TypeError\n    at update (https://game/assets/main.js:1:${line})`,
+          build: 'test',
+        },
+      });
+    await crash('client-0aaaa', 100);
+    await crash('client-0aaaa', 200); // the same client again: counted once
+    await crash('client-1aaaa', 300);
+    const r = (await api('GET', '/admin/crashes', { token: 'admin-test' })).body;
+    expect(r.activeClients).toBe(4);
+    expect(r.crashes).toHaveLength(1);
+    expect(r.crashes[0]).toMatchObject({ clients: 2, occurrence: 0.5 });
+  });
+
+  it('crash signatures ignore numbers and line/column, not the function', () => {
+    const a = crashSignature('bad 12', 'Error\n at f (a.js:10:5)');
+    expect(crashSignature('bad 99', 'Error\n at f (a.js:80:1)')).toBe(a);
+    expect(crashSignature('bad 12', 'Error\n at g (a.js:10:5)')).not.toBe(a);
   });
 });

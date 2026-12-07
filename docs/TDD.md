@@ -474,6 +474,21 @@ Recorded here so every machine and CI runner builds the same thing. Upgrades are
   matches in-process (24 bots, Frostline, simulated time: 5 minutes of match in about 15 s). No
   personal data: players are not identified in the summary.
 
+- **Closed alpha (Sprint 9).** The client reports to the services, never to a third party:
+  - **Onboarding** (`POST /onboarding`, `client/src/online/onboarding.ts`): session start, tutorial
+    start, each step, finish or skip, batched and sent with `sendBeacon`. The id is a random UUID
+    in localStorage, not the account. `GET /admin/onboarding` gives the tutorial completion rate,
+    how far players get, and day-7 return: of the clients first seen at least a week ago, the share
+    seen again seven or more days later.
+  - **Crashes** (`POST /crash`): uncaught errors and rejections, once per message per session. The
+    services group them by signature (the message with numbers removed and the first stack frame
+    without line and column) and count each client once a day. `GET /admin/crashes?days=7` lists
+    signatures by occurrence: distinct clients that hit it over clients active in the window. Gate 4
+    wants none above 1%.
+  - **Feedback** (`POST /feedback`, the Feedback button): text plus build, map, quality tier and
+    browser. `GET /admin/feedback`.
+  - Review routine: docs/playtest/ALPHA.md.
+
 ## 12. Online services (Sprint 8)
 
 ### Pieces
@@ -576,3 +591,33 @@ work (interest management, the standard network tier at about $0.085/GB) saves m
 packing. At 64 players and 357 kbit/s the egress doubles: about $0.019 per player-hour. Spot
 nodes cut compute by about 60%, but a preemption ends the match.
 
+
+## 13. Sprint 9 systems
+
+- **Map variants.** `map@16`, `map@32` (the authored map) and `map@64`: the server moves the bases
+  and border (`variants` in the map JSON) and picks the variant from `maxPlayers`. Themes (frost,
+  ember, grove, dusk) are data in `client/src/render/themes.ts`: lighting, terrain colours,
+  scatter.
+- **Arena.** `ArenaGame extends CtfGame` (core `game/arena.ts`); rounds, freeze time, fixed loadouts
+  from `DT_ArenaLoadouts` (validated at load), no respawns in a live round. Round wins use the
+  captures field, so protocol and HUD carry it without new fields; a `round` event marks freeze,
+  live and end.
+- **Time trials.** A run is its input stream (9 bytes a tick). The services replay it against the
+  map (`verifyTrialRun`) and store the replayed time, so a forged time can't reach the board.
+  Developer ghosts are recorded by the autopilot (`npm run ghosts`).
+- **Pools.** A server's `POOL` (standard, new, controller) is in its heartbeat; quick play matches
+  in one pool (`matchPool`): controller on request, new while every member has fewer than 15
+  matches (falling back to standard when no new-player server has room). New-player servers fill
+  with 16 bots by default. The welcome tells the client the pool; aim assist checks it.
+- **Quick chat and pings** are JSON messages by key and position (`quick`, `mark`), relayed by the
+  game server to the sender's team: nothing to moderate, rate limited (chat's gate; one ping per
+  0.75 s), pings must be on the map.
+- **Localisation.** String tables in `client/src/i18n/*.json`; `t(key, vars)`; a test keeps every
+  table's keys and placeholders equal to English; `?lang=xx` is a pseudo-locale (accented, 40%
+  longer) to find untranslated or clipped text.
+- **Accessibility.** Colour-blind correction is a daltonise matrix (Viénot simulation in LMS)
+  applied to the canvas as an SVG filter; reduced motion turns off speed FOV, landing dip, camera
+  roll and CSS animation; the crosshair is an SVG drawn from settings; bindings are data
+  (`input/bindings.ts`).
+- **Audio.** Music is synthesised (`audio/music.ts`), so it ships no files; the announcer uses the
+  browser's speech synthesis in the player's language, with captions.

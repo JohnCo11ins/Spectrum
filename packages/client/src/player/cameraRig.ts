@@ -26,6 +26,8 @@ export class CameraRig {
   mode: ViewMode = 'first';
   /** Base FOV in degrees (Settings); speed adds CameraFeel.speedFov on top. */
   baseFov = CameraFeel.baseFov;
+  /** Accessibility: no speed FOV, landing dip or roll. */
+  reducedMotion = false;
   private fov = CameraFeel.baseFov;
   private roll = 0;
   private dip = 0;
@@ -76,7 +78,7 @@ export class CameraRig {
 
   private speedFov(dt: number, vel: Vector3, scale = 1): void {
     const speedKmh = vel.length() * 3.6;
-    const t = MathUtils.clamp(speedKmh / CameraFeel.fullSpeedKmh, 0, 1.2);
+    const t = this.reducedMotion ? 0 : MathUtils.clamp(speedKmh / CameraFeel.fullSpeedKmh, 0, 1.2);
     const targetFov = this.baseFov + CameraFeel.speedFov * scale * t * t * (3 - 2 * Math.min(t, 1));
     this.fov = MathUtils.damp(this.fov, targetFov, 4, dt);
     if (Math.abs(this.camera.fov - this.fov) > 0.01) {
@@ -87,6 +89,7 @@ export class CameraRig {
 
   /** Call when the player lands hard (impact speed in m/s). */
   kick(impact: number): void {
+    if (this.reducedMotion) return;
     this.dipVel -= Math.min(impact, 40) * CameraFeel.landingKick * 10;
   }
 
@@ -113,7 +116,7 @@ export class CameraRig {
       -CameraFeel.maxRoll,
       CameraFeel.maxRoll,
     );
-    this.roll = MathUtils.damp(this.roll, targetRoll, 6, dt);
+    this.roll = MathUtils.damp(this.roll, this.reducedMotion ? 0 : targetRoll, 6, dt);
 
     // Landing dip: a critically damped spring back to zero.
     // Semi-implicit Euler in small fixed substeps stays stable at any frame rate.

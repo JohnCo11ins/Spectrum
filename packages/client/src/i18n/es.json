@@ -50,6 +50,8 @@
   "ping.enemy": "Enemigo avistado",
   "ping.here": "Ve aquí",
   "ping.danger": "Peligro",
+  "map.title": "Mapa de mando",
+  "map.hint": "Haz clic para marcar · M o Esc para cerrar",
   "settings.language": "Idioma",
   "settings.fov": "Campo de visión",
   "settings.colorblind": "Modo daltónico",

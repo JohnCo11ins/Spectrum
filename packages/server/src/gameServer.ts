@@ -103,6 +103,7 @@ import {
   type InputRecording,
   type LoadedMap,
   type Loadout,
+  type MarkKind,
   type MatchMsg,
   type MoveWorld,
   type NetFlag,
@@ -111,6 +112,7 @@ import {
   type NetRow,
   type NetStructure,
   type Projectile,
+  type QuickKey,
   type ServerMsg,
   type Shot,
   type Target,
@@ -124,6 +126,9 @@ import {
 import { VehicleSystem, type Rider, type VehicleHost } from './vehicles.js';
 import { silentLogger, type Logger } from './log.js';
 import { Telemetry, type MatchSummary } from './telemetry.js';
+
+/** Matchmaking pools a server can belong to. */
+export type ServerPool = 'standard' | 'new' | 'controller';
 
 export interface GameServerOptions {
   port?: number;
@@ -152,6 +157,12 @@ export interface GameServerOptions {
   arena?: Partial<ArenaRules>;
   /** Maps in the end-of-match vote (default: every CTF map). */
   mapPool?: string[];
+  /**
+   * Matchmaking pool (Sprint 9): 'new' is the protected new-player pool (quick play sends
+   * accounts with few matches here; bots fill it), 'controller' the controller-only pool
+   * (the only servers where aim assist works). Default 'standard'.
+   */
+  pool?: ServerPool;
   /**
    * Leave out base structures (generators, stations, turrets, sensors; flags stay). The
    * network suite uses it to measure netcode alone: turrets near the spawns push targets
@@ -239,6 +250,8 @@ interface Client {
   /** performance.now() at join (vote-kick eligibility). */
   joinedAt: number;
   chat: ChatGate;
+  /** performance.now() of the last world ping. */
+  lastMark: number;
   /** Voice chat switched on. */
   voice: boolean;
 }
@@ -1647,6 +1660,7 @@ export class GameServer {
       ip: '',
       joinedAt: now,
       chat: new ChatGate(),
+      lastMark: 0,
       voice: false,
     };
   }
@@ -1845,6 +1859,10 @@ export class GameServer {
         return;
       case 'chat':
         return this.onChat(c, msg.text, msg.team);
+      case 'quick':
+        return this.onQuick(c, msg.key);
+      case 'mark':
+        return this.onMark(c, msg.x, msg.y, msg.z, msg.kind);
       case 'report':
         return this.onReport(c, msg.target, msg.reason);
       case 'votekick':
@@ -1910,6 +1928,8 @@ export class GameServer {
       loadout,
       match: this.matchMsg(this.clock.tick),
       mapPool: this.mapPool,
+      inputPool: this.opts.pool === 'controller' ? 'controller' : 'mixed',
+      ...(this.opts.pool === 'new' ? { newPlayers: true } : {}),
     });
     this.log.info('player joined', {
       id: c.id,
@@ -2181,6 +2201,26 @@ export class GameServer {
         this.send(o, { t: 'chat', from: c.id, text, team });
   }
 
+  /** Quick chat: a fixed line by key to the team, rate-limited like chat. */
+  private onQuick(c: Client, key: QuickKey): void {
+    if (!this.flags.get(FLAG_CHAT.name)) return;
+    if (c.chat.allow(`#q:${key}`, performance.now())) return;
+    for (const o of this.clients.values())
+      if (o.ready && o.ws && o.team === c.team) this.send(o, { t: 'quick', from: c.id, key });
+  }
+
+  /** A world ping to the team: at most one every 0.75 s per player. */
+  private onMark(c: Client, x: number, y: number, z: number, kind: MarkKind): void {
+    const now = performance.now();
+    if (now - c.lastMark < 750) return;
+    c.lastMark = now;
+    const half = this.world.terrain.size / 2;
+    if (Math.abs(x) > half || Math.abs(z) > half) return;
+    for (const o of this.clients.values())
+      if (o.ready && o.ws && o.team === c.team)
+        this.send(o, { t: 'mark', from: c.id, x, y, z, kind });
+  }
+
   /** Detection for input-rate cheats (the token bucket already blocks them; see fairPlay.ts). */
   private checkInputRates(): void {
     const now = performance.now();
@@ -2348,7 +2388,8 @@ export class GameServer {
       address: o.address,
       region: o.region,
       map: this.map.def.id,
-      mode: 'ctf',
+      mode: this.game instanceof ArenaGame ? 'arena' : 'ctf',
+      pool: this.opts.pool ?? 'standard',
       protocol: PROTOCOL_VERSION,
       version: BUILD_VERSION,
       humans: ready.filter((c) => !c.bot).length,

@@ -50,6 +50,8 @@
   "ping.enemy": "Ennemi repéré",
   "ping.here": "Allez ici",
   "ping.danger": "Danger",
+  "map.title": "Carte tactique",
+  "map.hint": "Cliquez pour signaler · M ou Échap pour fermer",
   "settings.language": "Langue",
   "settings.fov": "Champ de vision",
   "settings.colorblind": "Mode daltonien",

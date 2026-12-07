@@ -363,13 +363,17 @@ courses with developer ghosts and leaderboards.
 | Vehicle: change seat | 1 to 5 | - |
 | Loadout menu | B | Start |
 | Scoreboard | Tab (hold) | Back / Select (hold) |
-| Quick chat / ping | V / middle mouse | D-pad |
+| Quick chat / ping / command map | Z / F / M | D-pad up / left / right (in quick chat: up next line, down send) |
+| First / third person | V | - |
+| Respawn | R | - |
 | Chat / team chat (online) | Enter / Y | - |
 | Push to talk (team voice) | X (Settings: Z, Caps Lock, Left Alt) | - |
 | Vote yes / no (vote kick) | F9 / F10 | - |
 
-**Development keys** (grey-box builds only; they move to the options menu later): R respawn,
-V first/third person (GDD target: quick chat), F4 free camera, F1 slope bands, F2 net stats,
+Every keyboard and mouse action can be rebound (Settings → Key bindings, two keys each; a key does
+one thing, so binding it moves it off any other action).
+
+**Development keys:** F4 free camera, F1 slope bands, F2 net stats,
 F3 movement debug overlay, F6 network overlay, T tuning console (offline), G race your ghost on route
 maps (GDD target: grenade). Sprint 3 gave 1/2 back to weapon slots; offline, the armor class is now
 picked in the tuning console.
@@ -395,6 +399,33 @@ is a rare, deliberate action (popping off a crest), so it sits under a finger th
 - **Community servers:** players with an account can host their own servers with house rules
   (docs/COMMUNITY_SERVER.md). They are listed in the browser, marked as community, and their
   results don't count.
+
+## 7b. Front end, accessibility and team talk (Sprint 9)
+
+- **Main menu:** Tutorial (the first button until it has been finished or skipped), Play online,
+  Practice, Time trials, Store (placeholder: looks only, after launch), Settings, Controls,
+  Feedback. Profile, quick play, browser and parties are under Play online (7a).
+- **Settings:** language (English, French, German, Spanish); video (quality, FOV 65 to 120);
+  controls (sensitivity, invert, aim assist, key bindings); accessibility (colour-blind correction
+  for protanopia, deuteranopia and tritanopia; subtitles; reduced motion: no speed FOV, landing dip,
+  camera roll or UI animation); audio (master, effects, interface, ambience, music, announcer, voice);
+  HUD (scale, opacity, kill feed, compass, speedometer); crosshair editor (cross, dot, circle or
+  chevron; size, gap, thickness, colour, outline, centre dot) with a live preview.
+- **Aim assist** works only with a controller on controller-pool servers (quick play puts a
+  controller player there). Mouse players never meet it.
+- **Quick chat (Z):** ten fixed lines (Need help, Our flag is taken, Attacking, Defending, Carrier
+  here, Generator down, On my way, Thanks, Nice shot, Sorry) to the team, shown in each reader's
+  language.
+- **Ping (F):** marks the enemy under the crosshair, or the ground; teammates see it on screen,
+  on the compass and on the map for 8 seconds.
+- **Command map (M):** the map from above with bases, flags, teammates and pings; click to ping,
+  shift-click to mark danger.
+- **Announcer and music:** a line for every match event (flags, generators, match start and end,
+  rounds, mid-airs, double kills, last alive), spoken in the player's language and captioned when
+  subtitles are on; a menu theme and a match-start fanfare.
+- **New players:** the tutorial (walk, ski, jet, land on a downslope, lead a shot, grab a flag);
+  then quick play keeps an account in the protected new-player pool for its first 15 matches,
+  with bots filling the teams. A party with one experienced player goes to the standard pool.
 
 ## 8. Presentation
 

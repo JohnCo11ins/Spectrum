@@ -189,6 +189,9 @@ export class CombatFx {
     return null;
   }
 
+  /** One of our predicted discs hit something (direct: the target id, or -1). */
+  onPredictedImpact: (x: number, y: number, z: number, direct: number) => void = () => {};
+
   /** Predict shots our inputs just fired. */
   fire(shots: readonly Shot[]): void {
     for (const s of shots) {
@@ -208,6 +211,7 @@ export class CombatFx {
       if (!p || !p.alive) continue;
       const hit = stepProjectile(p, this.world, targets, dt);
       if (hit && !hit.expired) {
+        this.onPredictedImpact(hit.x, hit.y, hit.z, hit.direct);
         v.impactAt = new Vector3(hit.x, hit.y, hit.z);
         this.explosion(hit.x, hit.y, hit.z, WEAPONS[p.weapon]!.splashRadius);
         this.unmark(v);

@@ -69,7 +69,12 @@ import {
 import { Palette } from './render/palette.js';
 import { createSky } from './render/sky.js';
 import { createTerrain } from './render/terrain.js';
-import { t } from './i18n/index.js';
+import { browserLocale, setLocale, t } from './i18n/index.js';
+import { colorBlindFilter, crosshairSvg } from './ui/crosshair.js';
+import { Announcer } from './audio/announcer.js';
+import { Music } from './audio/music.js';
+import { CommandMap, Pings, QuickChat, quickLine, type MapIcon } from './ui/comms.js';
+import { loadBindings } from './input/bindings.js';
 import { applySceneTheme, themeFor } from './render/themes.js';
 import { createDressing } from './render/dressing.js';
 import { chooseQuality, saveQuality, type QualityTier } from './render/quality.js';
@@ -89,6 +94,13 @@ import { WindAudio } from './audio/wind.js';
 import { AudioEngine } from './audio/engine.js';
 import { TuningConsole } from './ui/tuning.js';
 import { RoutePanel } from './ui/routePanel.js';
+import { TutorialPanel } from './ui/tutorialPanel.js';
+import {
+  installCrashReporter,
+  onboarding,
+  sendFeedback as postFeedback,
+  setOnboardingEndpoint,
+} from './online/onboarding.js';
 import { DebugOverlay } from './ui/debugOverlay.js';
 import { CombatFx } from './render/combatFx.js';
 import { WeaponView } from './render/weaponView.js';
@@ -210,6 +222,8 @@ addEventListener('error', (e) => debug.errors.push(String(e.message)));
 const $ = (id: string) => document.getElementById(id)!;
 $('hud-build').textContent = `v${BUILD_VERSION}`;
 const settings = loadSettings();
+// Language before any UI is built: Settings, ?lang=, else the browser's.
+setLocale(params.get('lang') ?? (settings.language || browserLocale()));
 // The menus own the quality choice from Sprint 5; an older saved tier still counts.
 if (settings.quality) saveQuality(settings.quality);
 
@@ -260,7 +274,9 @@ const perf = params.has('perf') || params.has('flythrough') ? new PerfRecorder(r
 
 // ---------------------------------------------------------------- world
 const TICK_RATE = 60;
-const mapId = params.get('map') ?? 'ctf_frostline';
+// The tutorial runs offline on Proving Grounds.
+const tutorialMode = params.has('tutorial');
+const mapId = params.get('map') ?? (tutorialMode ? 'test_terrain' : 'ctf_frostline');
 let map = loadMap(mapDef(mapId) ?? Maps.ctf_frostline!);
 debug.map = map.def.id;
 let world = worldFromMap(map);
@@ -351,7 +367,7 @@ let killerName = '';
 
 // ---------------------------------------------------------------- player
 const useController = flags.get(FLAG_NEW_SKI.name);
-const offline = params.has('offline');
+const offline = params.has('offline') || tutorialMode;
 const armorParam = params.get('armor') as ArmorClass | null;
 let armor: ArmorClass = armorParam && ARMOR_CLASSES.includes(armorParam) ? armorParam : 'Medium';
 /**
@@ -362,12 +378,25 @@ const offlineLoadout = (a: ArmorClass): Loadout => ({ ...defaultLoadout(a), pack
 let loadout: Loadout = offline ? offlineLoadout(armor) : defaultLoadout(armor);
 let tuned = false;
 const controls = new Controls(canvas);
+controls.bindings = loadBindings();
 const spectator = new Spectator(camera, map.terrain, canvas);
 const rig = new CameraRig(camera, map.terrain);
 if (params.get('view') === 'third') rig.mode = 'third';
 const audio = new WindAudio();
 const sound = new AudioEngine();
+const music = new Music(
+  () => sound.ctx,
+  () => sound.output,
+);
+const announcer = new Announcer();
+/** Our kills in a row within 3 s (double kill), and the last-alive line once per round. */
+let lastKillAt = -1e9;
+let lastAliveSaid = false;
+let lastPhase = '';
 function startAudio(): void {
+  queueMicrotask(() => {
+    if (frontEnd.stack.has('main') && conn?.state !== 'connected') music.startMenu();
+  });
   audio.start(sound.start(), sound.bus('ambience'));
 }
 /** Fire sound per weapon (by name; unknown weapons use the disc launcher's). */
@@ -400,6 +429,34 @@ let deployedKey = '';
 /** Enemies our sensors spot (last snapshot). */
 let spottedCount = 0;
 let offlineSpawn = map.spawns.find((s) => s.team === 0)!.position;
+const TUTORIAL_DONE_KEY = 'spectrum.tutorialDone';
+const tutorial = tutorialMode
+  ? new TutorialPanel(
+      scene,
+      offlineSpawn,
+      (x, z) => world.terrain.sampleSmooth(x, z),
+      () => ({ keys: 'W A S D', ski: 'Space', jet: 'Right mouse / Shift' }),
+    )
+  : null;
+if (tutorial) {
+  onboarding('tutorial_start');
+  combatFx.onPredictedImpact = (x, y, z, direct) => tutorial.noteImpact(x, y, z, direct);
+  tutorial.onStep = (step, i) => onboarding('tutorial_step', `${i + 1}:${step}`);
+  tutorial.onDone = () => {
+    onboarding('tutorial_done');
+    try {
+      localStorage.setItem(TUTORIAL_DONE_KEY, '1');
+    } catch {
+      /* storage blocked */
+    }
+  };
+  tutorial.onSkip = () => {
+    onboarding('tutorial_skip', tutorial.logic.step ?? 'done');
+    params.delete('tutorial');
+    params.delete('map');
+    location.search = params.toString();
+  };
+}
 
 function createPlayer(
   spawn: readonly [number, number, number],
@@ -418,7 +475,9 @@ function createPlayer(
     {
       onTick: (input, state) => {
         routePanel?.tick(input, state, speedOf(state), armor, tuned);
-        combatFx.stepPredicted(enemyTargets(), 1 / TICK_RATE);
+        tutorial?.tick(state, 1 / TICK_RATE);
+        const drone = tutorial?.target();
+        combatFx.stepPredicted(drone ? [...enemyTargets(), drone] : enemyTargets(), 1 / TICK_RATE);
       },
       onShots: (shots) => onShots(shots),
       onTeleport: (state) => startAttempt(state),
@@ -534,10 +593,26 @@ function onGameEvent(e: GameEvent): void {
       const name = (id: number) => (id === me ? playerName : players.name(id));
       hud.killFeed(name(e.a), name(e.v), e.w, e.midair, mine);
       if (e.a === me && e.v !== me) {
+        const now = performance.now();
+        if (now - lastKillAt < 3000) announcer.say('announcer.doubleKill');
+        else if (e.midair) announcer.say('announcer.midair');
+        lastKillAt = now;
         rangeHud.kill();
         sound.play('sfx_ui_kill');
         hud.hit(true, true);
         debug.combat.kills++;
+      }
+      // Arena: the last of our team alive hears it once a round.
+      if (
+        matchHud.arena?.state === 'live' &&
+        !lastAliveSaid &&
+        e.v !== me &&
+        player?.predictor.sim.combat.alive &&
+        players.teamOf(e.v) === myTeam &&
+        players.team(myTeam).length === 0
+      ) {
+        lastAliveSaid = true;
+        announcer.say('announcer.lastAlive');
       }
       if (e.v === me) {
         killerName = e.a === me ? '' : players.name(e.a);
@@ -560,6 +635,16 @@ function onGameEvent(e: GameEvent): void {
       const bad = mine === (e.action === 'take' || e.action === 'capture');
       matchHud.toast(text[e.action], bad ? 'bad' : 'good');
       if (e.action !== 'drop') sound.play(bad ? 'sfx_ui_flag_bad' : 'sfx_ui_flag_good');
+      announcer.say(
+        (
+          {
+            take: 'announcer.flagTaken',
+            drop: 'announcer.flagDropped',
+            return: 'announcer.flagReturned',
+            capture: 'announcer.flagCaptured',
+          } as const
+        )[e.action],
+      );
       if (e.action === 'take') {
         const home = bases.flagStates()[e.team];
         if (home) sound.play('sfx_flag_alarm', eventPos.set(home.x, home.y, home.z));
@@ -585,6 +670,8 @@ function onGameEvent(e: GameEvent): void {
           'good',
         );
         sound.play('sfx_ui_flag_good');
+        lastAliveSaid = false;
+        announcer.say('announcer.roundStart', { n: e.round });
       } else if (e.state === 'live') {
         matchHud.toast(`<b>${esc(t('arena.fight'))}</b>`, 'good');
       } else {
@@ -600,11 +687,15 @@ function onGameEvent(e: GameEvent): void {
           e.winner === -1 ? '' : won ? 'good' : 'bad',
         );
         if (e.winner !== -1) sound.play(won ? 'sfx_ui_flag_good' : 'sfx_ui_flag_bad');
+        announcer.say(
+          e.winner === -1 ? 'announcer.draw' : won ? 'announcer.roundWon' : 'announcer.roundLost',
+        );
       }
       break;
     }
     case 'power':
       if (e.team === myTeam) sound.play(e.on ? 'sfx_ui_power_up' : 'sfx_ui_power_down');
+      announcer.say(e.on ? 'announcer.generatorUp' : 'announcer.generatorDown');
       matchHud.toast(
         `${e.team === myTeam ? 'Our' : 'Enemy'} base power ${e.on ? 'restored' : 'is DOWN: turrets and stations offline'}`,
         (e.team === myTeam) !== e.on ? 'bad' : 'good',
@@ -844,6 +935,19 @@ const servicesUrl =
   params.get('services') ??
   ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SERVICES_URL || '');
 const services = servicesUrl ? new ServicesApi(servicesUrl) : null;
+if (servicesUrl) {
+  setOnboardingEndpoint(servicesUrl);
+  installCrashReporter(BUILD_VERSION);
+}
+const sendFeedback = (text: string) =>
+  postFeedback(text, {
+    build: BUILD_VERSION,
+    map: debug.map,
+    tier: quality.tier,
+    online: conn?.state === 'connected',
+    ua: navigator.userAgent.slice(0, 160),
+  });
+onboarding('session_start', offline ? 'offline' : 'online');
 if (routePanel) {
   routePanel.services = services;
   routePanel.refreshBoard();
@@ -876,6 +980,7 @@ function setMap(id: string): void {
   });
   map = loadMap(mapDef(id)!);
   world = worldFromMap(map);
+  commandMap.setTerrain(world.terrain.size, (x, z) => world.terrain.sampleSmooth(x, z));
   deployedKey = '';
   theme = themeFor(map.def.theme);
   applySceneTheme(theme, { fog }, fill, sun);
@@ -995,7 +1100,12 @@ function connect(): void {
   c.onRoster = () => players.setRoster(c.roster);
   c.onSocial = (m) => {
     if (m.t === 'chat') chat.add(m);
-    else if (m.t === 'votekick') {
+    else if (m.t === 'quick')
+      chat.add({ t: 'chat', from: m.from, text: quickLine(m.key), team: true });
+    else if (m.t === 'mark') {
+      pings.add(m.x, m.y, m.z, m.kind, players.name(m.from));
+      void sound.play('sfx_ui_click', null, { rate: 1.5, gain: 0.7 });
+    } else if (m.t === 'votekick') {
       const before = voteBanner.open;
       voteBanner.set(m);
       if (!before && m.target >= 0) {
@@ -1019,7 +1129,12 @@ const frontEnd = new FrontEnd(settings, {
   server: serverUrl,
   build: `v${BUILD_VERSION}`,
   online: !!services,
+  bindings: controls.bindings,
+  tutorialDone: localStorage.getItem(TUTORIAL_DONE_KEY) === '1',
 });
+frontEnd.onBindings = (b) => (controls.bindings = b);
+frontEnd.onLanguage = () => location.reload();
+frontEnd.onFeedback = (text) => sendFeedback(text);
 
 // ---------------------------------------------------------------- online and social
 const people = {
@@ -1037,6 +1152,61 @@ const voice = new Voice(people.me, (to, kind, data) => conn?.send({ t: 'rtc', to
 voice.setVolume(settings.voiceVolume);
 mutes.onChange = (id, on) => voice.mute(id, on);
 chat.onSend = (text, team) => conn?.send({ t: 'chat', text, team });
+// Sprint 9 comms: quick chat (Z), pings (F), command map (M).
+const quickChat = new QuickChat();
+const pings = new Pings();
+const commandMap = new CommandMap();
+commandMap.setTerrain(world.terrain.size, (x, z) => world.terrain.sampleSmooth(x, z));
+quickChat.onSend = (key) => conn?.send({ t: 'quick', key });
+commandMap.onPing = (x, z, danger) =>
+  conn?.send({
+    t: 'mark',
+    x,
+    y: world.terrain.sampleSmooth(x, z),
+    z,
+    kind: danger ? 'danger' : 'here',
+  });
+// Quick chat takes the number keys while open (before the game sees them).
+addEventListener(
+  'keydown',
+  (e) => {
+    if (quickChat.key(e.code)) {
+      e.preventDefault();
+      e.stopPropagation();
+    } else if (commandMap.open && e.code === 'Escape') {
+      commandMap.toggle(false);
+      e.stopPropagation();
+    }
+  },
+  true,
+);
+/** Ping where we aim: an enemy within 4 degrees, else the ground (800 m at most). */
+function pingAim(): void {
+  if (!player || !conn?.welcome) return;
+  const st = player.state;
+  const [lx, ly, lz] = viewDir(controls.yaw, controls.pitch);
+  const ey = st.py + player.params.eyeHeight;
+  for (const p of players.targets(players.myTeam)) {
+    const dx = p.x - st.px;
+    const dy = p.y + p.height * 0.5 - ey;
+    const dz = p.z - st.pz;
+    const d = Math.hypot(dx, dy, dz);
+    if (p.alive && d > 1 && d < 400 && (dx * lx + dy * ly + dz * lz) / d >= ASSIST_CONE) {
+      conn.send({ t: 'mark', x: p.x, y: p.y, z: p.z, kind: 'enemy' });
+      return;
+    }
+  }
+  for (let d = 2; d < 800; d += 2) {
+    const x = st.px + lx * d;
+    const y = ey + ly * d;
+    const z = st.pz + lz * d;
+    const g = world.terrain.sampleSmooth(x, z);
+    if (y <= g) {
+      conn.send({ t: 'mark', x, y: g, z, kind: 'here' });
+      return;
+    }
+  }
+}
 chat.onClose = () => {
   if (!document.pointerLockElement && !frontEnd.stack.open && !controls.usingPad)
     void canvas.requestPointerLock();
@@ -1070,6 +1240,7 @@ if (onlineMenu) {
     params.set('server', p.address);
     location.search = params.toString();
   };
+  onlineMenu.usingPad = () => controls.usingPad;
   frontEnd.onOnline = () => frontEnd.stack.push(onlineMenu.screen);
   // Back from a provider's sign-in page: straight to the online screen.
   if (signInError !== null || services!.signedIn) {
@@ -1128,6 +1299,9 @@ frontEnd.stack.onSound = (kind) =>
     gain: kind === 'move' ? 0.5 : 1,
   });
 frontEnd.stack.onChange = (top) => {
+  // Menu music on the main menu (and screens above it) while not in a match.
+  if (frontEnd.stack.has('main') && conn?.state !== 'connected') music.startMenu();
+  else if (!top) music.stop();
   debug.ui.screen = top?.name ?? '';
   document.body.classList.toggle('in-menu', frontEnd.stack.has('main'));
 };
@@ -1151,6 +1325,17 @@ frontEnd.onPlay = () => {
     return;
   }
   play();
+};
+frontEnd.onTutorial = () => {
+  params.set('tutorial', '1');
+  params.delete('map');
+  location.search = params.toString();
+};
+frontEnd.onTrials = (course) => {
+  params.delete('tutorial');
+  params.set('offline', '1');
+  params.set('map', course);
+  location.search = params.toString();
 };
 frontEnd.onPractice = () => {
   if (offline) params.delete('offline');
@@ -1179,7 +1364,46 @@ function applySettings(s: Settings, key?: keyof Settings): void {
   if (key === 'quality' && s.quality) saveQuality(s.quality as QualityTier);
   if (key === 'voice') void syncVoice();
   if (key === 'voiceVolume') voice.setVolume(s.voiceVolume);
+  // Sprint 9: accessibility and HUD.
+  music.setVolume(s.music); // through the master bus
+  announcer.volume = s.announcer * s.master;
+  announcer.subtitles = s.subtitles;
+  rig.reducedMotion = s.reducedMotion;
+  document.body.classList.toggle('reduced-motion', s.reducedMotion);
+  canvas.style.filter = colorBlindFilter(s.colorBlind);
+  crosshair.innerHTML = crosshairSvg(s.crosshair);
+  const root = document.documentElement.style;
+  root.setProperty('--hud-scale', String(s.hudScale));
+  root.setProperty('--hud-opacity', String(s.hudOpacity));
+  document.body.classList.toggle('no-killfeed', !s.hudKillFeed);
+  document.body.classList.toggle('no-compass', !s.hudCompass);
+  document.body.classList.toggle('no-speed', !s.hudSpeed);
 }
+/**
+ * Aim assist (controller only, controller-pool servers only): the right stick slows by up to
+ * 60% while an enemy is within 4 degrees of the crosshair. Never on mouse.
+ */
+const ASSIST_CONE = Math.cos((4 * Math.PI) / 180);
+controls.aimFriction = () => {
+  if (!settings.aimAssist || !controls.usingPad || conn?.welcome?.inputPool !== 'controller')
+    return 0;
+  const st = player?.state;
+  if (!st || spectating) return 0;
+  const [lx, ly, lz] = viewDir(controls.yaw, controls.pitch);
+  const ey = st.py + player!.params.eyeHeight;
+  let best = 0;
+  for (const p of players.targets(players.myTeam)) {
+    if (!p.alive) continue;
+    const dx = p.x - st.px;
+    const dy = p.y + p.height * 0.5 - ey;
+    const dz = p.z - st.pz;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 1 || d > 150) continue;
+    const c = (dx * lx + dy * ly + dz * lz) / d;
+    if (c >= ASSIST_CONE) best = Math.max(best, (c - ASSIST_CONE) / (1 - ASSIST_CONE));
+  }
+  return 0.6 * best;
+};
 const hints = bind(
   h('div', {
     id: 'hud-hints',
@@ -1236,22 +1460,22 @@ function handleKeys(): void {
         conn?.send({ t: 'vehicle', kind: k });
         vehicleHud.note(`Requesting a ${VEHICLE_NAMES[k]}…`);
       }
-    if (controls.take('Escape') || controls.take('KeyE') || !padInReach())
+    if (controls.take('Escape') || controls.takeAction('use') || !padInReach())
       vehicleHud.showMenu(false);
   } else if (
     !menu.visible &&
     player &&
     conn &&
     padInReach() &&
-    (controls.take('KeyE') || controls.take('Pad2'))
+    (controls.takeAction('use') || controls.take('Pad2'))
   ) {
     vehicleHud.showMenu(true, disabledVehicles, teamVehicleCounts());
   }
   debug.vehicles.menuOpen = vehicleHud.menuOpen;
   if (!menu.visible && player && conn) {
-    if (controls.take('KeyB')) openMenu(stationInReach());
-    if ((controls.take('KeyE') || controls.take('Pad2')) && stationInReach()) openMenu(true);
-    if (controls.take('KeyQ') || controls.take('Pad4')) conn.send({ t: 'deploy' });
+    if (controls.takeAction('loadout')) openMenu(stationInReach());
+    if ((controls.takeAction('use') || controls.take('Pad2')) && stationInReach()) openMenu(true);
+    if (controls.takeAction('deploy') || controls.take('Pad4')) conn.send({ t: 'deploy' });
   }
   if (controls.take('F1')) {
     flags.set(FLAG_SLOPE_BANDS.name, !flags.get(FLAG_SLOPE_BANDS.name));
@@ -1276,8 +1500,18 @@ function handleKeys(): void {
       controls.pitch = spectator.pitch;
     }
   }
-  if (controls.take('KeyV')) rig.toggle();
-  if (controls.take('KeyR')) respawn();
+  if (controls.takeAction('view')) rig.toggle();
+  if (quickChat.open && controls.usingPad) {
+    // Controller: D-pad up cycles the lines, D-pad down sends.
+    if (controls.take('Pad12')) quickChat.next();
+    if (controls.take('Pad13')) quickChat.sendSelected();
+  } else if (controls.takeAction('quickChat') && conn?.welcome) quickChat.toggle();
+  if (controls.takeAction('ping')) pingAim();
+  if (controls.takeAction('map')) {
+    commandMap.toggle();
+    if (commandMap.open) document.exitPointerLock();
+  }
+  if (controls.takeAction('respawn')) respawn();
   if (controls.take('KeyG') && routePanel) routePanel.ghostEnabled = !routePanel.ghostEnabled;
   if (controls.take('KeyT') && tuning) {
     tuning.toggle();
@@ -1304,13 +1538,37 @@ function updateMatchHud(dt: number): void {
   const serverNow = players.clock.ready ? players.clock.now(performance.now()) : (m?.tick ?? 0);
   const secondsLeft = m ? (m.ticksLeft - (serverNow - m.tick)) / TICK_RATE : 0;
   matchHud.updateBar(m, secondsLeft, bases.flagStates(), myTeam, TEAM_NAMES);
+  const phase = m?.phase ?? '';
+  if (phase !== lastPhase) {
+    if (phase === 'playing' && lastPhase === 'warmup') {
+      music.sting();
+      announcer.say('announcer.matchStart');
+    } else if (phase === 'ended' && lastPhase) {
+      const w = m?.winner ?? -1;
+      announcer.say(
+        w === -1 ? 'announcer.draw' : w === myTeam ? 'announcer.victory' : 'announcer.defeat',
+      );
+    }
+    lastPhase = phase;
+  }
   const yaw = spectating ? spectator.yaw : controls.yaw;
   matchHud.updateCompass(
     yaw,
     spectating ? camera.position.x : st.px,
     spectating ? camera.position.z : st.pz,
-    MatchHud.markers(bases.flagStates(), bases.list(), myTeam),
+    [...MatchHud.markers(bases.flagStates(), bases.list(), myTeam), ...pings.compass()],
   );
+  pings.update(camera, camera.position, innerWidth, innerHeight);
+  if (commandMap.open) {
+    const icons: MapIcon[] = [];
+    for (const s of bases.list())
+      icons.push({ x: s.x, z: s.z, color: s.team === myTeam ? '#19c8ff' : '#ff8a1f', r: 3 });
+    for (const p of players.team(myTeam)) icons.push({ x: p.x, z: p.z, color: '#19c8ff', r: 5 });
+    for (const f of bases.flagStates())
+      icons.push({ x: f.x, z: f.z, color: f.team === myTeam ? '#19c8ff' : '#ff8a1f', glyph: '⚑' });
+    for (const p of pings.compass()) icons.push({ x: p.x, z: p.z, color: p.color, glyph: p.glyph });
+    commandMap.draw(icons, { x: st.px, z: st.pz, yaw: controls.yaw });
+  }
   matchHud.updateDamage(dt, yaw);
   const carrying = bases
     .flagStates()
@@ -1330,7 +1588,7 @@ function updateMatchHud(dt: number): void {
                 ? 'You have the flag: get it home!'
                 : '',
   );
-  const showBoard = controls.held('Tab') || controls.padHeld(8) || m?.phase === 'ended';
+  const showBoard = controls.down('scores') || controls.padHeld(8) || m?.phase === 'ended';
   const pool = conn!.welcome!.mapPool;
   matchHud.showScoreboard(
     showBoard,
@@ -1651,6 +1909,7 @@ function frame(): void {
   if (spectating && !flythrough) spectator.update(dt);
   updateMatchHud(dt);
   routePanel?.update(dt);
+  tutorial?.update(dt);
   players.update(dt);
   vehicles.update(dt, players.renderTick(), player ? player.renderVehicle() : null);
   players.placeSeated((id, out) => vehicles.seat(id, out));

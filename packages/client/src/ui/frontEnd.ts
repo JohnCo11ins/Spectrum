@@ -1,12 +1,33 @@
 import { QUALITY_TIERS, type QualityTier } from '../render/quality.js';
 import { Bound, ScreenStack, h, type Screen } from './framework.js';
 import {
+  ACTIONS,
+  ACTION_LABELS,
+  bindingLabel,
+  rebind,
+  saveBindings,
+  DEFAULT_BINDINGS,
+  type Action,
+  type Bindings,
+} from '../input/bindings.js';
+import { LOCALES, LOCALE_NAMES, t } from '../i18n/index.js';
+import { crosshairSvg } from './crosshair.js';
+import {
+  COLOR_BLIND_MODES,
+  CROSSHAIR_STYLES,
+  DEFAULT_CROSSHAIR,
   PUSH_TO_TALK_KEYS,
   SETTING_RANGES,
   cleanName,
   saveSettings,
   type Settings,
 } from './settings.js';
+
+/** Time-trial courses on the front end (map id, label). */
+export const TRIAL_COURSES: [string, string][] = [
+  ['route_timer', 'Frostline Valley'],
+  ['trial_canyon', 'Duskreach Canyon'],
+];
 
 const QUALITY_LABEL: Record<QualityTier, string> = {
   low: 'Low (integrated graphics)',
@@ -16,6 +37,7 @@ const QUALITY_LABEL: Record<QualityTier, string> = {
 };
 
 const CONTROLS: [string, string][] = [
+  ['Rebind keys', 'Settings → Key bindings'],
   ['Look', 'Mouse · right stick'],
   ['Move', 'WASD · left stick'],
   ['Ski (hold)', 'Space · A'],
@@ -54,6 +76,10 @@ export class FrontEnd {
   readonly pause: Screen;
   readonly settingsScreen: Screen;
   readonly controls: Screen;
+  readonly trials: Screen;
+  readonly store: Screen;
+  readonly feedback: Screen;
+  private bindings?: Screen;
   private readonly status = new Bound(h('div', { class: 'fe-status' }));
   private readonly error = new Bound(h('div', { class: 'fe-error' }));
   private readonly nameInput: HTMLInputElement;
@@ -74,6 +100,16 @@ export class FrontEnd {
   /** Online services are configured: open the online screen. */
   onOnline: () => void = () => {};
   onPlayers: () => void = () => {};
+  /** Start the interactive tutorial (offline). */
+  onTutorial: () => void = () => {};
+  /** Run a time-trial course (a route map id). */
+  onTrials: (course: string) => void = () => {};
+  /** Send closed-alpha feedback; resolves true when it arrived. */
+  onFeedback: (text: string) => Promise<boolean> = async () => false;
+  /** Key bindings changed (already saved). */
+  onBindings: (b: Bindings) => void = () => {};
+  /** Language changed: main.ts reloads so every string is redrawn. */
+  onLanguage: (code: string) => void = () => {};
 
   constructor(
     readonly settings: Settings,
@@ -81,6 +117,10 @@ export class FrontEnd {
       offline: boolean;
       /** The quality tier running now (a change applies after a restart). */
       tier: QualityTier;
+      /** Current key bindings (edited in place by the rebind screen). */
+      bindings: Bindings;
+      /** The tutorial has been finished (or skipped) on this browser. */
+      tutorialDone: boolean;
       name: string;
       server: string;
       build: string;
@@ -115,7 +155,10 @@ export class FrontEnd {
           'div',
           { class: 'fe-card' },
           h('label', { class: 'fe-field' }, h('span', { text: 'Name' }), this.nameInput),
-          ctx.online ? btn('Play online', () => this.onOnline(), 'primary') : null,
+          ctx.tutorialDone ? null : btn(t('menu.tutorial'), () => this.onTutorial(), 'primary'),
+          ctx.online
+            ? btn(t('menu.playOnline'), () => this.onOnline(), ctx.tutorialDone ? 'primary' : '')
+            : null,
           ctx.offline || ctx.online
             ? null
             : h('label', { class: 'fe-field' }, h('span', { text: 'Server' }), this.serverInput),
@@ -124,11 +167,19 @@ export class FrontEnd {
             : btn(
                 ctx.offline ? 'Practice' : 'Play',
                 () => this.play(),
-                ctx.online ? '' : 'primary',
+                ctx.online || !ctx.tutorialDone ? '' : 'primary',
               ),
           btn(ctx.offline ? 'Play online' : 'Practice offline', () => this.onPractice()),
-          btn('Settings', () => this.stack.push(this.settingsScreen)),
-          btn('Controls', () => this.stack.push(this.controls)),
+          h(
+            'div',
+            { class: 'fe-grid' },
+            ctx.tutorialDone ? btn(t('menu.tutorial'), () => this.onTutorial()) : null,
+            btn(t('menu.timeTrials'), () => this.stack.push(this.trials)),
+            btn(t('menu.store'), () => this.stack.push(this.store)),
+            btn(t('menu.settings'), () => this.stack.push(this.settingsScreen)),
+            btn('Controls', () => this.stack.push(this.controls)),
+            btn(t('menu.feedback'), () => this.stack.push(this.feedback)),
+          ),
           this.status.el,
           this.error.el,
         ),
@@ -155,6 +206,7 @@ export class FrontEnd {
           this.pausePlayers,
           btn('Settings', () => this.stack.push(this.settingsScreen)),
           btn('Controls', () => this.stack.push(this.controls)),
+          btn(t('menu.feedback'), () => this.stack.push(this.feedback)),
           btn('Main menu', () => this.onMainMenu()),
         ),
       ),
@@ -192,7 +244,78 @@ export class FrontEnd {
         ),
       ),
     };
+    this.trials = {
+      name: 'trials',
+      root: h(
+        'div',
+        { class: 'fe-screen' },
+        h(
+          'div',
+          { class: 'fe-card' },
+          h('div', { class: 'fe-title', text: t('trials.title') }),
+          h('p', {
+            class: 'fe-note',
+            text: 'Race the developer ghost, then your own. Signed-in best times go on the leaderboard.',
+          }),
+          ...TRIAL_COURSES.map(([id, label]) => btn(label, () => this.onTrials(id))),
+          btn('Back', () => this.stack.pop()),
+        ),
+      ),
+    };
+    this.store = {
+      name: 'store',
+      root: h(
+        'div',
+        { class: 'fe-screen' },
+        h(
+          'div',
+          { class: 'fe-card' },
+          h('div', { class: 'fe-title', text: t('menu.store') }),
+          h('p', { class: 'fe-note', text: t('store.soon') }),
+          btn('Back', () => this.stack.pop()),
+        ),
+      ),
+    };
+    this.feedback = { name: 'feedback', root: this.buildFeedback() };
     this.stack.push(this.main);
+  }
+
+  private buildFeedback(): HTMLElement {
+    const text = h('textarea', {
+      class: 'ui-item ui-input fe-feedback',
+      maxlength: '2000',
+      rows: '6',
+      placeholder: t('feedback.placeholder'),
+      'aria-label': t('feedback.title'),
+    });
+    const note = new Bound(h('div', { class: 'fe-status' }));
+    const send = btn(
+      t('feedback.send'),
+      () => {
+        const body = text.value.trim();
+        if (body.length < 3) return;
+        send.disabled = true;
+        void this.onFeedback(body).then((ok) => {
+          send.disabled = false;
+          if (ok) text.value = '';
+          note.text(ok ? t('feedback.thanks') : 'Could not send. Try again in a moment.');
+        });
+      },
+      'primary',
+    );
+    return h(
+      'div',
+      { class: 'fe-screen' },
+      h(
+        'div',
+        { class: 'fe-card' },
+        h('div', { class: 'fe-title', text: t('feedback.title') }),
+        text,
+        send,
+        note.el,
+        btn('Back', () => this.stack.pop()),
+      ),
+    );
   }
 
   /** Name the player typed (cleaned). */
@@ -287,7 +410,17 @@ export class FrontEnd {
         on: { click: () => this.onRestart() },
       }),
     );
-    const check = (label: string, key: 'invertY' | 'hints' | 'voice') => {
+    type BoolKey =
+      | 'invertY'
+      | 'hints'
+      | 'voice'
+      | 'subtitles'
+      | 'reducedMotion'
+      | 'aimAssist'
+      | 'hudKillFeed'
+      | 'hudCompass'
+      | 'hudSpeed';
+    const check = (label: string, key: BoolKey) => {
       const input = h('input', {
         class: 'ui-item ui-check',
         type: 'checkbox',
@@ -312,6 +445,27 @@ export class FrontEnd {
       s.pushToTalk = ptt.value;
       changed('pushToTalk');
     });
+    const select = <K extends 'language' | 'colorBlind'>(
+      label: string,
+      key: K,
+      options: [string, string][],
+    ) => {
+      const el = h(
+        'select',
+        { class: 'ui-item ui-select', 'aria-label': label, data: { setting: key } },
+        ...options.map(([v, l]) => h('option', { value: v, text: l, selected: v === s[key] })),
+      );
+      el.addEventListener('change', () => {
+        (s as Record<K, string>)[key] = el.value;
+        changed(key);
+      });
+      return h('label', { class: 'fe-row' }, h('span', { text: label }), el);
+    };
+    const language = select(t('settings.language'), 'language', [
+      ['', 'Browser default'],
+      ...LOCALES.map((c): [string, string] => [c, LOCALE_NAMES[c]]),
+    ]);
+    language.querySelector('select')!.addEventListener('change', () => this.onLanguage(s.language));
     return h(
       'div',
       { class: 'fe-screen' },
@@ -319,6 +473,7 @@ export class FrontEnd {
         'div',
         { class: 'fe-card wide' },
         h('div', { class: 'fe-title', text: 'Settings' }),
+        language,
         h('div', { class: 'fe-section', text: 'Video' }),
         h('label', { class: 'fe-row' }, h('span', { text: 'Quality' }), quality),
         this.restartNote.el,
@@ -326,19 +481,194 @@ export class FrontEnd {
         h('div', { class: 'fe-section', text: 'Controls' }),
         slider('Mouse sensitivity', 'sensitivity', (v) => `${v.toFixed(2)}×`),
         check('Invert mouse Y', 'invertY'),
+        check(t('settings.aimAssist'), 'aimAssist'),
+        btn(t('settings.bindings'), () =>
+          this.stack.push((this.bindings ??= this.bindingsScreen())),
+        ),
+        h('div', { class: 'fe-section', text: 'Accessibility' }),
+        select(
+          t('settings.colorblind'),
+          'colorBlind',
+          COLOR_BLIND_MODES.map((m): [string, string] => [
+            m,
+            t(`settings.colorblind.${m}` as const),
+          ]),
+        ),
+        check(t('settings.subtitles'), 'subtitles'),
+        check(t('settings.reducedMotion'), 'reducedMotion'),
         h('div', { class: 'fe-section', text: 'Audio' }),
         slider('Master', 'master', pct),
         slider('Effects', 'sfx', pct),
         slider('Interface', 'ui', pct),
         slider('Wind and ambience', 'ambience', pct),
+        slider('Music', 'music', pct),
+        slider('Announcer', 'announcer', pct),
         h('div', { class: 'fe-section', text: 'Team voice' }),
         check('Team voice (microphone)', 'voice'),
         h('label', { class: 'fe-row' }, h('span', { text: 'Push to talk' }), ptt),
         slider('Voice volume', 'voiceVolume', pct),
         h('div', { class: 'fe-section', text: 'Interface' }),
         check('Show control hints', 'hints'),
+        h('div', { class: 'fe-section', text: t('settings.hud') }),
+        slider('HUD scale', 'hudScale', pct),
+        slider('HUD opacity', 'hudOpacity', pct),
+        check('Kill feed', 'hudKillFeed'),
+        check('Compass', 'hudCompass'),
+        check('Speedometer', 'hudSpeed'),
+        h('div', { class: 'fe-section', text: t('settings.crosshair') }),
+        this.crosshairEditor(changed),
         btn('Back', () => this.stack.pop()),
       ),
     );
+  }
+
+  private crosshairEditor(changed: (key: keyof Settings) => void): HTMLElement {
+    const c = this.settings.crosshair;
+    const preview = h('div', { class: 'fe-xhair-preview', 'aria-hidden': 'true' });
+    const draw = () => {
+      preview.innerHTML = crosshairSvg(c);
+      changed('crosshair');
+    };
+    const style = h(
+      'select',
+      { class: 'ui-item ui-select', 'aria-label': 'Crosshair style' },
+      ...CROSSHAIR_STYLES.map((v) => h('option', { value: v, text: v, selected: v === c.style })),
+    );
+    style.addEventListener('change', () => {
+      c.style = style.value as typeof c.style;
+      draw();
+    });
+    const num = (label: string, key: 'size' | 'gap' | 'thickness', lo: number, hi: number) => {
+      const input = h('input', {
+        class: 'ui-item ui-range',
+        type: 'range',
+        min: String(lo),
+        max: String(hi),
+        step: '1',
+        value: String(c[key]),
+        'aria-label': label,
+      });
+      input.addEventListener('input', () => {
+        c[key] = Number(input.value);
+        draw();
+      });
+      return h('label', { class: 'fe-row' }, h('span', { text: label }), input);
+    };
+    const color = h('input', {
+      class: 'ui-item',
+      type: 'color',
+      value: c.color,
+      'aria-label': 'Crosshair colour',
+    });
+    color.addEventListener('input', () => {
+      c.color = color.value;
+      draw();
+    });
+    const flag = (label: string, key: 'outline' | 'dot') => {
+      const input = h('input', {
+        class: 'ui-item ui-check',
+        type: 'checkbox',
+        checked: c[key],
+        'aria-label': label,
+      });
+      input.addEventListener('change', () => {
+        c[key] = input.checked;
+        draw();
+      });
+      return h('label', { class: 'fe-row' }, h('span', { text: label }), input);
+    };
+    preview.innerHTML = crosshairSvg(c);
+    return h(
+      'div',
+      { class: 'fe-xhair' },
+      preview,
+      h('label', { class: 'fe-row' }, h('span', { text: 'Style' }), style),
+      num('Size', 'size', 1, 30),
+      num('Gap', 'gap', 0, 20),
+      num('Thickness', 'thickness', 1, 6),
+      h('label', { class: 'fe-row' }, h('span', { text: 'Colour' }), color),
+      flag('Outline', 'outline'),
+      flag('Centre dot', 'dot'),
+      btn('Reset crosshair', () => {
+        Object.assign(c, DEFAULT_CROSSHAIR);
+        style.value = c.style;
+        color.value = c.color;
+        draw();
+      }),
+    );
+  }
+
+  /** Key bindings: click an action, press a key or mouse button (Esc cancels). */
+  private bindingsScreen(): Screen {
+    const b = this.ctx.bindings;
+    const cells = new Map<Action, HTMLButtonElement>();
+    let waiting: Action | null = null;
+    const refresh = () => {
+      for (const [a, el] of cells)
+        el.textContent =
+          a === waiting ? t('settings.rebind', { action: ACTION_LABELS[a] }) : bindingLabel(b, a);
+    };
+    const commit = (code: string) => {
+      if (!waiting) return;
+      if (code !== 'Escape') {
+        rebind(b, waiting, code);
+        saveBindings(b);
+        this.onBindings(b);
+      }
+      waiting = null;
+      refresh();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!waiting) return;
+      e.preventDefault();
+      e.stopPropagation();
+      commit(e.code);
+    };
+    const onMouse = (e: MouseEvent) => {
+      if (!waiting || (e.target as HTMLElement).dataset.action === waiting) return;
+      e.preventDefault();
+      commit(`Mouse${e.button}`);
+    };
+    const rows = ACTIONS.map((a) => {
+      const cell = h('button', {
+        class: 'ui-item ui-btn small fe-bind',
+        data: { action: a },
+        on: {
+          click: () => {
+            waiting = a;
+            refresh();
+          },
+        },
+      });
+      cells.set(a, cell);
+      return h('tr', {}, h('td', { text: ACTION_LABELS[a] }), h('td', {}, cell));
+    });
+    refresh();
+    const screen: Screen = {
+      name: 'bindings',
+      root: h(
+        'div',
+        { class: 'fe-screen' },
+        h(
+          'div',
+          { class: 'fe-card wide' },
+          h('div', { class: 'fe-title', text: t('settings.bindings') }),
+          h('table', { class: 'fe-controls' }, ...rows),
+          btn('Reset to defaults', () => {
+            for (const a of ACTIONS) b[a] = [...DEFAULT_BINDINGS[a]];
+            saveBindings(b);
+            this.onBindings(b);
+            refresh();
+          }),
+          btn('Back', () => this.stack.pop()),
+        ),
+      ),
+      // While waiting for a key, the stack must not treat Esc as Back.
+      key: () => waiting !== null,
+    };
+    // Inert unless an action is waiting for its key.
+    addEventListener('keydown', onKey, true);
+    addEventListener('mousedown', onMouse, true);
+    return screen;
   }
 }

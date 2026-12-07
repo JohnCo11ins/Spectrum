@@ -50,6 +50,8 @@
   "ping.enemy": "Gegner gesichtet",
   "ping.here": "Hierhin",
   "ping.danger": "Gefahr",
+  "map.title": "Kommandokarte",
+  "map.hint": "Klicken zum Markieren · M oder Esc zum Schließen",
   "settings.language": "Sprache",
   "settings.fov": "Sichtfeld",
   "settings.colorblind": "Farbenblind-Modus",

@@ -322,7 +322,14 @@ export class BotClient {
 
   private handle(msg: ServerMsg): void {
     // Social and voice messages are kept for tests (chat, votes, voice signalling).
-    if (msg.t === 'chat' || msg.t === 'votekick' || msg.t === 'voicePeers' || msg.t === 'rtc') {
+    if (
+      msg.t === 'chat' ||
+      msg.t === 'quick' ||
+      msg.t === 'mark' ||
+      msg.t === 'votekick' ||
+      msg.t === 'voicePeers' ||
+      msg.t === 'rtc'
+    ) {
       this.social.push(msg);
       if (this.social.length > 200) this.social.shift();
       return;
