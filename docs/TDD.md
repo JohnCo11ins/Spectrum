@@ -79,6 +79,9 @@ inside the Docker image).
 - Server: fixed 60 Hz tick, snapshots at 30 Hz, client timeout, per-client message rate and size limits,
   input validation (never trust the client), protocol-version check, max players.
 - Messages tagged reliable or unreliable; the test conditioner drops unreliable ones to emulate loss.
+- Clients `ack` every 10th snapshot from the network handler, not a timer, so background tabs (whose
+  timers browsers throttle) stay connected. Sprint 3 uses the acked tick as the delta baseline.
+- Clients connect only after shaders are compiled and the first frame is drawn.
 
 ### Sprint 3 (Gate 2)
 
