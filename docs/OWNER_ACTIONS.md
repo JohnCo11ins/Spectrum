@@ -62,7 +62,21 @@ The development work does not wait on these unless marked **blocking**.
 | Action | Blocking? | Notes |
 | --- | --- | --- |
 | Vehicle playtest: rate the vehicles out of 10 (exit criterion: 7 or more) | Sprint 7 exit criterion | One session with 8 or more people on Frostline, 20 minutes. Ask each tester to fly the Swift, drive the Skimmer and ride or pilot the Ferry, then score "vehicles are fun" from 1 to 10. Record the average and the comments in `docs/sprints/S07.md`. Keep `TELEMETRY_DIR` on so the vehicle kill share (target under 20%) comes from real matches |
-| Decide the 64-player network budget | Before Sprint 8 | At 64 players the server holds 60 Hz but the tick p99 is 7.1 ms (budget 4 ms, written for 32) and downstream is 337 kbit/s per player (budget 256). Options: interest management (send far players less often), or a higher 64-player budget. See S07.md |
+| ~~Decide the 64-player network budget~~ | Done | Decided in Sprint 8: separate 64-player budgets (7 ms CPU, 384 kbit/s), interest management before launch |
+
+## Sprint 8
+
+| Action | Blocking? | Notes |
+| --- | --- | --- |
+| **Approve merging PR #7 (Sprint 7)** | Blocks merging Sprint 8 | The Sprint 8 branch is stacked on Sprint 7. Once #7 is merged, Sprint 8 is rebased onto `main` |
+| Cloud project and billing | Sign-in-to-match in each region (exit criterion) | Google Cloud project with GKE, Artifact Registry and a GCS bucket for Terraform state. Then `terraform -chdir=deploy/terraform init -backend-config=envs/dev.backend.hcl` and `apply -var-file=envs/dev.tfvars`, and `deploy/install-agones.sh <region>` for each region (BUILD.md, TDD 12) |
+| Domains and TLS | Same | A domain for the client (CDN), one for the services (`api.`) and a wildcard for game servers behind the regional TLS proxy (`*.us-east.play.`). Players' browsers need `wss://` |
+| Sign-in providers | Players keep accounts across devices | Create OAuth apps (Google, Discord, and Epic Account Services if wanted) with the redirect `https://api.<domain>/auth/<provider>/callback`. Put client ids and secrets in `OIDC_PROVIDERS` as a Kubernetes secret, never in the repo |
+| Production secrets | Services refuse to start without them | `SESSION_SECRET` (32+ random bytes), `FLEET_KEY`, `ADMIN_KEY`, `TICKET_KEY_PEM` (`openssl genpkey -algorithm ed25519`), `ALLOWED_ORIGINS` (the client's domain). Stored as Kubernetes secrets |
+| TURN server for voice | Voice for players behind strict networks | A managed TURN service (Cloudflare Calls, Twilio, or coturn on a small VM). Set `ICE_SERVERS` on the fleets |
+| Run the sign-in-to-match check in each region | Sprint 8 exit criterion | After deploying: from a machine near each region, `tools/client-online-test.mjs` against the real services, or by hand: time from **Play as guest** to the first frame in a match. The local run takes 7 s with a party (headless, software rendering) |
+| Anti-cheat decision | No | No client anti-cheat exists for browsers (TDD 12, fair play). Decide whether aim-assistance detection (statistics from playtest telemetry) is worth building before the alpha |
+| Moderators | Before the closed alpha | Someone to work the report queue (`GET /admin/reports` with the admin key) |
 
 ## Later
 
@@ -70,6 +84,5 @@ The development work does not wait on these unless marked **blocking**.
 | --- | --- |
 | 5 | Buy a domain; open a Discord; recruit 30 to 50 external testers under NDA (the Gate 3 playtest needs 12 to 24 of them); trademark search |
 | 6 to 9 | Music, voice lines and final character art (the decision is in Gate 3 above) |
-| 8 | Cloud account for production servers (Kubernetes); sign-in providers; anti-cheat decision |
 | 9 | Closed alpha with 200 to 1,000 players |
 | 10 | Store page, EULA, privacy policy, age ratings, payment provider if selling cosmetics; launch marketing |

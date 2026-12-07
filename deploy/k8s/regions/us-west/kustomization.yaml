@@ -1,0 +1,39 @@
+# Fleet for us-west: named spectrum-us-west so the services' allocator finds it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: spectrum
+resources:
+  - ../../fleet
+images:
+  - name: spectrum-server
+    newName: ghcr.io/johnco11ins/spectrum-server
+    newTag: 0.8.0-s08
+patches:
+  - target:
+      kind: Fleet
+      name: spectrum
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: spectrum-us-west
+      - op: replace
+        path: /spec/template/spec/template/spec/containers/0/env/3/value
+        value: us-west
+  - target:
+      kind: FleetAutoscaler
+      name: spectrum
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: spectrum-us-west
+      - op: replace
+        path: /spec/fleetName
+        value: spectrum-us-west
+configMapGenerator:
+  - name: spectrum-game
+    literals:
+      - SERVICES_URL=https://api.spectrum.example
+      # The server fills {region} and {name}; the regional TLS proxy routes /gs/<name>.
+      - PUBLIC_ADDRESS_TEMPLATE=wss://{region}.play.spectrum.example/gs/{name}
+generatorOptions:
+  disableNameSuffixHash: true

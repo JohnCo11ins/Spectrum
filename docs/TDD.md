@@ -359,7 +359,7 @@ inside the Docker image).
   pools and autoscaling; Terraform for dev, staging and production; deploys from CI tags only.
 - Client: static build on a CDN; versioned so clients and servers with mismatched protocols refuse each
   other cleanly.
-- Hosting cost per concurrent player is measured and recorded at Sprint 8.
+- Hosting cost per concurrent player: estimated from measured CPU and bandwidth in TDD 12.
 
 ## 7. Target specs
 
@@ -390,12 +390,13 @@ a budget exception from the tech lead.
 | Visible triangles | < 3 M |
 | JS heap | < 600 MB |
 | Initial download | < 25 MB before first match; < 150 MB total cached |
-| Server tick time | < 4 ms at 32 players, < 8 ms at 64 players |
-| Bandwidth per client | < 64 kbit/s up, < 256 kbit/s down at 32 players |
+| Server tick time (CPU, p99) | < 4 ms at 32 players; < 7 ms at 64 players (Sprint 8). The wall-clock p99 must also fit the 16.7 ms tick |
+| Bandwidth per client | < 64 kbit/s up; < 256 kbit/s down at 32 players, < 384 kbit/s at 64 (Sprint 8). Interest management before launch brings 64 back toward 256 |
 | Sprint 1 measured | Server tick avg 0.01 ms, max 1.7 ms with 4 bots |
 | Sprint 2 measured | Server tick avg 0.1 ms, p99 0.4 ms, max 1.7 ms with 4 moving bots; one movement step about 1.5 µs |
 | Sprint 5 measured (client, High, CI) | Draw calls max 464; triangles max 1.66 M; frame logic p95 1.3 ms; heap 101 MB; initial download 0.78 MB |
 | Sprint 5 measured (server, 32 players) | Tick p99 2.0 ms; 150 kbit/s down per player |
+| Sprint 8 measured (server CPU time, capped at wall time) | 32 players: CPU p99 2.64 ms, wall p99 2.75 ms. 64 players at 150 ms: CPU p99 7.33 ms (over the 7 ms budget; interest management in Sprint 9), 357 kbit/s down per player (nightly `ctf-match-64`) |
 
 ## 9. Toolchain pin
 
@@ -455,3 +456,106 @@ Recorded here so every machine and CI runner builds the same thing. Upgrades are
   (target: no weapon above 25%). It reads a server's file, or with no argument simulates bot
   matches in-process (24 bots, Frostline, simulated time: 5 minutes of match in about 15 s). No
   personal data: players are not identified in the summary.
+
+## 12. Online services (Sprint 8)
+
+### Pieces
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| Services | `packages/services` (one Node process, SQLite on a volume) | Accounts and sign-in, profiles and stats, the server registry and browser, quick play, parties, community server keys, reports and bans |
+| Game server link | `services/src/serverClient.ts`, used by `server` | Register, heartbeat every 5 s (status and the accounts on the server; bans come back as kicks), results, reports, join-ticket checks |
+| Fleet | `deploy/k8s` (Agones), `deploy/terraform` (GKE) | One Fleet per region with a buffer of ready servers; `server/src/agones.ts` drives the GameServer lifecycle (Ready, Allocated on the first player, Shutdown when the session ends or sits empty) |
+| Client | `client/src/online`, `ui/onlineMenu.ts`, `ui/social.ts` | Sign-in, browser, quick play, party, chat, Players screen, voice |
+
+### Identity
+
+- **Accounts are ours, sign-in is someone else's.** A browser game has no Steam or Epic
+  overlay, so sign-in is OpenID Connect (authorization code with PKCE) against any provider in
+  `OIDC_PROVIDERS` (Google, Discord, Microsoft, Epic Account Services, Steam via an OIDC bridge).
+  The provider's identity links to a platform-neutral account id. Guests get an account with no
+  identity and can link one later, keeping their stats.
+- **Session token:** HMAC-signed, 30 days, renewed on `/me`; kept in `localStorage`.
+- **Join ticket:** Ed25519-signed, 60 s, names the account, display name, server and party. Game
+  servers verify it with the services' public key (no call per join). One connection per
+  account; the name players see comes from the ticket.
+
+### Endpoints
+
+| Who | Endpoints |
+| --- | --- |
+| Anyone | `GET /healthz`, `/keys` (ticket public key), `/config` (providers, regions) |
+| Players | `POST /auth/guest`, `POST /auth/:provider/start`, `GET /auth/:provider/callback`, `GET/PATCH /me`, `GET /profiles/:id`, `GET /leaderboard`, `GET /servers`, `POST /join`, `POST /matchmaking/quickplay`, `POST /parties`, `/parties/join`, `/parties/leave`, `GET /parties/mine`, `POST /community/keys` (accounts only), `POST /reports` |
+| Game servers (fleet key or community key) | `POST /servers/register`, `/servers/:id/heartbeat`, `/servers/:id/results` (community results don't count), `/servers/:id/reports`, `DELETE /servers/:id` |
+| Moderators (admin key) | `GET /admin/reports`, `POST /admin/reports/:id`, `POST /admin/bans` |
+
+Rate limits are per client address (`TRUST_PROXY_HOPS` behind a load balancer); official game
+servers are exempt. Production refuses to start with development secrets.
+
+### Matchmaking
+
+- **Quick play** picks an official server for the group: same protocol, not ending, more than
+  two minutes left, room for the whole party. Own region first, then the fullest (to fill
+  matches), then the most time left. Backfill is the default: running matches are preferred.
+- **No room:** the services ask the region's Agones allocator for a server. Requests that arrive
+  while an allocation is in flight wait for it and fill it (without this, a rush of 1,000 players
+  started 143 servers for 1,000 players; with it, 32).
+- **Reservations:** each ticket holds a slot for 60 s until the server reports the player.
+- **Parties** (up to 4): the leader starts matches; members follow by polling and land on one
+  team (`teamForNewcomer`).
+- **Skill rating is not in yet.** Glicko-2 needs real match results to tune; the results upload
+  carries what it needs (Sprint 9).
+
+### Fair play
+
+The server simulates everything that counts, so movement, fire rate, energy, ammo and hits can't
+be changed by a client. What remains is checked or handled by people:
+
+- **Blocked:** inputs beyond real time (token bucket), forged loadouts (validated against the
+  tables and flags), mismatched data tables (refused at hello), message floods (kicked).
+- **Detected:** more than a second's worth of inputs dropped within one second (a client running
+  at twice real time) raises a fair-play flag:
+  logged, the life saved as a replay, filed as a report by the server.
+- **Players:** chat filtering and limits, mute (chat and voice), reports with the target's
+  recent chat and a replay, team vote kick (majority of the team, 15-minute server ban).
+- **Moderators:** reports with replays, bans that reach running servers within one heartbeat and
+  switch off the player's community keys.
+- **Not done:** a client-side anti-cheat (EAC/BattlEye) doesn't exist for browsers. Aim
+  assistance is the remaining cheat a browser client can do; detection needs aim telemetry from
+  playtests (owner decision, OWNER_ACTIONS Sprint 8).
+
+### Voice
+
+WebRTC between teammates who turned voice on, a full mesh, push to talk. The game server relays
+offers, answers and ICE candidates between teammates only; the audio goes peer to peer (or
+through TURN). A mesh of 16 with push to talk sends one stream per speaker. Proximity voice or
+bigger channels would move to an SFU (LiveKit, for example). TURN servers (`ICE_SERVERS`) are an
+owner action.
+
+### Scale and recovery
+
+- The services are one replica: the registry, parties and allocations live in memory. A restart
+  loses parties and reservations; game servers re-register on their next heartbeat (404 → register)
+  and players keep playing. Scale-out moves those to Redis and the accounts to Postgres.
+- The load test (`npm run test:load`, CI every PR) runs 1,000 players through the real services
+  with a simulated fleet: all placed, sign-in to match p99 0.8 s, 32 servers at 31.3 players each,
+  scaled back to zero.
+
+### Hosting cost per concurrent player (estimate)
+
+From measured server CPU and bandwidth, with Google Cloud list prices (check the pricing
+calculator before relying on them):
+
+| Item | Assumption | Per player-hour |
+| --- | --- | --- |
+| Game server compute | 32-player match uses about 17% of a core (CPU p99 2.64 ms per 16.7 ms tick); planned at 1 vCPU per match. e2-standard-4 node ($0.134/h) runs 4 matches = 128 players | $0.0010 |
+| Egress | 150 kbit/s down per player measured at 32 players (67.5 MB/h); premium tier internet egress at about $0.12/GB | $0.0081 |
+| Warm buffer | 2 ready servers per region idle (4 regions): about 10% of compute at 1,000 players | $0.0001 |
+| Services, database, load balancer | One small pod and a regional load balancer: about $40 a month, spread over 1,000 concurrent players | $0.0001 |
+| **Total** | | **about $0.009** |
+
+That is about $6.80 per concurrent player per month. Egress is nine tenths of it, so bandwidth
+work (interest management, the standard network tier at about $0.085/GB) saves more than server
+packing. At 64 players and 357 kbit/s the egress doubles: about $0.019 per player-hour. Spot
+nodes cut compute by about 60%, but a preemption ends the match.
+

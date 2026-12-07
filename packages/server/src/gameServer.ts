@@ -1,7 +1,29 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { timingSafeEqual } from 'node:crypto';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
+import { ServicesLink } from '@spectrum/services/client';
+import type { AgonesSdk } from './agones.js';
+import {
+  ChatGate,
+  InputWatch,
+  KICK_BAN_MS,
+  KickVotes,
+  ReportLimits,
+  TempBans,
+  cleanChat,
+  kickVotesNeeded,
+} from './fairPlay.js';
+import {
+  RANGE_RULES,
+  RANGE_SPOTS,
+  dummyInput,
+  placeSpot,
+  rangeOrigin,
+  spotName,
+  type RangeSpot,
+} from './range.js';
 import {
   quantizeYaw,
   BUILD_VERSION,
@@ -12,6 +34,8 @@ import {
   DEPLOYABLES,
   PACKS,
   FLAG_PROJECTILE_FAST_FORWARD,
+  FLAG_VOICE,
+  FLAG_CHAT,
   FLAG_SELF_SPLASH_PREDICTION,
   type SelfHit,
   FixedStep,
@@ -103,8 +127,18 @@ export interface GameServerOptions {
   net?: Partial<NetRow>;
   /** Directory for input recordings written when players leave (off when unset). */
   recordDir?: string;
+  /**
+   * Admin API token (community servers): GET /admin/players, POST /admin/kick, /admin/ban,
+   * /admin/map, /admin/say with `Authorization: Bearer <token>`. Empty or unset: no admin API.
+   */
+  adminToken?: string;
   /** Fill the server with in-process bots up to this many players (0: no bots). */
   bots?: number;
+  /**
+   * Weapon and vehicle test range: target dummies in front of team 0's base, a match that
+   * never ends, turrets that ignore the dummies (range.ts). Bots are replaced by the dummies.
+   */
+  range?: boolean;
   /** Override CTF rules (tests use short matches). */
   ctf?: Partial<CtfRules>;
   /** Maps in the end-of-match vote (default: every CTF map). */
@@ -121,6 +155,34 @@ export interface GameServerOptions {
   telemetryDir?: string;
   /** Called with every gameplay event as it goes out (tests, tools). */
   onEvent?: (e: GameEvent) => void;
+  /**
+   * Online services (Sprint 8): register in the server browser, accept players by join ticket,
+   * upload match results, receive bans. Off when unset (LAN, tests, local play).
+   */
+  online?: OnlineOptions;
+  /** Agones SDK (Sprint 8): Ready, health, self-allocation, shutdown after the session. */
+  agones?: AgonesSdk;
+  /** The session is over (Agones shutdown sent): stop and exit. */
+  onSessionOver?: () => void;
+  /** STUN/TURN servers handed to voice clients (ICE_SERVERS). */
+  iceServers?: { urls: string | string[]; username?: string; credential?: string }[];
+  /** Behind a TLS proxy: take the player's address from X-Forwarded-For. */
+  trustProxy?: boolean;
+}
+
+export interface OnlineOptions {
+  /** Services base URL. */
+  url: string;
+  /** Fleet key (official servers) or community key (`csk_...`). */
+  key: string;
+  /** Preferred server id (official: the Agones GameServer name). */
+  id?: string;
+  name: string;
+  region: string;
+  /** Address players connect to, as the browser sees it (ws:// or wss://). */
+  address: string;
+  /** Refuse players without a valid join ticket (default true). */
+  requireTicket?: boolean;
 }
 
 interface Client {
@@ -141,6 +203,8 @@ interface Client {
   encoder: SnapshotEncoder;
   lastRespawnAt: number;
   lastSeen: number;
+  /** Sent an input: loaded and playing (until then the longer loading timeout applies). */
+  sentInput: boolean;
   msgWindowStart: number;
   msgCount: number;
   /** Smoothed round trip measured from input packets' lastSnapshotTick (ms). */
@@ -154,6 +218,20 @@ interface Client {
   packetsExpected: number;
   packetsLost: number;
   lossPermille: number;
+  /** Services account (from the join ticket); 0 for bots and ticketless players. */
+  account: number;
+  /** Party id from the ticket: parties play on one team. 0 when alone. */
+  party: number;
+  /** Tick the player joined (play time for profiles). */
+  joinTick: number;
+  midairKills: number;
+  /** Remote address (vote-kick bans). */
+  ip: string;
+  /** performance.now() at join (vote-kick eligibility). */
+  joinedAt: number;
+  chat: ChatGate;
+  /** Voice chat switched on. */
+  voice: boolean;
 }
 
 export interface ServerStats {
@@ -168,6 +246,13 @@ export interface ServerStats {
   /** 99th percentile tick time over the last 600 ticks (10 s). */
   p99TickMs: number;
   maxTickMs: number;
+  /**
+   * The server process's own CPU time per tick (user + system, `process.cpuUsage`), capped at
+   * the tick's wall time. Unlike the wall-clock figures it leaves out time the process spent
+   * waiting for a core, so it judges the server rather than a busy test machine.
+   */
+  p99TickCpuMs: number;
+  avgTickCpuMs: number;
   /** Ticks per second actually achieved over the last measurement window. */
   achievedTickRate: number;
   kicked: number;
@@ -262,7 +347,17 @@ export class GameServer {
   private loop: NodeJS.Timeout | null = null;
   private last = 0;
   private startedAt = 0;
+  private link: ServicesLink | null = null;
+  private kickVotes = new KickVotes();
+  private inputWatch = new InputWatch();
+  /** Server-side cheat flags raised this session (tests, /status). */
+  readonly fairPlayFlags: { id: number; name: string; check: string; replay: string }[] = [];
+  private tempBans = new TempBans();
+  private reportLimits = new ReportLimits();
+  /** Recent chat lines (attached to reports). */
+  private chatLog: { from: number; text: string; at: number }[] = [];
   private tickTimes: number[] = [];
+  private tickCpuTimes: number[] = [];
   private maxTickMs = 0;
   private p99Cache = { at: 0, value: 0 };
   private rateWindow = { start: 0, ticks: 0, rate: 0 };
@@ -280,6 +375,8 @@ export class GameServer {
   private snapshotSentAt = new Map<number, number>();
   private loadedMaps = new Map<string, LoadedMap>();
   private botCounter = 0;
+  /** Range mode: each dummy's spot, facing and input sequence, by client id. */
+  private dummies = new Map<number, { spot: RangeSpot; at: Vec3Tuple; yaw: number; seq: number }>();
   readonly recordings: InputRecording[] = [];
   /** Telemetry for the match in progress (TDD 11). */
   readonly telemetry: Telemetry;
@@ -300,7 +397,13 @@ export class GameServer {
     this.mapPool = opts.mapPool ?? (CTF_MAPS.includes(mapId) ? CTF_MAPS : [mapId]);
     this.map = this.loadCached(mapId);
     this.world = worldFromMap(this.map);
-    this.game = new CtfGame(this.gameMap(), this.world, this.net.tickRate, this.mapPool, opts.ctf);
+    this.game = new CtfGame(
+      this.gameMap(),
+      this.world,
+      this.net.tickRate,
+      this.mapPool,
+      opts.range ? { ...opts.ctf, ...RANGE_RULES } : opts.ctf,
+    );
     this.telemetry = new Telemetry(mapId);
     this.vehicles = new VehicleSystem(this.vehicleHost());
     this.vehicles.padLookup = (id) => {
@@ -399,7 +502,7 @@ export class GameServer {
   async start(): Promise<number> {
     this.http = createServer((req, res) => this.handleHttp(req, res));
     this.wss = new WebSocketServer({ server: this.http, maxPayload: this.net.maxMessageBytes });
-    this.wss.on('connection', (ws) => this.onConnect(ws));
+    this.wss.on('connection', (ws, req) => this.onConnect(ws, req));
     await new Promise<void>((resolve, reject) => {
       this.http!.once('error', reject);
       this.http!.listen(this.opts.port ?? 7777, this.opts.host ?? '0.0.0.0', resolve);
@@ -410,6 +513,11 @@ export class GameServer {
     this.rateWindow.start = this.startedAt;
     this.bytesWindow.start = this.startedAt;
     this.fillBots();
+    if (this.opts.online) await this.startOnline(this.opts.online);
+    if (this.opts.agones)
+      await this.opts.agones
+        .ready()
+        .catch((e) => this.log.warn('agones ready failed', { error: String(e) }));
     // Timer fires faster than the tick rate; FixedStep decides how many ticks are due.
     this.loop = setInterval(() => this.update(), Math.max(1, Math.floor(500 / this.net.tickRate)));
     this.log.info('server started', {
@@ -426,6 +534,8 @@ export class GameServer {
   async stop(reason = 'server shutting down'): Promise<void> {
     if (this.loop) clearInterval(this.loop);
     this.loop = null;
+    await this.link?.stop();
+    this.link = null;
     for (const c of this.clients.values()) {
       this.saveRecording(c, 'server stopped');
       this.send(c, { t: 'reject', reason });
@@ -451,6 +561,8 @@ export class GameServer {
       avgTickMs: this.tickTimes.reduce((a, b) => a + b, 0) / n,
       p99TickMs: percentile(this.tickTimes, 0.99),
       maxTickMs: this.maxTickMs,
+      p99TickCpuMs: percentile(this.tickCpuTimes, 0.99),
+      avgTickCpuMs: this.tickCpuTimes.reduce((a, b) => a + b, 0) / (this.tickCpuTimes.length || 1),
       achievedTickRate: this.rateWindow.rate,
       kicked: this.kicked,
       projectiles: this.projectiles.length,
@@ -549,6 +661,7 @@ export class GameServer {
 
   private tick(tick: number): void {
     const t0 = performance.now();
+    const cpu0 = process.cpuUsage();
     const dt = 1 / this.net.tickRate;
 
     // 0. Bots decide their inputs from what they can see.
@@ -596,7 +709,10 @@ export class GameServer {
     const gps = this.gamePlayers();
     for (const e of this.game.step(gps)) this.onGameEvent(e);
     const turretShots: Shot[] = [];
-    this.game.stepTurrets(gps, turretShots);
+    this.game.stepTurrets(
+      this.dummies.size ? gps.filter((p) => !this.dummies.has(p.id)) : gps,
+      turretShots,
+    );
     for (const shot of turretShots) shots.push({ c: null, shot });
     const targets = this.targets();
 
@@ -636,10 +752,20 @@ export class GameServer {
     if (tick % this.net.tickRate === 0) {
       this.checkTimeouts();
       this.fillBots();
+      this.agonesTick();
+      this.checkKickVotes();
+      this.checkInputRates();
     }
     const ms = performance.now() - t0;
     this.tickTimes.push(ms);
     if (this.tickTimes.length > 600) this.tickTimes.shift();
+    const cpu = process.cpuUsage(cpu0);
+    // Process-wide CPU time, capped at the tick's wall time: the tick runs on one thread, so
+    // anything beyond its wall time is other threads (V8's background compilers), which on a
+    // two-core CI runner can land inside a tick's window. (Per-thread CPU clocks are too coarse
+    // on some kernels: 4 ms steps.)
+    this.tickCpuTimes.push(Math.min((cpu.user + cpu.system) / 1000, ms));
+    if (this.tickCpuTimes.length > 600) this.tickCpuTimes.shift();
     if (ms > this.maxTickMs) this.maxTickMs = ms;
   }
 
@@ -709,7 +835,12 @@ export class GameServer {
           this.shotRewind.clear();
           this.telemetry.reset(this.map.def.id, this.clock.tick);
           this.vehicles.clear();
-          for (const c of this.clients.values()) if (c.move) this.respawn(c);
+          this.reportLimits.newMatch();
+          for (const c of this.clients.values()) {
+            c.joinTick = this.clock.tick;
+            c.midairKills = 0;
+            if (c.move) this.respawn(c);
+          }
         } else if (e.phase === MatchPhase.Ended) {
           this.counters.matches++;
           this.log.info('match ended', {
@@ -886,6 +1017,12 @@ export class GameServer {
 
   /** Keep the player count at the bot target: bots join the smaller team and leave for humans. */
   private fillBots(): void {
+    if (this.opts.range) {
+      // The range keeps one dummy per spot, whoever else is on.
+      let guard = RANGE_SPOTS.length;
+      while (this.dummies.size < RANGE_SPOTS.length && guard-- > 0) if (!this.addBot()) break;
+      return;
+    }
     const target = Math.min(this.opts.bots ?? 0, this.net.maxPlayers);
     const ready = () => [...this.clients.values()].filter((c) => c.ready);
     let guard = 64;
@@ -911,16 +1048,25 @@ export class GameServer {
     } catch {
       return null;
     }
-    const name = `Bot ${BOT_NAMES[this.botCounter++ % BOT_NAMES.length]}`;
+    const spot = this.opts.range
+      ? RANGE_SPOTS.find((sp) => ![...this.dummies.values()].some((d) => d.spot === sp))
+      : undefined;
+    const name = spot ? spotName(spot) : `Bot ${BOT_NAMES[this.botCounter++ % BOT_NAMES.length]}`;
     const armors: ArmorClass[] = ['Light', 'Medium', 'Medium', 'Heavy'];
-    const armor = armors[id % armors.length]!;
+    const armor = spot?.armor ?? armors[id % armors.length]!;
     const c = this.newClient(id, null);
     this.clients.set(id, c);
+    if (spot) {
+      const spawn = rangeOrigin(this.map.spawns);
+      const enemy = this.map.def.bases.find((b) => b.team === 1)?.center ?? [0, 0];
+      const { at, yaw } = placeSpot(spot, spawn, enemy, (x, z) => this.map.terrain.sample(x, z));
+      this.dummies.set(id, { spot, at, yaw, seq: 0 });
+    }
     c.bot = this.makeBot(id, 0); // provisional, so join() knows it's a bot; role picked below
     this.join(c, name, defaultLoadout(armor));
     c.bot = this.makeBot(id, c.team);
     // Bots v1: a kit for the role, put on straight away (still in the spawn area).
-    const kit = botLoadout(c.bot.role, this.botSeedFor(id));
+    const kit = spot ? defaultLoadout(armor) : botLoadout(c.bot.role, this.botSeedFor(id));
     c.nextLoadout = loadoutFlagsReason(kit, this.flags) ? defaultLoadout(kit.armor) : kit;
     this.respawn(c);
     return c;
@@ -932,6 +1078,12 @@ export class GameServer {
       const bot = c.bot;
       const m = c.move;
       if (!bot || !m) continue;
+      const dummy = this.dummies.get(c.id);
+      if (dummy) {
+        // A strafing dummy that drifted off its spot walks back on its next life.
+        m.receive([dummyInput(dummy.spot, ++dummy.seq, dummy.yaw, tick, this.net.tickRate)]);
+        continue;
+      }
       view ??= this.botWorldView(tick);
       const s = m.state;
       const cb = m.sim.combat;
@@ -1259,6 +1411,8 @@ export class GameServer {
 
   private died(v: Client, attacker: number, weapon: number, midair: boolean): void {
     this.kills++;
+    const killer = attacker !== v.id ? this.clients.get(attacker) : undefined;
+    if (killer && midair && killer.team !== v.team) killer.midairKills++;
     this.game.kill(attacker, v.id, this.teamOf(attacker), v.team);
     this.events.push({ k: 'kill', a: attacker, v: v.id, w: weapon, midair });
     this.telemetry.kill(weapon, midair, attacker === v.id || weapon < 0);
@@ -1382,7 +1536,10 @@ export class GameServer {
     const now = performance.now();
     for (const c of this.clients.values()) {
       if (!c.ws) continue;
-      if (now - c.lastSeen > this.net.clientTimeoutMs) this.kick(c, 'timed out');
+      // A client that hasn't sent an input is still loading the map: a slow machine can block
+      // its page (and its pings) for several seconds while building the map and its shaders.
+      const limit = c.sentInput ? this.net.clientTimeoutMs : this.net.loadingTimeoutMs;
+      if (now - c.lastSeen > limit) this.kick(c, 'timed out');
       // Loss over the last second.
       if (c.packetsExpected > 0) {
         c.lossPermille = (1000 * c.packetsLost) / c.packetsExpected;
@@ -1410,6 +1567,7 @@ export class GameServer {
       encoder: new SnapshotEncoder(),
       lastRespawnAt: 0,
       lastSeen: now,
+      sentInput: false,
       msgWindowStart: now,
       msgCount: 0,
       rttMs: 0,
@@ -1419,10 +1577,18 @@ export class GameServer {
       packetsExpected: 0,
       packetsLost: 0,
       lossPermille: 0,
+      account: 0,
+      party: 0,
+      joinTick: 0,
+      midairKills: 0,
+      ip: '',
+      joinedAt: now,
+      chat: new ChatGate(),
+      voice: false,
     };
   }
 
-  private onConnect(ws: WebSocket): void {
+  private onConnect(ws: WebSocket, req?: IncomingMessage): void {
     let id: number;
     try {
       id = this.allocId();
@@ -1431,6 +1597,8 @@ export class GameServer {
       return;
     }
     const client = this.newClient(id, ws);
+    const fwd = this.opts.trustProxy ? String(req?.headers['x-forwarded-for'] ?? '') : '';
+    client.ip = fwd.split(',')[0]!.trim() || req?.socket.remoteAddress || '';
     this.clients.set(client.id, client);
     ws.on('message', (data: RawData, isBinary: boolean) => this.onMessage(client, data, isBinary));
     ws.on('close', () => {
@@ -1441,12 +1609,16 @@ export class GameServer {
 
   private removeClient(c: Client, why: string): void {
     if (!this.clients.delete(c.id)) return;
+    this.dummies.delete(c.id);
     if (!c.ready) return;
     this.saveRecording(c, why);
     // A carried flag drops on the next rules tick (the carrier is gone).
     this.game.removeDeployed(c.id);
     this.vehicles.release(c.id);
     this.game.forget(c.id);
+    this.kickVotes.left(c.id);
+    this.inputWatch.forget(c.id);
+    if (c.voice) this.sendVoicePeers(c.team);
     this.log.info('player left', { id: c.id, name: c.name, why });
     this.broadcastRoster();
   }
@@ -1476,6 +1648,7 @@ export class GameServer {
       const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
       const pkt = decodeInput(buf, INPUT_REDUNDANCY);
       if (!pkt) return this.kick(c, 'malformed input');
+      c.sentInput = true;
       return this.onInput(c, pkt, now);
     }
     const msg = decodeClient(data.toString());
@@ -1524,6 +1697,26 @@ export class GameServer {
         }
         const humans = [...this.clients.values()].filter((o) => o.ready && !o.bot).length;
         if (humans >= this.net.maxPlayers) return this.kick(c, 'server full');
+        let name = msg.name.trim() || `Player${c.id}`;
+        const banKeys = () => [c.account ? `a:${c.account}` : '', c.ip ? `ip:${c.ip}` : ''];
+        if (this.link) {
+          const t = msg.ticket ? this.link.verify(msg.ticket) : null;
+          if (t && !('error' in t)) {
+            // One connection per account: a reconnect replaces the old one.
+            for (const o of this.clients.values())
+              if (o !== c && o.account === t.sub) this.kick(o, 'signed in from another window');
+            c.account = t.sub;
+            c.party = t.party;
+            name = t.name;
+          } else if (this.opts.online?.requireTicket !== false) {
+            return this.kick(
+              c,
+              t ? `join refused: ${t.error}` : 'join through the server browser or quick play',
+            );
+          }
+        }
+        const banned = this.tempBans.left(banKeys(), performance.now());
+        if (banned > 0) return this.kick(c, `vote-kicked: back in ${Math.ceil(banned / 60)} min`);
         const armor = msg.loadout?.armor ?? msg.armor ?? 'Medium';
         if (
           msg.moveChecksum !== undefined &&
@@ -1543,7 +1736,7 @@ export class GameServer {
           loadoutFlagsReason(msg.loadout, this.flags) === null
             ? cleanLoadout(msg.loadout)
             : defaultLoadout(armor);
-        this.join(c, msg.name.trim() || `Player${c.id}`, loadout);
+        this.join(c, name, loadout);
         // Make room: a bot leaves if the server is at its bot target.
         this.fillBots();
         return;
@@ -1586,6 +1779,24 @@ export class GameServer {
       case 'ack':
         c.encoder.ack(msg.tick);
         return;
+      case 'chat':
+        return this.onChat(c, msg.text, msg.team);
+      case 'report':
+        return this.onReport(c, msg.target, msg.reason);
+      case 'votekick':
+        return this.onVoteKick(c, msg.target, msg.yes);
+      case 'voice':
+        if (!this.flags.get(FLAG_VOICE.name) || c.voice === msg.on) return;
+        c.voice = msg.on;
+        this.sendVoicePeers(c.team);
+        return;
+      case 'rtc': {
+        // Signalling only between teammates who both have voice on.
+        const to = this.clients.get(msg.to);
+        if (!c.voice || !to?.voice || to.team !== c.team || !to.ws) return;
+        this.send(to, { t: 'rtc', from: c.id, kind: msg.kind, data: msg.data });
+        return;
+      }
       default: {
         // Compile error here means a client message type has no handler.
         const unhandled: never = msg;
@@ -1598,6 +1809,7 @@ export class GameServer {
   private join(c: Client, name: string, loadout: Loadout): void {
     c.ready = true;
     c.name = name;
+    c.joinTick = this.clock.tick;
     c.loadout = loadout;
     c.team = this.teamForNewcomer(c);
     const spawn = this.spawnFor(c);
@@ -1619,6 +1831,7 @@ export class GameServer {
       disabledWeapons: Object.values(WEAPON_FLAGS)
         .filter((f) => !this.flags.get(f.name))
         .map((f) => weaponId(f.name.split('.')[2]!)),
+      ...(this.opts.range ? { range: true } : {}),
       disabledVehicles: VEHICLE_FLAGS.filter((f) => !this.flags.get(f.name)).map((f) =>
         vehicleId(f.name.split('.')[1]!),
       ),
@@ -1739,7 +1952,16 @@ export class GameServer {
 
   /** Balance on join: the smaller team; on a tie, the team that is behind. */
   private teamForNewcomer(c: Client): 0 | 1 {
+    // The range: people on team 0 at the base, dummies on team 1 in front of it.
+    if (this.opts.range) return this.dummies.has(c.id) ? 1 : 0;
     const [a, b] = this.teamCounts(c);
+    if (c.party) {
+      // Parties play together while their team has a free slot.
+      const mate = [...this.clients.values()].find(
+        (o) => o !== c && o.ready && o.party === c.party,
+      );
+      if (mate && (mate.team === 0 ? a : b) < this.net.maxPlayers / 2) return mate.team;
+    }
     if (a !== b) return a < b ? 0 : 1;
     const [ca, cb] = this.game.captures;
     if (ca !== cb) return ca < cb ? 0 : 1;
@@ -1781,7 +2003,7 @@ export class GameServer {
     this.vehicles.release(c.id);
     const next = c.nextLoadout;
     // An inventory beacon the player placed is their respawn point while it stands.
-    const spawn = at ?? this.game.beaconFor(c.id) ?? this.spawnFor(c);
+    const spawn = at ?? this.dummies.get(c.id)?.at ?? this.game.beaconFor(c.id) ?? this.spawnFor(c);
     if (next) {
       const armorChanged = next.armor !== c.loadout.armor;
       if (next.deployable !== c.loadout.deployable) this.game.removeDeployed(c.id);
@@ -1808,6 +2030,7 @@ export class GameServer {
   /** The match ended: summarise its telemetry, log it, append it to the telemetry file. */
   private endMatchTelemetry(): void {
     const all = [...this.clients.values()].filter((c) => c.ready);
+    this.uploadResults(all);
     const summary = this.telemetry.summary(this.clock.tick, this.net.tickRate, {
       players: all.length,
       bots: all.filter((c) => c.bot).length,
@@ -1826,19 +2049,19 @@ export class GameServer {
     }
   }
 
-  private saveRecording(c: Client, note: string): void {
-    if (!c.recorder || !c.move || c.recorder.length === 0 || !this.opts.recordDir) return;
+  private saveRecording(c: Client, note: string): string {
+    if (!c.recorder || !c.move || c.recorder.length === 0 || !this.opts.recordDir) return '';
     const rec = c.recorder.finish(c.move.sim, `${c.name}: ${note}`);
     this.recordings.push(rec);
     if (this.recordings.length > 20) this.recordings.shift();
+    const file = `player${c.id}-life${c.move.life}-${Date.now()}.json`;
     try {
       mkdirSync(this.opts.recordDir, { recursive: true });
-      writeFileSync(
-        `${this.opts.recordDir}/player${c.id}-life${c.move.life}-${Date.now()}.json`,
-        JSON.stringify(rec),
-      );
+      writeFileSync(`${this.opts.recordDir}/${file}`, JSON.stringify(rec));
+      return file;
     } catch (e) {
       this.log.warn('recording not saved', { err: String(e) });
+      return '';
     }
   }
 
@@ -1862,6 +2085,230 @@ export class GameServer {
     this.bytesWindow.bytes += typeof data === 'string' ? data.length : data.byteLength;
   }
 
+  // ----------------------------------------------------------------- fair play, chat, voice
+
+  private humansOn(team: 0 | 1): Client[] {
+    return [...this.clients.values()].filter((o) => o.ready && !o.bot && o.team === team);
+  }
+
+  private onChat(c: Client, raw: string, team: boolean): void {
+    if (!this.flags.get(FLAG_CHAT.name)) return;
+    const text = cleanChat(raw);
+    if (!text) return;
+    const now = performance.now();
+    const refused = c.chat.allow(text, now);
+    if (refused) {
+      this.send(c, { t: 'result', action: 'chat', ok: false, reason: refused });
+      return;
+    }
+    this.chatLog.push({ from: c.id, text, at: Date.now() });
+    if (this.chatLog.length > 200) this.chatLog.shift();
+    for (const o of this.clients.values())
+      if (o.ready && o.ws && (!team || o.team === c.team))
+        this.send(o, { t: 'chat', from: c.id, text, team });
+  }
+
+  /** Detection for input-rate cheats (the token bucket already blocks them; see fairPlay.ts). */
+  private checkInputRates(): void {
+    const now = performance.now();
+    for (const c of this.clients.values()) {
+      if (!c.move || c.bot) continue;
+      if (this.inputWatch.check(c.id, c.move.stats.overflow, now)) this.flag(c, 'input surplus');
+    }
+  }
+
+  /** A server-side cheat flag: logged, the life saved as a replay, filed with the services. */
+  private flag(c: Client, check: string): void {
+    const replay = this.saveRecording(c, `fair play flag: ${check}`);
+    this.fairPlayFlags.push({ id: c.id, name: c.name, check, replay });
+    this.log.warn('fair play flag', { id: c.id, name: c.name, check, replay });
+    if (this.link && c.account)
+      void this.link.report({
+        reporter: 0, // the server itself
+        target: c.account,
+        reason: 'cheating',
+        details: `server check: ${check} on ${this.map.def.id}`,
+        replay,
+      });
+  }
+
+  private onReport(c: Client, targetId: number, reason: string): void {
+    const t = this.clients.get(targetId);
+    const reply = (ok: boolean, why?: string) =>
+      this.send(c, { t: 'result', action: 'report', ok, ...(why ? { reason: why } : {}) });
+    if (!t || t === c || t.bot) return reply(false, 'no such player');
+    const limited = this.reportLimits.allow(c.id, t.id);
+    if (limited) return reply(false, limited);
+    // The reported player's current life goes with the report, and their recent chat.
+    const replay = this.saveRecording(t, `reported by ${c.name}: ${reason}`);
+    const said = this.chatLog
+      .filter((l) => l.from === t.id)
+      .slice(-5)
+      .map((l) => l.text)
+      .join(' | ');
+    this.log.info('report', { by: c.id, target: t.id, reason, replay });
+    if (this.link && c.account && t.account)
+      void this.link.report({
+        reporter: c.account,
+        target: t.account,
+        reason,
+        details: `${t.name} on ${this.map.def.id}${said ? `; chat: ${said}` : ''}`,
+        replay,
+      });
+    reply(true);
+  }
+
+  private voteState(team: 0 | 1) {
+    const v = this.kickVotes.open.get(team);
+    return v
+      ? {
+          t: 'votekick' as const,
+          target: v.target,
+          by: v.by,
+          yes: v.yes.size,
+          needed: kickVotesNeeded(this.humansOn(team).length),
+          left: Math.max(0, Math.round((v.endsAt - performance.now()) / 1000)),
+        }
+      : { t: 'votekick' as const, target: -1, by: -1, yes: 0, needed: 0, left: 0 };
+  }
+
+  private sendVoteState(team: 0 | 1): void {
+    const msg = this.voteState(team);
+    for (const o of this.humansOn(team)) this.send(o, msg);
+  }
+
+  private onVoteKick(c: Client, targetId: number, yes: boolean): void {
+    const t = this.clients.get(targetId);
+    const reply = (ok: boolean, why?: string) =>
+      this.send(c, { t: 'result', action: 'votekick', ok, ...(why ? { reason: why } : {}) });
+    if (!t || t.bot || t.team !== c.team) return reply(false, 'only teammates can be voted out');
+    const now = performance.now();
+    const open = this.kickVotes.open.get(c.team);
+    if (open && open.target === t.id) {
+      this.kickVotes.cast(c.team, c.id, yes);
+    } else if (!open) {
+      const v = this.kickVotes.start(
+        c.team,
+        c.id,
+        t.id,
+        this.humansOn(c.team).length,
+        now - c.joinedAt,
+        now,
+      );
+      if (typeof v === 'string') return reply(false, v);
+      this.log.info('kick vote', { by: c.id, target: t.id });
+    } else {
+      return reply(false, 'a vote is already open');
+    }
+    reply(true);
+    this.checkKickVotes();
+    this.sendVoteState(c.team);
+  }
+
+  private checkKickVotes(): void {
+    const now = performance.now();
+    for (const team of [0, 1] as const) {
+      const v = this.kickVotes.open.get(team);
+      if (!v) continue;
+      const result = this.kickVotes.check(team, this.humansOn(team).length, now);
+      if (!result) continue;
+      const t = this.clients.get(v.target);
+      if (result === 'pass' && t) {
+        this.tempBans.add(
+          [t.account ? `a:${t.account}` : '', t.ip ? `ip:${t.ip}` : ''],
+          KICK_BAN_MS,
+          now,
+        );
+        this.log.info('vote kick passed', { target: t.id, yes: v.yes.size });
+        this.kick(t, 'removed by a team vote');
+      }
+      this.sendVoteState(team);
+    }
+  }
+
+  /** Tell a team's voice users who else has voice on (they connect to each other). */
+  private sendVoicePeers(team: 0 | 1): void {
+    const on = this.humansOn(team).filter((o) => o.voice);
+    const peers = on.map((o) => o.id);
+    for (const o of on)
+      this.send(o, {
+        t: 'voicePeers',
+        peers: peers.filter((id) => id !== o.id),
+        iceServers: this.opts.iceServers ?? [],
+      });
+  }
+
+  // ----------------------------------------------------------------- online services
+
+  private agonesTick(): void {
+    const a = this.opts.agones;
+    if (!a || a.shuttingDown) return;
+    let humans = 0;
+    for (const c of this.clients.values()) if (c.ready && !c.bot) humans++;
+    if (a.tick(humans, this.game.phase === MatchPhase.Ended)) {
+      this.log.info('session over: shutting down for a fresh server', { humans });
+      void a.shutdown().then(() => this.opts.onSessionOver?.());
+    }
+  }
+
+  private async startOnline(o: OnlineOptions): Promise<void> {
+    this.link = new ServicesLink({
+      url: o.url,
+      key: o.key,
+      ...(o.id ? { id: o.id } : {}),
+      status: () => this.onlineStatus(o),
+      accounts: () => [...this.clients.values()].filter((c) => c.account).map((c) => c.account),
+      onKick: (account, reason) => {
+        for (const c of this.clients.values())
+          if (c.account === account) this.kick(c, `banned: ${reason}`);
+      },
+      log: (msg, data) => this.log.info(msg, data ?? {}),
+    });
+    await this.link.start();
+  }
+
+  private onlineStatus(o: OnlineOptions) {
+    const ready = [...this.clients.values()].filter((c) => c.ready);
+    const g = this.game;
+    return {
+      name: o.name,
+      address: o.address,
+      region: o.region,
+      map: this.map.def.id,
+      mode: 'ctf',
+      protocol: PROTOCOL_VERSION,
+      version: BUILD_VERSION,
+      humans: ready.filter((c) => !c.bot).length,
+      bots: ready.filter((c) => c.bot).length,
+      maxPlayers: this.net.maxPlayers,
+      phase: MATCH_PHASE_NAMES[g.phase] ?? 'playing',
+      secondsLeft: Math.round(g.phaseTicks / this.net.tickRate),
+    };
+  }
+
+  /** Per-account lines for profiles. Bots and ticketless players don't count. */
+  private uploadResults(all: Client[]): void {
+    if (!this.link) return;
+    const winner = this.game.winner();
+    const lines = all
+      .filter((c) => c.account)
+      .map((c) => {
+        const s = this.game.credit(c.id);
+        return {
+          account: c.account,
+          result: (winner < 0 ? 0 : winner === c.team ? 1 : -1) as 1 | 0 | -1,
+          kills: s.kills,
+          deaths: s.deaths,
+          captures: s.captures,
+          flagTakes: s.flagTakes,
+          midairKills: c.midairKills,
+          playSeconds: Math.round((this.clock.tick - c.joinTick) / this.net.tickRate),
+        };
+      });
+    for (const c of all) c.midairKills = 0;
+    if (lines.length) void this.link.results(this.map.def.id, winner, lines);
+  }
+
   private kick(c: Client, reason: string): void {
     this.kicked++;
     this.log.warn('kick', { id: c.id, reason });
@@ -1882,6 +2329,90 @@ export class GameServer {
     };
     if (req.url === '/healthz') return json(200, { ok: true });
     if (req.url === '/status') return json(200, this.stats());
+    if (req.url?.startsWith('/admin/')) return void this.handleAdmin(req, json);
+    json(404, { error: 'not found' });
+  }
+
+  /** The admin API for server operators (community servers; see docs/COMMUNITY_SERVER.md). */
+  private async handleAdmin(
+    req: IncomingMessage,
+    json: (code: number, body: unknown) => void,
+  ): Promise<void> {
+    const token = this.opts.adminToken ?? '';
+    const given = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+    const a = Buffer.from(given);
+    const b = Buffer.from(token);
+    if (!token || a.length !== b.length || !timingSafeEqual(a, b))
+      return json(token ? 401 : 404, { error: token ? 'admin token required' : 'not found' });
+    let body: Record<string, unknown> = {};
+    if (req.method === 'POST') {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const c of req) {
+        size += (c as Buffer).length;
+        if (size > 4096) return json(413, { error: 'too large' });
+        chunks.push(c as Buffer);
+      }
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString() || '{}') as Record<string, unknown>;
+      } catch {
+        return json(400, { error: 'bad json' });
+      }
+    }
+    const target = () => {
+      const c = this.clients.get(Number(body.id));
+      return c && c.ready && !c.bot ? c : null;
+    };
+    const reason = typeof body.reason === 'string' ? cleanChat(body.reason) : '';
+    switch (`${req.method} ${req.url}`) {
+      case 'GET /admin/players':
+        return json(200, {
+          players: [...this.clients.values()]
+            .filter((c) => c.ready)
+            .map((c) => ({
+              id: c.id,
+              name: c.name,
+              team: c.team,
+              bot: !!c.bot,
+              account: c.account,
+              ping: c.pingShown,
+              ip: c.ip,
+            })),
+          map: this.map.def.id,
+          mapPool: this.mapPool,
+        });
+      case 'POST /admin/kick': {
+        const c = target();
+        if (!c) return json(404, { error: 'no such player' });
+        this.kick(c, `kicked by the server admin${reason ? `: ${reason}` : ''}`);
+        return json(200, { ok: true });
+      }
+      case 'POST /admin/ban': {
+        const c = target();
+        if (!c) return json(404, { error: 'no such player' });
+        const minutes = Math.min(7 * 24 * 60, Math.max(1, Number(body.minutes) || 60));
+        this.tempBans.add(
+          [c.account ? `a:${c.account}` : '', c.ip ? `ip:${c.ip}` : ''],
+          minutes * 60_000,
+          performance.now(),
+        );
+        this.kick(c, `banned by the server admin for ${minutes} min${reason ? `: ${reason}` : ''}`);
+        return json(200, { ok: true, minutes });
+      }
+      case 'POST /admin/map': {
+        const id = String(body.map ?? '');
+        if (!Maps[id]) return json(404, { error: `no map ${id}`, maps: Object.keys(Maps) });
+        this.changeMap(id);
+        return json(200, { ok: true, map: id });
+      }
+      case 'POST /admin/say': {
+        const text = cleanChat(String(body.text ?? ''));
+        if (!text) return json(400, { error: 'text required' });
+        for (const o of this.clients.values())
+          if (o.ready && o.ws) this.send(o, { t: 'chat', from: -1, text, team: false });
+        return json(200, { ok: true });
+      }
+    }
     json(404, { error: 'not found' });
   }
 }

@@ -24,7 +24,7 @@
 import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
 import type { Loadout } from '../combat/armor.js';
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** Input frames per `input` message: the newest plus redundant copies of the previous ones. */
 export const INPUT_REDUNDANCY = 4;
@@ -46,6 +46,8 @@ export interface HelloMsg {
   loadoutChecksum?: number;
   /** Starting loadout (validated; the class default if refused or absent). */
   loadout?: Loadout;
+  /** Join ticket from the online services (Sprint 8): who this is, and that they may join. */
+  ticket?: string;
 }
 /**
  * Choose a loadout. With `station`, apply it now at a nearby powered inventory
@@ -88,8 +90,57 @@ export interface VehicleMsg {
   t: 'vehicle';
   kind: number;
 }
+/** Text chat (Sprint 8): to the team, or to everyone. */
+export interface ChatMsg {
+  t: 'chat';
+  text: string;
+  team: boolean;
+}
+export const REPORT_REASONS = ['cheating', 'abuse', 'griefing', 'name'] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+/** Report a player: the server files it with the services, replay attached. */
+export interface ReportMsg {
+  t: 'report';
+  target: number;
+  reason: ReportReason;
+}
+/** Start a vote to kick a teammate, or vote on the open one. */
+export interface VoteKickMsg {
+  t: 'votekick';
+  target: number;
+  yes: boolean;
+}
+/** Voice chat on or off for this player (WebRTC, team channel). */
+export interface VoiceMsg {
+  t: 'voice';
+  on: boolean;
+}
+export type RtcKind = 'offer' | 'answer' | 'ice';
+/** WebRTC signalling for voice, relayed by the server to one teammate. */
+export interface RtcMsg {
+  t: 'rtc';
+  to: number;
+  kind: RtcKind;
+  /** SDP or ICE candidate JSON. */
+  data: string;
+}
+export const CHAT_MAX = 120;
+export const RTC_DATA_MAX = 8192;
+
 export type ClientMsg =
-  HelloMsg | RespawnMsg | PingMsg | AckMsg | LoadoutMsg | DeployMsg | VoteMsg | VehicleMsg;
+  | HelloMsg
+  | RespawnMsg
+  | PingMsg
+  | AckMsg
+  | LoadoutMsg
+  | DeployMsg
+  | VoteMsg
+  | VehicleMsg
+  | ChatMsg
+  | ReportMsg
+  | VoteKickMsg
+  | VoiceMsg
+  | RtcMsg;
 
 // ---- server -> client ----
 export interface WelcomeMsg {
@@ -113,6 +164,8 @@ export interface WelcomeMsg {
   disabledWeapons?: number[];
   /** Vehicle kinds this server's flags turn off (`veh.<Name>.Enabled`). */
   disabledVehicles?: number[];
+  /** The server is a test range (target dummies; the client shows a damage meter). */
+  range?: boolean;
   /** Maps in the end-of-match vote. */
   mapPool: string[];
 }
@@ -142,7 +195,7 @@ export interface LoadoutStateMsg {
 /** Answer to a loadout or deploy request. */
 export interface ActionResultMsg {
   t: 'result';
-  action: 'loadout' | 'deploy' | 'vote' | 'vehicle';
+  action: 'loadout' | 'deploy' | 'vote' | 'vehicle' | 'chat' | 'report' | 'votekick';
   ok: boolean;
   reason?: string;
   /** Loadout requests: applied now (station) or at the next respawn. */
@@ -225,8 +278,42 @@ export interface PongMsg {
   clientTime: number;
   serverTick: number;
 }
+export interface ChatOutMsg {
+  t: 'chat';
+  from: number;
+  text: string;
+  team: boolean;
+}
+export interface RtcOutMsg {
+  t: 'rtc';
+  from: number;
+  kind: RtcKind;
+  data: string;
+}
+/** Teammates with voice on (sent when it changes). The lower id makes the WebRTC offer. */
+export interface VoicePeersMsg {
+  t: 'voicePeers';
+  peers: number[];
+  /** STUN/TURN servers for RTCPeerConnection. */
+  iceServers: { urls: string | string[]; username?: string; credential?: string }[];
+}
+/** The team's open kick vote, or target -1 when none. */
+export interface VoteKickStateMsg {
+  t: 'votekick';
+  target: number;
+  by: number;
+  yes: number;
+  needed: number;
+  /** Seconds left. */
+  left: number;
+}
+
 export type ServerMsg =
   | WelcomeMsg
+  | ChatOutMsg
+  | RtcOutMsg
+  | VoicePeersMsg
+  | VoteKickStateMsg
   | RejectMsg
   | RosterMsg
   | EventsMsg
@@ -275,6 +362,7 @@ export function decodeClient(raw: string): ClientMsg | null {
       if (isNum(o.moveChecksum)) hello.moveChecksum = o.moveChecksum;
       if (isNum(o.weaponsChecksum)) hello.weaponsChecksum = o.weaponsChecksum;
       if (isNum(o.loadoutChecksum)) hello.loadoutChecksum = o.loadoutChecksum;
+      if (typeof o.ticket === 'string' && o.ticket.length <= 2048) hello.ticket = o.ticket;
       if (typeof o.loadout === 'object' && o.loadout !== null) hello.loadout = o.loadout as Loadout;
       return hello;
     }
@@ -298,6 +386,27 @@ export function decodeClient(raw: string): ClientMsg | null {
     case 'vehicle':
       return isNum(o.kind) && Number.isInteger(o.kind) && o.kind >= 0 && o.kind < 16
         ? { t: 'vehicle', kind: o.kind }
+        : null;
+    case 'chat':
+      return typeof o.text === 'string' && o.text.length <= CHAT_MAX * 2
+        ? { t: 'chat', text: o.text, team: o.team === true }
+        : null;
+    case 'report':
+      return isNum(o.target) &&
+        typeof o.reason === 'string' &&
+        (REPORT_REASONS as readonly string[]).includes(o.reason)
+        ? { t: 'report', target: o.target, reason: o.reason as ReportReason }
+        : null;
+    case 'votekick':
+      return isNum(o.target) ? { t: 'votekick', target: o.target, yes: o.yes !== false } : null;
+    case 'voice':
+      return { t: 'voice', on: o.on === true };
+    case 'rtc':
+      return isNum(o.to) &&
+        (o.kind === 'offer' || o.kind === 'answer' || o.kind === 'ice') &&
+        typeof o.data === 'string' &&
+        o.data.length <= RTC_DATA_MAX
+        ? { t: 'rtc', to: o.to, kind: o.kind, data: o.data }
         : null;
     default:
       return null;

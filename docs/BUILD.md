@@ -38,6 +38,32 @@ In the game: **WASD** move, **Space** ski (hold), **right mouse / Left Shift** j
 To try the three lines of the route-timer map on the server: `MAP=route_timer npm run dev`. To tune
 movement without a server: http://localhost:5173/?offline=1&map=route_timer, then press **T**.
 
+### Test range
+
+`npm run range` starts the server as a weapon and vehicle test range on Frostline: seven target
+dummies (Light, Medium and Heavy, some strafing) stand 25 to 200 m in front of the Sunflare base,
+and a damage meter shows the last hit, damage over five seconds and the total (**F8** resets it).
+The base's stations and Launch Pad work as usual, so any loadout and vehicle can be tried; turrets
+ignore the dummies and the match doesn't end. Any server can be a range with `RANGE=1`.
+
+### Online services (Sprint 8)
+
+Run the services next to the game server, and point both the server and the client at them:
+
+```bash
+npm run dev:services                                    # http://localhost:8080
+SERVICES_URL=http://localhost:8080 SERVICES_KEY=dev-fleet-key REQUIRE_TICKET=1 npm run dev
+```
+
+Then open http://localhost:5173/?services=http://localhost:8080. The main menu shows **Play
+online**: sign in as a guest, see the server in the browser, quick play, make a party (share the
+code with a second tab), and press **Enter** or **Y** in game to chat. With **Settings → Team
+voice** on, teammates in two tabs talk with push to talk (**X**). Production builds take the
+address at build time instead: `VITE_SERVICES_URL=https://... npm run build`.
+
+The services keep their data in `spectrum.db` (SQLite) next to where they run; delete it to start
+over. Provider sign-in needs `OIDC_PROVIDERS` (TDD 12). Community servers: docs/COMMUNITY_SERVER.md.
+
 
 ## Client URL options
 
@@ -59,6 +85,7 @@ movement without a server: http://localhost:5173/?offline=1&map=route_timer, the
 | `perf` | `?perf=1` | Record every frame's timings and renderer counters into `window.__spectrum.perf` |
 | `flythrough` | `?flythrough=60` | Fly the map's benchmark path for that many seconds while recording (the `client-perf` job) |
 | `autofire` | `?autofire=0` | Hold the trigger with slot 0 or 1 (boot test, demos; headless browsers have no mouse) |
+| `services` | `?services=http://localhost:8080` | Online services: sign-in, server browser, quick play, parties (overrides `VITE_SERVICES_URL`) |
 
 Standard local test for anything replicated: two tabs with `?lag=150&loss=0.02`, F6 open.
 
@@ -101,7 +128,19 @@ npm run build
 npm run test:functional       # test terrain on the built server, 2 clients
 npm run test:smoke            # 4 bots, 150 ms, 2% loss (SMOKE_SECONDS=300 in CI; default 30)
 npm run test:boot             # client in headless Chromium (needs Playwright; CI installs it)
+npm run test:online           # services + ticketed server + 2 browsers: sign-in, party, quick play, chat, voice
 ```
+
+Online services load test (CI job `services-load` on every PR, about 35 s):
+
+```bash
+npm run test:load                                  # 1,000 players over 30 s, 4 regions, simulated fleet
+LOAD_PLAYERS=5000 ARRIVAL_SECONDS=60 npm run test:load
+```
+
+It checks that every player is placed and connects with a valid ticket, sign-in to match stays
+under 60 s, servers are allocated only when the running ones are full, parties stay together and
+the fleet scales back to zero.
 
 Client performance budgets (CI job `client-perf`; not in `gate`, it takes about two minutes):
 

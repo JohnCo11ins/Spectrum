@@ -31,4 +31,4 @@ export * from './vehicles/guns.js';
 export * from './vehicles/flags.js';
 
 export const GAME_TITLE = 'Spectrum';
-export const BUILD_VERSION = '0.7.0-s07';
+export const BUILD_VERSION = '0.8.0-s08';

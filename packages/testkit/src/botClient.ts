@@ -121,6 +121,8 @@ export type BotBehaviour = 'ski' | 'fight' | 'ctf';
 export interface BotOptions {
   url: string;
   name: string;
+  /** Join ticket from the online services (servers with REQUIRE_TICKET). */
+  ticket?: string;
   conditions?: NetConditions;
   armor?: ArmorClass;
   /** Send no inputs (a silent client; the server should idle-step it). */
@@ -195,6 +197,8 @@ export class BotClient {
   private pendingLoadout: { loadout: Loadout; life: number } | null = null;
   private brain: CtfBot | null = null;
   readonly roster = new Map<number, RosterEntry>();
+  /** Chat, kick votes and voice messages received, newest last. */
+  readonly social: ServerMsg[] = [];
   /** Recent server events (capped). */
   readonly events: GameEvent[] = [];
   private ws: WebSocket | null = null;
@@ -270,6 +274,7 @@ export class BotClient {
           weaponsChecksum: weaponsChecksum(),
           loadoutChecksum: loadoutTablesChecksum(),
           loadout,
+          ...(this.opts.ticket ? { ticket: this.opts.ticket } : {}),
         }),
       );
       this.ws.on('message', (data, isBinary) => {
@@ -316,6 +321,12 @@ export class BotClient {
   }
 
   private handle(msg: ServerMsg): void {
+    // Social and voice messages are kept for tests (chat, votes, voice signalling).
+    if (msg.t === 'chat' || msg.t === 'votekick' || msg.t === 'voicePeers' || msg.t === 'rtc') {
+      this.social.push(msg);
+      if (this.social.length > 200) this.social.shift();
+      return;
+    }
     switch (msg.t) {
       case 'welcome': {
         this.welcome = msg;

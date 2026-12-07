@@ -94,7 +94,12 @@ import { MatchHud } from './ui/matchHud.js';
 import { LoadoutMenu } from './ui/loadoutMenu.js';
 import { FrontEnd } from './ui/frontEnd.js';
 import { Bound, bind, h } from './ui/framework.js';
-import { loadSettings, type Settings } from './ui/settings.js';
+import { loadSettings, saveSettings, type Settings } from './ui/settings.js';
+import { OnlineMenu } from './ui/onlineMenu.js';
+import { RangeHud } from './ui/rangeHud.js';
+import { ChatBox, Mutes, PlayersScreen, SpeakingStrip, VoteBanner } from './ui/social.js';
+import { ServicesApi, forgetJoin, pendingJoin, rememberJoin } from './online/services.js';
+import { Voice } from './online/voice.js';
 
 /** State exposed for automated boot tests and the dev console. */
 interface DebugHandle {
@@ -145,6 +150,14 @@ interface DebugHandle {
   mapChanges: number;
   /** Vehicles drawn, and the seat we sit in (vid -1 on foot). */
   vehicles: { count: number; vid: number; slot: number; kind: number; menuOpen: boolean };
+  /** Online play (Sprint 8): team, chat lines (text), voice peers' connection states, range. */
+  online: {
+    team: number;
+    chat: string[];
+    voice: Record<number, string>;
+    voiceOn: boolean;
+    range: boolean;
+  };
   flags: Flags;
 }
 declare global {
@@ -168,6 +181,7 @@ const debug: DebugHandle = {
   view: 'first',
   rejectReason: '',
   combat: { kills: 0, deaths: 0, hits: 0, projectiles: 0 },
+  online: { team: -1, chat: [], voice: {}, voiceOn: false, range: false },
   match: {
     phase: '',
     captures: [0, 0],
@@ -483,6 +497,13 @@ function onGameEvent(e: GameEvent): void {
         sound.play('sfx_ui_hit');
         hud.hit(false, e.direct);
         debug.combat.hits++;
+        rangeHud.hit(
+          e.dmg,
+          e.w,
+          e.v >= VEHICLE_ID_BASE ? 'a vehicle' : players.name(e.v),
+          e.direct,
+          e.midair,
+        );
       }
       if (player && e.v === VEHICLE_ID_BASE + player.predictor.sim.seat.vid) {
         sound.play('sfx_vehicle_impact', null, { gain: Math.min(1, 0.4 + e.dmg / 80) });
@@ -503,6 +524,7 @@ function onGameEvent(e: GameEvent): void {
       const name = (id: number) => (id === me ? playerName : players.name(id));
       hud.killFeed(name(e.a), name(e.v), e.w, e.midair, mine);
       if (e.a === me && e.v !== me) {
+        rangeHud.kill();
         sound.play('sfx_ui_kill');
         hud.hit(true, true);
         debug.combat.kills++;
@@ -777,7 +799,21 @@ const autofire = params.get('autofire');
 
 // ---------------------------------------------------------------- network
 const defaultServer = `ws://${location.hostname || 'localhost'}:7777`;
-const serverUrl = params.get('server') ?? (settings.server || defaultServer);
+/**
+ * Online services (Sprint 8): ?services=<url> or VITE_SERVICES_URL at build time. With them the
+ * main menu offers sign-in, the server browser and quick play; picking a server reloads the page
+ * with ?server=<address>, and every (re)connect fetches a fresh join ticket.
+ */
+const servicesUrl =
+  params.get('services') ??
+  ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SERVICES_URL || '');
+const services = servicesUrl ? new ServicesApi(servicesUrl) : null;
+const signInError = services?.takeRedirect() ?? null;
+const serverUrl = params.get('server') ?? (services ? '' : settings.server || defaultServer);
+const joining = (() => {
+  const p = pendingJoin();
+  return services && p && p.address === serverUrl ? p : null;
+})();
 const playerName =
   params.get('name') ?? (settings.name || `Pilot${Math.floor(Math.random() * 900 + 100)}`);
 const netConditions = {
@@ -827,7 +863,16 @@ function setMap(id: string): void {
  * would let the server's silence timeout expire before we can say hello.
  */
 function connect(): void {
-  const c = new Connection(serverUrl, playerName, loadout, netConditions);
+  // Online and not picked through the services: wait in the menu (no server to talk to yet).
+  if (services && !serverUrl) return;
+  const ticketFor = joining;
+  const c = new Connection(
+    serverUrl,
+    playerName,
+    loadout,
+    netConditions,
+    ticketFor && services ? async () => (await services.join(ticketFor.server)).ticket : undefined,
+  );
   c.onWelcome = (w) => {
     menu.disabled = new Set(w.disabledWeapons ?? []);
     disabledVehicles = (w.disabledVehicles ?? []).map((k) => VEHICLE_NAMES[k] ?? '');
@@ -842,6 +887,9 @@ function connect(): void {
     armor = w.armor;
     loadout = w.loadout;
     if (useController) createPlayer(w.spawn, w.team, true);
+    // A reconnect starts a new session on the server: say again that voice is on.
+    if (voice.enabled) c.send({ t: 'voice', on: true });
+    rangeHud.show(!!w.range);
   };
   c.onSnapshot = (s) => {
     players.apply(s.tick, s.players);
@@ -873,6 +921,16 @@ function connect(): void {
         vehicleHud.note(`Refused: ${r.reason ?? ''}`);
         matchHud.toast(esc(`No vehicle: ${r.reason ?? ''}`), 'bad');
       }
+    } else if (r.action === 'chat' || r.action === 'report' || r.action === 'votekick') {
+      const text =
+        r.action === 'report'
+          ? r.ok
+            ? 'Report sent to the moderators. Thank you.'
+            : `Report not sent: ${r.reason ?? ''}`
+          : `${r.action === 'chat' ? 'Chat' : 'Vote kick'}: ${r.reason ?? ''}`;
+      if (r.ok && r.action !== 'report') return;
+      playersScreen.note(text, !r.ok);
+      chat.note(`<i class="${r.ok ? '' : 'bad'}">${esc(text)}</i>`);
     } else if (!r.ok) {
       matchHud.toast(
         esc(`${r.action === 'deploy' ? 'Cannot deploy' : 'Vote refused'}: ${r.reason ?? ''}`),
@@ -892,6 +950,18 @@ function connect(): void {
     debug.checksumOk = m.terrainChecksum === map.checksum;
   };
   c.onRoster = () => players.setRoster(c.roster);
+  c.onSocial = (m) => {
+    if (m.t === 'chat') chat.add(m);
+    else if (m.t === 'votekick') {
+      const before = voteBanner.open;
+      voteBanner.set(m);
+      if (!before && m.target >= 0) {
+        const name = c.roster.get(m.target)?.name ?? `#${m.target}`;
+        chat.note(`<i>A vote to remove <b>${esc(name)}</b> has started.</i>`);
+      }
+    } else if (m.t === 'voicePeers') voice.setPeers(m.peers, m.iceServers);
+    else void voice.onSignal(m.from, m.kind, m.data);
+  };
   c.onEvent = (e) => onGameEvent(e);
   conn = c;
 }
@@ -905,7 +975,110 @@ const frontEnd = new FrontEnd(settings, {
   name: playerName,
   server: serverUrl,
   build: `v${BUILD_VERSION}`,
+  online: !!services,
 });
+
+// ---------------------------------------------------------------- online and social
+const people = {
+  me: () => conn?.welcome?.playerId ?? -1,
+  roster: () => conn?.roster ?? new Map(),
+};
+const mutes = new Mutes();
+const chat = new ChatBox(people, mutes);
+const voteBanner = new VoteBanner(people);
+const speaking = new SpeakingStrip(people);
+const playersScreen = new PlayersScreen(people, mutes);
+const rangeHud = new RangeHud();
+document.body.append(chat.root, voteBanner.el.el, speaking.el.el, rangeHud.el.el);
+const voice = new Voice(people.me, (to, kind, data) => conn?.send({ t: 'rtc', to, kind, data }));
+voice.setVolume(settings.voiceVolume);
+mutes.onChange = (id, on) => voice.mute(id, on);
+chat.onSend = (text, team) => conn?.send({ t: 'chat', text, team });
+chat.onClose = () => {
+  if (!document.pointerLockElement && !frontEnd.stack.open && !controls.usingPad)
+    void canvas.requestPointerLock();
+};
+playersScreen.onReport = (target, reason) => conn?.send({ t: 'report', target, reason });
+playersScreen.onVoteKick = (target) => conn?.send({ t: 'votekick', target, yes: true });
+playersScreen.onBack = () => frontEnd.stack.pop();
+frontEnd.onPlayers = () => frontEnd.stack.push(playersScreen.screen);
+
+/** Voice follows the setting: ask for the microphone, then tell the server. */
+async function syncVoice(): Promise<void> {
+  if (settings.voice && !voice.enabled) {
+    try {
+      await voice.enable();
+      conn?.send({ t: 'voice', on: true });
+    } catch {
+      settings.voice = false;
+      saveSettings(settings);
+      matchHud.toast('Team voice needs the microphone: allow it in the browser to talk', 'bad');
+    }
+  } else if (!settings.voice && voice.enabled) {
+    voice.disable();
+    conn?.send({ t: 'voice', on: false });
+  }
+}
+
+const onlineMenu = services ? new OnlineMenu(services, playerName) : null;
+if (onlineMenu) {
+  onlineMenu.onJoin = (p) => {
+    rememberJoin(p);
+    params.set('server', p.address);
+    location.search = params.toString();
+  };
+  frontEnd.onOnline = () => frontEnd.stack.push(onlineMenu.screen);
+  // Back from a provider's sign-in page: straight to the online screen.
+  if (signInError !== null || services!.signedIn) {
+    if (signInError) frontEnd.setError(`Sign-in failed: ${signInError}`);
+    if (!joining) frontEnd.stack.push(onlineMenu.screen);
+  }
+}
+if (services && serverUrl && !joining) forgetJoin();
+
+// Chat, vote and push-to-talk keys: straight from the keyboard, never while typing in a field.
+const typingInField = (t: EventTarget | null) =>
+  t instanceof HTMLElement &&
+  (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.isContentEditable);
+addEventListener('keydown', (e) => {
+  if (e.repeat || typingInField(e.target) || conn?.state !== 'connected') return;
+  if (e.code === 'F8') rangeHud.reset();
+  if (e.code === settings.pushToTalk && voice.enabled) {
+    voice.setTalking(true);
+    e.preventDefault();
+    return;
+  }
+  if (frontEnd.stack.open || menu.visible) return;
+  if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'KeyY') {
+    chat.open(e.code === 'KeyY');
+    e.preventDefault();
+  } else if ((e.code === 'F9' || e.code === 'F10') && voteBanner.open && !voteBanner.voted) {
+    const v = voteBanner.open;
+    if (v.target !== people.me()) {
+      conn.send({ t: 'votekick', target: v.target, yes: e.code === 'F9' });
+      voteBanner.voted = true;
+      voteBanner.update();
+    }
+  }
+});
+addEventListener('keyup', (e) => {
+  if (e.code === settings.pushToTalk) voice.setTalking(false);
+});
+addEventListener('blur', () => voice.setTalking(false));
+setInterval(() => {
+  chat.update();
+  voteBanner.update();
+  rangeHud.update();
+  voice.update();
+  speaking.update(voice.speaking, voice.enabled && voice.talking);
+  debug.online = {
+    team: conn?.welcome ? myTeam : -1,
+    chat: chat.lines.map((l) => l.html.replace(/<[^>]+>/g, '')),
+    voice: voice.states(),
+    voiceOn: voice.enabled,
+    range: !!conn?.welcome?.range,
+  };
+}, 200);
 frontEnd.stack.onSound = (kind) =>
   void sound.play('sfx_ui_click', null, {
     rate: kind === 'move' ? 1.25 : kind === 'back' ? 0.8 : 1,
@@ -961,6 +1134,8 @@ function applySettings(s: Settings, key?: keyof Settings): void {
   sound.applySettings();
   hints.show(s.hints && !offline);
   if (key === 'quality' && s.quality) saveQuality(s.quality as QualityTier);
+  if (key === 'voice') void syncVoice();
+  if (key === 'voiceVolume') voice.setVolume(s.voiceVolume);
 }
 const hints = bind(
   h('div', {
@@ -1174,7 +1349,9 @@ function updateHud(): void {
         ? `Connected to ${serverUrl} · ${map.def.name} · ${players.count + 1} players`
         : conn?.state === 'rejected'
           ? `Rejected: ${conn.rejectReason}`
-          : `Connecting to ${serverUrl}…`,
+          : services && !serverUrl
+            ? 'Play online to sign in and pick a match'
+            : `Connecting to ${serverUrl}…`,
     conn?.state === 'rejected' || conn?.state === 'offline',
   );
 }
@@ -1215,6 +1392,7 @@ const ZERO = new Vector3();
 const vel = new Vector3();
 const nozzle = new Vector3();
 let fpsFrames = 0;
+let backdropSkip = 0;
 let fpsTime = 0;
 function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.1);
@@ -1463,8 +1641,14 @@ function frame(): void {
     debug.perf = { ...perf!.summary(), progress: flythrough.progress, done: flythrough.done };
   }
   sound.updateListener(camera);
-  perf?.beginRender();
-  post.render();
+  // Before a match, the menus sit over a still backdrop: draw it at a quarter of the frame
+  // rate. Saves power on menu screens and keeps the menus responsive on slow GPUs (a busy
+  // main thread delays every click and request). Menus over a running match stay full rate.
+  const backdrop = frontEnd.stack.open && conn?.state !== 'connected' && !flythrough;
+  if (!backdrop || ++backdropSkip % 4 === 0) {
+    perf?.beginRender();
+    post.render();
+  }
   perf?.endFrame();
 
   fpsFrames++;
@@ -1489,5 +1673,6 @@ void renderer.compileAsync(scene, camera).then(() => {
   requestAnimationFrame(() => {
     frame();
     if (!offline) requestAnimationFrame(() => connect());
+    if (!offline && settings.voice) void syncVoice();
   });
 });

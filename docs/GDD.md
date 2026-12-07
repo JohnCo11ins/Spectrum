@@ -328,6 +328,9 @@ courses with developer ghosts and leaderboards.
 | Loadout menu | B | Start |
 | Scoreboard | Tab (hold) | Back / Select (hold) |
 | Quick chat / ping | V / middle mouse | D-pad |
+| Chat / team chat (online) | Enter / Y | - |
+| Push to talk (team voice) | X (Settings: Z, Caps Lock, Left Alt) | - |
+| Vote yes / no (vote kick) | F9 / F10 | - |
 
 **Development keys** (grey-box builds only; they move to the options menu later): R respawn,
 V first/third person (GDD target: quick chat), F4 free camera, F1 slope bands, F2 net stats,
@@ -337,6 +340,25 @@ picked in the tuning console.
 
 **Why Space skis and C jumps:** skiing is held for most of a match, so it gets the biggest key; jumping
 is a rare, deliberate action (popping off a crest), so it sits under a finger that is otherwise free.
+
+## 7a. Playing online (Sprint 8)
+
+- **Getting into a match:** Play online → sign in (as a guest, or with an account that keeps stats
+  across devices) → **Quick play** puts you, and your party, into the fullest running match in your
+  region, or starts a new server. The **server browser** lists official and community servers with
+  map, region and players.
+- **Parties:** up to four. The leader starts matches; everyone lands on the same team.
+- **Profile:** matches, wins, K/D, captures, mid-air kills and time played. Only official servers
+  count.
+- **Talking:** all chat and team chat; team voice with push to talk (off until turned on in
+  Settings). Everyone can mute anyone, for chat and voice.
+- **Fair play:** the server decides everything that counts, so speed, fire-rate and teleport cheats
+  have nothing to change. **Esc → Players** reports a player (cheating, abuse, griefing, name); the
+  report carries a replay. A team can vote a player out (most of the team, 15 minutes off that
+  server). Moderators ban; a ban reaches running matches within seconds.
+- **Community servers:** players with an account can host their own servers with house rules
+  (docs/COMMUNITY_SERVER.md). They are listed in the browser, marked as community, and their
+  results don't count.
 
 ## 8. Presentation
 

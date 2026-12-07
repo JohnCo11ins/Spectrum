@@ -1,0 +1,13 @@
+# Keep warm servers ready so quick play never waits for a container to start.
+apiVersion: autoscaling.agones.dev/v1
+kind: FleetAutoscaler
+metadata:
+  name: spectrum
+spec:
+  fleetName: spectrum
+  policy:
+    type: Buffer
+    buffer:
+      bufferSize: 4
+      minReplicas: 4
+      maxReplicas: 200

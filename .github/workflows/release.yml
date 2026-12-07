@@ -29,6 +29,9 @@ jobs:
           mkdir -p release
           tar -czf release/spectrum-client-${GITHUB_REF_NAME}.tar.gz -C packages/client/dist .
           tar -czf release/spectrum-server-${GITHUB_REF_NAME}.tar.gz -C packages/server/dist .
+          # Community server package: the server, its settings, admin commands and the guide.
+          mkdir -p community/spectrum-server && cp -r packages/server/dist/. deploy/community/. docs/COMMUNITY_SERVER.md community/spectrum-server/
+          tar -czf release/spectrum-community-server-${GITHUB_REF_NAME}.tar.gz -C community spectrum-server
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
