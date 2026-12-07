@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Spectrum</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hud">
+      <div id="hud-title"><span class="logo">SPECTRUM</span> <span id="hud-build"></span></div>
+      <div id="hud-net"></div>
+      <div id="hud-stats"></div>
+    </div>
+    <div id="overlay">
+      <div class="panel">
+        <h1>SPECTRUM</h1>
+        <p class="sub">Sprint 1 · Proving Grounds (grey-box)</p>
+        <p>Click to fly</p>
+        <ul>
+          <li><b>Mouse</b> look · <b>WASD</b> move · <b>Space / C</b> up / down</li>
+          <li><b>Shift</b> boost · <b>Wheel</b> fly speed · <b>Esc</b> release mouse</li>
+          <li><b>F1</b> toggle slope bands · <b>F2</b> net stats</li>
+        </ul>
+        <p id="overlay-error"></p>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

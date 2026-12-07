@@ -1,0 +1,140 @@
+{
+  "id": "test_terrain",
+  "name": "Proving Grounds",
+  "description": "2 km grey-box test terrain: rolling hills, a slope gallery (10/20/30/40 degrees), a ski run with rollers and kickers, and two placeholder bases.",
+  "terrain": {
+    "seed": 1337,
+    "size": 2048,
+    "cell": 4,
+    "base": { "height": 40, "amplitude": 22, "wavelength": 380, "octaves": 5 },
+    "border": { "width": 260, "height": 320 },
+    "features": [
+      { "type": "plateau", "x": 0, "z": -640, "radius": 70, "falloff": 140, "height": 72 },
+      { "type": "plateau", "x": 0, "z": 640, "radius": 70, "falloff": 140, "height": 72 },
+
+      {
+        "type": "slope",
+        "x": 420,
+        "z": -270,
+        "yawDeg": 0,
+        "width": 70,
+        "length": 140,
+        "angleDeg": 10,
+        "baseHeight": 38,
+        "falloff": 45
+      },
+      {
+        "type": "slope",
+        "x": 420,
+        "z": -90,
+        "yawDeg": 0,
+        "width": 70,
+        "length": 140,
+        "angleDeg": 20,
+        "baseHeight": 38,
+        "falloff": 45
+      },
+      {
+        "type": "slope",
+        "x": 420,
+        "z": 90,
+        "yawDeg": 0,
+        "width": 70,
+        "length": 140,
+        "angleDeg": 30,
+        "baseHeight": 38,
+        "falloff": 45
+      },
+      {
+        "type": "slope",
+        "x": 420,
+        "z": 270,
+        "yawDeg": 0,
+        "width": 70,
+        "length": 120,
+        "angleDeg": 40,
+        "baseHeight": 38,
+        "falloff": 45
+      },
+
+      {
+        "type": "skiRun",
+        "points": [
+          [-560, -720],
+          [-430, -420],
+          [-620, -120],
+          [-440, 180],
+          [-600, 460],
+          [-470, 720]
+        ],
+        "width": 64,
+        "depth": 9,
+        "startHeight": 175,
+        "endHeight": 28,
+        "rollerAmplitude": 4,
+        "rollerWavelength": 75,
+        "falloff": 50
+      },
+
+      {
+        "type": "kicker",
+        "x": -160,
+        "z": -260,
+        "yawDeg": 90,
+        "width": 18,
+        "length": 26,
+        "height": 7
+      },
+      {
+        "type": "kicker",
+        "x": 160,
+        "z": 240,
+        "yawDeg": -90,
+        "width": 18,
+        "length": 26,
+        "height": 7
+      },
+      { "type": "kicker", "x": -40, "z": 0, "yawDeg": 0, "width": 24, "length": 34, "height": 10 }
+    ]
+  },
+  "bases": [
+    {
+      "team": 0,
+      "name": "SunflareBase",
+      "center": [0, -640],
+      "blocks": [
+        { "name": "Keep", "position": [0, 0, -665], "size": [44, 18, 30] },
+        { "name": "GeneratorRoom", "position": [0, -6, -665], "size": [20, 6, 16] },
+        { "name": "FlagStand", "position": [0, 0, -600], "size": [6, 1.5, 6] },
+        { "name": "TowerWest", "position": [-45, 0, -640], "size": [10, 26, 10] },
+        { "name": "TowerEast", "position": [45, 0, -640], "size": [10, 26, 10] }
+      ],
+      "spawns": [
+        [-20, -630],
+        [20, -630],
+        [-30, -615],
+        [30, -615],
+        [0, -625]
+      ]
+    },
+    {
+      "team": 1,
+      "name": "TidewaveBase",
+      "center": [0, 640],
+      "blocks": [
+        { "name": "Keep", "position": [0, 0, 665], "size": [44, 18, 30] },
+        { "name": "GeneratorRoom", "position": [0, -6, 665], "size": [20, 6, 16] },
+        { "name": "FlagStand", "position": [0, 0, 600], "size": [6, 1.5, 6] },
+        { "name": "TowerWest", "position": [-45, 0, 640], "size": [10, 26, 10] },
+        { "name": "TowerEast", "position": [45, 0, 640], "size": [10, 26, 10] }
+      ],
+      "spawns": [
+        [-20, 630],
+        [20, 630],
+        [-30, 615],
+        [30, 615],
+        [0, 625]
+      ]
+    }
+  ]
+}

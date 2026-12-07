@@ -1,0 +1,35 @@
+{
+  "name": "spectrum",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Spectrum: a vivid, cartoon-styled jetpack CTF shooter for the browser.",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node tools/dev.mjs",
+    "dev:server": "npm run dev -w @spectrum/server",
+    "dev:client": "npm run dev -w @spectrum/client",
+    "build": "npm run build -w @spectrum/server && npm run build -w @spectrum/client",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:functional": "tsx tools/functional-test.ts",
+    "test:smoke": "tsx tools/smoke-test.ts",
+    "test:boot": "node tools/client-boot-test.mjs",
+    "gate": "npm run format:check && npm run typecheck && npm test && npm run build && npm run test:functional && npm run test:smoke && npm run test:boot"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  }
+}

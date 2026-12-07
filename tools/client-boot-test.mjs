@@ -1,0 +1,117 @@
+/**
+ * Client boot test (CI merge gate): serves the built client, starts the built
+ * headless server, opens two headless Chromium pages, and checks the game
+ * renders, connects, verifies the map checksum and shows the other player.
+ * Saves screenshots to artifacts/.
+ */
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { extname, join, normalize } from 'node:path';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const ROOT = new URL('..', import.meta.url).pathname;
+const DIST = join(ROOT, 'packages/client/dist');
+const ART = join(ROOT, 'artifacts');
+mkdirSync(ART, { recursive: true });
+
+const MIME = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.map': 'application/json',
+};
+const web = createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  let path = normalize(join(DIST, url.pathname === '/' ? 'index.html' : url.pathname));
+  if (!path.startsWith(DIST) || !existsSync(path)) path = join(DIST, 'index.html');
+  res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'application/octet-stream' });
+  res.end(readFileSync(path));
+});
+await new Promise((r) => web.listen(0, '127.0.0.1', r));
+const webPort = web.address().port;
+
+const server = spawn(process.execPath, [join(ROOT, 'packages/server/dist/server.mjs')], {
+  env: { ...process.env, PORT: '0' },
+  stdio: ['ignore', 'pipe', 'inherit'],
+});
+const gamePort = await new Promise((resolve, reject) => {
+  const t = setTimeout(() => reject(new Error('server start timeout')), 15000);
+  server.stdout.on('data', (c) => {
+    for (const line of c.toString().split('\n')) {
+      try {
+        const j = JSON.parse(line);
+        if (j.msg === 'server started') {
+          clearTimeout(t);
+          resolve(j.port);
+        }
+      } catch {}
+    }
+  });
+});
+
+let failed = false;
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+  if (!ok) failed = true;
+};
+
+const browser = await chromium.launch({
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
+try {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const url = (name) =>
+    `http://127.0.0.1:${webPort}/?server=ws://127.0.0.1:${gamePort}&name=${name}&nooverlay=1`;
+  const consoleErrors = [];
+  const pages = [];
+  for (const name of ['BootA', 'BootB']) {
+    const page = await ctx.newPage();
+    page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
+    page.on('pageerror', (e) => consoleErrors.push(String(e)));
+    await page.goto(url(name));
+    pages.push(page);
+  }
+  for (const page of pages) {
+    await page.waitForFunction(
+      () => window.__spectrum?.ready && window.__spectrum.frames > 10,
+      null,
+      { timeout: 60000 },
+    );
+    await page.waitForFunction(
+      () => window.__spectrum.connected && window.__spectrum.remotePlayers >= 1,
+      null,
+      {
+        timeout: 20000,
+      },
+    );
+  }
+  const state = await pages[0].evaluate(() => ({ ...window.__spectrum, flags: undefined }));
+  check('client rendered frames', state.frames > 10, `${state.frames} frames`);
+  check('client connected to the dedicated server', state.connected);
+  check('client map checksum matches server', state.checksumOk === true);
+  check('client sees the other client', state.remotePlayers >= 1, `${state.remotePlayers}`);
+  check(
+    'no runtime errors',
+    consoleErrors.length === 0 && state.errors.length === 0,
+    [...consoleErrors, ...state.errors].join(' | '),
+  );
+  await pages[0].screenshot({ path: join(ART, 'client-boot.png') });
+  // A second view looking at the slope gallery with slope bands on.
+  const p2 = await ctx.newPage();
+  await p2.goto(
+    url('Gallery') + '&flag.debug.Terrain.SlopeBands=1&offline=1&cam=300,130,-20,-90,-18',
+  );
+  await p2.waitForFunction(() => window.__spectrum?.frames > 10, null, { timeout: 60000 });
+  await p2.screenshot({ path: join(ART, 'client-slope-bands.png') });
+} catch (e) {
+  check('boot test ran', false, String(e));
+} finally {
+  await browser.close();
+  server.kill('SIGTERM');
+  web.close();
+}
+if (failed) process.exit(1);
+console.log('client boot test passed');

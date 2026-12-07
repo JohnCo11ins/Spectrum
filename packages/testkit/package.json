@@ -1,0 +1,14 @@
+{
+  "name": "@spectrum/testkit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Headless bot clients and network-condition emulation for automated tests.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@spectrum/core": "*",
+    "ws": "^8.23.1"
+  }
+}

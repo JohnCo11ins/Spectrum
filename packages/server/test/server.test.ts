@@ -1,0 +1,112 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { BotClient } from '@spectrum/testkit';
+import { GameServer } from '../src/index.js';
+
+let server: GameServer | null = null;
+const bots: BotClient[] = [];
+
+async function startServer(net = {}) {
+  server = new GameServer({ port: 0, host: '127.0.0.1', net });
+  const port = await server.start();
+  return { port, url: `ws://127.0.0.1:${port}` };
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+afterEach(async () => {
+  for (const b of bots.splice(0)) b.close();
+  await server?.stop();
+  server = null;
+});
+
+describe('GameServer', () => {
+  it('welcomes two clients with matching terrain and lets them see each other', async () => {
+    const { url } = await startServer();
+    const a = new BotClient({ url, name: 'Alpha' });
+    const b = new BotClient({ url, name: 'Bravo' });
+    bots.push(a, b);
+    await Promise.all([a.connect(), b.connect()]);
+    await wait(400);
+    for (const bot of [a, b]) {
+      expect(bot.stats.checksumOk).toBe(true);
+      expect(bot.stats.snapshots).toBeGreaterThan(5);
+      expect(bot.lastSnapshot!.players.map((p) => p.name).sort()).toEqual(['Alpha', 'Bravo']);
+      expect(bot.stats.selfDesyncs).toBe(0);
+    }
+    expect(server!.stats().players).toBe(2);
+  });
+
+  it('puts players on alternating teams at their own spawns', async () => {
+    const { url } = await startServer();
+    const a = new BotClient({ url, name: 'A' });
+    const b = new BotClient({ url, name: 'B' });
+    bots.push(a, b);
+    const [wa, wb] = await Promise.all([a.connect(), b.connect()]);
+    expect(Math.sign(wa.spawn[2])).not.toBe(Math.sign(wb.spawn[2]));
+  });
+
+  it('rejects a protocol mismatch', async () => {
+    const { url } = await startServer();
+    const ws = new WebSocket(url);
+    const reason = await new Promise<string>((resolve) => {
+      ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: 999, name: 'old' })));
+      ws.on('message', (d) => {
+        const m = JSON.parse(d.toString());
+        if (m.t === 'reject') resolve(m.reason);
+      });
+    });
+    expect(reason).toMatch(/protocol mismatch/);
+    ws.close();
+  });
+
+  it('kicks malformed and pre-hello messages', async () => {
+    const { url } = await startServer();
+    const ws = new WebSocket(url);
+    const code = await new Promise<number>((resolve) => {
+      ws.on('open', () => ws.send('{"t":"pose","seq":1,"pos":[0,0,0],"yaw":0,"pitch":0}'));
+      ws.on('close', (c) => resolve(c));
+    });
+    expect(code).toBe(4000);
+    expect(server!.stats().kicked).toBe(1);
+  });
+
+  it('kicks a client that floods messages', async () => {
+    const { url } = await startServer({ maxMessagesPerSecond: 20 });
+    const bot = new BotClient({ url, name: 'Flood' });
+    bots.push(bot);
+    await bot.connect();
+    for (let i = 0; i < 50; i++) bot.sendRaw(JSON.stringify({ t: 'ping', id: i, clientTime: 0 }));
+    await wait(200);
+    expect(server!.stats().kicked).toBeGreaterThanOrEqual(1);
+  });
+
+  it('refuses players beyond maxPlayers', async () => {
+    const { url } = await startServer({ maxPlayers: 2 });
+    const a = new BotClient({ url, name: 'A' });
+    const b = new BotClient({ url, name: 'B' });
+    const c = new BotClient({ url, name: 'C' });
+    bots.push(a, b, c);
+    await a.connect();
+    await b.connect();
+    await expect(c.connect()).rejects.toThrow(/server full/);
+  });
+
+  it('serves health and status endpoints', async () => {
+    const { port } = await startServer();
+    const health = await (await fetch(`http://127.0.0.1:${port}/healthz`)).json();
+    expect(health).toEqual({ ok: true });
+    await wait(300);
+    const status = await (await fetch(`http://127.0.0.1:${port}/status`)).json();
+    expect(status.map).toBe('test_terrain');
+    expect(status.tick).toBeGreaterThan(5);
+  });
+
+  it('holds the 60 Hz tick', async () => {
+    await startServer();
+    await wait(2200);
+    const s = server!.stats();
+    expect(s.achievedTickRate).toBeGreaterThan(55);
+    expect(s.achievedTickRate).toBeLessThan(65);
+  });
+});

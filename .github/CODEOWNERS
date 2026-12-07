@@ -1,0 +1,8 @@
+# Code owners must approve changes to their areas (in addition to one reviewer).
+# Replace with team handles as people join.
+*                         @JohnCo11ins
+/packages/core/src/net/   @JohnCo11ins
+/packages/core/src/sim/   @JohnCo11ins
+/packages/server/         @JohnCo11ins
+/.github/                 @JohnCo11ins
+/packages/*/package.json  @JohnCo11ins

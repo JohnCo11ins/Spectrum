@@ -1,0 +1,70 @@
+import netTable from './DT_Net.json';
+import testTerrain from './maps/test_terrain.json';
+import type { MapDef } from '../terrain/map.js';
+
+/**
+ * Data tables: every tunable value lives in a JSON table, never hard-coded.
+ * Each table has a schema of numeric ranges checked at load (and in CI), so a
+ * bad edit fails fast instead of producing a weird game.
+ */
+
+export interface NetRow {
+  tickRate: number;
+  snapshotRate: number;
+  maxPlayers: number;
+  clientTimeoutMs: number;
+  maxMessageBytes: number;
+  maxMessagesPerSecond: number;
+}
+
+type Schema<T> = { [K in keyof T]: [min: number, max: number] };
+
+const NetSchema: Schema<NetRow> = {
+  tickRate: [10, 240],
+  snapshotRate: [5, 120],
+  maxPlayers: [2, 128],
+  clientTimeoutMs: [1000, 120000],
+  maxMessageBytes: [256, 1 << 20],
+  maxMessagesPerSecond: [10, 10000],
+};
+
+export interface DataTable<T> {
+  table: string;
+  rows: Record<string, T>;
+}
+
+export function validateTable<T extends object>(t: DataTable<T>, schema: Schema<T>): DataTable<T> {
+  for (const [rowName, row] of Object.entries(t.rows)) {
+    for (const key of Object.keys(schema) as (keyof T)[]) {
+      const v = row[key];
+      const [min, max] = schema[key];
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) {
+        throw new Error(
+          `${t.table}.${rowName}.${String(key)} = ${String(v)} is outside [${min}, ${max}]`,
+        );
+      }
+    }
+    for (const key of Object.keys(row)) {
+      if (!(key in schema)) throw new Error(`${t.table}.${rowName}: unknown column "${key}"`);
+    }
+  }
+  return t;
+}
+
+export function getRow<T>(t: DataTable<T>, name: string): T {
+  const row = t.rows[name];
+  if (!row) throw new Error(`${t.table}: no row "${name}"`);
+  return row;
+}
+
+export const Tables = {
+  net: validateTable(netTable as DataTable<NetRow>, NetSchema),
+};
+
+export const Maps: Record<string, MapDef> = {
+  test_terrain: testTerrain as MapDef,
+};
+
+export function netConfig(row = 'Default'): NetRow {
+  return getRow(Tables.net, row);
+}
