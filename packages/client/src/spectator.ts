@@ -14,7 +14,7 @@ export class Spectator {
 
   constructor(
     readonly camera: PerspectiveCamera,
-    private readonly terrain: Heightfield,
+    public terrain: Heightfield,
     private readonly canvas: HTMLCanvasElement,
   ) {
     addEventListener('keydown', (e) => this.keys.add(e.code));

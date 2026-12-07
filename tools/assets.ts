@@ -19,6 +19,7 @@ import { Color, Mesh, MeshStandardMaterial, type Material } from 'three';
 import { ASSETS } from '../packages/client/src/assets/manifest.js';
 import { MaterialLibrary, measure } from '../packages/client/src/assets/kit.js';
 import { HAZARD_COLOR, Swatches, TEAM_COLORS } from '../packages/client/src/assets/swatches.js';
+import { SOUNDS } from '../packages/client/src/audio/sounds.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const ART = join(ROOT, 'art');
@@ -118,6 +119,47 @@ for (const def of ASSETS) {
   mats.dispose();
 }
 
+// Sounds: render each recipe and check it.
+const RATE = 48000;
+interface SoundRow {
+  id: string;
+  bus: string;
+  seconds: number;
+  peak: number;
+  rms: number;
+  description: string;
+}
+const soundRows: SoundRow[] = [];
+for (const def of SOUNDS) {
+  if (!/^sfx_[a-z0-9]+(_[a-z0-9]+)*$/.test(def.id))
+    fail(def.id, 'sound ids must be sfx_<snake_case>');
+  if (ids.has(def.id)) fail(def.id, 'duplicate id');
+  ids.add(def.id);
+  let data: Float32Array;
+  try {
+    data = def.render(RATE);
+  } catch (e) {
+    fail(def.id, `recipe threw: ${(e as Error).message}`);
+    continue;
+  }
+  let peak = 0;
+  let sum = 0;
+  let bad = false;
+  for (const v of data) {
+    if (!Number.isFinite(v)) bad = true;
+    peak = Math.max(peak, Math.abs(v));
+    sum += v * v;
+  }
+  const seconds = data.length / RATE;
+  const rms = Math.sqrt(sum / Math.max(1, data.length));
+  if (bad) fail(def.id, 'produces NaN or infinite samples');
+  if (peak > 1) fail(def.id, `peaks at ${peak.toFixed(2)} (clips above 1.0)`);
+  if (peak < 0.05) fail(def.id, `nearly silent (peak ${peak.toFixed(3)})`);
+  if (seconds > def.maxSeconds)
+    fail(def.id, `${seconds.toFixed(2)} s long (max ${def.maxSeconds} s)`);
+  soundRows.push({ id: def.id, bus: def.bus, seconds, peak, rms, description: def.description });
+}
+
 // Imported files (none yet: the art pipeline accepts them from Sprint 6).
 const imported: string[] = [];
 if (existsSync(IMPORT)) {
@@ -151,6 +193,17 @@ const lines = [
   '',
   `${rows.length} assets, ${rows.reduce((s, r) => s + r.tris, 0)} triangles in total (one of each).`,
   '',
+  '## Sounds',
+  '',
+  `Rendered at ${RATE / 1000} kHz from the recipes in \`packages/client/src/audio/sounds.ts\`.`,
+  '',
+  '| Sound | Bus | Length (s) | Peak | RMS | Description |',
+  '| --- | --- | --- | --- | --- | --- |',
+  ...soundRows.map(
+    (r) =>
+      `| \`${r.id}\` | ${r.bus} | ${r.seconds.toFixed(2)} | ${r.peak.toFixed(2)} | ${r.rms.toFixed(3)} | ${r.description} |`,
+  ),
+  '',
   '## Palette',
   '',
   '| Swatch | Colour | Team variants | Use |',
@@ -167,7 +220,9 @@ const report = lines.join('\n');
 const reportPath = join(ART, 'report.md');
 
 for (const e of errors) console.error(`FAIL  ${e}`);
-console.log(`${rows.length} assets checked, ${errors.length} problem(s)`);
+console.log(
+  `${rows.length} assets and ${soundRows.length} sounds checked, ${errors.length} problem(s)`,
+);
 if (mode === 'check') {
   if (!existsSync(reportPath) || readFileSync(reportPath, 'utf8') !== report) {
     console.error('STALE art/report.md: run `npm run assets:report` and commit it');

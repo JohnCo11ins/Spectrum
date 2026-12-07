@@ -1,5 +1,6 @@
 import {
   ACESFilmicToneMapping,
+  Mesh,
   Clock,
   DirectionalLight,
   FogExp2,
@@ -60,6 +61,7 @@ import { createTerrain } from './render/terrain.js';
 import { createDressing } from './render/dressing.js';
 import { chooseQuality } from './render/quality.js';
 import { createPost } from './render/post.js';
+import { Flythrough, PerfRecorder } from './render/perf.js';
 import { PlayerViews } from './render/players.js';
 import { Spectator } from './spectator.js';
 import { Connection } from './net/connection.js';
@@ -69,6 +71,7 @@ import { CameraRig } from './player/cameraRig.js';
 import { Avatar } from './render/avatar.js';
 import { Particles } from './render/particles.js';
 import { WindAudio } from './audio/wind.js';
+import { AudioEngine } from './audio/engine.js';
 import { TuningConsole } from './ui/tuning.js';
 import { RoutePanel } from './ui/routePanel.js';
 import { DebugOverlay } from './ui/debugOverlay.js';
@@ -118,6 +121,13 @@ interface DebugHandle {
   view: string;
   rejectReason: string;
   errors: string[];
+  /** Benchmark flythrough results (?flythrough). */
+  perf?: ReturnType<PerfRecorder['summary']> & { progress: number; done: boolean };
+  /** Audio engine: started after a gesture; sounds played so far. */
+  audio: { started: boolean; voices: number; played: number };
+  /** The map on screen, and how many times it was swapped in place (no reload). */
+  map: string;
+  mapChanges: number;
   flags: Flags;
 }
 declare global {
@@ -151,6 +161,9 @@ const debug: DebugHandle = {
     menuOpen: false,
   },
   errors: [],
+  audio: { started: false, voices: 0, played: 0 },
+  map: '',
+  mapChanges: 0,
   flags,
 };
 window.__spectrum = debug;
@@ -199,15 +212,18 @@ sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.6;
 scene.add(sun, sun.target);
 const post = createPost(renderer, scene, camera, quality);
+// ?perf records frame costs; ?flythrough=<s> flies the benchmark path (tools/perf-budget.mjs).
+const perf = params.has('perf') || params.has('flythrough') ? new PerfRecorder(renderer) : null;
 
 // ---------------------------------------------------------------- world
 const TICK_RATE = 60;
 const mapId = params.get('map') ?? 'ctf_frostline';
-const map = loadMap(Maps[mapId] ?? Maps.ctf_frostline!);
-const world = worldFromMap(map);
-const terrainView = createTerrain(map.terrain, sunDir);
+let map = loadMap(Maps[mapId] ?? Maps.ctf_frostline!);
+debug.map = map.def.id;
+let world = worldFromMap(map);
+let terrainView = createTerrain(map.terrain, sunDir);
 terrainView.setSlopeBands(flags.get(FLAG_SLOPE_BANDS.name));
-const dressing = createDressing(map, quality.scatter);
+let dressing = createDressing(map, quality.scatter);
 scene.add(terrainView.mesh, dressing.root);
 const fx = new Particles();
 scene.add(...fx.points);
@@ -216,6 +232,9 @@ const players = new PlayerViews(TICK_RATE, fx);
 scene.add(players.root);
 const combatFx = new CombatFx(fx, world);
 scene.add(combatFx.root);
+combatFx.onExplosion = (at, r) =>
+  void sound.play('sfx_explosion', at, { gain: Math.min(1.3, 0.6 + r / 10) });
+combatFx.onRemoteFire = (w, at) => void sound.play(fireSound(w), at);
 const weaponView = new WeaponView(camera);
 const hud = new CombatHud();
 const bases = new BaseViews();
@@ -223,10 +242,11 @@ scene.add(bases.root);
 bases.onSmoke = (at) => fx.smoke(at);
 const matchHud = new MatchHud();
 const menu = new LoadoutMenu();
-const TEAM_NAMES = [
+const teamNames = () => [
   map.def.bases.find((b) => b.team === 0)?.name ?? 'Sunflare',
   map.def.bases.find((b) => b.team === 1)?.name ?? 'Tidewave',
 ];
+let TEAM_NAMES = teamNames();
 const STATION_REACH = StructureTable.rows.Station!.range;
 const netOverlay = new NetOverlay();
 netOverlay.setVisible(flags.get(FLAG_NET_OVERLAY.name));
@@ -250,6 +270,20 @@ const spectator = new Spectator(camera, map.terrain, canvas);
 const rig = new CameraRig(camera, map.terrain);
 if (params.get('view') === 'third') rig.mode = 'third';
 const audio = new WindAudio();
+const sound = new AudioEngine();
+function startAudio(): void {
+  audio.start(sound.start(), sound.output);
+}
+/** Fire sound per weapon (by name; unknown weapons use the disc launcher's). */
+const FIRE_SOUND: Record<string, string> = {
+  Ringer: 'sfx_ringer_fire',
+  Buzzline: 'sfx_buzzline_fire',
+  Bouncer: 'sfx_bouncer_fire',
+  BigThump: 'sfx_big_thump_fire',
+  PatchBeam: 'sfx_patch_beam',
+};
+const fireSound = (w: number) => FIRE_SOUND[WEAPON_NAMES[w] ?? ''] ?? 'sfx_ringer_fire';
+let stepClock = 0;
 const debugOverlay = new DebugOverlay($('hud-debug'));
 scene.add(debugOverlay.root);
 debugOverlay.setVisible(flags.get(FLAG_MOVEMENT_DEBUG.name));
@@ -259,7 +293,7 @@ let player: LocalPlayer | null = null;
 let selfAvatar: Avatar | null = null;
 let ghostAvatar: Avatar | null = null;
 let conn: Connection | null = null;
-const offlineSpawn = map.spawns.find((s) => s.team === 0)!.position;
+let offlineSpawn = map.spawns.find((s) => s.team === 0)!.position;
 
 function createPlayer(
   spawn: readonly [number, number, number],
@@ -315,6 +349,7 @@ function onShots(shots: readonly Shot[]): void {
   combatFx.fire(shots);
   for (const s of shots) {
     weaponView.fired(s.weapon);
+    sound.play(fireSound(s.weapon), null);
     const def = WEAPONS[s.weapon]!;
     if (def.kind !== WeaponKind.Hitscan) continue;
     const r = traceHitscan(
@@ -350,6 +385,9 @@ function onGameEvent(e: GameEvent): void {
       break;
     case 'trace':
       if (e.a === me) break; // drawn when we fired
+      if (e.a >= STRUCTURE_ID_BASE) {
+        if (attackerPosition(e.a, eventPos)) sound.play('sfx_turret_fire', eventPos);
+      } else if (players.position(e.a, eventPos)) sound.play(fireSound(e.w), eventPos);
       if (players.position(e.a, eventPos)) {
         eventPos.y += 1.5;
         combatFx.tracer(eventPos, traceEnd.set(e.x, e.y, e.z), e.w);
@@ -357,10 +395,12 @@ function onGameEvent(e: GameEvent): void {
       break;
     case 'hit':
       if (e.a === me && e.v !== me) {
+        sound.play('sfx_ui_hit');
         hud.hit(false, e.direct);
         debug.combat.hits++;
       }
       if (e.v === me) {
+        sound.play('sfx_hurt', null, { gain: Math.min(1.2, 0.5 + e.dmg / 60) });
         hud.damaged(e.dmg);
         // Damage direction: toward the attacker (players or turrets), unknown for our own splash.
         const at = e.a === me ? null : attackerPosition(e.a, eventPos);
@@ -374,6 +414,7 @@ function onGameEvent(e: GameEvent): void {
       const name = (id: number) => (id === me ? playerName : players.name(id));
       hud.killFeed(name(e.a), name(e.v), e.w, e.midair, mine);
       if (e.a === me && e.v !== me) {
+        sound.play('sfx_ui_kill');
         hud.hit(true, true);
         debug.combat.kills++;
       }
@@ -395,10 +436,13 @@ function onGameEvent(e: GameEvent): void {
         return: `${mine ? 'Your' : `The ${TEAM_NAMES[e.team]}`} flag was returned`,
         capture: `<b>${esc(who)}</b> captured ${flag}!`,
       };
-      matchHud.toast(
-        text[e.action],
-        mine === (e.action === 'take' || e.action === 'capture') ? 'bad' : 'good',
-      );
+      const bad = mine === (e.action === 'take' || e.action === 'capture');
+      matchHud.toast(text[e.action], bad ? 'bad' : 'good');
+      if (e.action !== 'drop') sound.play(bad ? 'sfx_ui_flag_bad' : 'sfx_ui_flag_good');
+      if (e.action === 'take') {
+        const home = bases.flagStates()[e.team];
+        if (home) sound.play('sfx_flag_alarm', eventPos.set(home.x, home.y, home.z));
+      }
       break;
     }
     case 'structure': {
@@ -413,6 +457,7 @@ function onGameEvent(e: GameEvent): void {
       break;
     }
     case 'power':
+      if (e.team === myTeam) sound.play(e.on ? 'sfx_ui_power_up' : 'sfx_ui_power_down');
       matchHud.toast(
         `${e.team === myTeam ? 'Our' : 'Enemy'} base power ${e.on ? 'restored' : 'is DOWN: turrets and stations offline'}`,
         (e.team === myTeam) !== e.on ? 'bad' : 'good',
@@ -517,6 +562,9 @@ if (cam && cam.length === 5 && cam.every(Number.isFinite)) {
   spectator.pitch = cam[4]! * dmath.DEG2RAD;
   spectating = true;
 }
+const flySeconds = Number(params.get('flythrough'));
+const flythrough = flySeconds > 0 ? new Flythrough(map, flySeconds) : null;
+if (flythrough) spectating = true;
 // ?look=yawDeg,pitchDeg sets the starting view direction (screenshots, demos).
 const look = params.get('look')?.split(',').map(Number);
 if (look && look.length === 2 && look.every(Number.isFinite)) {
@@ -552,6 +600,39 @@ const netConditions = {
 };
 
 /**
+ * Swap the world for another map without reloading the page: terrain, dressing,
+ * base views, effects in flight, the player's collision world and the cameras.
+ */
+function setMap(id: string): void {
+  if (id === map.def.id) return;
+  const t0 = performance.now();
+  scene.remove(terrainView.mesh, dressing.root);
+  terrainView.mesh.geometry.dispose();
+  dressing.root.traverse((o) => {
+    if ((o as { geometry?: { dispose(): void } }).geometry) (o as Mesh).geometry.dispose();
+  });
+  map = loadMap(Maps[id]!);
+  world = worldFromMap(map);
+  terrainView = createTerrain(map.terrain, sunDir);
+  terrainView.setSlopeBands(flags.get(FLAG_SLOPE_BANDS.name));
+  dressing = createDressing(map, quality.scatter);
+  scene.add(terrainView.mesh, dressing.root);
+  bases.clear();
+  combatFx.setWorld(world);
+  player?.setWorld(world);
+  spectator.terrain = map.terrain;
+  rig.terrain = map.terrain;
+  TEAM_NAMES = teamNames();
+  offlineSpawn = map.spawns.find((s) => s.team === 0)!.position;
+  params.set('map', id);
+  history.replaceState(null, '', `${location.pathname}?${params.toString()}`);
+  debug.map = id;
+  debug.mapChanges++;
+  matchHud.toast(`Now playing <b>${esc(map.def.name)}</b>`, 'good');
+  console.info(`map ${id} loaded in ${(performance.now() - t0).toFixed(0)} ms`);
+}
+
+/**
  * Connect only after shaders are compiled and the first frame is drawn. On slow
  * GPUs the first frame can block the main thread for seconds; connecting first
  * would let the server's silence timeout expire before we can say hello.
@@ -559,12 +640,8 @@ const netConditions = {
 function connect(): void {
   const c = new Connection(serverUrl, playerName, loadout, netConditions);
   c.onWelcome = (w) => {
-    if (w.mapId !== map.def.id && Maps[w.mapId] && params.get('map') !== w.mapId) {
-      // The server runs another map: reload on it.
-      params.set('map', w.mapId);
-      location.replace(`${location.pathname}?${params.toString()}`);
-      return;
-    }
+    // The server runs another map: switch to it before spawning.
+    if (w.mapId !== map.def.id && Maps[w.mapId]) setMap(w.mapId);
     debug.checksumOk = w.terrainChecksum === map.checksum;
     if (!debug.checksumOk) {
       const msg = `Map mismatch: server ${toHex(w.terrainChecksum)} vs client ${toHex(map.checksum)}. Update your client.`;
@@ -599,10 +676,15 @@ function connect(): void {
     }
   };
   c.onMap = (m) => {
-    // The match moved to another map: reload on it and rejoin (same name).
-    params.set('map', m.mapId);
-    params.set('name', playerName);
-    location.replace(`${location.pathname}?${params.toString()}`);
+    // The match moved to another map: rebuild the world in place. The server keeps us
+    // connected and respawns us there; our next state teleports the player.
+    if (!Maps[m.mapId]) {
+      debug.errors.push(`Unknown map ${m.mapId}: update your client`);
+      return;
+    }
+    setMap(m.mapId);
+    myTeam = m.team;
+    debug.checksumOk = m.terrainChecksum === map.checksum;
   };
   c.onRoster = () => players.setRoster(c.roster);
   c.onEvent = (e) => onGameEvent(e);
@@ -613,7 +695,7 @@ function connect(): void {
 const overlay = $('overlay');
 if (params.has('nooverlay')) overlay.classList.add('hidden');
 overlay.addEventListener('click', () => {
-  audio.start();
+  startAudio();
   void canvas.requestPointerLock();
 });
 document.addEventListener('pointerlockchange', () =>
@@ -624,7 +706,7 @@ document.addEventListener('pointerlockchange', () =>
 );
 canvas.addEventListener('click', () => {
   if (!controls.locked && !params.has('nooverlay')) return;
-  audio.start();
+  startAudio();
   void canvas.requestPointerLock();
 });
 
@@ -802,6 +884,7 @@ let fpsFrames = 0;
 let fpsTime = 0;
 function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.1);
+  perf?.beginFrame();
   controls.pollPad(dt, menu.visible || (tuning?.visible ?? false));
   handleKeys();
   if (player) {
@@ -815,6 +898,15 @@ function frame(): void {
     if (ev.landed) {
       rig.kick(ev.impactSpeed);
       audio.land(ev.impactSpeed);
+    }
+    if (ev.jumped) sound.play('sfx_jump', feet);
+    // Footsteps while walking, faster with speed.
+    if (st.mode === MoveMode.Walking && vel.length() > 1.5) {
+      stepClock -= dt * Math.min(3.2, 1 + vel.length() * 0.25);
+      if (stepClock <= 0) {
+        stepClock = 0.5;
+        sound.play('sfx_footstep', feet);
+      }
     }
     const jetting = st.mode === MoveMode.Jetting;
     if (!spectating) {
@@ -890,7 +982,7 @@ function frame(): void {
         : '',
     );
   }
-  if (spectating) spectator.update(dt);
+  if (spectating && !flythrough) spectator.update(dt);
   updateMatchHud(dt);
   routePanel?.update(dt);
   players.update(dt);
@@ -918,7 +1010,14 @@ function frame(): void {
   sky.position.copy(camera.position);
   (sky.material as unknown as { uniforms: { uTime: { value: number } } }).uniforms.uTime.value +=
     dt;
+  if (flythrough) {
+    flythrough.update(dt, camera);
+    debug.perf = { ...perf!.summary(), progress: flythrough.progress, done: flythrough.done };
+  }
+  sound.updateListener(camera);
+  perf?.beginRender();
   post.render();
+  perf?.endFrame();
 
   fpsFrames++;
   fpsTime += dt;
@@ -929,6 +1028,9 @@ function frame(): void {
     updateHud();
   }
   debug.frames++;
+  debug.audio.started = sound.ctx !== null;
+  debug.audio.voices = sound.activeVoices;
+  debug.audio.played = [...sound.played.values()].reduce((x, y) => x + y, 0);
   debug.ready = true;
   requestAnimationFrame(frame);
 }

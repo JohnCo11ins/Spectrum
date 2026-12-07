@@ -33,7 +33,7 @@ export class CameraRig {
 
   constructor(
     readonly camera: PerspectiveCamera,
-    private readonly terrain: Heightfield,
+    public terrain: Heightfield,
   ) {}
 
   toggle(): void {

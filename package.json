@@ -27,6 +27,7 @@
     "replay": "tsx tools/replay-recording.ts",
     "test:net": "tsx tools/net-suite.ts",
     "test:match": "tsx tools/match-test.ts",
+    "test:perf": "node tools/perf-budget.mjs",
     "balance:export": "tsx tools/balance.ts export",
     "balance:check": "tsx tools/balance.ts check",
     "balance:init": "tsx tools/balance.ts init",

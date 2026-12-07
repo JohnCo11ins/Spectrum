@@ -34,26 +34,31 @@ const web = createServer((req, res) => {
 await new Promise((r) => web.listen(0, '127.0.0.1', r));
 const webPort = web.address().port;
 
-const server = spawn(process.execPath, [join(ROOT, 'packages/server/dist/server.mjs')], {
-  env: { ...process.env, PORT: '0' },
-  stdio: ['ignore', 'pipe', 'inherit'],
-});
 const serverLog = [];
-server.stdout.on('data', (c) => serverLog.push(...c.toString().split('\n').filter(Boolean)));
-const gamePort = await new Promise((resolve, reject) => {
-  const t = setTimeout(() => reject(new Error('server start timeout')), 15000);
-  server.stdout.on('data', (c) => {
-    for (const line of c.toString().split('\n')) {
-      try {
-        const j = JSON.parse(line);
-        if (j.msg === 'server started') {
-          clearTimeout(t);
-          resolve(j.port);
-        }
-      } catch {}
-    }
+const servers = [];
+const startServer = (env = {}) => {
+  const server = spawn(process.execPath, [join(ROOT, 'packages/server/dist/server.mjs')], {
+    env: { ...process.env, PORT: '0', ...env },
+    stdio: ['ignore', 'pipe', 'inherit'],
   });
-});
+  servers.push(server);
+  server.stdout.on('data', (c) => serverLog.push(...c.toString().split('\n').filter(Boolean)));
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('server start timeout')), 15000);
+    server.stdout.on('data', (c) => {
+      for (const line of c.toString().split('\n')) {
+        try {
+          const j = JSON.parse(line);
+          if (j.msg === 'server started') {
+            clearTimeout(t);
+            resolve(j.port);
+          }
+        } catch {}
+      }
+    });
+  });
+};
+const gamePort = await startServer();
 
 let failed = false;
 const check = (name, ok, detail = '') => {
@@ -79,8 +84,8 @@ const launch = async () => {
   return b;
 };
 try {
-  const url = (name) =>
-    `http://127.0.0.1:${webPort}/?server=ws://127.0.0.1:${gamePort}&name=${name}&nooverlay=1`;
+  const url = (name, port = gamePort) =>
+    `http://127.0.0.1:${webPort}/?server=ws://127.0.0.1:${port}&name=${name}&nooverlay=1`;
   const consoleErrors = [];
   const pages = [];
   const describe = (page) =>
@@ -165,7 +170,14 @@ try {
     [...consoleErrors, ...state.errors].join(' | '),
   );
   await pages[0].screenshot({ path: join(ART, 'client-boot.png') });
+  // A click is the user gesture that starts audio; firing then plays sounds. B must be in
+  // front: background tabs get no animation frames.
+  await b.bringToFront();
+  await b.mouse.click(320, 180);
   await waitFor(b, 'B fires discs', () => (window.__spectrum.player?.shots ?? 0) >= 3, 30000);
+  await waitFor(b, 'B plays sounds', () => (window.__spectrum.audio?.played ?? 0) > 0, 15000).catch(
+    () => {},
+  );
   const fb = await b.evaluate(() => ({ ...window.__spectrum, flags: undefined }));
   check(
     'client fires predicted discs and the server accepts them',
@@ -181,6 +193,11 @@ try {
     ),
   );
   check('no runtime errors while firing', consoleErrors.length === 0, consoleErrors.join(' | '));
+  check(
+    'audio starts on a click and plays sounds',
+    fb.audio?.started === true && fb.audio.played > 0,
+    `${fb.audio?.played ?? 0} sounds played, started ${fb.audio?.started}`,
+  );
   await b.screenshot({ path: join(ART, 'client-combat.png') });
   // Offline: the autopilot drives the real client loop down the Ridge; it must reach speed.
   for (const b of browsers.splice(0)) await b.close();
@@ -213,11 +230,51 @@ try {
   );
   await p2.waitForFunction(() => window.__spectrum?.frames > 10, null, { timeout: 90000 });
   await p2.screenshot({ path: join(ART, 'client-slope-bands.png') });
+  // Map rotation (two bots: they leave as humans join, and a match needs two players): a short match ends, the vote picks the next map, and the client changes map
+  // in place, still connected, without a page reload (a page global survives).
+  for (const b of browsers.splice(0)) await b.close();
+  const rotPort = await startServer({
+    MATCH_WARMUP: '2',
+    MATCH_SECONDS: '8',
+    MATCH_END: '3',
+    BOTS: '2',
+  });
+  const p3 = await (await launch()).newPage({ viewport: { width: 640, height: 360 } });
+  p3.on('pageerror', (e) => consoleErrors.push(String(e)));
+  await p3.goto(url('Rotator', rotPort) + '&quality=low');
+  await waitFor(p3, 'rotation client connects', () => window.__spectrum?.connected, 90000);
+  // The welcome may already have switched to the server's map: wait for one more change.
+  const before = await p3.evaluate(() => {
+    window.__noReload = true;
+    return { map: window.__spectrum.map, changes: window.__spectrum.mapChanges };
+  });
+  const firstMap = before.map;
+  await p3.waitForFunction(
+    (n) => window.__spectrum.mapChanges > n && window.__spectrum.connected,
+    before.changes,
+    { timeout: 90000 },
+  );
+  const rot = await p3.evaluate(() => ({
+    kept: window.__noReload === true,
+    changes: window.__spectrum.mapChanges,
+    map: window.__spectrum.map,
+    connected: window.__spectrum.connected,
+  }));
+  check(
+    'map changes in place after a match, no reload',
+    rot.kept && rot.changes > before.changes && rot.connected && rot.map !== firstMap,
+    `${rot.changes} change(s), now ${rot.map} (was ${firstMap}), page kept ${rot.kept}`,
+  );
+  check(
+    'no runtime errors across the map change',
+    consoleErrors.length === 0,
+    consoleErrors.join(' | '),
+  );
 } catch (e) {
   check('boot test ran', false, String(e));
 } finally {
   for (const b of browsers) await b.close();
-  server.kill('SIGTERM');
+  for (const s of servers) s.kill('SIGTERM');
   web.close();
 }
 if (failed) process.exit(1);

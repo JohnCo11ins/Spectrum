@@ -132,6 +132,30 @@ jobs:
           path: artifacts/
           if-no-files-found: ignore
 
+  client-perf:
+    # Sprint 5: performance budgets (TDD 8) on a 60 s flythrough of Frostline with 32 players
+    name: client-perf
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install headless Chromium
+        run: npm install --no-save playwright@${{ env.PLAYWRIGHT_VERSION }} && npx playwright install --with-deps chromium
+      - name: Performance budgets (High tier)
+        run: npm run test:perf
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: client-perf
+          path: artifacts/
+          if-no-files-found: ignore
+
   server-image:
     # Linux dedicated server container builds and passes its health check
     name: server-image

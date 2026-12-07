@@ -38,6 +38,31 @@ or the palette (docs/ART_PIPELINE.md).
 
 29 assets, 28557 triangles in total (one of each).
 
+## Sounds
+
+Rendered at 48 kHz from the recipes in `packages/client/src/audio/sounds.ts`.
+
+| Sound | Bus | Length (s) | Peak | RMS | Description |
+| --- | --- | --- | --- | --- | --- |
+| `sfx_ringer_fire` | sfx | 0.35 | 0.95 | 0.163 | Disc launcher: a round "whoomp" with a bright ring |
+| `sfx_buzzline_fire` | sfx | 0.09 | 0.95 | 0.130 | Chaingun: a tight, clicky zap (one per round) |
+| `sfx_bouncer_fire` | sfx | 0.30 | 0.95 | 0.242 | Grenade launcher: a hollow "thoonk" |
+| `sfx_big_thump_fire` | sfx | 0.70 | 0.95 | 0.188 | Mortar: deep launch thump with a rising whistle |
+| `sfx_patch_beam` | sfx | 0.25 | 0.95 | 0.189 | Repair beam pulse: a warm sparkly chirp |
+| `sfx_turret_fire` | sfx | 0.20 | 0.95 | 0.131 | Turret shot: a mechanical "pew" with a metal click |
+| `sfx_explosion` | sfx | 1.20 | 0.88 | 0.243 | Explosion: soft sub boom under a crackly noise burst (toy-like, not violent) |
+| `sfx_footstep` | sfx | 0.12 | 0.44 | 0.052 | Snow crunch |
+| `sfx_jump` | sfx | 0.22 | 0.43 | 0.058 | Jump: a little upward whoosh |
+| `sfx_hurt` | sfx | 0.25 | 0.89 | 0.223 | Taking damage: a padded thud |
+| `sfx_flag_alarm` | ambience | 1.00 | 0.25 | 0.124 | Base alarm when a flag is taken (heard near the base) |
+| `sfx_ui_hit` | ui | 0.18 | 0.50 | 0.100 | Hit marker |
+| `sfx_ui_kill` | ui | 0.43 | 0.65 | 0.127 | Kill confirmed: two rising notes |
+| `sfx_ui_flag_good` | ui | 0.72 | 0.74 | 0.160 | Good flag news (we took, captured or returned): bright arpeggio |
+| `sfx_ui_flag_bad` | ui | 0.74 | 0.69 | 0.144 | Bad flag news (ours taken or captured): falling minor notes |
+| `sfx_ui_power_down` | ui | 0.90 | 0.29 | 0.114 | Base power lost: a descending wind-down |
+| `sfx_ui_power_up` | ui | 0.80 | 0.29 | 0.110 | Base power restored: a rising spin-up |
+| `sfx_ui_click` | ui | 0.07 | 0.51 | 0.106 | Menu click |
+
 ## Palette
 
 | Swatch | Colour | Team variants | Use |

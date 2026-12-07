@@ -101,6 +101,9 @@ interface Tracer {
  * predicted impacts show at once. Big Thump mortars show where they will land.
  */
 export class CombatFx {
+  /** Hooks for audio: an explosion shown (own predicted or server), a remote projectile appearing. */
+  onExplosion: (at: Vector3, radius: number) => void = () => {};
+  onRemoteFire: (weapon: number, at: Vector3) => void = () => {};
   readonly root = new Group();
   private discs = new Map<number, DiscView>();
   private blasts: Blast[] = [];
@@ -238,6 +241,7 @@ export class CombatFx {
         if (d.lengthSq() < 25) v.offset.addScaledVector(d.sub(v.offset), OWN_BLEND);
         continue;
       }
+      this.onRemoteFire(sp.weapon, this.tmp.set(sp.x, sp.y, sp.z));
       v.remote = {
         id: sp.id,
         owner: Math.floor(sp.id / 65536),
@@ -351,6 +355,7 @@ export class CombatFx {
   }
 
   private explosion(x: number, y: number, z: number, radius: number): void {
+    this.onExplosion(this.tmp.set(x, y, z), radius);
     const core = new Mesh(
       BLAST_GEO,
       // Solid colour, not additive: additive washes out to white against bright snow and sky.

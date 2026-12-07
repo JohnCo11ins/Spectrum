@@ -1,8 +1,7 @@
 /**
  * Procedural wind and jet audio with Web Audio: looping noise through filters
  * whose gain and pitch follow speed (wind) and jet thrust (hiss). No assets.
- * Browsers only allow audio after a user gesture, so `start()` is called from
- * the click that captures the mouse.
+ * It shares the audio engine's context and master bus (engine.ts).
  */
 export class WindAudio {
   private ctx: AudioContext | null = null;
@@ -12,16 +11,9 @@ export class WindAudio {
   private landGain: GainNode | null = null;
   volume = 0.6;
 
-  start(): void {
-    if (this.ctx) {
-      void this.ctx.resume();
-      return;
-    }
-    const AC =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AC) return;
-    const ctx = new AC();
+  /** Start on the engine's context, into its master bus (after a user gesture). */
+  start(ctx: AudioContext | null, out: AudioNode | null): void {
+    if (this.ctx || !ctx || !out) return;
     this.ctx = ctx;
     const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = noise.getChannelData(0);
@@ -42,7 +34,7 @@ export class WindAudio {
     };
     const master = ctx.createGain();
     master.gain.value = this.volume;
-    master.connect(ctx.destination);
+    master.connect(out);
 
     this.windFilter = ctx.createBiquadFilter();
     this.windFilter.type = 'bandpass';
