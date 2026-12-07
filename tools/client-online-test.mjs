@@ -138,13 +138,27 @@ try {
   check('member joined the party', true);
 
   // The leader quick-plays; the page reloads onto the server and connects with a ticket.
+  const ticketed = a.waitForURL(/[?&]server=/, { timeout: 60000 });
   await clickText(a, 'Quick play');
-  await a.waitForFunction(() => window.__spectrum?.connected, null, { timeout: 60000 });
+  await ticketed;
+  const tTicket = Date.now();
+  await a.waitForFunction(() => window.__spectrum?.connected, null, { timeout: 120000 });
   check('leader connected with a ticket', true, new URL(a.url()).searchParams.get('server'));
-  // Exit criterion: sign-in to match start under 60 s. This includes forming the party and
-  // waiting for the member, and loading the game twice (menu, then the server's page).
-  const signInToMatch = (Date.now() - t0) / 1000;
-  check('sign-in to match start under 60 s', signInToMatch < 60, `${signInToMatch.toFixed(1)} s`);
+  // Exit criterion: sign-in to match start under 60 s, including forming the party. Two
+  // parts, reported apart: the online flow (sign-in, party, quick play, ticket) and loading
+  // the game page onto the server.
+  const flow = (tTicket - t0) / 1000;
+  const load = (Date.now() - tTicket) / 1000;
+  check(
+    'online flow (sign-in, party, quick play, ticket) under 15 s',
+    flow < 15,
+    `${flow.toFixed(1)} s`,
+  );
+  check(
+    'sign-in to match start under 60 s',
+    flow + load < 60,
+    `${(flow + load).toFixed(1)} s: flow ${flow.toFixed(1)} s + page load ${load.toFixed(1)} s`,
+  );
   // The member's party poll follows the leader within a few seconds.
   await b.waitForFunction(() => window.__spectrum?.connected, null, { timeout: 60000 });
   check('member followed the leader', true);

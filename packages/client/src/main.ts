@@ -1392,6 +1392,7 @@ const ZERO = new Vector3();
 const vel = new Vector3();
 const nozzle = new Vector3();
 let fpsFrames = 0;
+let backdropSkip = 0;
 let fpsTime = 0;
 function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.1);
@@ -1640,8 +1641,14 @@ function frame(): void {
     debug.perf = { ...perf!.summary(), progress: flythrough.progress, done: flythrough.done };
   }
   sound.updateListener(camera);
-  perf?.beginRender();
-  post.render();
+  // Before a match, the menus sit over a still backdrop: draw it at a quarter of the frame
+  // rate. Saves power on menu screens and keeps the menus responsive on slow GPUs (a busy
+  // main thread delays every click and request). Menus over a running match stay full rate.
+  const backdrop = frontEnd.stack.open && conn?.state !== 'connected' && !flythrough;
+  if (!backdrop || ++backdropSkip % 4 === 0) {
+    perf?.beginRender();
+    post.render();
+  }
   perf?.endFrame();
 
   fpsFrames++;
