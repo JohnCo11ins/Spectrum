@@ -26,6 +26,11 @@ or the palette (docs/ART_PIPELINE.md).
 | `struct_sensor` | 302 / 800 (38%) | 5 / 6 | 5 / 6 | 4.7 | yes | Sensor mast with a rotating dish |
 | `struct_turret` | 500 / 1500 (33%) | 7 / 8 | 6 / 6 | 2.8 | yes | Base turret: dome head, twin barrels |
 | `struct_mini_turret` | 500 / 1500 (33%) | 7 / 8 | 6 / 6 | 1.5 | yes | Deployable mini turret |
+| `struct_motion_sensor` | 424 / 800 (53%) | 5 / 6 | 5 / 6 | 1.7 | yes | Deployable motion sensor: tripod and pulsing eye |
+| `struct_beacon` | 352 / 400 (88%) | 4 / 5 | 4 / 5 | 1.6 | yes | Inventory beacon (respawn point) with a hovering crystal |
+| `struct_remote_station` | 652 / 1200 (54%) | 5 / 8 | 5 / 7 | 2.2 | yes | Deployable inventory station |
+| `struct_force_field` | 724 / 900 (80%) | 5 / 6 | 5 / 6 | 9.0 | yes | Force field wall: emitter posts and a team pane (8 x 4 m) |
+| `struct_jump_pad` | 476 / 800 (60%) | 4 / 6 | 4 / 6 | 3.5 | yes | Jump pad with chevrons and a glowing ring |
 | `struct_flag` | 56 / 200 (28%) | 4 / 4 | 3 / 4 | 3.3 | yes | Team flag with a crystal finial |
 | `char_pilot_light` | 5410 / 6000 (90%) | 7 / 7 | 5 / 7 | 2.2 | yes | Light pilot (skinned, 13 bones) |
 | `char_pilot_medium` | 5854 / 6000 (98%) | 7 / 7 | 5 / 7 | 2.4 | yes | Medium pilot (skinned, 13 bones) |
@@ -35,8 +40,14 @@ or the palette (docs/ART_PIPELINE.md).
 | `weapon_bouncer` | 680 / 1500 (45%) | 4 / 5 | 4 / 5 | 0.8 | yes | First-person weapon model |
 | `weapon_big_thump` | 1124 / 1500 (75%) | 3 / 5 | 3 / 5 | 0.9 | yes | First-person weapon model |
 | `weapon_patch_beam` | 476 / 1500 (32%) | 5 / 5 | 5 / 5 | 0.7 | yes | First-person weapon model |
+| `weapon_sizzler` | 1052 / 1500 (70%) | 5 / 5 | 5 / 5 | 0.9 | yes | First-person weapon model |
+| `weapon_longshot` | 692 / 1500 (46%) | 4 / 5 | 4 / 5 | 1.1 | yes | First-person weapon model |
+| `weapon_seeker` | 706 / 1500 (47%) | 3 / 5 | 3 / 5 | 0.8 | yes | First-person weapon model |
+| `weapon_pip` | 528 / 1500 (35%) | 4 / 5 | 4 / 5 | 0.4 | yes | First-person weapon model |
+| `weapon_zapper` | 440 / 1500 (29%) | 3 / 5 | 3 / 5 | 0.5 | yes | First-person weapon model |
+| `weapon_grinder` | 864 / 1500 (58%) | 4 / 5 | 4 / 5 | 0.9 | yes | First-person weapon model |
 
-29 assets, 28557 triangles in total (one of each).
+40 assets, 35467 triangles in total (one of each).
 
 ## Sounds
 
@@ -49,6 +60,14 @@ Rendered at 48 kHz from the recipes in `packages/client/src/audio/sounds.ts`.
 | `sfx_bouncer_fire` | sfx | 0.30 | 0.95 | 0.242 | Grenade launcher: a hollow "thoonk" |
 | `sfx_big_thump_fire` | sfx | 0.70 | 0.95 | 0.188 | Mortar: deep launch thump with a rising whistle |
 | `sfx_patch_beam` | sfx | 0.25 | 0.95 | 0.189 | Repair beam pulse: a warm sparkly chirp |
+| `sfx_sizzler_fire` | sfx | 0.12 | 0.95 | 0.208 | Burst rifle: a bright fizzing pew (one per round) |
+| `sfx_longshot_fire` | sfx | 0.60 | 0.95 | 0.088 | Energy sniper: a charged crack with a ringing tail |
+| `sfx_seeker_fire` | sfx | 0.70 | 0.44 | 0.094 | Missile launch: a whoosh that rises as it leaves |
+| `sfx_pip_fire` | sfx | 0.09 | 0.95 | 0.256 | Sidearm: a small, round "pip" |
+| `sfx_zapper_fire` | sfx | 0.30 | 0.95 | 0.108 | Melee shock: a crackling electric snap |
+| `sfx_grinder_fire` | sfx | 0.07 | 0.95 | 0.229 | Heavy chaingun: a low, chunky thud-click (one per round) |
+| `sfx_jump_pad` | sfx | 0.50 | 0.91 | 0.235 | Jump pad launch: a springy "boing" upward sweep |
+| `sfx_ui_spotted` | ui | 0.32 | 0.95 | 0.265 | You are spotted: two quick soft pings |
 | `sfx_turret_fire` | sfx | 0.20 | 0.95 | 0.131 | Turret shot: a mechanical "pew" with a metal click |
 | `sfx_explosion` | sfx | 1.20 | 0.88 | 0.243 | Explosion: soft sub boom under a crackly noise burst (toy-like, not violent) |
 | `sfx_footstep` | sfx | 0.12 | 0.44 | 0.052 | Snow crunch |

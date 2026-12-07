@@ -14,22 +14,13 @@ import {
   type ArmorClass,
   type Loadout,
 } from '@spectrum/core';
+import { ITEM_HINT, itemLabel } from './labels.js';
 
-/** Readable names for table rows (data ids stay as they are). */
-const LABEL: Record<string, string> = {
-  BigThump: 'Big Thump',
-  PatchBeam: 'Patch Beam',
-  HandGrenade: 'Hand Grenade',
-  EnergyPack: 'Energy Pack',
-  BoostPack: 'Boost Pack',
-  ShieldPack: 'Shield Pack',
-  MiniTurret: 'Mini Turret',
-};
-const label = (id: string) => LABEL[id] ?? id;
+const label = itemLabel;
 
 interface Row {
   title: string;
-  options: { id: number; text: string }[];
+  options: { id: number; text: string; hint?: string }[];
   get: (l: Loadout) => number;
   set: (l: Loadout, id: number) => Loadout;
 }
@@ -50,6 +41,8 @@ export class LoadoutMenu {
   private rows: Row[] = [];
   private status = '';
   onApply: (l: Loadout, station: boolean) => void = () => {};
+  /** Weapons the server turned off (welcome); never offered. */
+  disabled = new Set<number>();
   onClose: () => void = () => {};
 
   constructor() {
@@ -167,11 +160,15 @@ export class LoadoutMenu {
         set: (_l, id) => defaultLoadout(ARMOR_CLASSES[id] as ArmorClass),
       },
     ];
-    const weapons = carriable(armor);
+    const weapons = carriable(armor).filter((w) => !this.disabled.has(w));
     for (let slot = 0; slot < armorDef(armor).weaponSlots; slot++) {
       rows.push({
         title: `Weapon ${slot + 1}`,
-        options: weapons.map((w) => ({ id: w, text: label(WEAPON_NAMES[w]!) })),
+        options: weapons.map((w) => ({
+          id: w,
+          text: label(WEAPON_NAMES[w]!),
+          hint: ITEM_HINT[WEAPON_NAMES[w]!],
+        })),
         get: (l) => l.weapons[slot] ?? -1,
         set: (l, id) => {
           const ws = [...l.weapons];
@@ -183,12 +180,18 @@ export class LoadoutMenu {
         },
       });
     }
-    const grenades = WEAPONS.flatMap((w, i) => (w.category === 1 && w.classes & bit ? [i] : []));
+    const grenades = WEAPONS.flatMap((w, i) =>
+      w.category === 1 && w.classes & bit && !this.disabled.has(i) ? [i] : [],
+    );
     rows.push({
       title: 'Grenade',
       options: [
         { id: -1, text: 'None' },
-        ...grenades.map((g) => ({ id: g, text: label(WEAPON_NAMES[g]!) })),
+        ...grenades.map((g) => ({
+          id: g,
+          text: label(WEAPON_NAMES[g]!),
+          hint: ITEM_HINT[WEAPON_NAMES[g]!],
+        })),
       ],
       get: (l) => l.grenade,
       set: (l, id) => ({ ...l, grenade: id }),
@@ -196,7 +199,9 @@ export class LoadoutMenu {
     rows.push({
       title: 'Pack',
       options: PACKS.flatMap((p, i) =>
-        p.classes & bit ? [{ id: i, text: label(PACK_NAMES[i]!) }] : [],
+        p.classes & bit
+          ? [{ id: i, text: label(PACK_NAMES[i]!), hint: ITEM_HINT[PACK_NAMES[i]!] }]
+          : [],
       ),
       get: (l) => l.pack,
       set: (l, id) => ({ ...l, pack: id }),
@@ -204,7 +209,9 @@ export class LoadoutMenu {
     rows.push({
       title: 'Deployable',
       options: DEPLOYABLES.flatMap((d, i) =>
-        d.classes & bit ? [{ id: i, text: label(DEPLOYABLE_NAMES[i]!) }] : [],
+        d.classes & bit
+          ? [{ id: i, text: label(DEPLOYABLE_NAMES[i]!), hint: ITEM_HINT[DEPLOYABLE_NAMES[i]!] }]
+          : [],
       ),
       get: (l) => l.deployable,
       set: (l, id) => ({ ...l, deployable: id }),
@@ -223,7 +230,10 @@ export class LoadoutMenu {
       html += `<div class="lm-row${i === this.row ? ' sel' : ''}"><div class="lm-title">${r.title}</div><div class="lm-opts">`;
       for (const o of r.options)
         html += `<span class="lm-opt${o.id === cur ? ' on' : ''}" data-row="${i}" data-opt="${o.id}">${o.text}</span>`;
-      html += '</div></div>';
+      html += '</div>';
+      const hint = r.options.find((o) => o.id === cur)?.hint;
+      if (i === this.row && hint) html += `<div class="lm-desc">${hint}</div>`;
+      html += '</div>';
     });
     const applySel = this.row === this.rows.length ? ' sel' : '';
     html += `<div class="lm-foot"><span class="lm-btn${applySel}" data-row="-1" data-apply="1">Apply</span>

@@ -20,7 +20,28 @@ export const WEAPON_MODEL_IDS = [
   'bouncer',
   'big_thump',
   'patch_beam',
+  'sizzler',
+  'longshot',
+  'seeker',
+  'pip',
+  'zapper',
+  'grinder',
 ] as const;
+
+/** Recipe id for each carried weapon (DT_Weapons row name). */
+export const WEAPON_MODEL_FOR: Record<string, WeaponModelId> = {
+  Ringer: 'ringer',
+  Buzzline: 'buzzline',
+  Bouncer: 'bouncer',
+  BigThump: 'big_thump',
+  PatchBeam: 'patch_beam',
+  Sizzler: 'sizzler',
+  Longshot: 'longshot',
+  Seeker: 'seeker',
+  Pip: 'pip',
+  Zapper: 'zapper',
+  Grinder: 'grinder',
+};
 export type WeaponModelId = (typeof WEAPON_MODEL_IDS)[number];
 
 const HALF = Math.PI / 2;
@@ -89,6 +110,89 @@ export function weaponModel(mats: MaterialLibrary, id: WeaponModelId, team: 0 | 
         .build('spin', false);
       spin.name = 'spin';
       spin.position.set(0, 0.04, -0.4);
+      break;
+    }
+    case 'sizzler': {
+      // Burst rifle: long slim body, three stacked emitter rings.
+      b.add(new RoundedBoxGeometry(0.13, 0.15, 0.6, 2, 0.04), panel, [0, 0, -0.05]);
+      b.add(new RoundedBoxGeometry(0.06, 0.06, 0.32, 1, 0.02), paint, [0, 0.1, -0.05]);
+      for (const z of [-0.38, -0.46, -0.54])
+        b.add(new TorusGeometry(0.05, 0.016, 6, 14), glow, [0, 0.01, z]);
+      b.add(
+        new CylinderGeometry(0.03, 0.03, 0.3, 8),
+        mats.get('metal'),
+        [0, 0.01, -0.45],
+        [HALF, 0, 0],
+      );
+      grip(0.08);
+      break;
+    }
+    case 'longshot': {
+      // Energy sniper: very long barrel, scope, glowing capacitor cells.
+      b.add(new RoundedBoxGeometry(0.12, 0.14, 0.42, 2, 0.04), trim, [0, 0, 0.05]);
+      b.add(
+        new CylinderGeometry(0.035, 0.04, 0.75, 10),
+        mats.get('metal'),
+        [0, 0.02, -0.5],
+        [HALF, 0, 0],
+      );
+      b.add(new CylinderGeometry(0.045, 0.045, 0.22, 10), paint, [0, 0.12, -0.02], [HALF, 0, 0]);
+      for (const z of [0.1, 0.0, -0.1])
+        b.add(new BoxGeometry(0.135, 0.04, 0.05), glow, [0, -0.02, z]);
+      b.add(new TorusGeometry(0.05, 0.012, 6, 14), glow, [0, 0.02, -0.86]);
+      grip(0.14);
+      break;
+    }
+    case 'seeker': {
+      // Missile launcher: boxy twin tube with a sensor dome.
+      b.add(new RoundedBoxGeometry(0.24, 0.2, 0.62, 2, 0.05), paint, [0, 0.04, -0.15]);
+      for (const x of [-0.055, 0.055])
+        b.add(new CylinderGeometry(0.045, 0.045, 0.05, 10), trim, [x, 0.04, -0.47], [HALF, 0, 0]);
+      b.add(new SphereGeometry(0.06, 10, 6, 0, Math.PI * 2, 0, HALF), glow, [0, 0.14, -0.3]);
+      b.add(new RoundedBoxGeometry(0.1, 0.1, 0.18, 1, 0.03), trim, [0, -0.06, 0.18]);
+      grip(0.1);
+      break;
+    }
+    case 'pip': {
+      // Sidearm: small and round, a single glowing muzzle.
+      b.add(new RoundedBoxGeometry(0.11, 0.12, 0.26, 2, 0.04), panel, [0, 0, -0.05]);
+      b.add(new CylinderGeometry(0.035, 0.04, 0.12, 10), paint, [0, 0.02, -0.22], [HALF, 0, 0]);
+      b.add(new SphereGeometry(0.03, 8, 6), glow, [0, 0.02, -0.29]);
+      grip(0.04);
+      break;
+    }
+    case 'zapper': {
+      // Melee shock: stubby body with two prongs and an arc gem between them.
+      b.add(new RoundedBoxGeometry(0.14, 0.15, 0.3, 2, 0.05), trim, [0, 0, 0]);
+      for (const x of [-0.06, 0.06])
+        b.add(new BoxGeometry(0.035, 0.035, 0.22), paint, [x, 0.02, -0.25]);
+      grip(0.05);
+      spin = new Builder(mats)
+        .add(new OctahedronGeometry(0.05, 0), glow, [0, 0, 0])
+        .build('spin', false);
+      spin.name = 'spin';
+      spin.position.set(0, 0.02, -0.33);
+      break;
+    }
+    case 'grinder': {
+      // Heavy chaingun: a big drum and a wide spinning barrel cluster.
+      b.add(new RoundedBoxGeometry(0.22, 0.22, 0.46, 2, 0.06), trim, [0, 0, 0]);
+      b.add(new CylinderGeometry(0.12, 0.12, 0.14, 12), paint, [0.14, -0.04, 0.05], [0, 0, HALF]);
+      grip(0.1);
+      const s = new Builder(mats);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        s.add(
+          new CylinderGeometry(0.026, 0.026, 0.5, 8),
+          mats.get('metal'),
+          [Math.cos(a) * 0.075, Math.sin(a) * 0.075, -0.1],
+          [HALF, 0, 0],
+        );
+      }
+      s.add(new TorusGeometry(0.1, 0.022, 6, 18), glow, [0, 0, -0.32]);
+      spin = s.build('spin', false);
+      spin.name = 'spin';
+      spin.position.set(0, 0.02, -0.32);
       break;
     }
   }

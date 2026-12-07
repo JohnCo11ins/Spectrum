@@ -49,6 +49,14 @@ The development work does not wait on these unless marked **blocking**.
 | Decide on final character art, music and voice | No | Audio v1 and the recipe characters are enough for Gate 3. Contractors or licensed packs go through `art/import/` and the asset validator |
 | Gate 3 go / no-go | **Yes** | Read `docs/sprints/S05.md`, the playtest results and the performance check |
 
+## Sprint 6
+
+| Action | Blocking? | Notes |
+| --- | --- | --- |
+| A week of playtests with telemetry (exit criterion: no weapon above 25% of kills, except the Ringer) | Sprint 6 exit criterion | Run the playtest server with `TELEMETRY_DIR=/data/telemetry` (Docker: mount a volume there). Each match appends a line to `matches.jsonl`. At the end of the week, `npm run report:telemetry -- /path/to/matches.jsonl` prints the kill-share table. Paste it into `docs/sprints/S06.md`. Bots already pass (Seeker at 21.7%) |
+| Decide on a mid-air damage bonus | No | Mid-airs are counted per weapon in telemetry. A bonus would be one data-table column; decide after the playtest week |
+| Character art (carried from Gate 3) | No | The recipe classes are near-final; imported art goes through `art/import/` and the validator |
+
 ## Later
 
 | Sprint | Action |

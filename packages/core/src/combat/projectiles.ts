@@ -1,3 +1,4 @@
+import { cos, sin, DEG2RAD } from '../math/dmath.js';
 import type { MoveWorld } from '../movement/world.js';
 import { WEAPONS, type WeaponDef } from './weapons.js';
 import type { Shot } from './combat.js';
@@ -89,15 +90,21 @@ export function stepProjectile(
   const resting = p.vx === 0 && p.vy === 0 && p.vz === 0;
   if (resting && def.bounce > 0) {
     // A grenade at rest only waits for its fuse, but still goes off if someone walks into it.
+    // A mine, once armed, goes off for anyone within its proximity radius.
+    const reach =
+      def.proximityRadius > 0 && p.age >= def.armTicks
+        ? Math.max(def.projectileRadius, def.proximityRadius)
+        : def.projectileRadius;
     for (const t of targets) {
       if (!t.alive || t.id === p.owner) continue;
-      if (segmentCapsule(p.x, p.y, p.z, p.x, p.y, p.z, t, def.projectileRadius) >= 0) {
+      if (segmentCapsule(p.x, p.y, p.z, p.x, p.y, p.z, t, reach) >= 0) {
         p.alive = false;
         return { projectile: p, x: p.x, y: p.y, z: p.z, direct: t.id, expired: false };
       }
     }
     return null;
   }
+  if (def.homingDegPerSec > 0) home(p, def, targets, dt);
   const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
   const n = Math.min(64, Math.max(1, Math.ceil((speed * dt) / MAX_STEP)));
   const h = dt / n;
@@ -179,6 +186,68 @@ export function stepProjectile(
     }
   }
   return null;
+}
+
+/** Ticks after launch before a homing projectile starts to steer (it clears the shooter first). */
+const HOMING_DELAY = 6;
+
+/**
+ * Steer a homing projectile toward the nearest target inside its lock cone and
+ * range, turning at most homingDegPerSec. Keeps its speed. Deterministic
+ * (sqrt and table trig only), so the shooter's prediction and the server's
+ * copy steer alike when they see the same targets.
+ */
+function home(p: Projectile, def: WeaponDef, targets: readonly Target[], dt: number): void {
+  if (p.age < HOMING_DELAY) return;
+  const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
+  if (speed < 1e-6) return;
+  const hx = p.vx / speed;
+  const hy = p.vy / speed;
+  const hz = p.vz / speed;
+  const cone = cos(def.lockConeDeg * DEG2RAD);
+  let best: Target | null = null;
+  let bestD = def.lockRange;
+  let bx = 0;
+  let by = 0;
+  let bz = 0;
+  for (const t of targets) {
+    if (!t.alive || t.id === p.owner) continue;
+    const dx = t.x - p.x;
+    const dy = t.y + t.height * 0.5 - p.y;
+    const dz = t.z - p.z;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d < 1e-6 || d >= bestD) continue;
+    if ((dx * hx + dy * hy + dz * hz) / d < cone) continue;
+    best = t;
+    bestD = d;
+    bx = dx / d;
+    by = dy / d;
+    bz = dz / d;
+  }
+  if (!best) return;
+  const maxTurn = def.homingDegPerSec * DEG2RAD * dt;
+  const c = bx * hx + by * hy + bz * hz;
+  let nx = bx;
+  let ny = by;
+  let nz = bz;
+  if (c < cos(maxTurn)) {
+    // Rotate the heading toward the target by maxTurn, in the plane of the two.
+    let wx = bx - hx * c;
+    let wy = by - hy * c;
+    let wz = bz - hz * c;
+    const wl = Math.sqrt(wx * wx + wy * wy + wz * wz) || 1;
+    wx /= wl;
+    wy /= wl;
+    wz /= wl;
+    const cm = cos(maxTurn);
+    const sm = sin(maxTurn);
+    nx = hx * cm + wx * sm;
+    ny = hy * cm + wy * sm;
+    nz = hz * cm + wz * sm;
+  }
+  p.vx = nx * speed;
+  p.vy = ny * speed;
+  p.vz = nz * speed;
 }
 
 /** Tangential speed kept on a bounce. */
@@ -305,6 +374,8 @@ export interface DamageResult {
   dvy: number;
   dvz: number;
   direct: boolean;
+  /** Energy drained (EMP splash). */
+  drain: number;
 }
 
 /**
@@ -341,7 +412,8 @@ export function splash(impact: Impact, targets: readonly Target[]): DamageResult
     nx /= l;
     ny /= l;
     nz /= l;
-    out.push({ id: t.id, damage, dvx: nx * kb, dvy: ny * kb, dvz: nz * kb, direct });
+    const drain = def.energyDrain * scale * (self ? def.selfDamageScale : 1);
+    out.push({ id: t.id, damage, dvx: nx * kb, dvy: ny * kb, dvz: nz * kb, direct, drain });
   }
   return out;
 }

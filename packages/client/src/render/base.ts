@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  NormalBlending,
   Color,
   CylinderGeometry,
   DoubleSide,
@@ -24,6 +25,11 @@ import { gameMaterials } from '../assets/shared.js';
 import {
   flag as flagAsset,
   generator,
+  beacon,
+  forceField,
+  jumpPad,
+  motionSensor,
+  remoteStation,
   sensor,
   station,
   turret,
@@ -185,6 +191,21 @@ export class BaseViews {
     }
   }
 
+  /** A translucent team hologram material (station holograms, force field panes). */
+  private holo(color: Color, opacity = 0.18, additive = true): MeshBasicMaterial {
+    const m = new MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      side: DoubleSide,
+      // Additive glows on dark interiors; a wall over bright snow needs normal blending to show.
+      blending: additive ? AdditiveBlending : NormalBlending,
+      depthWrite: false,
+    });
+    this.mats.push(m);
+    return m;
+  }
+
   private material(color: Color, emissive = 0): MeshStandardMaterial {
     const m = new MeshStandardMaterial({
       color,
@@ -205,21 +226,28 @@ export class BaseViews {
       case StructureKind.Generator:
         a = generator(gameMaterials, s.team, glow);
         break;
-      case StructureKind.Station: {
-        const holo = new MeshBasicMaterial({
-          color: team,
-          transparent: true,
-          opacity: 0.18,
-          side: DoubleSide,
-          blending: AdditiveBlending,
-          depthWrite: false,
-        });
-        this.mats.push(holo);
-        a = station(gameMaterials, s.team, glow, holo);
+      case StructureKind.Station:
+        a = station(gameMaterials, s.team, glow, this.holo(team));
         break;
-      }
       case StructureKind.Sensor:
         a = sensor(gameMaterials, s.team, glow);
+        break;
+      case StructureKind.MotionSensor:
+        a = motionSensor(gameMaterials, s.team, glow);
+        break;
+      case StructureKind.Beacon:
+        a = beacon(gameMaterials, s.team, glow);
+        break;
+      case StructureKind.RemoteStation:
+        a = remoteStation(gameMaterials, s.team, glow, this.holo(team));
+        break;
+      case StructureKind.ForceField:
+        a = forceField(gameMaterials, s.team, glow, this.holo(team, 0.35, false));
+        // Walls face the way they were placed (the yaw arrives quantised).
+        a.root.rotation.y = dequantizeYaw(s.yaw);
+        break;
+      case StructureKind.JumpPad:
+        a = jumpPad(gameMaterials, s.team, glow);
         break;
       default:
         a = turret(gameMaterials, s.team, glow, s.kind === StructureKind.MiniTurret);
@@ -258,9 +286,9 @@ export class BaseViews {
   /** Billboard the health bars toward the camera. */
   face(camera: { quaternion: import('three').Quaternion }): void {
     for (const v of this.structures.values()) {
-      v.bar.quaternion.copy(camera.quaternion);
-      v.barBack.quaternion.copy(camera.quaternion);
-      // Undo the parent's yaw is unnecessary: structures are never rotated.
+      // Undo the structure's own yaw (force field walls are rotated).
+      v.bar.quaternion.copy(v.root.quaternion).invert().multiply(camera.quaternion);
+      v.barBack.quaternion.copy(v.bar.quaternion);
     }
   }
 

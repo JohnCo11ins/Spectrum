@@ -3,6 +3,9 @@ import {
   Btn,
   CTF_MAPS,
   CtfGame,
+  DEPLOYABLE_NAMES,
+  quantizeYaw,
+  syncDeployedWorld,
   FlagState,
   MatchPhase,
   Maps,
@@ -346,5 +349,126 @@ describe('Capture the Flag', () => {
     g.removeDeployed(4);
     expect(g.deploy(p, mt, [330, 0, -300])).toBe('too far');
     expect(g.deploy(p, 0, [303, 0, -300])).toBe('nothing to deploy');
+  });
+});
+
+describe('Sprint 6 packs and deployables', () => {
+  const DEP = (name: string) => DEPLOYABLE_NAMES.indexOf(name);
+  const at = (x: number, z: number): [number, number, number] => [
+    x,
+    map.terrain.smoothHeight(x, z),
+    z,
+  ];
+
+  it('a jump pad launches a player standing on it, on the server world and a rebuilt client world alike', () => {
+    const g = playing();
+    const p = player(4, 0, at(300, -300));
+    const pad = g.deploy(p, DEP('JumpPad'), at(303, -300));
+    expect(typeof pad).toBe('object');
+    const s = pad as { x: number; y: number; z: number };
+    // The client rebuilds the same world from the snapshot's structures (quantised yaw).
+    const client = worldFromMap(map);
+    syncDeployedWorld(
+      client,
+      g.structures.map((st) => ({ ...st, yaw: quantizeYaw(st.yaw) })),
+      '',
+    );
+    expect(client.pads).toEqual(world.pads);
+    for (const w of [world, client]) {
+      const params = armorMovement('Light');
+      const sim = createPlayerSim([s.x, s.y + 0.05, s.z], params, 75);
+      sim.move.grounded = true;
+      const f: InputFrame = { seq: 1, moveX: 0, moveY: 0, buttons: 0, yaw: 0, pitch: 0 };
+      stepPlayer(sim, f, { params, world: w, dt: 1 / TICK, owner: 4 }, null);
+      expect(sim.move.vy).toBeGreaterThan(20);
+    }
+    g.removeDeployed(4);
+    expect(world.pads).toEqual([]);
+  });
+
+  it('a force field wall is solid, faces the player, and goes when destroyed', () => {
+    const g = playing();
+    const boxes = world.boxes.length;
+    const p = player(5, 1, at(-300, 300));
+    const wall = g.deploy(p, DEP('ForceField'), at(-300, 295), 0.3);
+    expect(typeof wall).toBe('object');
+    expect(world.boxes.length).toBe(boxes + 1);
+    const box = world.boxes[world.boxes.length - 1]!;
+    const client = worldFromMap(map);
+    syncDeployedWorld(
+      client,
+      g.structures.map((st) => ({ ...st, yaw: quantizeYaw(st.yaw) })),
+      '',
+    );
+    expect(client.boxes[client.boxes.length - 1]).toEqual(box);
+    const id = STRUCTURE_ID_BASE + (wall as { id: number }).id;
+    g.damageStructure(id, 1e6, 9, 0);
+    expect(world.boxes.length).toBe(boxes);
+    g.removeDeployed(5);
+  });
+
+  it('sensors spot enemies in range; a jammer hides them', () => {
+    const g = playing();
+    const owner = player(6, 0, at(300, -300));
+    expect(typeof g.deploy(owner, DEP('MotionSensor'), at(303, -300))).toBe('object');
+    const enemy = player(7, 1, at(320, -300));
+    const jammed = { ...player(8, 1, at(315, -295)), jammed: true };
+    const far = player(9, 1, at(500, -300));
+    g.step([owner, enemy, jammed, far]);
+    expect(g.spotted.has(7)).toBe(true);
+    expect(g.spotted.has(8)).toBe(false);
+    expect(g.spotted.has(9)).toBe(false);
+    expect(g.spotted.has(6)).toBe(false);
+    g.removeDeployed(6);
+  });
+
+  it("an inventory beacon becomes its owner's respawn point; a remote station works without power", () => {
+    const g = playing();
+    const p = player(10, 0, at(100, 100));
+    expect(g.beaconFor(10)).toBeNull();
+    g.deploy(p, DEP('InventoryBeacon'), at(103, 100));
+    expect(g.beaconFor(10)![0]).toBeCloseTo(104.5, 1);
+    const heavy = player(11, 0, at(150, 100));
+    g.deploy(heavy, DEP('RemoteStation'), at(153, 100));
+    for (const s of g.structures)
+      if (s.kind === StructureKind.Generator && s.team === 0)
+        g.damageStructure(STRUCTURE_ID_BASE + s.id, 1e6, 99, 1);
+    expect(g.power[0]).toBe(false);
+    expect(g.stationFor({ ...heavy, x: 152, z: 100 })?.kind).toBe(StructureKind.RemoteStation);
+    g.removeDeployed(10);
+    g.removeDeployed(11);
+  });
+
+  it('a repair pack regenerates health after a pause in damage; an ammo pack adds and refills grenades', () => {
+    const l = defaultLoadout('Medium');
+    l.pack = PACK_NAMES.indexOf('RepairPack');
+    const active = activeLoadout(l);
+    const params = armorMovement('Medium');
+    const sim = createPlayerSim(at(0, 0), params, 110, active);
+    applyChange(sim, { dvx: 0, dvy: 0, dvz: 0, damage: 50 }, 180, 110);
+    const ctx = { params, world, dt: 1 / TICK, owner: 1, loadout: active };
+    const f = (seq: number): InputFrame => ({
+      seq,
+      moveX: 0,
+      moveY: 0,
+      buttons: 0,
+      yaw: 0,
+      pitch: 0,
+    });
+    for (let i = 1; i <= 200; i++) stepPlayer(sim, f(i), ctx, null);
+    expect(sim.combat.health).toBe(60); // still waiting out the 4 s delay
+    for (let i = 201; i <= 600; i++) stepPlayer(sim, f(i), ctx, null);
+    expect(sim.combat.health).toBeGreaterThan(80);
+    expect(sim.combat.health).toBeLessThanOrEqual(110);
+
+    const a = defaultLoadout('Medium');
+    a.pack = PACK_NAMES.indexOf('AmmoPack');
+    const ammo = activeLoadout(a);
+    expect(ammo.grenades).toBe(activeLoadout(defaultLoadout('Medium')).grenades + 2);
+    const s2 = createPlayerSim(at(0, 0), params, 110, ammo);
+    s2.combat.grenades = 0;
+    for (let i = 1; i <= ammo.refillTicks! + 1; i++)
+      stepPlayer(s2, f(i), { ...ctx, loadout: ammo }, null);
+    expect(s2.combat.grenades).toBe(1);
   });
 });

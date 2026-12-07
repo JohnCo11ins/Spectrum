@@ -195,6 +195,132 @@ export function turret(
 }
 
 /** Flag: pole, banner and a team crystal on top. */
+/** Deployable motion sensor: a short tripod with a pulsing eye (the spinner). */
+export function motionSensor(mats: MaterialLibrary, team: 0 | 1, glow: Material): StructureAsset {
+  const b = new Builder(mats);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    b.add(
+      new CylinderGeometry(0.05, 0.07, 1.2, 5),
+      mats.get('trim'),
+      [Math.sin(a) * 0.32, 0.55, Math.cos(a) * 0.32],
+      [Math.cos(a) * 0.35, 0, -Math.sin(a) * 0.35],
+    );
+  }
+  b.add(new CylinderGeometry(0.22, 0.28, 0.3, 8), mats.get('panel'), [0, 1.2, 0]);
+  b.add(new CylinderGeometry(0.29, 0.29, 0.06, 8), mats.get('teamPaint', { team }), [0, 1.08, 0]);
+  const root = b.build('struct_motion_sensor');
+  const spinner = part('spinner');
+  spinner.position.y = 1.45;
+  spinner.add(
+    new Builder(mats)
+      .add(new SphereGeometry(0.18, 10, 8), glow, [0, 0, 0])
+      .add(new TorusGeometry(0.26, 0.03, 5, 16), mats.get('metal'), [0, 0, 0], [Math.PI / 2, 0, 0])
+      .build('eye', false),
+  );
+  root.add(spinner);
+  return { root, head: null, barrel: null, spinner, powerOnly: null, barY: 2.1 };
+}
+
+/** Inventory beacon: a squat post with a hovering team crystal (respawn point). */
+export function beacon(mats: MaterialLibrary, team: 0 | 1, glow: Material): StructureAsset {
+  const b = new Builder(mats);
+  b.add(new CylinderGeometry(0.55, 0.65, 0.25, 8), mats.get('trim'), [0, 0.12, 0]);
+  b.add(new RoundedBoxGeometry(0.4, 0.7, 0.4, 2, 0.06), mats.get('panel'), [0, 0.6, 0]);
+  b.add(new BoxGeometry(0.42, 0.12, 0.42), mats.get('teamPaint', { team }), [0, 0.85, 0]);
+  const root = b.build('struct_beacon');
+  const spinner = part('spinner');
+  spinner.position.y = 1.35;
+  spinner.add(
+    new Builder(mats).add(new OctahedronGeometry(0.22, 0), glow, [0, 0, 0]).build('gem', false),
+  );
+  root.add(spinner);
+  return { root, head: null, barrel: null, spinner, powerOnly: null, barY: 1.9 };
+}
+
+/** Remote inventory station: a fold-out console and a small pad, no power needed. */
+export function remoteStation(
+  mats: MaterialLibrary,
+  team: 0 | 1,
+  glow: Material,
+  holo: Material,
+): StructureAsset {
+  const b = new Builder(mats);
+  b.add(new CylinderGeometry(1.0, 1.1, 0.2, 14), mats.get('panel'), [0, 0.1, 0]);
+  b.add(new RoundedBoxGeometry(0.45, 1.5, 1.0, 2, 0.08), mats.get('panel'), [-0.9, 0.75, 0]);
+  b.add(new BoxGeometry(0.06, 0.5, 0.75), mats.get('teamPaint', { team }), [-0.66, 1.1, 0]);
+  b.add(new BoxGeometry(0.05, 0.3, 0.6), mats.get('sky', {}), [-0.64, 0.65, 0]);
+  const root = b.build('struct_remote_station');
+  const spinner = part('spinner');
+  spinner.position.y = 0.24;
+  spinner.add(
+    new Builder(mats)
+      .add(new TorusGeometry(0.8, 0.05, 5, 24), glow, [0, 0, 0], [Math.PI / 2, 0, 0])
+      .build('ring', false),
+  );
+  root.add(spinner);
+  const powerOnly = part('powerOnly');
+  const h = new Mesh(new CylinderGeometry(0.7, 0.7, 1.6, 16, 1, true), holo);
+  h.name = 'holo';
+  h.position.y = 1.0;
+  powerOnly.add(h);
+  root.add(powerOnly);
+  return { root, head: null, barrel: null, spinner, powerOnly, barY: 2.0 };
+}
+
+/**
+ * Force field wall: two emitter posts and a translucent team pane between
+ * them, 8 x 4 m (FORCE_FIELD_SIZE). The pane is the powerOnly part: it goes
+ * when the wall is destroyed, like the collision box.
+ */
+export function forceField(
+  mats: MaterialLibrary,
+  team: 0 | 1,
+  glow: Material,
+  holo: Material,
+): StructureAsset {
+  const b = new Builder(mats);
+  for (const x of [-4.1, 4.1]) {
+    b.add(new RoundedBoxGeometry(0.4, 4.4, 0.6, 2, 0.08), mats.get('trim'), [x, 2.2, 0]);
+    b.add(new BoxGeometry(0.42, 0.4, 0.62), mats.get('teamPaint', { team }), [x, 3.6, 0]);
+    b.add(new CylinderGeometry(0.3, 0.4, 0.3, 8), mats.get('panelShade'), [x, 0.15, 0]);
+  }
+  b.add(new BoxGeometry(0.12, 3.8, 0.12), glow, [-3.85, 2.0, 0]);
+  b.add(new BoxGeometry(0.12, 3.8, 0.12), glow, [3.85, 2.0, 0]);
+  const root = b.build('struct_force_field');
+  const powerOnly = part('powerOnly');
+  const pane = new Mesh(new BoxGeometry(7.6, 3.8, 0.1), holo);
+  pane.name = 'pane';
+  pane.position.y = 2.0;
+  powerOnly.add(pane);
+  root.add(powerOnly);
+  return { root, head: null, barrel: null, spinner: null, powerOnly, barY: 4.8 };
+}
+
+/** Jump pad: a low round pad with chevrons and a glowing ring (the spinner). */
+export function jumpPad(mats: MaterialLibrary, team: 0 | 1, glow: Material): StructureAsset {
+  const b = new Builder(mats);
+  b.add(new CylinderGeometry(1.6, 1.75, 0.25, 20), mats.get('trim'), [0, 0.12, 0]);
+  b.add(new CylinderGeometry(1.35, 1.35, 0.06, 20), mats.get('panel'), [0, 0.27, 0]);
+  for (const z of [-0.45, 0.05, 0.55])
+    b.add(
+      new BoxGeometry(0.9, 0.04, 0.18),
+      mats.get('teamPaint', { team }),
+      [0, 0.31, z],
+      [0, 0, 0],
+    );
+  const root = b.build('struct_jump_pad');
+  const spinner = part('spinner');
+  spinner.position.y = 0.32;
+  spinner.add(
+    new Builder(mats)
+      .add(new TorusGeometry(1.2, 0.06, 5, 28), glow, [0, 0, 0], [Math.PI / 2, 0, 0])
+      .build('ring', false),
+  );
+  root.add(spinner);
+  return { root, head: null, barrel: null, spinner, powerOnly: null, barY: 1.2 };
+}
+
 export function flag(mats: MaterialLibrary, team: 0 | 1): { root: Group; cloth: Group } {
   const b = new Builder(mats);
   b.add(new CylinderGeometry(0.06, 0.08, 2.9, 6), mats.get('panel'), [0, 1.45, 0]);

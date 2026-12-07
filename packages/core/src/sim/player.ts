@@ -8,7 +8,7 @@ import {
   type Shot,
 } from '../combat/combat.js';
 import { DEFAULT_ACTIVE_LOADOUT } from '../combat/combat.js';
-import { damageTaken, type ActiveLoadout } from '../combat/armor.js';
+import { REGEN_DELAY_TICKS, damageTaken, type ActiveLoadout } from '../combat/armor.js';
 import {
   splash,
   spawnProjectile,
@@ -77,6 +77,8 @@ export interface ExternalChange {
   heal?: number;
   /** New flag-carrying state (0/1). */
   carry?: number;
+  /** Energy drained (EMP). */
+  drain?: number;
 }
 
 export const MOVE_PACKED_LENGTH = 14;
@@ -175,7 +177,7 @@ function stepOwnShots(
       const damage = d.damage * damageTaken(self.armor, def.damageType, self.pack);
       applyChange(
         sim,
-        { dvx: d.dvx, dvy: d.dvy, dvz: d.dvz, damage },
+        { dvx: d.dvx, dvy: d.dvy, dvz: d.dvz, damage, ...(d.drain > 0 ? { drain: d.drain } : {}) },
         self.respawnTicks,
         self.maxHealth,
       );
@@ -207,6 +209,7 @@ export function applyChange(
   }
   if (c.damage > 0 && sim.combat.alive) {
     sim.combat.health -= c.damage;
+    sim.combat.regenDelay = REGEN_DELAY_TICKS;
     if (sim.combat.health <= 0) {
       sim.combat.health = 0;
       sim.combat.alive = false;
@@ -217,6 +220,7 @@ export function applyChange(
   if (c.heal && sim.combat.alive)
     sim.combat.health = Math.min(maxHealth, sim.combat.health + c.heal);
   if (c.carry !== undefined && sim.combat.alive) sim.combat.carrying = c.carry;
+  if (c.drain) m.energy = Math.max(0, m.energy - c.drain);
 }
 
 /** Movement and combat; with `withOwn`, then the own shots in flight. */

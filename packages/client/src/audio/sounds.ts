@@ -194,6 +194,149 @@ export const SOUNDS: SoundDef[] = [
     },
   },
   {
+    id: 'sfx_sizzler_fire',
+    bus: 'sfx',
+    spatial: true,
+    priority: 4,
+    maxSeconds: 0.15,
+    gain: 0.5,
+    description: 'Burst rifle: a bright fizzing pew (one per round)',
+    render: (rate) => {
+      const sw = sweep(rate);
+      const nz = noise(41);
+      const hp = highpass(rate);
+      return make(rate, 0.12, (t) => {
+        const pew = sw(t, 2200, 700, 0.08) * env(t, 0.001, 0.035);
+        const fizz = hp(nz(), 3000) * env(t, 0.001, 0.02) * 0.4;
+        return (pew + fizz) * 0.85;
+      });
+    },
+  },
+  {
+    id: 'sfx_longshot_fire',
+    bus: 'sfx',
+    spatial: true,
+    priority: 7,
+    maxSeconds: 0.7,
+    gain: 0.9,
+    description: 'Energy sniper: a charged crack with a ringing tail',
+    render: (rate) => {
+      const sw = sweep(rate);
+      const ring = sweep(rate);
+      const nz = noise(43);
+      const hp = highpass(rate);
+      return make(rate, 0.6, (t) => {
+        const crack = hp(nz(), 2500) * env(t, 0.0005, 0.015);
+        const zap = sw(t, 3000, 400, 0.12) * env(t, 0.001, 0.06) * 0.7;
+        const tail = ring(t, 1500, 1400, 0.6) * env(t, 0.01, 0.18) * 0.25;
+        return (crack + zap + tail) * 0.9;
+      });
+    },
+  },
+  {
+    id: 'sfx_seeker_fire',
+    bus: 'sfx',
+    spatial: true,
+    priority: 7,
+    maxSeconds: 0.8,
+    gain: 0.85,
+    description: 'Missile launch: a whoosh that rises as it leaves',
+    render: (rate) => {
+      const nz = noise(47);
+      const lp = lowpass(rate);
+      const sw = sweep(rate);
+      return make(rate, 0.7, (t) => {
+        const whoosh = lp(nz(), 400 + 3000 * Math.min(1, t * 2)) * env(t, 0.02, 0.25);
+        const tone = sw(t, 200, 500, 0.5) * env(t, 0.01, 0.2) * 0.3;
+        return (whoosh + tone) * 0.9;
+      });
+    },
+  },
+  {
+    id: 'sfx_pip_fire',
+    bus: 'sfx',
+    spatial: true,
+    priority: 3,
+    maxSeconds: 0.12,
+    gain: 0.45,
+    description: 'Sidearm: a small, round "pip"',
+    render: (rate) => {
+      const sw = sweep(rate);
+      return make(rate, 0.09, (t) => sw(t, 1400, 900, 0.05) * env(t, 0.001, 0.025));
+    },
+  },
+  {
+    id: 'sfx_zapper_fire',
+    bus: 'sfx',
+    spatial: true,
+    priority: 5,
+    maxSeconds: 0.35,
+    gain: 0.7,
+    description: 'Melee shock: a crackling electric snap',
+    render: (rate) => {
+      const nz = noise(53);
+      const hp = highpass(rate);
+      const sw = sweep(rate);
+      return make(rate, 0.3, (t) => {
+        const crackle = hp(nz(), 1800) * env(t, 0.001, 0.08) * (Math.sin(t * 900) > 0 ? 1 : 0.3);
+        const snap = sw(t, 300, 80, 0.1) * env(t, 0.001, 0.05) * 0.6;
+        return (crackle + snap) * 0.85;
+      });
+    },
+  },
+  {
+    id: 'sfx_grinder_fire',
+    bus: 'sfx',
+    spatial: true,
+    priority: 3,
+    maxSeconds: 0.1,
+    gain: 0.5,
+    description: 'Heavy chaingun: a low, chunky thud-click (one per round)',
+    render: (rate) => {
+      const nz = noise(59);
+      const lp = lowpass(rate);
+      const sw = sweep(rate);
+      return make(rate, 0.07, (t) => {
+        const thud = sw(t, 260, 120, 0.04) * env(t, 0.0005, 0.02);
+        const grit = lp(nz(), 2500) * env(t, 0.0005, 0.01) * 0.6;
+        return (thud + grit) * 0.9;
+      });
+    },
+  },
+  {
+    id: 'sfx_jump_pad',
+    bus: 'sfx',
+    spatial: true,
+    priority: 5,
+    maxSeconds: 0.6,
+    gain: 0.75,
+    description: 'Jump pad launch: a springy "boing" upward sweep',
+    render: (rate) => {
+      const sw = sweep(rate);
+      return make(
+        rate,
+        0.5,
+        (t) => sw(t, 180, 900, 0.35) * env(t, 0.005, 0.15) * (0.8 + 0.2 * Math.sin(t * 70)),
+      );
+    },
+  },
+  {
+    id: 'sfx_ui_spotted',
+    bus: 'ui',
+    spatial: false,
+    priority: 6,
+    maxSeconds: 0.4,
+    gain: 0.35,
+    description: 'You are spotted: two quick soft pings',
+    render: (rate) => {
+      const a = sweep(rate);
+      return make(rate, 0.32, (t) => {
+        const second = t > 0.14 ? env(t - 0.14, 0.003, 0.05) : 0;
+        return a(t, 1320, 1320, 1) * (env(t, 0.003, 0.05) + second);
+      });
+    },
+  },
+  {
     id: 'sfx_turret_fire',
     bus: 'sfx',
     spatial: true,

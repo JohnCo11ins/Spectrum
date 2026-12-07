@@ -103,6 +103,13 @@ body {
   box-shadow: 0 0 0 2px rgba(27, 31, 59, 0.55);
   pointer-events: none;
 }
+/* Seeker lock: the crosshair grows a ring when an enemy is inside the missile's cone. */
+#crosshair.locked {
+  box-shadow:
+    0 0 0 9px rgba(255, 255, 255, 0.85),
+    0 0 0 11px rgba(27, 31, 59, 0.6);
+  border-radius: 50%;
+}
 #hud-move {
   position: fixed;
   left: 50%;
@@ -725,6 +732,7 @@ body {
 }
 .lm-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   padding: 5px 8px;
@@ -1020,4 +1028,12 @@ body.in-menu #compass {
 }
 #match-bar.empty {
   display: none;
+}
+
+.lm-desc {
+  flex-basis: 100%;
+  padding-left: 110px;
+  font-size: 12px;
+  opacity: 0.75;
+  margin-top: 2px;
 }

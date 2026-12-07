@@ -1,5 +1,8 @@
-name,classes,energyRegenScale,jetForceScale,damageTakenScale
-None,7,1,1,1
-EnergyPack,7,1.5,1,1
-BoostPack,3,1,1.15,1
-ShieldPack,6,0.85,1,0.8
+name,classes,energyRegenScale,jetForceScale,damageTakenScale,healthRegen,extraGrenades,grenadeRefillSeconds,jammer
+None,7,1,1,1,0,0,0,0
+EnergyPack,7,1.5,1,1,0,0,0,0
+BoostPack,3,1,1.15,1,0,0,0,0
+ShieldPack,6,0.85,1,0.8,0,0,0,0
+RepairPack,7,1,1,1,6,0,0,0
+AmmoPack,7,1,1,1,0,2,20,0
+JammerPack,3,0.9,1,1,0,0,0,1

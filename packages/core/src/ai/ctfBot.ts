@@ -26,6 +26,11 @@ export interface BotSelf {
   /** Weapon id per loadout slot. */
   weapons: readonly number[];
   params: ArmorMovement;
+  /** Grenade weapon id (-1 or absent: none) and how many are left. */
+  grenade?: number;
+  grenades?: number;
+  /** DT_Deployables row of the loadout (absent or 0: none). */
+  deployable?: number;
 }
 
 export interface BotPlayer {
@@ -120,8 +125,14 @@ export class CtfBot {
   private readonly ringer = weaponId('Ringer');
   private readonly buzz = weaponId('Buzzline');
   private readonly patch = weaponId('PatchBeam');
-  private readonly thump = weaponId('BigThump');
-  private readonly bouncer = weaponId('Bouncer');
+  /** Set by think() when the bot wants its host to place its deployable now. */
+  private wantsDeploy = false;
+  private deployTries = 0;
+  private lastDeployTry = -1000;
+  private lastGrenade = -1000;
+  private tripwireSet = false;
+  /** Weapon picked last time (kept unless another is clearly better: switching costs time). */
+  private weaponChoice = -1;
 
   constructor(
     readonly world: MoveWorld,
@@ -144,6 +155,21 @@ export class CtfBot {
     this.route = [];
     this.enemy = -1;
     this.patrol = null;
+    this.deployTries = 0;
+    this.tripwireSet = false;
+    this.weaponChoice = -1;
+  }
+
+  /** True once after think() decided to place the deployable (the host sends the deploy). */
+  takeDeploy(): boolean {
+    const w = this.wantsDeploy;
+    this.wantsDeploy = false;
+    return w;
+  }
+
+  /** The host reports that a deploy worked: stop trying this life. */
+  deployed(): void {
+    this.deployTries = Infinity;
   }
 
   think(v: BotView): InputFrame {
@@ -197,7 +223,32 @@ export class CtfBot {
       pitch = aim.pitch;
       slot = aim.slot;
       fire = aim.fire;
-    } else {
+    }
+    // Grenades (AltFire, thrown along the view) and deployables.
+    let alt = false;
+    const g = s.grenade !== undefined && s.grenade >= 0 ? WEAPONS[s.grenade] : undefined;
+    const hasGrenade = !!g && (s.grenades ?? 0) > 0 && v.tick - this.lastGrenade > 150;
+    const own = v.flags.find((f) => f.team === s.team);
+    const atHome = !!own && Math.hypot(own.home[0] - s.x, own.home[2] - s.z) < 30;
+    if (target && hasGrenade && g.proximityRadius === 0 && !repairing) {
+      const gd = Math.hypot(target.x - s.x, target.y - s.y, target.z - s.z);
+      const arc = this.lob(g, target.x - s.x, target.y - s.y - s.params.eyeHeight, target.z - s.z);
+      if (gd > g.splashRadius * 1.2 && gd < 40 && arc !== null) {
+        yaw = Math.atan2(-(target.x - s.x), -(target.z - s.z));
+        pitch = arc;
+        alt = true;
+      }
+    } else if (!target && hasGrenade && g.proximityRadius > 0 && !this.tripwireSet && atHome) {
+      // Mines go down around the flag stand, a few metres ahead.
+      if (this.role === 'defend' && s.grounded) {
+        pitch = -0.5;
+        alt = true;
+        this.tripwireSet = true;
+      }
+    }
+    if (alt) this.lastGrenade = v.tick;
+    if (!target && !repairing && s.grounded && this.deployTries < 4) this.planDeploy(v);
+    if (!target && !repairing) {
       const sabotage = goal[3] === 2;
       if (sabotage) {
         const gen = v.structures.find((st) => st.id === goal[4]);
@@ -261,6 +312,12 @@ export class CtfBot {
     )
       jet = true;
     if (dist < 12 && !s.carrying && this.role !== 'attack') ski = false; // arrive, don't fly past
+    // Carrying: get out. Thrust home while slow or still sliding away from home.
+    if (s.carrying && s.energy > p.energyMax * 0.1) {
+      const along = (s.vx * dx + s.vz * dz) / dist;
+      if (hspeed < 30 || along < 0) jet = true;
+      if (along < 0) ski = false;
+    }
     // Stuck: no progress for two seconds. Jet and strafe out.
     if (v.tick % 120 === 0) {
       const moved = Math.hypot(s.x - this.stuckAt[0], s.y - this.stuckAt[1], s.z - this.stuckAt[2]);
@@ -273,9 +330,15 @@ export class CtfBot {
       moveY = 90;
     }
     let buttons = 0;
+    // A low ledge just ahead with the goal on top (a flag stand): hop up.
+    if (dist < 10 && goal[1] > s.y + 0.4 && goal[1] < s.y + 4) {
+      if (s.grounded) buttons |= Btn.Jump;
+      if (s.energy > 3) buttons |= Btn.Jet; // a jump alone clears about a metre
+    }
     if (ski) buttons |= Btn.Ski;
     if (jet) buttons |= Btn.Jet;
     if (fire) buttons |= Btn.Fire;
+    if (alt) buttons |= Btn.AltFire;
     return {
       seq,
       moveX,
@@ -284,6 +347,47 @@ export class CtfBot {
       yaw: quantizeYaw(yaw),
       pitch: quantizePitch(Math.max(-1.5, Math.min(1.5, pitch))),
     };
+  }
+
+  /**
+   * Defenders put their deployable down by the flag; sappers drop a beacon
+   * (their respawn point) on the way into the enemy base.
+   */
+  private planDeploy(v: BotView): void {
+    const s = v.self;
+    const d = s.deployable ?? 0;
+    if (d <= 0 || v.tick - this.lastDeployTry < 120) return;
+    const own = v.flags.find((f) => f.team === s.team);
+    const gen = v.structures.find(
+      (st) => st.team !== s.team && st.kind === StructureKind.Generator,
+    );
+    let go = false;
+    if (this.role === 'defend' && own) {
+      const dh = Math.hypot(own.home[0] - s.x, own.home[2] - s.z);
+      go = dh > 8 && dh < 35;
+    } else if (this.role === 'sapper' && gen) {
+      const dg = Math.hypot(gen.x - s.x, gen.z - s.z);
+      go = dg > 70 && dg < 180;
+    } else if (this.role === 'attack' && own) {
+      // A jump pad just outside home speeds the next run out.
+      const dh = Math.hypot(own.home[0] - s.x, own.home[2] - s.z);
+      go = dh > 40 && dh < 90 && v.playing;
+    }
+    if (!go) return;
+    this.lastDeployTry = v.tick;
+    this.deployTries++;
+    this.wantsDeploy = true;
+  }
+
+  /** Low-arc pitch to throw a gravity projectile at an offset, or null if out of reach. */
+  private lob(def: (typeof WEAPONS)[number], dx: number, dy: number, dz: number): number | null {
+    const h = Math.hypot(dx, dz);
+    const g = 20 * def.gravityScale;
+    if (g <= 0) return Math.atan2(dy, h);
+    const v2 = def.projectileSpeed ** 2;
+    const disc = v2 * v2 - g * (g * h * h + 2 * dy * v2);
+    if (disc < 0) return null;
+    return Math.atan2(v2 - Math.sqrt(disc), g * h);
   }
 
   /**
@@ -312,12 +416,13 @@ export class CtfBot {
     }
 
     // Our generator is down: repair it if we can and are not far.
+    const canRepair = s.weapons.includes(this.patch);
     const myGen = v.structures.find(
       (st) => st.team === s.team && st.kind === StructureKind.Generator && st.health < 1,
     );
     if (
       myGen &&
-      s.weapons.includes(this.patch) &&
+      canRepair &&
       (!myGen.online || this.role === 'defend') &&
       Math.hypot(myGen.x - s.x, myGen.z - s.z) < 500
     ) {
@@ -325,6 +430,20 @@ export class CtfBot {
       if (d < 9) return [s.x, s.y, s.z, 1, myGen.id];
       if (d < 120) return this.viaApproach(s, s.team, myGen.x, myGen.y, myGen.z, 1, myGen.id);
       return [myGen.x, myGen.y, myGen.z, 1, myGen.id];
+    }
+    // Defenders also patch up turrets, stations, sensors and the like nearby.
+    if (canRepair && this.role === 'defend') {
+      let best: BotStructure | null = null;
+      let bestD = 150;
+      for (const st of v.structures) {
+        if (st.team !== s.team || st.kind === StructureKind.Generator || st.health >= 0.6) continue;
+        const d = Math.hypot(st.x - s.x, st.z - s.z);
+        if (d < bestD) [best, bestD] = [st, d];
+      }
+      if (best) {
+        if (bestD < 9) return [s.x, s.y, s.z, 1, best.id];
+        return [best.x, best.y, best.z, 1, best.id];
+      }
     }
 
     if (this.role === 'sapper') {
@@ -361,7 +480,17 @@ export class CtfBot {
     // Attack: a teammate has their flag, escort them; else go and take it.
     if (theirs.state === FlagState.Carried) {
       const c = v.players.find((p) => p.id === theirs.carrier);
-      if (c) return [c.x, c.y, c.z, 0, -1];
+      if (c && c.id !== s.id) {
+        // Ride alongside, a little behind: between the carrier and the chasers.
+        const sp = Math.hypot(c.vx, c.vz);
+        if (sp < 3) return [c.x, c.y, c.z, 0, -1];
+        const side = hashFloat(this.seed, 9, 7) < 0.5 ? -1 : 1;
+        const ux = c.vx / sp;
+        const uz = c.vz / sp;
+        const x = c.x - ux * 10 - uz * 9 * side;
+        const z = c.z - uz * 10 + ux * 9 * side;
+        return [x, groundAt(this.world, x, z, c.y), z, 0, -1];
+      }
     }
     return this.followRoute(v, 1, [theirs.x, theirs.y, theirs.z]);
   }
@@ -422,6 +551,14 @@ export class CtfBot {
         const d = Math.hypot(x - s.x, z - s.z);
         if (d < bestD) [best, bestD] = [i, d];
       });
+      // Already between that waypoint and the next (a carrier at the flag, past the
+      // route's first point behind it): start from the next one.
+      while (best + 1 < this.route.length) {
+        const [ax, az] = this.route[best]!;
+        const [bx, bz] = this.route[best + 1]!;
+        if (Math.hypot(bx - s.x, bz - s.z) >= Math.hypot(bx - ax, bz - az)) break;
+        best++;
+      }
       this.routeIndex = best;
     }
     while (this.routeIndex < this.route.length) {
@@ -456,6 +593,10 @@ export class CtfBot {
     const m = 1.4;
     for (const b of this.world.boxes) {
       if (b.cy + b.hy < y + 1.2 || b.cy - b.hy > y + 2.5) continue; // step over, or overhead
+      // The goal stands on this block (a flag stand, a roof): go onto it, not around.
+      const gx0 = (gx - b.cx) * b.c - (gz - b.cz) * b.s;
+      const gz0 = (gx - b.cx) * b.s + (gz - b.cz) * b.c;
+      if (Math.abs(gx0) <= b.hx + 0.5 && Math.abs(gz0) <= b.hz + 0.5) continue;
       // Segment in the box's local frame, slab test on x and z.
       const lx0 = (sx - b.cx) * b.c - (sz - b.cz) * b.s;
       const lz0 = (sx - b.cx) * b.s + (sz - b.cz) * b.c;
@@ -557,21 +698,19 @@ export class CtfBot {
     const ez = s.z;
     const d = Math.hypot(t.x - ex, t.y - ey, t.z - ez);
     const has = (w: number) => s.weapons.indexOf(w);
-    // Discs up to mid range, chaingun far or at fast fliers; heavies lob mortars at range.
-    let weapon = this.ringer;
     const airborne = Math.abs(t.vy) > 4;
-    if (has(this.thump) >= 0 && d > 60 && d < 220 && !airborne) weapon = this.thump;
-    else if (has(this.buzz) >= 0 && (d > 90 || (airborne && d > 40))) weapon = this.buzz;
-    else if (has(this.bouncer) >= 0 && d < 40 && t.y < s.y - 2) weapon = this.bouncer;
-    if (has(weapon) < 0) weapon = s.weapons.find((w) => w !== this.patch) ?? s.weapons[0]!;
+    const weapon = this.chooseWeapon(s, t, d, airborne);
     const def = WEAPONS[weapon]!;
     // Lead: where the target will be when the shot arrives (projectiles inherit our velocity).
     let ax = t.x;
     let ay = t.y + (def.splashRadius > 0 && !airborne ? 0.3 : 1.1);
     let az = t.z;
     if (def.kind === WeaponKind.Projectile) {
-      // Bots misjudge speed a little, differently each engagement.
-      const judge = 0.6 + 0.55 * hashFloat(this.seed, this.enemySince, 21);
+      // Bots misjudge speed a little, differently each engagement. Homing shots
+      // need less lead: they turn into the target themselves.
+      const judge =
+        (0.6 + 0.55 * hashFloat(this.seed, this.enemySince, 21)) *
+        (def.homingDegPerSec > 0 ? 0.5 : 1);
       for (let i = 0; i < 3; i++) {
         const tof = (judge * Math.hypot(ax - ex, ay - ey, az - ez)) / def.projectileSpeed;
         ax = t.x + (t.vx - s.vx * def.inheritance) * tof;
@@ -596,11 +735,14 @@ export class CtfBot {
     }
     // Imperfect aim: a slowly wandering error, larger for low skill and at the start of an engagement.
     // Fast targets are harder to track.
-    const err =
-      0.015 +
-      (1 - this.skill) * 0.08 +
-      (v.tick - this.enemySince < 45 ? 0.04 : 0) +
-      Math.min(0.06, Math.hypot(t.vx, t.vy, t.vz) * 0.0015);
+    // Capped by a miss distance at the target, so far shots are not hopeless (players
+    // aim in metres at the target, not in degrees).
+    const fresh = v.tick - this.enemySince < 45;
+    const tspeed = Math.hypot(t.vx, t.vy, t.vz);
+    const angular =
+      0.015 + (1 - this.skill) * 0.08 + (fresh ? 0.04 : 0) + Math.min(0.06, tspeed * 0.0015);
+    const metres = 0.5 + (1 - this.skill) * 2 + (fresh ? 1 : 0) + Math.min(2, tspeed * 0.03);
+    const err = Math.min(angular, metres / Math.max(d, 1) + 0.003);
     const n = v.tick * 0.05 + this.noisePhase;
     const yaw = Math.atan2(-dx, -dz) + err * (Math.sin(n) + 0.5 * Math.sin(n * 2.7));
     pitch += err * 0.6 * Math.sin(n * 1.3 + 1);
@@ -611,4 +753,57 @@ export class CtfBot {
       (def.splashRadius === 0 || d > def.splashRadius * 0.8);
     return { yaw, pitch, slot: has(weapon), fire };
   }
+
+  /** Best carried weapon for this shot, sticking with the current one unless another is clearly better. */
+  private chooseWeapon(s: BotSelf, t: BotPlayer, d: number, airborne: boolean): number {
+    let best = -1;
+    let bestScore = -Infinity;
+    for (const w of s.weapons) {
+      const def = WEAPONS[w]!;
+      if (def.damage <= 0) continue; // repair tools
+      let score = weaponScore(def, s, t, d, airborne);
+      if (w === this.weaponChoice) score += 0.3;
+      if (score > bestScore) [best, bestScore] = [w, score];
+    }
+    if (best < 0) best = s.weapons[0]!;
+    this.weaponChoice = best;
+    return best;
+  }
+}
+
+/**
+ * How well a weapon suits a shot (higher is better; negative: don't). Driven
+ * by the weapon's data, so new rows get sensible use without code.
+ */
+export function weaponScore(
+  def: (typeof WEAPONS)[number],
+  s: Pick<BotSelf, 'y' | 'energy'>,
+  t: Pick<BotPlayer, 'y' | 'vx' | 'vy' | 'vz'>,
+  d: number,
+  airborne: boolean,
+): number {
+  const speed = Math.hypot(t.vx, t.vy, t.vz);
+  if (def.kind === WeaponKind.Hitscan) {
+    if (d > def.range) return -10;
+    if (def.powerScaled) {
+      if (s.energy < def.energyCost * 0.9) return -5;
+      return (d > 60 ? 2.6 : 0.6) - (speed > 35 ? 1 : 0);
+    }
+    if (s.energy < def.energyCost) return -5;
+    if (def.range < 10) return d < def.range * 0.9 ? 3 : -10; // close-range zapper
+    if (def.spinUpTicks > 0) return d < 140 ? 2.2 : 0.8;
+    return d > 90 || (airborne && d > 40) ? 1.8 : 0.8;
+  }
+  const reach = (def.projectileSpeed * def.lifetimeTicks) / 60;
+  if (d > reach * (def.gravityScale > 0 ? 0.6 : 0.85)) return -10;
+  if (def.splashRadius > 0 && d < def.splashRadius * 0.8) return -10; // would splash ourselves
+  if (def.homingDegPerSec > 0)
+    return airborne && d < def.lockRange ? 2.8 : d < def.lockRange ? 1.2 : -1;
+  if (def.gravityScale > 0 && def.splashRadius > 10)
+    return !airborne && d > 60 && d < 220 ? 2.4 : -1;
+  if (def.bounce > 0) return t.y < s.y - 2 && d < 40 ? 2 : 0.2;
+  if (def.burst > 1) return d < 60 ? 2 : 0.5;
+  if (def.splashRadius === 0) return d < 70 ? 1.7 : 0.6;
+  if (airborne && d > 40) return 1.2;
+  return d < 90 ? 1.9 : 0.9;
 }

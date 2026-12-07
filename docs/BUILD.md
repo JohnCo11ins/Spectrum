@@ -84,7 +84,9 @@ rotate through the end-of-match vote), `BOTS` (fill up to this many players with
 `MATCH_WARMUP` (warm-up seconds, default 20), `MATCH_SECONDS` (match length, default 1200),
 `MATCH_END` (end screen and vote, default 25 s; tests shorten both), `STRUCTURES=0` (flags only: no generators, stations or turrets; the network and smoke suites use it so turrets don't push the measured targets), `SPECTRUM_FLAGS`
 (`debug.Net.Stats=1,net.Projectile.FastForward=0,...`), `LOG_LEVEL` (`debug|info|warn|error`),
-`RECORD_DIR` (input recordings, off when unset).
+`RECORD_DIR` (input recordings, off when unset), `TELEMETRY_DIR` (one JSON line per finished match in
+`matches.jsonl`, off when unset; `npm run report:telemetry -- <file>` reads it). Weapons can be
+turned off with flags, for example `SPECTRUM_FLAGS=combat.Weapon.Seeker.Enabled=0`.
 
 ## Tests (the CI merge gate, locally)
 

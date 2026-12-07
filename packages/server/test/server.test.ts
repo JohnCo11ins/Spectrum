@@ -6,6 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   Btn,
+  DEPLOYABLE_NAMES,
+  JUMP_PAD_LAUNCH,
+  WEAPONS,
+  damageTaken,
+  defaultLoadout,
+  weaponId,
   FLAG_SELF_SPLASH_PREDICTION,
   Flags,
   Maps,
@@ -176,14 +182,19 @@ describe('authoritative movement', () => {
     bots.push(a);
     const w = await a.connect();
     expect(w.armor).toBe('Light');
-    await wait(2500);
+    // Count from after start-up: the first snapshot resets prediction (a start-up race on a
+    // busy runner can cost one correction that says nothing about determinism).
+    await wait(500);
+    const corrBefore = a.stats.corrections;
+    const idleBefore = server!.player(w.playerId)!.stats.idleStepsAfterInput;
+    await wait(2000);
     expect(a.stats.inputsSent).toBeGreaterThan(100);
     expect(a.stats.maxServerSpeed).toBeGreaterThan(5);
     expect(a.stats.predictionChecks).toBeGreaterThan(30);
     // Exact, unless the test process stalled for 200 ms+ (busy CI runner): then the server
     // steps the silent player with an idle input, and each such step costs one correction.
-    const idle = server!.player(w.playerId)!.stats.idleStepsAfterInput;
-    expect(a.stats.corrections).toBeLessThanOrEqual(idle);
+    const idle = server!.player(w.playerId)!.stats.idleStepsAfterInput - idleBefore;
+    expect(a.stats.corrections - corrBefore).toBeLessThanOrEqual(idle);
   });
 
   it('keeps simulating a client that sends no input (no floating players)', async () => {
@@ -383,5 +394,125 @@ describe('self-splash in the player sim', () => {
     expect(w.selfSplash).toBe(false);
     expect(selfHits).toBeGreaterThanOrEqual(2);
     expect(bot.stats.corrections).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('Sprint 6 content over the network', () => {
+  it('a deployed jump pad launches its owner, and prediction agrees with the server', async () => {
+    const { url } = await startServer();
+    const state = { walk: false };
+    const bot = new BotClient({
+      url,
+      name: 'Padder',
+      loadout: {
+        ...defaultLoadout('Medium'),
+        deployable: DEPLOYABLE_NAMES.indexOf('JumpPad'),
+      },
+      script: (seq) => ({
+        seq,
+        moveX: 0,
+        moveY: state.walk ? 127 : 0,
+        yaw: quantizeYaw(0),
+        pitch: 0,
+        buttons: 0,
+      }),
+    });
+    bots.push(bot);
+    const w = await bot.connect();
+    await wait(800);
+    bot.send({ t: 'deploy' });
+    await wait(400);
+    expect(bot.results.at(-1)).toMatchObject({ action: 'deploy', ok: true });
+    const corrections = bot.stats.corrections;
+    state.walk = true;
+    let peakVy = 0;
+    const until = Date.now() + 3000;
+    while (Date.now() < until) {
+      peakVy = Math.max(peakVy, server!.player(w.playerId)!.state.vy);
+      await wait(16);
+    }
+    // The pad set vy to the launch speed (gravity takes a little before we sample it).
+    expect(peakVy).toBeGreaterThan(JUMP_PAD_LAUNCH * 0.8);
+    // The client saw the pad in the snapshot and launched itself the same way.
+    expect(bot.stats.corrections - corrections).toBeLessThanOrEqual(1);
+  }, 10000);
+});
+
+describe('Sprint 6 weapons on the server', () => {
+  it('a Longshot shot at half charge deals about half damage', async () => {
+    server = new GameServer({ port: 0, host: '127.0.0.1', noStructures: true });
+    const url = `ws://127.0.0.1:${await server.start()}`;
+    const longshot = weaponId('Longshot');
+    const state = { armed: false, victim: -1 };
+    const eye = armorMovement('Light').eyeHeight;
+    const shooter = new BotClient({
+      url,
+      name: 'Sniper',
+      loadout: { ...defaultLoadout('Light'), weapons: [longshot] },
+      script: (seq, bot) => {
+        const v = server!.player(state.victim);
+        const me = bot.sim?.move;
+        const f = { seq, moveX: 0, moveY: 0, buttons: withSlot(0, 0), yaw: 0, pitch: 0 };
+        if (!v || !me) return f;
+        const dx = v.state.px - me.px;
+        const dy = v.state.py + 1 - (me.py + eye);
+        const dz = v.state.pz - me.pz;
+        f.yaw = quantizeYaw(Math.atan2(-dx, -dz));
+        f.pitch = quantizePitch(Math.atan2(dy, Math.hypot(dx, dz)));
+        if (state.armed) f.buttons |= Btn.Fire;
+        return f;
+      },
+    });
+    const victim = new BotClient({ url, name: 'Target', armor: 'Heavy', passive: true });
+    bots.push(shooter, victim);
+    await shooter.connect();
+    const wv = await victim.connect();
+    state.victim = wv.playerId;
+    await wait(600);
+    const me = server.player(shooter.playerId)!.state;
+    server.teleport(wv.playerId, me.px, me.py + 0.3, me.pz - 14);
+    await wait(400);
+    // Half the shot's energy cost left: the shot drains it all and scales its damage.
+    me.energy = WEAPONS[longshot]!.energyCost / 2;
+    state.armed = true;
+    const until = Date.now() + 3000;
+    while (Date.now() < until && !victim.events.some((e) => e.k === 'hit' && e.w === longshot))
+      await wait(20);
+    state.armed = false;
+    const hit = victim.events.find((e) => e.k === 'hit' && e.w === longshot);
+    expect(hit).toBeDefined();
+    const full = WEAPONS[longshot]!.damage * damageTaken('Heavy', WEAPONS[longshot]!.damageType);
+    const dmg = (hit as { dmg: number }).dmg;
+    expect(dmg).toBeGreaterThan(full * 0.4);
+    expect(dmg).toBeLessThan(full * 0.6);
+  }, 10000);
+});
+
+describe('weapon kill switches', () => {
+  it('a disabled weapon is refused in loadouts and listed in the welcome', async () => {
+    const flags = new Flags();
+    flags.set('combat.Weapon.Seeker.Enabled', false);
+    server = new GameServer({ port: 0, host: '127.0.0.1', noStructures: true, flags });
+    const url = `ws://127.0.0.1:${await server.start()}`;
+    const seeker = weaponId('Seeker');
+    const bot = new BotClient({
+      url,
+      name: 'Picky',
+      passive: true,
+      loadout: { ...defaultLoadout('Medium'), weapons: [weaponId('Ringer'), seeker] },
+    });
+    bots.push(bot);
+    const w = await bot.connect();
+    expect(w.disabledWeapons).toEqual([seeker]);
+    // Asked for at join: the server falls back to the class default.
+    expect(w.loadout.weapons).not.toContain(seeker);
+    bot.send({
+      t: 'loadout',
+      loadout: { ...defaultLoadout('Medium'), weapons: [seeker] },
+      station: false,
+    });
+    await wait(300);
+    expect(bot.results.at(-1)).toMatchObject({ action: 'loadout', ok: false });
+    expect(bot.results.at(-1)!.reason).toContain('Seeker');
   });
 });

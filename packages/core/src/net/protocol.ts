@@ -22,7 +22,7 @@
 import { ARMOR_CLASSES, type ArmorClass } from '../movement/params.js';
 import type { Loadout } from '../combat/armor.js';
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /** Input frames per `input` message: the newest plus redundant copies of the previous ones. */
 export const INPUT_REDUNDANCY = 4;
@@ -101,6 +101,8 @@ export interface WelcomeMsg {
   match: MatchMsg;
   /** The player's own splash is simulated in their sim (predict it: activeLoadout(l, true)). */
   selfSplash?: boolean;
+  /** Weapon ids this server's flags turn off (`combat.Weapon.<Name>.Enabled`); hidden in menus. */
+  disabledWeapons?: number[];
   /** Maps in the end-of-match vote. */
   mapPool: string[];
 }

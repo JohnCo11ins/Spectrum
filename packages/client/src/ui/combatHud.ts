@@ -1,4 +1,5 @@
 import { WEAPON_NAMES, WEAPONS, type CombatState } from '@spectrum/core';
+import { itemLabel } from './labels.js';
 import { Bound, bind, esc, h } from './framework.js';
 
 /**
@@ -53,14 +54,14 @@ export class CombatHud {
   setLoadout(weapons: readonly number[], grenade: number): void {
     this.slots.el.replaceChildren();
     this.slotEls = [];
-    this.grenadeName = grenade >= 0 ? (WEAPON_NAMES[grenade] ?? '') : '';
+    this.grenadeName = grenade >= 0 ? itemLabel(WEAPON_NAMES[grenade] ?? '') : '';
     weapons.forEach((w, i) => {
       const cd = h('div', { class: 'cd' });
       const root = h(
         'div',
         { class: 'slot' },
         h('span', { class: 'key', text: String(i + 1) }),
-        ` ${WEAPON_NAMES[w] ?? '?'}`,
+        ` ${itemLabel(WEAPON_NAMES[w] ?? '?')}`,
         cd,
       );
       this.slots.el.appendChild(root);
@@ -86,7 +87,7 @@ export class CombatHud {
   }
 
   killFeed(attacker: string, victim: string, weapon: number, midair: boolean, mine: boolean): void {
-    const w = WEAPON_NAMES[weapon] ?? '?';
+    const w = itemLabel(WEAPON_NAMES[weapon] ?? '?');
     const row = h('div', {
       class: mine ? 'mine' : '',
       html:

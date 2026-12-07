@@ -15,10 +15,64 @@ export interface CollisionBox {
   s: number;
 }
 
+/** A deployed jump pad: standing on it launches you straight up. */
+export interface JumpPad {
+  x: number;
+  y: number;
+  z: number;
+  /** Horizontal radius (m). */
+  r: number;
+}
+
+/** Upward speed a jump pad gives (m/s). */
+export const JUMP_PAD_LAUNCH = 34;
+export const JUMP_PAD_RADIUS = 1.6;
+/** Deployed force field wall: width, height, thickness (m). */
+export const FORCE_FIELD_SIZE: readonly [number, number, number] = [8, 4, 0.6];
+
 /** Everything movement collides with. Shared by client prediction and server. */
 export interface MoveWorld {
   terrain: Heightfield;
   boxes: CollisionBox[];
+  /** Map boxes come first; deployed walls after them (setDeployed replaces those). */
+  staticBoxes?: number;
+  pads?: JumpPad[];
+}
+
+/** A deployed piece of the world: a force field wall or a jump pad. */
+export interface DeployedPiece {
+  kind: 'wall' | 'pad';
+  x: number;
+  y: number;
+  z: number;
+  /** Radians (walls). */
+  yaw: number;
+}
+
+/**
+ * Replace the deployed walls and pads in a world. The server calls it when one
+ * is placed or destroyed, the client from the snapshot's structures, so both
+ * predict movement against the same world.
+ */
+export function setDeployed(world: MoveWorld, pieces: readonly DeployedPiece[]): void {
+  const n = (world.staticBoxes ??= world.boxes.length);
+  world.boxes.length = n;
+  world.pads = [];
+  const [w, h, t] = FORCE_FIELD_SIZE;
+  for (const p of pieces) {
+    if (p.kind === 'pad') world.pads.push({ x: p.x, y: p.y, z: p.z, r: JUMP_PAD_RADIUS });
+    else
+      world.boxes.push({
+        cx: p.x,
+        cy: p.y + h / 2,
+        cz: p.z,
+        hx: w / 2,
+        hy: h / 2,
+        hz: t / 2,
+        c: cos(p.yaw),
+        s: sin(p.yaw),
+      });
+  }
 }
 
 export function worldFromMap(map: LoadedMap): MoveWorld {

@@ -21,10 +21,11 @@ export * from './sim/fixedStep.js';
 export * from './movement/index.js';
 export * from './ai/autopilot.js';
 export * from './ai/ctfBot.js';
+export * from './ai/botLoadouts.js';
 export * from './modes/routeTimer.js';
 export * from './modes/routeRun.js';
 export * from './combat/index.js';
 export * from './game/index.js';
 
 export const GAME_TITLE = 'Spectrum';
-export const BUILD_VERSION = '0.5.0-s05';
+export const BUILD_VERSION = '0.6.0-s06';

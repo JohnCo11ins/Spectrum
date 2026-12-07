@@ -1,4 +1,10 @@
-import { AdditiveBlending, DoubleSide, MeshBasicMaterial, type Object3D } from 'three';
+import {
+  AdditiveBlending,
+  DoubleSide,
+  MeshBasicMaterial,
+  NormalBlending,
+  type Object3D,
+} from 'three';
 import type { MaterialLibrary } from './kit.js';
 import * as props from './props.js';
 import * as st from './structures.js';
@@ -46,6 +52,7 @@ const B = (
 const holo = () =>
   new MeshBasicMaterial({
     name: 'holo',
+    color: 0xff8a1f, // Sunflare, as the team-0 previews around it
     transparent: true,
     opacity: 0.18,
     side: DoubleSide,
@@ -157,6 +164,53 @@ export const ASSETS: AssetDef[] = [
     budget: B(1500, 8, 6, 3),
     description: 'Deployable mini turret',
     build: (m) => st.turret(m, 0, m.get('teamGlow', { team: 0, emissive: 0.6 }), true).root,
+  },
+  {
+    id: 'struct_motion_sensor',
+    category: 'struct',
+    team: true,
+    budget: B(800, 6, 6, 2),
+    description: 'Deployable motion sensor: tripod and pulsing eye',
+    build: (m) => st.motionSensor(m, 0, m.get('teamGlow', { team: 0, emissive: 0.6 })).root,
+  },
+  {
+    id: 'struct_beacon',
+    category: 'struct',
+    team: true,
+    budget: B(400, 5, 5, 2),
+    description: 'Inventory beacon (respawn point) with a hovering crystal',
+    build: (m) => st.beacon(m, 0, m.get('teamGlow', { team: 0, emissive: 0.6 })).root,
+  },
+  {
+    id: 'struct_remote_station',
+    category: 'struct',
+    team: true,
+    budget: B(1200, 8, 7, 3),
+    description: 'Deployable inventory station',
+    build: (m) =>
+      st.remoteStation(m, 0, m.get('teamGlow', { team: 0, emissive: 0.6 }), holo()).root,
+  },
+  {
+    id: 'struct_force_field',
+    category: 'struct',
+    team: true,
+    budget: B(900, 6, 6, 9),
+    description: 'Force field wall: emitter posts and a team pane (8 x 4 m)',
+    build: (m) => {
+      // As in game: a normal-blended wall, so it shows over bright snow.
+      const wall = holo();
+      wall.blending = NormalBlending;
+      wall.opacity = 0.35;
+      return st.forceField(m, 0, m.get('teamGlow', { team: 0, emissive: 0.6 }), wall).root;
+    },
+  },
+  {
+    id: 'struct_jump_pad',
+    category: 'struct',
+    team: true,
+    budget: B(800, 6, 6, 4),
+    description: 'Jump pad with chevrons and a glowing ring',
+    build: (m) => st.jumpPad(m, 0, m.get('teamGlow', { team: 0, emissive: 0.6 })).root,
   },
   {
     id: 'struct_flag',
