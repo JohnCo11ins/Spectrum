@@ -38,6 +38,7 @@ interface Client {
   yaw: number;
   pitch: number;
   lastPoseSeq: number;
+  lastAckTick: number;
   lastSeen: number;
   msgWindowStart: number;
   msgCount: number;
@@ -201,6 +202,7 @@ export class GameServer {
       yaw: 0,
       pitch: 0,
       lastPoseSeq: -1,
+      lastAckTick: -1,
       lastSeen: now,
       msgWindowStart: now,
       msgCount: 0,
@@ -279,6 +281,14 @@ export class GameServer {
           serverTick: this.clock.tick,
         });
         return;
+      case 'ack':
+        if (msg.tick > c.lastAckTick && msg.tick <= this.clock.tick) c.lastAckTick = msg.tick;
+        return;
+      default: {
+        // Compile error here means a client message type has no handler.
+        const unhandled: never = msg;
+        return this.kick(c, `unhandled message ${(unhandled as ClientMsg).t}`);
+      }
     }
   }
 

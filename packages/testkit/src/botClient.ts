@@ -1,5 +1,6 @@
 import WebSocket from 'ws';
 import {
+  ACK_EVERY_SNAPSHOTS,
   Maps,
   PROTOCOL_VERSION,
   decodeServer,
@@ -148,6 +149,8 @@ export class BotClient {
       case 'snapshot': {
         this.stats.snapshots++;
         this.lastSnapshot = msg;
+        if (this.stats.snapshots % ACK_EVERY_SNAPSHOTS === 0)
+          this.send({ t: 'ack', tick: msg.tick });
         const me = msg.players.find((p) => p.id === this.welcome?.playerId);
         if (me && this.seq > 0 && !this.sentPoses.has(me.pos.join(','))) this.stats.selfDesyncs++;
         return;

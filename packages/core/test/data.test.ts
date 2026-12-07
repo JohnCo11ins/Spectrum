@@ -75,3 +75,12 @@ describe('FixedStep', () => {
     expect(fs.advance(0, () => {})).toBe(0);
   });
 });
+
+describe('ack message', () => {
+  it('decodes and is unreliable', () => {
+    const m = decodeClient('{"t":"ack","tick":120}');
+    expect(m).toEqual({ t: 'ack', tick: 120 });
+    expect(isUnreliable(m!)).toBe(true);
+    expect(decodeClient('{"t":"ack","tick":"x"}')).toBeNull();
+  });
+});

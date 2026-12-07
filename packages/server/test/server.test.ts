@@ -110,3 +110,31 @@ describe('GameServer', () => {
     expect(s.achievedTickRate).toBeLessThan(65);
   });
 });
+
+describe('keepalive', () => {
+  it('snapshot acks alone keep a client connected (background-tab case)', async () => {
+    const { url } = await startServer({ clientTimeoutMs: 1000 });
+    const ws = new WebSocket(url);
+    let snapshots = 0;
+    let closed = false;
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: 1, name: 'Tabbed' })));
+    ws.on('message', (d) => {
+      const m = JSON.parse(d.toString());
+      if (m.t === 'snapshot' && ++snapshots % 10 === 0)
+        ws.send(JSON.stringify({ t: 'ack', tick: m.tick }));
+    });
+    ws.on('close', () => (closed = true));
+    await wait(2500);
+    expect(closed).toBe(false);
+    expect(server!.stats().kicked).toBe(0);
+    ws.close();
+  });
+
+  it('a silent client is kicked after the timeout', async () => {
+    const { url } = await startServer({ clientTimeoutMs: 1000 });
+    const ws = new WebSocket(url);
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: 1, name: 'Silent' })));
+    const code = await new Promise<number>((r) => ws.on('close', (c) => r(c)));
+    expect(code).toBe(4000);
+  });
+});

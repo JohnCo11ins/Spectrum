@@ -61,7 +61,14 @@ const check = (name, ok, detail = '') => {
 };
 
 const browser = await chromium.launch({
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  args: [
+    '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader',
+    // Several game windows run at once; keep background ones running like a real second player's PC.
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows',
+  ],
 });
 try {
   const url = (name) =>

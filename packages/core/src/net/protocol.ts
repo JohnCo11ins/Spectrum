@@ -31,7 +31,16 @@ export interface PingMsg {
   id: number;
   clientTime: number;
 }
-export type ClientMsg = HelloMsg | PoseMsg | PingMsg;
+/**
+ * Acknowledges the newest snapshot received. Sent from the network handler (not a
+ * timer), so it keeps flowing when the browser throttles timers in background tabs;
+ * Sprint 3 uses the acked tick as the delta-compression baseline.
+ */
+export interface AckMsg {
+  t: 'ack';
+  tick: number;
+}
+export type ClientMsg = HelloMsg | PoseMsg | PingMsg | AckMsg;
 
 // ---- server -> client ----
 export interface WelcomeMsg {
@@ -70,7 +79,10 @@ export type ServerMsg = WelcomeMsg | RejectMsg | SnapshotMsg | PongMsg;
 
 export type AnyMsg = ClientMsg | ServerMsg;
 
-const UNRELIABLE = new Set<AnyMsg['t']>(['pose', 'snapshot']);
+const UNRELIABLE = new Set<AnyMsg['t']>(['pose', 'snapshot', 'ack']);
+
+/** Clients ack every Nth snapshot (30 Hz snapshots -> 3 acks per second). */
+export const ACK_EVERY_SNAPSHOTS = 10;
 
 export function isUnreliable(msg: AnyMsg): boolean {
   return UNRELIABLE.has(msg.t);
@@ -106,6 +118,8 @@ export function decodeClient(raw: string): ClientMsg | null {
       return isNum(o.id) && isNum(o.clientTime)
         ? { t: 'ping', id: o.id, clientTime: o.clientTime }
         : null;
+    case 'ack':
+      return isNum(o.tick) ? { t: 'ack', tick: o.tick } : null;
     default:
       return null;
   }

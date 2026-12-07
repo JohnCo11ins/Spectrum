@@ -1,4 +1,5 @@
 import {
+  ACK_EVERY_SNAPSHOTS,
   DelayLine,
   PERFECT,
   PROTOCOL_VERSION,
@@ -26,6 +27,7 @@ export class Connection {
   onWelcome: (w: WelcomeMsg) => void = () => {};
   private ws: WebSocket | null = null;
   private pingId = 0;
+  private snapsSinceAck = 0;
   private snapCount = 0;
   private timers: number[] = [];
   private out: DelayLine<ClientMsg>;
@@ -80,6 +82,10 @@ export class Connection {
       case 'snapshot':
         this.snapCount++;
         this.lastServerTick = msg.tick;
+        if (++this.snapsSinceAck >= ACK_EVERY_SNAPSHOTS) {
+          this.snapsSinceAck = 0;
+          this.send({ t: 'ack', tick: msg.tick });
+        }
         this.onSnapshot(msg);
         break;
       case 'pong':
