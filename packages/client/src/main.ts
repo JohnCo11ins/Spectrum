@@ -626,7 +626,7 @@ function handleKeys(): void {
   if (!menu.visible && player && conn) {
     if (controls.take('KeyB') || controls.take('Pad9')) openMenu(stationInReach());
     if ((controls.take('KeyE') || controls.take('Pad2')) && stationInReach()) openMenu(true);
-    if (controls.take('KeyQ') || controls.take('Pad1')) conn.send({ t: 'deploy' });
+    if (controls.take('KeyQ') || controls.take('Pad4')) conn.send({ t: 'deploy' });
   }
   if (controls.take('F1')) {
     flags.set(FLAG_SLOPE_BANDS.name, !flags.get(FLAG_SLOPE_BANDS.name));
@@ -680,8 +680,8 @@ function updateMatchHud(dt: number): void {
   const yaw = spectating ? spectator.yaw : controls.yaw;
   matchHud.updateCompass(
     yaw,
-    st.px,
-    st.pz,
+    spectating ? camera.position.x : st.px,
+    spectating ? camera.position.z : st.pz,
     MatchHud.markers(bases.flagStates(), bases.list(), myTeam),
   );
   matchHud.updateDamage(dt, yaw);

@@ -30,6 +30,14 @@ The development work does not wait on these unless marked **blocking**.
 | Add the six `network-suite (…)` checks to branch protection | No | GitHub → Settings → Branches → edit the `main` rule → required checks. They appear after CI runs on the Sprint 3 PR. |
 | Gate 2 go / no-go | **Yes** | Read `docs/sprints/S03.md` (criteria and measurements) and the playtest scores |
 
+## Sprint 4
+
+| Action | Blocking? | Notes |
+| --- | --- | --- |
+| CTF playtest: 8+ people (bots fill the rest) play a full 20-minute match and rate it 1 to 10 (exit criterion: 7+) | Sprint 4 exit criterion | Host the built server with `BOTS=32` (Docker: `docker run -e BOTS=32 -p 7777:7777 spectrum-server`) and send everyone the client link with `?server=ws://<host>:7777`. Ask afterwards: "How fun was the match, 1 to 10?", "Did you always know where to go?" (compass, flags, routes), "Did taking out or repairing the generator matter?", and "Anything confusing in the loadout menu?". Try one match on a controller. Record scores in `docs/sprints/S04.md`. |
+| Add the `ctf-match` check to branch protection | No | GitHub → Settings → Branches → edit the `main` rule → required checks; it appears after CI runs on the Sprint 4 PR |
+| Real lossy-link test | Recommended before Gate 3 | The TCP stall model (S04.md) says WebSocket alone is borderline at 2% loss. On the cloud VM from Gate 2, `sudo tc qdisc add dev eth0 root netem delay 75ms 10ms loss 2%`, then run `npm run test:net` against it from another machine; send the numbers back so the WebTransport decision is made on real data |
+
 ## Later
 
 | Sprint | Action |

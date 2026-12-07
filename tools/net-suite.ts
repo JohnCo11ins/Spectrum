@@ -11,7 +11,13 @@
  * Env: NET_BOTS, NET_SECONDS, NET_SCENARIOS (comma list), NET_SOAK, NET_SOAK_SECONDS.
  */
 import { appendFileSync } from 'node:fs';
-import { BotClient, type NetConditions } from '@spectrum/testkit';
+import {
+  BotClient,
+  PERFECT,
+  StallProxy,
+  type NetConditions,
+  type StallConditions,
+} from '@spectrum/testkit';
 import { netConfig } from '@spectrum/core';
 import { Checks, sleep, spawnServer, writeArtifact } from './lib.js';
 import { binomCdf, wilson } from './stats.js';
@@ -21,6 +27,11 @@ interface Scenario {
   conditions: NetConditions;
   /** Gate scenarios must meet the rubber-banding and hit-agreement thresholds. */
   gate: boolean;
+  /**
+   * Run through the TCP stall proxy instead of the message emulator: what loss does to a
+   * real WebSocket (head-of-line stalls), not to datagrams. Informational (not gated).
+   */
+  tcp?: StallConditions;
 }
 
 const J = 20; // jitter (ms) for every non-clean scenario
@@ -31,7 +42,22 @@ const MATRIX: Scenario[] = [
   { name: 'lat150-loss2', conditions: { latencyMs: 150, jitterMs: J, loss: 0.02 }, gate: true },
   { name: 'lat150-loss5', conditions: { latencyMs: 150, jitterMs: J, loss: 0.05 }, gate: false },
   { name: 'lat250', conditions: { latencyMs: 250, jitterMs: J, loss: 0 }, gate: false },
+  // WebSocket over a lossy link: one-way 75 ms each way = 150 ms round trip.
+  {
+    name: 'tcp150-loss1',
+    conditions: PERFECT,
+    gate: false,
+    tcp: { latencyMs: 75, jitterMs: J / 2, loss: 0.01 },
+  },
+  {
+    name: 'tcp150-loss2',
+    conditions: PERFECT,
+    gate: false,
+    tcp: { latencyMs: 75, jitterMs: J / 2, loss: 0.02 },
+  },
 ];
+/** The CI and nightly matrix: TCP scenarios run only when named (NET_SCENARIOS). */
+const DEFAULT = MATRIX.filter((s) => !s.tcp);
 
 const soak = process.env.NET_SOAK === '1';
 const botCount = Number(process.env.NET_BOTS ?? (soak ? 16 : 8));
@@ -41,7 +67,9 @@ const seconds = Number(
 const wanted = process.env.NET_SCENARIOS?.split(',').map((s) => s.trim());
 const scenarios = soak
   ? [{ ...MATRIX.find((s) => s.name === 'lat150-loss2')!, name: 'soak-lat150-loss2' }]
-  : MATRIX.filter((s) => !wanted || wanted.includes(s.name));
+  : wanted
+    ? MATRIX.filter((s) => wanted.includes(s.name))
+    : DEFAULT;
 
 /** Thresholds (TDD "Network test suite"). */
 const LIMITS = {
@@ -71,8 +99,12 @@ interface Row {
 const report: Row[] = [];
 
 for (const sc of scenarios) {
-  console.log(`\n== ${sc.name}: ${botCount} bots, ${seconds}s, ${JSON.stringify(sc.conditions)}`);
+  console.log(
+    `\n== ${sc.name}: ${botCount} bots, ${seconds}s, ${JSON.stringify(sc.tcp ?? sc.conditions)}`,
+  );
   const server = await spawnServer({ MAP: 'test_terrain' });
+  const proxy = sc.tcp ? new StallProxy(server.port, { ...sc.tcp, seed: 77 }) : null;
+  const url = proxy ? `ws://127.0.0.1:${await proxy.listen()}` : server.url;
   let stopping = false;
   let crashed = false;
   void server.exited.then(() => (crashed = !stopping));
@@ -80,7 +112,7 @@ for (const sc of scenarios) {
     { length: botCount },
     (_, i) =>
       new BotClient({
-        url: server.url,
+        url,
         name: `Bot${i + 1}`,
         behaviour: 'fight',
         // Half the bots fight with discs only: enough disc hits to measure agreement.
@@ -209,6 +241,8 @@ for (const sc of scenarios) {
     c.check(`${sc.name}: ran`, false, String(e));
   } finally {
     for (const b of bots) b.close();
+    if (proxy) console.log(`  tcp stalls: ${proxy.stalls}`);
+    proxy?.close();
     stopping = true;
     server.proc.kill('SIGTERM');
     await server.exited;

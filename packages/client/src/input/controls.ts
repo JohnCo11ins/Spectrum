@@ -15,9 +15,9 @@ import {
  * grenade, E use, 1-4 or the mouse wheel pick a weapon (the slot travels in
  * every input frame).
  *
- * Controller (standard mapping): left stick move, right stick look, A jump,
- * LB ski, LT jet, RT fire, RB grenade, X use, Y next weapon, B deploy,
- * Start loadout menu, Back scoreboard, d-pad and A/B in menus. Button presses
+ * Controller (standard mapping, GDD section 7): left stick move, right stick
+ * look, A ski (hold), B jump, LT jet, RT fire, RB grenade, LB deploy, X use,
+ * Y next weapon, Start loadout menu, Back scoreboard, d-pad and A/B in menus. Button presses
  * arrive as edge-triggered codes like `Pad0` (button 0) in `pressed`.
  */
 export class Controls {
@@ -98,8 +98,8 @@ export class Controls {
         -1.55,
         Math.min(1.55, this.pitch - ry * ry * ry * this.padSensitivity * dt),
       );
-      if (held[0]) b |= Btn.Jump;
-      if (held[4]) b |= Btn.Ski;
+      if (held[0]) b |= Btn.Ski;
+      if (held[1]) b |= Btn.Jump;
       if (held[6] || (gp.buttons[6]?.value ?? 0) > 0.3) b |= Btn.Jet;
       if (held[7] || (gp.buttons[7]?.value ?? 0) > 0.3) b |= Btn.Fire;
       if (held[5]) b |= Btn.AltFire;

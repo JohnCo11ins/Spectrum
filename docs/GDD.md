@@ -70,10 +70,48 @@ Heavy is bulky with an oversized pack and chunky boots.
   callout and counts toward stats.
 
 - **No friendly fire.** Teammates cannot hurt or push each other; your own splash still does.
-- **Health and respawn** (`DT_ArmorCombat`): Light 75, Medium 110, Heavy 165 health; 3 s respawn at
+- **Health and respawn** (`DT_Armor`): Light 75, Medium 110, Heavy 165 health; 3 s respawn at
   your team's spawn point farthest from enemies.
+- **Damage types** (Sprint 4): explosive, bullet, energy. Each class takes a multiplier per type
+  (`DT_Armor` `take*`): Light takes 110% explosive; Heavy takes 90% explosive and 115% bullet, so
+  chaingun fire is the answer to Heavies. Packs can scale damage taken (Shield Pack 80%).
 
-### Sprint 3 prototype loadout (`DT_Weapons`)
+### Classes and loadouts (Sprint 4, `DT_Armor`, `DT_Packs`, `DT_Deployables`)
+
+| | Light | Medium | Heavy |
+| --- | --- | --- | --- |
+| Health | 75 | 110 | 165 |
+| Weapon slots | 3 | 3 | 4 |
+| Grenades | 3 | 4 | 5 |
+| Packs | Energy, Boost | Energy, Boost, Shield | Energy, Shield |
+| Deployable | none | Mini Turret | Mini Turret |
+| Default weapons | Ringer, Buzzline, Patch Beam | Ringer, Buzzline, Bouncer | Ringer, Buzzline, Big Thump, Patch Beam |
+
+- A loadout is the class, one weapon per slot, a grenade, a pack and a deployable. The server
+  validates every request against the tables (`validateLoadout`); weapons list the classes that may
+  carry them (Big Thump is Heavy only).
+- **Inventory stations** apply a loadout at once (full health and energy, you keep a carried flag),
+  only while the base has power and you stand within 4 m. Anywhere else the choice applies at your
+  next respawn.
+- **Packs:** Energy Pack regenerates energy 50% faster; Boost Pack adds 15% jet force (Light,
+  Medium); Shield Pack takes 20% less damage but regenerates energy 15% slower (Medium, Heavy).
+- **Mini Turret:** one per player, placed up to 6 m in front of you with Q; 120 health, 70 m range.
+
+### Sprint 4 arsenal (`DT_Weapons`, tuned in `balance/weapons.csv`)
+
+| | Ringer | Buzzline | Bouncer | Big Thump | Patch Beam | Hand Grenade |
+| --- | --- | --- | --- | --- | --- | --- |
+| Role | All-round discs | Finishing, anti-Heavy | Area denial | Base siege (Heavy) | Repair | Utility |
+| Damage | 50 explosive | 7 bullet | 45 explosive | 120 explosive | none | 60 explosive |
+| Refire | 1.1 s | 12/s | 0.8 s | 2 s | 15/s | 0.8 s |
+| Projectile | 82 m/s, flat | Hitscan 280 m | 48 m/s, bounces, 1.8 s fuse | 58 m/s arc, explodes on contact | Beam 25 m | 30 m/s, bounces, 1.6 s fuse |
+| Splash | 6.5 m | none | 7.5 m | 16 m | none | 8 m |
+| Special | Disc jumps | Spread grows | Rests on the ground, goes off when touched | Landing ring for the shooter and everyone it will land near | Repairs teammates and structures (4 per tick) | G / middle mouse; class carries 3-5 |
+
+Hits and time to kill per class are in `balance/report.md` (generated). First-pass numbers for the
+Sprint 4 playtest, changed only in the spreadsheets.
+
+### Sprint 3 prototype loadout (`DT_Weapons`, historical)
 
 | | Ringer (disc launcher) | Buzzline (rapid-fire) |
 | --- | --- | --- |
@@ -128,6 +166,21 @@ turret, motion sensor, inventory beacon, force-field wall, remote station (per-t
 - 20 minutes or 5 captures; warm-up, scoreboard, map vote; mid-match join onto the team that needs players.
 - Player counts: 16, 32 and 64 with map variants (spawns and flag distance adjusted).
 
+**As built in Sprint 4** (`DT_CTF`, `game/ctf.ts`; every number is in the table):
+
+- Warm-up 20 s, starting once 2 players are in; everyone respawns at their base when the match starts.
+- Touch the enemy flag (2.2 m) to take it. The carrier moves at 75% top speed with 70% energy regen
+  and 90% jet force. Dying drops the flag with a small toss; it returns to its stand when an owner
+  touches it or after 30 s. Capture by touching your stand (3 m) while your flag is home.
+- 20 minutes or 5 captures; the winner screen and the scoreboard show for 25 s while players vote
+  for the next map, then the most-voted map loads (no votes or a tie: the next map in the rotation).
+- **Power:** a team has power while any of its generators is online. Without power, its turrets and
+  inventory stations stop (sensors too). A destroyed structure comes back online when repaired to 50%.
+- **Base turrets** (400 health, 140 m) lead their target imperfectly and need a clear line of sight.
+- **Score:** capture 100, flag return 15, kill 10, destroying a structure 25, 5 per 100 health repaired.
+- **Team balance:** people join the smaller team (at most one apart); bots fill to the server's bot
+  target and leave as people arrive.
+
 ### Arena
 
 4v4 to 8v8, small maps without vehicles, rounds with fixed loadouts per round, competitive scoring.
@@ -144,11 +197,18 @@ courses with developer ghosts and leaderboards.
 - Every map goes grey-box → playtest → art → performance pass. Art never changes playtested routes.
 - **Proving Grounds** (Sprint 1 test terrain): rolling hills, a slope gallery of 10/20/30/40°, a ski
   run with rollers, three kickers and two placeholder bases.
+- **Frostline** (`ctf_frostline`, Sprint 4 grey-box): 2.56 km square, point-symmetric (team 1's half
+  is team 0's rotated 180°). Bases Sunflare (south) and Tidewave (north), flags 1.47 km apart. Each
+  base: a keep with the flag pad on its deck, a generator hall with one door, an armory with two
+  stations, a third station by the generator, two turrets and a sensor mast. Three routes (West,
+  Centre around the Spire, East) with landmarks along each.
 
 ## 6. Bots
 
-- v0 (Sprint 4): walk/ski authored routes, jet over obstacles, grab and run banners, shoot with simple
-  leading.
+- v0 (Sprint 4, done): roles (half attack, a quarter defend, a quarter sap generators); follow the
+  map's authored routes, ski downhill, jet over obstacles and around blocks; take and carry flags,
+  return dropped ones; destroy the enemy generator and repair their own with the Patch Beam; aim with
+  imperfect lead that gets worse with target speed. They fill empty slots and leave as people join.
 - v1 (Sprint 6): choose loadouts by role, defend, repair, place deployables, lead by projectile speed.
 - Vehicles (Sprint 7): drive the Skimmer, ride the Ferry.
 
@@ -163,8 +223,10 @@ courses with developer ghosts and leaderboards.
 | Jump | C | B / Circle |
 | Fire | Left mouse | Right trigger |
 | Switch weapon | 1 to 4, wheel | Y / Triangle |
-| Grenade / pack / deploy | G / F / E | Bumpers |
-| Interact | E | X / Square |
+| Grenade / pack / deploy | G or middle mouse / (passive) / Q | RB / - / LB |
+| Interact (inventory station) | E | X / Square |
+| Loadout menu | B | Start |
+| Scoreboard | Tab (hold) | Back / Select (hold) |
 | Quick chat / ping | V / middle mouse | D-pad |
 
 **Development keys** (grey-box builds only; they move to the options menu later): R respawn,

@@ -169,7 +169,7 @@ inside the Docker image).
 - **No friendly fire**: teammates are neither hit nor pushed. The shooter's own splash still hurts
   (at 30%) and pushes at full strength, for disc jumps.
 - **Death and respawn**: at 0 health a player drops their inputs, the respawn timer
-  (`DT_ArmorCombat.respawnTicks`, 3 s) counts down inside the simulation, and the server respawns
+  (`DT_Armor.respawnTicks`, 3 s) counts down inside the simulation, and the server respawns
   them at their team's spawn point farthest from enemies.
 - **View tick per input**: each input packet carries the server tick the client was drawing remote
   players at for its newest frame; a redundant copy `k` frames older gets `viewTick − k`, so a lost
@@ -183,8 +183,44 @@ inside the Docker image).
   per minute with a 60 s sparkline, loss each way, server tick p99, bandwidth, interpolation depth.
 - **Transport risk (open)**: the network suite emulates loss as dropped messages, which is how UDP
   or WebTransport datagrams behave. Real WebSocket over TCP turns loss into head-of-line stalls
-  instead. Sprint 4 adds WebTransport datagrams with WebSocket fallback, and measures a real lossy
-  link (tc netem) before Gate 3.
+  instead. Sprint 4 measured it with a TCP stall model (below); WebTransport itself is still to do.
+
+### Sprint 4 (in place): protocol v4, the match
+
+- **Snapshots are delta-compressed** (`net/snapshot.ts`, one `SnapshotEncoder` per client, a
+  `SnapshotDecoder` on the client).
+  - The baseline is the newest snapshot the client acknowledged (the input packet's newest-snapshot
+    tick, or the JSON ack from background tabs). With no usable baseline the snapshot is full.
+  - Players, structures and flags are rows of quantised integers. Each present row sends a field
+    mask and zig-zag varints of the change from the baseline row (angles wrap). Every present row is
+    listed, so rows that vanish need no removal list.
+  - Projectiles are sent **once**, at float32 with their age, plus a "gone" list. Clients fly them
+    with the shared deterministic step (bouncing grenades included).
+  - Our own state: a bitmask of the float64 fields that changed (prediction still compares exactly).
+  - The client keeps 96 decoded snapshots; one whose baseline it no longer has is dropped (the next
+    full one recovers).
+  - Measured with 32 players on Frostline: about 500 bytes per snapshot, 218 kbit/s down per player
+    including JSON (match state, scores, events), budget 256.
+- **Game layer** (`core/src/game`, pure and deterministic): `CtfGame` owns flags, structures, power,
+  turrets, scores, match phases and the map vote, and returns events; the server applies them
+  (`onGameEvent`). Structures are hit targets with ids from 256 (`STRUCTURE_ID_BASE`) and infinite
+  mass (no knockback). Map structures are also collision boxes.
+- **Loadouts** (`combat/armor.ts`): the server validates them (`validateLoadout`); a station
+  applies one by respawning the player in place with the new class (the client switches prediction
+  parameters at that life: `loadoutState` names the life). Packs scale the movement row
+  (`loadoutMovement`); the flag carrier's scales come from `DT_CTF` (`carrierMovement`) and switch
+  inside the shared step, so prediction stays exact while carrying.
+- **Bots** (`ai/ctfBot.ts`): one brain for in-process server bots and the networked test bots. The
+  server runs bots inside its tick (no sockets): 32 bots cost about 1 ms of tick p99.
+- **Hello** now carries the loadout and a checksum of the armor, pack and deployable tables; the
+  welcome adds the match state and the map pool. A map change sends `map`; the browser reloads on
+  the new map and rejoins.
+- **Transport measurement** (Sprint 4): `StallProxy` (`packages/testkit`) sits between the bots and
+  the server and models TCP: in-order delivery, and every lost segment holds the stream for a
+  retransmit (round trip plus Linux's 200 ms minimum timeout: the pessimistic case). Scenarios
+  `tcp150-loss1` and `tcp150-loss2` run the same fighting bots through it (results in S04.md).
+  `tc netem` would be closer to the truth but needs the `sch_netem` kernel module, which the
+  development and CI containers don't have.
 
 ## 6. Server hosting plan
 
@@ -253,6 +289,11 @@ Recorded here so every machine and CI runner builds the same thing. Upgrades are
 | Network suite | Fighting bots on the built server per scenario: 0/80/150/250 ms, 1/2/5% loss, 20 ms jitter. Corrections and mispredictions per minute, disc hit agreement, tick rate, p99, bandwidth. Every PR (90 s per scenario, in parallel) and nightly (3 min each) | `tools/net-suite.ts`, `npm run test:net` |
 | Network soak (nightly) | 16 fighting bots, 30 min, 150 ms + 2% loss: holds 60 Hz | `NET_SOAK=1 npm run test:net` |
 | Combat integration | Disc direct hit and knockback, two-disc kill, respawn timer, chaingun kill through lag compensation, recording replays a death exactly | `packages/server/test/server.test.ts` |
+| CTF rules | Loadout validation, bouncing and fused projectiles, flag take/drop/return/capture, power and turrets, match flow and vote, deployables | `packages/core/test/ctf.test.ts` |
+| Snapshot codec | Full and delta round trips, baselines, projectiles sent once, malformed input, 32-player size budget | `packages/core/test/codec.test.ts` |
+| CTF integration | Bots fill balanced teams and play; generator destroyed: turrets and stations unpowered, repaired: back; station loadout over the network | `packages/server/test/ctf.test.ts` |
+| CTF match load | 32 players (6 networked) on Frostline: 60 Hz, p99 under 4 ms, bandwidth under 256 kbit/s, every PR (90 s); nightly the whole 20-minute match | `tools/match-test.ts`, `npm run test:match` |
+| Balance tables | The data tables match the balance spreadsheets; the damage report is current | `tools/balance.ts`, `npm run balance:check` |
 | Client boot | Built client in headless Chromium: renders, connects, checksum, sees other client, prediction checked; offline skier reaches 150 km/h | `tools/client-boot-test.mjs` |
 | Soak (nightly) | 8 bots, 15 min | `nightly.yml` |
 
