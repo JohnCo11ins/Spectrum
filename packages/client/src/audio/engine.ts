@@ -71,7 +71,12 @@ export class AudioEngine {
     return ctx;
   }
 
-  /** The master output (other audio, e.g. wind, joins here). */
+  /** A bus (other audio, e.g. wind on ambience, joins here). */
+  bus(name: SoundBus): GainNode | null {
+    return this.buses.get(name) ?? null;
+  }
+
+  /** The master output. */
   get output(): GainNode | null {
     return this.master;
   }

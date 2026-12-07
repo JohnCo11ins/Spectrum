@@ -59,7 +59,7 @@ import { Palette } from './render/palette.js';
 import { createSky } from './render/sky.js';
 import { createTerrain } from './render/terrain.js';
 import { createDressing } from './render/dressing.js';
-import { chooseQuality } from './render/quality.js';
+import { chooseQuality, saveQuality, type QualityTier } from './render/quality.js';
 import { createPost } from './render/post.js';
 import { Flythrough, PerfRecorder } from './render/perf.js';
 import { PlayerViews } from './render/players.js';
@@ -82,6 +82,9 @@ import { NetOverlay } from './ui/netOverlay.js';
 import { BaseViews } from './render/base.js';
 import { MatchHud } from './ui/matchHud.js';
 import { LoadoutMenu } from './ui/loadoutMenu.js';
+import { FrontEnd } from './ui/frontEnd.js';
+import { Bound, bind, h } from './ui/framework.js';
+import { loadSettings, type Settings } from './ui/settings.js';
 
 /** State exposed for automated boot tests and the dev console. */
 interface DebugHandle {
@@ -125,6 +128,8 @@ interface DebugHandle {
   perf?: ReturnType<PerfRecorder['summary']> & { progress: number; done: boolean };
   /** Audio engine: started after a gesture; sounds played so far. */
   audio: { started: boolean; voices: number; played: number };
+  /** Front end: the menu screen on top ('' while playing), DOM writes by HUD bindings. */
+  ui: { screen: string; hudWrites: number };
   /** The map on screen, and how many times it was swapped in place (no reload). */
   map: string;
   mapChanges: number;
@@ -162,6 +167,7 @@ const debug: DebugHandle = {
   },
   errors: [],
   audio: { started: false, voices: 0, played: 0 },
+  ui: { screen: '', hudWrites: 0 },
   map: '',
   mapChanges: 0,
   flags,
@@ -171,6 +177,9 @@ addEventListener('error', (e) => debug.errors.push(String(e.message)));
 
 const $ = (id: string) => document.getElementById(id)!;
 $('hud-build').textContent = `v${BUILD_VERSION}`;
+const settings = loadSettings();
+// The menus own the quality choice from Sprint 5; an older saved tier still counts.
+if (settings.quality) saveQuality(settings.quality);
 
 // ---------------------------------------------------------------- renderer
 // Quality tier: Settings, or ?quality=low|medium|high|epic (render/quality.ts).
@@ -272,7 +281,7 @@ if (params.get('view') === 'third') rig.mode = 'third';
 const audio = new WindAudio();
 const sound = new AudioEngine();
 function startAudio(): void {
-  audio.start(sound.start(), sound.output);
+  audio.start(sound.start(), sound.bus('ambience'));
 }
 /** Fire sound per weapon (by name; unknown weapons use the disc launcher's). */
 const FIRE_SOUND: Record<string, string> = {
@@ -510,6 +519,7 @@ function openMenu(atStation: boolean): void {
 menu.onApply = (l, station) => conn?.send({ t: 'loadout', loadout: l, station });
 menu.onClose = () => {
   debug.match.menuOpen = false;
+  if (!controls.locked && !controls.usingPad && !noOverlay) showPause();
 };
 matchHud.onVote = (mapId) => conn?.send({ t: 'vote', mapId });
 
@@ -583,7 +593,9 @@ function sampleInput() {
     controls.pitch = -0.12;
     return f;
   }
-  const f = controls.sample(spectating || (tuning?.visible ?? false) || menu.visible);
+  const f = controls.sample(
+    spectating || (tuning?.visible ?? false) || menu.visible || frontEnd.stack.open,
+  );
   // ?autofire=<slot> holds the trigger (boot test, demos): headless browsers have no pointer lock.
   if (autofire !== null) f.buttons = withSlot(f.buttons | Btn.Fire, Number(autofire) || 0);
   return f;
@@ -591,8 +603,10 @@ function sampleInput() {
 const autofire = params.get('autofire');
 
 // ---------------------------------------------------------------- network
-const serverUrl = params.get('server') ?? `ws://${location.hostname || 'localhost'}:7777`;
-const playerName = params.get('name') ?? `Pilot${Math.floor(Math.random() * 900 + 100)}`;
+const defaultServer = `ws://${location.hostname || 'localhost'}:7777`;
+const serverUrl = params.get('server') ?? (settings.server || defaultServer);
+const playerName =
+  params.get('name') ?? (settings.name || `Pilot${Math.floor(Math.random() * 900 + 100)}`);
 const netConditions = {
   latencyMs: Number(params.get('lag') ?? 0),
   jitterMs: Number(params.get('jitter') ?? 0),
@@ -646,7 +660,7 @@ function connect(): void {
     if (!debug.checksumOk) {
       const msg = `Map mismatch: server ${toHex(w.terrainChecksum)} vs client ${toHex(map.checksum)}. Update your client.`;
       debug.errors.push(msg);
-      $('overlay-error').textContent = msg;
+      frontEnd.setError(msg);
     }
     armor = w.armor;
     loadout = w.loadout;
@@ -692,32 +706,123 @@ function connect(): void {
 }
 
 // ---------------------------------------------------------------- input / UI
-const overlay = $('overlay');
-if (params.has('nooverlay')) overlay.classList.add('hidden');
-overlay.addEventListener('click', () => {
-  startAudio();
-  void canvas.requestPointerLock();
+// Front end: main menu at start, pause when the mouse is released mid-game.
+const noOverlay = params.has('nooverlay');
+const frontEnd = new FrontEnd(settings, {
+  offline,
+  tier: quality.tier,
+  name: playerName,
+  server: serverUrl,
+  build: `v${BUILD_VERSION}`,
 });
-document.addEventListener('pointerlockchange', () =>
-  overlay.classList.toggle(
-    'hidden',
-    controls.locked || params.has('nooverlay') || (tuning?.visible ?? false) || menu.visible,
-  ),
+frontEnd.stack.onSound = (kind) =>
+  void sound.play('sfx_ui_click', null, {
+    rate: kind === 'move' ? 1.25 : kind === 'back' ? 0.8 : 1,
+    gain: kind === 'move' ? 0.5 : 1,
+  });
+frontEnd.stack.onChange = (top) => {
+  debug.ui.screen = top?.name ?? '';
+  document.body.classList.toggle('in-menu', frontEnd.stack.has('main'));
+};
+debug.ui.screen = frontEnd.stack.top?.name ?? '';
+document.body.classList.toggle('in-menu', true);
+if (noOverlay) frontEnd.stack.clear();
+/** Leave the menus and take the mouse (call from a click or key: pointer lock wants a gesture). */
+function play(): void {
+  frontEnd.stack.clear();
+  startAudio();
+  if (!controls.usingPad) void canvas.requestPointerLock();
+}
+frontEnd.onPlay = () => {
+  const name = frontEnd.name;
+  const server = offline ? serverUrl : frontEnd.server || defaultServer;
+  // A new name or server needs a new connection: reload with them (the map changes in place).
+  if (!offline && ((name && name !== playerName) || server !== serverUrl)) {
+    if (name) params.set('name', name);
+    params.set('server', server);
+    location.search = params.toString();
+    return;
+  }
+  play();
+};
+frontEnd.onPractice = () => {
+  if (offline) params.delete('offline');
+  else params.set('offline', '1');
+  location.search = params.toString();
+};
+frontEnd.onResume = play;
+frontEnd.onLoadout = () => {
+  frontEnd.stack.clear();
+  openMenu(stationInReach());
+};
+frontEnd.onMainMenu = () => frontEnd.showMain();
+frontEnd.onRestart = () => location.reload();
+frontEnd.onSetting = (s, key) => applySettings(s, key);
+function applySettings(s: Settings, key?: keyof Settings): void {
+  controls.sensitivity = spectator.sensitivity = 0.0022 * s.sensitivity;
+  controls.invertY = spectator.invertY = s.invertY;
+  rig.baseFov = s.fov;
+  if (spectating || !player) {
+    camera.fov = s.fov;
+    camera.updateProjectionMatrix();
+  }
+  sound.settings = { master: s.master, sfx: s.sfx, ui: s.ui, ambience: s.ambience };
+  sound.applySettings();
+  hints.show(s.hints && !offline);
+  if (key === 'quality' && s.quality) saveQuality(s.quality as QualityTier);
+}
+const hints = bind(
+  h('div', {
+    id: 'hud-hints',
+    html: '<span class="key">B</span> loadout · <span class="key">Tab</span> scores · <span class="key">Q</span> deploy · <span class="key">Esc</span> pause',
+  }),
 );
+document.body.appendChild(hints.el);
+applySettings(settings);
+document.addEventListener('pointerdown', () => startAudio());
+document.addEventListener('pointerlockchange', () => {
+  if (controls.locked) frontEnd.stack.clear();
+  else if (!noOverlay && !frontEnd.stack.open && !menu.visible && !(tuning?.visible ?? false))
+    showPause();
+});
+function showPause(): void {
+  const online = conn?.state === 'connected';
+  frontEnd.showPause(
+    online
+      ? `${esc(map.def.name)} · ${players.count + 1} players`
+      : offline
+        ? `Practice · ${esc(map.def.name)}`
+        : esc(conn?.state ?? 'loading'),
+    online && !!player,
+  );
+}
 canvas.addEventListener('click', () => {
-  if (!controls.locked && !params.has('nooverlay')) return;
+  if (frontEnd.stack.open || menu.visible || (tuning?.visible ?? false)) return;
   startAudio();
   void canvas.requestPointerLock();
 });
 
 function handleKeys(): void {
+  // The front end takes every key while a screen is up.
+  if (frontEnd.stack.open) {
+    // Keyboard reaches the menus directly; controllers come from the pad poll.
+    for (const code of controls.pressed) if (code.startsWith('Pad')) frontEnd.stack.key(code);
+    controls.pressed.clear();
+    return;
+  }
+  // Controller Start pauses (the pause screen has the loadout).
+  if (controls.take('Pad9') && !menu.visible) {
+    showPause();
+    controls.pressed.clear();
+    return;
+  }
   // Menus take their keys first (keyboard and controller).
   for (const code of [...controls.pressed]) {
     if (menu.key(code) || matchHud.voteKey(code, conn?.welcome?.mapPool ?? []))
       controls.pressed.delete(code);
   }
   if (!menu.visible && player && conn) {
-    if (controls.take('KeyB') || controls.take('Pad9')) openMenu(stationInReach());
+    if (controls.take('KeyB')) openMenu(stationInReach());
     if ((controls.take('KeyE') || controls.take('Pad2')) && stationInReach()) openMenu(true);
     if (controls.take('KeyQ') || controls.take('Pad4')) conn.send({ t: 'deploy' });
   }
@@ -810,19 +915,22 @@ function updateMatchHud(dt: number): void {
   debug.match.flags = bases.flagStates().length;
 }
 
-const speedEl = $('hud-speed');
-const energyEl = $('hud-energy-fill');
-const modeEl = $('hud-mode');
+const speedEl = bind($('hud-speed'));
+const energyEl = bind($('hud-energy-fill'));
+const modeEl = bind($('hud-mode'));
+const statsEl = bind($('hud-stats'));
+const netEl = bind($('hud-net'));
 function updateHud(): void {
   const p = camera.position;
   const slope = map.terrain.slope(p.x, p.z) * dmath.RAD2DEG;
   const ground = p.y - map.terrain.sample(p.x, p.z);
-  $('hud-stats').textContent =
+  statsEl.text(
     `${debug.fps} fps · ${map.def.name} · pos ${p.x.toFixed(0)}, ${p.y.toFixed(0)}, ${p.z.toFixed(0)} · ` +
-    `${ground.toFixed(0)} m above ground · slope ${slope.toFixed(0)}°` +
-    (spectating
-      ? ` · free cam ${spectator.speed.toFixed(0)} m/s`
-      : ` · ${armor}${tuned ? ' (tuned)' : ''}`);
+      `${ground.toFixed(0)} m above ground · slope ${slope.toFixed(0)}°` +
+      (spectating
+        ? ` · free cam ${spectator.speed.toFixed(0)} m/s`
+        : ` · ${armor}${tuned ? ' (tuned)' : ''}`),
+  );
   let net: string;
   if (offline) {
     net = 'offline mode';
@@ -843,7 +951,17 @@ function updateHud(): void {
       net += `<br>snapshots ${conn.counters.snapshotsPerSec}/s · server tick ${conn.lastServerTick} · map ${toHex(map.checksum)}`;
     }
   }
-  $('hud-net').innerHTML = net;
+  netEl.html(net);
+  frontEnd.setStatus(
+    offline
+      ? `Practice offline · ${map.def.name}`
+      : conn?.state === 'connected'
+        ? `Connected to ${serverUrl} · ${map.def.name} · ${players.count + 1} players`
+        : conn?.state === 'rejected'
+          ? `Rejected: ${conn.rejectReason}`
+          : `Connecting to ${serverUrl}…`,
+    conn?.state === 'rejected' || conn?.state === 'offline',
+  );
 }
 
 // Network-facing debug state updates on a timer too, because browsers pause
@@ -885,7 +1003,7 @@ let fpsTime = 0;
 function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.1);
   perf?.beginFrame();
-  controls.pollPad(dt, menu.visible || (tuning?.visible ?? false));
+  controls.pollPad(dt, menu.visible || (tuning?.visible ?? false) || frontEnd.stack.open);
   handleKeys();
   if (player) {
     player.smoothing = flags.get(FLAG_RECONCILE_SMOOTHING.name);
@@ -968,10 +1086,11 @@ function frame(): void {
       ghostAvatar.pose(Math.atan2(-g.vx, -g.vz), g.mode, { x: g.vx, y: g.vy, z: g.vz }, dt);
     }
     const kmh = vel.length() * 3.6;
-    speedEl.textContent = kmh.toFixed(0);
-    energyEl.style.width = `${(100 * st.energy) / player.params.energyMax}%`;
-    energyEl.classList.toggle('low', st.energy < player.params.energyMax * 0.2);
-    modeEl.textContent = MODE_NAMES[st.mode];
+    speedEl.text(kmh.toFixed(0));
+    energyEl
+      .style('width', `${((100 * st.energy) / player.params.energyMax).toFixed(1)}%`)
+      .cls('low', st.energy < player.params.energyMax * 0.2);
+    modeEl.text(MODE_NAMES[st.mode] ?? '');
     debugOverlay.update(
       feet,
       st,
@@ -1031,6 +1150,7 @@ function frame(): void {
   debug.audio.started = sound.ctx !== null;
   debug.audio.voices = sound.activeVoices;
   debug.audio.played = [...sound.played.values()].reduce((x, y) => x + y, 0);
+  debug.ui.hudWrites = Bound.writes;
   debug.ready = true;
   requestAnimationFrame(frame);
 }

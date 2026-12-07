@@ -27,4 +27,4 @@ export * from './combat/index.js';
 export * from './game/index.js';
 
 export const GAME_TITLE = 'Spectrum';
-export const BUILD_VERSION = '0.4.0-s04';
+export const BUILD_VERSION = '0.5.0-s05';

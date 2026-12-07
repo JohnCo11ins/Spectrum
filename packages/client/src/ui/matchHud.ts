@@ -8,17 +8,16 @@ import {
   type ScoreRow,
 } from '@spectrum/core';
 import { Palette } from '../render/palette.js';
+import { Bound, Pool, bind, esc, h } from './framework.js';
 
-const el = (tag: string, id: string, parent: HTMLElement = document.body) => {
-  const e = document.createElement(tag);
-  e.id = id;
+const el = (id: string, parent: HTMLElement = document.body) => {
+  const e = h('div', { id });
   parent.appendChild(e);
   return e;
 };
 const TAU = Math.PI * 2;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const hex = (team: 0 | 1) => `#${Palette.team[team].getHexString()}`;
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const FLAG_TEXT = ['home', 'TAKEN', 'dropped'];
 
 export interface CompassMarker {
@@ -30,6 +29,39 @@ export interface CompassMarker {
   /** Show the distance under the glyph (default true). */
   label?: boolean;
 }
+
+/** One team's side of the match bar, bound once. */
+class TeamSide {
+  readonly root: HTMLElement;
+  readonly name = bind(h('div', { class: 'mb-name' }));
+  readonly score = bind(h('div', { class: 'mb-score' }));
+  readonly flag = bind(h('span'));
+  readonly power = bind(h('span'));
+  readonly bound: Bound;
+
+  constructor(team: 0 | 1) {
+    this.root = h(
+      'div',
+      { class: 'mb-team', style: { '--team': hex(team) } },
+      this.name.el,
+      this.score.el,
+      h('div', { class: 'mb-status' }, this.flag.el, ' ', this.power.el),
+    );
+    this.root.style.setProperty('--team', hex(team));
+    this.bound = bind(this.root);
+  }
+}
+
+const CARDINALS: [string, number][] = [
+  ['N', 0],
+  ['NW', TAU / 8],
+  ['W', TAU / 4],
+  ['SW', (3 * TAU) / 8],
+  ['S', Math.PI],
+  ['SE', -(3 * TAU) / 8],
+  ['E', -TAU / 4],
+  ['NE', -TAU / 8],
+];
 
 interface DamageArc {
   el: HTMLElement;
@@ -44,14 +76,33 @@ interface DamageArc {
  * (Tab / controller Back) and the end-of-match map vote.
  */
 export class MatchHud {
-  private bar = el('div', 'match-bar');
-  private compass = el('div', 'compass');
-  private strip = el('div', 'compass-strip', this.compass);
-  private arcs = el('div', 'damage-arcs');
-  private toasts = el('div', 'toasts');
-  private board = el('div', 'scoreboard');
-  private vote = el('div', 'map-vote');
-  private prompt = el('div', 'use-prompt');
+  private barEl = el('match-bar');
+  private bar = bind(this.barEl);
+  private sides = [new TeamSide(0), new TeamSide(1)] as const;
+  private clock = bind(h('div', { class: 'mb-clock' }));
+  private limit = bind(h('div', { class: 'mb-limit' }));
+  private compassEl = el('compass');
+  private compass = bind(this.compassEl);
+  private strip = el('compass-strip', this.compassEl);
+  private cards = CARDINALS.map(([t]) => {
+    const e = h('span', { class: `cp-card${t.length === 1 ? ' major' : ''}`, text: t });
+    this.strip.appendChild(e);
+    return bind(e);
+  });
+  private marks = new Pool(this.strip, () => {
+    const glyph = h('span');
+    const dist = h('i');
+    return {
+      root: h('span', { class: 'cp-mark' }, glyph, dist),
+      data: { glyph: bind(glyph), dist: bind(dist) },
+    };
+  });
+  private arcs = el('damage-arcs');
+  private toasts = el('toasts');
+  private board = bind(el('scoreboard'));
+  private boardT = 0;
+  private vote = bind(el('map-vote'));
+  private prompt = bind(el('use-prompt'));
   private damage: DamageArc[] = [];
   private voteSel = 0;
   private voted = '';
@@ -59,10 +110,15 @@ export class MatchHud {
   onVote: (mapId: string) => void = () => {};
 
   constructor() {
-    this.board.className = 'hidden';
-    this.vote.className = 'hidden';
-    this.prompt.className = 'hidden';
-    this.vote.addEventListener('click', (e) => {
+    this.barEl.append(
+      this.sides[0].root,
+      h('div', { class: 'mb-mid' }, this.clock.el, this.limit.el),
+      this.sides[1].root,
+    );
+    this.board.show(false);
+    this.vote.show(false);
+    this.prompt.show(false);
+    this.vote.el.addEventListener('click', (e) => {
       const m = (e.target as HTMLElement).closest('[data-map]') as HTMLElement | null;
       if (m) this.castVote(m.dataset.map!);
     });
@@ -70,7 +126,8 @@ export class MatchHud {
   }
 
   setVisible(v: boolean): void {
-    for (const e of [this.bar, this.compass]) e.classList.toggle('hidden', !v);
+    this.bar.show(v);
+    this.compass.show(v);
   }
 
   /** Top bar: scores, clock, phase, flags and power. */
@@ -81,69 +138,64 @@ export class MatchHud {
     myTeam: 0 | 1,
     names: readonly string[],
   ): void {
-    if (!m) {
-      this.bar.innerHTML = '';
-      return;
-    }
+    this.bar.cls('empty', !m);
+    if (!m) return;
     const mm = Math.floor(Math.max(0, secondsLeft) / 60);
     const ss = Math.floor(Math.max(0, secondsLeft) % 60);
     const clock = `${mm}:${String(ss).padStart(2, '0')}`;
-    const phase =
+    this.clock.text(
       m.phase === 'warmup'
         ? `WARM-UP · ${clock}`
         : m.phase === 'ended'
           ? m.winner === -1 || m.winner === undefined
             ? 'DRAW'
             : `${names[m.winner]!.toUpperCase()} WIN`
-          : clock;
-    const side = (t: 0 | 1) => {
+          : clock,
+    );
+    this.limit.text(`first to ${m.captureLimit}`);
+    for (const t of [0, 1] as const) {
+      const side = this.sides[t];
       const f = flags[t];
-      const fs = f ? FLAG_TEXT[f.state] : '';
-      const cls = f && f.state !== FlagState.Home ? 'alert' : '';
-      return `<div class="mb-team${t === myTeam ? ' mine' : ''}" style="--team:${hex(t)}">
-        <div class="mb-name">${names[t]}</div>
-        <div class="mb-score">${m.captures[t]}</div>
-        <div class="mb-status"><span class="${cls}">⚑ ${fs}</span>
-        <span class="${m.power[t] ? '' : 'alert'}">${m.power[t] ? '⚡ power' : '✖ NO POWER'}</span></div>
-      </div>`;
-    };
-    this.bar.innerHTML = `${side(0)}<div class="mb-mid"><div class="mb-clock">${phase}</div>
-      <div class="mb-limit">first to ${m.captureLimit}</div></div>${side(1)}`;
+      side.bound.cls('mine', t === myTeam);
+      side.name.text(names[t] ?? '');
+      side.score.text(m.captures[t] ?? 0);
+      side.flag
+        .text(`⚑ ${f ? FLAG_TEXT[f.state] : ''}`)
+        .cls('alert', !!f && f.state !== FlagState.Home);
+      side.power.text(m.power[t] ? '⚡ power' : '✖ NO POWER').cls('alert', !m.power[t]);
+    }
   }
 
   /** Compass strip: ±90° around the view, cardinal points and markers. */
   updateCompass(yaw: number, x: number, z: number, markers: readonly CompassMarker[]): void {
     const W = 460;
     const px = (bearing: number) => W / 2 - (wrap(bearing - yaw) / Math.PI) * W;
-    let html = '';
-    const cards: [string, number][] = [
-      ['N', 0],
-      ['NW', TAU / 8],
-      ['W', TAU / 4],
-      ['SW', (3 * TAU) / 8],
-      ['S', Math.PI],
-      ['SE', -(3 * TAU) / 8],
-      ['E', -TAU / 4],
-      ['NE', -TAU / 8],
-    ];
-    for (const [t, b] of cards) {
-      if (Math.abs(wrap(b - yaw)) > Math.PI / 2) continue;
-      html += `<span class="cp-card${t.length === 1 ? ' major' : ''}" style="left:${px(b)}px">${t}</span>`;
-    }
-    for (const m of markers) {
+    CARDINALS.forEach(([, b], i) => {
+      const on = Math.abs(wrap(b - yaw)) <= Math.PI / 2;
+      this.cards[i]!.show(on);
+      if (on) this.cards[i]!.style('left', `${px(b).toFixed(0)}px`);
+    });
+    const items = this.marks.use(markers.length);
+    markers.forEach((m, i) => {
+      const { root, data } = items[i]!;
       const b = Math.atan2(-(m.x - x), -(m.z - z));
       const rel = wrap(b - yaw);
       const clamped = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, rel));
       const dist = Math.hypot(m.x - x, m.z - z);
-      html += `<span class="cp-mark${clamped !== rel ? ' edge' : ''}" style="left:${px(yaw + clamped)}px;color:${m.color}">${m.glyph}${m.label === false ? '' : `<i>${dist < 1000 ? dist.toFixed(0) : (dist / 1000).toFixed(1) + 'k'}</i>`}</span>`;
-    }
-    this.strip.innerHTML = html;
+      root
+        .cls('edge', clamped !== rel)
+        .style('left', `${px(yaw + clamped).toFixed(0)}px`)
+        .style('color', m.color);
+      data.glyph.text(m.glyph);
+      data.dist.text(
+        m.label === false ? '' : dist < 1000 ? dist.toFixed(0) : `${(dist / 1000).toFixed(1)}k`,
+      );
+    });
   }
 
   /** Took damage from a world position (or unknown: the whole ring flashes). */
   damagedFrom(bearing: number | null): void {
-    const e = document.createElement('div');
-    e.className = bearing === null ? 'arc ring' : 'arc';
+    const e = h('div', { class: bearing === null ? 'arc ring' : 'arc' });
     this.arcs.appendChild(e);
     this.damage.push({ el: e, bearing: bearing ?? 0, t: 1 });
     while (this.damage.length > 6) this.damage.shift()!.el.remove();
@@ -166,9 +218,7 @@ export class MatchHud {
   }
 
   toast(html: string, cls = ''): void {
-    const t = document.createElement('div');
-    t.className = `toast ${cls}`;
-    t.innerHTML = html;
+    const t = h('div', { class: `toast ${cls}`, html });
     this.toasts.prepend(t);
     while (this.toasts.children.length > 4) this.toasts.lastElementChild!.remove();
     setTimeout(() => t.remove(), 4500);
@@ -176,8 +226,8 @@ export class MatchHud {
 
   /** "E: change loadout" near a station, and similar. Empty hides it. */
   setPrompt(html: string): void {
-    this.prompt.classList.toggle('hidden', !html);
-    if (html) this.prompt.innerHTML = html;
+    this.prompt.show(!!html);
+    if (html) this.prompt.html(html);
   }
 
   showScoreboard(
@@ -188,8 +238,15 @@ export class MatchHud {
     names: readonly string[],
     captures: readonly number[],
   ): void {
-    this.board.classList.toggle('hidden', !show);
-    if (!show) return;
+    this.board.show(show);
+    if (!show) {
+      this.boardT = 0;
+      return;
+    }
+    // The table changes a few times a second at most: rebuild at 4 Hz.
+    const now = performance.now();
+    if (now - this.boardT < 250) return;
+    this.boardT = now;
     const cols = ([0, 1] as const).map((t) => {
       const mine = rows
         .filter((r) => roster.get(r.id)?.team === t)
@@ -205,32 +262,33 @@ export class MatchHud {
       return `<div class="sb-team" style="--team:${hex(t)}"><div class="sb-head">${names[t]} <b>${captures[t] ?? 0}</b></div>
         <table><tr><th>Player</th><th>Score</th><th>K/D</th><th>Caps</th><th>Ret</th><th>Rep</th><th>Dest</th><th>Ping</th></tr>${body}</table></div>`;
     });
-    this.board.innerHTML = cols.join('');
+    this.board.html(cols.join(''));
   }
 
   /** End of match: map vote (keys 1-n, click, or d-pad + A). */
   showVote(m: MatchMsg | null, pool: readonly string[], mapName: (id: string) => string): void {
     const show = m?.phase === 'ended' && pool.length > 1;
-    this.vote.classList.toggle('hidden', !show);
+    this.vote.show(show);
     if (!show) {
       this.voted = '';
       return;
     }
     const votes = m.votes ?? {};
-    this.vote.innerHTML =
+    this.vote.html(
       `<div class="mv-head">Vote for the next map</div>` +
-      pool
-        .map(
-          (id, i) =>
-            `<div class="mv-map${id === this.voted ? ' voted' : ''}${i === this.voteSel ? ' sel' : ''}" data-map="${id}">
+        pool
+          .map(
+            (id, i) =>
+              `<div class="mv-map${id === this.voted ? ' voted' : ''}${i === this.voteSel ? ' sel' : ''}" data-map="${id}">
             <span class="key">${i + 1}</span> ${esc(mapName(id))} <b>${votes[id] ?? 0}</b></div>`,
-        )
-        .join('');
+          )
+          .join(''),
+    );
   }
 
   /** Keys while the vote is open; returns true when used. */
   voteKey(code: string, pool: readonly string[]): boolean {
-    if (this.vote.classList.contains('hidden')) return false;
+    if (!this.vote.visible) return false;
     const n = /^Digit(\d)$/.exec(code);
     if (n) {
       const id = pool[Number(n[1]) - 1];

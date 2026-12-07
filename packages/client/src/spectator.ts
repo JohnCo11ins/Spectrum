@@ -9,6 +9,8 @@ export class Spectator {
   yaw = 0;
   pitch = -0.15;
   speed = 40;
+  sensitivity = 0.0022;
+  invertY = false;
   private keys = new Set<string>();
   private vel = new Vector3();
 
@@ -22,8 +24,11 @@ export class Spectator {
     addEventListener('blur', () => this.keys.clear());
     addEventListener('mousemove', (e) => {
       if (document.pointerLockElement !== this.canvas) return;
-      this.yaw -= e.movementX * 0.0022;
-      this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch - e.movementY * 0.0022));
+      this.yaw -= e.movementX * this.sensitivity;
+      this.pitch = Math.max(
+        -1.55,
+        Math.min(1.55, this.pitch - e.movementY * this.sensitivity * (this.invertY ? -1 : 1)),
+      );
     });
     addEventListener('wheel', (e) => {
       this.speed = Math.max(5, Math.min(400, this.speed * (e.deltaY > 0 ? 0.85 : 1.18)));

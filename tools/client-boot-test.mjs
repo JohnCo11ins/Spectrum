@@ -241,8 +241,25 @@ try {
   });
   const p3 = await (await launch()).newPage({ viewport: { width: 640, height: 360 } });
   p3.on('pageerror', (e) => consoleErrors.push(String(e)));
-  await p3.goto(url('Rotator', rotPort) + '&quality=low');
+  // Without nooverlay: the main menu comes first. Settings persist; Play leaves the menus.
+  await p3.goto(url('Rotator', rotPort).replace('&nooverlay=1', '') + '&quality=low');
   await waitFor(p3, 'rotation client connects', () => window.__spectrum?.connected, 90000);
+  const menuFirst = await p3.evaluate(() => window.__spectrum.ui.screen);
+  await p3.click('button:text-is("Settings")');
+  await p3.focus('[data-setting="fov"]');
+  await p3.keyboard.press('ArrowRight');
+  await p3.keyboard.press('Escape');
+  const fe = await p3.evaluate(() => ({
+    fov: JSON.parse(localStorage.getItem('spectrum.settings') ?? '{}').fov,
+    screen: window.__spectrum.ui.screen,
+  }));
+  await p3.click('button:text-is("Play")');
+  const after = await p3.evaluate(() => window.__spectrum.ui.screen);
+  check(
+    'front end: main menu, settings saved, play',
+    menuFirst === 'main' && fe.fov === 81 && fe.screen === 'main' && after === '',
+    `first ${menuFirst}, fov ${fe.fov}, back to ${fe.screen}, after play '${after}'`,
+  );
   // The welcome may already have switched to the server's map: wait for one more change.
   const before = await p3.evaluate(() => {
     window.__noReload = true;
