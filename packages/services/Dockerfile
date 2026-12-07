@@ -10,6 +10,7 @@ COPY packages/testkit/package.json packages/testkit/
 COPY packages/client/package.json packages/client/
 RUN npm ci --ignore-scripts
 COPY tsconfig.base.json ./
+COPY packages/core packages/core
 COPY packages/services packages/services
 RUN npm run build -w @spectrum/services
 
