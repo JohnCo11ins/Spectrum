@@ -23,17 +23,29 @@ Open **http://localhost:5173**. `npm run dev` starts both the dedicated server (
 restarts on code changes) and the client dev server (hot reload). Open a second tab to see two
 connected players.
 
+Click to play: **WASD** move, **Space** ski (hold), **right mouse / Left Shift** jet, **C** jump,
+**R** respawn, **V** third person, **F3** movement debug, **F4** free camera.
+
+To try the three lines of the route-timer map on the server: `MAP=route_timer npm run dev`. To tune
+movement without a server: http://localhost:5173/?offline=1&map=route_timer, then press **T**.
+
+
 ## Client URL options
 
 | Parameter | Example | Effect |
 | --- | --- | --- |
 | `server` | `?server=ws://10.0.0.5:7777` | Connect to another server |
 | `name` | `?name=Ace` | Player name |
-| `offline` | `?offline=1` | Fly around without a server |
+| `offline` | `?offline=1` | Play without a server (enables the tuning console, T) |
+| `map` | `?map=route_timer` | Map to load (`test_terrain`, `route_timer`); online, the server's map wins |
+| `armor` | `?armor=Light` | Armor class: `Light`, `Medium`, `Heavy` |
+| `view` | `?view=third` | Start in third person |
+| `autopilot` | `?autopilot=Ridge` | Route maps: the autopilot skis a line (demos, screenshots, boot test) |
 | `lag`, `jitter`, `loss` | `?lag=150&jitter=10&loss=0.02` | Emulate a bad connection (round-trip ms, ms, fraction) |
-| `cam` | `?cam=300,130,-20,-90,-18` | Start at x,y,z with yaw/pitch in degrees |
+| `cam` | `?cam=300,130,-20,-90,-18` | Start in the free camera at x,y,z with yaw/pitch in degrees |
 | `flag.<name>` | `?flag.debug.Terrain.SlopeBands=1` | Turn a feature flag on |
 | `nooverlay` | `?nooverlay=1` | Hide the start overlay (screenshots) |
+| `quality` | `?quality=low` | No shadows or antialiasing, pixel ratio 1 (slow machines, CI) |
 
 Standard local test for anything replicated: two tabs with `?lag=150&loss=0.02`.
 

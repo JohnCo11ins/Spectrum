@@ -36,6 +36,9 @@ server, so it can be predicted online and replayed exactly.
   bumps.
 - **Air control:** tunable strength per class; enough to adjust a line, not enough to turn in mid-air.
 - **Speed targets:** experienced players reach **250 km/h+** on the test map without glitches.
+- **Camera:** first person by default, third person on V. Field of view widens from 80° to about 100° as
+  speed approaches 250 km/h; a slight roll into turns; a short dip on hard landings. Wind and jet hiss
+  are procedural audio that follow speed and thrust.
 
 ### Armor classes (`DT_ArmorMovement`)
 
@@ -135,13 +138,22 @@ courses with developer ghosts and leaderboards.
 | --- | --- | --- |
 | Move | WASD | Left stick |
 | Look | Mouse | Right stick (aim assist only in controller pools) |
-| Jet | Right mouse | Left trigger |
+| Jet | Right mouse or Left Shift | Left trigger |
 | Ski | Space (hold) | A / Cross (hold) |
+| Jump | C | B / Circle |
 | Fire | Left mouse | Right trigger |
 | Switch weapon | 1 to 4, wheel | Y / Triangle |
 | Grenade / pack / deploy | G / F / E | Bumpers |
 | Interact | E | X / Square |
 | Quick chat / ping | V / middle mouse | D-pad |
+
+**Sprint 2 development keys** (grey-box builds only; they move to the options menu when combat claims
+the keys in Sprints 3 and 4): R respawn, V first/third person (GDD target: quick chat), F4 free camera,
+F1 slope bands, F2 net stats, F3 movement debug overlay, T tuning console (offline), 1/2/3 armor class
+(offline), G race your ghost on route maps (GDD target: grenade).
+
+**Why Space skis and C jumps:** skiing is held for most of a match, so it gets the biggest key; jumping
+is a rare, deliberate action (popping off a crest), so it sits under a finger that is otherwise free.
 
 ## 8. Presentation
 

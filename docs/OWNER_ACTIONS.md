@@ -14,11 +14,17 @@ The development work does not wait on these unless marked **blocking**.
 | Form the company, register the working title, IP assignment and work-for-hire contracts for anyone contributing; start a license register | **Yes, Gate 1** (legal) | Needs a lawyer or a formation service; not something Claude can do |
 | Optional: create a Sentry project and add its DSN as a repository secret `SENTRY_DSN` | No | Turns on crash reporting for client and server |
 
+## Sprint 2
+
+| Action | Blocking? | Notes |
+| --- | --- | --- |
+| Movement playtest: 5 experienced FPS players rate movement 1 to 10 (exit criterion: average 7+) | Sprint 2 exit criterion | Run `MAP=route_timer npm run dev` (or host the built client and server), have each player try all three lines with each armor class for 15 minutes, then ask: "How good does moving feel, 1 to 10?" and "What felt wrong?". Use `?lag=150&loss=0.02` for half the session. Record the scores in `docs/sprints/S02.md`. Players can export their run times (Export CSV) and best ghosts from the route panel. |
+| Decide the Chute/Ridge risk labels | No | The Ridge ended up fastest (see S02.md, "Design change"); confirm or ask for a map change |
+
 ## Later
 
 | Sprint | Action |
 | --- | --- |
-| 2 | Recruit 5 experienced FPS players to rate movement (exit criterion: 7/10) |
 | 3 | Rent one small cloud VM in another region for playtests; run twice-weekly 8 to 16 player tests (Gate 2) |
 | 5 | Buy a domain; open a Discord; recruit 30 to 50 external testers under NDA (Gate 3); trademark search |
 | 5 to 9 | Decide on music, voice lines and final character art (contractors or licensed packs) |

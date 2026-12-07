@@ -1,6 +1,6 @@
 # Spectrum: Technical Design Document
 
-Status: **draft for Gate 1 sign-off** · Sprint 1
+Status: **Gate 1 draft, updated in Sprint 2** (movement and netcode sections reflect the code)
 
 ## 1. Platform decision
 
@@ -42,19 +42,43 @@ Rule: **no gameplay logic in the client that the server doesn't also run.** Rend
 
 ## 3. Movement model
 
-- Custom movement component in `core/src/movement`, a pure function
-  `step(state, input, dt, world) → state` at a **fixed 60 Hz** with substeps for fast motion.
-- **Input frame** (compact struct sent unchanged over the network in Sprint 3): move axes (int8 x2),
-  buttons bitfield (jump, ski, jet, fire, alt-fire, use), view yaw/pitch (quantised uint16), sequence
-  number (uint16, wrapping).
-- States: walking, skiing, airborne, jetting, with unit tests for every transition.
-- Ski: gravity projected onto the slope plane; near-zero friction while ski is held; drag
-  `k · v²` instead of a cap.
-- Jetpack: energy pool, drain and regeneration; vertical thrust plus a smaller component from input.
-- Collision: swept sphere-capsule vs. the bilinear heightfield (`Heightfield.sample/normal`) and
-  oriented boxes; sweep-and-slide; downslope landings keep tangential velocity.
-- Every value in `DT_ArmorMovement` (Light, Medium, Heavy rows).
-- **Replay test** in the PR gate: record inputs, replay twice, assert bit-identical end state.
+Built in Sprint 2 (`core/src/movement`). One pure function runs on the client (prediction, offline
+play, ghosts) and the server (authority):
+
+```ts
+stepMovement(state: MoveState, input: InputFrame, params: ArmorMovement, world: MoveWorld, dt): StepEvents
+```
+
+- **Fixed 60 Hz**, with substeps so no substep moves more than 0.35 m (up to 16), which keeps
+  collision stable at 300+ km/h.
+- **Input frame**, 9 bytes packed: sequence (uint16, wrapping), move x/y (int8), buttons (jump, ski,
+  jet, fire, alt-fire, use), view yaw (uint16 over a full turn), pitch (int16 over ±90°). The same bytes
+  go over the network and into ghost files.
+- **State**: feet position, velocity, energy, grounded flag and ground normal, mode, jump edge, air time.
+  `packState` gives a flat number array used for snapshots, hashing and bit-exact comparison.
+- **Modes**: walking, skiing, airborne, jetting, with a unit test for every transition.
+- **Ski**: gravity projected onto the surface plane, Coulomb friction scaled by the normal load
+  (`skiFriction`, near zero), drag `k · v² / mass` (no speed cap in normal play; `maxSpeed` is only a
+  safety clamp). Small extra push from move input (`skiAccel`).
+- **Jetpack**: thrust force / mass upward plus a directional component from move input; energy drains
+  while held and regenerates only while the jet is released (so you can't hover on regen).
+- **Landing**: velocity into the surface is removed; the rest is kept, minus `landingPenalty` scaled
+  by how steeply you hit. Glancing contacts (normal speed under 35% of total) redirect without loss,
+  which is what makes curved terrain feel smooth.
+- **Terrain surface**: collision uses a **smooth surface** over the heightfield grid
+  (`Heightfield.sampleSmooth`): separable monotone cubic Hermite with Fritsch-Butland tangents. It has no
+  creases at cell edges (bilinear did, which made fast skiers hop) and never overshoots the grid (Catmull-
+  Rom did, which grew phantom lips on cliff edges). Normals are central differences of the same surface.
+- **Base geometry**: oriented boxes; the player is a vertical cylinder; push-out along the shallowest
+  axis with a 2 cm skin; standing on box tops works.
+- **Ground snap**: stay attached over tiny bumps when within 6 cm and not moving away fast.
+- **Tuning data**: every number in `DT_ArmorMovement` (22 fields × Light/Medium/Heavy) with schema ranges.
+  `movementChecksum` proves client and server run the same row (checked at hello).
+- **Replay test** in the PR gate: a recorded input stream replayed twice is bit-identical, and a golden
+  snapshot pins the end state so any behaviour change shows up in review.
+- **Route test** in the PR gate: the autopilot skis every line of the route-timer map with every class;
+  all finish through their own gate, the lines' times differ by more than 3 s, a Light skier passes
+  250 km/h, nobody ever goes below the surface, and no tick gains impossible speed.
 
 ## 4. Determinism rules
 
@@ -83,15 +107,34 @@ inside the Docker image).
   timers browsers throttle) stay connected. Sprint 3 uses the acked tick as the delta baseline.
 - Clients connect only after shaders are compiled and the first frame is drawn.
 
+### Sprint 2 (in place): protocol v2, server-authoritative movement
+
+- Clients send **inputs, never positions**. Each `input` message carries the newest frame plus the
+  previous three (`INPUT_REDUNDANCY` = 4), so a lost message costs nothing unless four in a row are lost.
+- **Server** (`MovementAuthority`): queues frames newest-wins (redundant copies are dropped as stale),
+  applies one movement step per frame from the 60 Hz tick, with a token bucket (bursts of 10) so a
+  client can never move faster than real time. A client that goes quiet (background tab, stall) is
+  stepped with an idle input after 200 ms so nobody hangs in mid-air. Falling out of the world respawns.
+- **Snapshots** (30 Hz) carry each player's full packed state, the sequence of the last input applied
+  (`ack`), view direction and a respawn counter.
+- **Client prediction** (`Predictor`): every local input is applied at once and stored with the state it
+  produced. A snapshot's state is compared with the stored state for its `ack`; any difference rewinds
+  to the server state and replays the newer inputs. Because movement is deterministic, a clean link
+  never corrects (tested), and a correction's visual jump fades out over about 100 ms.
+- **Remote players**: a snapshot buffer drawn about 100 ms (6 ticks) in the past with Hermite
+  interpolation through the snapshot velocities; up to 200 ms of extrapolation when packets are late;
+  respawns snap.
+- **Render interpolation**: the local player is drawn between the last two simulation ticks, so motion
+  is smooth at any refresh rate.
+- Measured: with 150 ms latency and 10 ms jitter but no loss, zero corrections. On the smoke test
+  (4 bots, 150 ms, 2% loss, 40 s) about 1 correction per 1,100 checks per bot, largest 0.24 m.
+
 ### Sprint 3 (Gate 2)
 
 - **Binary codec**: quantised position (1 cm), velocity, and rotation; delta-compressed snapshots against
   the last acknowledged baseline.
-- **Client prediction and reconciliation**: inputs sent every tick with sequence numbers and the last 3
-  to 4 inputs repeated (redundancy against loss); ring buffer of unacknowledged inputs; on mismatch
-  beyond a tolerance, rewind to server state and replay; small corrections smoothed over 100 ms.
-- **Remote players**: snapshot buffer with about 100 ms interpolation delay; brief extrapolation when
-  packets are late.
+- Prediction, reconciliation and remote interpolation are in place from Sprint 2; Sprint 3 measures
+  them under the full network suite and tunes the buffer and correction smoothing.
 - **Projectiles**: pooled, deterministic ballistic step; client predicts its own shot; server spawns
   the authoritative one fast-forwarded by the shooter's latency (capped 150 ms); client blends.
 - **Hitscan**: server keeps 1 s of hitbox history and rewinds to the shooter's view time.
@@ -137,6 +180,7 @@ GPU runner); a PR that breaks one is fixed or needs a budget exception from the 
 | Server tick time | < 4 ms at 32 players, < 8 ms at 64 players |
 | Bandwidth per client | < 64 kbit/s up, < 256 kbit/s down at 32 players |
 | Sprint 1 measured | Server tick avg 0.01 ms, max 1.7 ms with 4 bots |
+| Sprint 2 measured | Server tick avg 0.1 ms, p99 0.4 ms, max 1.7 ms with 4 moving bots; one movement step about 1.5 µs |
 
 ## 9. Toolchain pin
 
@@ -157,11 +201,13 @@ Recorded here so every machine and CI runner builds the same thing. Upgrades are
 
 | Test | What | Where |
 | --- | --- | --- |
-| Unit | Math, terrain, data tables, flags, protocol, fixed step | `packages/*/test`, Vitest |
-| Server integration | Join, teams, rejects, kicks, flood, max players, endpoints, tick rate | `packages/server/test` |
+| Unit | Math, terrain, data tables, flags, protocol, fixed step, movement, replay | `packages/*/test`, Vitest |
+| Route | Autopilot skis all three lines with all classes; distinct times, 250 km/h, no glitches | `packages/core/test/routes.test.ts`; report `npm run report:routes` |
+| Replication | Authority + prediction through a lossy pipe: exact on clean links, converges after bursts, speed-hack cap, idle steps | `packages/core/test/replication.test.ts` |
+| Server integration | Join, teams, rejects, kicks, flood, max players, endpoints, tick rate, authoritative movement, respawn | `packages/server/test` |
 | Functional map test | Built server loads the test terrain; 2 clients agree and see each other | `tools/functional-test.ts` |
-| Network smoke | Built server + 4 bots, 150 ms, 2% loss, 5 min (CI) | `tools/smoke-test.ts` |
-| Client boot | Built client in headless Chromium: renders, connects, checksum, sees other client | `tools/client-boot-test.mjs` |
+| Network smoke | Built server + 4 playing bots, 150 ms, 2% loss, 5 min (CI): prediction agreement, p99 tick time | `tools/smoke-test.ts` |
+| Client boot | Built client in headless Chromium: renders, connects, checksum, sees other client, prediction checked; offline skier reaches 150 km/h | `tools/client-boot-test.mjs` |
 | Soak (nightly) | 8 bots, 15 min | `nightly.yml` |
 
 ## 11. Crash reporting and telemetry

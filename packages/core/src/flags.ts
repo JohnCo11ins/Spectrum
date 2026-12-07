@@ -109,6 +109,7 @@ export const FLAG_NEW_SKI = defineFlag({
 export const FLAG_MOVEMENT_DEBUG = defineFlag({
   name: 'debug.Movement.Overlay',
   default: false,
-  description: 'Movement debug overlay: velocity arrow, mode, energy, ground normal, prediction stats (F3).',
+  description:
+    'Movement debug overlay: velocity arrow, mode, energy, ground normal, prediction stats (F3).',
   sprint: 2,
 });
