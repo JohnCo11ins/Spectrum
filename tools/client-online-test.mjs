@@ -77,6 +77,7 @@ await start(
     SERVICES_URL: services,
     SERVICES_KEY: 'dev-fleet-key',
     SERVER_NAME: 'Online Test',
+    MAP: 'ctf_frostline',
     REGION: 'us-east',
     PUBLIC_ADDRESS: `ws://127.0.0.1:${gamePort}`,
     REQUIRE_TICKET: '1',
@@ -109,6 +110,13 @@ async function openPage(name) {
   await page.waitForFunction(() => window.__spectrum?.ready, null, { timeout: 60000 });
   return page;
 }
+// In the match: connected, and the server's map (Frostline) loaded in place of the menu's.
+const inMatch = (page, timeout) =>
+  page.waitForFunction(
+    () => window.__spectrum?.connected && window.__spectrum.map === 'ctf_frostline',
+    null,
+    { timeout },
+  );
 const debugOf = (page) => page.evaluate(() => window.__spectrum.online);
 const clickText = (page, text) =>
   page.locator('#screens').getByRole('button', { name: text, exact: true }).first().click();
@@ -142,16 +150,17 @@ try {
   await clickText(a, 'Quick play');
   await ticketed;
   const tTicket = Date.now();
-  await a.waitForFunction(() => window.__spectrum?.connected, null, { timeout: 120000 });
+  await inMatch(a, 120000);
   check('leader connected with a ticket', true, new URL(a.url()).searchParams.get('server'));
   // Exit criterion: sign-in to match start under 60 s, including forming the party. Two
   // parts, reported apart: the online flow (sign-in, party, quick play, ticket) and loading
-  // the game page onto the server.
+  // the game page onto the server and its map.
   const flow = (tTicket - t0) / 1000;
   const load = (Date.now() - tTicket) / 1000;
+  // 5 s locally, 14 s on a two-core CI runner: the limit catches a regression, not noise.
   check(
-    'online flow (sign-in, party, quick play, ticket) under 15 s',
-    flow < 15,
+    'online flow (sign-in, party, quick play, ticket) under 30 s',
+    flow < 30,
     `${flow.toFixed(1)} s`,
   );
   check(
@@ -160,7 +169,7 @@ try {
     `${(flow + load).toFixed(1)} s: flow ${flow.toFixed(1)} s + page load ${load.toFixed(1)} s`,
   );
   // The member's party poll follows the leader within a few seconds.
-  await b.waitForFunction(() => window.__spectrum?.connected, null, { timeout: 60000 });
+  await inMatch(b, 60000);
   check('member followed the leader', true);
   const [da, db] = [await debugOf(a), await debugOf(b)];
   check('party on one team', da.team === db.team && da.team >= 0, `${da.team} / ${db.team}`);
