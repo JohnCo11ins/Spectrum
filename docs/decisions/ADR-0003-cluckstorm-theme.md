@@ -63,3 +63,20 @@ weapons. Each class trades speed against toughness.
 - The animals push a 30-player view to about 3 M visible triangles. `tools/character-lod.ts` adds a
   4k-triangle LOD1 on the same skeleton, which is drawn beyond 30 m. That brings the farm map to
   about 2.2 M.
+
+## Follow-up: barnyard audio
+
+- Audio stays fully synthesised (no files to download or license), like the rest of the sound
+  recipes. `audio/synth.ts` adds a resonant band-pass, a plucked string and a formant `voice`,
+  which `audio/animals.ts` uses for the animal calls.
+- Each class has a hurt call and a knocked-out call: Chicken "bawk" and squawk, Pig "oink" and
+  squeal, Cow "mrrm" and long moo. Your own calls play in 2D, others' at where they are drawn. Hurt
+  calls are limited to one every 0.45 s per player, so a chaingun stream doesn't become a drone.
+- The weapons sound like what they throw (egg thwoomp, popcorn pops, a hollow gourd, a milk-churn
+  clang with a slide whistle, a watering can, a peashooter "ptoo"). Eggs and egg grenades splat,
+  pumpkins squelch (the same splat pitched down), and the big blasts keep a boom with a straw rustle.
+- The base alarm is a rooster. Good egg news is a banjo roll, bad news a sad trombone, and a kill
+  is a cowbell. Farm maps get grass footsteps, hoof clops for Cows, wing flaps on Chicken jumps, and
+  ambience: songbirds nearby and a distant animal every 12 to 30 s.
+- The menu music is an original G-major hoedown: boom-chick bass, a banjo-style roll and a fiddle
+  tune every other pass. The match-start sting is a banjo run.

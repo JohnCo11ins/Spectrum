@@ -68,37 +68,48 @@ Rendered at 48 kHz from the recipes in `packages/client/src/audio/sounds.ts`.
 
 | Sound | Bus | Length (s) | Peak | RMS | Description |
 | --- | --- | --- | --- | --- | --- |
-| `sfx_ringer_fire` | sfx | 0.35 | 0.95 | 0.163 | Disc launcher: a round "whoomp" with a bright ring |
-| `sfx_buzzline_fire` | sfx | 0.09 | 0.95 | 0.130 | Chaingun: a tight, clicky zap (one per round) |
-| `sfx_bouncer_fire` | sfx | 0.30 | 0.95 | 0.242 | Grenade launcher: a hollow "thoonk" |
-| `sfx_big_thump_fire` | sfx | 0.70 | 0.95 | 0.188 | Mortar: deep launch thump with a rising whistle |
-| `sfx_patch_beam` | sfx | 0.25 | 0.95 | 0.189 | Repair beam pulse: a warm sparkly chirp |
-| `sfx_sizzler_fire` | sfx | 0.12 | 0.95 | 0.208 | Burst rifle: a bright fizzing pew (one per round) |
-| `sfx_longshot_fire` | sfx | 0.60 | 0.95 | 0.088 | Energy sniper: a charged crack with a ringing tail |
-| `sfx_seeker_fire` | sfx | 0.70 | 0.44 | 0.094 | Missile launch: a whoosh that rises as it leaves |
-| `sfx_pip_fire` | sfx | 0.09 | 0.95 | 0.256 | Sidearm: a small, round "pip" |
-| `sfx_zapper_fire` | sfx | 0.30 | 0.95 | 0.108 | Melee shock: a crackling electric snap |
-| `sfx_grinder_fire` | sfx | 0.07 | 0.95 | 0.229 | Heavy chaingun: a low, chunky thud-click (one per round) |
+| `sfx_ringer_fire` | sfx | 0.32 | 0.95 | 0.163 | Egg Launcher: a hollow cardboard "thwoomp" and a wooden tock |
+| `sfx_buzzline_fire` | sfx | 0.07 | 0.87 | 0.117 | Corn Popper: a popcorn pop (one per round) |
+| `sfx_bouncer_fire` | sfx | 0.32 | 0.95 | 0.188 | Pumpkin Lobber: a hollow gourd "bonk" with a lob whoosh |
+| `sfx_big_thump_fire` | sfx | 0.75 | 0.95 | 0.158 | Milk-Churn Mortar: a deep thump, a tin-churn clang and a slide-whistle rise |
+| `sfx_patch_beam` | sfx | 0.26 | 0.48 | 0.123 | Watering Can: a sprinkle with little water drips |
+| `sfx_sizzler_fire` | sfx | 0.12 | 0.95 | 0.140 | Chili Blaster: a fiery "fsht" with a crackle (one per round) |
+| `sfx_longshot_fire` | sfx | 0.60 | 0.91 | 0.107 | Peashooter: a lip "PTOO" down a long tube, with a ringing tail |
+| `sfx_seeker_fire` | sfx | 0.70 | 0.58 | 0.078 | Turnip Rocket: a cork pop, then a fizzing firework whoosh |
+| `sfx_pip_fire` | sfx | 0.07 | 0.95 | 0.140 | Seed Spitter: a quick "ptt" spit |
+| `sfx_zapper_fire` | sfx | 0.30 | 0.95 | 0.121 | Fence Zapper: an electric-fence buzz and snap |
+| `sfx_grinder_fire` | sfx | 0.08 | 0.95 | 0.199 | Hay Baler: a chunky "chuk" and a straw rustle (one per round) |
 | `sfx_jump_pad` | sfx | 0.50 | 0.91 | 0.235 | Jump pad launch: a springy "boing" upward sweep |
 | `sfx_ui_spotted` | ui | 0.32 | 0.95 | 0.265 | You are spotted: two quick soft pings |
 | `sfx_turret_fire` | sfx | 0.20 | 0.95 | 0.131 | Turret shot: a mechanical "pew" with a metal click |
-| `sfx_explosion` | sfx | 1.20 | 0.88 | 0.243 | Explosion: soft sub boom under a crackly noise burst (toy-like, not violent) |
-| `sfx_footstep` | sfx | 0.12 | 0.44 | 0.052 | Snow crunch |
+| `sfx_explosion` | sfx | 1.20 | 0.87 | 0.242 | Big blast (mortar, rocket, pumpkin): a soft boom with a straw-and-feather rustle tail |
+| `sfx_egg_splat` | sfx | 0.42 | 0.82 | 0.141 | Egg impact: a shell crack and a wet splat (pitched down for pumpkins) |
+| `sfx_footstep` | sfx | 0.12 | 0.44 | 0.052 | Snow crunch (snow and rock maps) |
+| `sfx_footstep_grass` | sfx | 0.13 | 0.74 | 0.179 | Grass and straw footstep (farm maps): a soft swish |
 | `sfx_jump` | sfx | 0.22 | 0.43 | 0.058 | Jump: a little upward whoosh |
 | `sfx_hurt` | sfx | 0.25 | 0.89 | 0.223 | Taking damage: a padded thud |
-| `sfx_flag_alarm` | ambience | 1.00 | 0.25 | 0.124 | Base alarm when a flag is taken (heard near the base) |
 | `sfx_vehicle_boost` | sfx | 0.60 | 0.59 | 0.123 | Vehicle boost kick: a rising roar-whoosh |
 | `sfx_vehicle_impact` | sfx | 0.45 | 0.95 | 0.107 | Vehicle crash or roadkill: a hollow metal clonk |
 | `sfx_flare` | sfx | 0.80 | 0.95 | 0.114 | Flare: a pop and a fizzing hiss |
 | `sfx_vehicle_explosion` | sfx | 1.80 | 0.88 | 0.266 | Vehicle destroyed: a big round boom with a metal rattle tail |
 | `sfx_ui_lock_warning` | ui | 0.15 | 0.51 | 0.101 | Missile lock warning: one sharp high beep (repeated by the HUD) |
 | `sfx_ui_hit` | ui | 0.18 | 0.50 | 0.100 | Hit marker |
-| `sfx_ui_kill` | ui | 0.43 | 0.65 | 0.127 | Kill confirmed: two rising notes |
-| `sfx_ui_flag_good` | ui | 0.72 | 0.74 | 0.160 | Good flag news (we took, captured or returned): bright arpeggio |
-| `sfx_ui_flag_bad` | ui | 0.74 | 0.69 | 0.144 | Bad flag news (ours taken or captured): falling minor notes |
+| `sfx_ui_kill` | ui | 0.40 | 0.95 | 0.176 | Kill confirmed: two cowbell clanks |
+| `sfx_ui_flag_good` | ui | 0.85 | 0.55 | 0.089 | Good egg news (we took, captured or returned it): a banjo roll up |
+| `sfx_ui_flag_bad` | ui | 1.62 | 0.60 | 0.285 | Bad egg news (ours taken or captured): a "wah-wah-wah-waaah" sad trombone |
 | `sfx_ui_power_down` | ui | 0.90 | 0.29 | 0.114 | Base power lost: a descending wind-down |
 | `sfx_ui_power_up` | ui | 0.80 | 0.29 | 0.110 | Base power restored: a rising spin-up |
 | `sfx_ui_click` | ui | 0.07 | 0.51 | 0.106 | Menu click |
+| `sfx_cluck` | sfx | 0.28 | 0.95 | 0.201 | Chicken hurt: a sharp "bawk!" |
+| `sfx_chicken_death` | sfx | 0.92 | 0.95 | 0.240 | Chicken knocked out: "buk-buk-BAAAWK" squawk |
+| `sfx_oink` | sfx | 0.34 | 0.95 | 0.194 | Pig hurt: a snorty "oink" |
+| `sfx_pig_death` | sfx | 0.92 | 0.95 | 0.352 | Pig knocked out: a rising, wobbling squeal |
+| `sfx_moo_hurt` | sfx | 0.50 | 0.95 | 0.195 | Cow hurt: a short, offended "mrrm" |
+| `sfx_moo` | sfx | 1.50 | 0.95 | 0.270 | Cow knocked out, and the distant herd: a long "mmmOOOooo" |
+| `sfx_rooster` | ambience | 1.65 | 0.95 | 0.327 | Base alarm when the golden egg is taken: "cock-a-doodle-doooo" |
+| `sfx_bird_chirp` | ambience | 0.50 | 0.60 | 0.355 | Farm ambience: a songbird twitter (pitch varied at play time) |
+| `sfx_wing_flap` | sfx | 0.30 | 0.70 | 0.064 | Chicken jump: a flurry of wing flaps |
+| `sfx_hoof_clop` | sfx | 0.09 | 0.95 | 0.184 | Cow footstep: a hollow hoof clop |
 
 ## Palette
 
