@@ -147,9 +147,11 @@ try {
 
   // Combat against the server in the tab: a hosted test range, aimed at the nearest dummy with
   // the chaingun held down. Hits and a kill must come back from the worker's server.
+  // No bots here: the dummies are the targets, and on a two-core runner every extra animal the
+  // software renderer draws takes CPU from the server worker in the same tab.
   const range = await openPage(
     'Range',
-    `${origin}/?${q}&name=Shooter&host=RNGTST&range=1&map=test_terrain&autofire=1`,
+    `${origin}/?signal=${encodeURIComponent(signal)}&bots=0&name=Shooter&host=RNGTST&range=1&map=test_terrain&autofire=1`,
   );
   await connected(range, 60000);
   await clickText(range, 'Play');
