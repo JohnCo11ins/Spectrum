@@ -7,6 +7,7 @@ import {
   armorMovement,
   dequantizeYaw,
   type NetPlayer,
+  type ArmorClass,
   type RemoteView,
   type RosterEntry,
   type Target,
@@ -173,6 +174,11 @@ export class PlayerViews {
   position(id: number, out: Vector3): Vector3 | null {
     const v = this.remotes.get(id)?.view;
     return v ? out.set(v.x, v.y, v.z) : null;
+  }
+
+  /** Armor class of a player as drawn this frame (null when not in view). */
+  armorOf(id: number): ArmorClass | null {
+    return this.remotes.get(id)?.view?.p.armor ?? null;
   }
 
   name(id: number): string {

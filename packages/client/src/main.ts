@@ -95,6 +95,7 @@ import { loadBarnyardWeapons } from './render/barnyardWeapons.js';
 import { Particles } from './render/particles.js';
 import { WindAudio } from './audio/wind.js';
 import { AudioEngine } from './audio/engine.js';
+import { FarmAmbience } from './audio/farmAmbience.js';
 import { TuningConsole } from './ui/tuning.js';
 import { RoutePanel } from './ui/routePanel.js';
 import { TutorialPanel } from './ui/tutorialPanel.js';
@@ -166,7 +167,7 @@ interface DebugHandle {
   /** Benchmark flythrough results (?flythrough). */
   perf?: ReturnType<PerfRecorder['summary']> & { progress: number; done: boolean };
   /** Audio engine: started after a gesture; sounds played so far. */
-  audio: { started: boolean; voices: number; played: number };
+  audio: { started: boolean; voices: number; played: number; byId?: ReadonlyMap<string, number> };
   /** Front end: the menu screen on top ('' while playing), DOM writes by HUD bindings. */
   ui: { screen: string; hudWrites: number };
   /** The map on screen, and how many times it was swapped in place (no reload). */
@@ -327,8 +328,14 @@ function enemyTargets(team: number = myTeam): Target[] {
 const seatTmp = new Vector3();
 const combatFx = new CombatFx(fx, world);
 scene.add(combatFx.root);
-combatFx.onExplosion = (at, r) =>
-  void sound.play('sfx_explosion', at, { gain: Math.min(1.3, 0.6 + r / 10) });
+combatFx.onExplosion = (at, r, w) => {
+  const gain = Math.min(1.3, 0.6 + r / 10);
+  const name = WEAPON_NAMES[w];
+  // Eggs splat, pumpkins squelch (the splat pitched down), the rest go boom.
+  if (name === 'Ringer' || name === 'HandGrenade') void sound.play('sfx_egg_splat', at, { gain });
+  else if (name === 'Bouncer') void sound.play('sfx_egg_splat', at, { gain, rate: 0.62 });
+  else void sound.play('sfx_explosion', at, { gain });
+};
 combatFx.onRemoteFire = (w, at) => void sound.play(fireSound(w), at);
 const weaponView = new WeaponView(camera);
 const crosshair = $('crosshair');
@@ -406,6 +413,9 @@ const rig = new CameraRig(camera, map.terrain);
 if (params.get('view') === 'third') rig.mode = 'third';
 const audio = new WindAudio();
 const sound = new AudioEngine();
+const farmAmbience = new FarmAmbience((id, at, opts) => sound.play(id, at, opts));
+farmAmbience.enabled = !!theme.scatter.farm;
+debug.audio.byId = sound.played;
 const music = new Music(
   () => sound.ctx,
   () => sound.output,
@@ -435,6 +445,26 @@ const FIRE_SOUND: Record<string, string> = {
   Zapper: 'sfx_zapper_fire',
   Grinder: 'sfx_grinder_fire',
 };
+/** Each animal's hurt and knocked-out calls. */
+const VOICE: Record<ArmorClass, { hurt: string; death: string }> = {
+  Light: { hurt: 'sfx_cluck', death: 'sfx_chicken_death' },
+  Medium: { hurt: 'sfx_oink', death: 'sfx_pig_death' },
+  Heavy: { hurt: 'sfx_moo_hurt', death: 'sfx_moo' },
+};
+/** When each player last yelped, so a chaingun stream doesn't become one long squawk. */
+const lastYelp = new Map<number, number>();
+/** A player's call: ours plays in 2D, others' at where they are drawn. */
+function animalCall(id: number, kind: 'hurt' | 'death', me: number, gain = 1): void {
+  const now = performance.now();
+  if (kind === 'hurt' && now - (lastYelp.get(id) ?? -1e9) < 450) return;
+  lastYelp.set(id, now);
+  const cls = id === me ? armor : players.armorOf(id);
+  if (!cls) return;
+  const at = id === me ? null : players.position(id, eventPos);
+  if (id !== me && !at) return;
+  if (at) at.y += 1.2;
+  sound.play(VOICE[cls][kind], at, { gain });
+}
 const fireSound = (w: number) => FIRE_SOUND[WEAPON_NAMES[w] ?? ''] ?? 'sfx_ringer_fire';
 let stepClock = 0;
 const debugOverlay = new DebugOverlay($('hud-debug'));
@@ -613,8 +643,10 @@ function onGameEvent(e: GameEvent): void {
         sound.play('sfx_vehicle_impact', null, { gain: Math.min(1, 0.4 + e.dmg / 80) });
         hud.damaged(e.dmg * 0.5);
       }
+      if (e.v !== me && e.v < VEHICLE_ID_BASE && e.dmg > 0) animalCall(e.v, 'hurt', me);
       if (e.v === me) {
-        sound.play('sfx_hurt', null, { gain: Math.min(1.2, 0.5 + e.dmg / 60) });
+        sound.play('sfx_hurt', null, { gain: Math.min(0.8, 0.3 + e.dmg / 80) });
+        animalCall(me, 'hurt', me, Math.min(1, 0.6 + e.dmg / 60));
         hud.damaged(e.dmg);
         // Damage direction: toward the attacker (players or turrets), unknown for our own splash.
         const at = e.a === me ? null : attackerPosition(e.a, eventPos);
@@ -625,6 +657,7 @@ function onGameEvent(e: GameEvent): void {
       break;
     case 'kill': {
       const mine = e.a === me || e.v === me;
+      animalCall(e.v, 'death', me);
       const name = (id: number) => (id === me ? playerName : players.name(id));
       hud.killFeed(name(e.a), name(e.v), e.w, e.midair, mine);
       if (e.a === me && e.v !== me) {
@@ -682,7 +715,7 @@ function onGameEvent(e: GameEvent): void {
       );
       if (e.action === 'take') {
         const home = bases.flagStates()[e.team];
-        if (home) sound.play('sfx_flag_alarm', eventPos.set(home.x, home.y, home.z));
+        if (home) sound.play('sfx_rooster', eventPos.set(home.x, home.y, home.z));
       }
       break;
     }
@@ -1091,6 +1124,7 @@ function setMap(id: string): void {
   commandMap.setTerrain(world.terrain.size, (x, z) => world.terrain.sampleSmooth(x, z));
   deployedKey = '';
   theme = themeFor(map.def.theme);
+  farmAmbience.enabled = !!theme.scatter.farm;
   applySceneTheme(theme, { fog }, fill, sun);
   matchHud.arena = isArenaMap(map) ? { round: 0, state: 'freeze' } : null;
   terrainView = createTerrain(
@@ -1893,7 +1927,10 @@ function frame(): void {
       rig.kick(ev.impactSpeed);
       audio.land(ev.impactSpeed);
     }
-    if (ev.jumped) sound.play('sfx_jump', feet);
+    if (ev.jumped) {
+      sound.play('sfx_jump', feet);
+      if (armor === 'Light') sound.play('sfx_wing_flap', feet);
+    }
     // A launch while standing on a jump pad: the pad's boing.
     if (
       ev.launched &&
@@ -1905,7 +1942,8 @@ function frame(): void {
       stepClock -= dt * Math.min(3.2, 1 + vel.length() * 0.25);
       if (stepClock <= 0) {
         stepClock = 0.5;
-        sound.play('sfx_footstep', feet);
+        sound.play(theme.scatter.farm ? 'sfx_footstep_grass' : 'sfx_footstep', feet);
+        if (armor === 'Heavy') sound.play('sfx_hoof_clop', feet);
       }
     }
     const jetting = st.mode === MoveMode.Jetting;
@@ -2124,6 +2162,7 @@ function frame(): void {
     debug.perf = { ...perf!.summary(), progress: flythrough.progress, done: flythrough.done };
   }
   sound.updateListener(camera);
+  if (conn?.state === 'connected' || offline) farmAmbience.update(dt, camera.position);
   // Before a match, the menus sit over a still backdrop: draw it at a quarter of the frame
   // rate. Saves power on menu screens and keeps the menus responsive on slow GPUs (a busy
   // main thread delays every click and request). Menus over a running match stay full rate.

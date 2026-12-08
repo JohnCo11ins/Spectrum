@@ -136,7 +136,7 @@ interface Tracer {
  */
 export class CombatFx {
   /** Hooks for audio: an explosion shown (own predicted or server), a remote projectile appearing. */
-  onExplosion: (at: Vector3, radius: number) => void = () => {};
+  onExplosion: (at: Vector3, radius: number, weapon: number) => void = () => {};
   onRemoteFire: (weapon: number, at: Vector3) => void = () => {};
   readonly root = new Group();
   private discs = new Map<number, DiscView>();
@@ -255,7 +255,7 @@ export class CombatFx {
       if (hit && !hit.expired) {
         this.onPredictedImpact(hit.x, hit.y, hit.z, hit.direct);
         v.impactAt = new Vector3(hit.x, hit.y, hit.z);
-        this.explosion(hit.x, hit.y, hit.z, WEAPONS[p.weapon]!.splashRadius);
+        this.explosion(hit.x, hit.y, hit.z, WEAPONS[p.weapon]!.splashRadius, p.weapon);
         this.unmark(v);
       }
     }
@@ -320,7 +320,7 @@ export class CombatFx {
       return;
     }
     if (v) this.remove(id, v);
-    this.explosion(x, y, z, WEAPONS[weapon]?.splashRadius ?? 4);
+    this.explosion(x, y, z, WEAPONS[weapon]?.splashRadius ?? 4, weapon);
   }
 
   /** A hitscan shot. The Patch Beam draws a thick green beam that lingers a little. */
@@ -412,8 +412,8 @@ export class CombatFx {
     }
   }
 
-  private explosion(x: number, y: number, z: number, radius: number): void {
-    this.onExplosion(this.tmp.set(x, y, z), radius);
+  private explosion(x: number, y: number, z: number, radius: number, weapon: number): void {
+    this.onExplosion(this.tmp.set(x, y, z), radius, weapon);
     const core = new Mesh(
       BLAST_GEO,
       // Solid colour, not additive: additive washes out to white against bright snow and sky.
