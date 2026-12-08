@@ -1,0 +1,22 @@
+{
+  "name": "cluckstorm-roblox",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cluckstorm on Roblox: a farm-themed shooter with battle royale, king of the hill, free for all, team brawls and capture the flag",
+  "scripts": {
+    "build": "rbxtsc",
+    "watch": "rbxtsc -w",
+    "test": "vitest run",
+    "check": "rbxtsc && vitest run"
+  },
+  "devDependencies": {
+    "@rbxts/compiler-types": "^3.0.0-types.0",
+    "@rbxts/types": "^1.0.964",
+    "roblox-ts": "^3.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "@rbxts/services": "^1.6.0"
+  }
+}

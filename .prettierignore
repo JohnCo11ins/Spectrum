@@ -5,3 +5,5 @@ artifacts
 package-lock.json
 *.md
 packages/core/src/data/ghosts/
+roblox/out
+roblox/include

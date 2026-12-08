@@ -1,0 +1,34 @@
+// Node stand-ins for the Luau globals the shared rules use under roblox-ts.
+// Arrays get `size()` (Luau's #t) in place of `length`.
+declare global {
+  interface Array<T> {
+    size(): number;
+  }
+}
+if (!('size' in Array.prototype)) {
+  Object.defineProperty(Array.prototype, 'size', {
+    value: function (this: unknown[]) {
+      return this.length;
+    },
+  });
+}
+// Luau's `math` library, as far as the shared rules use it.
+const luauMath = {
+  pi: Math.PI,
+  huge: Infinity,
+  abs: Math.abs,
+  floor: Math.floor,
+  ceil: Math.ceil,
+  sqrt: Math.sqrt,
+  sin: Math.sin,
+  cos: Math.cos,
+  atan: Math.atan,
+  atan2: Math.atan2,
+  min: Math.min,
+  max: Math.max,
+  deg: (r: number) => (r * 180) / Math.PI,
+  rad: (d: number) => (d * Math.PI) / 180,
+  clamp: (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x)),
+};
+(globalThis as unknown as { math: typeof luauMath }).math = luauMath;
+export {};

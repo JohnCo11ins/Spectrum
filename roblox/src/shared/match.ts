@@ -1,0 +1,254 @@
+import type { ModeDef } from './modes';
+
+/**
+ * The match framework every mode runs on: players joining and leaving, balanced teams, a
+ * countdown, the clock, knockouts, respawns, eliminations and the winner. It knows nothing about
+ * Roblox: the server feeds it what happened and broadcasts the events it returns.
+ */
+export type Phase = 'waiting' | 'countdown' | 'live' | 'ended';
+
+export const COUNTDOWN_SECONDS = 10;
+
+/** Team index for every-animal-for-itself modes. */
+export const NO_TEAM = -1;
+
+export interface MatchPlayer {
+  id: number;
+  team: number;
+  /** Personal score: knockouts in knockout modes, objective points otherwise. */
+  score: number;
+  knockouts: number;
+  deaths: number;
+  alive: boolean;
+  /** Seconds until respawn while knocked out (respawning modes). */
+  respawnIn: number;
+  /** Finishing place in survival modes (1 = winner), 0 while still in. */
+  place: number;
+}
+
+export type MatchEvent =
+  | { kind: 'phase'; phase: Phase }
+  | { kind: 'knockout'; attacker: number; victim: number }
+  | { kind: 'respawn'; player: number }
+  | { kind: 'eliminated'; player: number; place: number }
+  | { kind: 'score'; team: number; player: number; total: number }
+  | { kind: 'end'; winnerTeam: number; winnerPlayer: number };
+
+export class Match {
+  phase: Phase = 'waiting';
+  /** Seconds left in the countdown or the match. */
+  timeLeft = 0;
+  readonly teamScores: number[] = [];
+  private readonly players = new Map<number, MatchPlayer>();
+  private events: MatchEvent[] = [];
+  winnerTeam = NO_TEAM;
+  winnerPlayer = -1;
+
+  constructor(readonly mode: ModeDef) {
+    for (let t = 0; t < mode.teams; t++) this.teamScores.push(0);
+  }
+
+  playerCount(): number {
+    let n = 0;
+    for (const _ of this.players) n++;
+    return n;
+  }
+
+  player(id: number): MatchPlayer | undefined {
+    return this.players.get(id);
+  }
+
+  /** Every player, in join order. */
+  list(): MatchPlayer[] {
+    const out: MatchPlayer[] = [];
+    for (const [, p] of this.players) out.push(p);
+    return out;
+  }
+
+  /** Players on `team` (NO_TEAM lists everyone in free-for-all modes). */
+  teamCount(team: number): number {
+    let n = 0;
+    for (const [, p] of this.players) if (p.team === team) n++;
+    return n;
+  }
+
+  aliveCount(): number {
+    let n = 0;
+    for (const [, p] of this.players) if (p.alive) n++;
+    return n;
+  }
+
+  /**
+   * Add a player, on the smallest team. Returns undefined when the match is full, or when a
+   * survival match has already started (no joining mid-match without respawns).
+   */
+  join(id: number): MatchPlayer | undefined {
+    const existing = this.players.get(id);
+    if (existing) return existing;
+    if (this.playerCount() >= this.mode.maxPlayers) return undefined;
+    const lateToSurvival = this.mode.respawnSeconds < 0 && this.phase === 'live';
+    if (lateToSurvival) return undefined;
+    let team = NO_TEAM;
+    if (this.mode.teams > 0) {
+      team = 0;
+      for (let t = 1; t < this.mode.teams; t++)
+        if (this.teamCount(t) < this.teamCount(team)) team = t;
+    }
+    const p: MatchPlayer = {
+      id,
+      team,
+      score: 0,
+      knockouts: 0,
+      deaths: 0,
+      alive: this.phase !== 'live',
+      respawnIn: this.phase === 'live' ? 1 : 0,
+      place: 0,
+    };
+    this.players.set(id, p);
+    return p;
+  }
+
+  leave(id: number): void {
+    const p = this.players.get(id);
+    if (!p) return;
+    this.players.delete(id);
+    if (this.phase === 'live' && this.mode.objective === 'survival') this.checkLastStanding();
+  }
+
+  /** Advance the clocks by `dt` seconds. Returns the events since the last call. */
+  tick(dt: number): MatchEvent[] {
+    if (this.phase === 'waiting') {
+      if (this.playerCount() >= this.mode.minPlayers) this.setPhase('countdown', COUNTDOWN_SECONDS);
+    } else if (this.phase === 'countdown') {
+      if (this.playerCount() < this.mode.minPlayers) this.setPhase('waiting', 0);
+      else {
+        this.timeLeft -= dt;
+        if (this.timeLeft <= 0) this.goLive();
+      }
+    } else if (this.phase === 'live') {
+      this.timeLeft -= dt;
+      if (this.mode.respawnSeconds >= 0) {
+        for (const [, p] of this.players) {
+          if (p.alive) continue;
+          p.respawnIn -= dt;
+          if (p.respawnIn <= 0) {
+            p.alive = true;
+            p.respawnIn = 0;
+            this.events.push({ kind: 'respawn', player: p.id });
+          }
+        }
+      }
+      if (this.timeLeft <= 0) this.finish();
+    }
+    return this.drain();
+  }
+
+  /** `victim` was knocked out by `attacker` (the same id, or -1, for falls and the twister). */
+  knockout(attacker: number, victim: number): MatchEvent[] {
+    const v = this.players.get(victim);
+    if (this.phase !== 'live' || !v || !v.alive) return this.drain();
+    v.alive = false;
+    v.deaths++;
+    this.events.push({ kind: 'knockout', attacker, victim });
+    const a = attacker === victim ? undefined : this.players.get(attacker);
+    const teamKill = a !== undefined && this.mode.teams > 0 && a.team === v.team;
+    if (a && !teamKill) {
+      a.knockouts++;
+      if (this.mode.objective === 'knockouts') {
+        if (this.mode.teams > 0) this.addTeamScore(a.team, 1, a.id);
+        else this.addPlayerScore(a, 1);
+      }
+    }
+    if (this.mode.respawnSeconds >= 0) v.respawnIn = this.mode.respawnSeconds;
+    else {
+      v.place = this.aliveCount() + 1;
+      this.events.push({ kind: 'eliminated', player: v.id, place: v.place });
+      this.checkLastStanding();
+    }
+    return this.drain();
+  }
+
+  /** Objective points for a team (hill time, captures). `by` is the scoring player, or -1. */
+  addTeamScore(team: number, points: number, by = -1): void {
+    if (this.phase !== 'live' || team < 0 || team >= this.mode.teams) return;
+    this.teamScores[team] += points;
+    const p = this.players.get(by);
+    if (p) p.score += points;
+    this.events.push({ kind: 'score', team, player: by, total: this.teamScores[team] });
+    if (this.mode.scoreLimit > 0 && this.teamScores[team] >= this.mode.scoreLimit) this.finish();
+  }
+
+  /** Objective points for one player (every-animal-for-itself modes). */
+  addPlayerScore(p: MatchPlayer, points: number): void {
+    if (this.phase !== 'live') return;
+    p.score += points;
+    this.events.push({ kind: 'score', team: NO_TEAM, player: p.id, total: p.score });
+    if (this.mode.scoreLimit > 0 && p.score >= this.mode.scoreLimit) this.finish();
+  }
+
+  /** Take the pending events. */
+  drain(): MatchEvent[] {
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+
+  private setPhase(phase: Phase, time: number): void {
+    this.phase = phase;
+    this.timeLeft = time;
+    this.events.push({ kind: 'phase', phase });
+  }
+
+  private goLive(): void {
+    for (const [, p] of this.players) {
+      p.alive = true;
+      p.respawnIn = 0;
+      p.score = 0;
+      p.knockouts = 0;
+      p.deaths = 0;
+      p.place = 0;
+    }
+    for (let t = 0; t < this.teamScores.size(); t++) this.teamScores[t] = 0;
+    this.setPhase('live', this.mode.timeLimit);
+  }
+
+  private checkLastStanding(): void {
+    if (this.phase !== 'live') return;
+    if (this.aliveCount() <= 1) this.finish();
+  }
+
+  private finish(): void {
+    if (this.phase !== 'live') return;
+    this.winnerTeam = NO_TEAM;
+    this.winnerPlayer = -1;
+    if (this.mode.objective === 'survival') {
+      for (const [, p] of this.players)
+        if (p.alive) {
+          this.winnerPlayer = p.id;
+          p.place = 1;
+        }
+    } else if (this.mode.teams > 0) {
+      let best = -1;
+      let tie = false;
+      for (let t = 0; t < this.teamScores.size(); t++) {
+        if (best < 0 || this.teamScores[t] > this.teamScores[best]) {
+          best = t;
+          tie = false;
+        } else if (this.teamScores[t] === this.teamScores[best]) tie = true;
+      }
+      this.winnerTeam = tie ? NO_TEAM : best;
+    } else {
+      let top: MatchPlayer | undefined;
+      let tie = false;
+      for (const [, p] of this.players) {
+        if (!top || p.score > top.score) {
+          top = p;
+          tie = false;
+        } else if (p.score === top.score) tie = true;
+      }
+      this.winnerPlayer = top && !tie ? top.id : -1;
+    }
+    this.setPhase('ended', 0);
+    this.events.push({ kind: 'end', winnerTeam: this.winnerTeam, winnerPlayer: this.winnerPlayer });
+  }
+}

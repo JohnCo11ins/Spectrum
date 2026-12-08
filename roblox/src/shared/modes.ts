@@ -1,0 +1,123 @@
+/**
+ * The modes. Each is a data row; the match framework (match.ts) and the objective modules
+ * (zone.ts, hill.ts, flag.ts) read these values, so a new mode or playlist is mostly a new row.
+ */
+export type ModeId =
+  | 'battle_royale'
+  | 'king_of_the_hill'
+  | 'free_for_all'
+  | 'team_4v4'
+  | 'team_8v8'
+  | 'capture_the_flag';
+
+/** What wins: being last alive, holding the hill, knockouts, or golden egg captures. */
+export type Objective = 'survival' | 'hill' | 'knockouts' | 'flag';
+
+export interface ModeDef {
+  id: ModeId;
+  name: string;
+  tagline: string;
+  /** Number of teams; 0 means every animal for itself. */
+  teams: number;
+  /** Players per team (team modes). */
+  teamSize: number;
+  minPlayers: number;
+  maxPlayers: number;
+  objective: Objective;
+  /** Score that wins (knockouts, hill points or captures); 0 for none. */
+  scoreLimit: number;
+  /** Seconds before the match ends on time. */
+  timeLimit: number;
+  /** Seconds to respawn after a knockout; -1 means no respawn (eliminated). */
+  respawnSeconds: number;
+}
+
+export const MODE_IDS: readonly ModeId[] = [
+  'battle_royale',
+  'king_of_the_hill',
+  'free_for_all',
+  'team_4v4',
+  'team_8v8',
+  'capture_the_flag',
+];
+
+export const MODES: Record<ModeId, ModeDef> = {
+  battle_royale: {
+    id: 'battle_royale',
+    name: 'Last Hen Standing',
+    tagline: 'Drop in, loot the farm, outlast the twister.',
+    teams: 0,
+    teamSize: 1,
+    minPlayers: 2,
+    maxPlayers: 24,
+    objective: 'survival',
+    scoreLimit: 0,
+    timeLimit: 900,
+    respawnSeconds: -1,
+  },
+  king_of_the_hill: {
+    id: 'king_of_the_hill',
+    name: 'King of the Haystack',
+    tagline: 'Hold the haystack alone to score. It moves every minute.',
+    teams: 2,
+    teamSize: 6,
+    minPlayers: 2,
+    maxPlayers: 12,
+    objective: 'hill',
+    scoreLimit: 250,
+    timeLimit: 600,
+    respawnSeconds: 5,
+  },
+  free_for_all: {
+    id: 'free_for_all',
+    name: 'Barnyard Brawl',
+    tagline: 'Everyone for themselves. First to 25 knockouts.',
+    teams: 0,
+    teamSize: 1,
+    minPlayers: 2,
+    maxPlayers: 12,
+    objective: 'knockouts',
+    scoreLimit: 25,
+    timeLimit: 600,
+    respawnSeconds: 3,
+  },
+  team_4v4: {
+    id: 'team_4v4',
+    name: 'Pen Fight',
+    tagline: 'Four against four. First team to 50 knockouts.',
+    teams: 2,
+    teamSize: 4,
+    minPlayers: 2,
+    maxPlayers: 8,
+    objective: 'knockouts',
+    scoreLimit: 50,
+    timeLimit: 600,
+    respawnSeconds: 4,
+  },
+  team_8v8: {
+    id: 'team_8v8',
+    name: 'Big Pen Fight',
+    tagline: 'Eight against eight. First team to 75 knockouts.',
+    teams: 2,
+    teamSize: 8,
+    minPlayers: 2,
+    maxPlayers: 16,
+    objective: 'knockouts',
+    scoreLimit: 75,
+    timeLimit: 720,
+    respawnSeconds: 4,
+  },
+  capture_the_flag: {
+    id: 'capture_the_flag',
+    name: 'Golden Egg Heist',
+    tagline: 'Steal their golden egg and bring it home. Three captures wins.',
+    teams: 2,
+    teamSize: 8,
+    minPlayers: 2,
+    maxPlayers: 16,
+    objective: 'flag',
+    scoreLimit: 3,
+    timeLimit: 900,
+    respawnSeconds: 5,
+  },
+};

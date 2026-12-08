@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { ANIMALS, ANIMAL_IDS } from '../src/shared/animals';
+import {
+  GRAVITY,
+  extraAccel,
+  plausibleMove,
+  simulateSlope,
+  updateJet,
+} from '../src/shared/movement';
+import { WEAPONS, damageTo, knockbackAt, projectileAt, splashAt } from '../src/shared/weapons';
+import { Rng } from '../src/shared/rng';
+
+describe('animals and movement', () => {
+  it('trade health for speed: chicken quickest and frailest, cow toughest', () => {
+    const [c, p, w] = ANIMAL_IDS.map((id) => ANIMALS[id]);
+    expect(c.health).toBeLessThan(p.health);
+    expect(p.health).toBeLessThan(w.health);
+    expect(c.walkSpeed).toBeGreaterThan(w.walkSpeed);
+    expect(c.airControl).toBeGreaterThan(w.airControl);
+  });
+
+  it('every jetpack lifts its animal against gravity', () => {
+    for (const id of ANIMAL_IDS) {
+      const a = extraAccel({ x: 0, y: 0, z: 0 }, { x: 0, z: 0 }, true, true, ANIMALS[id]);
+      expect(a.y).toBeGreaterThan(GRAVITY);
+    }
+  });
+
+  it('jet drains in the air, refills on the ground, and needs a reserve to restart', () => {
+    const d = ANIMALS.Pig;
+    let s = updateJet(d.jetEnergy, true, false, false, d, 1);
+    expect(s.thrusting).toBe(true);
+    expect(s.energy).toBeLessThan(d.jetEnergy);
+    s = updateJet(d.jetEnergy * 0.05, true, false, false, d, 0.1);
+    expect(s.thrusting).toBe(false);
+    s = updateJet(d.jetEnergy * 0.05, true, false, true, d, 0.1);
+    expect(s.thrusting).toBe(true);
+    s = updateJet(0, false, true, false, d, 1);
+    expect(s.energy).toBeCloseTo(d.jetRegen);
+  });
+
+  it('sliding builds speed on hills and stays under the server speed cap', () => {
+    for (const id of ANIMAL_IDS) {
+      const v = simulateSlope(ANIMALS[id], 25, 6);
+      expect(v).toBeGreaterThan(80);
+      expect(v).toBeLessThan(420);
+    }
+    expect(simulateSlope(ANIMALS.Pig, 3, 3)).toBeLessThan(simulateSlope(ANIMALS.Pig, 30, 3));
+  });
+
+  it('server rejects teleports, accepts fast but real moves', () => {
+    const o = { x: 0, y: 0, z: 0 };
+    expect(plausibleMove(o, { x: 300 / 20, y: 0, z: 0 }, 1 / 20)).toBe(true);
+    expect(plausibleMove(o, { x: 200, y: 0, z: 0 }, 1 / 20)).toBe(false);
+  });
+});
+
+describe('weapons', () => {
+  it('egg splash falls off to zero at the radius', () => {
+    const egg = WEAPONS.EggLauncher;
+    expect(splashAt(egg, 0)).toBe(egg.splashDamage);
+    expect(splashAt(egg, egg.splashRadius / 2)).toBeCloseTo(egg.splashDamage / 2);
+    expect(splashAt(egg, egg.splashRadius)).toBe(0);
+    expect(splashAt(WEAPONS.CornPopper, 0)).toBe(0);
+  });
+
+  it('cows shrug off eggs, chickens get scrambled; heavier animals fly less far', () => {
+    expect(damageTo(ANIMALS.Cow, 'explosive', 100)).toBeLessThan(
+      damageTo(ANIMALS.Chicken, 'explosive', 100),
+    );
+    const egg = WEAPONS.EggLauncher;
+    expect(knockbackAt(egg, ANIMALS.Cow, 0)).toBeLessThan(knockbackAt(egg, ANIMALS.Chicken, 0));
+  });
+
+  it('a direct egg plus splash takes a chicken most of the way, never one-shots a cow', () => {
+    const egg = WEAPONS.EggLauncher;
+    const hit = (id: 'Chicken' | 'Cow') =>
+      damageTo(ANIMALS[id], egg.damageType, egg.directDamage + egg.splashDamage);
+    expect(hit('Chicken')).toBeGreaterThan(ANIMALS.Chicken.health * 0.9);
+    expect(hit('Cow')).toBeLessThan(ANIMALS.Cow.health);
+  });
+
+  it('eggs arc under gravity', () => {
+    const egg = WEAPONS.EggLauncher;
+    const p = projectileAt(egg, GRAVITY, 0, 0, 0, 1, 0, 0, 1);
+    expect(p.x).toBeCloseTo(egg.projectileSpeed);
+    expect(p.y).toBeLessThan(0);
+  });
+});
+
+describe('rng', () => {
+  it('is repeatable and in range', () => {
+    const a = new Rng(123);
+    const b = new Rng(123);
+    for (let i = 0; i < 100; i++) {
+      const x = a.int(1, 6);
+      expect(x).toBe(b.int(1, 6));
+      expect(x).toBeGreaterThanOrEqual(1);
+      expect(x).toBeLessThanOrEqual(6);
+    }
+  });
+});
