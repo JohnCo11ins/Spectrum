@@ -23,3 +23,8 @@
 docs/media/**/*.webp binary
 # Short networked-session captures for game-mode PRs (WORKFLOW merge rule): VP9 WebM, under 1 MB.
 docs/media/**/*.webm binary
+# Exception: packed game characters (tools/character-import.ts output from Meshy sources) are
+# compressed build products under 2 MB each (assets:check), regenerable from the source files, and
+# the client bundles them, so CI and Pages builds need them without LFS.
+art/import/char_*.glb -filter -diff -merge -lockable binary
+art/import/weapon_*.glb -filter -diff -merge -lockable binary

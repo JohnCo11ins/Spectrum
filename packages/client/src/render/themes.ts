@@ -24,6 +24,8 @@ export interface Theme {
     rockDark: SwatchName;
     /** Snow glints (0 to 1): off on ground that isn't snow. */
     glint: number;
+    /** Patchwork crop fields on flat ground (0 to 1): the farm. */
+    fields?: number;
   };
   scatter: {
     /** Forest clusters, relative to Frostline. */
@@ -33,6 +35,8 @@ export interface Theme {
     shardSwatch: 'ice' | 'crystal';
     /** Chance of drifts on gentle ground. */
     drifts: number;
+    /** Farm dressing: orchards, hay bales, scarecrows, barns and silos instead of pines and rock. */
+    farm?: boolean;
   };
 }
 
@@ -104,6 +108,24 @@ export const THEMES: Record<string, Theme> = {
       glint: 0.6,
     },
     scatter: { forest: 0.35, shards: 0.5, shardSwatch: 'crystal', drifts: 0.4 },
+  },
+  // Cluckstorm farmland: green pasture, patchwork fields, barns, a pond in the hollow.
+  farm: {
+    id: 'farm',
+    sky: { top: '#3a8cff', horizon: '#dff4ff', ground: '#e2eccf', sun: '#fff4d2' },
+    light: { sun: '#ffe3b0', sunIntensity: 3.1, fill: '#9fd2ff', fillIntensity: 1.15 },
+    fog: { color: '#d8eef6', density: 0.00042 },
+    terrain: {
+      ground: 'grass',
+      groundShade: 'grassShade',
+      basin: 'sky',
+      rock: 'grassShade',
+      rockWarm: 'leaf',
+      rockDark: 'pineDark',
+      glint: 0,
+      fields: 1,
+    },
+    scatter: { forest: 0.55, shards: 0, shardSwatch: 'ice', drifts: 0, farm: true },
   },
 };
 

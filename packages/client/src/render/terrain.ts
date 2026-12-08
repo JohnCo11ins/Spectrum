@@ -19,6 +19,8 @@ export function createTerrain(
   hf: Heightfield,
   sunDir?: Vector3,
   theme: Theme = themeFor('frost'),
+  /** Base centres (x, z): farm fields keep clear of the farmyards. */
+  bases: readonly (readonly [number, number])[] = [],
 ): TerrainView {
   const tt = theme.terrain;
   const n = hf.verts;
@@ -73,6 +75,12 @@ export function createTerrain(
     uRockWarm: { value: swatchColor(tt.rockWarm) },
     uIce: { value: swatchColor(tt.basin) },
     uGlint: { value: tt.glint },
+    uFields: { value: tt.fields ?? 0 },
+    uBaseA: { value: [bases[0]?.[0] ?? 1e5, bases[0]?.[1] ?? 1e5] },
+    uBaseB: { value: [bases[1]?.[0] ?? 1e5, bases[1]?.[1] ?? 1e5] },
+    uWheat: { value: swatchColor('wheat') },
+    uSoil: { value: swatchColor('soil') },
+    uCrop: { value: swatchColor('leaf') },
     uGridMinor: { value: Palette.gridMinor },
     uGridMajor: { value: Palette.gridMajor },
     uSunDir: { value: (sunDir ?? new Vector3(0.45, 0.7, 0.3)).clone().normalize() },
@@ -97,7 +105,9 @@ export function createTerrain(
          varying vec3 vWorldN;
          uniform float uSlopeBands;
          uniform vec3 uSnow, uSnowShade, uRock, uRockDark, uRockWarm, uIce, uGridMinor, uGridMajor, uSunDir;
-         uniform float uGlint;
+         uniform float uGlint, uFields;
+         uniform vec3 uWheat, uSoil, uCrop;
+         uniform vec2 uBaseA, uBaseB;
          float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
          float tn(vec2 p) {
            vec2 i = floor(p), f = fract(p);
@@ -136,6 +146,29 @@ export function createTerrain(
          // Ice in the low basins.
          float iceT = smoothstep(14.0, 8.0, vWorldPos.y + (big - 0.5) * 6.0) * smoothstep(12.0, 4.0, slopeDeg);
          vec3 base = mix(snow, uIce, iceT * 0.85);
+         // Farm: a patchwork of fields on the flat ground (wheat, ploughed soil, green crops
+         // in rows, pasture) between dark hedgerows; the rows run a different way in each field.
+         if (uFields > 0.0) {
+           vec2 w = xz + vec2(tn(xz * 0.004), tn(xz.yx * 0.004)) * 60.0;
+           vec2 fp = mat2(0.94, -0.34, 0.34, 0.94) * w / 110.0;
+           vec2 cell = floor(fp);
+           vec2 f = fract(fp);
+           float id = th(cell);
+           float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * 110.0;
+           float rc = (id > 0.5 ? f.x : f.y) * 110.0 / 2.6;
+           float rows = abs(fract(rc) - 0.5) * 2.0;
+           // Rows fade to their average once they get finer than a few pixels (no moire).
+           float row = mix(smoothstep(0.35, 0.65, rows), 0.5, smoothstep(0.15, 0.4, fwidth(rc)));
+           vec3 crop = base;
+           if (id < 0.28) crop = mix(uWheat * 0.86, uWheat, row) * (0.95 + mid * 0.1);
+           else if (id < 0.46) crop = mix(uSoil * 0.78, uSoil, row);
+           else if (id < 0.64) crop = mix(uSoil * 0.85, uCrop, row);
+           float yard = min(length(xz - uBaseA), length(xz - uBaseB));
+           float flatT = smoothstep(11.0, 5.0, slopeDeg) * (1.0 - iceT) * smoothstep(150.0, 190.0, yard);
+           base = mix(base, crop, flatT * smoothstep(2.0, 4.0, edge) * uFields);
+           // Hedgerows along the field edges.
+           base = mix(base, uSnowShade * 0.7, flatT * smoothstep(2.5, 1.0, edge) * uFields);
+         }
          // Rock on steep faces, warm bands by height, dark crevices.
          float rockT = smoothstep(30.0, 40.0, slopeDeg + (mid - 0.5) * 14.0);
          float band = smoothstep(0.4, 0.6, fract(vWorldPos.y * 0.018 + big * 2.5 + mid * 0.4));

@@ -6,6 +6,7 @@ import {
   type Object3D,
 } from 'three';
 import type { MaterialLibrary } from './kit.js';
+import * as farm from './farmProps.js';
 import * as props from './props.js';
 import * as st from './structures.js';
 import { pilot } from './character.js';
@@ -117,6 +118,38 @@ export const ASSETS: AssetDef[] = [
     budget: B(250, 3, 3, 6),
     description: 'Warm lamp post along base approaches',
     build: (m) => props.lampPost(m),
+  },
+  ...[0, 1, 2].map((v): AssetDef => ({
+    id: `prop_orchard_${v}`,
+    category: 'prop',
+    team: false,
+    budget: B(900, 5, 5, 12),
+    description: 'Round orchard tree with apples (farm maps)',
+    build: (m) => farm.orchardTree(m, v),
+  })),
+  ...[0, 1].map((v): AssetDef => ({
+    id: `prop_hay_${v}`,
+    category: 'prop',
+    team: false,
+    budget: B(500, 3, 3, 6),
+    description: 'Round hay bale, or a stack of square bales (farm maps)',
+    build: (m) => farm.hayBale(m, v),
+  })),
+  {
+    id: 'prop_scarecrow',
+    category: 'prop',
+    team: false,
+    budget: B(500, 6, 6, 6),
+    description: 'Scarecrow: landmark marker on farm maps',
+    build: (m) => farm.scarecrow(m),
+  },
+  {
+    id: 'prop_lantern_post',
+    category: 'prop',
+    team: false,
+    budget: B(250, 4, 4, 6),
+    description: 'Wooden lantern post along farmyard approaches',
+    build: (m) => farm.lanternPost(m),
   },
   {
     id: 'prop_spire_crown',
@@ -233,8 +266,8 @@ export const ASSETS: AssetDef[] = [
     id: 'struct_flag',
     category: 'struct',
     team: true,
-    budget: B(200, 4, 4, 4),
-    description: 'Team flag with a crystal finial',
+    budget: B(1400, 8, 8, 4),
+    description: 'The flag: a golden egg over a straw nest, team ribbon and gem',
     build: (m) => st.flag(m, 0).root,
   },
   ...(['Light', 'Medium', 'Heavy'] as const).map((a): AssetDef => ({

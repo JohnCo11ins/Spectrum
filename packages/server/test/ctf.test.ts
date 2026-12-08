@@ -161,6 +161,6 @@ describe('CTF over the network', () => {
       ok: true,
       when: 'now',
     });
-    expect(server.player(w.playerId)!.maxHealth).toBe(165);
+    expect(server.player(w.playerId)!.maxHealth).toBe(170);
   }, 15000);
 });

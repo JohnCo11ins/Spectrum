@@ -20,6 +20,13 @@ or the palette (docs/ART_PIPELINE.md).
 | `prop_snow_drift_1` | 90 / 300 (30%) | 1 / 1 | 1 / 1 | 11.4 |  | Low snow drift |
 | `prop_cairn` | 248 / 400 (62%) | 4 / 4 | 4 / 4 | 7.7 |  | Stacked-stone trail marker with a pennant (landmark) |
 | `prop_lamp_post` | 212 / 250 (85%) | 2 / 3 | 2 / 3 | 4.8 |  | Warm lamp post along base approaches |
+| `prop_orchard_0` | 334 / 900 (37%) | 4 / 5 | 4 / 5 | 7.6 |  | Round orchard tree with apples (farm maps) |
+| `prop_orchard_1` | 354 / 900 (39%) | 4 / 5 | 4 / 5 | 9.4 |  | Round orchard tree with apples (farm maps) |
+| `prop_orchard_2` | 374 / 900 (42%) | 4 / 5 | 4 / 5 | 11.1 |  | Round orchard tree with apples (farm maps) |
+| `prop_hay_0` | 120 / 500 (24%) | 2 / 3 | 2 / 3 | 2.2 |  | Round hay bale, or a stack of square bales (farm maps) |
+| `prop_hay_1` | 360 / 500 (72%) | 2 / 3 | 2 / 3 | 4.2 |  | Round hay bale, or a stack of square bales (farm maps) |
+| `prop_scarecrow` | 308 / 500 (62%) | 5 / 6 | 5 / 6 | 4.0 |  | Scarecrow: landmark marker on farm maps |
+| `prop_lantern_post` | 84 / 250 (34%) | 3 / 4 | 3 / 4 | 4.0 |  | Wooden lantern post along farmyard approaches |
 | `prop_spire_crown` | 328 / 400 (82%) | 3 / 3 | 3 / 3 | 17.6 |  | The Spire's crystal crown (centre landmark) |
 | `prop_cloud_0` | 400 / 800 (50%) | 1 / 1 | 1 / 1 | 136.7 |  | Low-poly cloud puff (sky layer) |
 | `prop_cloud_1` | 400 / 800 (50%) | 1 / 1 | 1 / 1 | 126.3 |  | Low-poly cloud puff (sky layer) |
@@ -34,7 +41,7 @@ or the palette (docs/ART_PIPELINE.md).
 | `struct_force_field` | 724 / 900 (80%) | 5 / 6 | 5 / 6 | 9.0 | yes | Force field wall: emitter posts and a team pane (8 x 4 m) |
 | `struct_jump_pad` | 476 / 800 (60%) | 4 / 6 | 4 / 6 | 3.5 | yes | Jump pad with chevrons and a glowing ring |
 | `struct_launch_pad` | 1512 / 1600 (95%) | 7 / 7 | 6 / 6 | 7.5 | yes | Launch Pad: 7 m vehicle platform, chevrons, lamps, console |
-| `struct_flag` | 56 / 200 (28%) | 4 / 4 | 3 / 4 | 3.3 | yes | Team flag with a crystal finial |
+| `struct_flag` | 1064 / 1400 (76%) | 7 / 8 | 6 / 8 | 2.0 | yes | The flag: a golden egg over a straw nest, team ribbon and gem |
 | `char_pilot_light` | 5410 / 6000 (90%) | 7 / 7 | 5 / 7 | 2.2 | yes | Light pilot (skinned, 13 bones) |
 | `char_pilot_medium` | 5854 / 6000 (98%) | 7 / 7 | 5 / 7 | 2.4 | yes | Medium pilot (skinned, 13 bones) |
 | `char_pilot_heavy` | 6082 / 6500 (94%) | 7 / 7 | 5 / 7 | 2.8 | yes | Heavy pilot (skinned, 13 bones) |
@@ -53,7 +60,7 @@ or the palette (docs/ART_PIPELINE.md).
 | `weapon_zapper` | 440 / 1500 (29%) | 3 / 5 | 3 / 5 | 0.5 | yes | First-person weapon model |
 | `weapon_grinder` | 864 / 1500 (58%) | 4 / 5 | 4 / 5 | 0.9 | yes | First-person weapon model |
 
-46 assets, 42643 triangles in total (one of each).
+53 assets, 45585 triangles in total (one of each).
 
 ## Sounds
 
@@ -110,6 +117,17 @@ Rendered at 48 kHz from the recipes in `packages/client/src/audio/sounds.ts`.
 | `peach` | `#ffc3a0` |  | banners, warm accents |
 | `mint` | `#9ff0cf` |  | signage, lights |
 | `sky` | `#9fd4ff` |  | glass, neutral lights |
+| `grass` | `#8fd46a` |  | pasture (farm ground) |
+| `grassShade` | `#5aa860` |  | pasture in shade, hedgerows |
+| `wheat` | `#f2cf6b` |  | wheat fields, straw |
+| `soil` | `#a8735a` |  | ploughed fields, farmyard dirt |
+| `hay` | `#f5c95a` |  | hay bales, haystacks |
+| `barnRed` | `#cf4a44` |  | barn walls, silo bands |
+| `wood` | `#c08a5e` |  | fences, planks, windmill sails |
+| `paintWhite` | `#f7f2e6` |  | barn trim, fence rails |
+| `apple` | `#ff5a5f` |  | apples, scarecrow patches |
+| `gold` | `#ffc93c` |  | the golden egg (the flag) |
+| `leaf` | `#4fb86a` |  | orchard canopies |
 | `panel` | `#eceaf4` |  | structure panels |
 | `panelShade` | `#c7c5d9` |  | recessed panels |
 | `trim` | `#2e3354` |  | trims, frames, machinery |
@@ -122,4 +140,4 @@ Rendered at 48 kHz from the recipes in `packages/client/src/audio/sounds.ts`.
 | `visor` | `#bff6ff` |  | helmet visor |
 | `hazard` | `#ff2bd6` |  | hazards only (out of bounds, danger) |
 
-Imported files: none.
+Imported files: char_chicken.glb, char_cow.glb, char_pig.glb, weapon_big_thump.glb, weapon_bouncer.glb, weapon_buzzline.glb, weapon_grinder.glb, weapon_longshot.glb, weapon_patch_beam.glb, weapon_pip.glb, weapon_ringer.glb, weapon_seeker.glb, weapon_sizzler.glb, weapon_zapper.glb.

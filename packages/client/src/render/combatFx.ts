@@ -1,6 +1,7 @@
 import {
   AdditiveBlending,
   Color,
+  ConeGeometry,
   CylinderGeometry,
   Group,
   Mesh,
@@ -37,6 +38,37 @@ const TRACER_GEO = new CylinderGeometry(0.035, 0.035, 1, 5, 1, true);
 TRACER_GEO.translate(0, 0.5, 0);
 TRACER_GEO.rotateX(Math.PI / 2); // along +z, from 0 to 1
 
+/** An egg along +z (pointy end forward), length about 2.6 × r. */
+function eggGeo(r: number): SphereGeometry {
+  const g = new SphereGeometry(r, 12, 9);
+  const pos = g.attributes.position!;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i) / r;
+    const k = y > 0 ? 1 - 0.22 * y : 1 + 0.04 * y;
+    pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * 1.3, pos.getZ(i) * k);
+  }
+  g.rotateX(Math.PI / 2);
+  g.computeVertexNormals();
+  return g;
+}
+// Cluckstorm ammo (ADR-0003): one farm silhouette per weapon, built once.
+const EGG_GEO = eggGeo(0.17);
+const EGG_BAND = new TorusGeometry(0.17, 0.035, 5, 16);
+const SMALL_EGG_GEO = eggGeo(0.12);
+const PUMPKIN_GEO = new SphereGeometry(1, 12, 8).scale(1, 0.78, 1);
+const STEM_GEO = new CylinderGeometry(0.12, 0.16, 0.4, 5).translate(0, 0.9, 0);
+const CHURN_GEO = new CylinderGeometry(0.28, 0.34, 0.75, 10).rotateX(Math.PI / 2);
+const LID_GEO = new CylinderGeometry(0.18, 0.28, 0.2, 10)
+  .rotateX(-Math.PI / 2)
+  .translate(0, 0, -0.45);
+const CHILI_GEO = new ConeGeometry(0.1, 0.55, 7).rotateX(-Math.PI / 2);
+const CAP_GEO = new CylinderGeometry(0.1, 0.06, 0.1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.3);
+const TURNIP_GEO = new SphereGeometry(0.22, 10, 8);
+const ROOT_GEO = new ConeGeometry(0.16, 0.38, 8).rotateX(-Math.PI / 2).translate(0, 0, -0.3);
+const LEAF_GEO = new ConeGeometry(0.06, 0.4, 4).rotateX(Math.PI / 2).translate(0, 0, 0.36);
+const SEED_GEO = new SphereGeometry(0.08, 8, 6).scale(0.8, 0.8, 1.5);
+const FORWARD = new Vector3(0, 0, 1);
+
 const HOT = new Color('#fff3a0');
 const WARM = new Color('#ff7a1f');
 
@@ -45,11 +77,8 @@ const OWN_BLEND = 0.35;
 /** Ticks a mortar is simulated ahead to find where it lands (8 s). */
 const LANDING_LOOKAHEAD = 480;
 const W = (name: string) => WEAPON_NAMES.indexOf(name);
-const RINGER = W('Ringer');
-const BOUNCER = W('Bouncer');
 const BIG_THUMP = W('BigThump');
 const PATCH_BEAM = W('PatchBeam');
-const HAND_GRENADE = W('HandGrenade');
 
 interface DiscView {
   root: Group;
@@ -73,6 +102,11 @@ interface DiscView {
   impactAt: Vector3 | null;
   /** Where a mortar will land (ring on the ground). */
   marker: Mesh | null;
+  /** The ammo model inside `root`: `root` points along the flight path, `spin` turns. */
+  spin: Group;
+  /** 'tumble' end over end (eggs, pumpkins, churns), 'roll' about the flight line, 'flat' disc spin. */
+  motion: 'tumble' | 'roll' | 'flat';
+  last: Vector3;
 }
 
 interface Blast {
@@ -110,10 +144,18 @@ export class CombatFx {
   private tracers: Tracer[] = [];
   private readonly discMat = new MeshToonMaterial({ color: new Color('#3ff2e0') });
   private readonly enemyDiscMat = new MeshToonMaterial({ color: new Color('#ff5fa8') });
-  private readonly bouncerMat = new MeshToonMaterial({ color: new Color('#8dff3a') });
-  private readonly mortarMat = new MeshToonMaterial({ color: new Color('#3a2a6e') });
   private readonly grenadeMat = new MeshToonMaterial({ color: new Color('#ffd23a') });
   private readonly boltMat = new MeshBasicMaterial({ color: new Color('#ff3d2e') });
+  private readonly toon = (c: string) => new MeshToonMaterial({ color: new Color(c) });
+  private readonly eggMat = this.toon('#fff6e4');
+  private readonly brownEggMat = this.toon('#e9b98a');
+  private readonly pumpkinMat = this.toon('#ff8c1a');
+  private readonly greenMat = this.toon('#3fae4f');
+  private readonly churnMat = this.toon('#c9d0e6');
+  private readonly redMat = this.toon('#e8384f');
+  private readonly turnipMat = this.toon('#f4ecf6');
+  private readonly purpleMat = this.toon('#9a4fd1');
+  private readonly seedMat = this.toon('#c79a5a');
   private readonly beamMat = new MeshBasicMaterial({
     color: new Color('#7dffb0'),
     transparent: true,
@@ -331,8 +373,15 @@ export class CombatFx {
           v.prev.z + (r.z - v.prev.z) * f,
         );
       }
-      if (v.weapon === RINGER || v.weapon < 0) v.root.rotation.y += dt * 18;
-      else v.root.rotation.x += dt * 6;
+      // Point along the flight path, then tumble or roll the model inside.
+      if (v.motion !== 'flat' && Number.isFinite(v.last.x)) {
+        const d = this.tmp.copy(v.root.position).sub(v.last);
+        if (d.lengthSq() > 1e-6) v.root.quaternion.setFromUnitVectors(FORWARD, d.normalize());
+      }
+      v.last.copy(v.root.position);
+      if (v.motion === 'flat') v.spin.rotation.y += dt * 18;
+      else if (v.motion === 'tumble') v.spin.rotation.x += dt * 9;
+      else v.spin.rotation.z += dt * 12;
     }
     for (let i = this.blasts.length - 1; i >= 0; i--) {
       const b = this.blasts[i]!;
@@ -396,7 +445,10 @@ export class CombatFx {
     let v = this.discs.get(id);
     if (!v) {
       const root = new Group();
-      root.add(...this.projectileMeshes(weapon, own));
+      const spin = new Group();
+      const { meshes, motion } = this.projectileMeshes(weapon, own);
+      spin.add(...meshes);
+      root.add(spin);
       this.root.add(root);
       v = {
         root,
@@ -410,35 +462,75 @@ export class CombatFx {
         offset: new Vector3(),
         impactAt: null,
         marker: null,
+        spin,
+        motion,
+        last: new Vector3(NaN, 0, 0),
       };
       this.discs.set(id, v);
     }
     return v;
   }
 
-  /** A readable silhouette per weapon: discs, bouncy green balls, fat mortar shells, bolts. */
-  private projectileMeshes(weapon: number, own: boolean): Object3D[] {
-    const ball = (mat: Material, r: number) => {
-      const m = new Mesh(BALL_GEO, mat);
-      m.scale.setScalar(r);
-      return m;
+  /**
+   * A readable farm silhouette per weapon (Cluckstorm): eggs with a friend/foe
+   * band, pumpkins, milk churns with the landing ring, chillies, turnips,
+   * seeds; turret and vehicle bolts stay bolts.
+   */
+  private projectileMeshes(
+    weapon: number,
+    own: boolean,
+  ): { meshes: Object3D[]; motion: DiscView['motion'] } {
+    const m = (geo: import('three').BufferGeometry, mat: Material, scale = 1) => {
+      const x = new Mesh(geo, mat);
+      x.scale.setScalar(scale);
+      return x;
     };
-    if (weapon === BOUNCER) return [ball(this.bouncerMat, 0.32)];
-    if (weapon === HAND_GRENADE) return [ball(this.grenadeMat, 0.2)];
-    if (weapon === BIG_THUMP) {
-      const ring = new Mesh(DISC_RING, this.ringMat);
-      ring.scale.setScalar(1.6);
-      return [ball(this.mortarMat, 0.5), ring];
+    const name = weapon >= 0 ? WEAPON_NAMES[weapon] : undefined;
+    switch (name) {
+      case 'Ringer': {
+        const band = m(EGG_BAND, own ? this.discMat : this.enemyDiscMat, 1.8);
+        return { meshes: [m(EGG_GEO, this.eggMat, 1.8), band], motion: 'tumble' };
+      }
+      case 'HandGrenade':
+        return { meshes: [m(SMALL_EGG_GEO, this.brownEggMat)], motion: 'tumble' };
+      case 'Bouncer':
+        return {
+          meshes: [m(PUMPKIN_GEO, this.pumpkinMat, 0.34), m(STEM_GEO, this.greenMat, 0.34)],
+          motion: 'tumble',
+        };
+      case 'BigThump': {
+        const ring = new Mesh(DISC_RING, this.ringMat);
+        ring.scale.setScalar(1.6);
+        return {
+          meshes: [m(CHURN_GEO, this.churnMat), m(LID_GEO, this.redMat), ring],
+          motion: 'tumble',
+        };
+      }
+      case 'Sizzler':
+        return { meshes: [m(CHILI_GEO, this.redMat), m(CAP_GEO, this.greenMat)], motion: 'roll' };
+      case 'Seeker':
+        return {
+          meshes: [
+            m(TURNIP_GEO, this.turnipMat),
+            m(ROOT_GEO, this.purpleMat),
+            m(LEAF_GEO, this.greenMat),
+          ],
+          motion: 'roll',
+        };
+      case 'Pip':
+        return { meshes: [m(SEED_GEO, this.seedMat)], motion: 'roll' };
     }
-    if (weapon !== RINGER && weapon >= 0 && WEAPONS[weapon]?.category === 2) {
-      const bolt = ball(this.boltMat, 0.18);
+    if (weapon >= 0 && (WEAPONS[weapon]?.category ?? 0) >= 2) {
+      const bolt = m(BALL_GEO, this.boltMat, 0.18);
       bolt.scale.z = 0.6;
-      return [bolt];
+      return { meshes: [bolt], motion: 'roll' };
     }
+    if (weapon >= 0 && WEAPONS[weapon]?.category === 1)
+      return { meshes: [m(BALL_GEO, this.grenadeMat, 0.2)], motion: 'tumble' };
     const disc = new Mesh(DISC_GEO, own ? this.discMat : this.enemyDiscMat);
     const ring = new Mesh(DISC_RING, this.ringMat);
     ring.rotation.x = Math.PI / 2;
-    return [disc, ring];
+    return { meshes: [disc, ring], motion: 'flat' };
   }
 
   private mark(v: DiscView, p: Projectile, own: boolean): void {

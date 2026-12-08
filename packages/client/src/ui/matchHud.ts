@@ -171,7 +171,7 @@ export class MatchHud {
         continue;
       }
       side.flag
-        .text(`⚑ ${f ? FLAG_TEXT[f.state] : ''}`)
+        .text(`🥚 ${f ? FLAG_TEXT[f.state] : ''}`)
         .cls('alert', !!f && f.state !== FlagState.Home);
       side.power.text(m.power[t] ? '⚡ power' : '✖ NO POWER').cls('alert', !m.power[t]);
     }

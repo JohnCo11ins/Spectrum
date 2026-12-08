@@ -323,7 +323,7 @@ describe('combat', () => {
     state.armed = false;
     const hits = victim.events.filter((e) => e.k === 'hit' && e.v === victim.playerId);
     expect(hits.length).toBeGreaterThanOrEqual(2);
-    expect(hits[0]).toMatchObject({ a: shooter.playerId, w: 0, dmg: 55, direct: true });
+    expect(hits[0]).toMatchObject({ a: shooter.playerId, w: 0, dmg: 57.5, direct: true });
     expect(victim.events.find((e) => e.k === 'kill')).toMatchObject({
       a: shooter.playerId,
       v: victim.playerId,

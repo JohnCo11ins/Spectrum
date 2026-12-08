@@ -321,29 +321,75 @@ export function jumpPad(mats: MaterialLibrary, team: 0 | 1, glow: Material): Str
   return { root, head: null, barrel: null, spinner, powerOnly: null, barY: 1.2 };
 }
 
-export function flag(mats: MaterialLibrary, team: 0 | 1): { root: Group; cloth: Group } {
-  const b = new Builder(mats);
-  b.add(new CylinderGeometry(0.06, 0.08, 2.9, 6), mats.get('panel'), [0, 1.45, 0]);
-  b.add(
-    new OctahedronGeometry(0.2, 0),
-    mats.get('teamGlow', { team, emissive: 0.8 }),
-    [0, 3.05, 0],
+/** An egg shape: a sphere drawn in at the top (radius r, height about 2.6 r, base at y = 0). */
+function eggGeometry(r: number): SphereGeometry {
+  const g = new SphereGeometry(r, 16, 12);
+  const pos = g.attributes.position!;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i) / r; // -1..1
+    const k = y > 0 ? 1 - 0.22 * y : 1 + 0.04 * y;
+    pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * 1.3 + r * 1.3, pos.getZ(i) * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * The flag, Cluckstorm style (ADR-0003): a golden egg floating over a straw
+ * nest, wrapped in a team-coloured ribbon with a team gem on top. `cloth` is
+ * the egg (it bobs and turns); `nest` stays home when the egg is carried.
+ */
+export function flag(
+  mats: MaterialLibrary,
+  team: 0 | 1,
+): { root: Group; cloth: Group; nest: Group } {
+  const root = new Group();
+  root.name = 'struct_flag';
+  const nest = new Builder(mats);
+  nest.add(
+    new TorusGeometry(0.62, 0.22, 6, 14),
+    mats.get('hay'),
+    [0, 0.22, 0],
+    [Math.PI / 2, 0, 0],
   );
-  const root = b.build('struct_flag');
+  nest.add(new CylinderGeometry(0.5, 0.42, 0.18, 12), mats.get('wheat'), [0, 0.12, 0]);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    nest.add(
+      new BoxGeometry(0.5, 0.05, 0.08),
+      mats.get('wood'),
+      [Math.cos(a) * 0.66, 0.36, Math.sin(a) * 0.66],
+      [0.3, -a, 0.25],
+    );
+  }
+  nest.add(
+    new TorusGeometry(0.95, 0.05, 4, 24),
+    mats.get('teamGlow', { team, emissive: 0.8 }),
+    [0, 0.06, 0],
+    [Math.PI / 2, 0, 0],
+  );
+  const nestRoot = nest.build('nest');
+  root.add(nestRoot);
   const cloth = part('cloth');
-  cloth.position.y = 2.35;
+  cloth.position.y = 0.55;
   cloth.add(
     new Builder(mats)
+      .add(eggGeometry(0.42), mats.get('gold', { emissive: 0.35 }), [0, 0, 0])
       .add(
-        new BoxGeometry(1.3, 0.85, 0.05),
+        new TorusGeometry(0.44, 0.06, 5, 20),
         mats.get('teamPaint', { team, emissive: 0.45 }),
-        [0.68, 0, 0],
+        [0, 0.52, 0],
+        [Math.PI / 2, 0, 0],
       )
-      .add(new BoxGeometry(0.4, 0.4, 0.06), mats.get('panel'), [0.7, 0, 0], [0, 0, Math.PI / 4])
-      .build('banner', false),
+      .add(
+        new OctahedronGeometry(0.12, 0),
+        mats.get('teamGlow', { team, emissive: 0.8 }),
+        [0, 1.18, 0],
+      )
+      .build('egg', false),
   );
   root.add(cloth);
-  return { root, cloth };
+  return { root, cloth, nest: nestRoot };
 }
 
 /** Launch Pad: a 7 m vehicle platform with chevrons, corner lamps and a console. */

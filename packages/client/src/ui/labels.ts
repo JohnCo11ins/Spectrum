@@ -3,7 +3,23 @@
  * Anything not listed is split at its capitals: "RemoteStation" -> "Remote Station".
  */
 const LABEL: Record<string, string> = {
-  HandGrenade: 'Pop',
+  // Cluckstorm weapons (ADR-0003); the ids stay as they are.
+  Ringer: 'Egg Launcher',
+  Buzzline: 'Corn Popper',
+  Bouncer: 'Pumpkin Lobber',
+  BigThump: 'Milk-Churn Mortar',
+  PatchBeam: 'Watering Can',
+  Sizzler: 'Chili Blaster',
+  Longshot: 'Peashooter',
+  Seeker: 'Turnip Rocket',
+  Pip: 'Seed Spitter',
+  Zapper: 'Fence Zapper',
+  Grinder: 'Hay Baler',
+  HandGrenade: 'Egg Grenade',
+  // Classes (ids stay Light, Medium, Heavy).
+  Light: 'Chicken',
+  Medium: 'Pig',
+  Heavy: 'Cow',
   InventoryBeacon: 'Inventory Beacon',
 };
 
@@ -12,18 +28,18 @@ export const itemLabel = (id: string): string =>
 
 /** One line per item for menus: what it does (shown under the option). */
 export const ITEM_HINT: Record<string, string> = {
-  Ringer: 'Discs: the all-rounder. Shoot your feet to disc-jump.',
-  Buzzline: 'Chaingun. Spread grows; good against Heavies.',
-  Bouncer: 'Bouncing grenades that rest until touched.',
-  BigThump: 'Heavy mortar with a landing ring.',
-  PatchBeam: 'Repairs teammates and structures.',
-  Sizzler: 'Three-round energy burst, fast bolts.',
-  Longshot: 'Energy sniper: damage scales with the energy it drains.',
-  Seeker: 'Homing missile: locks on enemies in front of you.',
-  Pip: 'Sidearm: quick, light, reliable.',
-  Zapper: 'Melee shock: huge knockback up close.',
-  Grinder: 'Heavy chaingun: spins up, then shreds.',
-  HandGrenade: 'Frag grenade.',
+  Ringer: 'Splatting eggs: the all-rounder. Shoot your feet to egg-jump.',
+  Buzzline: 'Popcorn chaingun. Spread grows; good against Cows.',
+  Bouncer: 'Lobbed pumpkins that bounce and rest until touched.',
+  BigThump: 'Heavy milk-churn mortar with a landing ring.',
+  PatchBeam: 'Waters teammates and structures back to health.',
+  Sizzler: 'Three-round chili burst, fast bolts.',
+  Longshot: 'Pea sniper: damage scales with the energy it drains.',
+  Seeker: 'Homing turnip: locks on enemies in front of you.',
+  Pip: 'Sidearm: quick, light, reliable seeds.',
+  Zapper: 'Electric fence shock: huge knockback up close.',
+  Grinder: 'Hay baler: spins up, then shreds.',
+  HandGrenade: 'An exploding egg.',
   Shove: 'Knockback grenade: launches everyone nearby.',
   Fizzle: 'EMP grenade: drains energy.',
   Tripwire: 'Proximity mine: arms after 1.5 s.',
@@ -39,4 +55,14 @@ export const ITEM_HINT: Record<string, string> = {
   RemoteStation: 'Change loadout here, no base power needed.',
   ForceField: 'A solid 8 m wall, facing where you look.',
   JumpPad: 'Launches anyone standing on it straight up.',
+};
+
+/** Each animal's strengths and weaknesses, for the class picker (ADR-0003). */
+export const CLASS_HINT: Record<string, string> = {
+  Light:
+    'Fast flapper: quickest on foot and in the air, highest jumps, the best skier, an extra egg grenade. Fragile, and explosions hurt more.',
+  Medium:
+    'Thick-skinned all-rounder: bullets do less damage. Energy weapons (Chili Blaster, Peashooter, Seed Spitter, Fence Zapper) and turrets hurt more.',
+  Heavy:
+    'Big bruiser: most health, a fourth weapon, shrugs off explosions. Slow, and a big target for bullets.',
 };

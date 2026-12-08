@@ -14,7 +14,7 @@ import {
   type ArmorClass,
   type Loadout,
 } from '@spectrum/core';
-import { ITEM_HINT, itemLabel } from './labels.js';
+import { CLASS_HINT, ITEM_HINT, itemLabel } from './labels.js';
 
 const label = itemLabel;
 
@@ -153,7 +153,8 @@ export class LoadoutMenu {
         title: 'Class',
         options: ARMOR_CLASSES.map((a, i) => ({
           id: i,
-          text: `${a} · ${armorDef(a).health} hp`,
+          text: `${itemLabel(a)} · ${armorDef(a).health} hp`,
+          hint: CLASS_HINT[a],
         })),
         get: (l) => ARMOR_CLASSES.indexOf(l.armor),
         // A new class starts from its default loadout (always valid for it).

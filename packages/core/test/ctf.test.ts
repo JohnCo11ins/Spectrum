@@ -82,7 +82,7 @@ describe('loadouts', () => {
     expect(energy.energyRegen).toBeCloseTo(base.energyRegen * 1.5);
     expect(damageTaken('Heavy', 1)).toBeGreaterThan(damageTaken('Heavy', 0));
     expect(damageTaken('Light', 0)).toBeGreaterThan(damageTaken('Medium', 0));
-    expect(damageTaken('Heavy', 0, PACK_NAMES.indexOf('ShieldPack'))).toBeCloseTo(0.9 * 0.8);
+    expect(damageTaken('Heavy', 0, PACK_NAMES.indexOf('ShieldPack'))).toBeCloseTo(0.85 * 0.8);
   });
 
   it('throws grenades with AltFire, limited by count', () => {

@@ -46,6 +46,23 @@ export const Swatches = {
   peach: { color: '#ffc3a0', roughness: 0.6, use: 'banners, warm accents' },
   mint: { color: '#9ff0cf', roughness: 0.5, use: 'signage, lights' },
   sky: { color: '#9fd4ff', roughness: 0.45, use: 'glass, neutral lights' },
+  // Farm (Cluckstorm, ADR-0003): pasture, crops, barns and hay.
+  grass: { color: '#8fd46a', roughness: 0.85, use: 'pasture (farm ground)' },
+  grassShade: { color: '#5aa860', roughness: 0.9, use: 'pasture in shade, hedgerows' },
+  wheat: { color: '#f2cf6b', roughness: 0.8, use: 'wheat fields, straw' },
+  soil: { color: '#a8735a', roughness: 0.95, use: 'ploughed fields, farmyard dirt' },
+  hay: { color: '#f5c95a', roughness: 0.9, use: 'hay bales, haystacks' },
+  barnRed: { color: '#cf4a44', roughness: 0.7, use: 'barn walls, silo bands' },
+  wood: { color: '#c08a5e', roughness: 0.85, use: 'fences, planks, windmill sails' },
+  paintWhite: { color: '#f7f2e6', roughness: 0.6, use: 'barn trim, fence rails' },
+  apple: { color: '#ff5a5f', roughness: 0.5, use: 'apples, scarecrow patches' },
+  gold: {
+    color: '#ffc93c',
+    roughness: 0.25,
+    metalness: 0.75,
+    use: 'the golden egg (the flag)',
+  },
+  leaf: { color: '#4fb86a', roughness: 0.75, flat: true, use: 'orchard canopies' },
   // Built structures: clean painted metal, dark trims, team accents.
   panel: { color: '#eceaf4', roughness: 0.45, metalness: 0.15, use: 'structure panels' },
   panelShade: { color: '#c7c5d9', roughness: 0.5, metalness: 0.15, use: 'recessed panels' },

@@ -7,14 +7,17 @@ import {
   MeshStandardMaterial,
   Sprite,
   SpriteMaterial,
+  Group,
   type Bone,
-  type Group,
+  type Material,
   type Object3D,
 } from 'three';
 import { MoveMode, type ArmorClass } from '@spectrum/core';
 import { pilot, type BoneName } from '../assets/character.js';
 import { weaponModel, WEAPON_MODEL_IDS, type WeaponModelId } from '../assets/weapons.js';
 import { gameMaterials } from '../assets/shared.js';
+import { barnyardGrip, barnyardWeapon, onBarnyardWeaponsLoaded } from './barnyardWeapons.js';
+import { CREATURES, CreatureBody, creatureTemplate, onCreatureLoaded } from './creature.js';
 
 export function nameSprite(name: string): Sprite {
   const canvas = document.createElement('canvas');
@@ -71,24 +74,20 @@ let ghostMat: MeshStandardMaterial | null = null;
 type Pose = Partial<Record<BoneName, [number, number, number]>>;
 
 /**
- * A player in the world: the skinned pilot (assets/character.ts) with a
- * weapon in hand, jet flames, skis, and procedural animation driven by the
- * movement state: idle, run cycle, ski crouch with lean into turns, jet pose
- * with trailing legs, air tuck. Blends between poses so mode changes never
- * pop.
+ * The skinned pilot (assets/character.ts) with procedural animation driven by
+ * the movement state: idle, run cycle, ski crouch with lean into turns, jet
+ * pose with trailing legs, air tuck. Blends between poses so mode changes
+ * never pop. Classes without an animal yet (ADR-0003) use it.
  */
-export class Avatar {
+class PilotBody {
   readonly root: Group;
   readonly nozzles: Object3D[];
   private readonly bones: Record<BoneName, Bone>;
   private readonly skis: Object3D;
-  private readonly flames: Mesh[] = [];
-  private readonly flameMat: MeshBasicMaterial;
   private weapon: Group;
   private readonly rest = new Map<BoneName, [number, number, number]>();
   private phase = 0;
   private t = 0;
-  private flame = 0;
   private lastYaw = 0;
   private lean = 0;
   private crouch = 0;
@@ -96,48 +95,19 @@ export class Avatar {
   constructor(
     readonly team: 0 | 1,
     armor: ArmorClass,
-    name: string | null,
-    ghost = false,
+    ghost: Material | null,
   ) {
-    if (ghost && !ghostMat) {
-      ghostMat = new MeshStandardMaterial({
-        color: '#ffffff',
-        transparent: true,
-        opacity: 0.4,
-        depthWrite: false,
-        roughness: 0.5,
-      });
-    }
-    const p = pilot(gameMaterials, team, armor, {
-      ghost: ghost ? ghostMat : null,
-      shadows: !ghost,
-    });
+    const p = pilot(gameMaterials, team, armor, { ghost, shadows: !ghost });
     this.root = p.root;
     this.bones = p.bones;
     this.skis = p.skis;
     this.nozzles = p.nozzles;
     for (const [n, b] of Object.entries(this.bones))
       this.rest.set(n as BoneName, [b.rotation.x, b.rotation.y, b.rotation.z]);
-    this.flameMat = new MeshBasicMaterial({
-      color: team === 0 ? 0xffc06a : 0x8af0ff,
-      transparent: true,
-      opacity: 0.85,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
-    for (const n of this.nozzles) {
-      const f = new Mesh(FLAME, this.flameMat);
-      f.visible = false;
-      n.add(f);
-      this.flames.push(f);
-    }
     // Weapon in the right hand (setWeapon follows the snapshot's weapon).
     this.weapon = this.handModel('ringer');
-    if (name) this.root.add(nameSprite(name));
-    this.root.add(this.spot);
   }
 
-  private readonly spot = spotSprite();
   private weaponId: WeaponModelId = 'ringer';
 
   private handModel(id: WeaponModelId): Group {
@@ -148,17 +118,12 @@ export class Avatar {
     return w;
   }
 
-  /** Show the weapon this player holds. */
-  setWeapon(id: WeaponModelId): void {
-    if (id === this.weaponId) return;
+  /** Show the weapon this player holds (`force` rebuilds it, e.g. after models load). */
+  setWeapon(id: WeaponModelId, force = false): void {
+    if (id === this.weaponId && !force) return;
     this.weaponId = id;
     this.bones.foreR.remove(this.weapon);
     this.weapon = this.handModel(id);
-  }
-
-  /** Marked as spotted by our sensors (enemies only). */
-  setSpotted(on: boolean): void {
-    this.spot.visible = on;
   }
 
   /**
@@ -261,18 +226,150 @@ export class Avatar {
       bone.rotation.y = lerp(bone.rotation.y, target[1], k);
       bone.rotation.z = lerp(bone.rotation.z, target[2], k);
     }
-    this.flame += dt * 40;
-    for (let i = 0; i < this.flames.length; i++) {
-      const f = this.flames[i]!;
-      f.visible = jetting;
-      if (jetting) f.scale.set(1, 0.8 + 0.3 * Math.sin(this.flame + i * 2.1), 1);
-    }
     this.skis.visible = skiing;
   }
 
   dispose(): void {
     this.root.traverse((o) => {
       if (o instanceof Mesh && o.geometry !== FLAME) o.geometry.dispose();
+    });
+  }
+}
+
+/**
+ * A player in the world: a body (the class's animal once it has loaded, the
+ * pilot otherwise) plus what every body shares: name tag, spotted marker, jet
+ * flames on the body's nozzles and the held weapon. `root` never changes, so
+ * callers can place it while the body underneath swaps from pilot to animal.
+ */
+export class Avatar {
+  readonly root = new Group();
+  private body: PilotBody | CreatureBody;
+  private readonly flameMat: MeshBasicMaterial;
+  private flames: Mesh[] = [];
+  private flame = 0;
+  private readonly spot = spotSprite();
+  private weaponId: WeaponModelId = 'ringer';
+  private creatureWeapon: Group | null = null;
+  private readonly ghost: Material | null;
+  private readonly unsubscribe: () => void;
+  private readonly unsubscribeWeapons: () => void;
+
+  constructor(
+    readonly team: 0 | 1,
+    private readonly armor: ArmorClass,
+    name: string | null,
+    ghost = false,
+  ) {
+    if (ghost && !ghostMat) {
+      ghostMat = new MeshStandardMaterial({
+        color: '#ffffff',
+        transparent: true,
+        opacity: 0.4,
+        depthWrite: false,
+        roughness: 0.5,
+      });
+    }
+    this.ghost = ghost ? ghostMat : null;
+    this.flameMat = new MeshBasicMaterial({
+      color: team === 0 ? 0xffc06a : 0x8af0ff,
+      transparent: true,
+      opacity: 0.85,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    this.body = this.makeBody();
+    this.mount();
+    if (name) this.root.add(nameSprite(name));
+    this.root.add(this.spot);
+    this.unsubscribeWeapons = onBarnyardWeaponsLoaded(() => {
+      if (this.body instanceof CreatureBody) this.setCreatureWeapon(this.weaponId);
+      else this.body.setWeapon(this.weaponId, true);
+    });
+    this.unsubscribe = onCreatureLoaded(() => {
+      if (this.body instanceof CreatureBody || !creatureTemplate(this.armor)) return;
+      this.root.remove(this.body.root);
+      this.body.dispose();
+      this.body = this.makeBody();
+      this.mount();
+    });
+  }
+
+  private makeBody(): PilotBody | CreatureBody {
+    const tpl = creatureTemplate(this.armor);
+    const spec = CREATURES[this.armor];
+    if (tpl && spec)
+      return new CreatureBody(tpl, spec, this.team, {
+        ghost: this.ghost,
+        shadows: !this.ghost,
+      });
+    return new PilotBody(this.team, this.armor, this.ghost);
+  }
+
+  /** Add the body, its flames and (for animals) the held weapon. */
+  private mount(): void {
+    this.root.add(this.body.root);
+    this.flames = this.body.nozzles.map((n) => {
+      const f = new Mesh(FLAME, this.flameMat);
+      f.visible = false;
+      n.add(f);
+      return f;
+    });
+    this.creatureWeapon = null;
+    if (this.body instanceof CreatureBody) this.setCreatureWeapon(this.weaponId);
+    else this.body.setWeapon(this.weaponId);
+  }
+
+  private setCreatureWeapon(id: WeaponModelId): void {
+    if (!(this.body instanceof CreatureBody)) return;
+    if (this.creatureWeapon) this.body.hand.remove(this.creatureWeapon);
+    const w = handTemplate(id, this.team).clone();
+    // The grip sits in the hand (barnyard models; the recipes keep their origin).
+    const grip = barnyardGrip(id);
+    if (grip) w.position.copy(grip).negate();
+    this.body.hand.add(w);
+    this.creatureWeapon = w;
+  }
+
+  get nozzles(): Object3D[] {
+    return this.body.nozzles;
+  }
+
+  /** Show the weapon this player holds. */
+  setWeapon(id: WeaponModelId): void {
+    if (id === this.weaponId) return;
+    this.weaponId = id;
+    if (this.body instanceof CreatureBody) this.setCreatureWeapon(id);
+    else this.body.setWeapon(id);
+  }
+
+  /** Marked as spotted by our sensors (enemies only). */
+  setSpotted(on: boolean): void {
+    this.spot.visible = on;
+  }
+
+  /** A one-off reaction (animals only; the pilot has none). */
+  emote(name: 'hit' | 'taunt' | 'victory'): void {
+    if (this.body instanceof CreatureBody) this.body.emote(name);
+  }
+
+  /** Pose for this frame. `vel` is the world velocity (m/s); yaw faces -Z at 0. */
+  pose(yaw: number, mode: MoveMode, vel: { x: number; y: number; z: number }, dt: number): void {
+    this.body.pose(yaw, mode, vel, dt);
+    const jetting = mode === MoveMode.Jetting;
+    this.flame += dt * 40;
+    for (let i = 0; i < this.flames.length; i++) {
+      const f = this.flames[i]!;
+      f.visible = jetting;
+      if (jetting) f.scale.set(1, 0.8 + 0.3 * Math.sin(this.flame + i * 2.1), 1);
+    }
+  }
+
+  dispose(): void {
+    this.unsubscribe();
+    this.unsubscribeWeapons();
+    this.body.dispose();
+    this.root.traverse((o) => {
       if (o instanceof Sprite) {
         o.material.map?.dispose();
         o.material.dispose();
@@ -289,6 +386,8 @@ export class Avatar {
  */
 const handTemplates = new Map<string, Group>();
 function handTemplate(id: WeaponModelId, team: 0 | 1): Group {
+  const loaded = barnyardWeapon(id);
+  if (loaded) return loaded;
   const key = `${id}/${team}`;
   let t = handTemplates.get(key);
   if (!t) {

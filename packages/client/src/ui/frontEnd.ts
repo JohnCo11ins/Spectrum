@@ -145,7 +145,7 @@ export class FrontEnd {
       class: 'ui-item ui-input',
       type: 'text',
       maxlength: '20',
-      placeholder: 'Pilot name',
+      placeholder: 'Your name',
       value: ctx.name,
       spellcheck: 'false',
     });
@@ -162,8 +162,8 @@ export class FrontEnd {
       root: h(
         'div',
         { class: 'fe-screen fe-main' },
-        h('div', { class: 'fe-logo', text: 'SPECTRUM' }),
-        h('div', { class: 'fe-sub', text: 'Jetpack Capture the Flag' }),
+        h('div', { class: 'fe-logo', text: 'CLUCKSTORM' }),
+        h('div', { class: 'fe-sub', text: 'Barnyard Jetpack Brawl · Capture the Golden Egg' }),
         h(
           'div',
           { class: 'fe-card' },
@@ -266,7 +266,7 @@ export class FrontEnd {
           ),
           h('p', {
             class: 'fe-note',
-            text: 'Take the enemy flag to your own flag stand. Destroy their generator to cut power to turrets and stations; repair yours with the Patch Beam.',
+            text: "Steal the enemy's golden egg and bring it to your own nest. Destroy their generator to cut power to turrets and stations; repair yours with the Watering Can.",
           }),
           btn('Back', () => this.stack.pop()),
         ),

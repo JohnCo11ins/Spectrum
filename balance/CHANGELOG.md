@@ -4,6 +4,19 @@ Every balance change ships as a data-table change in `balance/*.csv` (exported w
 `npm run balance:export`), with one line here. Newest first. Evidence is the telemetry report
 (`npm run report:telemetry`) or a playtest.
 
+## Cluckstorm (ADR-0003)
+
+Each animal gets its own strength and weakness. The time-to-kill bands in `balance/report.md` hold:
+every carried weapon still kills a Pig in 0.5–6 s.
+
+- **Chicken** (Light): grenades 3 → 4, takeExplosive 1.1 → 1.15.
+- **Pig** (Medium): health 110 → 115, grenades 4 → 3, takeBullet 1 → 0.9, takeEnergy 1 → 1.15.
+- **Cow** (Heavy): health 165 → 170, grenades 5 → 4, takeExplosive 0.9 → 0.85.
+- Movement (DT_ArmorMovement) is unchanged: the route-timer lines and the time-trial ghosts are
+  built on it, and its light-to-heavy spread already fits the three animals.
+- Evidence: none yet. This is a design pass for the retheme, to be checked against telemetry from
+  the first farm playtest.
+
 ## Sprint 7
 
 - New sheet `vehicles.csv`: Skimmer, Swift, Ferry. First-pass numbers (GDD 3, Vehicles).

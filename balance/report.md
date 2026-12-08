@@ -9,25 +9,25 @@ hits deal between `splashMinScale` and 100% of the damage depending on distance.
 
 Target: every carried weapon kills a Medium with direct hits in 0.5–6 s (**out of band** marks one that does not). Grenades and turrets are outside the band.
 
-| Weapon | Type | Damage | Refire (s) | Light (75 hp) | Medium (110 hp) | Heavy (165 hp) | Notes |
+| Weapon | Type | Damage | Refire (s) | Light (75 hp) | Medium (115 hp) | Heavy (170 hp) | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Ringer | explosive | 50 | 1.1 | 2 hits · 1.1 s | 3 hits · 2.2 s | 4 hits · 3.3 s |  |
-| Buzzline | bullet | 7 | 0.1 | 11 hits · 0.8 s | 16 hits · 1.3 s | 21 hits · 1.7 s |  |
+| Buzzline | bullet | 7 | 0.1 | 11 hits · 0.8 s | 19 hits · 1.5 s | 22 hits · 1.8 s |  |
 | Bouncer | explosive | 45 | 0.8 | 2 hits · 0.8 s | 3 hits · 1.6 s | 5 hits · 3.2 s |  |
 | BigThump | explosive | 100 | 2 | 1 hit · 0 s | 2 hits · 2 s | 2 hits · 2 s |  |
 | HandGrenade | explosive | 60 | 0.8 | 2 hits · 0.8 s | 2 hits · 0.8 s | 4 hits · 2.3 s |  |
-| BaseTurretBolt | energy | 12 | 0.5 | 7 hits · 3 s | 10 hits · 4.5 s | 14 hits · 6.5 s |  |
-| MiniTurretBolt | energy | 7 | 0.3 | 11 hits · 3.3 s | 16 hits · 5 s | 24 hits · 7.7 s |  |
+| BaseTurretBolt | energy | 12 | 0.5 | 7 hits · 3 s | 9 hits · 4 s | 15 hits · 7 s |  |
+| MiniTurretBolt | energy | 7 | 0.3 | 11 hits · 3.3 s | 15 hits · 4.7 s | 25 hits · 8 s |  |
 | Sizzler | energy | 16 | 0.9 | 5 hits · 1 s | 7 hits · 1.8 s | 11 hits · 2.8 s | 3-round burst |
 | Longshot | energy | 80 | 1.2 | 1 hit · 0 s | 2 hits · 1.2 s | 3 hits · 2.4 s | full charge (40 energy) |
 | Seeker | explosive | 50 | 3 | 2 hits · 3 s | 3 hits · 6 s | 4 hits · 9 s | homing 45°/s |
-| Pip | energy | 14 | 0.3 | 6 hits · 1.3 s | 8 hits · 1.8 s | 12 hits · 2.8 s |  |
-| Zapper | energy | 35 | 0.8 | 3 hits · 1.7 s | 4 hits · 2.5 s | 5 hits · 3.3 s |  |
-| Grinder | bullet | 8 | 0.1 | 10 hits · 1.2 s | 14 hits · 1.4 s | 18 hits · 1.6 s | 0.8 s spin-up |
-| Shove | explosive | 8 | 0.8 | 9 hits · 6 s | 14 hits · 9.8 s | 23 hits · 16.5 s |  |
-| Fizzle | energy | 15 | 0.8 | 5 hits · 3 s | 8 hits · 5.3 s | 11 hits · 7.5 s | drains 60 energy |
+| Pip | energy | 14 | 0.3 | 6 hits · 1.3 s | 8 hits · 1.8 s | 13 hits · 3 s |  |
+| Zapper | energy | 35 | 0.8 | 3 hits · 1.7 s | 3 hits · 1.7 s | 5 hits · 3.3 s |  |
+| Grinder | bullet | 8 | 0.1 | 10 hits · 1.2 s | 16 hits · 1.5 s | 19 hits · 1.7 s | 0.8 s spin-up |
+| Shove | explosive | 8 | 0.8 | 9 hits · 6 s | 15 hits · 10.5 s | 25 hits · 18 s |  |
+| Fizzle | energy | 15 | 0.8 | 5 hits · 3 s | 7 hits · 4.5 s | 12 hits · 8.3 s | drains 60 energy |
 | Tripwire | explosive | 75 | 1 | 1 hit · 0 s | 2 hits · 1 s | 3 hits · 2 s | mine, 4 m trigger |
-| SwiftBlaster | energy | 12 | 0.2 | 7 hits · 1 s | 10 hits · 1.5 s | 14 hits · 2.2 s |  |
+| SwiftBlaster | energy | 12 | 0.2 | 7 hits · 1 s | 9 hits · 1.3 s | 15 hits · 2.3 s |  |
 | FerryCannon | explosive | 40 | 0.8 | 2 hits · 0.8 s | 3 hits · 1.6 s | 5 hits · 3.2 s |  |
 | Roadkill | bullet | 50 | 0 | 2 hits · 0 s | 3 hits · 0 s | 3 hits · 0 s |  |
 | VehicleBlast | explosive | 60 | 0 | 2 hits · 0 s | 2 hits · 0 s | 4 hits · 0.1 s |  |
