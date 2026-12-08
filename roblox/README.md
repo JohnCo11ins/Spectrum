@@ -4,7 +4,8 @@ A farm-themed jetpack shooter on Roblox with six modes: Last Hen Standing (battl
 King of the Haystack, Barnyard Brawl (free-for-all), Pen Fight (4v4), Big Pen Fight (8v8) and
 Golden Egg Heist (capture the flag). You play as a Chicken, Pig or Cow. Every round grows a new
 farm from a seed, with its own time of day and weather. The design is in
-[docs/DESIGN.md](docs/DESIGN.md).
+[docs/DESIGN.md](docs/DESIGN.md); the state of the work and next steps are in
+[docs/HANDOFF.md](docs/HANDOFF.md).
 
 Written in TypeScript with [roblox-ts](https://roblox-ts.com), which compiles to Luau, and
 synced into Roblox Studio with [Rojo](https://rojo.space).
