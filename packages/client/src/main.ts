@@ -994,7 +994,18 @@ if (routePanel) {
   routePanel.refreshBoard();
 }
 const signInError = services?.takeRedirect() ?? null;
-const serverUrl = params.get('server') ?? (services ? '' : settings.server || defaultServer);
+/**
+ * The public site (HTTPS, not a local or LAN address) has no dedicated server of its own, and
+ * HTTPS pages may not open ws:// sockets: there, play is hosting a match or practice, unless a
+ * wss:// server is given.
+ */
+const publicSite = location.protocol === 'https:' && !isLocalHost(location.hostname);
+const savedServer = publicSite
+  ? settings.server?.startsWith('wss://')
+    ? settings.server
+    : ''
+  : settings.server || defaultServer;
+const serverUrl = params.get('server') ?? (services ? '' : savedServer);
 const joining = (() => {
   const p = pendingJoin();
   return services && p && p.address === serverUrl ? p : null;
@@ -1053,7 +1064,8 @@ function setMap(id: string): void {
  */
 function connect(): void {
   // Online and not picked through the services: wait in the menu (no server to talk to yet).
-  if (services && !serverUrl && !hostCode && !joinCode) return;
+  // No server to talk to (online and not picked yet, or the public site): wait in the menu.
+  if (!serverUrl && !hostCode && !joinCode) return;
   const ticketFor = joining && !hostCode && !joinCode ? joining : null;
   let dial: Dialer | undefined;
   if (hostCode) {
@@ -1199,6 +1211,7 @@ const frontEnd = new FrontEnd(settings, {
   server: serverUrl,
   build: `v${BUILD_VERSION}`,
   online: !!services,
+  hostOnly: publicSite && !serverUrl && !services && !hostCode && !joinCode,
   invite: inviteUrl || undefined,
   joining: joinCode || undefined,
   bindings: controls.bindings,

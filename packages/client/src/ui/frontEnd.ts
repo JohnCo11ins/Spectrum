@@ -131,6 +131,8 @@ export class FrontEnd {
       build: string;
       /** Online services configured (sign-in, browser, quick play). */
       online?: boolean;
+      /** No server to join (the public site): play means hosting a match or practice. */
+      hostOnly?: boolean;
       /** This browser hosts the match: the link friends open to join. */
       invite?: string;
       /** Joining a match a friend's browser hosts: its invite code. */
@@ -172,17 +174,20 @@ export class FrontEnd {
           ctx.joining
             ? h('div', { class: 'fe-note', text: `Joining a friend's match (code ${ctx.joining})` })
             : null,
-          ctx.offline || ctx.online || ctx.invite || ctx.joining
+          ctx.offline || ctx.online || ctx.invite || ctx.joining || ctx.hostOnly
             ? null
             : h('label', { class: 'fe-field' }, h('span', { text: 'Server' }), this.serverInput),
-          ctx.online && !ctx.server && !ctx.invite && !ctx.joining
+          (ctx.online && !ctx.server && !ctx.invite && !ctx.joining) ||
+            (ctx.hostOnly && !ctx.offline)
             ? null
             : btn(
                 ctx.offline ? 'Practice' : 'Play',
                 () => this.play(),
                 ctx.invite || ctx.joining || (!ctx.online && ctx.tutorialDone) ? 'primary' : '',
               ),
-          ctx.invite || ctx.joining ? null : btn('Host a match', () => this.onHost()),
+          ctx.invite || ctx.joining
+            ? null
+            : btn('Host a match', () => this.onHost(), ctx.hostOnly ? 'primary' : ''),
           btn(ctx.offline ? 'Play online' : 'Practice offline', () => this.onPractice()),
           h(
             'div',
