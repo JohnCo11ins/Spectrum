@@ -30,9 +30,12 @@ if (!name || !rigged || !/^char_[a-z0-9_]+$/.test(name)) {
 /** Bone the jetpack follows; arms, shoulders and hands lose it. */
 const PACK_BONE = 'Spine';
 const LIMB = /Shoulder|Arm|ForeArm|Hand/;
-/** Behind the body (the model faces +Z) and above the hips, in model metres. */
-const PACK_Z = -0.2;
-const PACK_MIN_Y = 0.45;
+/**
+ * Behind the body (the model faces +Z) and above the hips, as fractions of the
+ * model's height (tuned on the 1.7 m Chicken: 0.2 m behind, 0.45 m up).
+ */
+const PACK_Z = -0.2 / 1.7;
+const PACK_MIN_Y = 0.45 / 1.7;
 const TEXTURE_SIZE = 1024;
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
@@ -93,6 +96,9 @@ let rebound = 0;
 for (const mesh of root.listMeshes())
   for (const prim of mesh.listPrimitives()) {
     const pos = prim.getAttribute('POSITION')!;
+    const height = pos.getMax([])[1]! - pos.getMin([])[1]!;
+    const packZ = PACK_Z * height;
+    const packMinY = PACK_MIN_Y * height;
     const J = prim.getAttribute('JOINTS_0')!;
     const W = prim.getAttribute('WEIGHTS_0')!;
     const p: number[] = [];
@@ -100,7 +106,7 @@ for (const mesh of root.listMeshes())
     const w: number[] = [];
     for (let i = 0; i < pos.getCount(); i++) {
       pos.getElement(i, p);
-      if (p[2]! > PACK_Z || p[1]! < PACK_MIN_Y) continue;
+      if (p[2]! > packZ || p[1]! < packMinY) continue;
       J.getElement(i, j);
       W.getElement(i, w);
       // Any weight on a limb bone moves to the pack bone; the head keeps its share.

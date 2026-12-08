@@ -90,6 +90,7 @@ import { Controls } from './input/controls.js';
 import { LocalPlayer } from './player/localPlayer.js';
 import { CameraRig } from './player/cameraRig.js';
 import { Avatar, prewarmHandModels } from './render/avatar.js';
+import { loadCreatures } from './render/creature.js';
 import { Particles } from './render/particles.js';
 import { WindAudio } from './audio/wind.js';
 import { AudioEngine } from './audio/engine.js';
@@ -358,6 +359,8 @@ let lockedOn = false;
 const menu = new LoadoutMenu();
 // Third-person weapon models are built now, not mid-match when someone switches.
 prewarmHandModels();
+// The animals load in the background; avatars swap from the pilot as each arrives.
+void loadCreatures();
 const teamNames = () => [
   map.def.bases.find((b) => b.team === 0)?.name ?? 'Sunflare',
   map.def.bases.find((b) => b.team === 1)?.name ?? 'Tidewave',

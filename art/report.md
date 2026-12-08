@@ -122,4 +122,4 @@ Rendered at 48 kHz from the recipes in `packages/client/src/audio/sounds.ts`.
 | `visor` | `#bff6ff` |  | helmet visor |
 | `hazard` | `#ff2bd6` |  | hazards only (out of bounds, danger) |
 
-Imported files: char_chicken.glb.
+Imported files: char_chicken.glb, char_cow.glb, char_pig.glb.

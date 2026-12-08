@@ -1,0 +1,367 @@
+import {
+  AnimationMixer,
+  CanvasTexture,
+  Group,
+  LoopOnce,
+  LoopRepeat,
+  Mesh,
+  Object3D,
+  Quaternion,
+  SRGBColorSpace,
+  SkinnedMesh,
+  Vector3,
+  type AnimationAction,
+  type AnimationClip,
+  type Bone,
+  type Material,
+  type MeshStandardMaterial,
+  type Texture,
+} from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { MoveMode, type ArmorClass } from '@spectrum/core';
+import { TEAM_COLORS } from '../assets/swatches.js';
+
+/**
+ * Cluckstorm animals (ADR-0003): rigged, textured glTF characters made with
+ * Meshy and packed by tools/character-import.ts. Clips come with the file
+ * (idle, run, runGun, fall, hit, death, victory, taunt); on top of them this
+ * adds what a clip library can't know about: the weapon arm aimed forward, a
+ * ski crouch, a jet lean, banking into turns, and squash and stretch.
+ */
+
+export interface CreatureSpec {
+  url: string;
+  /** Model metres to world metres. */
+  scale: number;
+  /** Jet nozzles in model space (metres; the model faces +Z). */
+  nozzles: [number, number, number][];
+}
+
+/** Which animal plays which class. Classes without one keep the pilot. */
+export const CREATURES: Partial<Record<ArmorClass, CreatureSpec>> = {
+  // Heights in game: Chicken 1.6 m, Pig 1.85 m, Cow 2.2 m.
+  Light: {
+    url: new URL('../../../../art/import/char_chicken.glb', import.meta.url).href,
+    scale: 0.95,
+    nozzles: [
+      [0.46, 0.5, -0.31],
+      [-0.46, 0.5, -0.31],
+    ],
+  },
+  Medium: {
+    url: new URL('../../../../art/import/char_pig.glb', import.meta.url).href,
+    scale: 1,
+    nozzles: [
+      [0.5, 0.65, -0.37],
+      [-0.5, 0.65, -0.37],
+    ],
+  },
+  Heavy: {
+    url: new URL('../../../../art/import/char_cow.glb', import.meta.url).href,
+    scale: 1.05,
+    nozzles: [
+      [0.51, 0.84, -0.42],
+      [-0.51, 0.84, -0.42],
+    ],
+  },
+};
+
+interface Template {
+  scene: Group;
+  clips: AnimationClip[];
+  /** Base colour map recoloured per team (the jetpack's teal becomes the team colour). */
+  maps: [Texture | null, Texture | null];
+}
+
+const templates = new Map<ArmorClass, Template>();
+const listeners = new Set<() => void>();
+
+export function creatureTemplate(armor: ArmorClass): Template | null {
+  return templates.get(armor) ?? null;
+}
+
+/** Called once each time an animal finishes loading (avatars swap bodies). */
+export function onCreatureLoaded(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/** Load every animal in the background. Failures keep the pilot for that class. */
+export function loadCreatures(): Promise<void> {
+  const loader = new GLTFLoader();
+  return Promise.all(
+    (Object.entries(CREATURES) as [ArmorClass, CreatureSpec][]).map(async ([armor, spec]) => {
+      try {
+        const gltf = await loader.loadAsync(spec.url);
+        let base: MeshStandardMaterial | null = null;
+        gltf.scene.traverse((o) => {
+          if (o instanceof Mesh) {
+            o.castShadow = true;
+            base ??= o.material as MeshStandardMaterial;
+          }
+        });
+        const map = (base as MeshStandardMaterial | null)?.map ?? null;
+        templates.set(armor, {
+          scene: gltf.scene,
+          clips: gltf.animations,
+          maps: [teamMap(map, 0), teamMap(map, 1)],
+        });
+        for (const fn of listeners) fn();
+      } catch (err) {
+        console.warn(`creature ${armor} failed to load`, err);
+      }
+    }),
+  ).then(() => undefined);
+}
+
+/** Recolour teal pixels (the jetpack) to a team colour, keeping their shading. */
+function teamMap(src: Texture | null, team: 0 | 1): Texture | null {
+  const img = src?.image as CanvasImageSource & { width: number; height: number };
+  if (!src || !img?.width || typeof document === 'undefined') return src;
+  const c = document.createElement('canvas');
+  c.width = img.width;
+  c.height = img.height;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (!g) return src;
+  g.drawImage(img, 0, 0);
+  const data = g.getImageData(0, 0, c.width, c.height);
+  const px = data.data;
+  const hex = TEAM_COLORS[team];
+  const tr = parseInt(hex.slice(1, 3), 16);
+  const tg = parseInt(hex.slice(3, 5), 16);
+  const tb = parseInt(hex.slice(5, 7), 16);
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i]!;
+    const gr = px[i + 1]!;
+    const b = px[i + 2]!;
+    const max = Math.max(r, gr, b);
+    const min = Math.min(r, gr, b);
+    if (max < 24 || max - min < 0.25 * max) continue; // greys, whites, near-black
+    // Teal: green and blue both well above red.
+    if (!(gr > r * 1.35 && b > r * 1.2 && Math.abs(gr - b) < 0.45 * max)) continue;
+    const lum = (0.3 * r + 0.59 * gr + 0.11 * b) / 255;
+    const k = Math.min(1.6, lum * 2.6);
+    px[i] = Math.min(255, tr * k);
+    px[i + 1] = Math.min(255, tg * k);
+    px[i + 2] = Math.min(255, tb * k);
+  }
+  g.putImageData(data, 0, 0);
+  const t = new CanvasTexture(c);
+  t.flipY = src.flipY;
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = src.anisotropy;
+  return t;
+}
+
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+const X = new Vector3(1, 0, 0);
+const Z = new Vector3(0, 0, 1);
+/** Upper weapon arm: forward, a little down and in (the right hand is on -X). */
+const ARM_DIR = new Vector3(0.25, -0.35, 1).normalize();
+const tq = new Quaternion();
+const pq = new Quaternion();
+const iq = new Quaternion();
+const va = new Vector3();
+const vb = new Vector3();
+
+type Clip = 'idle' | 'run' | 'runGun' | 'fall' | 'hit' | 'death' | 'victory' | 'taunt';
+
+/** One animal in the world. The caller owns placement; this owns the pose. */
+export class CreatureBody {
+  readonly root = new Group();
+  readonly nozzles: Object3D[] = [];
+  /** Where the held weapon goes (follows the right hand, faces forward). */
+  readonly hand = new Object3D();
+  private readonly model: Object3D;
+  private readonly inner = new Group();
+  private readonly mixer: AnimationMixer;
+  private readonly actions = new Map<string, AnimationAction>();
+  private readonly bones = new Map<string, Bone>();
+  private current: AnimationAction | null = null;
+  private oneShot: AnimationAction | null = null;
+  private lastYaw = 0;
+  private lean = 0;
+  private crouch = 0;
+  private jet = 0;
+  private squash = 0;
+  private squashV = 0;
+  private wasAir = false;
+  private fallSpeed = 0;
+  private readonly ownMaterials: Material[] = [];
+
+  constructor(
+    tpl: Template,
+    readonly spec: CreatureSpec,
+    team: 0 | 1,
+    opts: { ghost?: Material | null; shadows?: boolean } = {},
+  ) {
+    this.model = cloneSkinned(tpl.scene);
+    this.model.traverse((o) => {
+      if (o instanceof SkinnedMesh || o instanceof Mesh) {
+        o.castShadow = opts.shadows !== false;
+        o.frustumCulled = false; // bounds don't follow the skeleton
+        if (opts.ghost) o.material = opts.ghost;
+        else if (tpl.maps[team]) {
+          const m = (o.material as MeshStandardMaterial).clone();
+          m.map = tpl.maps[team];
+          o.material = m;
+          this.ownMaterials.push(m);
+        }
+      }
+      if ((o as Bone).isBone) this.bones.set(o.name, o as Bone);
+    });
+    this.inner.add(this.model);
+    this.inner.scale.setScalar(spec.scale);
+    // The model faces +Z; game yaw 0 faces -Z.
+    this.inner.rotation.y = Math.PI;
+    this.root.add(this.inner);
+    this.mixer = new AnimationMixer(this.model);
+    for (const clip of tpl.clips) this.actions.set(clip.name, this.mixer.clipAction(clip));
+    // Nozzles ride the upper spine (where the jetpack is bound).
+    const spine = this.bones.get('Spine');
+    this.model.updateMatrixWorld(true);
+    for (const [x, y, z] of spec.nozzles) {
+      const n = new Object3D();
+      n.position.set(x, y, z);
+      this.model.add(n);
+      spine?.attach(n);
+      this.nozzles.push(n);
+    }
+    (this.bones.get('RightHand') ?? this.model).add(this.hand);
+    this.play('idle', 0);
+  }
+
+  private play(name: Clip, fade = 0.2, speed = 1): void {
+    const a = this.actions.get(name);
+    if (!a) return;
+    a.timeScale = speed;
+    if (a === this.current) return;
+    a.reset().setLoop(LoopRepeat, Infinity).fadeIn(fade).play();
+    this.current?.fadeOut(fade);
+    this.current = a;
+  }
+
+  /** A one-off clip over the current state (hit, taunt, victory). */
+  emote(name: 'hit' | 'taunt' | 'victory'): void {
+    const a = this.actions.get(name);
+    if (!a) return;
+    this.oneShot?.fadeOut(0.1);
+    a.reset().setLoop(LoopOnce, 1).fadeIn(0.08).play();
+    a.clampWhenFinished = false;
+    a.weight = name === 'hit' ? 0.7 : 1;
+    this.oneShot = a;
+  }
+
+  /** Rotate a bone about a model-space axis (rig axes differ per bone; this doesn't care). */
+  private bend(name: string, axis: Vector3, angle: number): void {
+    const b = this.bones.get(name);
+    if (!b || angle === 0) return;
+    const parent = b.parent!;
+    parent.getWorldQuaternion(pq);
+    this.model.getWorldQuaternion(iq);
+    // parent rotation relative to the model
+    pq.premultiply(iq.invert());
+    tq.setFromAxisAngle(axis, angle);
+    // local' = P^-1 * R * P * local
+    const pinv = iq.copy(pq).invert();
+    b.quaternion.premultiply(pq).premultiply(tq).premultiply(pinv);
+    b.updateMatrixWorld(true);
+  }
+
+  /** Turn a bone so it points along `dir` (model space), keeping its twist. */
+  private aim(name: string, child: string, dir: Vector3, k: number): void {
+    const b = this.bones.get(name);
+    const c = this.bones.get(child);
+    if (!b || !c || k <= 0) return;
+    this.model.updateMatrixWorld(true);
+    this.model.worldToLocal(b.getWorldPosition(va));
+    this.model.worldToLocal(c.getWorldPosition(vb));
+    vb.sub(va).normalize();
+    const axis = va.crossVectors(vb, dir);
+    const s = axis.length();
+    if (s < 1e-4) return;
+    this.bend(name, axis.divideScalar(s), Math.asin(Math.min(1, s)) * k);
+  }
+
+  pose(yaw: number, mode: MoveMode, vel: { x: number; y: number; z: number }, dt: number): void {
+    this.root.rotation.y = yaw;
+    const jetting = mode === MoveMode.Jetting;
+    const skiing = mode === MoveMode.Skiing;
+    const walking = mode === MoveMode.Walking;
+    const speed = Math.hypot(vel.x, vel.z);
+    const fwd = vel.x * -Math.sin(yaw) + vel.z * -Math.cos(yaw);
+    let dyaw = yaw - this.lastYaw;
+    dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    this.lastYaw = yaw;
+    const turn = dt > 0 ? dyaw / dt : 0;
+    const k = 1 - Math.pow(0.002, dt);
+
+    // Base clip from the movement state.
+    if (walking && speed > 0.6) this.play('runGun', 0.15, Math.max(0.6, Math.min(1.8, speed / 7)));
+    else if (walking) this.play('idle', 0.25);
+    else if (skiing) this.play('idle', 0.25, 0.5);
+    else this.play('fall', 0.2);
+    if (this.oneShot && !this.oneShot.isRunning()) this.oneShot = null;
+    this.mixer.update(dt);
+
+    // Squash on landing, stretch on take-off.
+    const air = !walking && !skiing;
+    if (air) this.fallSpeed = Math.max(0, -vel.y);
+    if (this.wasAir && !air) this.squashV -= Math.min(6, this.fallSpeed * 0.25);
+    if (!this.wasAir && jetting) this.squashV += 2;
+    this.wasAir = air;
+    this.squashV += (-this.squash * 180 - this.squashV * 14) * dt;
+    this.squash += this.squashV * dt;
+    const sq = Math.max(-0.3, Math.min(0.3, this.squash));
+    this.inner.scale.set(
+      this.spec.scale * (1 - sq * 0.5),
+      this.spec.scale * (1 + sq),
+      this.spec.scale * (1 - sq * 0.5),
+    );
+
+    // Procedural layers over the clip.
+    const leanTarget = skiing || jetting ? Math.max(-0.5, Math.min(0.5, -turn * speed * 0.012)) : 0;
+    this.lean = lerp(this.lean, leanTarget, k * 0.6);
+    const tuck = skiing ? 0.6 + Math.min(1, speed / 60) * 0.4 : 0;
+    this.crouch = lerp(this.crouch, tuck, k);
+    this.jet = lerp(this.jet, jetting ? Math.min(1, Math.max(0.3, fwd / 40)) : 0, k);
+    this.inner.rotation.z = this.lean;
+    this.inner.position.y = -0.22 * this.crouch * this.spec.scale;
+    const c = this.crouch;
+    if (c > 0.01) {
+      this.bend('Spine01', X, 0.35 * c);
+      this.bend('LeftUpLeg', X, -0.9 * c);
+      this.bend('RightUpLeg', X, -0.9 * c);
+      this.bend('LeftLeg', X, 1.4 * c);
+      this.bend('RightLeg', X, 1.4 * c);
+      this.bend('LeftFoot', X, -0.5 * c);
+      this.bend('RightFoot', X, -0.5 * c);
+    }
+    if (this.jet > 0.01) {
+      this.bend('Spine01', X, 0.4 * this.jet);
+      this.bend('LeftUpLeg', X, 0.5 * this.jet);
+      this.bend('RightUpLeg', X, 0.35 * this.jet);
+    }
+    // Weapon arm: upper arm forward and a little in, forearm straight ahead.
+    const aimK = this.oneShot ? 0.3 : 1;
+    this.aim('RightArm', 'RightForeArm', ARM_DIR, aimK);
+    this.aim('RightForeArm', 'RightHand', Z, aimK);
+    // The weapon faces the body's forward whatever the hand's roll, at world scale
+    // (the armature is in centimetres).
+    const parent = this.hand.parent!;
+    parent.updateWorldMatrix(true, false);
+    parent.getWorldQuaternion(pq);
+    this.root.getWorldQuaternion(tq);
+    this.hand.quaternion.copy(pq.invert().multiply(tq));
+    parent.getWorldScale(va);
+    this.root.getWorldScale(vb);
+    this.hand.scale.set(vb.x / va.x, vb.y / va.y, vb.z / va.z);
+  }
+
+  dispose(): void {
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.model);
+    for (const m of this.ownMaterials) m.dispose();
+  }
+}
