@@ -171,6 +171,8 @@ interface DebugHandle {
   mapChanges: number;
   /** Vehicles drawn, and the seat we sit in (vid -1 on foot). */
   vehicles: { count: number; vid: number; slot: number; kind: number; menuOpen: boolean };
+  /** Tests: point the view at the nearest live enemy (centre of mass); its id, or -1. */
+  aimAtNearest: () => number;
   /** Online play (Sprint 8): team, chat lines (text), voice peers' connection states, range. */
   online: {
     team: number;
@@ -219,6 +221,7 @@ const debug: DebugHandle = {
   mapChanges: 0,
   vehicles: { count: 0, vid: -1, slot: 0, kind: -1, menuOpen: false },
   flags,
+  aimAtNearest: () => -1,
 };
 window.__spectrum = debug;
 addEventListener('error', (e) => debug.errors.push(String(e.message)));
@@ -547,6 +550,17 @@ function onShots(shots: readonly Shot[]): void {
 }
 const muzzle = new Vector3();
 const traceEnd = new Vector3();
+const dmgAt = new Vector3();
+/** Float a damage number over the player we hit (if they're on screen). */
+function showDamage(victim: number, dmg: number, direct: boolean, kill: boolean): void {
+  if (!players.position(victim, dmgAt)) return;
+  dmgAt.y += 2.2;
+  dmgAt.project(camera);
+  if (dmgAt.z > 1 || Math.abs(dmgAt.x) > 1 || Math.abs(dmgAt.y) > 1) return;
+  const x = (dmgAt.x * 0.5 + 0.5) * innerWidth + (Math.random() - 0.5) * 24;
+  const y = (-dmgAt.y * 0.5 + 0.5) * innerHeight;
+  hud.damageNumber(dmg, x, y, direct, kill);
+}
 const eventPos = new Vector3();
 
 function onGameEvent(e: GameEvent): void {
@@ -569,6 +583,7 @@ function onGameEvent(e: GameEvent): void {
       if (e.a === me && e.v !== me) {
         sound.play('sfx_ui_hit');
         hud.hit(false, e.direct);
+        if (e.v < VEHICLE_ID_BASE) showDamage(e.v, e.dmg, e.direct, false);
         debug.combat.hits++;
         rangeHud.hit(
           e.dmg,
@@ -904,6 +919,31 @@ if (look && look.length === 2 && look.every(Number.isFinite)) {
   controls.pitch = look[1]! * dmath.DEG2RAD;
 }
 if (offline && useController) createPlayer(offlineSpawn, 0, false);
+debug.aimAtNearest = () => {
+  let best = -1;
+  let bestD = Infinity;
+  let yaw = 0;
+  let pitch = 0;
+  const eye = camera.position;
+  for (const t of players.targets(myTeam)) {
+    if (!t.alive) continue;
+    const dx = t.x - eye.x;
+    const dy = t.y + t.height * 0.5 - eye.y;
+    const dz = t.z - eye.z;
+    const flat = Math.hypot(dx, dz);
+    const d = Math.hypot(flat, dy);
+    if (d >= bestD) continue;
+    bestD = d;
+    best = t.id;
+    yaw = Math.atan2(-dx, -dz);
+    pitch = Math.atan2(dy, flat);
+  }
+  if (best >= 0) {
+    controls.yaw = yaw;
+    controls.pitch = pitch;
+  }
+  return best;
+};
 // ?autopilot=<line> drives the player down a route map line (demos, screenshots, boot test).
 const autoRoute = map.def.routes?.find((r) => r.name === params.get('autopilot'));
 const autopilot = autoRoute ? new Autopilot(autoRoute.waypoints) : null;
@@ -1072,7 +1112,13 @@ function connect(): void {
     const bots = Number(params.get('bots') ?? 8);
     matchHost ??= new MatchHost(
       hostCode,
-      { mapId: map.def.id, bots: Number.isFinite(bots) ? bots : 8, maxPlayers: 16 },
+      {
+        mapId: map.def.id,
+        bots: Number.isFinite(bots) ? bots : 8,
+        maxPlayers: 16,
+        // ?range=1: a weapon test range in the browser (dummies to shoot, no match end).
+        range: params.has('range'),
+      },
       signalUrl,
     );
     const host = matchHost;
@@ -1752,6 +1798,10 @@ function updateHud(): void {
     }
   }
   netEl.html(net);
+  // Developer readouts: on the public site only with net stats on (F2) or when something's wrong.
+  const dev = !publicSite || flags.get(FLAG_NET_STATS.name);
+  statsEl.show(dev);
+  netEl.show(dev || (!!conn && conn.state !== 'connected'));
   frontEnd.setStatus(
     offline
       ? `Practice offline · ${map.def.name}`
