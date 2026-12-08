@@ -91,6 +91,7 @@ import { LocalPlayer } from './player/localPlayer.js';
 import { CameraRig } from './player/cameraRig.js';
 import { Avatar, prewarmHandModels } from './render/avatar.js';
 import { loadCreatures } from './render/creature.js';
+import { loadBarnyardWeapons } from './render/barnyardWeapons.js';
 import { Particles } from './render/particles.js';
 import { WindAudio } from './audio/wind.js';
 import { AudioEngine } from './audio/engine.js';
@@ -125,6 +126,7 @@ import { CODE_RE, PUBLIC_SIGNAL_URL, newRoomCode } from './host/protocol.js';
 
 /** State exposed for automated boot tests and the dev console. */
 interface DebugHandle {
+  setSlot?: (slot: number) => void;
   ready: boolean;
   connected: boolean;
   checksumOk: boolean | null;
@@ -222,6 +224,10 @@ const debug: DebugHandle = {
   flags,
 };
 window.__spectrum = debug;
+/** Tests: pick a weapon slot without key events (pointer lock is not available headless). */
+debug.setSlot = (slot: number) => {
+  controls.slot = Math.max(0, Math.min(controls.slotCount - 1, slot));
+};
 addEventListener('error', (e) => debug.errors.push(String(e.message)));
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -361,6 +367,7 @@ const menu = new LoadoutMenu();
 prewarmHandModels();
 // The animals load in the background; avatars swap from the pilot as each arrives.
 void loadCreatures();
+void loadBarnyardWeapons();
 const teamNames = () => [
   map.def.bases.find((b) => b.team === 0)?.name ?? 'Sunflare',
   map.def.bases.find((b) => b.team === 1)?.name ?? 'Tidewave',
@@ -505,6 +512,7 @@ function createPlayer(
 /** Our class or loadout changed: HUD slots, weapon keys, avatar. */
 function setLoadout(l: Loadout): void {
   const classChanged = l.armor !== armor;
+  weaponView.setArmor(l.armor);
   loadout = l;
   armor = l.armor;
   debug.match.loadout = l;

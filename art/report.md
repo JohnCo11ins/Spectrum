@@ -122,4 +122,4 @@ Rendered at 48 kHz from the recipes in `packages/client/src/audio/sounds.ts`.
 | `visor` | `#bff6ff` |  | helmet visor |
 | `hazard` | `#ff2bd6` |  | hazards only (out of bounds, danger) |
 
-Imported files: char_chicken.glb, char_cow.glb, char_pig.glb.
+Imported files: char_chicken.glb, char_cow.glb, char_pig.glb, weapon_big_thump.glb, weapon_bouncer.glb, weapon_buzzline.glb, weapon_grinder.glb, weapon_longshot.glb, weapon_patch_beam.glb, weapon_pip.glb, weapon_ringer.glb, weapon_seeker.glb, weapon_sizzler.glb, weapon_zapper.glb.

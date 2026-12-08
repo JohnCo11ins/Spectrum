@@ -16,6 +16,7 @@ import { MoveMode, type ArmorClass } from '@spectrum/core';
 import { pilot, type BoneName } from '../assets/character.js';
 import { weaponModel, WEAPON_MODEL_IDS, type WeaponModelId } from '../assets/weapons.js';
 import { gameMaterials } from '../assets/shared.js';
+import { barnyardGrip, barnyardWeapon, onBarnyardWeaponsLoaded } from './barnyardWeapons.js';
 import { CREATURES, CreatureBody, creatureTemplate, onCreatureLoaded } from './creature.js';
 
 export function nameSprite(name: string): Sprite {
@@ -117,9 +118,9 @@ class PilotBody {
     return w;
   }
 
-  /** Show the weapon this player holds. */
-  setWeapon(id: WeaponModelId): void {
-    if (id === this.weaponId) return;
+  /** Show the weapon this player holds (`force` rebuilds it, e.g. after models load). */
+  setWeapon(id: WeaponModelId, force = false): void {
+    if (id === this.weaponId && !force) return;
     this.weaponId = id;
     this.bones.foreR.remove(this.weapon);
     this.weapon = this.handModel(id);
@@ -252,6 +253,7 @@ export class Avatar {
   private creatureWeapon: Group | null = null;
   private readonly ghost: Material | null;
   private readonly unsubscribe: () => void;
+  private readonly unsubscribeWeapons: () => void;
 
   constructor(
     readonly team: 0 | 1,
@@ -280,6 +282,10 @@ export class Avatar {
     this.mount();
     if (name) this.root.add(nameSprite(name));
     this.root.add(this.spot);
+    this.unsubscribeWeapons = onBarnyardWeaponsLoaded(() => {
+      if (this.body instanceof CreatureBody) this.setCreatureWeapon(this.weaponId);
+      else this.body.setWeapon(this.weaponId, true);
+    });
     this.unsubscribe = onCreatureLoaded(() => {
       if (this.body instanceof CreatureBody || !creatureTemplate(this.armor)) return;
       this.root.remove(this.body.root);
@@ -318,6 +324,9 @@ export class Avatar {
     if (!(this.body instanceof CreatureBody)) return;
     if (this.creatureWeapon) this.body.hand.remove(this.creatureWeapon);
     const w = handTemplate(id, this.team).clone();
+    // The grip sits in the hand (barnyard models; the recipes keep their origin).
+    const grip = barnyardGrip(id);
+    if (grip) w.position.copy(grip).negate();
     this.body.hand.add(w);
     this.creatureWeapon = w;
   }
@@ -358,6 +367,7 @@ export class Avatar {
 
   dispose(): void {
     this.unsubscribe();
+    this.unsubscribeWeapons();
     this.body.dispose();
     this.root.traverse((o) => {
       if (o instanceof Sprite) {
@@ -376,6 +386,8 @@ export class Avatar {
  */
 const handTemplates = new Map<string, Group>();
 function handTemplate(id: WeaponModelId, team: 0 | 1): Group {
+  const loaded = barnyardWeapon(id);
+  if (loaded) return loaded;
   const key = `${id}/${team}`;
   let t = handTemplates.get(key);
   if (!t) {

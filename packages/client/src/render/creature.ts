@@ -1,5 +1,9 @@
 import {
   AnimationMixer,
+  BufferGeometry,
+  Float32BufferAttribute,
+  Matrix3,
+  Matrix4,
   CanvasTexture,
   Group,
   LoopOnce,
@@ -152,6 +156,140 @@ function teamMap(src: Texture | null, team: 0 | 1): Texture | null {
   t.colorSpace = SRGBColorSpace;
   t.anisotropy = src.anisotropy;
   return t;
+}
+
+export interface ArmPiece {
+  /** The right arm cut from the animal's own mesh, hand at the origin (model metres). */
+  geometry: BufferGeometry;
+  material: Material;
+  /** Unit vector from the hand back toward the shoulder, in the same space. */
+  toShoulder: Vector3;
+}
+
+const arms = new Map<ArmorClass, ArmPiece | null>();
+const ARM_BONES = new Set(['RightArm', 'RightForeArm', 'RightHand']);
+
+/**
+ * The animal's right arm, for the first-person view: every triangle of the
+ * bind pose whose three vertices follow the arm bones most, so the wing,
+ * trotter or hoof looks exactly like the body.
+ */
+export function armPiece(armor: ArmorClass): ArmPiece | null {
+  if (arms.has(armor)) return arms.get(armor)!;
+  const tpl = templates.get(armor);
+  if (!tpl) return null;
+  let skinned: SkinnedMesh | null = null;
+  tpl.scene.traverse((o) => {
+    if (!skinned && o instanceof SkinnedMesh) skinned = o;
+  });
+  const mesh = skinned as SkinnedMesh | null;
+  if (!mesh) {
+    arms.set(armor, null);
+    return null;
+  }
+  tpl.scene.updateMatrixWorld(true);
+  const bones = mesh.skeleton.bones;
+  const hand = bones.find((b) => b.name === 'RightHand');
+  const shoulder = bones.find((b) => b.name === 'RightArm');
+  const g = mesh.geometry;
+  const pos = g.getAttribute('position');
+  const nor = g.getAttribute('normal');
+  const uv = g.getAttribute('uv');
+  const si = g.getAttribute('skinIndex');
+  const sw = g.getAttribute('skinWeight');
+  if (!hand || !shoulder || !pos || !si || !sw) {
+    arms.set(armor, null);
+    return null;
+  }
+  const onArm = new Uint8Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    let best = 0;
+    let bw = -1;
+    for (let k = 0; k < 4; k++) {
+      const w = sw.getComponent(i, k);
+      if (w > bw) {
+        bw = w;
+        best = si.getComponent(i, k);
+      }
+    }
+    onArm[i] = ARM_BONES.has(bones[best]?.name ?? '') ? 1 : 0;
+  }
+  const index = g.getIndex();
+  const tri = (t: number, c: number) => (index ? index.getX(t * 3 + c) : t * 3 + c);
+  const triangles = (index ? index.count : pos.count) / 3;
+  const P: number[] = [];
+  const N: number[] = [];
+  const U: number[] = [];
+  const handAt = hand.getWorldPosition(new Vector3());
+  // Skin each vertex through its bones (bind pose): quantised skinned meshes keep
+  // their scale in the inverse bind matrices, not on the node.
+  const m = mesh.matrixWorld;
+  const v = new Vector3();
+  const bm = new Matrix4();
+  const nm = new Matrix3();
+  const best = (i: number) => {
+    let b = 0;
+    let bw = -1;
+    for (let k = 0; k < 4; k++)
+      if (sw.getComponent(i, k) > bw) {
+        bw = sw.getComponent(i, k);
+        b = si.getComponent(i, k);
+      }
+    return b;
+  };
+  // Hand-relative bind position of a vertex, and whether it lies in a capsule
+  // round the upper arm, forearm and hand: straps, tanks and shoulder pads that
+  // the rig gave to the arm bones stay behind.
+  const shoulderAt = shoulder.getWorldPosition(new Vector3());
+  const axis = shoulderAt.clone().sub(handAt);
+  const len = axis.length();
+  axis.divideScalar(len || 1);
+  const sv = new Vector3();
+  const skinnedAt = (i: number) => {
+    sv.fromBufferAttribute(pos, i);
+    mesh.applyBoneTransform(i, sv);
+    return sv.applyMatrix4(m).sub(handAt);
+  };
+  const near = (i: number) => {
+    const p = skinnedAt(i);
+    const along = p.dot(axis);
+    if (along < -0.45 * len || along > 0.92 * len) return false;
+    const off = p.addScaledVector(axis, -along).length();
+    return off < 0.42 * len;
+  };
+  for (let t = 0; t < triangles; t++) {
+    const a = tri(t, 0);
+    const b = tri(t, 1);
+    const c = tri(t, 2);
+    if (!onArm[a] || !onArm[b] || !onArm[c]) continue;
+    if (!near(a) || !near(b) || !near(c)) continue;
+    for (const i of [a, b, c]) {
+      v.copy(skinnedAt(i));
+      P.push(v.x, v.y, v.z);
+      if (nor) {
+        const bi = best(i);
+        bm.multiplyMatrices(bones[bi]!.matrixWorld, mesh.skeleton.boneInverses[bi]!);
+        nm.getNormalMatrix(bm.premultiply(m));
+        v.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
+        N.push(v.x, v.y, v.z);
+      }
+      if (uv) U.push(uv.getX(i), uv.getY(i));
+    }
+  }
+  if (P.length === 0) {
+    arms.set(armor, null);
+    return null;
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(P, 3));
+  if (N.length) geometry.setAttribute('normal', new Float32BufferAttribute(N, 3));
+  else geometry.computeVertexNormals();
+  if (U.length) geometry.setAttribute('uv', new Float32BufferAttribute(U, 2));
+  geometry.computeBoundingSphere();
+  const toShoulder = shoulder.getWorldPosition(new Vector3()).sub(handAt).normalize();
+  const piece = { geometry, material: mesh.material as Material, toShoulder };
+  arms.set(armor, piece);
+  return piece;
 }
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;

@@ -27,3 +27,4 @@ docs/media/**/*.webm binary
 # compressed build products under 2 MB each (assets:check), regenerable from the source files, and
 # the client bundles them, so CI and Pages builds need them without LFS.
 art/import/char_*.glb -filter -diff -merge -lockable binary
+art/import/weapon_*.glb -filter -diff -merge -lockable binary
