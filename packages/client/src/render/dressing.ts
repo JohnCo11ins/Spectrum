@@ -1,6 +1,8 @@
 import { themeFor, type Theme } from './themes.js';
 import {
   BoxGeometry,
+  ConeGeometry,
+  SphereGeometry,
   BufferGeometry,
   Color,
   CylinderGeometry,
@@ -16,6 +18,7 @@ import type { LoadedMap, ResolvedBlock } from '@spectrum/core';
 import { Builder, instance, recipeRng } from '../assets/kit.js';
 import { gameMaterials as mats } from '../assets/shared.js';
 import * as props from '../assets/props.js';
+import * as farmProps from '../assets/farmProps.js';
 import { Swatches, TEAM_COLORS } from '../assets/swatches.js';
 
 /**
@@ -51,11 +54,13 @@ function distToLine(x: number, z: number, pts: readonly (readonly [number, numbe
   return best;
 }
 
-function baseBlocks(blocks: readonly ResolvedBlock[]): Group {
+function baseBlocks(blocks: readonly ResolvedBlock[], farm = false): Group {
   const b = new Builder(mats);
-  const panel = mats.get('panel');
-  const shade = mats.get('panelShade');
-  const trim = mats.get('trim');
+  // Farm bases are red barns with white trim and team-painted roofs (same collision boxes).
+  const panel = mats.get(farm ? 'barnRed' : 'panel');
+  const shade = mats.get(farm ? 'wood' : 'panelShade');
+  const trim = mats.get(farm ? 'rockWarm' : 'trim');
+  const white = mats.get('paintWhite');
   const paint = [mats.get('teamPaint', { team: 0 }), mats.get('teamPaint', { team: 1 })];
   const glow = [
     mats.get('teamGlow', { team: 0, emissive: 0.8 }),
@@ -104,7 +109,7 @@ function baseBlocks(blocks: readonly ResolvedBlock[]): Group {
       ] as const) {
         b.add(
           new BoxGeometry(0.7, h - 0.6, 0.7),
-          paint[k.team]!,
+          farm ? white : paint[k.team]!,
           local(sx * (w / 2 - 0.2), 0.05, sz * (d / 2 - 0.2)),
           rot,
         );
@@ -118,6 +123,21 @@ function baseBlocks(blocks: readonly ResolvedBlock[]): Group {
         for (const side of [-1, 1]) {
           const off = (along ? d : w) / 2 + 0.03;
           const p = along ? local(t * len, -0.4, side * off) : local(side * off, -0.4, t * len);
+          if (farm) {
+            // Barn-door cross bracing over each panel.
+            const pw = len / n - 0.8;
+            const ph = h * 0.45;
+            const diag = Math.hypot(pw, ph);
+            for (const s2 of [-1, 1])
+              b.add(
+                new BoxGeometry(diag, 0.35, 0.1),
+                white,
+                along
+                  ? local(t * len, -0.4, side * (off + 0.05))
+                  : local(side * (off + 0.05), -0.4, t * len),
+                [0, k.yaw + (along ? 0 : Math.PI / 2), s2 * Math.atan2(ph, pw)],
+              );
+          }
           b.add(
             new BoxGeometry(along ? len / n - 0.8 : 0.06, h * 0.45, along ? 0.06 : len / n - 0.8),
             i % 2 === 1 && n > 2 ? paint[k.team]! : shade,
@@ -143,7 +163,7 @@ function baseBlocks(blocks: readonly ResolvedBlock[]): Group {
 }
 
 /** Neutral blocks: rock formations that fill the collision box (Spire: crystal tower). */
-function neutralBlocks(blocks: readonly ResolvedBlock[]): Group {
+function neutralBlocks(blocks: readonly ResolvedBlock[], farm = false): Group {
   const b = new Builder(mats);
   const g = new Group();
   for (const k of blocks) {
@@ -151,6 +171,10 @@ function neutralBlocks(blocks: readonly ResolvedBlock[]): Group {
     const [w, h, d] = k.size;
     const [cx, cy, cz] = k.center;
     const rnd = recipeRng(Math.round(cx * 7 + cz * 13));
+    if (farm) {
+      farmBlock(b, k);
+      continue;
+    }
     if (k.name === 'Spire') {
       b.add(
         new CylinderGeometry(w * 0.42, w * 0.62, h, 6),
@@ -222,10 +246,129 @@ function neutralBlocks(blocks: readonly ResolvedBlock[]): Group {
 }
 
 /**
+ * Farm look for a neutral block, filling its collision box: a windmill (tall
+ * and thin, or named so), a silo (tall), a wall of square hay bales (low and
+ * long), or a haystack.
+ */
+function farmBlock(b: Builder, k: ResolvedBlock): void {
+  const [w, h, d] = k.size;
+  const [cx, cy, cz] = k.center;
+  const rot: [number, number, number] = [0, k.yaw, 0];
+  const r = Math.min(w, d) / 2;
+  const local = (x: number, y: number, z: number): [number, number, number] => {
+    const c = Math.cos(k.yaw);
+    const s = Math.sin(k.yaw);
+    return [cx + x * c + z * s, cy + y, cz - x * s + z * c];
+  };
+  const name = k.name.toLowerCase();
+  if (name.includes('windmill') || (h > 2 * Math.max(w, d) && h > 20)) {
+    b.add(
+      new CylinderGeometry(r * 0.72, r * 1.05, h, 8),
+      mats.get('paintWhite'),
+      [cx, cy, cz],
+      rot,
+    );
+    for (const y of [-0.3, 0.1])
+      b.add(
+        new CylinderGeometry(r * (0.9 - y * 0.3), r * (0.92 - y * 0.3), 0.6, 8),
+        mats.get('barnRed'),
+        [cx, cy + y * h, cz],
+        rot,
+      );
+    b.add(
+      new ConeGeometry(r * 0.95, r * 1.2, 8),
+      mats.get('barnRed'),
+      [cx, cy + h / 2 + r * 0.6, cz],
+      rot,
+    );
+    // Sails on the side facing the map centre (decorative, outside the box).
+    const toward = Math.atan2(-cx, -cz) - k.yaw;
+    const fx = Math.sin(toward);
+    const fz = Math.cos(toward);
+    const hub = local(fx * (r + 0.8), h * 0.38, fz * (r + 0.8));
+    const yaw = k.yaw + toward;
+    b.add(new CylinderGeometry(0.7, 0.7, 1.4, 8), mats.get('trim'), hub, [Math.PI / 2, yaw, 0]);
+    const len = h * 0.42;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      const ox = Math.cos(a) * len * 0.5;
+      const oy = Math.sin(a) * len * 0.5;
+      const p: [number, number, number] = [
+        hub[0] + Math.cos(yaw) * ox,
+        hub[1] + oy,
+        hub[2] - Math.sin(yaw) * ox,
+      ];
+      b.add(new BoxGeometry(len, 0.35, 0.3), mats.get('wood'), p, [0, yaw, a], [1, 1, 1]);
+      b.add(new BoxGeometry(len * 0.8, 2.2, 0.15), mats.get('paintWhite'), p, [0, yaw, a]);
+    }
+    return;
+  }
+  if (name.includes('silo') || h > 1.4 * Math.max(w, d)) {
+    b.add(new CylinderGeometry(r, r, h, 12), mats.get('metal'), [cx, cy, cz], rot);
+    for (let i = 1; i < 4; i++)
+      b.add(
+        new CylinderGeometry(r * 1.03, r * 1.03, 0.5, 12),
+        mats.get('barnRed'),
+        [cx, cy - h / 2 + (i / 4) * h, cz],
+        rot,
+      );
+    b.add(
+      new SphereGeometry(r, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+      mats.get('metal'),
+      [cx, cy + h / 2, cz],
+      rot,
+    );
+    return;
+  }
+  if (h < 6 && Math.max(w, d) > h * 2) {
+    // Wall of square hay bales: straw block, twine bands, layers.
+    b.add(
+      new RoundedBoxGeometry(w, h, d, 2, Math.min(0.3, h * 0.1)),
+      mats.get('hay'),
+      [cx, cy, cz],
+      rot,
+    );
+    const along = w >= d;
+    const len = along ? w : d;
+    for (let i = 1; i < Math.round(len / 2); i++) {
+      const t = (i / Math.round(len / 2) - 0.5) * len;
+      b.add(
+        new BoxGeometry(along ? 0.1 : w + 0.06, h + 0.04, along ? d + 0.06 : 0.1),
+        mats.get('wheat'),
+        along ? local(t, 0, 0) : local(0, 0, t),
+        rot,
+      );
+    }
+    for (let y = 1; y < Math.floor(h); y++)
+      b.add(
+        new BoxGeometry(w + 0.05, 0.08, d + 0.05),
+        mats.get('bark'),
+        local(0, -h / 2 + y, 0),
+        rot,
+      );
+    return;
+  }
+  // Haystack: a squat straw drum with a rounded top.
+  b.add(
+    new CylinderGeometry(r * 1.05, r * 1.15, h * 0.6, 10),
+    mats.get('hay'),
+    [cx, cy - h * 0.2, cz],
+    rot,
+  );
+  b.add(
+    new SphereGeometry(r * 1.05, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+    mats.get('wheat'),
+    [cx, cy + h * 0.1, cz],
+    rot,
+    [1, (h * 0.4) / (r * 1.05), 1],
+  );
+}
+
+/**
  * Paved plaza under each base: a terrain-hugging grid mesh, panel-grey with a
  * team border and a path from the flag pad outwards.
  */
-function plazas(map: LoadedMap): Group {
+function plazas(map: LoadedMap, farm = false): Group {
   const g = new Group();
   const hf = map.terrain;
   for (const base of map.def.bases) {
@@ -260,7 +403,9 @@ function plazas(map: LoadedMap): Group {
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
-    const panel = new Color(Swatches.panelShade.color);
+    const panel = new Color(farm ? Swatches.soil.color : Swatches.panelShade.color).multiplyScalar(
+      farm ? 0.75 : 1,
+    );
     const stripe = new Color(TEAM_COLORS[team]);
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uCentre = { value: [bx, bz] };
@@ -284,7 +429,7 @@ function plazas(map: LoadedMap): Group {
            float edge = max(abs(q.x), abs(q.y));
            // Tiles: 4 m grid of thin seams.
            vec2 t = abs(fract(vXZ / 4.0) - 0.5);
-           float seam = smoothstep(0.47, 0.5, max(t.x, t.y));
+           float seam = smoothstep(0.47, 0.5, max(t.x, t.y)) * ${farm ? '0.0' : '1.0'};
            vec3 c = uPanel * (0.96 - seam * 0.12);
            // Team border band and a centre path along z.
            c = mix(c, uStripe, smoothstep(0.86, 0.88, edge) * (1.0 - smoothstep(0.93, 0.95, edge)));
@@ -309,8 +454,9 @@ export function createDressing(
 ): Dressing {
   const root = new Group();
   root.name = 'dressing';
-  root.add(baseBlocks(map.blocks), neutralBlocks(map.blocks));
-  if (map.def.modes?.includes('ctf')) root.add(plazas(map));
+  const farm = !!scatterTheme.farm;
+  root.add(baseBlocks(map.blocks, farm), neutralBlocks(map.blocks, farm));
+  if (map.def.modes?.includes('ctf')) root.add(plazas(map, farm));
   const hf = map.terrain;
   const half = map.def.terrain.size / 2;
   const border = map.def.terrain.border?.width ?? 0;
@@ -348,7 +494,7 @@ export function createDressing(
       if (Math.abs(x) > half - 10 || Math.abs(z) > half - 10) continue;
       const inBorder = Math.max(Math.abs(x), Math.abs(z)) > half - border;
       if (slope(x, z) > 30 || !clear(x, z, inBorder ? 20 : 55, 140)) continue;
-      put(`prop_pine_${Math.floor(rnd() * 3)}`, [
+      put(`prop_${farm ? 'orchard' : 'pine'}_${Math.floor(rnd() * 3)}`, [
         x,
         hf.sample(x, z) - 0.4,
         z,
@@ -364,6 +510,12 @@ export function createDressing(
     const s = slope(x, z);
     if (!clear(x, z, 35, 110)) continue;
     const y = hf.sample(x, z);
+    if (farm) {
+      // Hay bales in the open fields; no snowy boulders on a farm.
+      if (s < 12 && rnd() < 0.55)
+        put(`prop_hay_${rnd() < 0.7 ? 0 : 1}`, [x, y - 0.05, z, rnd() * 6.28, 0.9 + rnd() * 0.4]);
+      continue;
+    }
     if (s > 18 && s < 45)
       put(`prop_boulder_${Math.floor(rnd() * 3)}`, [
         x,
@@ -394,14 +546,21 @@ export function createDressing(
         const along = 70 + i * 22;
         const x = bx + ux * along - uz * side * 14;
         const z = bz + uz * along + ux * side * 14;
-        put('prop_lamp_post', [x, hf.sample(x, z), z, 0, 1]);
+        put(farm ? 'prop_lantern_post' : 'prop_lamp_post', [x, hf.sample(x, z), z, 0, 1]);
       }
     }
   }
   // Cairns at landmarks without a block.
   for (const [lx, lz] of marks) {
     const near = map.blocks.some((k) => Math.hypot(k.center[0] - lx, k.center[2] - lz) < 30);
-    if (!near) put('prop_cairn', [lx + 8, hf.sample(lx + 8, lz), lz, rnd() * 6.28, 1.2]);
+    if (!near)
+      put(farm ? 'prop_scarecrow' : 'prop_cairn', [
+        lx + 8,
+        hf.sample(lx + 8, lz),
+        lz,
+        rnd() * 6.28,
+        1.2,
+      ]);
   }
   // Clouds: a ring of big low-poly puffs over the map.
   for (let i = 0; i < 26; i++) {
@@ -433,6 +592,13 @@ export function createDressing(
     prop_cairn: () => props.cairn(mats),
     prop_cloud_0: () => props.cloudPuff(mats, 0),
     prop_cloud_1: () => props.cloudPuff(mats, 1),
+    prop_orchard_0: () => farmProps.orchardTree(mats, 0),
+    prop_orchard_1: () => farmProps.orchardTree(mats, 1),
+    prop_orchard_2: () => farmProps.orchardTree(mats, 2),
+    prop_hay_0: () => farmProps.hayBale(mats, 0),
+    prop_hay_1: () => farmProps.hayBale(mats, 1),
+    prop_scarecrow: () => farmProps.scarecrow(mats),
+    prop_lantern_post: () => farmProps.lanternPost(mats),
   };
   for (const [id, list] of Object.entries(scatter)) {
     const asset = builders[id]!() as Group;

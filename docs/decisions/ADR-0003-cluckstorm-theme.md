@@ -50,3 +50,16 @@ weapons. Each class trades speed against toughness.
   budget decide polygon counts (target: about 20k triangles per animal at high, with a lower LOD).
 - Old maps (Frostline, Emberfall, Verdance, Duskreach) need farm versions or a farm skin before
   launch. Terrain is a separate PR.
+
+## Follow-up: farm map and character LOD
+
+- **Cluckridge Farm** (`ctf_cluckridge`) is the first farm map and the default for practice and
+  for servers started without `MAP`. Its layout reuses Verdance's (balanced, with tested bot routes
+  and 16/64 variants) on gentler rolling ground. The `farm` theme paints patchwork fields
+  (wheat, ploughed soil, green crops in rows, pasture) between hedgerows, keeping them 150 m or more
+  from the farmyards. Bases are red barns with team roofs. Neutral blocks are a windmill, silos and
+  hay, and the scatter is orchards, hay bales, scarecrows and lantern posts. Collision is the same
+  as any other map.
+- The animals push a 30-player view to about 3 M visible triangles. `tools/character-lod.ts` adds a
+  4k-triangle LOD1 on the same skeleton, which is drawn beyond 30 m. That brings the farm map to
+  about 2.2 M.

@@ -20,9 +20,15 @@ describe('player-count variants', () => {
     expect(mapDef('test_terrain@16')).toBeUndefined();
   });
 
-  it('ships four CTF maps, each with 16- and 64-player layouts', () => {
+  it('ships five CTF maps, each with 16- and 64-player layouts', () => {
     const shipping = CTF_MAPS.filter((id) => id.startsWith('ctf_'));
-    expect(shipping).toEqual(['ctf_frostline', 'ctf_emberfall', 'ctf_verdance', 'ctf_duskreach']);
+    expect(shipping).toEqual([
+      'ctf_frostline',
+      'ctf_emberfall',
+      'ctf_verdance',
+      'ctf_duskreach',
+      'ctf_cluckridge',
+    ]);
     for (const id of shipping) {
       expect(Maps[id]!.variants?.['16'], id).toBeDefined();
       expect(Maps[id]!.variants?.['64'], id).toBeDefined();

@@ -51,7 +51,7 @@ if (gs) {
 
 const server = new GameServer({
   port: Number(process.env.PORT ?? 7777),
-  mapId: process.env.MAP ?? 'ctf_frostline',
+  mapId: process.env.MAP ?? 'ctf_cluckridge',
   // MAP_POOL=ctf_frostline,test_terrain: the maps in the end-of-match vote (default: every CTF map).
   ...(process.env.MAP_POOL
     ? {

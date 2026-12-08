@@ -4,6 +4,7 @@ import routeTimer from './maps/route_timer.json';
 import ctfFrostline from './maps/ctf_frostline.json';
 import ctfEmberfall from './maps/ctf_emberfall.json';
 import ctfVerdance from './maps/ctf_verdance.json';
+import ctfCluckridge from './maps/ctf_cluckridge.json';
 import ctfDuskreach from './maps/ctf_duskreach.json';
 import arenaKiln from './maps/arena_kiln.json';
 import arenaGlade from './maps/arena_glade.json';
@@ -86,6 +87,7 @@ export const Maps: Record<string, MapDef> = {
   ctf_emberfall: ctfEmberfall as MapDef,
   ctf_verdance: ctfVerdance as MapDef,
   ctf_duskreach: ctfDuskreach as MapDef,
+  ctf_cluckridge: ctfCluckridge as MapDef,
   arena_kiln: arenaKiln as MapDef,
   arena_glade: arenaGlade as MapDef,
   trial_canyon: trialCanyon as unknown as MapDef,

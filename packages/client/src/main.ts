@@ -90,7 +90,7 @@ import { Controls } from './input/controls.js';
 import { LocalPlayer } from './player/localPlayer.js';
 import { CameraRig } from './player/cameraRig.js';
 import { Avatar, prewarmHandModels } from './render/avatar.js';
-import { loadCreatures } from './render/creature.js';
+import { loadCreatures, setLodViewer } from './render/creature.js';
 import { loadBarnyardWeapons } from './render/barnyardWeapons.js';
 import { Particles } from './render/particles.js';
 import { WindAudio } from './audio/wind.js';
@@ -287,13 +287,18 @@ const perf = params.has('perf') || params.has('flythrough') ? new PerfRecorder(r
 const TICK_RATE = 60;
 // The tutorial runs offline on Proving Grounds.
 const tutorialMode = params.has('tutorial');
-const mapId = params.get('map') ?? (tutorialMode ? 'test_terrain' : 'ctf_frostline');
-let map = loadMap(mapDef(mapId) ?? Maps.ctf_frostline!);
+const mapId = params.get('map') ?? (tutorialMode ? 'test_terrain' : 'ctf_cluckridge');
+let map = loadMap(mapDef(mapId) ?? Maps.ctf_cluckridge!);
 debug.map = map.def.id;
 let world = worldFromMap(map);
 let theme = themeFor(map.def.theme);
 applySceneTheme(theme, { fog }, fill, sun);
-let terrainView = createTerrain(map.terrain, sunDir, theme);
+let terrainView = createTerrain(
+  map.terrain,
+  sunDir,
+  theme,
+  map.def.bases.map((b) => b.center),
+);
 terrainView.setSlopeBands(flags.get(FLAG_SLOPE_BANDS.name));
 let dressing = createDressing(map, quality.scatter, theme.scatter);
 scene.add(terrainView.mesh, dressing.root);
@@ -1048,7 +1053,12 @@ function setMap(id: string): void {
   theme = themeFor(map.def.theme);
   applySceneTheme(theme, { fog }, fill, sun);
   matchHud.arena = isArenaMap(map) ? { round: 0, state: 'freeze' } : null;
-  terrainView = createTerrain(map.terrain, sunDir, theme);
+  terrainView = createTerrain(
+    map.terrain,
+    sunDir,
+    theme,
+    map.def.bases.map((b) => b.center),
+  );
   terrainView.setSlopeBands(flags.get(FLAG_SLOPE_BANDS.name));
   dressing = createDressing(map, quality.scatter, theme.scatter);
   scene.add(terrainView.mesh, dressing.root);
@@ -1816,6 +1826,7 @@ let fpsFrames = 0;
 let backdropSkip = 0;
 let fpsTime = 0;
 function frame(): void {
+  setLodViewer(camera.position);
   const dt = Math.min(clock.getDelta(), 0.1);
   perf?.beginFrame();
   controls.pollPad(dt, menu.visible || (tuning?.visible ?? false) || frontEnd.stack.open);

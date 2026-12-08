@@ -166,6 +166,14 @@ export interface ArmPiece {
   toShoulder: Vector3;
 }
 
+/** Where the camera is, for creature LOD (main.ts sets it each frame). */
+const lodViewer = new Vector3(0, 1e6, 0);
+const lodAt = new Vector3();
+const LOD_DISTANCE = 30;
+export function setLodViewer(p: Vector3): void {
+  lodViewer.copy(p);
+}
+
 const arms = new Map<ArmorClass, ArmPiece | null>();
 const ARM_BONES = new Set(['RightArm', 'RightForeArm', 'RightHand']);
 
@@ -180,7 +188,7 @@ export function armPiece(armor: ArmorClass): ArmPiece | null {
   if (!tpl) return null;
   let skinned: SkinnedMesh | null = null;
   tpl.scene.traverse((o) => {
-    if (!skinned && o instanceof SkinnedMesh) skinned = o;
+    if (!skinned && o instanceof SkinnedMesh && !o.name.endsWith('_LOD1')) skinned = o;
   });
   const mesh = skinned as SkinnedMesh | null;
   if (!mesh) {
@@ -327,6 +335,10 @@ export class CreatureBody {
   private wasAir = false;
   private fallSpeed = 0;
   private readonly ownMaterials: Material[] = [];
+  /** Full-detail meshes and their LOD1 stand-ins (tools/character-lod.ts). */
+  private readonly full: Object3D[] = [];
+  private readonly lod: Object3D[] = [];
+  private lodOn: boolean | null = null;
 
   constructor(
     tpl: Template,
@@ -348,7 +360,10 @@ export class CreatureBody {
         }
       }
       if ((o as Bone).isBone) this.bones.set(o.name, o as Bone);
+      if (o instanceof SkinnedMesh) (o.name.endsWith('_LOD1') ? this.lod : this.full).push(o);
     });
+    // Nothing to swap to without a LOD: always full detail.
+    if (this.lod.length === 0) this.full.length = 0;
     this.inner.add(this.model);
     this.inner.scale.setScalar(spec.scale);
     // The model faces +Z; game yaw 0 faces -Z.
@@ -424,6 +439,17 @@ export class CreatureBody {
 
   pose(yaw: number, mode: MoveMode, vel: { x: number; y: number; z: number }, dt: number): void {
     this.root.rotation.y = yaw;
+    if (this.full.length > 0) {
+      // Low detail beyond LOD_DISTANCE (a little hysteresis so it doesn't flicker).
+      this.root.getWorldPosition(lodAt);
+      const d = lodAt.distanceTo(lodViewer);
+      const far = this.lodOn ? d > LOD_DISTANCE - 4 : d > LOD_DISTANCE;
+      if (far !== this.lodOn) {
+        this.lodOn = far;
+        for (const o of this.full) o.visible = !far;
+        for (const o of this.lod) o.visible = far;
+      }
+    }
     const jetting = mode === MoveMode.Jetting;
     const skiing = mode === MoveMode.Skiing;
     const walking = mode === MoveMode.Walking;
