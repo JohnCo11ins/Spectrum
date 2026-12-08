@@ -1,0 +1,65 @@
+# Publishes the game client to Cloudflare Pages: production on every push to main, a preview
+# for every pull request (its link is in the job summary). The client is a static site, so the
+# link alone opens the game: tutorial, practice and time trials work with no server; add
+# ?server=wss://... for multiplayer (docs/PLAY_ONLINE.md).
+#
+# Needs the repository secret CLOUDFLARE_API_TOKEN (Account: Cloudflare Pages Edit, Account
+# Settings Read). Without it the job skips the upload and says so.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: 2d96a228c16009e6cc533f8be50353a5
+  PAGES_PROJECT: spectrum
+
+jobs:
+  deploy:
+    name: pages-deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Pull requests from forks get no secrets: nothing to deploy with.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @spectrum/client
+      - name: Upload to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          BRANCH: ${{ github.event_name == 'pull_request' && github.head_ref || 'main' }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN is not set; skipping the upload."
+            exit 0
+          fi
+          # Deploy from outside the workspace: run inside it, wrangler tries to turn the
+          # client into a Workers project.
+          cp -r packages/client/dist "$RUNNER_TEMP/site"
+          cd "$RUNNER_TEMP"
+          npx -y wrangler@4 pages deploy site --project-name "$PAGES_PROJECT" \
+            --branch "$BRANCH" --commit-hash "$GITHUB_SHA" --commit-dirty=true | tee deploy.log
+          url=$(grep -oE 'https://[a-z0-9.-]+\.pages\.dev' deploy.log | tail -1)
+          {
+            echo "### Play"
+            echo ""
+            if [ "$BRANCH" = main ]; then
+              echo "Production: https://spectrum-5ek.pages.dev"
+            fi
+            echo "This deployment: ${url:-see the log}"
+          } >> "$GITHUB_STEP_SUMMARY"
