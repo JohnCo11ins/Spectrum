@@ -1067,7 +1067,7 @@ const joining = (() => {
   return services && p && p.address === serverUrl ? p : null;
 })();
 const playerName =
-  params.get('name') ?? (settings.name || `Pilot${Math.floor(Math.random() * 900 + 100)}`);
+  params.get('name') ?? (settings.name || `Chick${Math.floor(Math.random() * 900 + 100)}`);
 const netConditions = {
   latencyMs: Number(params.get('lag') ?? 0),
   jitterMs: Number(params.get('jitter') ?? 0),

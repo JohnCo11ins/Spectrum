@@ -145,7 +145,7 @@ export class FrontEnd {
       class: 'ui-item ui-input',
       type: 'text',
       maxlength: '20',
-      placeholder: 'Pilot name',
+      placeholder: 'Your name',
       value: ctx.name,
       spellcheck: 'false',
     });
