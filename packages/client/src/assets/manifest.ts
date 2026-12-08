@@ -266,8 +266,8 @@ export const ASSETS: AssetDef[] = [
     id: 'struct_flag',
     category: 'struct',
     team: true,
-    budget: B(200, 4, 4, 4),
-    description: 'Team flag with a crystal finial',
+    budget: B(1400, 8, 8, 4),
+    description: 'The flag: a golden egg over a straw nest, team ribbon and gem',
     build: (m) => st.flag(m, 0).root,
   },
   ...(['Light', 'Medium', 'Heavy'] as const).map((a): AssetDef => ({

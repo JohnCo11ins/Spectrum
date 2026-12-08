@@ -266,7 +266,7 @@ export class FrontEnd {
           ),
           h('p', {
             class: 'fe-note',
-            text: 'Take the enemy flag to your own flag stand. Destroy their generator to cut power to turrets and stations; repair yours with the Patch Beam.',
+            text: "Steal the enemy's golden egg and bring it to your own nest. Destroy their generator to cut power to turrets and stations; repair yours with the Watering Can.",
           }),
           btn('Back', () => this.stack.pop()),
         ),

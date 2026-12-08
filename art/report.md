@@ -41,7 +41,7 @@ or the palette (docs/ART_PIPELINE.md).
 | `struct_force_field` | 724 / 900 (80%) | 5 / 6 | 5 / 6 | 9.0 | yes | Force field wall: emitter posts and a team pane (8 x 4 m) |
 | `struct_jump_pad` | 476 / 800 (60%) | 4 / 6 | 4 / 6 | 3.5 | yes | Jump pad with chevrons and a glowing ring |
 | `struct_launch_pad` | 1512 / 1600 (95%) | 7 / 7 | 6 / 6 | 7.5 | yes | Launch Pad: 7 m vehicle platform, chevrons, lamps, console |
-| `struct_flag` | 56 / 200 (28%) | 4 / 4 | 3 / 4 | 3.3 | yes | Team flag with a crystal finial |
+| `struct_flag` | 1064 / 1400 (76%) | 7 / 8 | 6 / 8 | 2.0 | yes | The flag: a golden egg over a straw nest, team ribbon and gem |
 | `char_pilot_light` | 5410 / 6000 (90%) | 7 / 7 | 5 / 7 | 2.2 | yes | Light pilot (skinned, 13 bones) |
 | `char_pilot_medium` | 5854 / 6000 (98%) | 7 / 7 | 5 / 7 | 2.4 | yes | Medium pilot (skinned, 13 bones) |
 | `char_pilot_heavy` | 6082 / 6500 (94%) | 7 / 7 | 5 / 7 | 2.8 | yes | Heavy pilot (skinned, 13 bones) |
@@ -60,7 +60,7 @@ or the palette (docs/ART_PIPELINE.md).
 | `weapon_zapper` | 440 / 1500 (29%) | 3 / 5 | 3 / 5 | 0.5 | yes | First-person weapon model |
 | `weapon_grinder` | 864 / 1500 (58%) | 4 / 5 | 4 / 5 | 0.9 | yes | First-person weapon model |
 
-53 assets, 44577 triangles in total (one of each).
+53 assets, 45585 triangles in total (one of each).
 
 ## Sounds
 
@@ -126,6 +126,7 @@ Rendered at 48 kHz from the recipes in `packages/client/src/audio/sounds.ts`.
 | `wood` | `#c08a5e` |  | fences, planks, windmill sails |
 | `paintWhite` | `#f7f2e6` |  | barn trim, fence rails |
 | `apple` | `#ff5a5f` |  | apples, scarecrow patches |
+| `gold` | `#ffc93c` |  | the golden egg (the flag) |
 | `leaf` | `#4fb86a` |  | orchard canopies |
 | `panel` | `#eceaf4` |  | structure panels |
 | `panelShade` | `#c7c5d9` |  | recessed panels |

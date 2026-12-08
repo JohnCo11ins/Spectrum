@@ -56,6 +56,12 @@ export const Swatches = {
   wood: { color: '#c08a5e', roughness: 0.85, use: 'fences, planks, windmill sails' },
   paintWhite: { color: '#f7f2e6', roughness: 0.6, use: 'barn trim, fence rails' },
   apple: { color: '#ff5a5f', roughness: 0.5, use: 'apples, scarecrow patches' },
+  gold: {
+    color: '#ffc93c',
+    roughness: 0.25,
+    metalness: 0.75,
+    use: 'the golden egg (the flag)',
+  },
   leaf: { color: '#4fb86a', roughness: 0.75, flat: true, use: 'orchard canopies' },
   // Built structures: clean painted metal, dark trims, team accents.
   panel: { color: '#eceaf4', roughness: 0.45, metalness: 0.15, use: 'structure panels' },

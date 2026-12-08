@@ -645,11 +645,11 @@ function onGameEvent(e: GameEvent): void {
     case 'flag': {
       const mine = e.team === myTeam;
       const who = e.by === me ? 'You' : players.name(e.by);
-      const flag = mine ? 'your flag' : `the ${TEAM_NAMES[e.team]} flag`;
+      const flag = mine ? 'your golden egg' : `the ${TEAM_NAMES[e.team]} golden egg`;
       const text: Record<typeof e.action, string> = {
         take: `<b>${esc(who)}</b> took ${flag}!`,
         drop: `<b>${esc(who)}</b> dropped ${flag}`,
-        return: `${mine ? 'Your' : `The ${TEAM_NAMES[e.team]}`} flag was returned`,
+        return: `${mine ? 'Your' : `The ${TEAM_NAMES[e.team]}`} golden egg was returned`,
         capture: `<b>${esc(who)}</b> captured ${flag}!`,
       };
       const bad = mine === (e.action === 'take' || e.action === 'capture');
@@ -1715,7 +1715,7 @@ function updateMatchHud(dt: number): void {
             : stationInReach()
               ? '<span class="key">E</span> change loadout here'
               : carrying
-                ? 'You have the flag: get it home!'
+                ? 'You have the golden egg: get it home!'
                 : '',
   );
   const showBoard = controls.down('scores') || controls.padHeld(8) || m?.phase === 'ended';

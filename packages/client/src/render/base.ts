@@ -67,7 +67,9 @@ interface StructureView {
 
 interface FlagView {
   root: Group;
+  /** The egg (bobs and turns) and the nest it sits over (left at home when carried). */
   cloth: Group;
+  nest: Group;
   beacon: Mesh;
   state: number;
 }
@@ -183,9 +185,13 @@ export class BaseViews {
       }
       if (!at) at = this.tmp.set(d.x, d.y, d.z);
       f.root.position.copy(at);
-      f.root.scale.setScalar(d.state === FlagState.Carried ? 0.7 : 1);
-      // Cloth flutter.
-      f.cloth.rotation.y = Math.sin(this.t * 3 + i) * 0.35;
+      const carried = d.state === FlagState.Carried;
+      f.root.scale.setScalar(carried ? 0.8 : 1);
+      // The egg turns and bobs over its nest; carried, it rides snug on the back.
+      f.nest.visible = !carried;
+      f.cloth.rotation.y = this.t * 1.4 + i;
+      f.cloth.position.y = carried ? -0.2 : 0.55 + Math.sin(this.t * 2.2 + i) * 0.12;
+      f.cloth.rotation.z = carried ? 0 : Math.sin(this.t * 1.7 + i) * 0.08;
       f.beacon.visible = d.state !== FlagState.Carried;
       (f.beacon.material as MeshBasicMaterial).opacity =
         d.state === FlagState.Dropped ? 0.35 + 0.25 * Math.sin(this.t * 8) : 0.22;
@@ -299,7 +305,7 @@ export class BaseViews {
 
   private buildFlag(team: 0 | 1): FlagView {
     const color = Palette.team[team];
-    const { root, cloth } = flagAsset(gameMaterials, team);
+    const { root, cloth, nest } = flagAsset(gameMaterials, team);
     const beacon = new Mesh(
       new CylinderGeometry(0.5, 0.5, 60, 10, 1, true),
       new MeshBasicMaterial({
@@ -315,6 +321,6 @@ export class BaseViews {
     root.add(beacon);
     root.visible = false;
     this.root.add(root);
-    return { root, cloth, beacon, state: FlagState.Home };
+    return { root, cloth, nest, beacon, state: FlagState.Home };
   }
 }
