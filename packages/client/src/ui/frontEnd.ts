@@ -131,6 +131,10 @@ export class FrontEnd {
       build: string;
       /** Online services configured (sign-in, browser, quick play). */
       online?: boolean;
+      /** This page is the tutorial (?tutorial=1): the menu's job is to start it. */
+      tutorial?: boolean;
+      /** No server to join (the public site): play means hosting a match or practice. */
+      hostOnly?: boolean;
       /** This browser hosts the match: the link friends open to join. */
       invite?: string;
       /** Joining a match a friend's browser hosts: its invite code. */
@@ -164,7 +168,10 @@ export class FrontEnd {
           'div',
           { class: 'fe-card' },
           h('label', { class: 'fe-field' }, h('span', { text: 'Name' }), this.nameInput),
-          ctx.tutorialDone ? null : btn(t('menu.tutorial'), () => this.onTutorial(), 'primary'),
+          ctx.tutorial ? btn('Start tutorial', () => this.play(), 'primary') : null,
+          ctx.tutorialDone || ctx.tutorial
+            ? null
+            : btn(t('menu.tutorial'), () => this.onTutorial(), 'primary'),
           ctx.online
             ? btn(t('menu.playOnline'), () => this.onOnline(), ctx.tutorialDone ? 'primary' : '')
             : null,
@@ -172,22 +179,28 @@ export class FrontEnd {
           ctx.joining
             ? h('div', { class: 'fe-note', text: `Joining a friend's match (code ${ctx.joining})` })
             : null,
-          ctx.offline || ctx.online || ctx.invite || ctx.joining
+          ctx.offline || ctx.online || ctx.invite || ctx.joining || ctx.hostOnly
             ? null
             : h('label', { class: 'fe-field' }, h('span', { text: 'Server' }), this.serverInput),
-          ctx.online && !ctx.server && !ctx.invite && !ctx.joining
+          (ctx.online && !ctx.server && !ctx.invite && !ctx.joining) ||
+            (ctx.hostOnly && !ctx.offline) ||
+            ctx.tutorial
             ? null
             : btn(
                 ctx.offline ? 'Practice' : 'Play',
                 () => this.play(),
                 ctx.invite || ctx.joining || (!ctx.online && ctx.tutorialDone) ? 'primary' : '',
               ),
-          ctx.invite || ctx.joining ? null : btn('Host a match', () => this.onHost()),
+          ctx.invite || ctx.joining
+            ? null
+            : btn('Host a match', () => this.onHost(), ctx.hostOnly ? 'primary' : ''),
           btn(ctx.offline ? 'Play online' : 'Practice offline', () => this.onPractice()),
           h(
             'div',
             { class: 'fe-grid' },
-            ctx.tutorialDone ? btn(t('menu.tutorial'), () => this.onTutorial()) : null,
+            ctx.tutorialDone && !ctx.tutorial
+              ? btn(t('menu.tutorial'), () => this.onTutorial())
+              : null,
             btn(t('menu.timeTrials'), () => this.stack.push(this.trials)),
             btn(t('menu.store'), () => this.stack.push(this.store)),
             btn(t('menu.settings'), () => this.stack.push(this.settingsScreen)),

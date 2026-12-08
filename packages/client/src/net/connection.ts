@@ -135,7 +135,15 @@ export class Connection {
   }
 
   private openSocket(ticket: string | undefined): void {
-    const ws = this.dial();
+    let ws: WireSocket;
+    try {
+      ws = this.dial();
+    } catch (e) {
+      // e.g. a ws:// address from an HTTPS page: the browser refuses it outright.
+      this.state = 'rejected';
+      this.rejectReason = e instanceof Error ? e.message : 'could not connect';
+      return;
+    }
     this.ws = ws;
     ws.onopen = () =>
       this.send({

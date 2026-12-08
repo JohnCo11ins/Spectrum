@@ -86,8 +86,12 @@ async function openPage(name, url) {
 }
 const connected = (page, timeout) =>
   page.waitForFunction(() => window.__spectrum?.connected, null, { timeout });
-const clickText = (page, text) =>
-  page.locator('#screens').getByRole('button', { name: text, exact: true }).first().click();
+// Play takes the pointer lock: a scripted click avoids a slow runner leaving Playwright waiting
+// on a real mouse click into a locked pointer (see client-online-test.mjs).
+const clickText = (page, text) => {
+  const button = page.locator('#screens').getByRole('button', { name: text, exact: true }).first();
+  return text === 'Play' ? button.dispatchEvent('click') : button.click();
+};
 async function say(page, text) {
   await page.keyboard.press('Enter');
   await page.keyboard.type(text);
