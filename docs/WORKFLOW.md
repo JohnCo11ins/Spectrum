@@ -62,6 +62,9 @@ Required on every pull request (`.github/workflows/ci.yml`):
 - [x] Server container builds and passes its health check
 - [x] Functional test: test terrain on the built server with 2 clients
 - [x] Client boot test in headless Chromium
+- [x] Multi-browser online and hosted-match tests: nightly (`nightly.yml`) and `npm run gate:full`,
+  not on every pull request. They run whole matches in several software-rendered browsers, which
+  a two-core CI runner can't do reliably
 - [x] Network smoke test: headless server plus 4 bots for 5 minutes at 150 ms, 2% loss; no crashes or desyncs
 - [ ] Asset validation (naming, sizes, budgets, broken references): from Sprint 5
 - [ ] Performance check on the benchmark map: from Sprint 5

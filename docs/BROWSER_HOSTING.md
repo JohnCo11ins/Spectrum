@@ -67,7 +67,7 @@ The relay is live at `https://spectrum-signal.johnco11ins.workers.dev` (opening 
 
 - `packages/signal/test/relay.test.ts`: the relay's rules (introductions, relaying, refusals).
 - `packages/server/test/embedded.test.ts`: the server with no listener, over in-memory sockets.
-- `npm run test:host` (in the gate): two headless Chromium browsers. One presses Host a match,
+- `npm run test:host` (nightly, and in `npm run gate:full`): two headless Chromium browsers. One presses Host a match,
   the other opens the invite link and connects over WebRTC; chat goes both ways. A third page
   hosts a test range and fires at a dummy: hits, damage numbers and a kill must come back from
   the server in its tab.

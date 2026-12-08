@@ -32,6 +32,10 @@ jobs:
           SMOKE_BOTS: '8'
       - run: npm install --no-save playwright@${{ env.PLAYWRIGHT_VERSION }} && npx playwright install --with-deps chromium
       - run: npm run test:boot
+      - name: Online client test (services, tickets, party, chat, voice)
+        run: npm run test:online
+      - name: Browser-hosted match test (host in a tab, friend over WebRTC)
+        run: npm run test:host
       - name: Package builds
         run: |
           mkdir -p artifacts/builds

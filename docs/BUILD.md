@@ -128,7 +128,15 @@ npm run build
 npm run test:functional       # test terrain on the built server, 2 clients
 npm run test:smoke            # 4 bots, 150 ms, 2% loss (SMOKE_SECONDS=300 in CI; default 30)
 npm run test:boot             # client in headless Chromium (needs Playwright; CI installs it)
+```
+
+Multi-browser tests (nightly in CI, not in the merge gate; `npm run gate:full` runs the gate plus
+these). They run whole matches in several browsers with software rendering, which a two-core CI
+runner can't do reliably:
+
+```bash
 npm run test:online           # services + ticketed server + 2 browsers: sign-in, party, quick play, chat, voice
+npm run test:host             # a match hosted in a tab, a friend over WebRTC, the hosted test range
 ```
 
 Online services load test (CI job `services-load` on every PR, about 35 s):
