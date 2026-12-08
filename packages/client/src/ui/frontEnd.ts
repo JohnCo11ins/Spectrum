@@ -131,6 +131,8 @@ export class FrontEnd {
       build: string;
       /** Online services configured (sign-in, browser, quick play). */
       online?: boolean;
+      /** This page is the tutorial (?tutorial=1): the menu's job is to start it. */
+      tutorial?: boolean;
       /** No server to join (the public site): play means hosting a match or practice. */
       hostOnly?: boolean;
       /** This browser hosts the match: the link friends open to join. */
@@ -166,7 +168,10 @@ export class FrontEnd {
           'div',
           { class: 'fe-card' },
           h('label', { class: 'fe-field' }, h('span', { text: 'Name' }), this.nameInput),
-          ctx.tutorialDone ? null : btn(t('menu.tutorial'), () => this.onTutorial(), 'primary'),
+          ctx.tutorial ? btn('Start tutorial', () => this.play(), 'primary') : null,
+          ctx.tutorialDone || ctx.tutorial
+            ? null
+            : btn(t('menu.tutorial'), () => this.onTutorial(), 'primary'),
           ctx.online
             ? btn(t('menu.playOnline'), () => this.onOnline(), ctx.tutorialDone ? 'primary' : '')
             : null,
@@ -178,7 +183,8 @@ export class FrontEnd {
             ? null
             : h('label', { class: 'fe-field' }, h('span', { text: 'Server' }), this.serverInput),
           (ctx.online && !ctx.server && !ctx.invite && !ctx.joining) ||
-            (ctx.hostOnly && !ctx.offline)
+            (ctx.hostOnly && !ctx.offline) ||
+            ctx.tutorial
             ? null
             : btn(
                 ctx.offline ? 'Practice' : 'Play',
@@ -192,7 +198,9 @@ export class FrontEnd {
           h(
             'div',
             { class: 'fe-grid' },
-            ctx.tutorialDone ? btn(t('menu.tutorial'), () => this.onTutorial()) : null,
+            ctx.tutorialDone && !ctx.tutorial
+              ? btn(t('menu.tutorial'), () => this.onTutorial())
+              : null,
             btn(t('menu.timeTrials'), () => this.stack.push(this.trials)),
             btn(t('menu.store'), () => this.stack.push(this.store)),
             btn(t('menu.settings'), () => this.stack.push(this.settingsScreen)),

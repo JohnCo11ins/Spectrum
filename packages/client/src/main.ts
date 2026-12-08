@@ -1211,6 +1211,7 @@ const frontEnd = new FrontEnd(settings, {
   server: serverUrl,
   build: `v${BUILD_VERSION}`,
   online: !!services,
+  tutorial: tutorialMode,
   hostOnly: publicSite && !serverUrl && !services && !hostCode && !joinCode,
   invite: inviteUrl || undefined,
   joining: joinCode || undefined,
