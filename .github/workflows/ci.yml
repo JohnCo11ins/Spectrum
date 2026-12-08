@@ -52,6 +52,8 @@ jobs:
         run: npm run test:boot
       - name: Online client test (services, tickets, party, chat, voice)
         run: npm run test:online
+      - name: Browser-hosted match test (host in a tab, friend over WebRTC)
+        run: npm run test:host
       - uses: actions/upload-artifact@v4
         if: always()
         with:

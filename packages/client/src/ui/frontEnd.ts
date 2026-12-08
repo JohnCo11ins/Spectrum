@@ -88,9 +88,14 @@ export class FrontEnd {
   private readonly pausePlayers: HTMLButtonElement;
   private readonly pauseInfo = new Bound(h('div', { class: 'fe-status' }));
   private readonly restartNote = new Bound(h('div', { class: 'fe-note hidden' }));
+  private readonly hostInfo = new Bound(h('div', { class: 'fe-status' }));
 
   onPlay: () => void = () => {};
   onPractice: () => void = () => {};
+  /** Host a match in this browser and invite friends by link (Sprint 10). */
+  onHost: () => void = () => {};
+  /** Copy the invite link of the match this browser hosts. */
+  onInvite: () => void = () => {};
   onResume: () => void = () => {};
   onLoadout: () => void = () => {};
   onMainMenu: () => void = () => {};
@@ -126,6 +131,10 @@ export class FrontEnd {
       build: string;
       /** Online services configured (sign-in, browser, quick play). */
       online?: boolean;
+      /** This browser hosts the match: the link friends open to join. */
+      invite?: string;
+      /** Joining a match a friend's browser hosts: its invite code. */
+      joining?: string;
     },
   ) {
     this.nameInput = h('input', {
@@ -159,16 +168,21 @@ export class FrontEnd {
           ctx.online
             ? btn(t('menu.playOnline'), () => this.onOnline(), ctx.tutorialDone ? 'primary' : '')
             : null,
-          ctx.offline || ctx.online
+          ctx.invite ? this.inviteBox(ctx.invite) : null,
+          ctx.joining
+            ? h('div', { class: 'fe-note', text: `Joining a friend's match (code ${ctx.joining})` })
+            : null,
+          ctx.offline || ctx.online || ctx.invite || ctx.joining
             ? null
             : h('label', { class: 'fe-field' }, h('span', { text: 'Server' }), this.serverInput),
-          ctx.online && !ctx.server
+          ctx.online && !ctx.server && !ctx.invite && !ctx.joining
             ? null
             : btn(
                 ctx.offline ? 'Practice' : 'Play',
                 () => this.play(),
-                ctx.online || !ctx.tutorialDone ? '' : 'primary',
+                ctx.invite || ctx.joining || (!ctx.online && ctx.tutorialDone) ? 'primary' : '',
               ),
+          ctx.invite || ctx.joining ? null : btn('Host a match', () => this.onHost()),
           btn(ctx.offline ? 'Play online' : 'Practice offline', () => this.onPractice()),
           h(
             'div',
@@ -204,6 +218,7 @@ export class FrontEnd {
           btn('Resume', () => this.onResume(), 'primary'),
           this.pauseLoadout,
           this.pausePlayers,
+          ctx.invite ? btn('Copy invite link', () => this.onInvite()) : null,
           btn('Settings', () => this.stack.push(this.settingsScreen)),
           btn('Controls', () => this.stack.push(this.controls)),
           btn(t('menu.feedback'), () => this.stack.push(this.feedback)),
@@ -327,6 +342,30 @@ export class FrontEnd {
     return this.serverInput.value.trim();
   }
 
+  private inviteBox(link: string): HTMLElement {
+    return h(
+      'div',
+      { class: 'fe-invite' },
+      h('div', { class: 'fe-note', text: 'You are hosting. Friends join with this link:' }),
+      h('input', {
+        class: 'ui-item ui-input',
+        type: 'text',
+        readonly: 'readonly',
+        value: link,
+        spellcheck: 'false',
+        onclick: (e: Event) => (e.target as HTMLInputElement).select(),
+      }),
+      btn('Copy invite link', () => this.onInvite()),
+      this.hostInfo.el,
+    );
+  }
+
+  /** The hosted match's state, under the invite link. */
+  setHostStatus(text: string, bad = false): void {
+    this.hostInfo.text(text);
+    this.hostInfo.el.classList.toggle('bad', bad);
+  }
+
   private play(): void {
     if (this.nameInput.value && this.name.length < 2) {
       this.error.text('Names need at least 2 letters or digits.');
@@ -334,7 +373,8 @@ export class FrontEnd {
     }
     this.error.text('');
     this.settings.name = this.name;
-    if (!this.ctx.offline) this.settings.server = this.server;
+    if (!this.ctx.offline && !this.ctx.invite && !this.ctx.joining)
+      this.settings.server = this.server;
     saveSettings(this.settings);
     this.onPlay();
   }

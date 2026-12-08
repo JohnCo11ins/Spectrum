@@ -28,6 +28,7 @@ import {
   type WelcomeMsg,
   matchFromSnapshot,
 } from '@spectrum/core';
+import { type Dialer, type WireSocket, dialWebSocket } from './wire.js';
 
 export type ConnState = 'connecting' | 'connected' | 'offline' | 'rejected';
 
@@ -80,7 +81,7 @@ export class Connection {
   match: MatchMsg | null = null;
   scores: ScoresMsg | null = null;
   private decoder = new SnapshotDecoder();
-  private ws: WebSocket | null = null;
+  private ws: WireSocket | null = null;
   private pingId = 0;
   private snapsSinceAck = 0;
   private win = { snaps: 0, expected: 0, bytesIn: 0, bytesOut: 0, firstTick: -1 };
@@ -99,6 +100,8 @@ export class Connection {
      * rejects the connection with the error as the reason.
      */
     private readonly getTicket?: () => Promise<string>,
+    /** How to reach the server (default: a WebSocket to `url`). */
+    private readonly dial: Dialer = () => dialWebSocket(url),
   ) {
     this.out = new DelayLine<Wire>(conditions, (m) => this.rawSend(m), 3);
     this.inn = new DelayLine<Wire>(conditions, (m) => this.receive(m), 5);
@@ -132,8 +135,7 @@ export class Connection {
   }
 
   private openSocket(ticket: string | undefined): void {
-    const ws = new WebSocket(this.url);
-    ws.binaryType = 'arraybuffer';
+    const ws = this.dial();
     this.ws = ws;
     ws.onopen = () =>
       this.send({
@@ -147,8 +149,7 @@ export class Connection {
         loadout: this.loadout,
         ...(ticket ? { ticket } : {}),
       });
-    ws.onmessage = (ev) => {
-      const data = ev.data as Wire;
+    ws.onmessage = (data) => {
       if (typeof data !== 'string') {
         this.inn.push(data, true);
         return;
@@ -258,7 +259,7 @@ export class Connection {
   }
 
   private rawSend(m: Wire): void {
-    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    if (!this.ws?.open) return;
     this.win.bytesOut += typeof m === 'string' ? m.length : m.byteLength;
     this.ws.send(m);
   }

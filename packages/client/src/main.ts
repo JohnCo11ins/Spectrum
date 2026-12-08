@@ -85,6 +85,7 @@ import { VehicleViews } from './render/vehicles.js';
 import { VehicleHud } from './ui/vehicleHud.js';
 import { Spectator } from './spectator.js';
 import { Connection } from './net/connection.js';
+import type { Dialer } from './net/wire.js';
 import { Controls } from './input/controls.js';
 import { LocalPlayer } from './player/localPlayer.js';
 import { CameraRig } from './player/cameraRig.js';
@@ -117,6 +118,9 @@ import { RangeHud } from './ui/rangeHud.js';
 import { ChatBox, Mutes, PlayersScreen, SpeakingStrip, VoteBanner } from './ui/social.js';
 import { ServicesApi, forgetJoin, pendingJoin, rememberJoin } from './online/services.js';
 import { Voice } from './online/voice.js';
+import { MatchHost } from './host/host.js';
+import { dialHost } from './host/dial.js';
+import { CODE_RE, newRoomCode } from './host/protocol.js';
 
 /** State exposed for automated boot tests and the dev console. */
 interface DebugHandle {
@@ -935,6 +939,32 @@ const servicesUrl =
   params.get('services') ??
   ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SERVICES_URL || '');
 const services = servicesUrl ? new ServicesApi(servicesUrl) : null;
+/**
+ * Browser-hosted matches (Sprint 10): ?host=<code> runs the game server in this tab and
+ * invites friends with ?join=<code>; ?host=1 picks a fresh code. Friends connect over WebRTC,
+ * introduced by the signalling relay: ?signal=<url> or VITE_SIGNAL_URL at build time.
+ */
+const signalUrl =
+  params.get('signal') ??
+  ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SIGNAL_URL ||
+    `ws://${location.hostname || 'localhost'}:8788`);
+const joinCode = (() => {
+  const c = (params.get('join') ?? '').toUpperCase();
+  return CODE_RE.test(c) ? c : '';
+})();
+const hostCode = (() => {
+  if (!params.has('host') || joinCode || offline) return '';
+  let c = (params.get('host') ?? '').toUpperCase();
+  if (!CODE_RE.test(c)) {
+    // A fresh code, kept in the address bar so a reload keeps friends' links working.
+    c = newRoomCode();
+    params.set('host', c);
+    history.replaceState(null, '', `${location.pathname}?${params.toString()}`);
+  }
+  return c;
+})();
+let matchHost: MatchHost | null = null;
+const inviteUrl = hostCode ? `${location.origin}${location.pathname}?join=${hostCode}` : '';
 if (servicesUrl) {
   setOnboardingEndpoint(servicesUrl);
   installCrashReporter(BUILD_VERSION);
@@ -1012,14 +1042,43 @@ function setMap(id: string): void {
  */
 function connect(): void {
   // Online and not picked through the services: wait in the menu (no server to talk to yet).
-  if (services && !serverUrl) return;
-  const ticketFor = joining;
+  if (services && !serverUrl && !hostCode && !joinCode) return;
+  const ticketFor = joining && !hostCode && !joinCode ? joining : null;
+  let dial: Dialer | undefined;
+  if (hostCode) {
+    const bots = Number(params.get('bots') ?? 8);
+    matchHost ??= new MatchHost(
+      hostCode,
+      { mapId: map.def.id, bots: Number.isFinite(bots) ? bots : 8, maxPlayers: 16 },
+      signalUrl,
+    );
+    const host = matchHost;
+    const showHost = () => {
+      const s = host.status;
+      if (s === 'failed') frontEnd.setHostStatus(`Hosting failed: ${host.error}`, true);
+      else if (s === 'signal-down')
+        frontEnd.setHostStatus("Can't reach the invite relay: friends can't join right now.", true);
+      else if (s === 'starting') frontEnd.setHostStatus('Starting the match...');
+      else
+        frontEnd.setHostStatus(
+          host.peerCount === 0
+            ? 'Waiting for friends...'
+            : `${host.peerCount} friend${host.peerCount === 1 ? '' : 's'} connected`,
+        );
+    };
+    host.onStatus = showHost;
+    showHost();
+    dial = () => host.dialLocal();
+  } else if (joinCode) {
+    dial = () => dialHost(signalUrl, joinCode, (reason) => frontEnd.setError(reason));
+  }
   const c = new Connection(
-    serverUrl,
+    hostCode ? `host:${hostCode}` : joinCode ? `join:${joinCode}` : serverUrl,
     playerName,
     loadout,
     netConditions,
     ticketFor && services ? async () => (await services.join(ticketFor.server)).ticket : undefined,
+    dial,
   );
   c.onWelcome = (w) => {
     menu.disabled = new Set(w.disabledWeapons ?? []);
@@ -1129,6 +1188,8 @@ const frontEnd = new FrontEnd(settings, {
   server: serverUrl,
   build: `v${BUILD_VERSION}`,
   online: !!services,
+  invite: inviteUrl || undefined,
+  joining: joinCode || undefined,
   bindings: controls.bindings,
   tutorialDone: localStorage.getItem(TUTORIAL_DONE_KEY) === '1',
 });
@@ -1317,6 +1378,15 @@ function play(): void {
 frontEnd.onPlay = () => {
   const name = frontEnd.name;
   const server = offline ? serverUrl : frontEnd.server || defaultServer;
+  // Hosting or joining a friend: the name applies from the next connection; stay put.
+  if (hostCode || joinCode) {
+    if (name && name !== playerName) {
+      params.set('name', name);
+      history.replaceState(null, '', `${location.pathname}?${params.toString()}`);
+    }
+    play();
+    return;
+  }
   // A new name or server needs a new connection: reload with them (the map changes in place).
   if (!offline && ((name && name !== playerName) || server !== serverUrl)) {
     if (name) params.set('name', name);
@@ -1336,6 +1406,20 @@ frontEnd.onTrials = (course) => {
   params.set('offline', '1');
   params.set('map', course);
   location.search = params.toString();
+};
+frontEnd.onHost = () => {
+  params.delete('offline');
+  params.delete('tutorial');
+  params.delete('server');
+  params.delete('join');
+  params.set('host', '1');
+  location.search = params.toString();
+};
+frontEnd.onInvite = () => {
+  void navigator.clipboard?.writeText(inviteUrl).then(
+    () => matchHud.toast('Invite link copied: send it to your friends', 'good'),
+    () => matchHud.toast(`Invite link: ${esc(inviteUrl)}`, 'good'),
+  );
 };
 frontEnd.onPractice = () => {
   if (offline) params.delete('offline');

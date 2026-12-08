@@ -1,4 +1,10 @@
-export { GameServer, type GameServerOptions, type ServerStats } from './gameServer.js';
+export {
+  GameServer,
+  type GameServerOptions,
+  type PlayerLink,
+  type PlayerSocket,
+  type ServerStats,
+} from './gameServer.js';
 export { createLogger, silentLogger, type Logger } from './log.js';
 export {
   Telemetry,

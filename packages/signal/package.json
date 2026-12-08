@@ -1,0 +1,17 @@
+{
+  "name": "@spectrum/signal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Signalling relay for matches hosted in a player's browser: introduces WebRTC peers by invite code (Cloudflare Worker + Durable Object; a Node copy for local dev).",
+  "exports": {
+    ".": "./src/room.ts",
+    "./dev": "./src/dev.ts"
+  },
+  "scripts": {
+    "dev": "tsx src/devMain.ts"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
+  }
+}
