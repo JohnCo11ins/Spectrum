@@ -1876,7 +1876,7 @@ let fpsFrames = 0;
 let backdropSkip = 0;
 let fpsTime = 0;
 function frame(): void {
-  setLodViewer(camera.position);
+  setLodViewer(camera.position, camera);
   const dt = Math.min(clock.getDelta(), 0.1);
   perf?.beginFrame();
   controls.pollPad(dt, menu.visible || (tuning?.visible ?? false) || frontEnd.stack.open);

@@ -10,7 +10,10 @@ import {
   LoopRepeat,
   Mesh,
   Object3D,
+  Frustum,
+  Matrix4 as M4,
   Quaternion,
+  Sphere,
   SRGBColorSpace,
   SkinnedMesh,
   Vector3,
@@ -166,13 +169,33 @@ export interface ArmPiece {
   toShoulder: Vector3;
 }
 
-/** Where the camera is, for creature LOD (main.ts sets it each frame). */
+/** Where the camera is and what it sees, for creature LOD (main.ts sets it each frame). */
 const lodViewer = new Vector3(0, 1e6, 0);
 const lodAt = new Vector3();
 const LOD_DISTANCE = 30;
-export function setLodViewer(p: Vector3): void {
+const viewFrustum = new Frustum();
+let haveFrustum = false;
+const frustumM = new M4();
+const bodySphere = new Sphere(new Vector3(), 2.5);
+export function setLodViewer(
+  p: Vector3,
+  camera?: { projectionMatrix: M4; matrixWorldInverse: M4 },
+): void {
   lodViewer.copy(p);
+  if (camera) {
+    frustumM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    viewFrustum.setFromProjectionMatrix(frustumM);
+    haveFrustum = true;
+  }
 }
+/**
+ * How often a creature's animation runs, by distance: every frame up close,
+ * every 2nd to 4th frame further out (frames are spread across creatures).
+ */
+function animEvery(d: number): number {
+  return d < LOD_DISTANCE ? 1 : d < 80 ? 2 : d < 160 ? 3 : 4;
+}
+let creatureSeq = 0;
 
 const arms = new Map<ArmorClass, ArmPiece | null>();
 const ARM_BONES = new Set(['RightArm', 'RightForeArm', 'RightHand']);
@@ -339,6 +362,12 @@ export class CreatureBody {
   private readonly full: Object3D[] = [];
   private readonly lod: Object3D[] = [];
   private lodOn: boolean | null = null;
+  /** Bone -> its ancestors below the model root, outermost first (model-space maths without matrices). */
+  private readonly chains = new Map<Object3D, Object3D[]>();
+  /** Animation throttling: frame counter offset and time not yet given to the mixer. */
+  private readonly seq = creatureSeq++;
+  private frame = 0;
+  private pendingDt = 0;
 
   constructor(
     tpl: Template,
@@ -406,20 +435,38 @@ export class CreatureBody {
     this.oneShot = a;
   }
 
+  /** The bone's ancestors below the model root, outermost first (cached). */
+  private chain(o: Object3D): Object3D[] {
+    let c = this.chains.get(o);
+    if (!c) {
+      c = [];
+      for (let p = o.parent; p && p !== this.model; p = p.parent) c.unshift(p);
+      this.chains.set(o, c);
+    }
+    return c;
+  }
+
+  /**
+   * Rotation of a node relative to the model root, from local quaternions only
+   * (no matrix updates: the renderer does those once per frame). `self` includes
+   * the node's own rotation.
+   */
+  private modelQuat(o: Object3D, out: Quaternion, self: boolean): Quaternion {
+    out.identity();
+    for (const p of this.chain(o)) out.multiply(p.quaternion);
+    if (self) out.multiply(o.quaternion);
+    return out;
+  }
+
   /** Rotate a bone about a model-space axis (rig axes differ per bone; this doesn't care). */
   private bend(name: string, axis: Vector3, angle: number): void {
     const b = this.bones.get(name);
     if (!b || angle === 0) return;
-    const parent = b.parent!;
-    parent.getWorldQuaternion(pq);
-    this.model.getWorldQuaternion(iq);
-    // parent rotation relative to the model
-    pq.premultiply(iq.invert());
+    this.modelQuat(b, pq, false);
     tq.setFromAxisAngle(axis, angle);
     // local' = P^-1 * R * P * local
-    const pinv = iq.copy(pq).invert();
-    b.quaternion.premultiply(pq).premultiply(tq).premultiply(pinv);
-    b.updateMatrixWorld(true);
+    iq.copy(pq).invert();
+    b.quaternion.premultiply(pq).premultiply(tq).premultiply(iq);
   }
 
   /** Turn a bone so it points along `dir` (model space), keeping its twist. */
@@ -427,10 +474,10 @@ export class CreatureBody {
     const b = this.bones.get(name);
     const c = this.bones.get(child);
     if (!b || !c || k <= 0) return;
-    this.model.updateMatrixWorld(true);
-    this.model.worldToLocal(b.getWorldPosition(va));
-    this.model.worldToLocal(c.getWorldPosition(vb));
-    vb.sub(va).normalize();
+    // The child's offset, rotated into model space (uniform scales don't change the direction).
+    vb.copy(c.position)
+      .applyQuaternion(this.modelQuat(b, pq, true))
+      .normalize();
     const axis = va.crossVectors(vb, dir);
     const s = axis.length();
     if (s < 1e-4) return;
@@ -439,17 +486,25 @@ export class CreatureBody {
 
   pose(yaw: number, mode: MoveMode, vel: { x: number; y: number; z: number }, dt: number): void {
     this.root.rotation.y = yaw;
+    this.root.getWorldPosition(lodAt);
+    const dist = lodAt.distanceTo(lodViewer);
     if (this.full.length > 0) {
       // Low detail beyond LOD_DISTANCE (a little hysteresis so it doesn't flicker).
-      this.root.getWorldPosition(lodAt);
-      const d = lodAt.distanceTo(lodViewer);
-      const far = this.lodOn ? d > LOD_DISTANCE - 4 : d > LOD_DISTANCE;
+      const far = this.lodOn ? dist > LOD_DISTANCE - 4 : dist > LOD_DISTANCE;
       if (far !== this.lodOn) {
         this.lodOn = far;
         for (const o of this.full) o.visible = !far;
         for (const o of this.lod) o.visible = far;
       }
     }
+    // Off screen, or far away on a frame that isn't ours: bank the time and stop here.
+    this.pendingDt += dt;
+    const every = animEvery(dist);
+    const visible = !haveFrustum || viewFrustum.intersectsSphere(bodySphere.set(lodAt, 2.5));
+    if (!visible || (this.frame++ + this.seq) % every !== 0) return;
+    dt = Math.min(this.pendingDt, 0.25);
+    this.pendingDt = 0;
+    const near = every === 1;
     const jetting = mode === MoveMode.Jetting;
     const skiing = mode === MoveMode.Skiing;
     const walking = mode === MoveMode.Walking;
@@ -493,7 +548,8 @@ export class CreatureBody {
     this.inner.rotation.z = this.lean;
     this.inner.position.y = -0.22 * this.crouch * this.spec.scale;
     const c = this.crouch;
-    if (c > 0.01) {
+    // Far away (low detail, animated every few frames) the clip alone is enough.
+    if (near && c > 0.01) {
       this.bend('Spine01', X, 0.35 * c);
       this.bend('LeftUpLeg', X, -0.9 * c);
       this.bend('RightUpLeg', X, -0.9 * c);
@@ -502,25 +558,27 @@ export class CreatureBody {
       this.bend('LeftFoot', X, -0.5 * c);
       this.bend('RightFoot', X, -0.5 * c);
     }
-    if (this.jet > 0.01) {
+    if (near && this.jet > 0.01) {
       this.bend('Spine01', X, 0.4 * this.jet);
       this.bend('LeftUpLeg', X, 0.5 * this.jet);
       this.bend('RightUpLeg', X, 0.35 * this.jet);
     }
     // Weapon arm: upper arm forward and a little in, forearm straight ahead.
-    const aimK = this.oneShot ? 0.3 : 1;
+    const aimK = !near ? 0 : this.oneShot ? 0.3 : 1;
     this.aim('RightArm', 'RightForeArm', ARM_DIR, aimK);
     this.aim('RightForeArm', 'RightHand', Z, aimK);
     // The weapon faces the body's forward whatever the hand's roll, at world scale
     // (the armature is in centimetres).
+    // Rotation root -> hand bone: inner, model, then the bone chain (local quaternions only).
     const parent = this.hand.parent!;
-    parent.updateWorldMatrix(true, false);
-    parent.getWorldQuaternion(pq);
-    this.root.getWorldQuaternion(tq);
-    this.hand.quaternion.copy(pq.invert().multiply(tq));
-    parent.getWorldScale(va);
-    this.root.getWorldScale(vb);
-    this.hand.scale.set(vb.x / va.x, vb.y / va.y, vb.z / va.z);
+    pq.copy(this.inner.quaternion).multiply(this.model.quaternion);
+    pq.multiply(this.modelQuat(parent, tq, true));
+    this.hand.quaternion.copy(pq.invert());
+    // Undo the scales on the way down (the armature is in centimetres; squash is on inner).
+    va.copy(this.inner.scale).multiply(this.model.scale);
+    for (const o of this.chain(parent)) va.multiply(o.scale);
+    va.multiply(parent.scale);
+    this.hand.scale.set(1 / va.x, 1 / va.y, 1 / va.z);
   }
 
   dispose(): void {
