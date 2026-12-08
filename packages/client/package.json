@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@spectrum/core": "*",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "@spectrum/server": "*"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",

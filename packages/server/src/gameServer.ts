@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
-import { WebSocketServer, type WebSocket, type RawData } from 'ws';
+import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { ServicesLink } from '@spectrum/services/client';
 import type { AgonesSdk } from './agones.js';
 import {
@@ -130,6 +130,33 @@ import { Telemetry, type MatchSummary } from './telemetry.js';
 /** Matchmaking pools a server can belong to. */
 export type ServerPool = 'standard' | 'new' | 'controller';
 
+/**
+ * One player's connection as the server sees it: a WebSocket on a dedicated server, a WebRTC
+ * data channel or an in-tab port when a player's browser hosts the match (Sprint 10).
+ */
+export interface PlayerSocket {
+  send(data: string | ArrayBuffer | Uint8Array): void;
+  close(code?: number, reason?: string): void;
+  readonly open: boolean;
+}
+
+/** What the transport calls into after `GameServer.connect`. */
+export interface PlayerLink {
+  /** A text frame (JSON) or a binary frame (input packet). */
+  message(data: string | ArrayBuffer | Uint8Array): void;
+  /** The transport closed. */
+  close(): void;
+}
+
+/** A ws binary frame as bytes (ws may hand over a Buffer, an ArrayBuffer or fragments). */
+function rawBytes(data: RawData): Uint8Array {
+  if (Array.isArray(data)) return Buffer.concat(data);
+  return data instanceof ArrayBuffer ? new Uint8Array(data) : data;
+}
+
+/** `process` is missing when the server runs in a browser (player-hosted matches). */
+const proc = (globalThis as { process?: NodeJS.Process }).process;
+
 export interface GameServerOptions {
   port?: number;
   host?: string;
@@ -208,7 +235,7 @@ export interface OnlineOptions {
 interface Client {
   id: number;
   /** null for in-process bots. */
-  ws: WebSocket | null;
+  ws: PlayerSocket | null;
   bot: CtfBot | null;
   name: string;
   ready: boolean;
@@ -551,6 +578,33 @@ export class GameServer {
       this.http!.listen(this.opts.port ?? 7777, this.opts.host ?? '0.0.0.0', resolve);
     });
     const port = (this.http.address() as AddressInfo).port;
+    await this.begin();
+    this.log.info('server started', {
+      port,
+      map: this.map.def.id,
+      checksum: this.map.checksum,
+      tickRate: this.net.tickRate,
+      bots: this.opts.bots ?? 0,
+      version: BUILD_VERSION,
+    });
+    return port;
+  }
+
+  /**
+   * Start without listening: the transport is the caller's, which hands each player to
+   * `connect` (a match hosted in a player's browser, Sprint 10).
+   */
+  async startEmbedded(): Promise<void> {
+    await this.begin();
+    this.log.info('server started (embedded)', {
+      map: this.map.def.id,
+      tickRate: this.net.tickRate,
+      bots: this.opts.bots ?? 0,
+      version: BUILD_VERSION,
+    });
+  }
+
+  private async begin(): Promise<void> {
     this.startedAt = performance.now();
     this.last = this.startedAt;
     this.rateWindow.start = this.startedAt;
@@ -563,15 +617,6 @@ export class GameServer {
         .catch((e) => this.log.warn('agones ready failed', { error: String(e) }));
     // Timer fires faster than the tick rate; FixedStep decides how many ticks are due.
     this.loop = setInterval(() => this.update(), Math.max(1, Math.floor(500 / this.net.tickRate)));
-    this.log.info('server started', {
-      port,
-      map: this.map.def.id,
-      checksum: this.map.checksum,
-      tickRate: this.net.tickRate,
-      bots: this.opts.bots ?? 0,
-      version: BUILD_VERSION,
-    });
-    return port;
   }
 
   async stop(reason = 'server shutting down'): Promise<void> {
@@ -601,8 +646,8 @@ export class GameServer {
       players: ready.length,
       bots: ready.filter((c) => c.bot).length,
       uptimeSec: (performance.now() - this.startedAt) / 1000,
-      heapUsedMB: process.memoryUsage().heapUsed / 1048576,
-      rssMB: process.memoryUsage.rss() / 1048576,
+      heapUsedMB: proc?.memoryUsage ? proc.memoryUsage().heapUsed / 1048576 : 0,
+      rssMB: proc?.memoryUsage ? proc.memoryUsage.rss() / 1048576 : 0,
       avgTickMs: this.tickTimes.reduce((a, b) => a + b, 0) / n,
       p99TickMs: percentile(this.tickTimes, 0.99),
       maxTickMs: this.maxTickMs,
@@ -706,7 +751,7 @@ export class GameServer {
 
   private tick(tick: number): void {
     const t0 = performance.now();
-    const cpu0 = process.cpuUsage();
+    const cpu0 = proc?.cpuUsage?.();
     const dt = 1 / this.net.tickRate;
 
     // 0. Bots decide their inputs from what they can see.
@@ -804,7 +849,8 @@ export class GameServer {
     const ms = performance.now() - t0;
     this.tickTimes.push(ms);
     if (this.tickTimes.length > 600) this.tickTimes.shift();
-    const cpu = process.cpuUsage(cpu0);
+    // In a browser there is no CPU clock: the wall time stands in.
+    const cpu = cpu0 ? proc!.cpuUsage(cpu0) : { user: ms * 1000, system: 0 };
     // Process-wide CPU time, capped at the tick's wall time: the tick runs on one thread, so
     // anything beyond its wall time is other threads (V8's background compilers), which on a
     // two-core CI runner can land inside a tick's window. (Per-thread CPU clocks are too coarse
@@ -1627,7 +1673,7 @@ export class GameServer {
 
   // ---------------------------------------------------------- connections
 
-  private newClient(id: number, ws: WebSocket | null): Client {
+  private newClient(id: number, ws: PlayerSocket | null): Client {
     const now = performance.now();
     return {
       id,
@@ -1666,22 +1712,44 @@ export class GameServer {
   }
 
   private onConnect(ws: WebSocket, req?: IncomingMessage): void {
+    const fwd = this.opts.trustProxy ? String(req?.headers['x-forwarded-for'] ?? '') : '';
+    const sock: PlayerSocket = {
+      send: (d) => ws.send(d),
+      close: (code, reason) => ws.close(code, reason),
+      get open() {
+        return ws.readyState === ws.OPEN;
+      },
+    };
+    const link = this.connect(sock, fwd.split(',')[0]!.trim() || req?.socket.remoteAddress || '');
+    if (!link) return;
+    ws.on('message', (data: RawData, isBinary: boolean) =>
+      link.message(isBinary ? rawBytes(data) : data.toString()),
+    );
+    ws.on('close', () => link.close());
+    ws.on('error', (err) => this.log.warn('socket error', { err: String(err) }));
+  }
+
+  /**
+   * Admit a player over any transport. Returns where to deliver the player's frames, or null
+   * (and closes the socket) when the server is full.
+   */
+  connect(sock: PlayerSocket, ip = ''): PlayerLink | null {
     let id: number;
     try {
       id = this.allocId();
     } catch {
-      ws.close(4000, 'server full');
-      return;
+      sock.close(4000, 'server full');
+      return null;
     }
-    const client = this.newClient(id, ws);
-    const fwd = this.opts.trustProxy ? String(req?.headers['x-forwarded-for'] ?? '') : '';
-    client.ip = fwd.split(',')[0]!.trim() || req?.socket.remoteAddress || '';
+    const client = this.newClient(id, sock);
+    client.ip = ip;
     this.clients.set(client.id, client);
-    ws.on('message', (data: RawData, isBinary: boolean) => this.onMessage(client, data, isBinary));
-    ws.on('close', () => {
-      if (this.clients.get(client.id) === client) this.removeClient(client, 'left');
-    });
-    ws.on('error', (err) => this.log.warn('socket error', { id: client.id, err: String(err) }));
+    return {
+      message: (data) => this.onMessage(client, data),
+      close: () => {
+        if (this.clients.get(client.id) === client) this.removeClient(client, 'left');
+      },
+    };
   }
 
   private removeClient(c: Client, why: string): void {
@@ -1712,7 +1780,7 @@ export class GameServer {
     throw new Error('no free player ids');
   }
 
-  private onMessage(c: Client, data: RawData, isBinary: boolean): void {
+  private onMessage(c: Client, data: string | ArrayBuffer | Uint8Array): void {
     const now = performance.now();
     c.lastSeen = now;
     if (now - c.msgWindowStart >= 1000) {
@@ -1720,15 +1788,14 @@ export class GameServer {
       c.msgCount = 0;
     }
     if (++c.msgCount > this.net.maxMessagesPerSecond) return this.kick(c, 'message flood');
-    if (isBinary) {
+    if (typeof data !== 'string') {
       if (!c.ready) return this.kick(c, 'hello required first');
-      const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
-      const pkt = decodeInput(buf, INPUT_REDUNDANCY);
+      const pkt = decodeInput(data, INPUT_REDUNDANCY);
       if (!pkt) return this.kick(c, 'malformed input');
       c.sentInput = true;
       return this.onInput(c, pkt, now);
     }
-    const msg = decodeClient(data.toString());
+    const msg = decodeClient(data);
     if (!msg) return this.kick(c, 'malformed message');
     this.handle(c, msg);
   }
@@ -2173,7 +2240,7 @@ export class GameServer {
 
   private sendRaw(c: Client, data: string | ArrayBuffer): void {
     const ws = c.ws;
-    if (!ws || ws.readyState !== ws.OPEN) return;
+    if (!ws?.open) return;
     ws.send(data);
     this.bytesWindow.bytes += typeof data === 'string' ? data.length : data.byteLength;
   }

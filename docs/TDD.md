@@ -376,6 +376,10 @@ inside the Docker image).
 - Client: static build on a CDN; versioned so clients and servers with mismatched protocols refuse each
   other cleanly.
 - Hosting cost per concurrent player: estimated from measured CPU and bandwidth in TDD 12.
+- Sprint 10: **browser-hosted matches**. The same server runs in a Web Worker in a player's tab.
+  Friends join by invite link over WebRTC data channels. A Cloudflare Worker and Durable Object
+  relay only the introductions. No server to run for small private matches. See
+  `docs/BROWSER_HOSTING.md`.
 
 ## 7. Target specs
 

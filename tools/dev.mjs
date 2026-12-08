@@ -7,11 +7,13 @@ const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const procs = [
   spawn(npm, ['run', 'dev', '-w', '@spectrum/server'], { stdio: 'inherit' }),
   spawn(npm, ['run', 'dev', '-w', '@spectrum/client'], { stdio: 'inherit' }),
+  // The invite relay for matches hosted in a browser (Host a match).
+  spawn(npm, ['run', 'dev', '-w', '@spectrum/signal'], { stdio: 'inherit' }),
 ];
 const stop = () => procs.forEach((p) => p.kill('SIGTERM'));
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 procs.forEach((p) => p.on('exit', (code) => code && stop()));
 console.log(
-  `\n  Spectrum ${process.env.RANGE === '1' ? 'test range' : 'dev'}: open http://localhost:5173  (server ws://localhost:7777)\n`,
+  `\n  Spectrum ${process.env.RANGE === '1' ? 'test range' : 'dev'}: open http://localhost:5173  (server ws://localhost:7777, invite relay ws://localhost:8788)\n`,
 );

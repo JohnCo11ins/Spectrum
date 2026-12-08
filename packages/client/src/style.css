@@ -1586,3 +1586,8 @@ body:not(.reduced-motion) .ping-glyph {
   pointer-events: none;
   z-index: 30;
 }
+.fe-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
