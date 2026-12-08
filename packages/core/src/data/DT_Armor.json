@@ -6,26 +6,26 @@
       "health": 75,
       "respawnTicks": 180,
       "weaponSlots": 3,
-      "grenades": 3,
-      "takeExplosive": 1.1,
+      "grenades": 4,
+      "takeExplosive": 1.15,
       "takeBullet": 1,
       "takeEnergy": 1
     },
     "Medium": {
-      "health": 110,
+      "health": 115,
       "respawnTicks": 180,
       "weaponSlots": 3,
-      "grenades": 4,
+      "grenades": 3,
       "takeExplosive": 1,
-      "takeBullet": 1,
-      "takeEnergy": 1
+      "takeBullet": 0.9,
+      "takeEnergy": 1.15
     },
     "Heavy": {
-      "health": 165,
+      "health": 170,
       "respawnTicks": 180,
       "weaponSlots": 4,
-      "grenades": 5,
-      "takeExplosive": 0.9,
+      "grenades": 4,
+      "takeExplosive": 0.85,
       "takeBullet": 1.15,
       "takeEnergy": 1
     }

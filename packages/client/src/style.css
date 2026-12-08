@@ -35,7 +35,8 @@ body {
   font-weight: 900;
   font-size: 20px;
   letter-spacing: 2px;
-  background: linear-gradient(90deg, #ff5f6d, #ffc371, #47e891, #19c8ff, #a77bff);
+  /* Cluckstorm: yolk gold to comb red (ADR-0003). */
+  background: linear-gradient(90deg, #ffd23f, #ffb02e, #ff8a1f, #ff5a5f, #e8384f);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -68,7 +69,8 @@ body {
   font-size: 44px;
   font-weight: 900;
   letter-spacing: 4px;
-  background: linear-gradient(90deg, #ff5f6d, #ffc371, #47e891, #19c8ff, #a77bff);
+  /* Cluckstorm: yolk gold to comb red (ADR-0003). */
+  background: linear-gradient(90deg, #ffd23f, #ffb02e, #ff8a1f, #ff5a5f, #e8384f);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -853,7 +855,8 @@ body.in-menu #compass {
   font-size: clamp(48px, 9vw, 96px);
   font-weight: 900;
   letter-spacing: 8px;
-  background: linear-gradient(90deg, #ff5f6d, #ffc371, #47e891, #19c8ff, #a77bff);
+  /* Cluckstorm: yolk gold to comb red (ADR-0003). */
+  background: linear-gradient(90deg, #ffd23f, #ffb02e, #ff8a1f, #ff5a5f, #e8384f);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;

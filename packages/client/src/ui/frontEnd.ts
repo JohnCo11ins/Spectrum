@@ -162,8 +162,8 @@ export class FrontEnd {
       root: h(
         'div',
         { class: 'fe-screen fe-main' },
-        h('div', { class: 'fe-logo', text: 'SPECTRUM' }),
-        h('div', { class: 'fe-sub', text: 'Jetpack Capture the Flag' }),
+        h('div', { class: 'fe-logo', text: 'CLUCKSTORM' }),
+        h('div', { class: 'fe-sub', text: 'Barnyard Jetpack Brawl · Capture the Golden Egg' }),
         h(
           'div',
           { class: 'fe-card' },

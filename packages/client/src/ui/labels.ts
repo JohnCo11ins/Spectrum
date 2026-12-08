@@ -15,7 +15,11 @@ const LABEL: Record<string, string> = {
   Pip: 'Seed Spitter',
   Zapper: 'Fence Zapper',
   Grinder: 'Hay Baler',
-  HandGrenade: 'Pop',
+  HandGrenade: 'Egg Grenade',
+  // Classes (ids stay Light, Medium, Heavy).
+  Light: 'Chicken',
+  Medium: 'Pig',
+  Heavy: 'Cow',
   InventoryBeacon: 'Inventory Beacon',
 };
 
@@ -35,7 +39,7 @@ export const ITEM_HINT: Record<string, string> = {
   Pip: 'Sidearm: quick, light, reliable seeds.',
   Zapper: 'Electric fence shock: huge knockback up close.',
   Grinder: 'Hay baler: spins up, then shreds.',
-  HandGrenade: 'Frag grenade.',
+  HandGrenade: 'An exploding egg.',
   Shove: 'Knockback grenade: launches everyone nearby.',
   Fizzle: 'EMP grenade: drains energy.',
   Tripwire: 'Proximity mine: arms after 1.5 s.',
@@ -51,4 +55,14 @@ export const ITEM_HINT: Record<string, string> = {
   RemoteStation: 'Change loadout here, no base power needed.',
   ForceField: 'A solid 8 m wall, facing where you look.',
   JumpPad: 'Launches anyone standing on it straight up.',
+};
+
+/** Each animal's strengths and weaknesses, for the class picker (ADR-0003). */
+export const CLASS_HINT: Record<string, string> = {
+  Light:
+    'Fast flapper: quickest on foot and in the air, highest jumps, the best skier, an extra egg grenade. Fragile, and explosions hurt more.',
+  Medium:
+    'Thick-skinned all-rounder: bullets do less damage. Energy weapons (Chili Blaster, Peashooter, Seed Spitter, Fence Zapper) and turrets hurt more.',
+  Heavy:
+    'Big bruiser: most health, a fourth weapon, shrugs off explosions. Slow, and a big target for bullets.',
 };
