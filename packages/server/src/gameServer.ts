@@ -383,6 +383,12 @@ const BOT_NAMES = [
  * match, runs in-process bots, broadcasts delta-compressed snapshots and JSON
  * events, and serves health/status endpoints for orchestration.
  */
+/**
+ * Loaded maps, shared by every server in the process: a map is read-only once
+ * loaded (worlds copy what they need), and loading one costs up to a second.
+ */
+const loadedMaps = new Map<string, LoadedMap>();
+
 export class GameServer {
   map: LoadedMap;
   world: MoveWorld;
@@ -425,7 +431,6 @@ export class GameServer {
   private events: GameEvent[] = [];
   /** performance.now() when each recent snapshot tick was sent (RTT measurement). */
   private snapshotSentAt = new Map<number, number>();
-  private loadedMaps = new Map<string, LoadedMap>();
   private botCounter = 0;
   /** Range mode: each dummy's spot, facing and input sequence, by client id. */
   private dummies = new Map<number, { spot: RangeSpot; at: Vec3Tuple; yaw: number; seq: number }>();
@@ -559,12 +564,12 @@ export class GameServer {
   }
 
   private loadCached(id: string): LoadedMap {
-    let m = this.loadedMaps.get(id);
+    let m = loadedMaps.get(id);
     if (!m) {
       const def = mapDef(id);
       if (!def) throw new Error(`Unknown map ${id}`);
       m = loadMap(def);
-      this.loadedMaps.set(id, m);
+      loadedMaps.set(id, m);
     }
     return m;
   }
