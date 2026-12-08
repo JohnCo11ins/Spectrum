@@ -42,6 +42,9 @@ export function newRoomCode(rand: () => number = Math.random): string {
   return s;
 }
 
+/** The invite relay on Cloudflare (packages/signal), used by the public site. */
+export const PUBLIC_SIGNAL_URL = 'wss://spectrum-signal.johnco11ins.workers.dev';
+
 /** Free public STUN servers: enough for most home networks (no TURN relay yet). */
 export const DEFAULT_ICE: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },

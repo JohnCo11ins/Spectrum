@@ -120,7 +120,7 @@ import { ServicesApi, forgetJoin, pendingJoin, rememberJoin } from './online/ser
 import { Voice } from './online/voice.js';
 import { MatchHost } from './host/host.js';
 import { dialHost } from './host/dial.js';
-import { CODE_RE, newRoomCode } from './host/protocol.js';
+import { CODE_RE, PUBLIC_SIGNAL_URL, newRoomCode } from './host/protocol.js';
 
 /** State exposed for automated boot tests and the dev console. */
 interface DebugHandle {
@@ -947,7 +947,18 @@ const services = servicesUrl ? new ServicesApi(servicesUrl) : null;
 const signalUrl =
   params.get('signal') ??
   ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SIGNAL_URL ||
-    `ws://${location.hostname || 'localhost'}:8788`);
+    (isLocalHost(location.hostname)
+      ? `ws://${location.hostname || 'localhost'}:8788`
+      : PUBLIC_SIGNAL_URL));
+function isLocalHost(h: string): boolean {
+  return (
+    !h ||
+    h === 'localhost' ||
+    h.startsWith('127.') ||
+    h.startsWith('192.168.') ||
+    h.startsWith('10.')
+  );
+}
 const joinCode = (() => {
   const c = (params.get('join') ?? '').toUpperCase();
   return CODE_RE.test(c) ? c : '';

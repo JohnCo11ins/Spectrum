@@ -45,7 +45,7 @@ matches.
 
 | Setting | Where | Default |
 | --- | --- | --- |
-| Relay address | `?signal=wss://…` or `VITE_SIGNAL_URL` at build time | `ws://<page host>:8788` (local dev) |
+| Relay address | `?signal=wss://…` or `VITE_SIGNAL_URL` at build time | `wss://spectrum-signal.johnco11ins.workers.dev`; `ws://<page host>:8788` on localhost and LAN addresses |
 | Bots in a hosted match | `?bots=N` on the host's address | 8 |
 
 ## Deploying the relay
@@ -58,8 +58,9 @@ that changes it (or on demand from the Actions tab). It needs:
 2. The **`CLOUDFLARE_API_TOKEN`** repository secret, with **Account → Workers Scripts → Edit**
    added to the token used for Pages.
 
-The relay's address is then `wss://spectrum-signal.<subdomain>.workers.dev`. Build the client
-with `VITE_SIGNAL_URL` set to it, for example in the Pages deploy workflow.
+The relay is live at `https://spectrum-signal.johnco11ins.workers.dev` (opening it shows
+"Spectrum signalling relay"). The client uses it by default on any non-local address
+(`PUBLIC_SIGNAL_URL` in `packages/client/src/host/protocol.ts`).
 
 ## Tests
 
