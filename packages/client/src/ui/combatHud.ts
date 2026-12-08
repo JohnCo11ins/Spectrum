@@ -90,6 +90,21 @@ export class CombatHud {
     this.hitmark.el.className = kill ? 'kill' : direct ? 'direct' : '';
   }
 
+  /**
+   * A damage number rising from where we hit someone (screen pixels). Direct hits are gold,
+   * the killing blow red and larger.
+   */
+  damageNumber(dmg: number, x: number, y: number, direct: boolean, kill: boolean): void {
+    if (!this.visible || dmg < 1) return;
+    const el = h('div', {
+      class: `hud-dmg${kill ? ' kill' : direct ? ' direct' : ''}`,
+      text: String(Math.round(dmg)),
+      style: { left: `${x.toFixed(0)}px`, top: `${y.toFixed(0)}px` },
+    });
+    document.body.append(el);
+    setTimeout(() => el.remove(), 900);
+  }
+
   damaged(amount: number): void {
     this.dmgT = Math.min(0.6, this.dmgT + amount / 60);
   }

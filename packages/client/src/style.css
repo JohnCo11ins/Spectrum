@@ -321,9 +321,9 @@ body {
   position: fixed;
   left: 50%;
   top: 50%;
-  width: 26px;
-  height: 26px;
-  margin: -13px 0 0 -13px;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
   opacity: 0;
   pointer-events: none;
   background:
@@ -1593,4 +1593,40 @@ body:not(.reduced-motion) .ping-glyph {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Damage numbers (S10): rise and fade over the player hit. */
+.hud-dmg {
+  position: fixed;
+  z-index: 6;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  font-weight: 900;
+  font-size: 22px;
+  color: #fff;
+  text-shadow:
+    0 2px 0 rgba(27, 31, 59, 0.8),
+    0 0 6px rgba(27, 31, 59, 0.5);
+  animation: hud-dmg-rise 0.9s ease-out forwards;
+}
+.hud-dmg.direct {
+  color: #ffd23f;
+}
+.hud-dmg.kill {
+  color: #ff3d6e;
+  font-size: 30px;
+}
+@keyframes hud-dmg-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -30%) scale(0.7);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -60%) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -260%) scale(1);
+  }
 }

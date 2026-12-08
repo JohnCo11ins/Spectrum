@@ -143,6 +143,43 @@ try {
   check('chat friend → host', true);
   await friend.screenshot({ path: join(ART, 'host-friend.png') });
   await host.screenshot({ path: join(ART, 'host-host.png') });
+  for (const b of browsers.splice(0)) await b.close();
+
+  // Combat against the server in the tab: a hosted test range, aimed at the nearest dummy with
+  // the chaingun held down. Hits and a kill must come back from the worker's server.
+  const range = await openPage(
+    'Range',
+    `${origin}/?${q}&name=Shooter&host=RNGTST&range=1&map=test_terrain&autofire=1`,
+  );
+  await connected(range, 60000);
+  await clickText(range, 'Play');
+  await range.evaluate(() => {
+    setInterval(() => window.__spectrum.aimAtNearest(), 50);
+    // Count damage numbers as they appear (they fade within a second).
+    window.__dmgNumbers = 0;
+    new MutationObserver((ms) => {
+      for (const m of ms)
+        for (const n of m.addedNodes) if (n.classList?.contains('hud-dmg')) window.__dmgNumbers++;
+    }).observe(document.body, { childList: true });
+  });
+  const t2 = Date.now();
+  await range
+    .waitForFunction(() => document.querySelector('.hud-dmg'), null, { timeout: 30000 })
+    .then(() => range.screenshot({ path: join(ART, 'host-range-hit.png') }))
+    .catch(() => {});
+  await range
+    .waitForFunction(() => window.__spectrum.combat.kills >= 1, null, { timeout: 60000 })
+    .catch(() => {});
+  const c = await range.evaluate(() => window.__spectrum.combat);
+  check('hosted match: shots hit', c.hits >= 3, `${c.hits} hits`);
+  check(
+    'hosted match: a kill registers',
+    c.kills >= 1,
+    `${c.kills} kill(s) in ${((Date.now() - t2) / 1000).toFixed(1)} s`,
+  );
+  const numbers = await range.evaluate(() => window.__dmgNumbers);
+  check('damage numbers float over the target', numbers >= 3, `${numbers} shown`);
+  await range.screenshot({ path: join(ART, 'host-range.png') });
 } catch (e) {
   failed = true;
   console.error(e);

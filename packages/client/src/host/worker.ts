@@ -57,6 +57,7 @@ scope.onmessage = (ev: MessageEvent<ToWorker>) => {
     mapId: m.settings.mapId,
     bots: m.settings.bots,
     net: { maxPlayers: m.settings.maxPlayers },
+    range: m.settings.range ?? false,
     log: createLogger('info', (line) => console.info(`[host] ${line}`)),
   });
   s.startEmbedded().then(

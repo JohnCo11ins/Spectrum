@@ -8,6 +8,8 @@ export interface HostSettings {
   bots: number;
   /** Server size: picks the map's player-count variant. */
   maxPlayers: number;
+  /** Weapon test range: target dummies in front of team 0's base, no match end. */
+  range?: boolean;
 }
 
 export type ToWorker =
