@@ -119,8 +119,41 @@ const inMatch = (page, timeout) =>
     { timeout },
   );
 const debugOf = (page) => page.evaluate(() => window.__spectrum.online);
-const clickText = (page, text) =>
-  page.locator('#screens').getByRole('button', { name: text, exact: true }).first().click();
+async function clickText(page, text) {
+  const t0 = Date.now();
+  try {
+    await page
+      .locator('#screens')
+      .getByRole('button', { name: text, exact: true })
+      .first()
+      .click({ timeout: 30000 });
+  } catch (e) {
+    // Diagnostics for a click that never completes: is the page's main thread responsive?
+    const name = await page
+      .evaluate(() => window.__spectrum?.online && document.title)
+      .catch(() => '?');
+    const probe = await Promise.race([
+      page
+        .evaluate(() => ({
+          screen: window.__spectrum.ui.screen,
+          fps: window.__spectrum.fps,
+          frames: window.__spectrum.frames,
+          focus: document.hasFocus(),
+          lock: !!document.pointerLockElement,
+          active: document.activeElement?.tagName,
+        }))
+        .then((r) => JSON.stringify(r)),
+      new Promise((r) => setTimeout(() => r('main thread unresponsive for 10 s'), 10000)),
+    ]);
+    console.error(`click "${text}" failed after ${Date.now() - t0} ms (${name}): ${probe}`);
+    await page
+      .screenshot({ path: join(ART, `online-click-${text}-${Date.now()}.png`), timeout: 10000 })
+      .catch(() => {});
+    throw e;
+  }
+  const ms = Date.now() - t0;
+  if (ms > 3000) console.log(`  (click "${text}" took ${ms} ms)`);
+}
 
 async function signIn(page) {
   await clickText(page, 'Play online');
