@@ -122,11 +122,15 @@ const debugOf = (page) => page.evaluate(() => window.__spectrum.online);
 async function clickText(page, text) {
   const t0 = Date.now();
   try {
-    await page
+    const button = page
       .locator('#screens')
       .getByRole('button', { name: text, exact: true })
-      .first()
-      .click({ timeout: 30000 });
+      .first();
+    // Play takes the pointer lock: on a slow runner (10 fps) a real mouse click into a locked
+    // pointer can leave Playwright waiting long after the click worked. A scripted click starts
+    // the match the same way (without the lock, which the test doesn't need).
+    if (text === 'Play') await button.dispatchEvent('click', undefined, { timeout: 30000 });
+    else await button.click({ timeout: 30000 });
   } catch (e) {
     // Diagnostics for a click that never completes: is the page's main thread responsive?
     const name = await page
