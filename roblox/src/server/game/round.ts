@@ -1,0 +1,565 @@
+import { Players, RunService, Workspace } from '@rbxts/services';
+import {
+  dropEggs,
+  moveCarried,
+  newEgg,
+  stepEggs,
+  touchEggs,
+  type Egg,
+  type EggEvent,
+} from 'shared/flag';
+import { HILL_CONTESTED, HILL_RADIUS, startHill, stepHill, type HillState } from 'shared/hill';
+import { heightAt, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
+import { Match, NO_TEAM, type MatchEvent } from 'shared/match';
+import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
+import { matchState, remote, TEAM_COLORS, TEAM_NAMES } from 'shared/net';
+import { Rng } from 'shared/rng';
+import {
+  outsideZone,
+  planZone,
+  startZone,
+  stepZone,
+  type ZoneCircle,
+  type ZoneStage,
+} from 'shared/zone';
+import { applyLighting } from '../world/lighting';
+import { buildProps } from '../world/props';
+import { buildTerrain } from '../world/terrain';
+import { ANIMAL_IDS } from 'shared/animals';
+import { spawnAnimal } from './characters';
+import { Combat, CREDIT_SECONDS } from './combat';
+import { MoveGuard } from './guard';
+
+/**
+ * One round after another: pick a mode, grow a new farm from a fresh seed, run the match with
+ * its objective, show the winner, repeat. All the rules live in shared/; this file connects them
+ * to Roblox: characters, parts, attributes and remotes.
+ */
+const END_SCREEN_SECONDS = 9;
+const STATE_HZ = 10;
+const BR_DROP_HEIGHT = 260;
+
+export class Rounds {
+  private mode!: ModeDef;
+  private match!: Match;
+  private plan!: FarmPlan;
+  private rng = new Rng(1);
+  private modeIndex = 0;
+  private readonly state = matchState();
+  private readonly feed = remote('Feed');
+  private readonly guard = new MoveGuard();
+  private readonly combat: Combat;
+  private stateClock = 0;
+  private zoneTick = 0;
+  private endTimer = 0;
+  private roundSerial = 0;
+
+  // Objectives (only the current mode's are set).
+  private zoneStages: ZoneStage[] = [];
+  private zone?: ZoneCircle;
+  private zoneWall: BasePart[] = [];
+  private hill?: HillState;
+  private hillMarker?: BasePart;
+  private eggs: Egg[] = [];
+  private eggParts: BasePart[] = [];
+
+  constructor() {
+    this.combat = new Combat({
+      canHurt: (a, v) => {
+        if (!this.match || this.match.phase !== 'live') return false;
+        if (a === v) return true;
+        if (this.mode.teams === 0) return true;
+        return this.teamOf(a) !== this.teamOf(v);
+      },
+      // The knockback a client was just sent shouldn't trip the move check.
+      knocked: (p) => this.guard.grace(p, 1.2),
+    });
+    remote('ChooseAnimal').OnServerEvent.Connect((player, animal) => {
+      for (const id of ANIMAL_IDS) if (id === animal) player.SetAttribute('Animal', id);
+    });
+    Players.PlayerAdded.Connect((p) => this.onJoin(p));
+    Players.PlayerRemoving.Connect((p) => this.onLeave(p));
+    RunService.Heartbeat.Connect((dt) => this.heartbeat(dt));
+  }
+
+  start(): void {
+    this.rng = new Rng((os.time() % 2147483646) + 1);
+    this.modeIndex = this.rng.int(0, MODE_IDS.size() - 1);
+    this.newRound();
+    for (const p of Players.GetPlayers()) this.onJoin(p);
+  }
+
+  private teamOf(p: Player): number {
+    return this.match.player(p.UserId)?.team ?? NO_TEAM;
+  }
+
+  private chooseMode(): ModeId {
+    // Rotate through the modes, skipping ones the server is too full for.
+    const count = Players.GetPlayers().size();
+    for (let i = 0; i < MODE_IDS.size(); i++) {
+      const id = MODE_IDS[(this.modeIndex + i) % MODE_IDS.size()];
+      if (MODES[id].maxPlayers >= count) {
+        this.modeIndex = (this.modeIndex + i + 1) % MODE_IDS.size();
+        return id;
+      }
+    }
+    return 'battle_royale';
+  }
+
+  private newRound(): void {
+    this.roundSerial++;
+    this.mode = MODES[this.chooseMode()];
+    // Play-testing alone in Studio: let a match start with one animal.
+    if (RunService.IsStudio()) this.mode = { ...this.mode, minPlayers: 1 };
+    const seed = this.rng.int(1, 2147483646);
+    const teams = this.mode.teams > 0 ? 2 : 1;
+    this.plan = planFarm(seed, { teams, spawnsPerTeam: teams === 2 ? 8 : 24 });
+    buildTerrain(this.plan);
+    buildProps(this.plan);
+    applyLighting(this.plan.clock, this.plan.weather);
+    this.combat.clear();
+    this.match = new Match(this.mode);
+    this.clearObjectives();
+    this.setupObjectives();
+    this.state.SetAttribute('mode', this.mode.id);
+    this.state.SetAttribute('modeName', this.mode.name);
+    this.state.SetAttribute('tagline', this.mode.tagline);
+    this.state.SetAttribute('seed', seed);
+    this.state.SetAttribute('weather', this.plan.weather);
+    this.state.SetAttribute('winner', '');
+    for (const p of Players.GetPlayers()) this.admit(p);
+    this.publish();
+    this.broadcast(`${this.mode.name}: ${this.mode.tagline}`);
+  }
+
+  // ---- players -------------------------------------------------------------
+
+  private onJoin(player: Player): void {
+    if (player.GetAttribute('Animal') === undefined) player.SetAttribute('Animal', 'Chicken');
+    this.admit(player);
+  }
+
+  private admit(player: Player): void {
+    const mp = this.match.join(player.UserId);
+    if (!mp) {
+      player.SetAttribute('Team', NO_TEAM);
+      player.SetAttribute('Spectating', true);
+      return;
+    }
+    player.SetAttribute('Spectating', false);
+    player.SetAttribute('Team', mp.team);
+    player.SetAttribute('Score', 0);
+    player.SetAttribute('Knockouts', 0);
+    player.SetAttribute('Place', 0);
+    if (this.match.phase !== 'live' || mp.alive) this.spawn(player);
+  }
+
+  private onLeave(player: Player): void {
+    this.handleEggEvents(dropEggs(this.eggs, player.UserId));
+    this.match.leave(player.UserId);
+    this.handleMatchEvents(this.match.drain());
+    this.guard.forget(player);
+  }
+
+  private spawnSpot(player: Player): Vector3 {
+    const team = this.teamOf(player);
+    let spot: Spot;
+    if (this.mode.objective === 'survival') {
+      // Drop in from the sky anywhere inside the first circle.
+      const x = this.rng.range(-this.plan.half * 0.7, this.plan.half * 0.7);
+      const z = this.rng.range(-this.plan.half * 0.7, this.plan.half * 0.7);
+      return new Vector3(x, heightAt(this.plan, x, z) + BR_DROP_HEIGHT, z);
+    } else if (team >= 0) {
+      spot = this.rng.pick(this.plan.spawns[team]);
+    } else {
+      // Free-for-all: the spawn farthest from every other living animal.
+      let best = this.plan.spawns[0][0];
+      let bestD = -1;
+      for (let i = 0; i < 6; i++) {
+        const s = this.rng.pick(this.plan.spawns[0]);
+        let nearest = math.huge;
+        for (const other of Players.GetPlayers()) {
+          const r = other.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+          if (other !== player && r)
+            nearest = math.min(
+              nearest,
+              new Vector2(r.Position.X - s.x, r.Position.Z - s.z).Magnitude,
+            );
+        }
+        if (nearest > bestD) {
+          best = s;
+          bestD = nearest;
+        }
+      }
+      spot = best;
+    }
+    return new Vector3(spot.x, heightAt(this.plan, spot.x, spot.z) + 3, spot.z);
+  }
+
+  private spawn(player: Player): void {
+    const serial = this.roundSerial;
+    task.spawn(() => {
+      const at = this.spawnSpot(player);
+      this.guard.grace(player, 3);
+      const character = spawnAnimal(player, at, this.teamOf(player));
+      if (!character || serial !== this.roundSerial) return;
+      this.combat.rearm(player);
+      const hum = character.FindFirstChildOfClass('Humanoid');
+      hum?.Died.Connect(() => this.onDied(player, serial));
+    });
+  }
+
+  private onDied(player: Player, serial: number): void {
+    if (serial !== this.roundSerial) return;
+    const by = player.GetAttribute('LastAttacker');
+    const at = player.GetAttribute('LastAttackedAt');
+    const credited =
+      typeIs(by, 'number') && typeIs(at, 'number') && os.clock() - at < CREDIT_SECONDS;
+    const attacker = credited ? (by as number) : -1;
+    player.SetAttribute('LastAttacker', undefined);
+    this.handleEggEvents(dropEggs(this.eggs, player.UserId));
+    if (this.match.phase === 'live')
+      this.handleMatchEvents(this.match.knockout(attacker, player.UserId));
+    else task.delay(2, () => serial === this.roundSerial && this.spawn(player));
+  }
+
+  // ---- objectives ----------------------------------------------------------
+
+  private clearObjectives(): void {
+    for (const p of this.zoneWall) p.Destroy();
+    this.zoneWall = [];
+    this.zone = undefined;
+    this.hill = undefined;
+    this.hillMarker?.Destroy();
+    this.hillMarker = undefined;
+    for (const p of this.eggParts) p.Destroy();
+    this.eggParts = [];
+    this.eggs = [];
+    for (const k of [
+      'zoneX',
+      'zoneZ',
+      'zoneR',
+      'zoneDps',
+      'hillX',
+      'hillY',
+      'hillZ',
+      'hillHolder',
+      'egg0',
+      'egg1',
+      'egg0Pos',
+      'egg1Pos',
+      'egg0Carrier',
+      'egg1Carrier',
+    ])
+      this.state.SetAttribute(k, undefined);
+  }
+
+  private setupObjectives(): void {
+    if (this.mode.objective === 'survival') {
+      this.zoneStages = planZone(this.plan.seed, this.plan.half);
+      this.zone = startZone(this.plan.half, this.zoneStages);
+      // The twister wall: a ring of thin panels (thin, so they show from inside and out).
+      for (let i = 0; i < 64; i++) {
+        const p = new Instance('Part');
+        p.Anchored = true;
+        p.CanCollide = false;
+        p.CanQuery = false;
+        p.CanTouch = false;
+        p.CastShadow = false;
+        p.Material = Enum.Material.ForceField;
+        p.Color = Color3.fromRGB(170, 140, 255);
+        p.Transparency = 0.15;
+        p.Name = 'Twister';
+        p.Parent = Workspace;
+        this.zoneWall.push(p);
+      }
+      this.placeZoneWall();
+    } else if (this.mode.objective === 'hill') {
+      this.hill = startHill(this.rng, this.plan.hillSites.size());
+      const m = new Instance('Part');
+      m.Name = 'HillRing';
+      m.Shape = Enum.PartType.Cylinder;
+      m.Anchored = true;
+      m.CanCollide = false;
+      m.CanQuery = false;
+      m.CastShadow = false;
+      m.Material = Enum.Material.Neon;
+      m.Transparency = 0.55;
+      m.Size = new Vector3(0.6, HILL_RADIUS * 2, HILL_RADIUS * 2);
+      const beam = new Instance('Part');
+      beam.Name = 'HillBeacon';
+      beam.Anchored = true;
+      beam.CanCollide = false;
+      beam.CanQuery = false;
+      beam.CastShadow = false;
+      beam.Material = Enum.Material.Neon;
+      beam.Transparency = 0.7;
+      beam.Size = new Vector3(3, 400, 3);
+      beam.Parent = m;
+      m.Parent = Workspace;
+      this.hillMarker = m;
+      this.placeHill();
+    } else if (this.mode.objective === 'flag') {
+      for (let t = 0; t < 2; t++) {
+        const b = this.plan.flagBases[t];
+        // The egg floats over the glowing pad at the coop's front door (props.ts).
+        const y = heightAt(this.plan, b.x, b.z) + 3;
+        this.eggs.push(newEgg(t, b.x, y, b.z));
+        const egg = new Instance('Part');
+        egg.Name = `GoldenEgg${t}`;
+        egg.Shape = Enum.PartType.Ball;
+        egg.Size = new Vector3(3, 3, 3);
+        egg.Anchored = true;
+        egg.CanCollide = false;
+        egg.CanQuery = false;
+        egg.Material = Enum.Material.Metal;
+        egg.Reflectance = 0.35;
+        egg.Color = Color3.fromRGB(255, 205, 50);
+        const mesh = new Instance('SpecialMesh');
+        mesh.MeshType = Enum.MeshType.Sphere;
+        mesh.Scale = new Vector3(1, 1.3, 1);
+        mesh.Parent = egg;
+        const light = new Instance('PointLight');
+        light.Color = TEAM_COLORS[t];
+        light.Range = 18;
+        light.Brightness = 3;
+        light.Parent = egg;
+        const tag = new Instance('Highlight');
+        tag.FillTransparency = 1;
+        tag.OutlineColor = TEAM_COLORS[t];
+        tag.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop;
+        tag.Parent = egg;
+        egg.Parent = Workspace;
+        this.eggParts.push(egg);
+      }
+      this.handleEggEvents([]); // publish the starting statuses
+    }
+  }
+
+  private placeZoneWall(): void {
+    const z = this.zone;
+    if (!z) return;
+    const n = this.zoneWall.size();
+    const width = ((math.pi * 2 * z.radius) / n) * 1.05;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * math.pi * 2;
+      const x = z.x + math.cos(a) * z.radius;
+      const zz = z.z + math.sin(a) * z.radius;
+      this.zoneWall[i].Size = new Vector3(width, 700, 0.4);
+      this.zoneWall[i].CFrame = CFrame.lookAt(new Vector3(x, 150, zz), new Vector3(z.x, 150, z.z));
+    }
+    this.state.SetAttribute('zoneX', z.x);
+    this.state.SetAttribute('zoneZ', z.z);
+    this.state.SetAttribute('zoneR', z.radius);
+    this.state.SetAttribute('zoneDps', z.dps);
+  }
+
+  private hillTop(): Vector3 {
+    const site = this.plan.hillSites[this.hill?.active ?? 0];
+    // Matches lowestGround() for a hill haystack in props.ts (radius 10).
+    let low = heightAt(this.plan, site.x, site.z);
+    for (const [dx, dz] of [
+      [10, 10],
+      [-10, 10],
+      [10, -10],
+      [-10, -10],
+    ])
+      low = math.min(low, heightAt(this.plan, site.x + dx, site.z + dz));
+    return new Vector3(site.x, low, site.z);
+  }
+
+  private placeHill(): void {
+    if (!this.hill || !this.hillMarker) return;
+    const base = this.hillTop();
+    this.hillMarker.CFrame = new CFrame(base.add(new Vector3(0, 0.5, 0))).mul(
+      CFrame.Angles(0, 0, math.pi / 2),
+    );
+    const beam = this.hillMarker.FindFirstChild('HillBeacon') as BasePart | undefined;
+    if (beam) beam.CFrame = new CFrame(base.add(new Vector3(0, 200, 0)));
+    this.state.SetAttribute('hillX', base.X);
+    this.state.SetAttribute('hillZ', base.Z);
+    this.state.SetAttribute('hillY', base.Y + 20);
+  }
+
+  private stepObjectives(dt: number): void {
+    if (this.match.phase !== 'live') return;
+    if (this.zone) {
+      this.zone = stepZone(this.zone, this.zoneStages, dt, this.plan.half);
+      this.placeZoneWall();
+      this.zoneTick += dt;
+      if (this.zoneTick >= 1) {
+        this.zoneTick -= 1;
+        for (const p of Players.GetPlayers()) {
+          const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+          const hum = p.Character?.FindFirstChildOfClass('Humanoid');
+          if (
+            root &&
+            hum &&
+            hum.Health > 0 &&
+            outsideZone(this.zone, root.Position.X, root.Position.Z)
+          )
+            hum.Health = math.max(0, hum.Health - this.zone.dps);
+        }
+      }
+    }
+    if (this.hill && this.hillMarker) {
+      const top = this.hillTop();
+      const teams: number[] = [];
+      for (const p of Players.GetPlayers()) {
+        const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+        const hum = p.Character?.FindFirstChildOfClass('Humanoid');
+        if (!root || !hum || hum.Health <= 0) continue;
+        const flat = new Vector2(root.Position.X - top.X, root.Position.Z - top.Z).Magnitude;
+        if (flat <= HILL_RADIUS && root.Position.Y - top.Y < 40) teams.push(this.teamOf(p));
+      }
+      const step = stepHill(this.hill, this.rng, this.plan.hillSites.size(), teams, dt);
+      const wasHolder = this.hill.holder;
+      this.hill = step.state;
+      if (step.points > 0) this.match.addTeamScore(this.hill.holder, step.points);
+      if (step.moved) {
+        this.placeHill();
+        this.broadcast('The haystack has moved!');
+      }
+      if (this.hill.holder !== wasHolder) {
+        const h = this.hill.holder;
+        this.hillMarker.Color =
+          h >= 0
+            ? TEAM_COLORS[h]
+            : h === HILL_CONTESTED
+              ? Color3.fromRGB(255, 255, 255)
+              : Color3.fromRGB(255, 210, 60);
+        const beam = this.hillMarker.FindFirstChild('HillBeacon') as BasePart | undefined;
+        if (beam) beam.Color = this.hillMarker.Color;
+      }
+      this.state.SetAttribute('hillHolder', this.hill.holder);
+    }
+    if (this.eggs.size() > 0) {
+      for (const p of Players.GetPlayers()) {
+        const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+        const hum = p.Character?.FindFirstChildOfClass('Humanoid');
+        if (!root || !hum || hum.Health <= 0) continue;
+        const pos = root.Position;
+        moveCarried(this.eggs, p.UserId, pos.X, pos.Y + 4, pos.Z);
+        this.handleEggEvents(touchEggs(this.eggs, p.UserId, this.teamOf(p), pos.X, pos.Y, pos.Z));
+      }
+      this.handleEggEvents(stepEggs(this.eggs, dt));
+      for (let i = 0; i < this.eggs.size(); i++) {
+        const e = this.eggs[i];
+        const spin = CFrame.Angles(0, os.clock() * 1.5, 0);
+        this.eggParts[i].CFrame = new CFrame(
+          e.x,
+          e.y + (e.status === 'home' ? 1 + math.sin(os.clock() * 2) * 0.5 : 0),
+          e.z,
+        ).mul(spin);
+      }
+    }
+  }
+
+  private handleEggEvents(events: EggEvent[]): void {
+    for (const e of events) {
+      const who = Players.GetPlayerByUserId(e.player);
+      const name = who ? who.DisplayName : 'The coop';
+      if (e.kind === 'taken')
+        this.broadcast(`${name} grabbed the ${TEAM_NAMES[e.team]} golden egg!`);
+      else if (e.kind === 'dropped')
+        this.broadcast(`${name} dropped the ${TEAM_NAMES[e.team]} golden egg!`);
+      else if (e.kind === 'returned')
+        this.broadcast(`The ${TEAM_NAMES[e.team]} golden egg is back home.`);
+      else if (e.kind === 'captured') {
+        this.broadcast(`${name} captured the ${TEAM_NAMES[e.team]} golden egg!`);
+        this.match.addTeamScore(e.scoringTeam, 1, e.player);
+      }
+    }
+    for (let i = 0; i < this.eggs.size(); i++)
+      this.state.SetAttribute(`egg${i}`, this.eggs[i].status);
+  }
+
+  // ---- match flow ----------------------------------------------------------
+
+  private heartbeat(dt: number): void {
+    if (!this.match) return;
+    if (this.match.phase === 'ended') {
+      this.endTimer -= dt;
+      if (this.endTimer <= 0) this.newRound();
+      return;
+    }
+    this.handleMatchEvents(this.match.tick(dt));
+    this.combat.step(dt);
+    this.stepObjectives(dt);
+    this.handleMatchEvents(this.match.drain());
+    for (const p of Players.GetPlayers()) {
+      const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      if (root) this.guard.check(p, root);
+    }
+    this.stateClock += dt;
+    if (this.stateClock >= 1 / STATE_HZ) {
+      this.stateClock = 0;
+      this.publish();
+    }
+  }
+
+  private handleMatchEvents(events: MatchEvent[]): void {
+    for (const e of events) {
+      if (e.kind === 'phase') {
+        if (e.phase === 'live') {
+          this.broadcast('Go!');
+          for (const p of Players.GetPlayers()) if (this.match.player(p.UserId)) this.spawn(p);
+        } else if (e.phase === 'countdown') this.broadcast(`${this.mode.name} starts in 10…`);
+      } else if (e.kind === 'knockout') {
+        const v = Players.GetPlayerByUserId(e.victim);
+        const a = Players.GetPlayerByUserId(e.attacker);
+        if (v && a && a !== v) this.broadcast(`${a.DisplayName} knocked out ${v.DisplayName}`);
+        else if (v) this.broadcast(`${v.DisplayName} got scrambled`);
+      } else if (e.kind === 'respawn') {
+        const p = Players.GetPlayerByUserId(e.player);
+        if (p) this.spawn(p);
+      } else if (e.kind === 'eliminated') {
+        const p = Players.GetPlayerByUserId(e.player);
+        if (p) {
+          p.SetAttribute('Place', e.place);
+          this.broadcast(`${p.DisplayName} is out. ${this.match.aliveCount()} left.`);
+        }
+      } else if (e.kind === 'end') {
+        this.endTimer = END_SCREEN_SECONDS;
+        let text = 'Draw!';
+        if (e.winnerTeam >= 0) text = `${TEAM_NAMES[e.winnerTeam]} wins!`;
+        else if (e.winnerPlayer >= 0) {
+          const w = Players.GetPlayerByUserId(e.winnerPlayer);
+          text =
+            this.mode.objective === 'survival'
+              ? `${w?.DisplayName ?? 'Someone'} is the Last Hen Standing!`
+              : `${w?.DisplayName ?? 'Someone'} wins!`;
+        }
+        this.state.SetAttribute('winner', text);
+        this.broadcast(text);
+        this.publish();
+      }
+    }
+  }
+
+  private publish(): void {
+    const m = this.match;
+    this.state.SetAttribute('phase', m.phase);
+    this.state.SetAttribute('timeLeft', m.phase === 'ended' ? this.endTimer : m.timeLeft);
+    this.state.SetAttribute('scores', m.teamScores.join(','));
+    this.state.SetAttribute('alive', m.aliveCount());
+    this.state.SetAttribute('players', m.playerCount());
+    this.state.SetAttribute('minPlayers', this.mode.minPlayers);
+    for (let i = 0; i < this.eggs.size(); i++) {
+      const e = this.eggs[i];
+      this.state.SetAttribute(`egg${i}Pos`, new Vector3(e.x, e.y, e.z));
+      this.state.SetAttribute(`egg${i}Carrier`, e.carrier);
+    }
+    for (const p of Players.GetPlayers()) {
+      const mp = m.player(p.UserId);
+      if (!mp) continue;
+      p.SetAttribute('Score', mp.score);
+      p.SetAttribute('Knockouts', mp.knockouts);
+      p.SetAttribute('Deaths', mp.deaths);
+    }
+  }
+
+  private broadcast(text: string): void {
+    this.feed.FireAllClients(text);
+  }
+}

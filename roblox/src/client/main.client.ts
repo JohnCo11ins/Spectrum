@@ -1,0 +1,19 @@
+import { CollectionService, RunService, StarterGui } from '@rbxts/services';
+import { startController } from './controller';
+import { startHud } from './hud';
+import { startWeapons } from './weapons';
+
+// Cluckstorm client.
+StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Health, false);
+StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false);
+startController();
+startWeapons();
+startHud();
+
+// Windmill blades turn locally: smooth, and nothing to replicate. Each "Spin" model pivots on
+// its hub, whose X axis is the axle.
+RunService.RenderStepped.Connect((dt) => {
+  for (const m of CollectionService.GetTagged('Spin')) {
+    if (m.IsA('Model')) m.PivotTo(m.GetPivot().mul(CFrame.Angles(dt * 0.8, 0, 0)));
+  }
+});

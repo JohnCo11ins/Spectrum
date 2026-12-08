@@ -1,0 +1,80 @@
+import { ReplicatedStorage, RunService } from '@rbxts/services';
+
+/**
+ * Remote names, in one place. The server creates them under ReplicatedStorage.Net at start;
+ * clients wait for them. Every payload is checked on the server before use.
+ *
+ * Client to server:
+ *   ChooseAnimal(animal: AnimalId)
+ *   Fire(weapon: WeaponId, origin: Vector3, direction: Vector3)
+ *   Reload()
+ * Server to client:
+ *   Projectile(shooter: number, weapon: WeaponId, origin: Vector3, direction: Vector3)
+ *   Explosion(position: Vector3, weapon: WeaponId)
+ *   Hit(attacker: number, victim: number, damage: number)      (attacker and victim only)
+ *   Knockback(velocity: Vector3)                              (to the animal knocked back)
+ *   Feed(text: string)                                        (kill feed and match news)
+ *   Ammo(weapon: WeaponId, inMag: number, reloading: boolean) (to the shooter)
+ */
+export const REMOTES = [
+  'ChooseAnimal',
+  'Fire',
+  'Reload',
+  'Projectile',
+  'Explosion',
+  'Hit',
+  'Knockback',
+  'Feed',
+  'Ammo',
+] as const;
+export type RemoteName = (typeof REMOTES)[number];
+
+const FOLDER = 'Net';
+
+export function remote(name: RemoteName): RemoteEvent {
+  if (RunService.IsServer()) {
+    let folder = ReplicatedStorage.FindFirstChild(FOLDER);
+    if (!folder) {
+      folder = new Instance('Folder');
+      folder.Name = FOLDER;
+      folder.Parent = ReplicatedStorage;
+    }
+    let r = folder.FindFirstChild(name) as RemoteEvent | undefined;
+    if (!r) {
+      r = new Instance('RemoteEvent');
+      r.Name = name;
+      r.Parent = folder;
+    }
+    return r;
+  }
+  return ReplicatedStorage.WaitForChild(FOLDER).WaitForChild(name) as RemoteEvent;
+}
+
+/**
+ * Match state the HUD reads, replicated as attributes on ReplicatedStorage.MatchState so
+ * there is nothing to sync by hand. Keys:
+ *   mode (ModeId), phase (Phase), timeLeft (number), scores (string "a,b"),
+ *   seed (number), weather (string),
+ *   zoneX, zoneZ, zoneR, zoneDps (battle royale), hillX, hillZ, hillHolder (king of the hill),
+ *   egg0, egg1 (status), egg0Pos, egg1Pos (Vector3) (golden egg heist),
+ *   winner (string, set when the match ends)
+ * Player attributes: Animal (AnimalId), Team (number), Score, Knockouts, Energy (0..1, set by
+ * the client for its own HUD only), Place.
+ */
+export const STATE = 'MatchState';
+
+export function matchState(): Folder {
+  if (RunService.IsServer()) {
+    let f = ReplicatedStorage.FindFirstChild(STATE) as Folder | undefined;
+    if (!f) {
+      f = new Instance('Folder');
+      f.Name = STATE;
+      f.Parent = ReplicatedStorage;
+    }
+    return f;
+  }
+  return ReplicatedStorage.WaitForChild(STATE) as Folder;
+}
+
+export const TEAM_COLORS = [Color3.fromRGB(235, 92, 64), Color3.fromRGB(70, 140, 235)];
+export const TEAM_NAMES = ['Red Barn', 'Blue Barn'];
