@@ -1,5 +1,5 @@
 import { CollectionService, RunService, StarterGui } from '@rbxts/services';
-import { startAnimate } from './animate';
+import { startAnimals } from './animals';
 import { startController } from './controller';
 import { startHud } from './hud';
 import { startWeapons } from './weapons';
@@ -8,7 +8,7 @@ import { startWeapons } from './weapons';
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Health, false);
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false);
 startController();
-startAnimate();
+startAnimals();
 startWeapons();
 startHud();
 

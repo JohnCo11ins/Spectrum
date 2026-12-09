@@ -316,9 +316,9 @@ function meshBody(animal: AnimalId, root: BasePart, humanoid: Humanoid): Model |
   weld.Part0 = root;
   weld.Part1 = mesh;
   weld.Parent = mesh;
-  const controller = model.FindFirstChildOfClass('AnimationController');
-  if (controller && !controller.FindFirstChildOfClass('Animator'))
-    new Instance('Animator').Parent = controller;
+  // Every client animates every animal itself (client/animals.ts), so there is no server
+  // Animator here: one would replicate the owner's tracks on top of each client's own.
+  model.FindFirstChildOfClass('AnimationController')?.Destroy();
   return model;
 }
 

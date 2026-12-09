@@ -8,6 +8,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   ChooseAnimal(animal: AnimalId)
  *   Fire(weapon: WeaponId, origin: Vector3, direction: Vector3)
  *   Reload()
+ *   Pose(aimPitch: number, move: number)                      (about 10 times a second)
  * Server to client:
  *   Projectile(shooter: number, weapon: WeaponId, origin: Vector3, direction: Vector3)
  *   Explosion(position: Vector3, weapon: WeaponId)
@@ -26,6 +27,7 @@ export const REMOTES = [
   'Knockback',
   'Feed',
   'Ammo',
+  'Pose',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 
@@ -58,6 +60,8 @@ export function remote(name: RemoteName): RemoteEvent {
  *   zoneX, zoneZ, zoneR, zoneDps (battle royale), hillX, hillZ, hillHolder (king of the hill),
  *   egg0, egg1 (status), egg0Pos, egg1Pos (Vector3) (golden egg heist),
  *   winner (string, set when the match ends)
+ * Character attributes AimPitch (radians) and Move (0 walk, 1 jet, 2 slide, 3 air) come from
+ * the owner's Pose reports, so every client can animate every animal the same way.
  * Player attributes: Animal (AnimalId), Team (number), Score, Knockouts, Energy (0..1, set by
  * the client for its own HUD only), Place.
  */
