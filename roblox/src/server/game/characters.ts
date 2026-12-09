@@ -269,9 +269,9 @@ const MESH_IDS: Record<AnimalId, string> = {
  * the hidden human-sized rig, so a hit lands where a player sees the animal.
  */
 const HITBOX: Record<AnimalId, Vector3> = {
-  Chicken: new Vector3(3.4, 4.8, 3),
-  Pig: new Vector3(3.8, 5.4, 3.2),
-  Cow: new Vector3(4.6, 6.4, 3.8),
+  Chicken: new Vector3(2.8, 4.4, 2.5),
+  Pig: new Vector3(4.3, 5, 3.3),
+  Cow: new Vector3(5.6, 7, 4.5),
 };
 
 /** Accent colours for free-for-all, one per player, so everyone is easy to tell apart. */
@@ -304,7 +304,39 @@ export function markColor(player: Player, team: number): Color3 {
 }
 
 /** How tall each animal stands, in studs. */
-const HEIGHT: Record<AnimalId, number> = { Chicken: 5.4, Pig: 6, Cow: 6.8 };
+const HEIGHT: Record<AnimalId, number> = { Chicken: 5, Pig: 5.6, Cow: 7.4 };
+
+/**
+ * Width and depth stretch per animal, so the three read apart as silhouettes (art style guide):
+ * a narrow chicken, a round pig and a broad cow.
+ */
+const SHAPE: Record<AnimalId, Vector3> = {
+  Chicken: new Vector3(0.87, 1, 0.9),
+  Pig: new Vector3(1.2, 1, 1.12),
+  Cow: new Vector3(1.13, 1, 1.08),
+};
+
+/**
+ * Stretch a skinned mesh sideways: the part's size scales the skin, and each bone's rest position
+ * moves by the same amount so the skin still lines up with its skeleton.
+ */
+function reshape(mesh: MeshPart, shape: Vector3): void {
+  const frame = mesh.CFrame;
+  const targets = new Map<Bone, CFrame>();
+  for (const d of mesh.GetDescendants()) {
+    if (!d.IsA('Bone')) continue;
+    const world = d.WorldCFrame;
+    const rel = frame.PointToObjectSpace(world.Position).mul(shape);
+    targets.set(d, world.Rotation.add(frame.PointToWorldSpace(rel)));
+  }
+  mesh.Size = mesh.Size.mul(shape);
+  // Parents before children (descendant order), so each bone lands at its absolute target.
+  for (const d of mesh.GetDescendants()) {
+    const t = d.IsA('Bone') ? targets.get(d) : undefined;
+    if (t && d.IsA('Bone')) d.WorldCFrame = t;
+  }
+  mesh.SetAttribute('Shape', shape);
+}
 
 const meshCache = new Map<AnimalId, MeshPart>();
 
@@ -379,6 +411,7 @@ function buildBody(animal: AnimalId): Model | undefined {
   mesh.Parent = model;
   model.PrimaryPart = mesh;
   model.ScaleTo(model.GetScale() * (HEIGHT[animal] / mesh.Size.Y));
+  reshape(mesh, SHAPE[animal]);
   // Every client animates every animal itself (client/animals.ts and shared/rig.ts), so the
   // bodies carry no Animator and the imported clips aren't used.
   model.FindFirstChildOfClass('AnimationController')?.Destroy();

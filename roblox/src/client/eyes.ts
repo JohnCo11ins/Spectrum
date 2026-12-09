@@ -79,12 +79,15 @@ export class EyeLids {
     this.meshPart = mesh;
     const face = FACES[animal];
     const size = mesh.Size.Y;
-    this.w = face.w * size * 1.1;
+    // Bodies stretched sideways (server characters.ts) carry the stretch as an attribute.
+    const stretch = mesh.GetAttribute('Shape');
+    const shape = typeIs(stretch, 'Vector3') ? stretch : Vector3.one;
+    this.w = face.w * size * 1.1 * shape.X;
     this.h = face.h * size * 1.1;
     this.depth = this.w * 0.3;
     for (const e of face.eyes) {
-      const n = e.normal;
-      const at = e.at.mul(size).add(n.mul(this.depth * 0.15));
+      const n = e.normal.div(shape).Unit;
+      const at = e.at.mul(size).mul(shape).add(n.mul(this.depth * 0.15));
       // Lid frame: Z out of the face, Y up, origin at the top of the eye; stored relative to
       // the Head bone's rest pose so it rides on the head.
       const frame = CFrame.lookAt(at, at.sub(n), new Vector3(0, 1, 0)).mul(new CFrame(0, this.h / 2, 0));
