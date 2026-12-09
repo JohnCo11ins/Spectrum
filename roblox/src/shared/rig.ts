@@ -1,4 +1,5 @@
 import type { AnimalId } from './animals';
+import { Jiggle } from './jiggle';
 
 /**
  * Procedural animation for the three animals: every pose is computed in code each frame and
@@ -266,6 +267,7 @@ export class AnimalRig {
   private readonly hitRoll = new Spring(160, 11);
   private readonly recoil = new Spring(400, 22);
   private readonly headLag = new Spring(90, 9);
+  private readonly jiggle: Jiggle;
 
   private idle?: Idle;
   private idleT = 0;
@@ -300,6 +302,7 @@ export class AnimalRig {
       }
     };
     walk(mesh, I);
+    this.jiggle = new Jiggle(mesh);
     for (const [bone, cf] of rest) {
       const b = bone as Bone;
       for (const name of BONES) {
@@ -782,6 +785,7 @@ export class AnimalRig {
       const d = this.pose.get(name)!;
       bone.Transform = r.Inverse().mul(d).mul(r);
     }
+    this.jiggle.step(dt);
   }
 
   private idlePose(idle: Idle, p: number, add: (name: BoneName, cf: CFrame) => void): void {

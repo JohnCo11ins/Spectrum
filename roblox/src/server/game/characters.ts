@@ -259,9 +259,9 @@ function cow(m: Model, torso: BasePart, head: BasePart, team: Color3): void {
  * the bones and the PBR SurfaceAppearance; the mesh itself is loaded here by asset id.
  */
 const MESH_IDS: Record<AnimalId, string> = {
-  Chicken: 'rbxassetid://139495071376004',
-  Pig: 'rbxassetid://119013955943829',
-  Cow: 'rbxassetid://120902185653000',
+  Chicken: 'rbxassetid://116398516882269',
+  Pig: 'rbxassetid://123831822363831',
+  Cow: 'rbxassetid://122476040817333',
 };
 
 /**
@@ -325,6 +325,36 @@ function loadMesh(animal: AnimalId): MeshPart | undefined {
   return result;
 }
 
+/**
+ * Soft parts with their own bones (comb, ears, bell), added in Blender after the template was
+ * made. Each is a child of Head: position in template studs, then XYZ Euler angles.
+ * The client swings them on springs (shared/jiggle.ts).
+ */
+const SOFT_BONES: Record<AnimalId, Record<string, number[]>> = {
+  Chicken: { Comb: [0.0991, 2.2487, -0.1009, -0.5714, -0.41665, 0.23089] },
+  Pig: {
+    LeftEar: [-1.4845, 2.0291, -0.3025, 1.39814, -0.17586, 1.15903],
+    RightEar: [1.5477, 1.934, -0.4446, 1.42354, 0.10261, -1.15558],
+  },
+  Cow: {
+    Bell: [-0.1652, -0.3848, -1.9695, -3.06325, -0.04529, 0.04897],
+    LeftEar: [-1.182, 1.1626, -0.2694, 1.68622, -0.01328, 1.51776],
+    RightEar: [1.1807, 1.0458, -0.3929, 1.68242, -0.0869, -1.59469],
+  },
+};
+
+function addSoftBones(animal: AnimalId, mesh: MeshPart): void {
+  const head = mesh.FindFirstChild('Head', true);
+  if (!head || !head.IsA('Bone')) return;
+  for (const [name, [x, y, z, rx, ry, rz]] of pairs(SOFT_BONES[animal])) {
+    if (head.FindFirstChild(name)) continue;
+    const bone = new Instance('Bone');
+    bone.Name = name;
+    bone.CFrame = new CFrame(x, y, z).mul(CFrame.fromEulerAnglesXYZ(rx, ry, rz));
+    bone.Parent = head;
+  }
+}
+
 /** The rigged mesh body at its game size, not yet placed anywhere. */
 function buildBody(animal: AnimalId): Model | undefined {
   const template = ReplicatedStorage.FindFirstChild('Animals')?.FindFirstChild(animal);
@@ -340,6 +370,7 @@ function buildBody(animal: AnimalId): Model | undefined {
   mesh.Size = old.Size;
   mesh.CFrame = old.CFrame;
   for (const c of old.GetChildren()) c.Parent = mesh;
+  addSoftBones(animal, mesh);
   old.Destroy();
   mesh.Anchored = false;
   mesh.CanCollide = false;
