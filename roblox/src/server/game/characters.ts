@@ -1,12 +1,12 @@
-import { Players } from '@rbxts/services';
+import { AssetService, Players, ReplicatedStorage } from '@rbxts/services';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { TEAM_COLORS } from 'shared/net';
 
 /**
  * Spawning and dressing characters as their animal. The standard R15 rig stays underneath for
- * collisions and the Humanoid (health, walking, jumping); it is hidden, and a body made of parts
- * is welded on top. Rigged animal meshes replace these bodies once uploaded; the gameplay rig
- * underneath doesn't change.
+ * collisions and the Humanoid (health, walking, jumping); it is hidden, and the rigged animal
+ * mesh (the Meshy Chicken, Pig and Cow, from ReplicatedStorage.Animals) is welded on top. If a
+ * mesh can't load, a body made of parts stands in.
  */
 export function animalOf(player: Player): AnimalId {
   const a = player.GetAttribute('Animal');
@@ -253,6 +253,85 @@ function cow(m: Model, torso: BasePart, head: BasePart, team: Color3): void {
   piece(m, torso, new Vector3(3.2, 0.5, 3.2), new CFrame(0, 1.3, 0), team, 'Cylinder');
 }
 
+/**
+ * The uploaded animal meshes. Rojo can't set a MeshPart's mesh while syncing, so the models in
+ * ReplicatedStorage.Animals (assets/Animals.rbxm) arrive with an empty MeshPart that still holds
+ * the bones and the PBR SurfaceAppearance; the mesh itself is loaded here by asset id.
+ */
+const MESH_IDS: Record<AnimalId, string> = {
+  Chicken: 'rbxassetid://80619855833702',
+  Pig: 'rbxassetid://126650957452002',
+  Cow: 'rbxassetid://103741363415719',
+};
+
+/** How tall each animal stands, in studs. */
+const HEIGHT: Record<AnimalId, number> = { Chicken: 5.4, Pig: 6, Cow: 6.8 };
+
+const meshCache = new Map<AnimalId, MeshPart>();
+
+function loadMesh(animal: AnimalId): MeshPart | undefined {
+  const cached = meshCache.get(animal);
+  if (cached) return cached;
+  const [ok, result] = pcall(() =>
+    AssetService.CreateMeshPartAsync(Content.fromUri(MESH_IDS[animal]), {
+      CollisionFidelity: Enum.CollisionFidelity.Box,
+      RenderFidelity: Enum.RenderFidelity.Automatic,
+    }),
+  );
+  if (!ok || !typeIs(result, 'Instance') || !result.IsA('MeshPart')) {
+    warn(`[characters] couldn't load the ${animal} mesh: ${result}`);
+    return undefined;
+  }
+  meshCache.set(animal, result);
+  return result;
+}
+
+/** The rigged mesh body, standing on the ground under `root`. */
+function meshBody(animal: AnimalId, root: BasePart, humanoid: Humanoid): Model | undefined {
+  const template = ReplicatedStorage.FindFirstChild('Animals')?.FindFirstChild(animal);
+  if (!template || !template.IsA('Model')) return undefined;
+  const base = loadMesh(animal);
+  if (!base) return undefined;
+  const model = template.Clone();
+  model.Name = 'Animal';
+  const old = model.FindFirstChild('Mesh_0') as MeshPart | undefined;
+  if (!old) return undefined;
+  const mesh = base.Clone();
+  mesh.Name = 'AnimalPart';
+  mesh.Size = old.Size;
+  mesh.CFrame = old.CFrame;
+  for (const c of old.GetChildren()) c.Parent = mesh;
+  old.Destroy();
+  mesh.Anchored = false;
+  mesh.CanCollide = false;
+  mesh.CanTouch = false;
+  mesh.Massless = true;
+  mesh.Parent = model;
+  model.PrimaryPart = mesh;
+  model.ScaleTo(model.GetScale() * (HEIGHT[animal] / mesh.Size.Y));
+  // Feet on the ground: the Humanoid holds the root at HipHeight above it.
+  const feet = root.CFrame.mul(new CFrame(0, -(humanoid.HipHeight + root.Size.Y / 2), 0));
+  model.PivotTo(feet.mul(new CFrame(0, mesh.Size.Y / 2, 0)));
+  const weld = new Instance('WeldConstraint');
+  weld.Part0 = root;
+  weld.Part1 = mesh;
+  weld.Parent = mesh;
+  const controller = model.FindFirstChildOfClass('AnimationController');
+  if (controller && !controller.FindFirstChildOfClass('Animator'))
+    new Instance('Animator').Parent = controller;
+  return model;
+}
+
+/** Team colour as an outline that walls still hide. */
+function teamOutline(body: Model, color: Color3): void {
+  const h = new Instance('Highlight');
+  h.FillTransparency = 1;
+  h.OutlineColor = color;
+  h.OutlineTransparency = 0.2;
+  h.DepthMode = Enum.HighlightDepthMode.Occluded;
+  h.Parent = body;
+}
+
 /** Hide the base rig and weld the animal on. */
 export function dress(character: Model, animal: AnimalId, team: number): void {
   for (const d of character.GetDescendants()) {
@@ -263,10 +342,18 @@ export function dress(character: Model, animal: AnimalId, team: number): void {
   }
   const torso = character.FindFirstChild('UpperTorso') as BasePart | undefined;
   const head = character.FindFirstChild('Head') as BasePart | undefined;
-  if (!torso || !head) return;
+  const root = character.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  const humanoid = character.FindFirstChildOfClass('Humanoid');
+  if (!torso || !head || !root || !humanoid) return;
+  const color = team >= 0 ? TEAM_COLORS[team] : Color3.fromRGB(255, 210, 60);
+  const mesh = meshBody(animal, root, humanoid);
+  if (mesh) {
+    if (team >= 0) teamOutline(mesh, color);
+    mesh.Parent = character;
+    return;
+  }
   const body = new Instance('Model');
   body.Name = 'Animal';
-  const color = team >= 0 ? TEAM_COLORS[team] : Color3.fromRGB(255, 210, 60);
   if (animal === 'Chicken') chicken(body, torso, head, color);
   else if (animal === 'Pig') pig(body, torso, head, color);
   else cow(body, torso, head, color);

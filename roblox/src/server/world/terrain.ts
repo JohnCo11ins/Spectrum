@@ -15,7 +15,6 @@ export function buildTerrain(plan: FarmPlan): void {
   terrain.WaterTransparency = 0.6;
   terrain.WaterWaveSize = 0.08;
   terrain.WaterReflectance = 0.5;
-  terrain.Decoration = true; // animated grass blades
   terrain.SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(106, 150, 62));
   terrain.SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(150, 160, 70));
   terrain.SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(120, 95, 70));

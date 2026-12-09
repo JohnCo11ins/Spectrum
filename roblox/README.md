@@ -42,6 +42,7 @@ To make a place file without Studio open: `npm run build && rojo build -o clucks
 | Fire | Left mouse (hold for Corn Popper) | R2 |
 | Switch weapon | 1, 2, Q or wheel | Y |
 | Reload | R | X |
+| First / third person | V | R3 |
 | Animal picker | Tab | |
 
 ## Layout

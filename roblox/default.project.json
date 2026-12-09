@@ -16,7 +16,8 @@
           "@rbxts": { "$path": "node_modules/@rbxts" }
         }
       },
-      "TS": { "$path": "out/shared" }
+      "TS": { "$path": "out/shared" },
+      "Animals": { "$path": "assets/Animals.rbxm" }
     },
     "StarterPlayer": {
       "$className": "StarterPlayer",
@@ -41,6 +42,9 @@
       "$className": "Workspace",
       "$properties": {
         "StreamingEnabled": true
+      },
+      "Terrain": {
+        "$properties": { "Decoration": true }
       }
     },
     "SoundService": {

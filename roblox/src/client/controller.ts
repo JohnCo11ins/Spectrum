@@ -1,6 +1,6 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { ANIMALS, ANIMAL_IDS, type AnimalDef, type AnimalId } from 'shared/animals';
-import { extraAccel, updateJet } from 'shared/movement';
+import { extraAccel, slideAccel, updateJet } from 'shared/movement';
 import { remote } from 'shared/net';
 
 /**
@@ -10,7 +10,8 @@ import { remote } from 'shared/net';
  * with low friction while sliding so hills turn into speed. An AlignOrientation keeps the animal
  * upright and facing where the camera looks.
  *
- * Controls: Space (hold) jet, Shift (hold) slide. Gamepad: A jet, L2 slide.
+ * Controls: Space (hold) jet, Shift (hold) slide, V first/third person. Gamepad: A jet, L2
+ * slide, R3 first/third person.
  */
 export interface MoveStatus {
   energy: number;
@@ -32,6 +33,9 @@ export const moveStatus: MoveStatus = {
 
 const player = Players.LocalPlayer;
 
+/** Friction while skidding on the ground in free movement without holding slide. */
+const SKID_FRICTION = 0.4;
+
 function animalOf(character: Model): AnimalDef {
   const a = character.GetAttribute('Animal');
   for (const id of ANIMAL_IDS) if (id === a) return ANIMALS[id as AnimalId];
@@ -51,11 +55,17 @@ class Controller {
   private freeLock = 0;
   private slideProps?: PhysicalProperties;
   private normalProps = new Map<BasePart, PhysicalProperties | undefined>();
+  private firstPerson = false;
 
   constructor() {
     player.CharacterAdded.Connect((c) => this.attach(c));
     if (player.Character) this.attach(player.Character);
     RunService.Stepped.Connect((_, dt) => this.step(dt));
+    UserInputService.InputBegan.Connect((input, processed) => {
+      if (processed) return;
+      if (input.KeyCode === Enum.KeyCode.V || input.KeyCode === Enum.KeyCode.ButtonR3)
+        this.setFirstPerson(!this.firstPerson);
+    });
     remote('Knockback').OnClientEvent.Connect((v: unknown) => {
       if (!typeIs(v, 'Vector3') || !this.root) return;
       this.setFree(true);
@@ -74,7 +84,7 @@ class Controller {
     this.energy = this.def.jetEnergy;
     this.free = false;
     this.humanoid.AutoRotate = false;
-    this.humanoid.CameraOffset = new Vector3(1.8, 1.4, 0);
+    this.setFirstPerson(this.firstPerson);
 
     const att = new Instance('Attachment');
     att.Name = 'MoveAlign';
@@ -127,6 +137,29 @@ class Controller {
     return Workspace.Raycast(this.root.Position, new Vector3(0, -3.6, 0), params) !== undefined;
   }
 
+  /** First person: camera in the animal's head, body hidden. Third person: over the shoulder. */
+  private setFirstPerson(on: boolean): void {
+    this.firstPerson = on;
+    if (on) {
+      player.CameraMode = Enum.CameraMode.LockFirstPerson;
+      if (this.humanoid) this.humanoid.CameraOffset = new Vector3(0, 0.6, 0);
+    } else {
+      player.CameraMode = Enum.CameraMode.Classic;
+      // Pull the camera back out; the minimum is restored next frame so scrolling still works.
+      player.CameraMinZoomDistance = 12;
+      task.defer(() => (player.CameraMinZoomDistance = 0.5));
+      if (this.humanoid) this.humanoid.CameraOffset = new Vector3(1.8, 1.4, 0);
+    }
+  }
+
+  private groundHit(reach: number): RaycastResult | undefined {
+    if (!this.root || !this.character) return undefined;
+    const params = new RaycastParams();
+    params.FilterDescendantsInstances = [this.character];
+    params.FilterType = Enum.RaycastFilterType.Exclude;
+    return Workspace.Raycast(this.root.Position, new Vector3(0, -reach, 0), params);
+  }
+
   private setFree(on: boolean): void {
     if (!this.humanoid || this.free === on) return;
     this.free = on;
@@ -172,6 +205,8 @@ class Controller {
       this.thrusting ||
       wantSlide ||
       (!grounded && flat > this.def.walkSpeed * 1.6) ||
+      // Let go of slide at speed: skid to a stop instead of the Humanoid braking instantly.
+      (this.free && grounded && flat > this.def.walkSpeed * 1.3) ||
       this.freeLock > 0;
     if (wantFree) this.setFree(true);
     else if (grounded && this.free) this.setFree(false);
@@ -184,18 +219,56 @@ class Controller {
     if (this.free) {
       if (this.align) this.align.CFrame = facing;
       const mdir = hum.MoveDirection;
-      const a = extraAccel(
-        { x: v.X, y: v.Y, z: v.Z },
-        { x: mdir.X, z: mdir.Z },
-        this.thrusting,
-        true,
-        this.def,
-      );
-      root.AssemblyLinearVelocity = v.add(new Vector3(a.x, a.y, a.z).mul(dt));
+      // Riding the ground while sliding: the Humanoid no longer holds the body up, so keep the
+      // root at standing height over the surface ourselves and let shared/movement decide the
+      // slide. Contact physics never touches the terrain, so nothing sinks, snags or grinds.
+      const ride = hum.HipHeight + root.Size.Y / 2;
+      const hit = this.groundHit(ride + 1.5 + math.max(0, -v.Y * dt));
+      const riding =
+        hit !== undefined && !this.thrusting && this.freeLock <= 0;
+      if (riding && hit) {
+        const n = hit.Normal;
+        let sv = v;
+        const into = sv.Dot(n);
+        if (into < 0) sv = sv.sub(n.mul(into));
+        // Not holding slide: skid with much more friction, so you slow down over a few studs.
+        const surface = wantSlide ? this.def : { ...this.def, slideFriction: SKID_FRICTION };
+        const a = slideAccel({ x: sv.X, y: sv.Y, z: sv.Z }, { x: n.X, y: n.Y, z: n.Z }, surface);
+        // A little steering on the slide, about a third of air control.
+        // Steering only turns the slide: the part along the motion is dropped, so holding W
+        // doesn't push you faster. Speed comes from hills (and the jetpack).
+        let steer = new Vector3(mdir.X, 0, mdir.Z).mul(this.def.airControl * 0.35);
+        const flatV = new Vector3(sv.X, 0, sv.Z);
+        if (flatV.Magnitude > 4) {
+          const along = flatV.Unit;
+          steer = steer.sub(along.mul(math.max(0, steer.Dot(along))));
+        }
+        sv = sv.add(new Vector3(a.x, a.y, a.z).add(steer).mul(dt));
+        const again = sv.Dot(n);
+        if (again < 0) sv = sv.sub(n.mul(again));
+        root.CFrame = new CFrame(root.Position.X, hit.Position.Y + ride, root.Position.Z).mul(
+          root.CFrame.Rotation,
+        );
+        // Roblox gravity is added after this step; cancel it so the ride stays level.
+        root.AssemblyLinearVelocity = sv.add(new Vector3(0, Workspace.Gravity * dt, 0));
+      } else {
+        const a = extraAccel(
+          { x: v.X, y: v.Y, z: v.Z },
+          { x: mdir.X, z: mdir.Z },
+          this.thrusting,
+          true,
+          this.def,
+        );
+        root.AssemblyLinearVelocity = v.add(new Vector3(a.x, a.y, a.z).mul(dt));
+      }
     } else {
       // Shift-lock style: the animal faces the camera so aiming is natural.
       root.CFrame = new CFrame(root.Position).mul(facing);
     }
+
+    if (this.firstPerson && this.character)
+      for (const d of this.character.GetDescendants())
+        if (d.IsA('BasePart')) d.LocalTransparencyModifier = 1;
 
     if (this.jetFx) this.jetFx.Enabled = this.thrusting;
     moveStatus.energy = this.energy;
