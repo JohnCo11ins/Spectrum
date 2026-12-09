@@ -74,6 +74,7 @@ export class JetFx {
   private readonly dust: Part;
   private readonly dustCloud: ParticleEmitter;
   private readonly dustStraw: ParticleEmitter;
+  private readonly launch: ParticleEmitter;
   private readonly roar: Sound;
   private readonly params = new RaycastParams();
   private heat = 0;
@@ -100,7 +101,7 @@ export class JetFx {
     this.light.Shadows = false;
     this.light.Parent = this.nozzles[0].exhaust;
 
-    this.dust = piece(Vector3.one, COLD_METAL, Enum.Material.SmoothPlastic, this.folder);
+    this.dust = piece(new Vector3(2, 0.4, 2), COLD_METAL, Enum.Material.SmoothPlastic, this.folder);
     this.dust.Transparency = 1;
     this.dustCloud = emitter(this.dust, {
       Texture: SMOKE,
@@ -128,6 +129,23 @@ export class JetFx {
       RotSpeed: new NumberRange(-400, 400),
     });
 
+    // Liftoff: a ring of smoke rolling out along the ground.
+    this.launch = emitter(this.dust, {
+      Texture: SMOKE,
+      Color: new ColorSequence(Color3.fromRGB(240, 236, 230), Color3.fromRGB(200, 190, 175)),
+      Size: seq([0, 2], [1, 7]),
+      Transparency: seq([0, 0.25], [0.6, 0.6], [1, 1]),
+      Lifetime: new NumberRange(1.4, 2.2),
+      Speed: new NumberRange(18, 26),
+      // A cylinder emitting outward throws the smoke out flat in every direction.
+      Shape: Enum.ParticleEmitterShape.Cylinder,
+      ShapeInOut: Enum.ParticleEmitterShapeInOut.Outward,
+      ShapeStyle: Enum.ParticleEmitterShapeStyle.Surface,
+      Drag: 3,
+      Acceleration: new Vector3(0, 2, 0),
+      Rotation: new NumberRange(0, 360),
+      RotSpeed: new NumberRange(-30, 30),
+    });
     // A wind rush pitched down and driven hard makes a decent rocket roar.
     this.roar = new Instance('Sound');
     this.roar.SoundId = 'rbxasset://sounds/action_falling.ogg';
@@ -205,16 +223,18 @@ export class JetFx {
     });
     const smoke = emitter(exhaust, {
       Texture: SMOKE,
-      Color: new ColorSequence(Color3.fromRGB(225, 220, 215), Color3.fromRGB(170, 165, 160)),
-      Size: seq([0, 0.5], [1, 2.6]),
-      Transparency: seq([0, 0.7], [1, 1]),
-      Lifetime: new NumberRange(0.6, 1),
-      Speed: new NumberRange(7, 11),
-      SpreadAngle: new Vector2(12, 12),
-      Drag: 2.5,
+      // Rocket-launch smoke: billows out, slows, and hangs in the air as a trail.
+      Color: new ColorSequence(Color3.fromRGB(245, 243, 240), Color3.fromRGB(190, 188, 185)),
+      Size: seq([0, 1], [0.3, 3.2], [1, 6.5]),
+      Transparency: seq([0, 0.12], [0.5, 0.45], [1, 1]),
+      Lifetime: new NumberRange(2.2, 3.2),
+      Speed: new NumberRange(9, 13),
+      SpreadAngle: new Vector2(10, 10),
+      Drag: 2.4,
+      Acceleration: new Vector3(0, 1.2, 0),
       Rotation: new NumberRange(0, 360),
-      RotSpeed: new NumberRange(-40, 40),
-      Rate: 22,
+      RotSpeed: new NumberRange(-25, 25),
+      Rate: 30,
     });
     // Black puffs for ignition, cut-off and running out of fuel.
     const soot = emitter(exhaust, {
@@ -319,7 +339,8 @@ export class JetFx {
       z.sparks.Enabled = burning;
       z.smoke.Enabled = burning;
       // Thicker, lazier smoke while hovering; a thinner streak when moving fast.
-      z.smoke.Rate = hovering ? 22 : 10;
+      // Denser when moving so the trail stays unbroken.
+      z.smoke.Rate = hovering ? 24 : 40;
       z.flame.Size = seq([0, 0.9 * this.flicker], [0.4, 1.3 * this.flicker], [1, 0.3]);
       // The solid plume stretches with heat and flickers.
       const len = burning ? (2.2 + heat * 2.3) * this.flicker : 0;
@@ -359,6 +380,7 @@ export class JetFx {
     if (hit) {
       const close = 1 - (from.Y - hit.Position.Y) / DUST_REACH;
       this.dust.CFrame = new CFrame(hit.Position);
+      if (jetting && !this.wasOn) this.launch.Emit(math.floor(14 + close * 26));
       this.dustCloud.Rate = 10 + close * 40;
       this.dustStraw.Rate = hit.Material === Enum.Material.Grass || hit.Material === Enum.Material.LeafyGrass ? close * 30 : 0;
       this.dustCloud.Enabled = true;
