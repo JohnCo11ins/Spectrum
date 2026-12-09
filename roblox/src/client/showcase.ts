@@ -27,6 +27,11 @@ const PROGRAM: Step[] = [
   { name: 'Sneak', seconds: 3, vel: new Vector3(0, 0, -6) },
   { name: 'Walk', seconds: 3, vel: new Vector3(0, 0, -11) },
   { name: 'Run', seconds: 3, vel: new Vector3(0, 0, -20) },
+  {
+    name: 'Run, then stop hard',
+    seconds: 2.5,
+    tick: (_rig, t) => ({ vel: new Vector3(0, 0, -20 * math.clamp((1.4 - t) / 0.4, 0, 1)) }),
+  },
   { name: 'Strafe left', seconds: 3, vel: new Vector3(-14, 0, 0) },
   { name: 'Backpedal', seconds: 3, vel: new Vector3(0, 0, 12) },
   { name: 'Jetpack hover', seconds: 3, move: Move.Jet, vel: new Vector3(0, 2, 0), air: true },
@@ -49,6 +54,7 @@ const PROGRAM: Step[] = [
       if (math.floor(t / 0.75) !== math.floor((t - dt) / 0.75)) rig.fire(1.5);
     },
   },
+  { name: 'Weapon switch', seconds: 1.5, start: (rig) => rig.swap() },
   { name: 'Reload', seconds: 2.2, start: (rig) => rig.reload(1.8) },
   { name: 'Hit from the front', seconds: 1.5, start: (rig) => rig.hit(new Vector3(0, 0, -1), true) },
   { name: 'Hit from the side', seconds: 1.5, start: (rig) => rig.hit(new Vector3(1, 0, 0), true) },

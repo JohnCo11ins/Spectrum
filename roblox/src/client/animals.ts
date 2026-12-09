@@ -4,6 +4,7 @@ import { remote } from 'shared/net';
 import { AnimalRig, Move, yawOf } from 'shared/rig';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
+import { weaponStatus } from './weapons';
 
 /**
  * Animates every animal on this client, the local player's and everyone else's, with the
@@ -26,6 +27,7 @@ class Tracked {
   lastHitFrom?: Vector3;
   lastHitAt = 0;
   private health: number;
+  private weapon?: unknown;
 
   constructor(
     readonly character: Model,
@@ -59,6 +61,11 @@ class Tracked {
     });
   }
 
+  private probe(at: Vector3): number | undefined {
+    const hit = Workspace.Raycast(at.add(new Vector3(0, 2.5, 0)), new Vector3(0, -6, 0), this.params);
+    return hit?.Position.Y;
+  }
+
   alive(): boolean {
     return this.root.Parent !== undefined && this.mesh.Parent !== undefined && this.character.Parent !== undefined;
   }
@@ -73,6 +80,11 @@ class Tracked {
     this.skipped = 0;
 
     const ground = Workspace.Raycast(this.root.Position, new Vector3(0, -this.reach, 0), this.params);
+    const weapon = this.local_ ? weaponStatus.current : this.character.GetAttribute('Weapon');
+    if (this.weapon !== undefined && weapon !== this.weapon) this.rig.swap();
+    this.weapon = weapon;
+    // Foot placement costs two raycasts a frame, so only for animals near the camera.
+    const near = dist < 80 && ground !== undefined;
     let move: Move;
     let aimYaw: number;
     let aimPitch: number;
@@ -99,6 +111,8 @@ class Tracked {
       aimPitch,
       rootYaw: yawOf(this.root.CFrame.LookVector),
       dead: this.humanoid.Health <= 0,
+      groundY: near ? ground!.Position.Y : undefined,
+      groundAt: near ? (at) => this.probe(at) : undefined,
     });
     this.weld.C0 = this.rig.body;
   }
@@ -186,6 +200,6 @@ export function startAnimals(): void {
     if (!cam || !player.Character) return;
     const pitch = math.asin(math.clamp(cam.CFrame.LookVector.Y, -1, 1));
     const move = moveStatus.sliding ? Move.Slide : moveStatus.thrusting ? Move.Jet : Move.Walk;
-    pose.FireServer(math.floor(pitch * 100) / 100, move);
+    pose.FireServer(math.floor(pitch * 100) / 100, move, weaponStatus.current);
   });
 }

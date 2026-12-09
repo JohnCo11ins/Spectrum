@@ -40,6 +40,12 @@ export interface RigInput {
   /** The root part's own yaw, which the body pose is relative to. */
   rootYaw: number;
   dead: boolean;
+  /**
+   * Foot placement: the ground height under the root, and a probe for the ground height under
+   * any point (undefined when there's none). Leave out to skip foot placement (far away).
+   */
+  groundY?: number;
+  groundAt?: (at: Vector3) => number | undefined;
 }
 
 interface Style {
@@ -221,6 +227,8 @@ export class AnimalRig {
   private readonly style: Style;
   private readonly bones = new Map<BoneName, Bone>();
   private readonly rest = new Map<BoneName, CFrame>();
+  private readonly restPos = new Map<BoneName, Vector3>();
+  private legLength = 2;
   private readonly pose = new Map<BoneName, CFrame>();
 
   /** The body's CFrame relative to the root, to apply to the weld or part. */
@@ -296,10 +304,20 @@ export class AnimalRig {
         if (b.Name === name && !this.bones.has(name)) {
           this.bones.set(name, b);
           this.rest.set(name, cf.Rotation);
+          this.restPos.set(name, cf.Position);
         }
       }
     }
+    const hip = this.restPos.get('LeftUpLeg');
+    const knee = this.restPos.get('LeftLeg');
+    const ankle = this.restPos.get('LeftFoot');
+    if (hip && knee && ankle) this.legLength = hip.sub(knee).Magnitude + knee.sub(ankle).Magnitude;
   }
+
+  private footOffset = [0, 0];
+  private hipDrop = 0;
+  private brace = 0;
+  private swapT = 0;
 
   // ---- events from gameplay -------------------------------------------------------------
 
@@ -319,6 +337,11 @@ export class AnimalRig {
     } else {
       this.hitPitch.kick(size);
     }
+  }
+
+  /** Changed weapon: a quick holster-and-draw with the arms. */
+  swap(): void {
+    this.swapT = 0.45;
   }
 
   reload(seconds: number): void {
@@ -428,7 +451,8 @@ export class AnimalRig {
     let sr = 0;
     if (input.grounded && input.normal && move !== Move.Air) {
       const n = facing.VectorToObjectSpace(input.normal);
-      const k = move === Move.Slide ? 0.9 : 0.5;
+      // Walking leaves slopes to foot placement; a slide lies along the slope.
+      const k = move === Move.Slide ? 0.9 : 0.1;
       sp = math.atan2(n.Z, n.Y) * -k;
       sr = math.atan2(-n.X, n.Y) * k;
     }
@@ -452,6 +476,26 @@ export class AnimalRig {
     this.crouch = approach(this.crouch, moving && speed < s.runSpeed * 0.45 ? 1 : 0, 5, dt);
     const bobY = s.bob * g * (math.abs(math.cos(this.phase)) - 0.5) - this.crouch * 0.25 * wWalk;
 
+    // ---- foot placement --------------------------------------------------------------------
+    // Probe the ground under each foot. The hips drop to the lower foot and the other leg bends
+    // to reach its higher ground, so feet sit on slopes and steps instead of hovering.
+    const planting = input.grounded && move === Move.Walk && !input.dead && this.tumbleT === 0;
+    for (const i of [0, 1]) {
+      const side = i === 0 ? 'Left' : 'Right';
+      let target = 0;
+      const foot = this.bones.get(`${side}Foot` as BoneName);
+      if (planting && foot && input.groundAt && input.groundY !== undefined) {
+        const y = input.groundAt(foot.WorldPosition);
+        if (y !== undefined) target = math.clamp(y - input.groundY, -this.legLength * 0.5, this.legLength * 0.6);
+      }
+      this.footOffset[i] = approach(this.footOffset[i], target, 14, dt);
+    }
+    this.hipDrop = math.min(0, this.footOffset[0], this.footOffset[1]);
+
+    // Braking hard leans back and plants the feet; setting off leans in (from the pitch above).
+    const braking = move === Move.Walk && input.grounded && speed > 2 ? math.clamp(-forwardAccel / 150, 0, 1) : 0;
+    this.brace = approach(this.brace, braking, 10, dt);
+
     // ---- whole body on the root ---------------------------------------------------------
     let deathPitch = 0;
     let deathRoll = 0;
@@ -470,13 +514,13 @@ export class AnimalRig {
     const hr = this.hitRoll.step(dt);
     const rootYaw = input.rootYaw;
     const pos = this.restBody.Position.add(
-      new Vector3(0, -this.drop + math.min(dip, 0) * 0.35 + bobY - deathDrop, 0),
+      new Vector3(0, -this.drop + math.min(dip, 0) * 0.35 + bobY - deathDrop + this.hipDrop, 0),
     );
     this.body = new CFrame(pos)
       .mul(ry(angleDiff(this.yaw, rootYaw)))
       .mul(rx(this.slopePitch))
       .mul(rz(this.slopeRoll))
-      .mul(rx(this.pitch + hp * 0.04 + deathPitch + tumble))
+      .mul(rx(this.pitch + hp * 0.04 + deathPitch + tumble + this.brace * 0.25))
       .mul(rz(this.roll + hr * 0.04 + deathRoll))
       .mul(this.restBody.Rotation);
 
@@ -531,6 +575,25 @@ export class AnimalRig {
           add(`${pre}Leg` as BoneName, rx(-0.6 * c));
         }
         add('Spine01', rx(-0.15 * c));
+      }
+    }
+
+    // Foot placement: bend each leg to reach ground above the hips' level.
+    for (const i of [0, 1]) {
+      const pre = i === 0 ? 'Left' : 'Right';
+      const raise = this.footOffset[i] - this.hipDrop;
+      if (raise <= 0.01) continue;
+      const bend = math.clamp((raise / this.legLength) * 2.4, 0, 1.4) * (1 - g * 0.6);
+      add(`${pre}UpLeg` as BoneName, rx(bend * 0.6));
+      add(`${pre}Leg` as BoneName, rx(-bend));
+      add(`${pre}Foot` as BoneName, rx(bend * 0.4));
+    }
+    // Braking: legs braced out in front, arms out for balance.
+    if (this.brace > 0.01) {
+      for (const side of [-1, 1]) {
+        const pre = side < 0 ? 'Left' : 'Right';
+        add(`${pre}UpLeg` as BoneName, rx(this.brace * 0.45));
+        add(`${pre}Arm` as BoneName, rz(side * this.brace * 0.5));
       }
     }
 
@@ -645,6 +708,17 @@ export class AnimalRig {
     for (const side of [-1, 1]) {
       const pre = side < 0 ? 'Left' : 'Right';
       add(`${pre}Arm` as BoneName, rx(rec * 0.05));
+    }
+    if (this.swapT > 0) {
+      this.swapT -= dt;
+      // Arms sweep down and back to holster, then come up to draw.
+      const p = 1 - this.swapT / 0.45;
+      const swing = p < 0.5 ? -0.9 * math.sin(p * 2 * math.pi) : 0.6 * math.sin((p - 0.5) * 2 * math.pi);
+      for (const side of [-1, 1]) {
+        const pre = side < 0 ? 'Left' : 'Right';
+        add(`${pre}Arm` as BoneName, rx(swing));
+      }
+      add('Spine01', ry(math.max(0, -swing) * 0.15));
     }
     if (this.reloadT > 0) {
       this.reloadT -= dt;
