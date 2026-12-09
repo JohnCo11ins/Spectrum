@@ -4,8 +4,9 @@ import { piece } from './gear';
 
 /**
  * Jetpack effects for one animal, drawn on this client and following the animated body:
- * - glowing nozzles that heat up white-hot and cool through orange,
- * - a tight blue-white core flame inside a bigger orange flame, with sparks,
+ * - glowing nozzles with a halo that heat up white-hot and cool through blue,
+ * - plasma jets: a white-hot core inside an electric-blue plume fading to violet, with
+ *   pulsing shock rings down the exhaust and blue sparks,
  * - exhaust streaks that trail behind the animal as it flies,
  * - smoke that thickens while hovering,
  * - an ignition bang and a cough of smoke at cut-off,
@@ -20,10 +21,14 @@ const NOZZLE: Record<AnimalId, Vector3> = {
   Pig: new Vector3(1.19, -0.98, 1.17),
   Cow: new Vector3(1.5, -1.4, 1.36),
 };
-const WHITE_HOT = Color3.fromRGB(255, 250, 225);
-const CORE = Color3.fromRGB(170, 215, 255);
-const FLAME_HOT = Color3.fromRGB(255, 215, 110);
-const FLAME_COOL = Color3.fromRGB(255, 95, 25);
+// Plasma palette: white-hot core, electric blue, fading to violet.
+const WHITE_HOT = Color3.fromRGB(235, 250, 255);
+const CORE = Color3.fromRGB(110, 210, 255);
+const FLAME_HOT = Color3.fromRGB(30, 130, 255);
+const FLAME_COOL = Color3.fromRGB(110, 50, 255);
+const FLAME_TAIL = Color3.fromRGB(120, 80, 255);
+/** Shock rings down the exhaust, as a fraction of the plume length. */
+const RINGS = [0.22, 0.45, 0.68];
 const COLD_METAL = Color3.fromRGB(60, 55, 52);
 const DUST_REACH = 16;
 
@@ -57,6 +62,8 @@ interface Nozzle {
   plume: Beam;
   inner: Beam;
   tip: Attachment;
+  halo: Part;
+  rings: Part[];
 }
 
 export class JetFx {
@@ -87,8 +94,8 @@ export class JetFx {
 
     // One light between the nozzles, so the ground and body glow while flying.
     this.light = new Instance('PointLight');
-    this.light.Color = FLAME_HOT;
-    this.light.Range = 10;
+    this.light.Color = CORE;
+    this.light.Range = 13;
     this.light.Brightness = 0;
     this.light.Shadows = false;
     this.light.Parent = this.nozzles[0].exhaust;
@@ -157,7 +164,7 @@ export class JetFx {
     const core = emitter(exhaust, {
       Texture: FIRE,
       Color: new ColorSequence(WHITE_HOT, CORE),
-      LightEmission: 1,
+      LightEmission: 0.7,
       LightInfluence: 0,
       Size: seq([0, 0.6], [0.5, 0.45], [1, 0.05]),
       Transparency: seq([0, 0], [1, 0.7]),
@@ -172,9 +179,9 @@ export class JetFx {
       Color: new ColorSequence([
         new ColorSequenceKeypoint(0, FLAME_HOT),
         new ColorSequenceKeypoint(0.5, FLAME_COOL),
-        new ColorSequenceKeypoint(1, Color3.fromRGB(120, 40, 20)),
+        new ColorSequenceKeypoint(1, FLAME_TAIL),
       ]),
-      LightEmission: 0.9,
+      LightEmission: 0.85,
       LightInfluence: 0,
       Size: seq([0, 0.9], [0.4, 1.3], [1, 0.3]),
       Transparency: seq([0, 0], [0.6, 0.35], [1, 1]),
@@ -221,6 +228,16 @@ export class JetFx {
       Drag: 3,
       Rotation: new NumberRange(0, 360),
     });
+    // A soft halo around the nozzle; Neon blooms into a glow.
+    const halo = piece(new Vector3(1.1, 1.1, 1.1), FLAME_HOT, Enum.Material.Neon, this.folder);
+    halo.Shape = Enum.PartType.Ball;
+    halo.Transparency = 1;
+    const rings = RINGS.map(() => {
+      const r = piece(new Vector3(0.36, 0.36, 0.36), WHITE_HOT, Enum.Material.Neon, this.folder);
+      r.Shape = Enum.PartType.Ball;
+      r.Transparency = 1;
+      return r;
+    });
     // A solid flame plume: two beams from the nozzle to a tip below it, orange outside, white inside.
     const tip = new Instance('Attachment');
     tip.Name = 'PlumeTip';
@@ -230,7 +247,7 @@ export class JetFx {
     plume.Attachment1 = tip;
     plume.Color = new ColorSequence(FLAME_HOT, FLAME_COOL);
     plume.Transparency = seq([0, 0], [0.6, 0.15], [1, 1]);
-    plume.LightEmission = 1;
+    plume.LightEmission = 0.75;
     plume.LightInfluence = 0;
     plume.FaceCamera = true;
     plume.Width0 = 0.8;
@@ -240,7 +257,8 @@ export class JetFx {
     plume.Parent = glow;
     const inner = plume.Clone();
     inner.Color = new ColorSequence(WHITE_HOT, CORE);
-    inner.Width0 = 0.38;
+    inner.Width0 = 0.26;
+    inner.LightEmission = 0.8;
     inner.Width1 = 0.02;
     inner.Transparency = seq([0, 0], [0.5, 0.4], [1, 1]);
     inner.Parent = glow;
@@ -254,7 +272,7 @@ export class JetFx {
     const trail = new Instance('Trail');
     trail.Attachment0 = a0;
     trail.Attachment1 = a1;
-    trail.Color = new ColorSequence(FLAME_HOT, Color3.fromRGB(230, 225, 220));
+    trail.Color = new ColorSequence(CORE, FLAME_COOL);
     trail.Transparency = seq([0, 0.35], [0.3, 0.75], [1, 1]);
     trail.WidthScale = seq([0, 1], [1, 3]);
     trail.LightEmission = 0.6;
@@ -263,7 +281,7 @@ export class JetFx {
     trail.FaceCamera = true;
     trail.Enabled = false;
     trail.Parent = glow;
-    return { side, glow, exhaust, core, flame, sparks, smoke, soot, trail, plume, inner, tip };
+    return { side, glow, exhaust, core, flame, sparks, smoke, soot, trail, plume, inner, tip, halo, rings };
   }
 
   /**
@@ -287,7 +305,7 @@ export class JetFx {
     this.heat = math.clamp(this.heat + (burning ? dt * 7 : -dt * 1.6), 0, 1);
     this.flicker = 0.85 + math.noise(os.clock() * 9, n.X) * 0.3;
     const heat = this.heat;
-    const glowColor = COLD_METAL.Lerp(FLAME_COOL, math.min(heat * 2, 1)).Lerp(WHITE_HOT, math.max(heat * 2 - 1, 0));
+    const glowColor = COLD_METAL.Lerp(FLAME_HOT, math.min(heat * 2, 1)).Lerp(WHITE_HOT, math.max(heat * 2 - 1, 0));
     const speed = velocity.Magnitude;
     const hovering = speed < 12;
 
@@ -309,6 +327,18 @@ export class JetFx {
       z.plume.Enabled = len > 0.05;
       z.plume.Width0 = 0.8 * this.flicker;
       z.inner.Enabled = len > 0.05;
+      const down = z.exhaust.WorldCFrame;
+      z.halo.CFrame = down;
+      z.halo.Transparency = heat > 0.02 ? 1 - heat * 0.45 * this.flicker : 1;
+      const pulse = os.clock() * 14;
+      RINGS.forEach((f, i) => {
+        const ring = z.rings[i];
+        const size = (0.42 - f * 0.3) * (0.85 + math.sin(pulse + i * 1.7) * 0.15);
+        ring.Size = new Vector3(size, size, size);
+        ring.CFrame = down.mul(new CFrame(0, -len * f, 0));
+        ring.Color = WHITE_HOT.Lerp(CORE, f);
+        ring.Transparency = len > 0.05 ? 0.15 + f * 0.5 : 1;
+      });
       z.trail.Enabled = burning && speed > 8;
       if (jetting && !this.wasOn) {
         // Ignition: a bang of flame and a puff of soot.
@@ -321,7 +351,7 @@ export class JetFx {
         z.soot.Emit(1);
       }
     }
-    this.light.Brightness = heat * 1.2 * this.flicker;
+    this.light.Brightness = heat * 2.4 * this.flicker;
 
     // Dust kicked up off the ground under a low-flying animal.
     const from = this.mesh.Position;
