@@ -260,8 +260,8 @@ function cow(m: Model, torso: BasePart, head: BasePart, team: Color3): void {
  */
 const MESH_IDS: Record<AnimalId, string> = {
   Chicken: 'rbxassetid://139495071376004',
-  Pig: 'rbxassetid://126650957452002',
-  Cow: 'rbxassetid://103741363415719',
+  Pig: 'rbxassetid://119013955943829',
+  Cow: 'rbxassetid://120902185653000',
 };
 
 /**
