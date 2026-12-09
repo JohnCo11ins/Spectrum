@@ -259,7 +259,7 @@ function cow(m: Model, torso: BasePart, head: BasePart, team: Color3): void {
  * the bones and the PBR SurfaceAppearance; the mesh itself is loaded here by asset id.
  */
 const MESH_IDS: Record<AnimalId, string> = {
-  Chicken: 'rbxassetid://80619855833702',
+  Chicken: 'rbxassetid://139495071376004',
   Pig: 'rbxassetid://126650957452002',
   Cow: 'rbxassetid://103741363415719',
 };
