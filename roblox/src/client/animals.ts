@@ -6,6 +6,7 @@ import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
 import { Gear, hayPuff } from './gear';
 import { JetFx } from './jetfx';
+import { EyeLids } from './eyes';
 import { weaponStatus } from './weapons';
 
 /**
@@ -32,6 +33,7 @@ class Tracked {
   private weapon?: unknown;
   private readonly gear?: Gear;
   private readonly jet?: JetFx;
+  private readonly eyes?: EyeLids;
 
   constructor(
     readonly character: Model,
@@ -60,6 +62,8 @@ class Tracked {
     this.gear = new Gear(mesh, animal, typeIs(color, 'Color3') ? color : undefined);
     const spine = mesh.FindFirstChild('Spine', true);
     if (spine && spine.IsA('Bone')) this.jet = new JetFx(mesh, spine, animal, character);
+    const head = mesh.FindFirstChild('Head', true);
+    if (head && head.IsA('Bone')) this.eyes = new EyeLids(mesh, head, animal);
     if (fresh) {
       this.rig.spawnIn();
       task.delay(0.3, () => {
@@ -74,6 +78,7 @@ class Tracked {
       if (lost <= 0 || h <= 0) return;
       const recent = os.clock() - this.lastHitAt < 0.5;
       this.rig.hit(recent ? this.lastHitFrom : undefined, lost >= 25);
+      this.eyes?.hit();
     });
   }
 
@@ -134,12 +139,14 @@ class Tracked {
     this.weld.C0 = this.rig.body;
     this.gear?.step(frameDt, this.root.AssemblyLinearVelocity.Magnitude);
     const dead = this.humanoid.Health <= 0;
+    this.eyes?.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dead, move === Move.Jet);
     this.jet?.step(frameDt, move === Move.Jet && !dead, this.root.AssemblyLinearVelocity, this.local_ ? moveStatus.energy / math.max(1, moveStatus.maxEnergy) : undefined);
   }
 
   destroy(): void {
     this.gear?.destroy();
     this.jet?.destroy();
+    this.eyes?.destroy();
   }
 }
 

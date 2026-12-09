@@ -2,6 +2,7 @@ import { ContextActionService, Players, ReplicatedStorage, RunService, Workspace
 import { ANIMAL_IDS } from 'shared/animals';
 import { AnimalRig, Move, yawOf } from 'shared/rig';
 import { JetFx } from './jetfx';
+import { EyeLids } from './eyes';
 
 /**
  * The animation test room (Studio only): press T (or F7) in a play test and the Chicken, Pig and Cow
@@ -81,6 +82,7 @@ interface Actor {
   animal: (typeof ANIMAL_IDS)[number];
   mesh: BasePart;
   jet?: JetFx;
+  eyes?: EyeLids;
   base: CFrame;
   lift: number;
 }
@@ -153,7 +155,9 @@ function open(): void {
     const rig = new AnimalRig(animal, mesh, new CFrame(), yawOf(root.CFrame.LookVector));
     const spine = mesh.FindFirstChild('Spine', true);
     const jet = spine && spine.IsA('Bone') ? new JetFx(mesh, spine, animal, body) : undefined;
-    actors.push({ root, weld, rig, animal, mesh, jet, base: root.CFrame, lift: 0 });
+    const head = mesh.FindFirstChild('Head', true);
+    const eyes = head && head.IsA('Bone') ? new EyeLids(mesh, head, animal) : undefined;
+    actors.push({ root, weld, rig, animal, mesh, jet, eyes, base: root.CFrame, lift: 0 });
   });
   const screen = new Instance('ScreenGui');
   screen.Name = 'AnimationTestRoom';
@@ -202,6 +206,7 @@ function open(): void {
       });
       a.weld.C0 = a.rig.body;
       a.jet?.step(dt, move === Move.Jet, a.root.CFrame.VectorToWorldSpace(vel), step.fuel);
+      a.eyes?.step(dt, step.health ?? 1, step.dead ?? false, move === Move.Jet);
     }
     started = true;
     t += dt;
