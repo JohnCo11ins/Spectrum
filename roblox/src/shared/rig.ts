@@ -1,0 +1,728 @@
+import type { AnimalId } from './animals';
+
+/**
+ * Procedural animation for the three animals: every pose is computed in code each frame and
+ * written straight to the skeleton's bones, so there are no animation assets to upload and
+ * nothing that only works in Studio.
+ *
+ * All three meshes share one skeleton (Hips, Spine02, Spine01, Spine, neck, Head, Left/Right
+ * Shoulder, Arm, ForeArm, Hand, UpLeg, Leg, Foot, ToeBase) bound in a T-pose facing -Z. Each
+ * bone's rotation is written "in rest axes": as a rotation about the mesh's own right (X), up (Y)
+ * and back (Z) axes, applied after its parent's. So a thigh swings forward with a positive X
+ * angle, a knee bends with a negative one, and a left arm drops to the side with a positive Z.
+ *
+ * The rig also works out how the whole body should sit on the character's root (turning,
+ * leaning, bobbing, sliding, tumbling, falling over) and hands that back as `body`, a CFrame
+ * relative to the root. The caller puts it on the weld (real characters) or the part (the test
+ * room).
+ */
+
+export const enum Move {
+  Walk = 0,
+  Jet = 1,
+  Slide = 2,
+  Air = 3,
+}
+
+/** What the rig needs to know each frame. */
+export interface RigInput {
+  dt: number;
+  /** World velocity of the character. */
+  velocity: Vector3;
+  move: Move;
+  /** Feet near the ground (from a raycast). */
+  grounded: boolean;
+  /** Ground normal under the feet, when grounded. */
+  normal?: Vector3;
+  /** Where the player aims: yaw (radians, 0 = -Z, positive = left) and pitch (positive = up). */
+  aimYaw: number;
+  aimPitch: number;
+  /** The root part's own yaw, which the body pose is relative to. */
+  rootYaw: number;
+  dead: boolean;
+}
+
+interface Style {
+  /** Studs travelled per full gait cycle (two steps). */
+  stride: number;
+  /** Ground speed at which the gait reaches full size. */
+  runSpeed: number;
+  turn: number;
+  lean: number;
+  /** Belly slide (true) or upright skid (false). */
+  belly: boolean;
+  slidePitch: number;
+  slideDrop: number;
+  /** Gait: hip bob (studs), hip roll, hip twist, thigh swing, knee lift, arm swing, wing flap. */
+  bob: number;
+  sway: number;
+  twist: number;
+  thigh: number;
+  knee: number;
+  armSwing: number;
+  flap: number;
+  /** Head thrust per step (the chicken's bob). */
+  headBob: number;
+  /** How far the arms or wings drop from the bind T-pose to rest at the sides. */
+  armDown: number;
+  idles: readonly Idle[];
+}
+
+type Idle = 'look' | 'peck' | 'preen' | 'scratch' | 'sniff' | 'stomp' | 'shake';
+
+const STYLE: Record<AnimalId, Style> = {
+  Chicken: {
+    stride: 6,
+    runSpeed: 22,
+    turn: 14,
+    lean: 1,
+    belly: true,
+    slidePitch: 72,
+    slideDrop: 1.4,
+    bob: 0.28,
+    sway: 0.06,
+    twist: 0.12,
+    thigh: 0.75,
+    knee: 1.1,
+    armSwing: 0.15,
+    flap: 0.5,
+    headBob: 0.35,
+    armDown: 1.25,
+    idles: ['look', 'peck', 'preen', 'scratch'],
+  },
+  Pig: {
+    stride: 7,
+    runSpeed: 19,
+    turn: 11,
+    lean: 0.85,
+    belly: true,
+    slidePitch: 76,
+    slideDrop: 1.6,
+    bob: 0.32,
+    sway: 0.1,
+    twist: 0.15,
+    thigh: 0.7,
+    knee: 0.9,
+    armSwing: 0.7,
+    flap: 0,
+    headBob: 0.08,
+    armDown: 1.2,
+    idles: ['look', 'sniff', 'shake'],
+  },
+  Cow: {
+    stride: 8.5,
+    runSpeed: 16,
+    turn: 8,
+    lean: 0.6,
+    belly: false,
+    slidePitch: -12,
+    slideDrop: 0.6,
+    bob: 0.38,
+    sway: 0.16,
+    twist: 0.1,
+    thigh: 0.6,
+    knee: 0.8,
+    armSwing: 0.55,
+    flap: 0,
+    headBob: 0.05,
+    armDown: 1.1,
+    idles: ['look', 'stomp', 'shake'],
+  },
+};
+
+const BONES = [
+  'Hips',
+  'Spine02',
+  'Spine01',
+  'Spine',
+  'neck',
+  'Head',
+  'LeftShoulder',
+  'LeftArm',
+  'LeftForeArm',
+  'LeftHand',
+  'RightShoulder',
+  'RightArm',
+  'RightForeArm',
+  'RightHand',
+  'LeftUpLeg',
+  'LeftLeg',
+  'LeftFoot',
+  'RightUpLeg',
+  'RightLeg',
+  'RightFoot',
+] as const;
+type BoneName = (typeof BONES)[number];
+
+const Y = new Vector3(0, 1, 0);
+const I = new CFrame();
+const TAU = 2 * math.pi;
+
+function rx(a: number): CFrame {
+  return CFrame.Angles(a, 0, 0);
+}
+function ry(a: number): CFrame {
+  return CFrame.Angles(0, a, 0);
+}
+function rz(a: number): CFrame {
+  return CFrame.Angles(0, 0, a);
+}
+
+export function yawOf(v: Vector3): number {
+  return math.atan2(-v.X, -v.Z);
+}
+
+/** Shortest signed difference between two angles. */
+export function angleDiff(a: number, b: number): number {
+  let d = (a - b) % TAU;
+  if (d > math.pi) d -= TAU;
+  if (d < -math.pi) d += TAU;
+  return d;
+}
+
+/** Frame-rate independent approach of `current` toward `target`. */
+function approach(current: number, target: number, rate: number, dt: number): number {
+  return current + (target - current) * (1 - math.exp(-rate * dt));
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function smooth(t: number): number {
+  const c = math.clamp(t, 0, 1);
+  return c * c * (3 - 2 * c);
+}
+
+/** A damped spring, for reactions that overshoot and settle (hits, recoil). */
+class Spring {
+  x = 0;
+  v = 0;
+  constructor(
+    private readonly k: number,
+    private readonly c: number,
+  ) {}
+  kick(impulse: number): void {
+    this.v += impulse;
+  }
+  step(dt: number): number {
+    // Sub-step so long frames stay stable.
+    const n = math.max(1, math.ceil(dt / (1 / 120)));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      this.v += (-this.k * this.x - this.c * this.v) * h;
+      this.x += this.v * h;
+    }
+    return this.x;
+  }
+}
+
+export class AnimalRig {
+  private readonly style: Style;
+  private readonly bones = new Map<BoneName, Bone>();
+  private readonly rest = new Map<BoneName, CFrame>();
+  private readonly pose = new Map<BoneName, CFrame>();
+
+  /** The body's CFrame relative to the root, to apply to the weld or part. */
+  body: CFrame;
+
+  private yaw: number;
+  private roll = 0;
+  private pitch = 0;
+  private drop = 0;
+  private slopePitch = 0;
+  private slopeRoll = 0;
+  private twist = 0;
+  private aimPitch = 0;
+  private phase = 0;
+  private gait = 0;
+  private lastVel = Vector3.zero;
+  private wasAir = false;
+  private wasSlide = false;
+  private lastFall = 0;
+  private time = math.random() * 100;
+  private breath = 0;
+  private puff = 0;
+  private crouch = 0;
+
+  // Blends between whole-body states, each 0..1.
+  private wJet = 0;
+  private wAir = 0;
+  private wSlide = 0;
+  private wDead = 0;
+
+  private readonly dip = new Spring(220, 16);
+  private readonly hitPitch = new Spring(160, 11);
+  private readonly hitRoll = new Spring(160, 11);
+  private readonly recoil = new Spring(400, 22);
+  private readonly headLag = new Spring(90, 9);
+
+  private idle?: Idle;
+  private idleT = 0;
+  private idleLen = 0;
+  private idleSide = 1;
+  private nextIdle = 2 + math.random() * 3;
+  private reloadT = 0;
+  private reloadLen = 0;
+  private launchT = 0;
+  private tumbleT = 0;
+  private tumbleAxis = 1;
+  private deathT = 0;
+  private deathStyle = 0;
+
+  constructor(
+    readonly animal: AnimalId,
+    private readonly mesh: BasePart,
+    /** The mesh's resting CFrame relative to the root (feet on the ground, facing forward). */
+    private readonly restBody: CFrame,
+    startYaw: number,
+  ) {
+    this.style = STYLE[animal];
+    this.body = restBody;
+    this.yaw = startYaw;
+    const rest = new Map<Instance, CFrame>();
+    const walk = (parent: Instance, at: CFrame) => {
+      for (const c of parent.GetChildren()) {
+        if (!c.IsA('Bone')) continue;
+        const cf = at.mul(c.CFrame);
+        rest.set(c, cf);
+        walk(c, cf);
+      }
+    };
+    walk(mesh, I);
+    for (const [bone, cf] of rest) {
+      const b = bone as Bone;
+      for (const name of BONES) {
+        if (b.Name === name && !this.bones.has(name)) {
+          this.bones.set(name, b);
+          this.rest.set(name, cf.Rotation);
+        }
+      }
+    }
+  }
+
+  // ---- events from gameplay -------------------------------------------------------------
+
+  /** A shot: recoil scaled by the weapon's kick (about 0.5 light to 2 heavy). */
+  fire(kick = 1): void {
+    this.recoil.kick(6 * kick);
+  }
+
+  /** Took damage. `from` is the world direction the hit came from, if known. */
+  hit(from: Vector3 | undefined, big: boolean): void {
+    const size = big ? 9 : 4.5;
+    if (from && from.Magnitude > 1e-3) {
+      const rel = ry(this.yaw).VectorToObjectSpace(from.Unit);
+      // A hit from the front (-Z) knocks the body back (positive pitch).
+      this.hitPitch.kick(-rel.Z * size);
+      this.hitRoll.kick(rel.X * size);
+    } else {
+      this.hitPitch.kick(size);
+    }
+  }
+
+  reload(seconds: number): void {
+    this.reloadLen = math.max(seconds, 0.3);
+    this.reloadT = this.reloadLen;
+  }
+
+  /** Knocked back by an explosion: tumble until we land. */
+  knock(): void {
+    if (this.tumbleT > 0) return;
+    this.tumbleT = 0.75;
+    this.tumbleAxis = math.random() < 0.5 ? -1 : 1;
+  }
+
+  // ---- per frame --------------------------------------------------------------------------
+
+  step(input: RigInput): void {
+    const dt = math.min(input.dt, 0.1);
+    const s = this.style;
+    this.time += dt;
+    const v = input.velocity;
+    const flat = new Vector3(v.X, 0, v.Z);
+    const speed = flat.Magnitude;
+    let move = input.move;
+    if (move === Move.Walk && !input.grounded) move = Move.Air;
+
+    // Body-level state blends.
+    this.wJet = approach(this.wJet, move === Move.Jet ? 1 : 0, 9, dt);
+    this.wAir = approach(this.wAir, move === Move.Air ? 1 : 0, 7, dt);
+    this.wSlide = approach(this.wSlide, move === Move.Slide ? 1 : 0, 12, dt);
+    const wWalk = math.max(0, 1 - this.wJet - this.wAir - this.wSlide);
+
+    if (input.dead && this.deathT === 0) {
+      this.deathT = 0.0001;
+      this.deathStyle = math.random() < 0.5 ? -1 : 1;
+    }
+    if (input.dead) this.deathT += dt;
+    this.wDead = input.dead ? smooth(this.deathT / 0.55) : 0;
+
+    // Crest launch: a slide that leaves the ground going up.
+    if (this.wasSlide && move === Move.Air && v.Y > 8) this.launchT = 0.6;
+    this.wasSlide = move === Move.Slide;
+    this.launchT = math.max(0, this.launchT - dt);
+
+    // Knockback: a sudden big change in velocity while not thrusting.
+    const accel = v.sub(this.lastVel).div(math.max(dt, 1e-3));
+    if (!input.grounded && move !== Move.Jet && accel.Magnitude > 900) this.knock();
+    if (this.tumbleT > 0) this.tumbleT = input.grounded ? math.max(0, this.tumbleT - dt * 4) : this.tumbleT - dt;
+    if (this.tumbleT < 0) this.tumbleT = 0;
+
+    // ---- facing -----------------------------------------------------------------------
+    const aim = input.aimYaw;
+    let target = aim;
+    let backwards = false;
+    if (input.dead) {
+      target = this.yaw;
+    } else if (move === Move.Slide && speed > 4) {
+      target = yawOf(flat);
+    } else if (move === Move.Walk && speed > 3) {
+      const moveYaw = yawOf(flat);
+      const rel = angleDiff(moveYaw, aim);
+      if (math.abs(rel) > math.rad(110)) {
+        backwards = true;
+        target = angleDiff(moveYaw + math.pi, 0);
+      } else {
+        target = aim + math.clamp(rel, -math.rad(70), math.rad(70));
+      }
+    } else if (move === Move.Walk) {
+      const off = angleDiff(aim, this.yaw);
+      target = math.abs(off) > math.rad(50) ? aim : this.yaw;
+    }
+    const before = this.yaw;
+    this.yaw = this.yaw + angleDiff(target, this.yaw) * (1 - math.exp(-s.turn * dt));
+    const yawRate = angleDiff(this.yaw, before) / math.max(dt, 1e-3);
+    const twistTarget = input.dead ? 0 : math.clamp(angleDiff(aim, this.yaw), -math.rad(80), math.rad(80));
+    this.twist = approach(this.twist, move === Move.Slide ? twistTarget * 0.5 : twistTarget, 18, dt);
+    this.aimPitch = approach(this.aimPitch, input.dead ? 0 : input.aimPitch, 14, dt);
+
+    // Movement direction in body space, for directional stepping.
+    const facing = ry(this.yaw);
+    const dir = speed > 0.5 ? facing.VectorToObjectSpace(flat.Unit) : new Vector3(0, 0, -1);
+
+    // ---- body lean ----------------------------------------------------------------------
+    const flatAccel = new Vector3(accel.X, 0, accel.Z);
+    this.lastVel = v;
+    const forwardAccel = -facing.VectorToObjectSpace(flatAccel).Z;
+    let rollTarget = math.clamp(-yawRate * speed * 0.004 * s.lean, -0.45, 0.45);
+    let pitchTarget = math.clamp(-forwardAccel * 0.0025 * s.lean, -0.3, 0.3);
+    let dropTarget = 0;
+    if (move === Move.Walk && speed > 3 && !backwards) pitchTarget -= math.min(speed / 60, 0.2);
+    if (move === Move.Jet) {
+      pitchTarget = -math.clamp(speed / 70, 0.1, 0.55);
+      rollTarget *= 1.5;
+    } else if (move === Move.Air) {
+      pitchTarget = math.clamp(-v.Y / 300, -0.25, 0.25);
+    } else if (move === Move.Slide) {
+      pitchTarget = -math.rad(s.slidePitch) * math.clamp(0.6 + speed / 120, 0.6, 1);
+      dropTarget = s.slideDrop;
+      rollTarget = math.clamp(rollTarget * 2, -0.6, 0.6);
+    }
+    this.roll = approach(this.roll, rollTarget, 8, dt);
+    this.pitch = approach(this.pitch, pitchTarget, move === Move.Slide ? 10 : 6, dt);
+    this.drop = approach(this.drop, dropTarget, 10, dt);
+
+    // Lie along the slope a little when on the ground, so feet sit on hillsides.
+    let sp = 0;
+    let sr = 0;
+    if (input.grounded && input.normal && move !== Move.Air) {
+      const n = facing.VectorToObjectSpace(input.normal);
+      const k = move === Move.Slide ? 0.9 : 0.5;
+      sp = math.atan2(n.Z, n.Y) * -k;
+      sr = math.atan2(-n.X, n.Y) * k;
+    }
+    this.slopePitch = approach(this.slopePitch, sp, 8, dt);
+    this.slopeRoll = approach(this.slopeRoll, sr, 8, dt);
+
+    // Landing squash, scaled by how hard we hit.
+    const air = !input.grounded;
+    if (this.wasAir && !air && this.lastFall > 25) this.dip.kick(-math.min(this.lastFall / 25, 6));
+    this.lastFall = math.max(0, -v.Y);
+    this.wasAir = air;
+    const dip = this.dip.step(dt);
+
+    // ---- gait ---------------------------------------------------------------------------
+    const moving = move === Move.Walk && speed > 0.8;
+    this.gait = approach(this.gait, moving ? math.clamp(speed / s.runSpeed, 0.35, 1.15) : 0, 8, dt);
+    if (moving) this.phase = (this.phase + (speed / s.stride) * TAU * dt) % TAU;
+    else this.phase = approach(this.phase, this.phase < math.pi ? 0 : TAU, 6, dt) % TAU;
+    const g = this.gait * wWalk;
+    // Slow movement crouches a little (a sneak).
+    this.crouch = approach(this.crouch, moving && speed < s.runSpeed * 0.45 ? 1 : 0, 5, dt);
+    const bobY = s.bob * g * (math.abs(math.cos(this.phase)) - 0.5) - this.crouch * 0.25 * wWalk;
+
+    // ---- whole body on the root ---------------------------------------------------------
+    let deathPitch = 0;
+    let deathRoll = 0;
+    let deathDrop = 0;
+    if (this.wDead > 0) {
+      if (this.animal === 'Chicken') {
+        deathPitch = 1.45 * this.wDead; // onto its back, feet up
+        deathDrop = 1.5 * this.wDead;
+      } else {
+        deathRoll = 1.5 * this.deathStyle * this.wDead; // topples onto a side
+        deathDrop = (this.animal === 'Cow' ? 1.8 : 1.6) * this.wDead;
+      }
+    }
+    const tumble = this.tumbleT > 0 ? smooth(1 - this.tumbleT / 0.75) * TAU * this.tumbleAxis : 0;
+    const hp = this.hitPitch.step(dt);
+    const hr = this.hitRoll.step(dt);
+    const rootYaw = input.rootYaw;
+    const pos = this.restBody.Position.add(
+      new Vector3(0, -this.drop + math.min(dip, 0) * 0.35 + bobY - deathDrop, 0),
+    );
+    this.body = new CFrame(pos)
+      .mul(ry(angleDiff(this.yaw, rootYaw)))
+      .mul(rx(this.slopePitch))
+      .mul(rz(this.slopeRoll))
+      .mul(rx(this.pitch + hp * 0.04 + deathPitch + tumble))
+      .mul(rz(this.roll + hr * 0.04 + deathRoll))
+      .mul(this.restBody.Rotation);
+
+    // ---- bones ----------------------------------------------------------------------------
+    for (const name of BONES) {
+      this.pose.set(name, I);
+    }
+    const t = this.time;
+    const add = (name: BoneName, cf: CFrame) => this.pose.set(name, this.pose.get(name)!.mul(cf));
+
+    // Rest: arms or wings down at the sides instead of the bind T-pose.
+    for (const side of [-1, 1]) {
+      const pre = side < 0 ? 'Left' : 'Right';
+      add(`${pre}Arm` as BoneName, rz(-side * s.armDown));
+      add(`${pre}ForeArm` as BoneName, rz(-side * 0.15).mul(rx(0.2)));
+    }
+
+    // Breathing, faster after jetting.
+    this.puff = approach(this.puff, move === Move.Jet ? 1 : 0, 0.6, dt);
+    this.breath += dt * (1.6 + this.puff * 3);
+    const breathe = math.sin(this.breath) * (0.025 + this.puff * 0.03);
+    add('Spine01', rx(breathe));
+    add('Spine', rx(breathe * 0.5));
+    add('LeftArm', rz(breathe * 0.6));
+    add('RightArm', rz(-breathe * 0.6));
+
+    // Walk and run: legs swing along the direction of travel, so strafing and backpedalling
+    // step the right way. Knees lift on the forward swing; the hips bob, roll and twist.
+    if (g > 0.01) {
+      const axis = dir.Cross(Y); // positive rotation moves the foot toward `dir`
+      const sideways = math.abs(dir.X);
+      for (const side of [-1, 1]) {
+        const pre = side < 0 ? 'Left' : 'Right';
+        const ph = this.phase + (side < 0 ? 0 : math.pi);
+        const swing = s.thigh * g * math.sin(ph);
+        const lift = math.max(0, math.cos(ph)) * g;
+        add(`${pre}UpLeg` as BoneName, CFrame.fromAxisAngle(axis, swing).mul(rx(s.knee * 0.45 * lift)));
+        add(`${pre}Leg` as BoneName, rx(-s.knee * lift * (1 - sideways * 0.4)));
+        add(`${pre}Foot` as BoneName, rx(s.knee * 0.4 * lift - swing * 0.3));
+        // Arms swing against the leg on their side; the chicken flaps instead.
+        add(`${pre}Arm` as BoneName, rx(-s.armSwing * g * math.sin(ph)));
+        if (s.flap > 0) add(`${pre}Arm` as BoneName, rz(side * s.flap * g * math.max(0, math.sin(this.phase * 2))));
+      }
+      add('Hips', rz(s.sway * g * math.sin(this.phase)).mul(ry(s.twist * g * math.sin(this.phase))));
+      add('Spine02', ry(-s.twist * g * math.sin(this.phase)));
+      add('neck', rx(s.headBob * g * math.sin(this.phase * 2)));
+      // Sneak: knees bent, head low.
+      if (this.crouch > 0.01) {
+        const c = this.crouch * wWalk;
+        for (const pre of ['Left', 'Right']) {
+          add(`${pre}UpLeg` as BoneName, rx(0.35 * c));
+          add(`${pre}Leg` as BoneName, rx(-0.6 * c));
+        }
+        add('Spine01', rx(-0.15 * c));
+      }
+    }
+
+    // Idle variations, picked at random while standing still.
+    const still = move === Move.Walk && speed < 1 && input.grounded && !input.dead;
+    if (still && !this.idle) {
+      this.nextIdle -= dt;
+      if (this.nextIdle <= 0) {
+        this.idle = s.idles[math.random(0, s.idles.size() - 1)];
+        this.idleLen = this.idle === 'look' ? 2.4 : this.idle === 'shake' ? 0.9 : 1.8;
+        this.idleT = 0;
+        this.idleSide = math.random() < 0.5 ? -1 : 1;
+      }
+    }
+    if (this.idle) {
+      this.idleT += dt;
+      if (!still || this.idleT >= this.idleLen) {
+        this.idle = undefined;
+        this.nextIdle = 3 + math.random() * 4;
+      } else {
+        this.idlePose(this.idle, this.idleT / this.idleLen, add);
+      }
+    }
+
+    // Jetpack: legs tucked and trailing with speed, arms braced, small balancing motions
+    // when hovering.
+    if (this.wJet > 0.01) {
+      const w = this.wJet;
+      const trail = math.clamp(speed / 60, 0, 1);
+      const hover = 1 - trail;
+      for (const side of [-1, 1]) {
+        const pre = side < 0 ? 'Left' : 'Right';
+        const kick = math.sin(t * 5 + side) * 0.15 * hover;
+        add(`${pre}UpLeg` as BoneName, rx(w * (0.7 - trail * 1.0 + kick)));
+        add(`${pre}Leg` as BoneName, rx(-w * (1.0 - trail * 0.6)));
+        add(`${pre}Arm` as BoneName, rz(side * w * (0.55 + math.sin(t * 3 + side) * 0.12 * hover)).mul(rx(-0.35 * w)));
+      }
+      add('Spine01', rx(w * 0.15 * trail));
+    }
+
+    // In the air: arms out and legs loose when slow; flailing and pedalling when falling fast.
+    const launch = smooth(this.launchT / 0.6);
+    if (this.wAir > 0.01) {
+      const w = this.wAir * (1 - launch);
+      const flail = math.clamp((-v.Y - 30) / 50, 0, 1);
+      for (const side of [-1, 1]) {
+        const pre = side < 0 ? 'Left' : 'Right';
+        const ph = t * 14 + (side < 0 ? 0 : math.pi);
+        add(`${pre}Arm` as BoneName, rz(side * w * (0.8 + flail * (0.9 + math.sin(ph) * 0.5))));
+        add(`${pre}UpLeg` as BoneName, rx(w * (0.25 + flail * math.sin(ph) * 0.7)));
+        add(`${pre}Leg` as BoneName, rx(-w * (0.4 + flail * math.max(0, math.cos(ph)) * 0.8)));
+      }
+    }
+    // Crest launch: arms flung wide, legs tucked, back arched.
+    if (launch > 0.01) {
+      for (const side of [-1, 1]) {
+        const pre = side < 0 ? 'Left' : 'Right';
+        add(`${pre}Arm` as BoneName, rz(side * launch * (s.armDown + 0.3)));
+        add(`${pre}UpLeg` as BoneName, rx(launch * 0.9));
+        add(`${pre}Leg` as BoneName, rx(-launch * 1.2));
+      }
+      add('Spine01', rx(launch * 0.25));
+    }
+
+    // Sliding. Belly-sliders stretch out, arms swept back when fast and out for balance when
+    // slow; the cow skids upright with its legs braced in front.
+    if (this.wSlide > 0.01) {
+      const w = this.wSlide;
+      const fast = math.clamp((speed - 15) / 45, 0, 1);
+      if (s.belly) {
+        for (const side of [-1, 1]) {
+          const pre = side < 0 ? 'Left' : 'Right';
+          add(`${pre}UpLeg` as BoneName, rx(-w * (0.5 + fast * 0.4)));
+          add(`${pre}Leg` as BoneName, rx(w * 0.2));
+          add(`${pre}Foot` as BoneName, rx(-w * 0.6));
+          const wobble = math.sin(t * 9 + side) * 0.1 * (1 - fast);
+          add(`${pre}Arm` as BoneName, rz(side * w * lerp(0.9, 0.1, fast)).mul(rx(-w * lerp(0.2, 1.1, fast) + wobble)));
+        }
+      } else {
+        for (const side of [-1, 1]) {
+          const pre = side < 0 ? 'Left' : 'Right';
+          const shake = math.sin(t * 30 + side * 2) * 0.05 * fast;
+          add(`${pre}UpLeg` as BoneName, rx(w * (0.4 + shake)));
+          add(`${pre}Leg` as BoneName, rx(-w * 0.35));
+          add(`${pre}Arm` as BoneName, rz(side * w * (0.7 + math.sin(t * 6 + side) * 0.15)));
+        }
+      }
+    }
+
+    // Tumbling: limbs flung out.
+    if (this.tumbleT > 0) {
+      const w = math.min(1, this.tumbleT * 4);
+      for (const side of [-1, 1]) {
+        const pre = side < 0 ? 'Left' : 'Right';
+        add(`${pre}Arm` as BoneName, rz(side * w * 1.3));
+        add(`${pre}UpLeg` as BoneName, rz(side * w * 0.5));
+      }
+    }
+
+    // Upper body on top of everything: aim up and down, twist toward the aim, recoil, reload,
+    // hit reactions. Spine pitch partly counters body tilt so the head stays up.
+    const counter = -(this.pitch + this.slopePitch) * (move === Move.Slide ? 0.35 : 0.25);
+    const rec = this.recoil.step(dt);
+    for (const name of ['Spine02', 'Spine01', 'Spine'] as const) {
+      add(name, rx((this.aimPitch * 0.35 + counter + rec * 0.03 + hp * 0.02) / 3).mul(ry(this.twist * 0.2)).mul(rz(hr * 0.01)));
+    }
+    // Head lags behind sudden body motion (secondary motion), then catches up.
+    this.headLag.kick(-forwardAccel * 0.0008 * dt * 60);
+    const lag = this.headLag.step(dt);
+    add('neck', rx(this.aimPitch * 0.25 + lag * 0.5).mul(ry(this.twist * 0.2)));
+    add('Head', rx(this.aimPitch * 0.3 + (move === Move.Slide ? -this.pitch * 0.4 : 0) - hp * 0.03).mul(ry(this.twist * 0.2)));
+    for (const side of [-1, 1]) {
+      const pre = side < 0 ? 'Left' : 'Right';
+      add(`${pre}Arm` as BoneName, rx(rec * 0.05));
+    }
+    if (this.reloadT > 0) {
+      this.reloadT -= dt;
+      const p = 1 - this.reloadT / this.reloadLen;
+      const env = math.sin(math.clamp(p, 0, 1) * math.pi);
+      for (const side of [-1, 1]) {
+        const pre = side < 0 ? 'Left' : 'Right';
+        // Both arms come in to the chest and fiddle.
+        add(`${pre}Arm` as BoneName, rx(env * (0.9 + math.sin(p * 22) * 0.15)).mul(ry(-side * env * 0.5)));
+        add(`${pre}ForeArm` as BoneName, ry(-side * env * 0.6));
+      }
+      add('Head', rx(-env * 0.35));
+    }
+
+    // Knocked out: limbs go stiff, the chicken's feet point up and twitch.
+    if (this.wDead > 0) {
+      const w = this.wDead;
+      const twitch = this.deathT < 1.5 ? math.sin(this.deathT * 40) * 0.08 * (1.5 - this.deathT) : 0;
+      for (const side of [-1, 1]) {
+        const pre = side < 0 ? 'Left' : 'Right';
+        add(`${pre}UpLeg` as BoneName, rx(w * (this.animal === 'Chicken' ? 0.3 : 0.6) + twitch));
+        add(`${pre}Leg` as BoneName, rx(-w * 0.1));
+        add(`${pre}Arm` as BoneName, rz(side * w * 0.6));
+      }
+      add('Head', rx(-w * 0.3));
+    }
+
+    // Write the pose.
+    for (const [name, bone] of this.bones) {
+      const r = this.rest.get(name)!;
+      const d = this.pose.get(name)!;
+      bone.Transform = r.Inverse().mul(d).mul(r);
+    }
+  }
+
+  private idlePose(idle: Idle, p: number, add: (name: BoneName, cf: CFrame) => void): void {
+    const e = math.sin(p * math.pi); // in and out
+    const side = this.idleSide;
+    if (idle === 'look') {
+      const a = math.sin(p * TAU) * 0.8 * side;
+      add('neck', ry(a * 0.6));
+      add('Head', ry(a * 0.6).mul(rx(e * 0.1)));
+    } else if (idle === 'peck') {
+      const peck = math.max(0, math.sin(p * TAU * 3)) * e;
+      add('Spine02', rx(-0.5 * e));
+      add('Spine01', rx(-0.3 * e));
+      add('neck', rx(-0.6 * peck));
+      add('Head', rx(-0.4 * peck));
+    } else if (idle === 'preen') {
+      add('neck', ry(side * 1.0 * e).mul(rx(-0.3 * e)));
+      add('Head', ry(side * 0.5 * e).mul(rx(-0.3 * e)));
+      add((side > 0 ? 'LeftArm' : 'RightArm') as BoneName, rz(-side * 0.4 * e));
+      add('Head', rz(math.sin(p * TAU * 6) * 0.08 * e));
+    } else if (idle === 'scratch') {
+      const pre = side < 0 ? 'Left' : 'Right';
+      const scr = math.sin(p * TAU * 4) * e;
+      add(`${pre}UpLeg` as BoneName, rx(0.3 * e - 0.4 * math.max(0, scr)));
+      add(`${pre}Leg` as BoneName, rx(-0.8 * e));
+      add('Spine02', rx(-0.2 * e));
+      add('neck', rx(-0.3 * e));
+    } else if (idle === 'sniff') {
+      add('Spine01', rx(-0.2 * e));
+      add('neck', rx(-0.4 * e + math.sin(p * TAU * 7) * 0.06 * e));
+      add('Head', ry(math.sin(p * TAU * 1.5) * 0.4 * e));
+    } else if (idle === 'stomp') {
+      const pre = side < 0 ? 'Left' : 'Right';
+      const up = math.sin(math.clamp(p * 2, 0, 1) * math.pi);
+      add(`${pre}UpLeg` as BoneName, rx(0.5 * up));
+      add(`${pre}Leg` as BoneName, rx(-0.7 * up));
+      add('Hips', rz(side * 0.08 * up));
+      add('Head', rx(-0.2 * e));
+    } else if (idle === 'shake') {
+      const w = math.sin(p * TAU * 5) * e;
+      add('Spine02', ry(w * 0.2));
+      add('Spine', ry(-w * 0.25));
+      add('neck', ry(w * 0.3));
+      add('LeftArm', rz(w * 0.3));
+      add('RightArm', rz(w * 0.3));
+    }
+  }
+}

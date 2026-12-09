@@ -44,6 +44,7 @@ To make a place file without Studio open: `npm run build && rojo build -o clucks
 | Reload | R | X |
 | First / third person | V | R3 |
 | Animal picker | Tab | |
+| Animation test room (Studio only) | T or F7 | |
 
 ## Layout
 

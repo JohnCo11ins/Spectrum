@@ -286,8 +286,8 @@ function loadMesh(animal: AnimalId): MeshPart | undefined {
   return result;
 }
 
-/** The rigged mesh body, standing on the ground under `root`. */
-function meshBody(animal: AnimalId, root: BasePart, humanoid: Humanoid): Model | undefined {
+/** The rigged mesh body at its game size, not yet placed anywhere. */
+function buildBody(animal: AnimalId): Model | undefined {
   const template = ReplicatedStorage.FindFirstChild('Animals')?.FindFirstChild(animal);
   if (!template || !template.IsA('Model')) return undefined;
   const base = loadMesh(animal);
@@ -309,6 +309,18 @@ function meshBody(animal: AnimalId, root: BasePart, humanoid: Humanoid): Model |
   mesh.Parent = model;
   model.PrimaryPart = mesh;
   model.ScaleTo(model.GetScale() * (HEIGHT[animal] / mesh.Size.Y));
+  // Every client animates every animal itself (client/animals.ts and shared/rig.ts), so the
+  // bodies carry no Animator and the imported clips aren't used.
+  model.FindFirstChildOfClass('AnimationController')?.Destroy();
+  model.FindFirstChild('Anims')?.Destroy();
+  return model;
+}
+
+/** The rigged mesh body, standing on the ground under `root`. */
+function meshBody(animal: AnimalId, root: BasePart, humanoid: Humanoid): Model | undefined {
+  const model = buildBody(animal);
+  const mesh = model?.PrimaryPart;
+  if (!model || !mesh) return undefined;
   // Feet on the ground: the Humanoid holds the root at HipHeight above it.
   const feet = root.CFrame.mul(new CFrame(0, -(humanoid.HipHeight + root.Size.Y / 2), 0));
   model.PivotTo(feet.mul(new CFrame(0, mesh.Size.Y / 2, 0)));
@@ -316,10 +328,23 @@ function meshBody(animal: AnimalId, root: BasePart, humanoid: Humanoid): Model |
   weld.Part0 = root;
   weld.Part1 = mesh;
   weld.Parent = mesh;
-  // Every client animates every animal itself (client/animals.ts), so there is no server
-  // Animator here: one would replicate the owner's tracks on top of each client's own.
-  model.FindFirstChildOfClass('AnimationController')?.Destroy();
   return model;
+}
+
+/**
+ * In Studio, ready-made bodies for the animation test room (client/showcase.ts), in
+ * ReplicatedStorage.AnimalBodies.
+ */
+export function publishTestBodies(): void {
+  const folder = new Instance('Folder');
+  folder.Name = 'AnimalBodies';
+  for (const animal of ANIMAL_IDS) {
+    const body = buildBody(animal);
+    if (!body) continue;
+    body.Name = animal;
+    body.Parent = folder;
+  }
+  folder.Parent = ReplicatedStorage;
 }
 
 /** Team colour as an outline that walls still hide. */
