@@ -34,8 +34,12 @@ export function turntable(parent: GuiObject, animal: AnimalId): void {
     // Bones only bend inside a WorldModel.
     const world = new Instance('WorldModel');
     world.Parent = view;
+    // The body can arrive before its mesh has replicated; wait for it.
+    const part = template.WaitForChild('AnimalPart', 30);
+    if (!part || !part.IsA('BasePart') || !view.Parent) return;
     const body = template.Clone();
-    const mesh = body.PrimaryPart!;
+    const mesh = body.FindFirstChild('AnimalPart') as BasePart;
+    body.PrimaryPart = mesh;
     mesh.Anchored = true;
     body.PivotTo(new CFrame());
     body.Parent = world;

@@ -5,6 +5,7 @@ import { AnimalRig, Move, yawOf } from 'shared/rig';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
 import { Gear, hayPuff } from './gear';
+import { JetFx } from './jetfx';
 import { weaponStatus } from './weapons';
 
 /**
@@ -30,6 +31,7 @@ class Tracked {
   private health: number;
   private weapon?: unknown;
   private readonly gear?: Gear;
+  private readonly jet?: JetFx;
 
   constructor(
     readonly character: Model,
@@ -55,7 +57,9 @@ class Tracked {
     this.reach = math.abs(rest.Position.Y) + mesh.Size.Y / 2 + 1.5;
 
     const color = character.GetAttribute('Color');
-    if (typeIs(color, 'Color3')) this.gear = new Gear(mesh, animal, color);
+    this.gear = new Gear(mesh, animal, typeIs(color, 'Color3') ? color : undefined);
+    const spine = mesh.FindFirstChild('Spine', true);
+    if (spine && spine.IsA('Bone')) this.jet = new JetFx(mesh, spine, animal, character);
     if (fresh) {
       this.rig.spawnIn();
       task.delay(0.3, () => {
@@ -129,10 +133,13 @@ class Tracked {
     });
     this.weld.C0 = this.rig.body;
     this.gear?.step(frameDt, this.root.AssemblyLinearVelocity.Magnitude);
+    const dead = this.humanoid.Health <= 0;
+    this.jet?.step(frameDt, move === Move.Jet && !dead, this.root.AssemblyLinearVelocity, this.local_ ? moveStatus.energy / math.max(1, moveStatus.maxEnergy) : undefined);
   }
 
   destroy(): void {
     this.gear?.destroy();
+    this.jet?.destroy();
   }
 }
 

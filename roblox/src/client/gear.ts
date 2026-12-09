@@ -2,17 +2,17 @@ import { Debris, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 
 /**
- * Team gear drawn on this client for every animal: a pennant flying from the jetpack, in the
- * player's colour (their team's, or their own accent in
- * free-for-all). Both follow the animated body each frame. Also the hay puff an animal drops
- * out of when it spawns.
+ * Team gear drawn on this client for every animal, following the animated body each frame: a
+ * pennant flying from the jetpack in the player's colour (their team's, or their own accent in
+ * free-for-all). Also the hay puff an animal drops out of when it spawns.
  */
 
 /** Distance from the spine bone back to the jetpack, in studs. */
 const BACK: Record<AnimalId, number> = { Chicken: 2, Pig: 2.1, Cow: 2.2 };
 const POLE = 2.4;
 
-function piece(size: Vector3, color: Color3, material: Enum.Material, parent: Instance): Part {
+/** An anchored, non-colliding display part. */
+export function piece(size: Vector3, color: Color3, material: Enum.Material, parent: Instance): Part {
   const p = new Instance('Part');
   p.Anchored = true;
   p.CanCollide = false;
@@ -28,8 +28,8 @@ function piece(size: Vector3, color: Color3, material: Enum.Material, parent: In
 
 export class Gear {
   private readonly folder: Folder;
-  private readonly pole: Part;
-  private readonly flag: Part;
+  private readonly pole?: Part;
+  private readonly flag?: Part;
   private readonly back: number;
   private readonly spine?: Bone;
   private t = math.random() * 10;
@@ -37,15 +37,17 @@ export class Gear {
   constructor(
     private readonly mesh: BasePart,
     animal: AnimalId,
-    color: Color3,
+    color: Color3 | undefined,
   ) {
     this.back = BACK[animal];
     const spine = mesh.FindFirstChild('Spine', true);
     if (spine && spine.IsA('Bone')) this.spine = spine;
     this.folder = new Instance('Folder');
     this.folder.Name = 'TeamGear';
-    this.pole = piece(new Vector3(0.12, POLE, 0.12), Color3.fromRGB(70, 70, 75), Enum.Material.Metal, this.folder);
-    this.flag = piece(new Vector3(0.06, 0.85, 1.25), color, Enum.Material.Fabric, this.folder);
+    if (color) {
+      this.pole = piece(new Vector3(0.12, POLE, 0.12), Color3.fromRGB(70, 70, 75), Enum.Material.Metal, this.folder);
+      this.flag = piece(new Vector3(0.06, 0.85, 1.25), color, Enum.Material.Fabric, this.folder);
+    }
     this.folder.Parent = mesh.Parent;
   }
 
@@ -54,6 +56,7 @@ export class Gear {
     this.t += dt * (4 + math.min(speed, 60) / 8);
     const body = this.mesh.CFrame.Rotation;
     const at = new CFrame(this.spine.WorldPosition).mul(body);
+    if (!this.pole || !this.flag) return;
     const pole = at.mul(new CFrame(0.9, 0.9 + POLE / 2, this.back));
     this.pole.CFrame = pole;
     // The pennant streams back harder the faster the animal goes.

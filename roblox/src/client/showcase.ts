@@ -1,6 +1,7 @@
 import { ContextActionService, Players, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS } from 'shared/animals';
 import { AnimalRig, Move, yawOf } from 'shared/rig';
+import { JetFx } from './jetfx';
 
 /**
  * The animation test room (Studio only): press T (or F7) in a play test and the Chicken, Pig and Cow
@@ -13,6 +14,8 @@ interface Step {
   name: string;
   seconds: number;
   move?: Move;
+  /** Jetpack fuel 0..1, to show sputtering. */
+  fuel?: number;
   /** Velocity in the animal's own space (-Z is forward). */
   vel?: Vector3;
   air?: boolean;
@@ -37,6 +40,7 @@ const PROGRAM: Step[] = [
   { name: 'Backpedal', seconds: 3, vel: new Vector3(0, 0, 12) },
   { name: 'Jetpack hover', seconds: 3, move: Move.Jet, vel: new Vector3(0, 2, 0), air: true },
   { name: 'Jetpack forward', seconds: 3, move: Move.Jet, vel: new Vector3(0, 8, -45), air: true },
+  { name: 'Jetpack out of fuel', seconds: 3, move: Move.Jet, vel: new Vector3(0, 1, 0), air: true, fuel: 0.1 },
   { name: 'Falling fast', seconds: 2.5, move: Move.Air, vel: new Vector3(0, -80, 0), air: true },
   { name: 'Slide (slow)', seconds: 2.5, move: Move.Slide, vel: new Vector3(0, 0, -20) },
   { name: 'Slide (fast)', seconds: 2.5, move: Move.Slide, vel: new Vector3(0, 0, -60) },
@@ -76,6 +80,9 @@ interface Actor {
   rig: AnimalRig;
   animal: (typeof ANIMAL_IDS)[number];
   mesh: BasePart;
+  jet?: JetFx;
+  base: CFrame;
+  lift: number;
 }
 
 let folder: Folder | undefined;
@@ -144,7 +151,9 @@ function open(): void {
     weld.Part1 = mesh;
     weld.Parent = mesh;
     const rig = new AnimalRig(animal, mesh, new CFrame(), yawOf(root.CFrame.LookVector));
-    actors.push({ root, weld, rig, animal, mesh });
+    const spine = mesh.FindFirstChild('Spine', true);
+    const jet = spine && spine.IsA('Bone') ? new JetFx(mesh, spine, animal, body) : undefined;
+    actors.push({ root, weld, rig, animal, mesh, jet, base: root.CFrame, lift: 0 });
   });
   const screen = new Instance('ScreenGui');
   screen.Name = 'AnimationTestRoom';
@@ -175,6 +184,9 @@ function open(): void {
       const move = extra.move ?? step.move ?? Move.Walk;
       const vel = extra.vel ?? step.vel ?? Vector3.zero;
       const air = extra.air ?? step.air ?? false;
+      // Airborne steps float the animals a few studs up so flames and falls read clearly.
+      a.lift += ((air ? 5 : 0) - a.lift) * math.min(1, dt * 4);
+      a.root.CFrame = a.base.add(new Vector3(0, a.lift, 0));
       const yaw = yawOf(a.root.CFrame.LookVector);
       a.rig.step({
         dt,
@@ -189,6 +201,7 @@ function open(): void {
         health: step.health ?? 1,
       });
       a.weld.C0 = a.rig.body;
+      a.jet?.step(dt, move === Move.Jet, a.root.CFrame.VectorToWorldSpace(vel), step.fuel);
     }
     started = true;
     t += dt;
