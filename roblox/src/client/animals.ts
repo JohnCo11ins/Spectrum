@@ -4,6 +4,7 @@ import { remote } from 'shared/net';
 import { AnimalRig, Move, yawOf } from 'shared/rig';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
+import { Gear, hayPuff } from './gear';
 import { weaponStatus } from './weapons';
 
 /**
@@ -28,6 +29,7 @@ class Tracked {
   lastHitAt = 0;
   private health: number;
   private weapon?: unknown;
+  private readonly gear?: Gear;
 
   constructor(
     readonly character: Model,
@@ -36,6 +38,7 @@ class Tracked {
     readonly humanoid: Humanoid,
     animal: AnimalId,
     private readonly local_: boolean,
+    fresh: boolean,
   ) {
     const rest = root.CFrame.ToObjectSpace(mesh.CFrame);
     this.rig = new AnimalRig(animal, mesh, rest, yawOf(root.CFrame.LookVector));
@@ -50,6 +53,15 @@ class Tracked {
     this.params.FilterDescendantsInstances = [character];
     this.params.FilterType = Enum.RaycastFilterType.Exclude;
     this.reach = math.abs(rest.Position.Y) + mesh.Size.Y / 2 + 1.5;
+
+    const color = character.GetAttribute('Color');
+    if (typeIs(color, 'Color3')) this.gear = new Gear(mesh, animal, color);
+    if (fresh) {
+      this.rig.spawnIn();
+      task.delay(0.3, () => {
+        if (root.Parent) hayPuff(root.Position.add(new Vector3(0, rest.Position.Y - mesh.Size.Y / 2, 0)));
+      });
+    }
 
     this.health = humanoid.Health;
     humanoid.HealthChanged.Connect((h) => {
@@ -111,10 +123,16 @@ class Tracked {
       aimPitch,
       rootYaw: yawOf(this.root.CFrame.LookVector),
       dead: this.humanoid.Health <= 0,
+      health: this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1),
       groundY: near ? ground!.Position.Y : undefined,
       groundAt: near ? (at) => this.probe(at) : undefined,
     });
     this.weld.C0 = this.rig.body;
+    this.gear?.step(frameDt, this.root.AssemblyLinearVelocity.Magnitude);
+  }
+
+  destroy(): void {
+    this.gear?.destroy();
   }
 }
 
@@ -130,6 +148,7 @@ const pending = new Set<Model>();
 function track(character: Model): void {
   if (tracked.has(character) || pending.has(character)) return;
   pending.add(character);
+  const seen = os.clock();
   task.spawn(() => {
     const root = character.WaitForChild('HumanoidRootPart', 10) as BasePart | undefined;
     const humanoid = character.WaitForChild('Humanoid', 10) as Humanoid | undefined;
@@ -140,7 +159,9 @@ function track(character: Model): void {
     if (!mesh.FindFirstChildWhichIsA('Bone')) return; // parts-built stand-in: nothing to rig
     const animal = animalOf(character);
     if (!animal) return;
-    tracked.set(character, new Tracked(character, root, mesh, humanoid, animal, character === player.Character));
+    // Animals spawning now (not ones already in the match when we joined) drop in with a puff.
+    const fresh = os.clock() - seen < 3 && humanoid.Health > 0;
+    tracked.set(character, new Tracked(character, root, mesh, humanoid, animal, character === player.Character, fresh));
   });
 }
 
@@ -166,7 +187,10 @@ export function startAnimals(): void {
   RunService.PreRender.Connect((dt) => {
     const camPos = Workspace.CurrentCamera?.CFrame.Position ?? Vector3.zero;
     for (const [character, t] of tracked) {
-      if (!t.alive()) tracked.delete(character);
+      if (!t.alive()) {
+        t.destroy();
+        tracked.delete(character);
+      }
       else t.step(dt, camPos);
     }
   });

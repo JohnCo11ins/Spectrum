@@ -46,6 +46,8 @@ export interface RigInput {
    */
   groundY?: number;
   groundAt?: (at: Vector3) => number | undefined;
+  /** Health as a share of the maximum (0..1); under a quarter the animal hunches and limps. */
+  health?: number;
 }
 
 interface Style {
@@ -318,6 +320,8 @@ export class AnimalRig {
   private hipDrop = 0;
   private brace = 0;
   private swapT = 0;
+  private hurt = 0;
+  private spawnT = 0;
 
   // ---- events from gameplay -------------------------------------------------------------
 
@@ -337,6 +341,11 @@ export class AnimalRig {
     } else {
       this.hitPitch.kick(size);
     }
+  }
+
+  /** Just spawned: drop in from above and squash on landing. */
+  spawnIn(): void {
+    this.spawnT = 0.35;
   }
 
   /** Changed weapon: a quick holster-and-draw with the arms. */
@@ -414,7 +423,8 @@ export class AnimalRig {
       target = math.abs(off) > math.rad(50) ? aim : this.yaw;
     }
     const before = this.yaw;
-    this.yaw = this.yaw + angleDiff(target, this.yaw) * (1 - math.exp(-s.turn * dt));
+    this.hurt = approach(this.hurt, !input.dead && (input.health ?? 1) < 0.25 ? 1 : 0, 3, dt);
+    this.yaw = this.yaw + angleDiff(target, this.yaw) * (1 - math.exp(-s.turn * (1 - this.hurt * 0.35) * dt));
     const yawRate = angleDiff(this.yaw, before) / math.max(dt, 1e-3);
     const twistTarget = input.dead ? 0 : math.clamp(angleDiff(aim, this.yaw), -math.rad(80), math.rad(80));
     this.twist = approach(this.twist, move === Move.Slide ? twistTarget * 0.5 : twistTarget, 18, dt);
@@ -464,6 +474,13 @@ export class AnimalRig {
     if (this.wasAir && !air && this.lastFall > 25) this.dip.kick(-math.min(this.lastFall / 25, 6));
     this.lastFall = math.max(0, -v.Y);
     this.wasAir = air;
+    let spawnLift = 0;
+    if (this.spawnT > 0) {
+      this.spawnT -= dt;
+      const k = math.max(this.spawnT, 0) / 0.35;
+      spawnLift = 5 * k * k; // falls faster as it lands
+      if (this.spawnT <= 0) this.dip.kick(-5);
+    }
     const dip = this.dip.step(dt);
 
     // ---- gait ---------------------------------------------------------------------------
@@ -514,7 +531,7 @@ export class AnimalRig {
     const hr = this.hitRoll.step(dt);
     const rootYaw = input.rootYaw;
     const pos = this.restBody.Position.add(
-      new Vector3(0, -this.drop + math.min(dip, 0) * 0.35 + bobY - deathDrop + this.hipDrop, 0),
+      new Vector3(0, -this.drop + math.min(dip, 0) * 0.35 + bobY - deathDrop + this.hipDrop + spawnLift, 0),
     );
     this.body = new CFrame(pos)
       .mul(ry(angleDiff(this.yaw, rootYaw)))
@@ -555,7 +572,9 @@ export class AnimalRig {
       for (const side of [-1, 1]) {
         const pre = side < 0 ? 'Left' : 'Right';
         const ph = this.phase + (side < 0 ? 0 : math.pi);
-        const swing = s.thigh * g * math.sin(ph);
+        // Hurt: the right leg is favoured, taking short careful steps.
+        const favour = side > 0 ? 1 - this.hurt * 0.55 : 1;
+        const swing = s.thigh * g * math.sin(ph) * favour;
         const lift = math.max(0, math.cos(ph)) * g;
         add(`${pre}UpLeg` as BoneName, CFrame.fromAxisAngle(axis, swing).mul(rx(s.knee * 0.45 * lift)));
         add(`${pre}Leg` as BoneName, rx(-s.knee * lift * (1 - sideways * 0.4)));
@@ -691,6 +710,17 @@ export class AnimalRig {
         add(`${pre}Arm` as BoneName, rz(side * w * 1.3));
         add(`${pre}UpLeg` as BoneName, rz(side * w * 0.5));
       }
+    }
+
+    // Badly hurt: hunched, head low, a limp that dips the hips on the sore side.
+    if (this.hurt > 0.01) {
+      const h = this.hurt;
+      add('Spine02', rx(-0.18 * h));
+      add('Spine01', rx(-0.12 * h).mul(rz(0.06 * h)));
+      add('Head', rx(-0.2 * h));
+      add('Hips', rz(-0.12 * h * g * math.max(0, math.sin(this.phase + math.pi))));
+      add('RightArm', rx(0.5 * h).mul(ry(0.4 * h))); // clutching the side
+      add('LeftArm', rz(0.15 * h));
     }
 
     // Upper body on top of everything: aim up and down, twist toward the aim, recoil, reload,

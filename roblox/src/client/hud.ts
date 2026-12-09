@@ -4,6 +4,7 @@ import { MODES, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS, TEAM_NAMES } from 'shared/net';
 import { WEAPONS } from 'shared/weapons';
 import { moveStatus } from './controller';
+import { turntable } from './turntable';
 import { weaponStatus } from './weapons';
 
 /**
@@ -254,7 +255,7 @@ export function startHud(): void {
     {
       AnchorPoint: new Vector2(0.5, 1),
       Position: new UDim2(0.5, 0, 1, -110),
-      Size: new UDim2(0, 560, 0, 150),
+      Size: new UDim2(0, 640, 0, 290),
       BackgroundColor3: SHADOW,
       BackgroundTransparency: 0.25,
       Visible: false,
@@ -276,8 +277,8 @@ export function startHud(): void {
     const b = make(
       'TextButton',
       {
-        Position: new UDim2(0, 16 + i * 180, 0, 44),
-        Size: new UDim2(0, 168, 0, 94),
+        Position: new UDim2(0, 16 + i * 208, 0, 44),
+        Size: new UDim2(0, 192, 0, 232),
         BackgroundColor3: Color3.fromRGB(255, 240, 210),
         Font: FONT,
         Text: '',
@@ -286,16 +287,23 @@ export function startHud(): void {
       picker,
     );
     corner(b, 12);
+    const stage = make(
+      'Frame',
+      { Size: new UDim2(1, 0, 0, 150), BackgroundTransparency: 1 },
+      b,
+    );
+    turntable(stage, id);
     label(b, {
       Text: id,
-      Size: new UDim2(1, 0, 0.45, 0),
+      Position: new UDim2(0, 0, 0, 148),
+      Size: new UDim2(1, 0, 0, 30),
       TextColor3: SHADOW,
       TextStrokeTransparency: 1,
     });
     label(b, {
       Text: `${blurb[id]}\n${ANIMALS[id].health} HP`,
-      Size: new UDim2(1, -10, 0.5, 0),
-      Position: new UDim2(0, 5, 0.45, 0),
+      Size: new UDim2(1, -10, 0, 50),
+      Position: new UDim2(0, 5, 0, 176),
       TextColor3: SHADOW,
       TextStrokeTransparency: 1,
     });
@@ -305,8 +313,9 @@ export function startHud(): void {
     });
   });
   let pickerOpen = false;
-  UserInputService.InputBegan.Connect((input, processed) => {
-    if (!processed && input.KeyCode === Enum.KeyCode.Tab) pickerOpen = !pickerOpen;
+  UserInputService.InputBegan.Connect((input) => {
+    // Tab also opens Roblox's player list, which marks it processed, so ignore that flag here.
+    if (input.KeyCode === Enum.KeyCode.Tab) pickerOpen = !pickerOpen;
   });
 
   // Winner banner.

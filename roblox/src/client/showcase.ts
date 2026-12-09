@@ -17,6 +17,7 @@ interface Step {
   vel?: Vector3;
   air?: boolean;
   dead?: boolean;
+  health?: number;
   /** Called once when the step starts, and each frame with the time into the step. */
   start?: (rig: AnimalRig) => void;
   tick?: (rig: AnimalRig, t: number, dt: number) => Partial<Step> | void;
@@ -64,6 +65,8 @@ const PROGRAM: Step[] = [
     start: (rig) => rig.knock(),
     tick: (_rig, t) => (t < 0.8 ? { move: Move.Air, vel: new Vector3(0, 10, 25), air: true } : {}),
   },
+  { name: 'Badly hurt: limping', seconds: 3.5, vel: new Vector3(0, 0, -9), health: 0.15 },
+  { name: 'Spawn in', seconds: 1.5, start: (rig) => rig.spawnIn() },
   { name: 'Knocked out', seconds: 3.5, dead: true },
 ];
 
@@ -183,6 +186,7 @@ function open(): void {
         aimPitch: 0,
         rootYaw: yaw,
         dead: step.dead ?? false,
+        health: step.health ?? 1,
       });
       a.weld.C0 = a.rig.body;
     }

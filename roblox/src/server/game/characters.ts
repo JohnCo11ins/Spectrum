@@ -264,6 +264,45 @@ const MESH_IDS: Record<AnimalId, string> = {
   Cow: 'rbxassetid://103741363415719',
 };
 
+/**
+ * Each animal's hit box (width, height, depth in studs), fitted to the visible body rather than
+ * the hidden human-sized rig, so a hit lands where a player sees the animal.
+ */
+const HITBOX: Record<AnimalId, Vector3> = {
+  Chicken: new Vector3(3.4, 4.8, 3),
+  Pig: new Vector3(3.8, 5.4, 3.2),
+  Cow: new Vector3(4.6, 6.4, 3.8),
+};
+
+/** Accent colours for free-for-all, one per player, so everyone is easy to tell apart. */
+const FFA_COLORS = [
+  Color3.fromRGB(255, 200, 40),
+  Color3.fromRGB(170, 90, 230),
+  Color3.fromRGB(60, 200, 120),
+  Color3.fromRGB(255, 120, 190),
+  Color3.fromRGB(40, 200, 220),
+  Color3.fromRGB(255, 140, 40),
+  Color3.fromRGB(150, 220, 60),
+  Color3.fromRGB(240, 240, 240),
+];
+let ffaNext = 0;
+const ffaColor = new Map<Player, Color3>();
+
+/** The colour that marks a player: their team's, or their own accent in free-for-all. */
+export function markColor(player: Player, team: number): Color3 {
+  if (team >= 0) return TEAM_COLORS[team];
+  let c = ffaColor.get(player);
+  if (!c) {
+    c = FFA_COLORS[ffaNext % FFA_COLORS.size()];
+    ffaNext++;
+    ffaColor.set(player, c);
+    player.AncestryChanged.Connect(() => {
+      if (!player.Parent) ffaColor.delete(player);
+    });
+  }
+  return c;
+}
+
 /** How tall each animal stands, in studs. */
 const HEIGHT: Record<AnimalId, number> = { Chicken: 5.4, Pig: 6, Cow: 6.8 };
 
@@ -332,10 +371,10 @@ function meshBody(animal: AnimalId, root: BasePart, humanoid: Humanoid): Model |
 }
 
 /**
- * In Studio, ready-made bodies for the animation test room (client/showcase.ts), in
- * ReplicatedStorage.AnimalBodies.
+ * Ready-made bodies in ReplicatedStorage.AnimalBodies, for the animal picker's turntables
+ * (client/hud.ts) and the Studio animation test room (client/showcase.ts).
  */
-export function publishTestBodies(): void {
+export function publishBodies(): void {
   const folder = new Instance('Folder');
   folder.Name = 'AnimalBodies';
   for (const animal of ANIMAL_IDS) {
@@ -347,20 +386,23 @@ export function publishTestBodies(): void {
   folder.Parent = ReplicatedStorage;
 }
 
-/** Team colour as an outline that walls still hide. */
+/** A thin outline in the player's colour, hidden by walls, on top of the team gear. */
 function teamOutline(body: Model, color: Color3): void {
   const h = new Instance('Highlight');
   h.FillTransparency = 1;
   h.OutlineColor = color;
-  h.OutlineTransparency = 0.2;
+  h.OutlineTransparency = 0.5;
   h.DepthMode = Enum.HighlightDepthMode.Occluded;
   h.Parent = body;
 }
 
 /** Hide the base rig and weld the animal on. */
-export function dress(character: Model, animal: AnimalId, team: number): void {
+export function dress(character: Model, animal: AnimalId, team: number, color: Color3): void {
   for (const d of character.GetDescendants()) {
-    if (d.IsA('BasePart') && d.Name !== 'HumanoidRootPart') d.Transparency = 1;
+    if (d.IsA('BasePart') && d.Name !== 'HumanoidRootPart') {
+      d.Transparency = 1;
+      d.CanQuery = false; // shots hit the fitted hit box below instead
+    }
     else if (d.IsA('Decal')) d.Destroy();
     else if (d.IsA('Accessory') || d.IsA('Shirt') || d.IsA('Pants') || d.IsA('ShirtGraphic'))
       d.Destroy();
@@ -370,11 +412,12 @@ export function dress(character: Model, animal: AnimalId, team: number): void {
   const root = character.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
   const humanoid = character.FindFirstChildOfClass('Humanoid');
   if (!torso || !head || !root || !humanoid) return;
-  const color = team >= 0 ? TEAM_COLORS[team] : Color3.fromRGB(255, 210, 60);
   const mesh = meshBody(animal, root, humanoid);
   if (mesh) {
-    if (team >= 0) teamOutline(mesh, color);
+    for (const d of mesh.GetDescendants()) if (d.IsA('BasePart')) d.CanQuery = false;
+    teamOutline(mesh, color);
     mesh.Parent = character;
+    addHitbox(character, root, humanoid, animal);
     return;
   }
   const body = new Instance('Model');
@@ -383,6 +426,26 @@ export function dress(character: Model, animal: AnimalId, team: number): void {
   else if (animal === 'Pig') pig(body, torso, head, color);
   else cow(body, torso, head, color);
   body.Parent = character;
+}
+
+/** The fitted hit box: invisible, massless, welded to the root with its base on the ground. */
+function addHitbox(character: Model, root: BasePart, humanoid: Humanoid, animal: AnimalId): void {
+  const size = HITBOX[animal];
+  const box = new Instance('Part');
+  box.Name = 'Hitbox';
+  box.Size = size;
+  box.Transparency = 1;
+  box.CanCollide = false;
+  box.CanTouch = false;
+  box.CanQuery = true;
+  box.Massless = true;
+  const groundY = -(humanoid.HipHeight + root.Size.Y / 2);
+  box.CFrame = root.CFrame.mul(new CFrame(0, groundY + size.Y / 2, 0));
+  const weld = new Instance('WeldConstraint');
+  weld.Part0 = root;
+  weld.Part1 = box;
+  weld.Parent = box;
+  box.Parent = character;
 }
 
 /**
@@ -406,11 +469,13 @@ export function spawnAnimal(player: Player, at: Vector3, team: number): Model | 
   humanoid.UseJumpPower = true;
   humanoid.JumpPower = 50;
   humanoid.BreakJointsOnDeath = false;
-  humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Subject;
+  humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None; // client/tags.ts draws names
   humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff;
   character.SetAttribute('Animal', animal);
   character.SetAttribute('Team', team);
-  dress(character, animal, team);
+  const color = markColor(player, team);
+  character.SetAttribute('Color', color);
+  dress(character, animal, team, color);
   character.PivotTo(new CFrame(at.add(new Vector3(0, 4, 0))));
   // The client simulates its own animal (smooth movement); the server validates each step.
   root.SetNetworkOwner(player);
