@@ -17,7 +17,8 @@
         }
       },
       "TS": { "$path": "out/shared" },
-      "Animals": { "$path": "assets/Animals.rbxm" }
+      "Animals": { "$path": "assets/Animals.rbxm" },
+      "Weapons": { "$path": "assets/Weapons.rbxm" }
     },
     "StarterPlayer": {
       "$className": "StarterPlayer",

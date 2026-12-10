@@ -5,6 +5,26 @@ export type DamageType = 'explosive' | 'bullet' | 'energy';
 
 export type WeaponId = 'EggLauncher' | 'CornPopper';
 
+/** The painted weapon models, by name in ReplicatedStorage.Weapons (assets/Weapons.rbxm). */
+export type WeaponArtId =
+  | 'BigThump'
+  | 'Bouncer'
+  | 'Buzzline'
+  | 'Grinder'
+  | 'Longshot'
+  | 'PatchBeam'
+  | 'Pip'
+  | 'Ringer'
+  | 'Seeker'
+  | 'Sizzler'
+  | 'Zapper';
+
+/** Which model each weapon wears: the egg-nest blaster and the corn gatling. */
+export const WEAPON_ART: Record<WeaponId, WeaponArtId> = {
+  EggLauncher: 'Ringer',
+  CornPopper: 'Buzzline',
+};
+
 export interface WeaponDef {
   id: WeaponId;
   displayName: string;
