@@ -1,0 +1,28 @@
+import { startLineup } from '../ui/lineup';
+import { startBrawl } from './brawl';
+import { startHaystack } from './haystack';
+import { startHeist } from './heist';
+import { state } from './kit';
+import { startRoyale } from './royale';
+import { slowMo } from './slowmo';
+import { startTeams } from './teams';
+
+/**
+ * Each mode's own look (plan phase 10): see the files beside this one. All of it is drawn on
+ * this client from what the server shares in MatchState and on players.
+ */
+export function startModeFx(): void {
+  startRoyale();
+  startHaystack();
+  startBrawl();
+  startTeams();
+  startHeist();
+  startLineup();
+  // The shared ending (10.18): the winning moment in slow motion, then the podium.
+  let phase = state.GetAttribute('phase');
+  state.GetAttributeChangedSignal('phase').Connect(() => {
+    const now = state.GetAttribute('phase');
+    if (now === 'ended' && phase === 'live') slowMo(2, 0.25);
+    phase = now;
+  });
+}

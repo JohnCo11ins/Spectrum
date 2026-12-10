@@ -3,7 +3,8 @@ import { Rng } from './rng';
 /**
  * King of the Haystack. One haystack is live at a time and moves to another every
  * `HILL_ROTATE_SECONDS`. A team scores a point per second while it alone holds the hill;
- * contested or empty, nobody scores. The next hill is never the current one.
+ * contested or empty, nobody scores. The next hill is never the current one, and it is picked a
+ * move ahead (`next`) so players can be shown where it goes before it gets there.
  */
 export const HILL_ROTATE_SECONDS = 60;
 export const HILL_RADIUS = 22;
@@ -13,6 +14,8 @@ export const HILL_RATE = 1;
 export interface HillState {
   /** Index into the map's hill sites. */
   active: number;
+  /** Where it moves next. */
+  next: number;
   rotateIn: number;
   /** Team holding the hill alone, -1 when empty, -2 when contested. */
   holder: number;
@@ -23,9 +26,17 @@ export interface HillState {
 export const HILL_EMPTY = -1;
 export const HILL_CONTESTED = -2;
 
+function other(rng: Rng, sites: number, current: number): number {
+  if (sites <= 1) return current;
+  const pick = rng.int(0, sites - 2);
+  return pick >= current ? pick + 1 : pick;
+}
+
 export function startHill(rng: Rng, sites: number): HillState {
+  const active = rng.int(0, sites - 1);
   return {
-    active: rng.int(0, sites - 1),
+    active,
+    next: other(rng, sites, active),
     rotateIn: HILL_ROTATE_SECONDS,
     holder: HILL_EMPTY,
     carry: 0,
@@ -64,18 +75,17 @@ export function stepHill(
   const points = math.floor(carry);
   carry -= points;
   let active = s.active;
+  let upcoming = s.next;
   let rotateIn = s.rotateIn - dt;
   let moved = false;
   if (rotateIn <= 0) {
-    if (sites > 1) {
-      const pick = rng.int(0, sites - 2);
-      active = pick >= s.active ? pick + 1 : pick;
-    }
+    active = upcoming;
+    upcoming = other(rng, sites, active);
     rotateIn += HILL_ROTATE_SECONDS;
     moved = true;
     carry = 0;
   }
-  return { state: { active, rotateIn, holder, carry }, points, moved };
+  return { state: { active, next: upcoming, rotateIn, holder, carry }, points, moved };
 }
 
 export function onHill(cx: number, cz: number, x: number, z: number): boolean {

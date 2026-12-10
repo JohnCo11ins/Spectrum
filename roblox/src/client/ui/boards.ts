@@ -193,7 +193,7 @@ export class EndScreen {
   /** Returns true while the end screen is up (the game HUD hides for it). */
   step(ctx: HudContext): boolean {
     const on = ctx.phase === 'ended' && ((state.GetAttribute('winner') as string | undefined) ?? '') !== '';
-    if (on && !this.shown) task.delay(0.8, () => this.shown && this.build());
+    if (on && !this.shown) task.delay(2.2, () => this.shown && this.build());
     this.shown = on;
     this.root.Visible = on;
     return on;

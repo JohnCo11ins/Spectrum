@@ -219,6 +219,23 @@ export function startCinema(): void {
       if (which === 'intro') intro();
       else if (which === 'victory') victory();
     });
+  // Studio: a DevCam CFrame on Workspace holds the camera there (for checking how things look).
+  if (RunService.IsStudio()) {
+    let held = false;
+    RunService.BindToRenderStep('CluckstormDevCam', Enum.RenderPriority.Camera.Value + 10, () => {
+      const at = Workspace.GetAttribute('DevCam');
+      const cam = Workspace.CurrentCamera;
+      if (!cam) return;
+      if (typeIs(at, 'CFrame')) {
+        held = true;
+        cam.CameraType = Enum.CameraType.Scriptable;
+        cam.CFrame = at;
+      } else if (held) {
+        held = false;
+        cam.CameraType = Enum.CameraType.Custom;
+      }
+    });
+  }
   // Joining partway through a round: show the farm too.
   if (typeIs(seed, 'number')) task.delay(2, intro);
 }

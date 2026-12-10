@@ -16,6 +16,7 @@ import { startPropFx } from './propfx';
 import { startSky } from './sky';
 import { startSettings } from './settings';
 import { startCamera } from './camera';
+import { startModeFx } from './modes';
 import { startBinds } from './binds';
 import { startCinema } from './cinema';
 
@@ -37,6 +38,7 @@ startKillCam();
 startCinema();
 startScreenFx();
 startObjectiveFx();
+startModeFx();
 startWorldFx();
 startFxGallery();
 startFoliage();

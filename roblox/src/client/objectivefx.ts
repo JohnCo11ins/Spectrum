@@ -4,6 +4,7 @@ import { budget, fxScale } from './fxbudget';
 import { currentLook } from './sky';
 import { FX } from './fxstyle';
 import { Pool, TEX, emitter, fade, grow, kit } from './weaponfx';
+import { onEggCapture } from './modes/kit';
 
 /**
  * Effects on the round's objectives (plan 4.14 to 4.17), all drawn on the client from the parts
@@ -253,18 +254,15 @@ export function startObjectiveFx(): void {
   const hillBeacon = beacon();
   const eggBeacons = [beacon(), beacon()];
   const eggs: (EggFx | undefined)[] = [undefined, undefined];
-  const lastStatus: string[] = ['', ''];
-  const lastPos: Vector3[] = [Vector3.zero, Vector3.zero];
-  let lastScores = '';
   let ringTimer = 0;
   let clock = 0;
 
+  onEggCapture((t, at) => captureBurst(at, 1 - t));
   RunService.RenderStepped.Connect((dt) => {
     clock += dt;
     const scale = fxScale();
 
     // ---- eggs
-    const scores = tostring(state.GetAttribute('scores') ?? '');
     for (let t = 0; t < 2; t++) {
       const part = Workspace.FindFirstChild(`GoldenEgg${t}`) as BasePart | undefined;
       if (part && eggs[t]?.part !== part) eggs[t] = dressEgg(part);
@@ -275,15 +273,10 @@ export function startObjectiveFx(): void {
         const carried = status === 'carried';
         fx.trail.Enabled = carried;
         fx.shine.Rate = (carried ? 18 : 6) * scale;
-        if (carried) lastPos[t] = fx.part.Position;
       }
-      // Carried, then home with the score going up: that was a capture, not a return.
-      if (lastStatus[t] === 'carried' && status === 'home' && scores !== lastScores) captureBurst(lastPos[t], 1 - t);
-      lastStatus[t] = status;
       // A golden column over each egg wherever it is, tinted for its team when carried.
       placeBeacon(eggBeacons[t], part?.Position, status === 'carried' ? TEAM_COLORS[t].Lerp(FX.gold, 0.5) : FX.gold, math.sin(clock * 3));
     }
-    lastScores = scores;
 
     // ---- hill
     const ring = Workspace.FindFirstChild('HillRing') as BasePart | undefined;

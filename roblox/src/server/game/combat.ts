@@ -1,3 +1,4 @@
+import { swapInto } from 'shared/loot';
 import { Players, Workspace } from '@rbxts/services';
 import { ANIMALS } from 'shared/animals';
 import { bounceOff, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
@@ -37,6 +38,8 @@ interface Arsenal {
   nextFire: number;
   reloadingUntil: number;
   reloading?: WeaponId;
+  /** The weapon last fired: the one in hand, near enough, for loot swaps. */
+  lastUsed?: WeaponId;
 }
 
 export interface CombatRules {
@@ -107,6 +110,29 @@ export class Combat {
     for (const id of loadout) this.ammoRemote.FireClient(player, id, WEAPONS[id].magazine, false);
   }
 
+  /** Loot (battle royale): put `weapon` in the hand, full, swapping out the one held. */
+  give(player: Player, weapon: WeaponId): void {
+    const a = this.arsenals.get(player);
+    if (!a) return;
+    a.loadout = swapInto(a.loadout, weapon, a.lastUsed);
+    a.mag.set(weapon, WEAPONS[weapon].magazine);
+    if (a.reloading === weapon) a.reloading = undefined;
+    a.lastUsed = weapon;
+    player.SetAttribute('Armed', a.loadout.join(','));
+    this.ammoRemote.FireClient(player, weapon, WEAPONS[weapon].magazine, false);
+  }
+
+  /** Loot: fill every magazine. */
+  refill(player: Player): void {
+    const a = this.arsenals.get(player);
+    if (!a) return;
+    a.reloading = undefined;
+    for (const id of a.loadout) {
+      a.mag.set(id, WEAPONS[id].magazine);
+      this.ammoRemote.FireClient(player, id, WEAPONS[id].magazine, false);
+    }
+  }
+
   clear(): void {
     this.shots = [];
     this.props.clear();
@@ -142,6 +168,7 @@ export class Combat {
       return;
     }
     a.nextFire = math.max(now, a.nextFire) + def.fireInterval;
+    a.lastUsed = id;
     const dir = direction.Unit;
     const shots = math.min(def.burst ?? 1, left);
     this.spend(player, a, id, shots);

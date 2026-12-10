@@ -30,6 +30,8 @@ import { spawnAnimal } from './characters';
 import { Combat, CREDIT_SECONDS } from './combat';
 import { MoveGuard } from './guard';
 import { Announcer, serverNow } from './announcer';
+import { Loot } from './loot';
+import { clearBases, dressBases } from '../world/bases';
 import { PLAYLISTS, isPlaylistId, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
@@ -40,6 +42,11 @@ import { PLAYLISTS, isPlaylistId, tally, winningPlaylist, type PlaylistId } from
 const END_SCREEN_SECONDS = 9;
 const STATE_HZ = 10;
 const BR_DROP_HEIGHT = 260;
+/** The crop-duster (battle royale): height it flies at and its speed, studs a second. */
+const PLANE_HEIGHT = 240;
+const PLANE_SPEED = 110;
+/** Team score milestones, as shares of the score to win (plan 10.13). */
+const MILESTONES = [0.25, 0.5, 0.75];
 /** Seconds after a respawn during which a loadout change takes effect at once. */
 const SWAP_AFTER_SPAWN = 10;
 
@@ -69,6 +76,11 @@ export class Rounds {
   private eggParts: BasePart[] = [];
 
   private readonly news = new Announcer();
+  private readonly loot: Loot;
+  /** The crop-duster's pass over the farm at the start of a battle royale. */
+  private planeLine?: { from: Vector3; to: Vector3 };
+  /** Team milestones already announced this round. */
+  private milestones = new Set<string>();
 
   constructor() {
     this.combat = new Combat({
@@ -89,6 +101,11 @@ export class Rounds {
         const at = p.GetAttribute('SpawnedAt');
         return typeIs(at, 'number') && os.clock() - at < SWAP_AFTER_SPAWN;
       },
+    });
+    this.loot = new Loot(this.combat, (land) => {
+      this.flyPlane(land, 0);
+      this.news.banner('gold', 'SUPPLY DROP!');
+      this.broadcast('A supply drop is coming down. Look for the smoke!');
     });
     remote('Ready').OnServerEvent.Connect((player) => this.onReady(player));
     remote('Vote').OnServerEvent.Connect((player, playlist) => {
@@ -219,6 +236,7 @@ export class Rounds {
     player.SetAttribute('Score', 0);
     player.SetAttribute('Knockouts', 0);
     player.SetAttribute('Place', 0);
+    player.SetAttribute('Streak', 0);
     if (this.match.phase !== 'live' || mp.alive) this.spawn(player);
   }
 
@@ -229,9 +247,35 @@ export class Rounds {
     this.guard.forget(player);
   }
 
+  /**
+   * Send the crop-duster across the farm (the client draws it, from the 'plane' attribute):
+   * a straight line through `over`, at a random heading, reaching it `lead` seconds from now.
+   */
+  private flyPlane(over: Vector3, lead: number): void {
+    const a = this.rng.range(0, math.pi * 2);
+    const dir = new Vector3(math.cos(a), 0, math.sin(a));
+    const reach = this.plan.half * 1.6;
+    const from = new Vector3(over.X, PLANE_HEIGHT, over.Z).sub(dir.mul(reach));
+    const to = new Vector3(over.X, PLANE_HEIGHT, over.Z).add(dir.mul(reach));
+    const t0 = serverNow() + lead - reach / PLANE_SPEED;
+    this.planeLine = { from, to };
+    this.state.SetAttribute('plane', `${from.X},${from.Z},${to.X},${to.Z},${t0},${PLANE_SPEED},${PLANE_HEIGHT}`);
+  }
+
   private spawnSpot(player: Player): Vector3 {
     const team = this.teamOf(player);
     let spot: Spot;
+    if (this.mode.objective === 'survival' && this.planeLine && this.match.phase === 'live') {
+      // Leap from the crop-duster: somewhere along the stretch it has just flown, a little to one side.
+      const { from, to } = this.planeLine;
+      const t = this.rng.range(0.3, 0.5);
+      const side = to.sub(from).Unit.Cross(new Vector3(0, 1, 0)).mul(this.rng.range(-12, 12));
+      const at = from.Lerp(to, t).add(side);
+      const lim = this.plan.half * 0.85;
+      const x = math.clamp(at.X, -lim, lim);
+      const z = math.clamp(at.Z, -lim, lim);
+      return new Vector3(x, math.max(PLANE_HEIGHT - 6, heightAt(this.plan, x, z) + 80), z);
+    }
     if (this.mode.objective === 'survival') {
       // Drop in from the sky anywhere inside the first circle.
       const x = this.rng.range(-this.plan.half * 0.7, this.plan.half * 0.7);
@@ -311,6 +355,10 @@ export class Rounds {
     player.SetAttribute('KnockedOutBy', attacker);
     this.handleEggEvents(dropEggs(this.eggs, player.UserId));
     if (this.match.phase === 'live') {
+      // Knockouts in a row without falling (plan 10.10: trails at 3, fire at 5).
+      player.SetAttribute('Streak', 0);
+      const killer = attacker >= 0 && attacker !== player.UserId ? Players.GetPlayerByUserId(attacker) : undefined;
+      if (killer) killer.SetAttribute('Streak', ((killer.GetAttribute('Streak') as number | undefined) ?? 0) + 1);
       this.news.knockout(attacker, player, credited ? player.GetAttribute('LastWeapon') : undefined);
       // For the respawn screen's countdown.
       if (this.mode.respawnSeconds >= 0) player.SetAttribute('RespawnAt', serverNow() + this.mode.respawnSeconds);
@@ -322,6 +370,10 @@ export class Rounds {
   // ---- objectives ----------------------------------------------------------
 
   private clearObjectives(): void {
+    this.loot.clear();
+    clearBases();
+    this.planeLine = undefined;
+    this.milestones.clear();
     for (const p of this.zoneWall) p.Destroy();
     this.zoneWall = [];
     this.zone = undefined;
@@ -346,12 +398,32 @@ export class Rounds {
       'egg1Pos',
       'egg0Carrier',
       'egg1Carrier',
+      'egg0Return',
+      'egg1Return',
+      'hillNextX',
+      'hillNextZ',
+      'hillMoveIn',
+      'zoneFinal',
+      'plane',
+      'milestone',
+      'base0X',
+      'base0Z',
+      'base1X',
+      'base1Z',
     ])
       this.state.SetAttribute(k, undefined);
   }
 
   private setupObjectives(): void {
+    if (this.mode.teams > 0) {
+      dressBases(this.plan, this.mode.objective === 'flag');
+      this.plan.flagBases.forEach((b, t) => {
+        this.state.SetAttribute(`base${t}X`, b.x);
+        this.state.SetAttribute(`base${t}Z`, b.z);
+      });
+    }
     if (this.mode.objective === 'survival') {
+      this.loot.setup(this.plan, this.rng);
       this.zoneStages = planZone(this.plan.seed, this.plan.half);
       this.zone = startZone(this.plan.half, this.zoneStages);
       // The twister wall: a ring of thin panels (thin, so they show from inside and out).
@@ -487,6 +559,8 @@ export class Rounds {
       if (this.zone.stage !== stageWas && this.zone.stage === this.zoneStages.size() - 1)
         this.news.banner('circle', 'FINAL CIRCLE!');
       this.placeZoneWall();
+      this.state.SetAttribute('zoneFinal', this.zone.stage >= this.zoneStages.size() - 1);
+      this.loot.step(dt, this.plan, this.rng, this.zone);
       this.zoneTick += dt;
       if (this.zoneTick >= 1) {
         this.zoneTick -= 1;
@@ -534,6 +608,10 @@ export class Rounds {
         if (beam) beam.Color = this.hillMarker.Color;
       }
       this.state.SetAttribute('hillHolder', this.hill.holder);
+      const coming = this.plan.hillSites[this.hill.next];
+      this.state.SetAttribute('hillNextX', coming.x);
+      this.state.SetAttribute('hillNextZ', coming.z);
+      this.state.SetAttribute('hillMoveIn', this.hill.rotateIn);
     }
     if (this.eggs.size() > 0) {
       for (const p of Players.GetPlayers()) {
@@ -548,11 +626,17 @@ export class Rounds {
       for (let i = 0; i < this.eggs.size(); i++) {
         const e = this.eggs[i];
         const spin = CFrame.Angles(0, os.clock() * 1.5, 0);
+        // A dropped egg rocks on its side, quicker as its return gets close (plan 10.16).
+        const hurry = e.status === 'dropped' ? 1 + (1 - e.returnIn / 20) * 2 : 0;
+        const wobble =
+          e.status === 'dropped'
+            ? CFrame.Angles(math.sin(os.clock() * 6 * hurry) * 0.35, 0, math.cos(os.clock() * 5 * hurry) * 0.25)
+            : new CFrame();
         this.eggParts[i].CFrame = new CFrame(
           e.x,
           e.y + (e.status === 'home' ? 1 + math.sin(os.clock() * 2) * 0.5 : 0),
           e.z,
-        ).mul(spin);
+        ).mul(spin.mul(wobble));
       }
     }
   }
@@ -610,6 +694,8 @@ export class Rounds {
         if (e.phase === 'live') {
           this.broadcast(this.mode.objective === 'flag' ? 'The doors are open. Go get their egg!' : 'Go!');
           this.swingDoors(true);
+          // Battle royale: the crop-duster crosses the farm and everyone leaps out of it.
+          if (this.mode.objective === 'survival') this.flyPlane(new Vector3(0, 0, 0), 0);
           for (const p of Players.GetPlayers()) {
             if (!this.match.player(p.UserId)) continue;
             // In the barn start everyone is already in place: just hand over fresh weapons.
@@ -665,6 +751,18 @@ export class Rounds {
     this.state.SetAttribute('phase', m.phase);
     this.state.SetAttribute('timeLeft', m.phase === 'ended' ? this.endTimer : m.timeLeft);
     this.state.SetAttribute('scores', m.teamScores.join(','));
+    // Team milestones (plan 10.13): a banner and fireworks over the leading base.
+    if (m.phase === 'live' && this.mode.teams > 0 && this.mode.objective === 'knockouts')
+      m.teamScores.forEach((score, t) => {
+        for (const share of MILESTONES) {
+          const at = math.floor(this.mode.scoreLimit * share);
+          const key = `${t}:${at}`;
+          if (score < at || this.milestones.has(key)) continue;
+          this.milestones.add(key);
+          this.news.banner('gold', `${TEAM_NAMES[t].upper()} HITS ${at}!`, t);
+          this.state.SetAttribute('milestone', `${t}:${at}:${this.roundSerial}`);
+        }
+      });
     this.state.SetAttribute('alive', m.aliveCount());
     this.state.SetAttribute('players', m.playerCount());
     this.state.SetAttribute('minPlayers', this.mode.minPlayers);
@@ -672,6 +770,7 @@ export class Rounds {
       const e = this.eggs[i];
       this.state.SetAttribute(`egg${i}Pos`, new Vector3(e.x, e.y, e.z));
       this.state.SetAttribute(`egg${i}Carrier`, e.carrier);
+      this.state.SetAttribute(`egg${i}Return`, e.status === 'dropped' ? e.returnIn : 0);
     }
     for (const p of Players.GetPlayers()) {
       const mp = m.player(p.UserId);

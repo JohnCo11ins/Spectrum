@@ -76,6 +76,9 @@ describe('haystack hill', () => {
     const moved = stepHill(contested.state, rng, 5, [], HILL_ROTATE_SECONDS);
     expect(moved.moved).toBe(true);
     expect(moved.state.active).not.toBe(before);
+    // It goes where it said it would, and picks somewhere new for the move after.
+    expect(moved.state.active).toBe(contested.state.next);
+    expect(moved.state.next).not.toBe(moved.state.active);
   });
 });
 

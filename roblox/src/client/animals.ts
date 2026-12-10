@@ -26,6 +26,9 @@ import { weaponStatus } from './weapons';
 
 const player = Players.LocalPlayer;
 
+/** How fast animals animate: slowed for slow-motion moments (client/modes/slowmo.ts). */
+export const animTime = { scale: 1 };
+
 /**
  * Team readability (art style guide): your own side shows no outline, enemies a faint one in
  * their colour, and every animal a soft back light in its colour so a dark jetpack doesn't
@@ -295,7 +298,7 @@ export function startAnimals(): void {
         t.destroy();
         tracked.delete(character);
       }
-      else t.step(dt, camPos);
+      else t.step(dt * animTime.scale, camPos);
     }
   });
 
