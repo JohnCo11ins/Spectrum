@@ -228,6 +228,12 @@ export function startWorldFx(): void {
     lifetime: [3, 4], speed: [15, 30], spread: 40, spin: [-400, 400], accel: new Vector3(0, -8, 0),
   });
   debris.EmissionDirection = Enum.NormalId.Bottom;
+  // Snow in the winter farm: soft flakes drifting down and sideways.
+  const snow = emitter(sky, {
+    texture: TEX.glint, color: new Color3(1, 1, 1), size: grow(0.35, 0.25), transparency: 0.15, lifetime: [4, 6],
+    speed: [8, 14], spread: 25, spin: [-60, 60], drag: 0.3,
+  });
+  snow.EmissionDirection = Enum.NormalId.Bottom;
 
   // Fireflies in a low box over the ground near the camera.
   const meadow = bit(new Vector3(90, 8, 90), new Color3(), Enum.Material.SmoothPlastic);
@@ -261,7 +267,10 @@ export function startWorldFx(): void {
     const pos = cam.CFrame.Position;
     const scale = fxScale();
     const weather = tostring(state.GetAttribute('weather') ?? 'clear');
-    const wet = weather === 'drizzle' || weather === 'storm';
+    const winter = state.GetAttribute('biome') === 'winter';
+    // In winter the rain falls as snow (and light snow drifts from grey skies).
+    const wet = !winter && (weather === 'drizzle' || weather === 'storm');
+    const snowing = winter && (weather === 'drizzle' || weather === 'storm' || weather === 'overcast');
 
     // Under a roof? Then no rain or blown straw.
     coverCheck -= dt;
@@ -275,6 +284,8 @@ export function startWorldFx(): void {
     rain.Rate = raining ? (weather === 'storm' ? 900 : 320) * scale : 0;
     rain.Acceleration = new Vector3(wind.X * 2, 0, wind.Z * 2);
     debris.Rate = raining && weather === 'storm' ? 25 * scale : 0;
+    snow.Rate = snowing && !covered ? (weather === 'storm' ? 260 : weather === 'drizzle' ? 140 : 50) * scale : 0;
+    snow.Acceleration = new Vector3(wind.X * 0.8, -2, wind.Z * 0.8);
     debris.Acceleration = new Vector3(wind.X * 2.5, -8, wind.Z * 2.5);
 
     // Splashes on the ground round you.
@@ -293,8 +304,8 @@ export function startWorldFx(): void {
     const night = t < 6.3 || t > 17.8;
     const g = ground(pos.X, pos.Z, pos.Y + 20);
     meadow.CFrame = new CFrame(new Vector3(pos.X, (g ? g.Position.Y : pos.Y - 5) + 4, pos.Z));
-    fireflies.Rate = night && weather !== 'storm' ? 10 * scale : 0;
-    stepButterflies(dt, pos, clock, !night && !wet && scale >= 0.5);
+    fireflies.Rate = night && weather !== 'storm' && !winter ? 10 * scale : 0;
+    stepButterflies(dt, pos, clock, !night && !wet && !winter && scale >= 0.5);
     stepBirds(dt, pos, clock);
   });
 }

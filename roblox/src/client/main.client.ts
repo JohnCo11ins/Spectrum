@@ -11,6 +11,7 @@ import { startScreenFx } from './screenfx';
 import { startObjectiveFx } from './objectivefx';
 import { startWorldFx } from './worldfx';
 import { startFxGallery } from './fxgallery';
+import { startFoliage } from './foliage';
 
 // Cluckstorm client.
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Health, false);
@@ -27,6 +28,7 @@ startScreenFx();
 startObjectiveFx();
 startWorldFx();
 startFxGallery();
+startFoliage();
 
 // Windmill blades turn locally: smooth, and nothing to replicate. Each "Spin" model pivots on
 // its hub, whose X axis is the axle.

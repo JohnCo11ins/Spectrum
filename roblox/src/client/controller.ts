@@ -236,7 +236,11 @@ class Controller {
         const into = sv.Dot(n);
         if (into < 0) sv = sv.sub(n.mul(into));
         // Not holding slide: skid with much more friction, so you slow down over a few studs.
-        const surface = wantSlide ? this.def : { ...this.def, slideFriction: SKID_FRICTION };
+        // Mud is slick: sliding through it loses less speed (plan 5.14).
+        const mud = hit.Material === Enum.Material.Mud ? 0.4 : 1;
+        const surface = wantSlide
+          ? { ...this.def, slideFriction: this.def.slideFriction * mud }
+          : { ...this.def, slideFriction: SKID_FRICTION };
         const a = slideAccel({ x: sv.X, y: sv.Y, z: sv.Z }, { x: n.X, y: n.Y, z: n.Z }, surface);
         // A little steering on the slide, about a third of air control.
         // Steering only turns the slide: the part along the motion is dropped, so holding W
@@ -273,6 +277,9 @@ class Controller {
     if (this.firstPerson && this.character)
       for (const d of this.character.GetDescendants())
         if (d.IsA('BasePart')) d.LocalTransparencyModifier = 1;
+
+    // Mud is heavy going on foot.
+    if (!this.free) hum.WalkSpeed = this.def.walkSpeed * (hum.FloorMaterial === Enum.Material.Mud ? 0.6 : 1);
 
     if (this.jetFx) this.jetFx.Enabled = this.thrusting;
     moveStatus.energy = this.energy;
