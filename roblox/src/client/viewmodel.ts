@@ -21,8 +21,8 @@ const SCALE = 0.35;
  * much bigger than normal it is drawn: big and close, so only a little wing shows at the bottom.
  */
 const VIEW = {
-  pistol: { at: new Vector3(0.6, -0.45, -1.6), scale: 1.5 },
-  rifle: { at: new Vector3(0.8, -0.8, -2.0), scale: 1.8 },
+  pistol: { at: new Vector3(0.6, -0.45, -1.6), scale: 1.5, wingDrop: 0 },
+  rifle: { at: new Vector3(0.8, -0.8, -2.0), scale: 1.8, wingDrop: 0.25 },
 };
 
 export class ViewModel {
@@ -125,7 +125,9 @@ export class ViewModel {
     this.mesh.CFrame = cam.CFrame.mul(new CFrame(this.view.at.mul(reach))).mul(sway).mul(new CFrame(this.anchor.mul(-1)));
     this.held.step(this.mesh.CFrame);
     // Each forearm piece turns with its bone, about the body's frame.
-    for (const { part, bone, rest } of this.arms) part.CFrame = bone.TransformedWorldCFrame.mul(rest);
+    // Dropped a little below the weapon (in view), so the wings don't cut through its middle.
+    const drop = cam.CFrame.UpVector.mul(-this.view.wingDrop * reach);
+    for (const { part, bone, rest } of this.arms) part.CFrame = bone.TransformedWorldCFrame.mul(rest).add(drop);
   }
 
   destroy(): void {
