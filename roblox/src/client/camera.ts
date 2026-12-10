@@ -15,6 +15,7 @@ import { pickerStatus } from './pickerStage';
 import { playerSettings } from './settings';
 import { weaponStatus } from './weapons';
 import { freezeFrame, impulses, shake } from './camshake';
+import { onAction } from './binds';
 
 /**
  * The camera's feel (plan phase 8), layered on Roblox's own camera. Each frame Roblox places the
@@ -104,10 +105,7 @@ export function startCamera(): void {
   let knockouts = (player.GetAttribute('Knockouts') as number | undefined) ?? 0;
   let dropView = 0;
 
-  UserInputService.InputBegan.Connect((input, processed) => {
-    if (processed) return;
-    if (input.KeyCode === Enum.KeyCode.C || input.KeyCode === Enum.KeyCode.ButtonL3) shoulder = -shoulder;
-  });
+  onAction('shoulder', () => (shoulder = -shoulder));
 
   // Weight on knockouts: a few frames held still and a small punch in.
   player.GetAttributeChangedSignal('Knockouts').Connect(() => {

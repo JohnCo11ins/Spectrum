@@ -1,0 +1,57 @@
+import { Players, Workspace } from '@rbxts/services';
+import type { AnimalId } from 'shared/animals';
+import { MODES, type ModeDef, type ModeId } from 'shared/modes';
+import { matchState } from 'shared/net';
+
+/** What every HUD piece needs to know each frame, read once. */
+export interface HudContext {
+  dt: number;
+  mode?: ModeDef;
+  phase: string;
+  timeLeft: number;
+  myTeam: number;
+  animal: AnimalId;
+  character?: Model;
+  hum?: Humanoid;
+  root?: BasePart;
+  alive: boolean;
+  cam?: Camera;
+}
+
+const player = Players.LocalPlayer;
+const state = matchState();
+
+export function readContext(dt: number): HudContext {
+  const modeId = state.GetAttribute('mode') as ModeId | undefined;
+  const character = player.Character;
+  const hum = character?.FindFirstChildOfClass('Humanoid');
+  const root = character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  const a = player.GetAttribute('Animal');
+  return {
+    dt,
+    mode: modeId !== undefined ? MODES[modeId] : undefined,
+    phase: (state.GetAttribute('phase') as string | undefined) ?? 'waiting',
+    timeLeft: (state.GetAttribute('timeLeft') as number | undefined) ?? 0,
+    myTeam: (player.GetAttribute('Team') as number | undefined) ?? -1,
+    animal: a === 'Pig' || a === 'Cow' ? a : 'Chicken',
+    character,
+    hum,
+    root,
+    alive: hum !== undefined && hum.Health > 0,
+    cam: Workspace.CurrentCamera,
+  };
+}
+
+/** Where a world point lands on a canvas from ui/style.ts screen(), in design pixels, and whether it is in front. */
+export function toCanvas(canvas: Frame, cam: Camera, world: Vector3): [Vector2, boolean] {
+  const [p, onScreen] = cam.WorldToViewportPoint(world);
+  const gui = canvas.Parent as ScreenGui;
+  const k = (canvas.FindFirstChild('Fit') as UIScale | undefined)?.Scale ?? 1;
+  const at = new Vector2(p.X, p.Y).sub(gui.AbsolutePosition).div(k);
+  return [at, onScreen && p.Z > 0];
+}
+
+export function clockText(t: number): string {
+  const s = math.max(0, math.floor(t));
+  return `${math.floor(s / 60)}:${s % 60 < 10 ? '0' : ''}${s % 60}`;
+}

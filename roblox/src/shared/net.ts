@@ -20,6 +20,9 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Ammo(weapon: WeaponId, inMag: number, reloading: boolean) (to the shooter)
  *   Prop(what: 'break' | 'crack' | 'straw', at: Vector3, size: Vector3, color: Color3, kind: string) (to all)
  *   Settings(settings: PlayerSettings) (to a player on joining; from the client when they change)
+ *   Announce(kind, ...) (to all: knockouts and banners, see server/game/announcer.ts)
+ *   Vote(playlist: PlaylistId) (from a client: the playlist they want next, see shared/playlists.ts)
+ *   Ready() (from a client: they left the lobby menu and want to play)
  */
 export const REMOTES = [
   'ChooseAnimal',
@@ -36,6 +39,9 @@ export const REMOTES = [
   'Tracer',
   'Prop',
   'Settings',
+  'Announce',
+  'Vote',
+  'Ready',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

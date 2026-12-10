@@ -2,6 +2,7 @@ import { Players, RunService, UserInputService, Workspace } from '@rbxts/service
 import { ANIMALS, ANIMAL_IDS, type AnimalDef, type AnimalId } from 'shared/animals';
 import { extraAccel, slideAccel, updateJet } from 'shared/movement';
 import { remote } from 'shared/net';
+import { actionDown, onAction } from './binds';
 
 /**
  * The local animal's movement. Walking is the standard Humanoid. Jetting, sliding and being
@@ -64,11 +65,7 @@ class Controller {
     player.CharacterAdded.Connect((c) => this.attach(c));
     if (player.Character) this.attach(player.Character);
     RunService.Stepped.Connect((_, dt) => this.step(dt));
-    UserInputService.InputBegan.Connect((input, processed) => {
-      if (processed) return;
-      if (input.KeyCode === Enum.KeyCode.V || input.KeyCode === Enum.KeyCode.ButtonR3)
-        this.setFirstPerson(!this.firstPerson);
-    });
+    onAction('view', () => this.setFirstPerson(!this.firstPerson));
     remote('Knockback').OnClientEvent.Connect((v: unknown) => {
       if (!typeIs(v, 'Vector3') || !this.root) return;
       this.setFree(true);
@@ -184,15 +181,8 @@ class Controller {
       if (this.jetFx) this.jetFx.Enabled = false;
       return;
     }
-    const typing = UserInputService.GetFocusedTextBox() !== undefined;
-    const wantJet =
-      !typing &&
-      (UserInputService.IsKeyDown(Enum.KeyCode.Space) ||
-        UserInputService.IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA));
-    const wantSlide =
-      !typing &&
-      (UserInputService.IsKeyDown(Enum.KeyCode.LeftShift) ||
-        UserInputService.IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL2));
+    const wantJet = actionDown('jet');
+    const wantSlide = actionDown('slide');
     const grounded = this.grounded();
     const jet = updateJet(this.energy, wantJet, grounded, this.thrusting, this.def, dt);
     this.energy = jet.energy;

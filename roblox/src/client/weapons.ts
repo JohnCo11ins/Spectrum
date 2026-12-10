@@ -7,6 +7,7 @@ import { pickerStatus } from './pickerStage';
 import { muzzleFlash, muzzlePoint } from './weaponfx';
 import { startle } from './worldfx';
 import { shake } from './camshake';
+import { onAction } from './binds';
 import { SHAKE } from 'shared/camerafeel';
 
 /**
@@ -63,6 +64,12 @@ interface Visual extends Flight {
 const visuals: Visual[] = [];
 let nextFire = 0;
 let triggerHeld = false;
+
+/** For the touch fire button: hold the trigger down or let go. */
+export function setTrigger(on: boolean): void {
+  triggerHeld = on;
+  if (on) tryFire();
+}
 
 function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, target?: Player): void {
   const def = WEAPONS[id];
@@ -289,10 +296,10 @@ export function startWeapons(): void {
       tryFire();
     } else if (k === Enum.KeyCode.One) selectWeapon(weaponStatus.slots[0]);
     else if (k === Enum.KeyCode.Two && weaponStatus.slots.size() > 1) selectWeapon(weaponStatus.slots[1]);
-    else if (k === Enum.KeyCode.Q || k === Enum.KeyCode.ButtonY) cycle(1);
-    else if (k === Enum.KeyCode.R || k === Enum.KeyCode.ButtonX)
-      reloadRemote.FireServer(weaponStatus.current);
+
   });
+  onAction('cycle', () => cycle(1));
+  onAction('reload', () => reloadRemote.FireServer(weaponStatus.current));
   UserInputService.InputEnded.Connect((input) => {
     if (
       input.UserInputType === Enum.UserInputType.MouseButton1 ||

@@ -48,6 +48,8 @@ export interface CombatRules {
   knocked: (player: Player) => void;
   /** `player` changed their loadout: may they have it straight away (in base, before the start)? */
   rearmNow: (player: Player) => boolean;
+  /** `attacker` landed a hit on another animal (for the end-of-round awards). */
+  splat?: (attacker: Player) => void;
 }
 
 const SELF_DAMAGE = 0.5;
@@ -318,6 +320,8 @@ export class Combat {
     const dmg = damageTo(ANIMALS[animalOf(victim)], def.damageType, amount);
     hum.Health = math.max(0, hum.Health - dmg);
     if (attacker !== victim) {
+      this.rules.splat?.(attacker);
+      victim.SetAttribute('LastWeapon', def.id);
       victim.SetAttribute('LastAttacker', attacker.UserId);
       victim.SetAttribute('LastAttackedAt', os.clock());
       if (dir && def.knockback > 0 && def.splashRadius <= 0) {

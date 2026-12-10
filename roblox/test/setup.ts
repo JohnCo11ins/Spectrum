@@ -13,6 +13,13 @@ if (!('size' in Array.prototype)) {
     },
   });
 }
+if (!('size' in String.prototype)) {
+  Object.defineProperty(String.prototype, 'size', {
+    value: function (this: string) {
+      return this.length;
+    },
+  });
+}
 if (!('remove' in Array.prototype)) {
   Object.defineProperty(Array.prototype, 'remove', {
     value: function (this: unknown[], index: number) {

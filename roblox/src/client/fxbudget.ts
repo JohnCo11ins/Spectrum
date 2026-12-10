@@ -6,6 +6,14 @@ import { UserInputService } from '@rbxts/services';
  * particle counts and emission rates by it, and skip the optional extras below 0.6.
  */
 let cached = 1;
+/** The player's own choices (settings): a fixed graphics level (0 = follow Roblox), and fewer effects. */
+const override = { level: 0, reduced: false };
+
+export function setEffectsChoice(level: number, reduced: boolean): void {
+  override.level = level;
+  override.reduced = reduced;
+  checked = 0;
+}
 let checked = 0;
 let qualityCached = 10;
 
@@ -16,9 +24,10 @@ export function fxScale(): number {
   let level = 10;
   const [ok, q] = pcall(() => UserSettings().GetService('UserGameSettings').SavedQualityLevel.Value);
   if (ok && typeIs(q, 'number') && q > 0) level = q; // 0 is "automatic"
+  if (override.level > 0) level = override.level;
   const phone = UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled;
-  cached = math.clamp(level / 8, 0.35, 1) * (phone ? 0.5 : 1);
-  qualityCached = phone ? math.min(level, 4) : level;
+  cached = math.clamp(level / 8, 0.35, 1) * (phone ? 0.5 : 1) * (override.reduced ? 0.5 : 1);
+  qualityCached = phone && override.level === 0 ? math.min(level, 4) : level;
   return cached;
 }
 

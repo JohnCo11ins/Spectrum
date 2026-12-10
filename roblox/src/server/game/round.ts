@@ -29,6 +29,8 @@ import { ANIMAL_IDS } from 'shared/animals';
 import { spawnAnimal } from './characters';
 import { Combat, CREDIT_SECONDS } from './combat';
 import { MoveGuard } from './guard';
+import { Announcer, serverNow } from './announcer';
+import { PLAYLISTS, isPlaylistId, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
  * One round after another: pick a mode, grow a new farm from a fresh seed, run the match with
@@ -66,8 +68,11 @@ export class Rounds {
   private eggs: Egg[] = [];
   private eggParts: BasePart[] = [];
 
+  private readonly news = new Announcer();
+
   constructor() {
     this.combat = new Combat({
+      splat: (p) => this.news.splat(p),
       canHurt: (a, v) => {
         if (!this.match || this.match.phase !== 'live') return false;
         if (a === v) return true;
@@ -84,6 +89,12 @@ export class Rounds {
         const at = p.GetAttribute('SpawnedAt');
         return typeIs(at, 'number') && os.clock() - at < SWAP_AFTER_SPAWN;
       },
+    });
+    remote('Ready').OnServerEvent.Connect((player) => this.onReady(player));
+    remote('Vote').OnServerEvent.Connect((player, playlist) => {
+      if (!isPlaylistId(playlist)) return;
+      player.SetAttribute('Playlist', playlist);
+      this.publishVotes();
     });
     remote('ChooseAnimal').OnServerEvent.Connect((player, animal) => {
       for (const id of ANIMAL_IDS) if (id === animal) player.SetAttribute('Animal', id);
@@ -109,16 +120,33 @@ export class Rounds {
     const forced = Workspace.GetAttribute('DevMode');
     if (RunService.IsStudio() && typeIs(forced, 'string') && MODES[forced as ModeId] !== undefined)
       return forced as ModeId;
-    // Rotate through the modes, skipping ones the server is too full for.
+    // The playlist the players voted for (lobby menu), then rotate through its modes, skipping
+    // ones the server is too full for.
     const count = Players.GetPlayers().size();
+    const chosen = winningPlaylist(this.votes());
+    const list = PLAYLISTS.find((p) => p.id === chosen)?.modes ?? MODE_IDS;
+    this.state.SetAttribute('playlist', chosen);
     for (let i = 0; i < MODE_IDS.size(); i++) {
       const id = MODE_IDS[(this.modeIndex + i) % MODE_IDS.size()];
-      if (MODES[id].maxPlayers >= count) {
+      if (list.includes(id) && MODES[id].maxPlayers >= count) {
         this.modeIndex = (this.modeIndex + i + 1) % MODE_IDS.size();
         return id;
       }
     }
     return 'battle_royale';
+  }
+
+  private votes(): PlaylistId[] {
+    const out: PlaylistId[] = [];
+    for (const p of Players.GetPlayers()) {
+      const v = p.GetAttribute('Playlist');
+      if (isPlaylistId(v)) out.push(v);
+    }
+    return out;
+  }
+
+  private publishVotes(): void {
+    this.state.SetAttribute('votes', tally(this.votes()));
   }
 
   private newRound(): void {
@@ -154,6 +182,8 @@ export class Rounds {
     this.state.SetAttribute('winner', '');
     this.state.SetAttribute('winnerTeam', -1);
     this.state.SetAttribute('winnerPlayer', -1);
+    this.news.reset();
+    this.publishVotes();
     for (const p of Players.GetPlayers()) this.admit(p);
     this.publish();
     this.broadcast(`${this.mode.name}: ${this.mode.tagline}`);
@@ -163,7 +193,18 @@ export class Rounds {
 
   private onJoin(player: Player): void {
     if (player.GetAttribute('Animal') === undefined) player.SetAttribute('Animal', 'Chicken');
+    // New arrivals start in the lobby menu (client/ui/lobby.ts) and spawn once they press play.
+    player.SetAttribute('InLobby', true);
     this.admit(player);
+  }
+
+  /** Left the lobby: spawn now if the round wants them in. */
+  private onReady(player: Player): void {
+    if (player.GetAttribute('InLobby') !== true) return;
+    player.SetAttribute('InLobby', false);
+    const mp = this.match.player(player.UserId);
+    const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+    if (mp && (this.match.phase !== 'live' || mp.alive) && (!hum || hum.Health <= 0)) this.spawn(player);
   }
 
   private admit(player: Player): void {
@@ -242,6 +283,8 @@ export class Rounds {
   }
 
   private spawn(player: Player): void {
+    // Still in the lobby menu: they spawn when they press play (onReady).
+    if (player.GetAttribute('InLobby') === true) return;
     const serial = this.roundSerial;
     player.SetAttribute('KnockedOutBy', undefined);
     task.spawn(() => {
@@ -267,8 +310,12 @@ export class Rounds {
     // For the victim's kill cam.
     player.SetAttribute('KnockedOutBy', attacker);
     this.handleEggEvents(dropEggs(this.eggs, player.UserId));
-    if (this.match.phase === 'live')
+    if (this.match.phase === 'live') {
+      this.news.knockout(attacker, player, credited ? player.GetAttribute('LastWeapon') : undefined);
+      // For the respawn screen's countdown.
+      if (this.mode.respawnSeconds >= 0) player.SetAttribute('RespawnAt', serverNow() + this.mode.respawnSeconds);
       this.handleMatchEvents(this.match.knockout(attacker, player.UserId));
+    }
     else task.delay(2, () => serial === this.roundSerial && this.spawn(player));
   }
 
@@ -435,7 +482,10 @@ export class Rounds {
     if (this.match.phase !== 'live') return;
     this.sky.step(dt, this.zone !== undefined && this.zone.stage >= this.zoneStages.size() - 2);
     if (this.zone) {
+      const stageWas = this.zone.stage;
       this.zone = stepZone(this.zone, this.zoneStages, dt, this.plan.half);
+      if (this.zone.stage !== stageWas && this.zone.stage === this.zoneStages.size() - 1)
+        this.news.banner('circle', 'FINAL CIRCLE!');
       this.placeZoneWall();
       this.zoneTick += dt;
       if (this.zoneTick >= 1) {
@@ -470,6 +520,7 @@ export class Rounds {
       if (step.moved) {
         this.placeHill();
         this.broadcast('The haystack has moved!');
+        this.news.banner('hill', 'THE HAYSTACK HAS MOVED!');
       }
       if (this.hill.holder !== wasHolder) {
         const h = this.hill.holder;
@@ -510,14 +561,17 @@ export class Rounds {
     for (const e of events) {
       const who = Players.GetPlayerByUserId(e.player);
       const name = who ? who.DisplayName : 'The coop';
-      if (e.kind === 'taken')
+      if (e.kind === 'taken') {
         this.broadcast(`${name} grabbed the ${TEAM_NAMES[e.team]} golden egg!`);
+        this.news.banner('egg', `${TEAM_NAMES[e.team].upper()} EGG TAKEN!`, e.team);
+      }
       else if (e.kind === 'dropped')
         this.broadcast(`${name} dropped the ${TEAM_NAMES[e.team]} golden egg!`);
       else if (e.kind === 'returned')
         this.broadcast(`The ${TEAM_NAMES[e.team]} golden egg is back home.`);
       else if (e.kind === 'captured') {
         this.broadcast(`${name} captured the ${TEAM_NAMES[e.team]} golden egg!`);
+        this.news.banner('gold', `${name.upper()} SCORES!`, e.scoringTeam);
         this.match.addTeamScore(e.scoringTeam, 1, e.player);
       }
     }
@@ -537,6 +591,7 @@ export class Rounds {
     this.handleMatchEvents(this.match.tick(dt));
     this.combat.step(dt);
     this.stepObjectives(dt);
+    if (this.match.phase === 'live') this.news.step(this.plan);
     this.handleMatchEvents(this.match.drain());
     for (const p of Players.GetPlayers()) {
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;

@@ -16,6 +16,7 @@ import { startPropFx } from './propfx';
 import { startSky } from './sky';
 import { startSettings } from './settings';
 import { startCamera } from './camera';
+import { startBinds } from './binds';
 import { startCinema } from './cinema';
 
 // Cluckstorm client.
@@ -23,6 +24,7 @@ StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Health, false);
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false);
 startSky();
 startSettings();
+startBinds();
 startController();
 startCamera();
 startAnimals();

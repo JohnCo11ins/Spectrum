@@ -21,6 +21,10 @@
       "Weapons": { "$path": "assets/Weapons.rbxm" },
       "Arms": { "$path": "assets/Arms.rbxm" }
     },
+    "ReplicatedFirst": {
+      "$className": "ReplicatedFirst",
+      "TS": { "$path": "out/first" }
+    },
     "StarterPlayer": {
       "$className": "StarterPlayer",
       "StarterPlayerScripts": {
