@@ -1,7 +1,7 @@
 import { ReplicatedStorage, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { AnimalRig, type RigInput } from 'shared/rig';
-import type { WeaponId } from 'shared/weapons';
+import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
 import { HeldProp } from './held';
 
 /**
@@ -16,8 +16,14 @@ import { HeldProp } from './held';
  */
 const SCALE = 0.35;
 
-/** Where the weapon sits in front of the camera, in arm-lengths (x right, y up, z back). */
-const GUN_AT = new Vector3(0.6, -0.75, -2.3);
+/**
+ * Where the weapon sits in front of the camera, in arm-lengths (x right, y up, z back), and how
+ * much bigger than normal it is drawn: big and close, so only a little wing shows at the bottom.
+ */
+const VIEW = {
+  pistol: { at: new Vector3(0.6, -0.45, -1.6), scale: 1.5 },
+  rifle: { at: new Vector3(0.8, -0.8, -2.0), scale: 1.8 },
+};
 
 export class ViewModel {
   readonly rig: AnimalRig;
@@ -51,7 +57,6 @@ export class ViewModel {
     this.mesh = mesh;
     this.rig = new AnimalRig(animal, mesh, new CFrame(), 0);
     this.rig.viewmodel = true;
-    this.rig.propScale = 1.6;
     this.held = new HeldProp(model, this.rig);
     this.source = source;
     this.animal = animal;
@@ -89,7 +94,10 @@ export class ViewModel {
     }
   }
 
+  private view = VIEW.pistol;
   setWeapon(id: WeaponId): void {
+    this.view = WEAPON_HOLD[WEAPON_ART[id]]?.style === 'rifle' ? VIEW.rifle : VIEW.pistol;
+    this.rig.propScale = this.view.scale;
     this.held.set(id);
   }
 
@@ -114,7 +122,7 @@ export class ViewModel {
     this.anchor = this.anchor ? this.anchor.Lerp(weapon.Position, math.min(1, input.dt * 3)) : weapon.Position;
     const reach = this.rig.armReach;
     const sway = new CFrame().Lerp(this.rig.body.Rotation, 0.25);
-    this.mesh.CFrame = cam.CFrame.mul(new CFrame(GUN_AT.mul(reach))).mul(sway).mul(new CFrame(this.anchor.mul(-1)));
+    this.mesh.CFrame = cam.CFrame.mul(new CFrame(this.view.at.mul(reach))).mul(sway).mul(new CFrame(this.anchor.mul(-1)));
     this.held.step(this.mesh.CFrame);
     // Each forearm piece turns with its bone, about the body's frame.
     for (const { part, bone, rest } of this.arms) part.CFrame = bone.TransformedWorldCFrame.mul(rest);
