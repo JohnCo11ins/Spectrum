@@ -1,3 +1,4 @@
+import { RunService, Workspace } from '@rbxts/services';
 import { plausibleMove } from 'shared/movement';
 
 /**
@@ -30,6 +31,8 @@ export class MoveGuard {
   }
 
   check(player: Player, root: BasePart): void {
+    // Studio camera tours (Workspace attribute DevFly) move animals about freely.
+    if (RunService.IsStudio() && Workspace.GetAttribute('DevFly') === true) return;
     const now = os.clock();
     const pos = root.Position;
     const e = this.last.get(player);

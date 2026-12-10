@@ -1,6 +1,7 @@
 import { CollectionService, Workspace } from '@rbxts/services';
 import { TREE, fieldPoint, heightAt, waterLevel, type Biome, type FarmPlan, type Field, type Prop } from 'shared/mapgen';
 import { Builder, C, UP } from './builder';
+import { breakable } from './kits';
 import { terrainExtent } from './terrain';
 
 /**
@@ -241,6 +242,7 @@ function buildField(parent: Instance, plan: FarmPlan, f: Field, season: Season, 
       p.Material = Enum.Material.SmoothPlastic;
       p.Anchored = true;
       p.CastShadow = true;
+      breakable(p, 'pumpkin');
       p.Parent = m;
       const stem = new Instance('Part');
       stem.Size = new Vector3(0.3, 0.6, 0.3);

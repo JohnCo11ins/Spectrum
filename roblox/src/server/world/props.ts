@@ -1,68 +1,18 @@
 import { CollectionService, Workspace } from '@rbxts/services';
-import { HOME_BARN, TREE, heightAt, homeBarnFloor, homeBarnPoint, type FarmPlan, type Prop } from 'shared/mapgen';
+import { BALE, HOME_BARN, TREE, heightAt, homeBarnFloor, homeBarnPoint, type FarmPlan, type Prop } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
 import { Builder, C, UP } from './builder';
+import { arch, bales, barn, beehive, clutter, combine, coop, farLod, farmhouse, fence, greenhouse, hillMound, scarecrow, silo, tractor, truck, windmill } from './kits';
 import { buildScenery, clearBaseplate, seasonOf, tree } from './scenery';
 
 /**
- * Farm buildings and cover built from parts, so the prototype needs no uploaded assets. Each
- * builder works in the prop's local frame (origin on the ground, facing -Z) and is scaled by
- * the plan. Uploaded meshes with SurfaceAppearance replace these piece by piece later; the
- * layout and gameplay sizes stay.
+ * Builds the plan's farm into Workspace.Farm: buildings and cover from the kits (kits.ts), the
+ * home barns for capture the flag here, and the living scenery (scenery.ts).
  *
- * Tags: "Spin" (windmill blade models, spun by clients), "HillSite", "EggBase", "BarnDoor"
- * (the two leaves of each home barn's doors, swung open by round.ts when the match starts).
+ * Tags: "HillSite", "EggBase", "BarnDoor" (the two leaves of each home barn's doors, swung open
+ * by round.ts when the match starts), "Pasture" (where clients put grazing animals); the kits
+ * add their own.
  */
-function barn(b: Builder): void {
-  const w = 40;
-  const d = 56;
-  const h = 26;
-  b.part(new Vector3(w, h, d), new CFrame(0, h / 2, 0), C.barnRed, Enum.Material.WoodPlanks);
-  // Gambrel roof: two wedges per side.
-  for (const side of [-1, 1]) {
-    b.part(
-      new Vector3(d + 2, 10, w / 4 + 1),
-      new CFrame(side * (w / 2 - w / 8), h + 5, 0).mul(CFrame.Angles(0, (side * math.pi) / 2, 0)),
-      C.roof,
-      Enum.Material.Slate,
-      'Wedge',
-    );
-    b.part(
-      new Vector3(d + 2, 8, w / 4 + 1),
-      new CFrame(side * (w / 8), h + 14, 0).mul(CFrame.Angles(0, (side * math.pi) / 2, 0)),
-      C.roof,
-      Enum.Material.Slate,
-      'Wedge',
-    );
-  }
-  b.part(new Vector3(w / 2, 10, d + 2), new CFrame(0, h + 5, 0), C.roof, Enum.Material.Slate);
-  // Big doors with the white X trim, front and back; the doorway is open so animals can fight inside.
-  for (const face of [-1, 1]) {
-    const z = (face * d) / 2;
-    b.part(
-      new Vector3(16, 18, 1),
-      new CFrame(-9, 9, z + face * 0.6),
-      C.barnRed,
-      Enum.Material.WoodPlanks,
-    );
-    b.part(
-      new Vector3(1.2, 22, 1.2),
-      new CFrame(-9, 9, z + face * 1.2).mul(CFrame.Angles(0, 0, 0.72)),
-      C.trim,
-    );
-    b.part(
-      new Vector3(1.2, 22, 1.2),
-      new CFrame(-9, 9, z + face * 1.2).mul(CFrame.Angles(0, 0, -0.72)),
-      C.trim,
-    );
-    b.part(new Vector3(w + 0.4, 1.2, 1.2), new CFrame(0, h, z + face * 0.8), C.trim);
-    b.part(new Vector3(6, 6, 1), new CFrame(0, h + 6, z + face * 0.8), C.darkWood);
-  }
-  // A hayloft inside to fight on and around.
-  b.part(new Vector3(w - 2, 1, d / 3), new CFrame(0, 14, d / 3), C.wood, Enum.Material.WoodPlanks);
-  for (let i = 0; i < 4; i++)
-    b.part(new Vector3(8, 6, 6), new CFrame(-12 + i * 8, 17.5, d / 3), C.hay, Enum.Material.Fabric);
-}
 
 /**
  * A team's home barn for capture the flag: a big red barn with the golden egg on a decorated
@@ -99,7 +49,7 @@ function homeBarn(b: Builder, team: number, drop: number, step: number): void {
   b.part(new Vector3(0.6, 7, 7), new CFrame(0, h + 6, front - t - 0.2).mul(CFrame.Angles(0, math.pi / 2, 0)).mul(UP), C.darkWood, Enum.Material.Wood, 'Cylinder');
   // Gambrel roof, front and back gables closed.
   for (const side of [-1, 1]) {
-    b.part(new Vector3(d + 6, 12, w / 4 + 2), new CFrame(side * (w / 2 - w / 8 + 1), h + 6, mid).mul(CFrame.Angles(0, (side * math.pi) / 2, 0)), C.roof, Enum.Material.Slate, 'Wedge');
+    b.part(new Vector3(d + 6, 12, w / 4 + 2), new CFrame(side * (w / 2 - w / 8 + 1), h + 6, mid).mul(CFrame.Angles(0, (-side * math.pi) / 2, 0)), C.roof, Enum.Material.Slate, 'Wedge');
     b.part(new Vector3(d + 6, 10, w / 4 + 1), new CFrame(side * (w / 8), h + 17, mid).mul(CFrame.Angles(0, (-side * math.pi) / 2, 0)), C.roof, Enum.Material.Slate, 'Wedge');
   }
   b.part(new Vector3(w / 2, 12, d + 6), new CFrame(0, h + 6, mid), C.roof, Enum.Material.Slate);
@@ -180,144 +130,6 @@ function homeBarn(b: Builder, team: number, drop: number, step: number): void {
   }
 }
 
-function silo(b: Builder): void {
-  b.part(
-    new Vector3(48, 18, 18),
-    new CFrame(0, 24, 0).mul(UP),
-    C.metal,
-    Enum.Material.CorrodedMetal,
-    'Cylinder',
-  );
-  b.part(new Vector3(18, 18, 18), new CFrame(0, 48, 0), C.metal, Enum.Material.Metal, 'Ball');
-  for (let i = 0; i < 6; i++)
-    b.part(
-      new Vector3(0.6, 18.4, 18.4),
-      new CFrame(0, 4 + i * 8, 0).mul(UP),
-      C.darkWood,
-      Enum.Material.Metal,
-      'Cylinder',
-    );
-  // Ladder up the side: a jetpack shortcut and a sniper perch.
-  b.part(new Vector3(1, 50, 3), new CFrame(0, 25, 9.4), C.darkWood, Enum.Material.Metal);
-}
-
-function coop(b: Builder, team: number): void {
-  const col = team >= 0 ? TEAM_COLORS[team] : C.barnRed;
-  b.part(new Vector3(22, 12, 16), new CFrame(0, 7, 16), col, Enum.Material.WoodPlanks);
-  for (const side of [-1, 1])
-    b.part(
-      new Vector3(16.5, 6, 11.5),
-      new CFrame(side * 5.5, 16, 16).mul(CFrame.Angles(0, (side * math.pi) / 2, 0)),
-      C.roof,
-      Enum.Material.Slate,
-      'Wedge',
-    );
-  for (const x of [-9, 9])
-    for (const z of [9, 23]) b.part(new Vector3(1.5, 2, 1.5), new CFrame(x, 0.5, z), C.darkWood);
-  // Ramp and nest box.
-  b.part(
-    new Vector3(4, 0.6, 10),
-    new CFrame(0, 2.4, 6).mul(CFrame.Angles(0.35, 0, 0)),
-    C.wood,
-    Enum.Material.WoodPlanks,
-  );
-  // The golden egg's pad, at the plan's flag base in front of the coop; the egg is the match's (round.ts).
-  const pad = b.part(
-    new Vector3(1.2, 14, 14),
-    new CFrame(0, 0.6, 0).mul(UP),
-    C.gold,
-    Enum.Material.Neon,
-    'Cylinder',
-  );
-  pad.Transparency = 0.35;
-  CollectionService.AddTag(pad, 'EggBase');
-}
-
-function haystack(b: Builder, big: boolean): void {
-  if (big) {
-    // The King of the Haystack hill: a stacked pyramid of round bales with a flat top.
-    for (let ring = 0; ring < 3; ring++) {
-      const n = 7 - ring * 2;
-      const r = 10 - ring * 4;
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * math.pi * 2;
-        b.part(
-          new Vector3(6, 7, 7),
-          new CFrame(math.cos(a) * r, 3.5 + ring * 6, math.sin(a) * r).mul(CFrame.Angles(0, -a, 0)),
-          C.hay,
-          Enum.Material.Fabric,
-          'Cylinder',
-        );
-      }
-    }
-    b.part(new Vector3(9, 2, 9), new CFrame(0, 18.5, 0), C.hay, Enum.Material.Fabric);
-    return;
-  }
-  b.part(new Vector3(7, 7, 7), new CFrame(0, 3.5, 0), C.hay, Enum.Material.Fabric, 'Cylinder');
-  b.part(new Vector3(7, 7, 7), new CFrame(0, 3.5, 7.2), C.hay, Enum.Material.Fabric, 'Cylinder');
-  b.part(new Vector3(7, 7, 7), new CFrame(0, 9.5, 3.6), C.hay, Enum.Material.Fabric, 'Cylinder');
-}
-
-function windmill(b: Builder): void {
-  for (let i = 0; i < 5; i++) {
-    const w = 14 - i * 1.8;
-    b.part(
-      new Vector3(w, 9, w),
-      new CFrame(0, 4.5 + i * 9, 0),
-      i % 2 === 0 ? C.trim : C.wood,
-      Enum.Material.WoodPlanks,
-    );
-  }
-  b.part(new Vector3(6, 6, 6), new CFrame(0, 48, 0), C.roof, Enum.Material.Slate, 'Ball');
-  // Blades and hub form their own model, pivoting on the hub; clients spin it (tag "Spin").
-  const blades = new Instance('Model');
-  blades.Name = 'Blades';
-  const hub = b.part(
-    new Vector3(2, 3, 3),
-    new CFrame(0, 44, -5).mul(CFrame.Angles(0, math.pi / 2, 0)),
-    C.darkWood,
-    Enum.Material.Wood,
-    'Cylinder',
-  );
-  hub.Parent = blades;
-  for (let i = 0; i < 4; i++) {
-    const blade = b.part(
-      new Vector3(3.5, 22, 0.4),
-      new CFrame(0, 44, -6).mul(CFrame.Angles(0, 0, (i * math.pi) / 2)).mul(new CFrame(0, 11, 0)),
-      C.trim,
-      Enum.Material.Fabric,
-    );
-    blade.CanCollide = false;
-    blade.Parent = blades;
-  }
-  blades.PrimaryPart = hub;
-  blades.Parent = b.model;
-  CollectionService.AddTag(blades, 'Spin');
-}
-
-function fence(b: Builder): void {
-  for (let i = 0; i < 5; i++)
-    b.part(new Vector3(1, 5, 1), new CFrame(-16 + i * 8, 2.5, 0), C.wood, Enum.Material.Wood);
-  for (const y of [2, 4])
-    b.part(new Vector3(33, 0.7, 0.4), new CFrame(0, y, 0), C.wood, Enum.Material.WoodPlanks);
-}
-
-function tractor(b: Builder): void {
-  b.part(new Vector3(6, 4, 10), new CFrame(0, 4, -1), C.tractor, Enum.Material.Metal);
-  b.part(
-    new Vector3(5, 5, 5),
-    new CFrame(0, 7.5, 2.5),
-    C.tractor,
-    Enum.Material.Glass,
-  ).Transparency = 0.3;
-  b.part(new Vector3(5.5, 0.5, 5.5), new CFrame(0, 10.2, 2.5), C.tractor, Enum.Material.Metal);
-  b.part(new Vector3(0.6, 4, 0.6), new CFrame(1.5, 8, -4), C.tyre, Enum.Material.Metal);
-  for (const x of [-3.6, 3.6]) {
-    b.part(new Vector3(1.6, 7, 7), new CFrame(x, 3.5, 3), C.tyre, Enum.Material.Rubber, 'Cylinder');
-    b.part(new Vector3(1.2, 4, 4), new CFrame(x, 2, -5), C.tyre, Enum.Material.Rubber, 'Cylinder');
-  }
-}
-
 /** Build every prop in the plan into Workspace.Farm (replacing the last farm). */
 export function buildProps(plan: FarmPlan): Folder {
   Workspace.FindFirstChild('Farm')?.Destroy();
@@ -346,26 +158,66 @@ export function buildProps(plan: FarmPlan): Folder {
       new CFrame(p.x, ground - 0.5, p.z).mul(CFrame.Angles(0, p.yaw, 0)),
       hill ? 1 : p.scale,
     );
-    if (p.kind === 'barn') barn(b);
-    else if (p.kind === 'silo') silo(b);
-    else if (p.kind === 'coop') {
+    const v = p.variant ?? 0;
+    clearInside(p, b.origin);
+    if (p.kind === 'barn') {
+      barn(new Builder(model, b.origin, 1), p.scale < 0.98 ? 0 : p.scale < 1.1 ? 1 : 2, index);
+      farLod(model);
+    } else if (p.kind === 'silo') {
+      silo(b, index);
+      farLod(model);
+    } else if (p.kind === 'coop') {
       coop(b, coopTeam);
       model.SetAttribute('Team', coopTeam);
       coopTeam++;
     } else if (p.kind === 'haystack') {
-      haystack(b, hill);
       if (hill) {
+        hillMound(b);
         model.Name = 'HillSite';
         CollectionService.AddTag(model, 'HillSite');
-      }
-    } else if (p.kind === 'windmill') windmill(b);
-    else if (p.kind === 'tree') tree(b, p.variant ?? TREE.apple, index, season);
-    else if (p.kind === 'fence') fence(b);
-    else if (p.kind === 'tractor') tractor(b);
+      } else bales(b, v === BALE.square);
+    } else if (p.kind === 'windmill') {
+      windmill(b);
+      farLod(model);
+    } else if (p.kind === 'tree') tree(b, p.variant ?? TREE.apple, index, season);
+    else if (p.kind === 'fence') fence(b, v);
+    else if (p.kind === 'tractor') tractor(b, index);
+    else if (p.kind === 'combine') combine(b);
+    else if (p.kind === 'truck') truck(b, index);
+    else if (p.kind === 'farmhouse') {
+      farmhouse(new Builder(model, b.origin, 1), plan.seed);
+      farLod(model);
+    } else if (p.kind === 'greenhouse') greenhouse(new Builder(model, b.origin, 1));
+    else if (p.kind === 'scarecrow') {
+      // Scarecrows stand in the crop, on the ground where they are rather than the lowest corner.
+      scarecrow(new Builder(model, new CFrame(p.x, heightAt(plan, p.x, p.z) - 0.6, p.z).mul(CFrame.Angles(0, p.yaw, 0)), 1), v, index);
+    } else if (p.kind === 'beehive') beehive(new Builder(model, b.origin, 1));
+    else if (p.kind === 'arch') arch(new Builder(model, b.origin, 1), plan.name);
+    else if (p.kind === 'clutter') clutter(new Builder(model, b.origin, 1), v);
+    // Pivot on the prop's own ground point and facing, not its bounding box.
+    model.WorldPivot = b.origin;
     model.Parent = folder;
     index++;
   }
   buildScenery(plan, folder);
+  // Where the background sheep, goats and ducks graze (clients bring them to life).
+  const pastures = new Instance('Folder');
+  pastures.Name = 'Pastures';
+  for (const pa of plan.pastures) {
+    const m = new Instance('Part');
+    m.Anchored = true;
+    m.CanCollide = false;
+    m.CanQuery = false;
+    m.CanTouch = false;
+    m.Transparency = 1;
+    m.Size = new Vector3(1, 1, 1);
+    m.Position = new Vector3(pa.x, heightAt(plan, pa.x, pa.z) + 1, pa.z);
+    m.SetAttribute('Kind', pa.kind);
+    CollectionService.AddTag(m, 'Pasture');
+    m.Parent = pastures;
+  }
+  pastures.Parent = folder;
+  folder.SetAttribute('FarmName', plan.name);
   folder.Parent = Workspace;
   return folder;
 }
@@ -398,12 +250,28 @@ function buildHomeBarn(plan: FarmPlan, p: Prop, team: number, model: Model): voi
     Enum.Material.Air,
   );
   homeBarn(new Builder(model, origin, 1), team, floor - low, step);
+  model.WorldPivot = origin;
   model.SetAttribute('Team', team);
+}
+
+/** Hollow buildings get the hillside cleared out of them, so no slope or grass shows indoors. */
+function clearInside(p: Prop, origin: CFrame): void {
+  const room: Partial<Record<Prop['kind'], [Vector3, Vector3]>> = {
+    barn: [new Vector3(0, 13, 0), new Vector3(38, 25, p.scale < 0.98 ? 42 : p.scale < 1.1 ? 54 : 66)],
+    greenhouse: [new Vector3(0, 5.5, 0), new Vector3(18, 10, 30)],
+    farmhouse: [new Vector3(0, 6, -8), new Vector3(32, 10, 40)],
+    coop: [new Vector3(0, 9, 14), new Vector3(30, 18, 26)],
+  };
+  const r = room[p.kind];
+  if (!r) return;
+  // From a little under the floor, so grass can't grow up through the boards.
+  Workspace.Terrain.FillBlock(origin.mul(new CFrame(r[0].add(new Vector3(0, -0.5, 0)))), r[1], Enum.Material.Air);
 }
 
 /** Sit buildings on the lowest corner of their footprint so they never float on a slope. */
 function lowestGround(plan: FarmPlan, p: Prop): number {
-  const r = (p.kind === 'barn' ? 28 : p.kind === 'tree' || p.kind === 'fence' ? 2 : 10) * p.scale;
+  const r =
+    (p.kind === 'barn' ? 28 : p.kind === 'farmhouse' ? 16 : p.kind === 'greenhouse' ? 12 : p.kind === 'tree' || p.kind === 'fence' || p.kind === 'beehive' || p.kind === 'clutter' ? 2 : 10) * p.scale;
   let low = heightAt(plan, p.x, p.z);
   for (const [dx, dz] of [
     [r, r],
