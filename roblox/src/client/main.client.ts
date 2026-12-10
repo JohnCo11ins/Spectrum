@@ -7,6 +7,10 @@ import { startHud } from './hud';
 import { startKillCam } from './killcam';
 import { startWeapons } from './weapons';
 import { startAimArc } from './aimarc';
+import { startScreenFx } from './screenfx';
+import { startObjectiveFx } from './objectivefx';
+import { startWorldFx } from './worldfx';
+import { startFxGallery } from './fxgallery';
 
 // Cluckstorm client.
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Health, false);
@@ -19,6 +23,10 @@ startWeapons();
 startAimArc();
 startHud();
 startKillCam();
+startScreenFx();
+startObjectiveFx();
+startWorldFx();
+startFxGallery();
 
 // Windmill blades turn locally: smooth, and nothing to replicate. Each "Spin" model pivots on
 // its hub, whose X axis is the axle.

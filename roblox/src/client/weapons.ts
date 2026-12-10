@@ -5,6 +5,7 @@ import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponDef, type WeaponId } f
 import { blast, shotPart, shotHit, tracer } from './arsenalfx';
 import { pickerStatus } from './pickerStage';
 import { muzzleFlash, muzzlePoint } from './weaponfx';
+import { startle } from './worldfx';
 
 /**
  * Firing and weapon effects on the client. The shot is drawn the moment you click and the
@@ -86,12 +87,15 @@ function drawTrace(id: WeaponId, origin: Vector3, stops: Vector3[], shooter?: Pl
   const barrel = muzzlePoint(shooter, id) ?? origin;
   muzzleFlash(shooter, id);
   tracer(id, barrel, stops);
+  startle(barrel, 25);
+  for (const s of stops) startle(s, 20);
 }
 
 function splat(at: Vector3, id: WeaponId): void {
   const def = WEAPONS[id];
   const r = def.splashRadius > 0 ? def.splashRadius : 2;
   blast(at, id, r);
+  startle(at, r * 3 + 20);
   const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
   if (root) {
     const d = root.Position.sub(at).Magnitude;
