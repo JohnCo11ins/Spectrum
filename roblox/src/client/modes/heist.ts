@@ -10,7 +10,7 @@ import { slowMo } from './slowmo';
 /**
  * Golden Egg Heist (plan 10.14 to 10.17), on top of the egg's shine and sparkle trail in
  * objectivefx.ts:
- * - each egg sits in a halo of light with a slowly turning ring of gold beneath it,
+ * - a dropped egg sits in a halo of light with a slowly turning ring of gold beneath it,
  * - whoever carries an egg glows gold and leaves a golden trail everyone can see,
  * - a dropped egg (it wobbles, server side) shows a ring of twenty marks that go out one a
  *   second until it flies home, with the seconds over it,
@@ -185,7 +185,8 @@ export function startHeist(): void {
       const pos = egg.Position;
       // Halo under the egg, turning.
       d.halo.CFrame = new CFrame(pos.sub(new Vector3(0, 1.6, 0))).mul(CFrame.Angles(0, clock, math.pi / 2));
-      d.halo.Transparency = status === 'carried' ? 1 : 0.75 + math.sin(clock * 3) * 0.08;
+      // Only out in the field: at home the egg has its pedestal and nest (barnInterior.ts).
+      d.halo.Transparency = status !== 'dropped' ? 1 : 0.75 + math.sin(clock * 3) * 0.08;
       // Return timer.
       const left = num(`egg${t}Return`);
       const dropped = status === 'dropped' && left > 0;

@@ -1,6 +1,7 @@
 import { CollectionService, Workspace } from '@rbxts/services';
 import { BALE, HOME_BARN, TREE, heightAt, homeBarnFloor, homeBarnPoint, type FarmPlan, type Prop } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
+import { barnInterior } from './barnInterior';
 import { Builder, C, UP } from './builder';
 import { arch, bales, braced, framedWindow, lamp, snowRoofs, barn, beehive, clutter, combine, coop, farLod, farmhouse, fence, greenhouse, hillMound, scarecrow, silo, tractor, truck, windmill } from './kits';
 import { buildScenery, clearBaseplate, seasonOf, tree } from './scenery';
@@ -104,8 +105,6 @@ function homeBarn(b: Builder, team: number, drop: number, step: number): void {
       b.part(new Vector3(0.8, 5, 0.8), new CFrame(side * (hw - 2.4), h - 3.2, z).mul(CFrame.Angles(0, 0, side * 0.7)), C.darkWood, Enum.Material.Wood).CanCollide = false;
   }
   b.part(new Vector3(1.4, 1.6, d), new CFrame(0, h - 0.8, mid), C.darkWood, Enum.Material.Wood);
-  // Lanterns inside, lit all day so the barn isn't pitch black (7.17).
-  for (const z of [mid - d / 4, mid + d / 4]) lamp(b, new CFrame(0, h - 3, z), 36).SetAttribute('Indoor', true);
   // Gambrel roof, front and back gables closed.
   for (const side of [-1, 1]) {
     b.part(new Vector3(d + 6, 12, w / 4 + 2), new CFrame(side * (w / 2 - w / 8 + 1), h + 6, mid).mul(CFrame.Angles(0, (-side * math.pi) / 2, 0)), C.roof, Enum.Material.Slate, 'Wedge');
@@ -144,40 +143,8 @@ function homeBarn(b: Builder, team: number, drop: number, step: number): void {
   // A ramp down to the yard if the floor sits above it.
   if (step > 0.6)
     b.part(new Vector3(door + 4, step, 14), new CFrame(0, -step / 2, front - t - 1 - 7), C.wood, Enum.Material.WoodPlanks, 'Wedge');
-  // Warm lanterns hanging from the beams.
-  for (const [lx, lz] of [[-14, front + 12], [14, front + 12], [-14, back - 14], [14, back - 14]]) {
-    const lamp = b.part(new Vector3(1.2, 1.6, 1.2), new CFrame(lx, h - 6, lz), Color3.fromRGB(255, 210, 120), Enum.Material.Neon);
-    lamp.CanCollide = false;
-    const light = new Instance('PointLight');
-    light.Color = Color3.fromRGB(255, 200, 130);
-    light.Range = 30;
-    light.Brightness = 0.9;
-    light.Parent = lamp;
-    b.part(new Vector3(0.2, 5, 0.2), new CFrame(lx, h - 2.6, lz), C.darkWood).CanCollide = false;
-  }
-  // Hay bales stacked along the walls: cover, and something to climb.
-  for (const side of [-1, 1])
-    for (let i = 0; i < 4; i++) {
-      const z = front + 8 + i * 15;
-      b.part(new Vector3(6, 4, 8), new CFrame(side * (hw - 4), 2, z), C.hay, Enum.Material.Fabric);
-      if (i % 2 === 0) b.part(new Vector3(6, 4, 8), new CFrame(side * (hw - 4), 6, z), C.hay, Enum.Material.Fabric);
-    }
-  // A team-coloured runner from the doors to the stage.
-  const runner = b.part(new Vector3(8, 0.1, -front - 8), new CFrame(0, 0.45, front / 2 - 4), col, Enum.Material.Fabric);
-  runner.CanCollide = false;
-
-  // The egg stage: a round plank stage on a ring of hay bales, a gold rim and a glowing pad.
-  // Kept bare on purpose, so nothing crowds the egg.
-  const stage = HOME_BARN.stage;
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * math.pi * 2;
-    b.part(new Vector3(4, stage, 5), new CFrame(math.cos(a) * 9, stage / 2, math.sin(a) * 9).mul(CFrame.Angles(0, -a, 0)), C.hay, Enum.Material.Fabric);
-  }
-  b.part(new Vector3(stage, 18, 18), new CFrame(0, stage / 2 + 0.2, 0).mul(UP), C.wood, Enum.Material.WoodPlanks, 'Cylinder');
-  b.part(new Vector3(0.6, 18.6, 18.6), new CFrame(0, stage + 0.1, 0).mul(UP), C.gold, Enum.Material.Metal, 'Cylinder');
-  const pad = b.part(new Vector3(0.3, 9, 9), new CFrame(0, stage + 0.45, 0).mul(UP), C.gold, Enum.Material.Neon, 'Cylinder');
-  pad.Transparency = 0.3;
-  CollectionService.AddTag(pad, 'EggBase');
+  // Everything inside: floor, walls, bales, lights, banners and the egg stage (barnInterior.ts).
+  barnInterior(b, team);
 }
 
 /** Build every prop in the plan into Workspace.Farm (replacing the last farm). */
@@ -290,8 +257,9 @@ function buildHomeBarn(plan: FarmPlan, p: Prop, team: number, model: Model): voi
   const mid = (HOME_BARN.front + HOME_BARN.back) / 2;
   Workspace.Terrain.FillBlock(
     // From a little under the floor, so no grass grows up through the planks.
-    origin.mul(new CFrame(0, HOME_BARN.wall / 2 - 1.5, mid)),
-    new Vector3(HOME_BARN.halfWidth * 2, HOME_BARN.wall + 4, HOME_BARN.back - HOME_BARN.front),
+    // (well under it: terrain is cut in 4-stud cells, and grass blades grow up from what's left)
+    origin.mul(new CFrame(0, HOME_BARN.wall / 2 - 4, mid)),
+    new Vector3(HOME_BARN.halfWidth * 2 + 4, HOME_BARN.wall + 8, HOME_BARN.back - HOME_BARN.front + 4),
     Enum.Material.Air,
   );
   // And a cutting in front of the doors, so a rise outside can't block them.

@@ -228,7 +228,7 @@ export function startSky(): void {
         }
       }
     }
-    const want = look.exposure + (indoor ? (look.night ? 0.15 : 0.4) : 0);
+    const want = look.exposure + (indoor ? (look.night ? 0.1 : 0.2) : 0);
     exposure += (want - exposure) * math.min(1, dt * 1.5);
 
     Lighting.ClockTime = clock % 24;
