@@ -1,0 +1,313 @@
+import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
+import {
+  assistFor,
+  landingDip,
+  landingShake,
+  speedWiden,
+  tiltFor,
+} from 'shared/camerafeel';
+import { matchState } from 'shared/net';
+import { motionScale } from 'shared/settings';
+import { WEAPONS } from 'shared/weapons';
+import { aimZoom } from './aimarc';
+import { moveStatus } from './controller';
+import { pickerStatus } from './pickerStage';
+import { playerSettings } from './settings';
+import { weaponStatus } from './weapons';
+import { freezeFrame, impulses, shake } from './camshake';
+
+/**
+ * The camera's feel (plan phase 8), layered on Roblox's own camera. Each frame Roblox places the
+ * camera; this then adds the speed-widened field of view, a slight lag behind fast movement,
+ * smoother wall collision, the smooth first/third person blend, shake, tilt, landing dips,
+ * jetpack rumble, the knockout hit-stop and the battle royale drop view, and takes them all back
+ * off before Roblox's next update, so its own camera never drifts. Inverted look, gamepad
+ * sensitivity and gamepad aim assist turn the view itself and do stay.
+ *
+ * C (or the left stick click) swaps shoulders in third person.
+ */
+const player = Players.LocalPlayer;
+const state = matchState();
+const UNDO = 'CluckCamUndo';
+const FEEL = 'CluckCamFeel';
+const BLEND_SECONDS = 0.3;
+const SHOULDER_X = 1.8;
+const MAX_PITCH = 1.35;
+
+function gamepadActive(): boolean {
+  const t = UserInputService.GetLastInputType();
+  return t === Enum.UserInputType.Gamepad1 || t === Enum.UserInputType.Gamepad2;
+}
+
+function yawPitch(look: Vector3): [number, number] {
+  return [math.atan2(-look.X, -look.Z), math.asin(math.clamp(look.Y, -1, 1))];
+}
+
+function lookOf(yaw: number, pitch: number): Vector3 {
+  return CFrame.fromOrientation(pitch, yaw, 0).LookVector;
+}
+
+function wrap(a: number): number {
+  while (a > math.pi) a -= 2 * math.pi;
+  while (a < -math.pi) a += 2 * math.pi;
+  return a;
+}
+
+/** The nearest enemy point inside the weapon's assist cone, if any can be seen. */
+function assistTarget(cam: CFrame, cone: number, range: number, ignore: Instance[]): Vector3 | undefined {
+  const myTeam = player.GetAttribute('Team');
+  const params = new RaycastParams();
+  params.FilterType = Enum.RaycastFilterType.Exclude;
+  params.FilterDescendantsInstances = ignore;
+  let best: Vector3 | undefined;
+  let bestAngle = cone;
+  for (const p of Players.GetPlayers()) {
+    if (p === player) continue;
+    const team = p.GetAttribute('Team');
+    if (typeIs(myTeam, 'number') && myTeam >= 0 && team === myTeam) continue;
+    const c = p.Character;
+    const hum = c?.FindFirstChildOfClass('Humanoid');
+    const root = c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    if (!c || !hum || hum.Health <= 0 || !root) continue;
+    const at = root.Position.add(new Vector3(0, 0.6, 0));
+    const to = at.sub(cam.Position);
+    const d = to.Magnitude;
+    if (d > range || d < 1) continue;
+    const angle = math.acos(math.clamp(to.Unit.Dot(cam.LookVector), -1, 1));
+    if (angle >= bestAngle) continue;
+    const hit = Workspace.Raycast(cam.Position, to, params);
+    if (hit && !hit.Instance.IsDescendantOf(c)) continue;
+    best = at;
+    bestAngle = angle;
+  }
+  return best;
+}
+
+export function startCamera(): void {
+  let offset = new CFrame();
+  let applied = false;
+  let lookBefore: Vector3 | undefined;
+  let fov = playerSettings().fov;
+  let shoulder = 1;
+  let shoulderX = SHOULDER_X;
+  let smoothDist = -1;
+  let smoothRoot: Vector3 | undefined;
+  let wasFirst = moveStatus.firstPerson;
+  let blendFrom: CFrame | undefined;
+  let blendT = BLEND_SECONDS;
+  let lastFinal: CFrame | undefined;
+  let prevVy = 0;
+  let dip = 0;
+  let dipVel = 0;
+  let roll = 0;
+  let frozen: CFrame | undefined;
+  let knockouts = (player.GetAttribute('Knockouts') as number | undefined) ?? 0;
+  let dropView = 0;
+
+  UserInputService.InputBegan.Connect((input, processed) => {
+    if (processed) return;
+    if (input.KeyCode === Enum.KeyCode.C || input.KeyCode === Enum.KeyCode.ButtonL3) shoulder = -shoulder;
+  });
+
+  // Weight on knockouts: a few frames held still and a small punch in.
+  player.GetAttributeChangedSignal('Knockouts').Connect(() => {
+    const k = (player.GetAttribute('Knockouts') as number | undefined) ?? 0;
+    if (k > knockouts) freezeFrame(0.09);
+    knockouts = k;
+  });
+
+  // Before Roblox moves the camera: take off last frame's additions.
+  RunService.BindToRenderStep(UNDO, Enum.RenderPriority.Camera.Value - 1, () => {
+    const cam = Workspace.CurrentCamera;
+    if (!cam) return;
+    if (applied && cam.CameraType === Enum.CameraType.Custom) cam.CFrame = cam.CFrame.mul(offset.Inverse());
+    applied = false;
+    offset = new CFrame();
+    lookBefore = cam.CameraType === Enum.CameraType.Custom ? cam.CFrame.LookVector : undefined;
+  });
+
+  // After Roblox has placed the camera: add the feel.
+  RunService.BindToRenderStep(FEEL, Enum.RenderPriority.Camera.Value + 1, (dt) => {
+    const cam = Workspace.CurrentCamera;
+    if (!cam) return;
+    const settings = playerSettings();
+    const motion = motionScale(settings.motion);
+    impulses.trauma = math.max(0, impulses.trauma - dt * 1.6);
+    impulses.hitStop = math.max(0, impulses.hitStop - dt);
+    impulses.fovPunch = math.max(0, impulses.fovPunch - dt * 5);
+    const fovPunch = impulses.fovPunch;
+
+    const character = player.Character;
+    const hum = character?.FindFirstChildOfClass('Humanoid');
+    const root = character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const alive = hum !== undefined && root !== undefined && hum.Health > 0;
+    const v = alive ? root.AssemblyLinearVelocity : Vector3.zero;
+
+    // Field of view: the player's choice, widened with speed, narrowed by aiming. The picker
+    // stage sets its own.
+    if (!pickerStatus.open) {
+      const want = settings.fov + speedWiden(alive ? v.Magnitude : 0) * motion;
+      fov += (want - fov) * math.min(1, dt * 6);
+      const punched = fov - 4 * fovPunch * motion;
+      cam.FieldOfView = punched + (aimZoom.fov - punched) * aimZoom.amount;
+    }
+
+    if (cam.CameraType !== Enum.CameraType.Custom || pickerStatus.open || !alive) {
+      smoothDist = -1;
+      smoothRoot = undefined;
+      lastFinal = undefined;
+      return;
+    }
+
+    const first = moveStatus.firstPerson;
+    const focus = cam.Focus.Position;
+    let base = cam.CFrame;
+
+    // Turning the view itself (kept): inverted look, gamepad sensitivity, aim assist.
+    if (lookBefore) {
+      const [y0, p0] = yawPitch(lookBefore);
+      const [y1, p1] = yawPitch(base.LookVector);
+      let dy = wrap(y1 - y0);
+      let dp = p1 - p0;
+      const pad = gamepadActive();
+      if (settings.invertY) dp = -dp;
+      if (pad) {
+        dy *= settings.sensitivity;
+        dp *= settings.sensitivity;
+      }
+      let yaw = y0 + dy;
+      let pitch = p0 + dp;
+      if (pad) {
+        const assist = assistFor(WEAPONS[weaponStatus.current]);
+        const target = assistTarget(base, assist.cone, assist.range, [character!, cam]);
+        if (target) {
+          // Friction: the view turns slower while it is over an enemy.
+          yaw = y0 + dy * (1 - assist.friction);
+          pitch = p0 + dp * (1 - assist.friction);
+          // Magnetism: a gentle pull toward them, stronger while the stick is moving.
+          const [ty, tp] = yawPitch(target.sub(base.Position).Unit);
+          const turning = math.abs(dy) + math.abs(dp) > 1e-4;
+          const pull = assist.magnet * dt * (turning ? 1 : 0.35);
+          yaw += math.clamp(wrap(ty - yaw), -pull, pull);
+          pitch += math.clamp(tp - pitch, -pull, pull);
+        }
+      }
+      pitch = math.clamp(pitch, -MAX_PITCH, MAX_PITCH);
+      if (math.abs(wrap(yaw - y1)) > 1e-5 || math.abs(pitch - p1) > 1e-5) {
+        const look = lookOf(yaw, pitch);
+        const dist = base.Position.sub(focus).Magnitude;
+        const pos = first ? base.Position : focus.sub(look.mul(dist));
+        base = CFrame.lookAt(pos, pos.add(look));
+        cam.CFrame = base;
+      }
+    }
+
+    // Shoulder: eased across when swapped.
+    if (!first) {
+      shoulderX += (SHOULDER_X * shoulder - shoulderX) * math.min(1, dt * 10);
+      hum.CameraOffset = new Vector3(shoulderX, hum.CameraOffset.Y, hum.CameraOffset.Z);
+    }
+
+    let pos = base.Position;
+    let rot = base.Rotation;
+
+    if (!first) {
+      // Wall collision: Roblox pulls the camera in at once (so it never shows through a wall);
+      // easing it back out stops it popping in and out along fences and barn walls.
+      const away = pos.sub(focus);
+      const d = away.Magnitude;
+      if (d > 1) {
+        if (smoothDist < 0 || d < smoothDist) smoothDist = d;
+        else smoothDist += (d - smoothDist) * math.min(1, dt * 4);
+        pos = focus.add(away.Unit.mul(smoothDist));
+      }
+      // A slight lag behind fast movement, caught up within a moment.
+      smoothRoot = smoothRoot ? smoothRoot.Lerp(root.Position, math.min(1, dt * 14)) : root.Position;
+      let lag = smoothRoot.sub(root.Position).mul(0.3 * motion);
+      if (lag.Magnitude > 2) lag = lag.Unit.mul(2);
+      pos = pos.add(lag);
+    } else smoothDist = -1;
+
+    // First/third person: blend from where the camera was instead of cutting.
+    if (first !== wasFirst) {
+      wasFirst = first;
+      blendFrom = lastFinal;
+      blendT = 0;
+    }
+    if (blendFrom && blendT < BLEND_SECONDS) {
+      blendT += dt;
+      const k = math.clamp(blendT / BLEND_SECONDS, 0, 1);
+      const e = k * k * (3 - 2 * k);
+      pos = blendFrom.Position.Lerp(pos, e);
+      rot = blendFrom.Rotation.Lerp(rot, e);
+    }
+
+    // Landing: a dip and a shake scaled by how fast the fall was.
+    if (v.Y - prevVy > 25 && prevVy < -30) {
+      dipVel -= landingDip(-prevVy) * 14 * motion;
+      shake(landingShake(-prevVy));
+    }
+    prevVy = v.Y;
+    dipVel += (-dip * 160 - dipVel * 18) * dt;
+    dip += dipVel * dt;
+    pos = pos.add(new Vector3(0, dip, 0));
+
+    // Tilt into slides and sharp turns.
+    const side = v.Dot(rot.RightVector);
+    const wantRoll = moveStatus.free || moveStatus.sliding ? tiltFor(side, moveStatus.sliding) * motion : 0;
+    roll += (wantRoll - roll) * math.min(1, dt * 6);
+
+    // Battle royale drop (8.16): high above the farm, pull the camera up and back for a map view.
+    const survival = state.GetAttribute('mode') === 'battle_royale';
+    let wantDrop = 0;
+    if (survival && !first && v.Y < -5) {
+      const params = new RaycastParams();
+      params.FilterType = Enum.RaycastFilterType.Exclude;
+      params.FilterDescendantsInstances = [character!];
+      const below = Workspace.Raycast(root.Position, new Vector3(0, -400, 0), params);
+      const h = below ? root.Position.Y - below.Position.Y : 400;
+      wantDrop = math.clamp((h - 50) / 80, 0, 1);
+    }
+    dropView += (wantDrop - dropView) * math.min(1, dt * 2);
+    if (dropView > 0.01) {
+      const flat = new Vector3(rot.LookVector.X, 0, rot.LookVector.Z);
+      const back = flat.Magnitude > 1e-3 ? flat.Unit : new Vector3(0, 0, -1);
+      const high = root.Position.sub(back.mul(40)).add(new Vector3(0, 55, 0));
+      const view = CFrame.lookAt(high, root.Position.add(back.mul(30)));
+      pos = pos.Lerp(view.Position, dropView);
+      rot = rot.Lerp(view.Rotation, dropView);
+    }
+
+    // Shake and jetpack rumble: small turns, noise-driven so they feel like a shudder, not jitter.
+    const t = os.clock();
+    const s = impulses.trauma * impulses.trauma * motion;
+    const rumble = moveStatus.thrusting ? 0.0035 * motion : 0;
+    const rx = (math.noise(t * 25, 1.3) * 0.06 * s) + math.noise(t * 40, 7.1) * rumble;
+    const ry = (math.noise(t * 25, 4.7) * 0.06 * s) + math.noise(t * 40, 9.9) * rumble;
+    const rz = math.noise(t * 25, 8.2) * 0.04 * s + roll;
+
+    let final = new CFrame(pos).mul(rot).mul(CFrame.Angles(rx, ry, rz));
+
+    // Never let the additions push the camera into a wall.
+    if (!first) {
+      const params = new RaycastParams();
+      params.FilterType = Enum.RaycastFilterType.Exclude;
+      params.FilterDescendantsInstances = [character!, cam];
+      const to = final.Position.sub(focus);
+      const hit = to.Magnitude > 0.1 ? Workspace.Raycast(focus, to, params) : undefined;
+      if (hit && hit.Instance.CanCollide)
+        final = new CFrame(hit.Position.sub(to.Unit.mul(0.5))).mul(final.Rotation);
+    }
+
+    // Hit-stop: hold the frame still for a moment.
+    if (impulses.hitStop > 0) {
+      frozen = frozen ?? lastFinal ?? final;
+      final = frozen;
+    } else frozen = undefined;
+
+    offset = cam.CFrame.Inverse().mul(final);
+    cam.CFrame = final;
+    applied = true;
+    lastFinal = final;
+  });
+}

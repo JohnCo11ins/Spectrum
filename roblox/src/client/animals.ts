@@ -178,7 +178,8 @@ class Tracked {
     let aimYaw: number;
     let aimPitch: number;
     const cam = Workspace.CurrentCamera;
-    if (this.local_ && cam) {
+    // Our own animal aims where we look, except while a scripted camera (intro, victory) circles it.
+    if (this.local_ && cam && cam.CameraType === Enum.CameraType.Custom) {
       move = moveStatus.sliding ? Move.Slide : moveStatus.thrusting ? Move.Jet : Move.Walk;
       aimYaw = yawOf(cam.CFrame.LookVector);
       aimPitch = math.asin(math.clamp(cam.CFrame.LookVector.Y, -1, 1));

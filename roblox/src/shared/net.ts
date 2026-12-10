@@ -19,6 +19,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Feed(text: string)                                        (kill feed and match news)
  *   Ammo(weapon: WeaponId, inMag: number, reloading: boolean) (to the shooter)
  *   Prop(what: 'break' | 'crack' | 'straw', at: Vector3, size: Vector3, color: Color3, kind: string) (to all)
+ *   Settings(settings: PlayerSettings) (to a player on joining; from the client when they change)
  */
 export const REMOTES = [
   'ChooseAnimal',
@@ -34,6 +35,7 @@ export const REMOTES = [
   'Loadout',
   'Tracer',
   'Prop',
+  'Settings',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 
@@ -62,10 +64,11 @@ export function remote(name: RemoteName): RemoteEvent {
  * Match state the HUD reads, replicated as attributes on ReplicatedStorage.MatchState so
  * there is nothing to sync by hand. Keys:
  *   mode (ModeId), phase (Phase), timeLeft (number), scores (string "a,b"),
- *   seed (number), weather (string),
+ *   seed (number), weather (string), biome, farm (the farm's name), farmHalf (half its width),
  *   zoneX, zoneZ, zoneR, zoneDps (battle royale), hillX, hillZ, hillHolder (king of the hill),
  *   egg0, egg1 (status), egg0Pos, egg1Pos (Vector3) (golden egg heist),
- *   winner (string, set when the match ends)
+ *   winner (string, set when the match ends), winnerTeam and winnerPlayer (team index or UserId, -1 if none),
+ *   clock, clockAt, clockRate, weather, weatherFrom, weatherAt (the sky: server/world/lighting.ts)
  * Character attributes AimPitch (radians), Move (0 walk, 1 jet, 2 slide, 3 air) and Weapon come from
  * the owner's Pose reports, so every client can animate every animal the same way.
  * Player attributes: Animal (AnimalId), Team (number), Score, Knockouts, KnockedOutBy (attacker's

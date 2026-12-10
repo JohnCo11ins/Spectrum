@@ -14,12 +14,17 @@ import { startFxGallery } from './fxgallery';
 import { startFoliage } from './foliage';
 import { startPropFx } from './propfx';
 import { startSky } from './sky';
+import { startSettings } from './settings';
+import { startCamera } from './camera';
+import { startCinema } from './cinema';
 
 // Cluckstorm client.
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Health, false);
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false);
 startSky();
+startSettings();
 startController();
+startCamera();
 startAnimals();
 startShowcase();
 startTags();
@@ -27,6 +32,7 @@ startWeapons();
 startAimArc();
 startHud();
 startKillCam();
+startCinema();
 startScreenFx();
 startObjectiveFx();
 startWorldFx();

@@ -14,6 +14,9 @@ const DOTS = 28;
 const STEP = 0.06; // seconds of flight between dots
 const ZOOM_FOV = 56;
 
+/** The aiming zoom: how far in (0..1) and to what field of view. */
+export const aimZoom = { amount: 0, fov: ZOOM_FOV };
+
 const player = Players.LocalPlayer;
 
 /** Lobbed exploding weapons get the arc; they and the railgun get the zoom. */
@@ -61,7 +64,6 @@ export function startAimArc(): void {
   rim.Parent = folder;
 
   let zoom = 0;
-  let baseFov: number | undefined;
 
   RunService.RenderStepped.Connect((dt) => {
     const cam = Workspace.CurrentCamera;
@@ -73,14 +75,11 @@ export function startAimArc(): void {
       held && !pickerStatus.open && zooms(WEAPONS[weaponStatus.current]) && hum !== undefined && hum.Health > 0;
 
     // A gentle zoom while aiming, eased in and out. The picker owns the camera while it's open.
-    if (cam && !pickerStatus.open) {
-      if (zoom === 0 && aiming) baseFov = cam.FieldOfView;
+    // client/camera.ts owns the field of view and blends this zoom in.
+    if (!pickerStatus.open) {
       zoom = math.clamp(zoom + (aiming ? dt : -dt) * 6, 0, 1);
-      if (baseFov !== undefined) {
-        const e = zoom * zoom * (3 - 2 * zoom);
-        cam.FieldOfView = baseFov + ((weaponStatus.current === 'PeaRailgun' ? 30 : ZOOM_FOV) - baseFov) * e;
-        if (zoom === 0) baseFov = undefined;
-      }
+      aimZoom.amount = zoom * zoom * (3 - 2 * zoom);
+      aimZoom.fov = weaponStatus.current === 'PeaRailgun' ? 30 : ZOOM_FOV;
     }
 
     const aim = aiming && lobbed(WEAPONS[weaponStatus.current]) ? aimRay() : undefined;

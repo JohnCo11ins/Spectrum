@@ -6,6 +6,8 @@ import { blast, shotPart, shotHit, tracer } from './arsenalfx';
 import { pickerStatus } from './pickerStage';
 import { muzzleFlash, muzzlePoint } from './weaponfx';
 import { startle } from './worldfx';
+import { shake } from './camshake';
+import { SHAKE } from 'shared/camerafeel';
 
 /**
  * Firing and weapon effects on the client. The shot is drawn the moment you click and the
@@ -61,7 +63,6 @@ interface Visual extends Flight {
 const visuals: Visual[] = [];
 let nextFire = 0;
 let triggerHeld = false;
-let shake = 0;
 
 function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, target?: Player): void {
   const def = WEAPONS[id];
@@ -99,7 +100,7 @@ function splat(at: Vector3, id: WeaponId): void {
   const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
   if (root) {
     const d = root.Position.sub(at).Magnitude;
-    if (d < r * 4) shake = math.max(shake, (1 - d / (r * 4)) * (r > 14 ? 0.9 : 0.6));
+    if (d < r * 4) shake((1 - d / (r * 4)) * (r > 14 ? SHAKE.bigSplat : SHAKE.nearSplat));
   }
 }
 
@@ -161,6 +162,7 @@ function tryFire(): void {
   const shots = math.min(def.burst ?? 1, left);
   weaponStatus.ammo.set(id, left - shots);
   fireRemote.FireServer(id, aim.origin, aim.dir);
+  shake(SHAKE.ownShot * math.clamp(def.directDamage / 30, 0.6, 2));
   for (let i = 0; i < shots; i++) {
     if (i === 0) {
       shootLocal(def);
@@ -274,7 +276,7 @@ export function startWeapons(): void {
     }
     if (victim === player.UserId) {
       weaponStatus.hurt = 0.4;
-      shake = math.max(shake, 0.25);
+      shake(SHAKE.hurt);
     }
   });
 
@@ -320,15 +322,5 @@ export function startWeapons(): void {
     stepVisuals(dt);
     weaponStatus.hitmarker = math.max(0, weaponStatus.hitmarker - dt);
     weaponStatus.hurt = math.max(0, weaponStatus.hurt - dt);
-    if (shake > 0) {
-      const cam = Workspace.CurrentCamera;
-      if (cam) {
-        const s = shake * 0.03;
-        cam.CFrame = cam.CFrame.mul(
-          CFrame.Angles((math.random() - 0.5) * s, (math.random() - 0.5) * s, 0),
-        );
-      }
-      shake = math.max(0, shake - dt * 2);
-    }
   });
 }

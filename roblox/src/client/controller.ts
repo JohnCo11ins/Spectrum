@@ -269,8 +269,9 @@ class Controller {
         );
         root.AssemblyLinearVelocity = v.add(new Vector3(a.x, a.y, a.z).mul(dt));
       }
-    } else {
-      // Shift-lock style: the animal faces the camera so aiming is natural.
+    } else if (!cam || cam.CameraType === Enum.CameraType.Custom) {
+      // Shift-lock style: the animal faces the camera so aiming is natural. Not while a scripted
+      // camera (intro, victory) is circling, or the animal would spin to keep its back to it.
       root.CFrame = new CFrame(root.Position).mul(facing);
     }
 

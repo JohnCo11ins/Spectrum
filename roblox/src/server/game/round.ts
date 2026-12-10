@@ -149,7 +149,11 @@ export class Rounds {
     this.state.SetAttribute('seed', seed);
     this.sky.start(this.plan, this.mode.id, this.mode.timeLimit);
     this.state.SetAttribute('biome', this.plan.biome);
+    this.state.SetAttribute('farm', this.plan.name);
+    this.state.SetAttribute('farmHalf', this.plan.half);
     this.state.SetAttribute('winner', '');
+    this.state.SetAttribute('winnerTeam', -1);
+    this.state.SetAttribute('winnerPlayer', -1);
     for (const p of Players.GetPlayers()) this.admit(p);
     this.publish();
     this.broadcast(`${this.mode.name}: ${this.mode.tagline}`);
@@ -593,6 +597,8 @@ export class Rounds {
               : `${w?.DisplayName ?? 'Someone'} wins!`;
         }
         this.state.SetAttribute('winner', text);
+        this.state.SetAttribute('winnerTeam', e.winnerTeam);
+        this.state.SetAttribute('winnerPlayer', e.winnerPlayer);
         this.broadcast(text);
         this.publish();
       }

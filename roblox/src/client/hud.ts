@@ -7,6 +7,8 @@ import { moveStatus } from './controller';
 import { CombatFeedback } from './feedback';
 import { PickerStage } from './pickerStage';
 import { weaponStatus } from './weapons';
+import { settingsStatus } from './settings';
+import { cinemaStatus } from './cinema';
 
 /**
  * The HUD, built in code: mode and clock with scores up top, the objective line under it,
@@ -759,7 +761,7 @@ export function startHud(): void {
       picker.Visible = forced;
     }
     stage.setOpen(picker.Visible);
-    gui.Enabled = !picker.Visible;
+    gui.Enabled = !picker.Visible && !cinemaStatus.titleCard;
     hint.Visible = (!alive && !picker.Visible && phase === 'live') || (barnStart && phase === 'countdown' && !picker.Visible);
     hint.Text =
       barnStart && phase === 'countdown'
@@ -768,9 +770,9 @@ export function startHud(): void {
     if (picker.Visible)
       layoutPicker(character?.GetAttribute('Animal') as AnimalId | undefined, myTeam, alive && phase === 'live');
     pickerWasOpen = picker.Visible;
-    UserInputService.MouseBehavior = picker.Visible
-      ? Enum.MouseBehavior.Default
-      : Enum.MouseBehavior.LockCenter;
-    UserInputService.MouseIconEnabled = picker.Visible;
+    // Menus (the picker, settings) and free-look spectating need the mouse free.
+    const freeMouse = picker.Visible || settingsStatus.open;
+    UserInputService.MouseBehavior = freeMouse ? Enum.MouseBehavior.Default : Enum.MouseBehavior.LockCenter;
+    UserInputService.MouseIconEnabled = freeMouse;
   });
 }

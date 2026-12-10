@@ -39,4 +39,7 @@ const luauMath = {
   clamp: (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x)),
 };
 (globalThis as unknown as { math: typeof luauMath }).math = luauMath;
+// roblox-ts's typeIs, for the Luau types the shared rules check.
+(globalThis as unknown as { typeIs: (v: unknown, t: string) => boolean }).typeIs = (v, t) =>
+  t === 'table' ? typeof v === 'object' && v !== null : typeof v === t;
 export {};
