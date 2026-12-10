@@ -79,6 +79,9 @@ export function dressBases(plan: FarmPlan, homeBarns: boolean): void {
   folder.Name = 'TeamBases';
   folder.Parent = Workspace;
   plan.flagBases.forEach((base, team) => {
+    // The egg mode's homes are the big team barns, already dressed in the team colour inside:
+    // poles and bunting there only clutter the egg's stage.
+    if (homeBarns) return;
     const color = TEAM_COLORS[team];
     const home = new Instance('Model');
     home.Name = `Base${team}`;

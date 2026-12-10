@@ -166,8 +166,8 @@ function homeBarn(b: Builder, team: number, drop: number, step: number): void {
   const runner = b.part(new Vector3(8, 0.1, -front - 8), new CFrame(0, 0.45, front / 2 - 4), col, Enum.Material.Fabric);
   runner.CanCollide = false;
 
-  // The egg stage: a round plank stage on a ring of hay bales, a gold rim, a glowing pad,
-  // four posts with the team's pennants strung between them.
+  // The egg stage: a round plank stage on a ring of hay bales, a gold rim and a glowing pad.
+  // Kept bare on purpose, so nothing crowds the egg.
   const stage = HOME_BARN.stage;
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * math.pi * 2;
@@ -178,21 +178,6 @@ function homeBarn(b: Builder, team: number, drop: number, step: number): void {
   const pad = b.part(new Vector3(0.3, 9, 9), new CFrame(0, stage + 0.45, 0).mul(UP), C.gold, Enum.Material.Neon, 'Cylinder');
   pad.Transparency = 0.3;
   CollectionService.AddTag(pad, 'EggBase');
-  const posts: Vector3[] = [];
-  for (const [px, pz] of [[-8, -8], [8, -8], [8, 8], [-8, 8]]) {
-    b.part(new Vector3(0.8, 12, 0.8), new CFrame(px, stage + 6, pz), C.darkWood, Enum.Material.Wood);
-    b.part(new Vector3(1.4, 1.4, 1.4), new CFrame(px, stage + 12.4, pz), C.gold, Enum.Material.Metal, 'Ball');
-    posts.push(new Vector3(px, stage + 11.5, pz));
-  }
-  for (let i = 0; i < 4; i++) {
-    const a = posts[i];
-    const c = posts[(i + 1) % 4];
-    for (let k = 1; k <= 5; k++) {
-      const at = a.Lerp(c, k / 6).sub(new Vector3(0, math.sin((k / 6) * math.pi) * 1.5, 0));
-      const flag = b.part(new Vector3(0.1, 1.4, 1.1), new CFrame(at).mul(CFrame.lookAt(Vector3.zero, c.sub(a)).Rotation).mul(CFrame.Angles(0, math.pi / 2, 0)), k % 2 === 0 ? C.trim : col, Enum.Material.Fabric, 'Wedge');
-      flag.CanCollide = false;
-    }
-  }
 }
 
 /** Build every prop in the plan into Workspace.Farm (replacing the last farm). */
