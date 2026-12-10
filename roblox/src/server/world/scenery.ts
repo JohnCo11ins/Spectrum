@@ -1,5 +1,6 @@
 import { CollectionService, Workspace } from '@rbxts/services';
 import { TREE, fieldPoint, heightAt, waterLevel, type Biome, type FarmPlan, type Field, type Prop } from 'shared/mapgen';
+import { Rng } from 'shared/rng';
 import { Builder, C, UP } from './builder';
 import { breakable } from './kits';
 import { terrainExtent } from './terrain';
@@ -550,6 +551,53 @@ export function buildScenery(plan: FarmPlan, folder: Folder): void {
   });
 
   buildBackdrop(folder, plan, season);
+  if (plan.biome !== 'winter') buildPuddles(nature, plan);
+}
+
+/**
+ * Puddles in flat spots on the tracks (plan 7.10): built every round but invisible; clients fade them in as
+ * the rain sets in (client/sky.ts), so a storm that rolls in mid-round leaves them too.
+ */
+function buildPuddles(parent: Instance, plan: FarmPlan): void {
+  const m = model(parent, 'Puddles');
+  const rng = new Rng(plan.seed + 31);
+  let made = 0;
+  // On the dirt tracks, where grass won't hide them.
+  const spots = plan.paths.reduce<{ x: number; z: number }[]>((all, path) => [...all, ...path], []);
+  if (spots.size() === 0) return;
+  for (let i = 0; i < 400 && made < 40; i++) {
+    const s = spots[rng.int(0, spots.size() - 1)];
+    const x = s.x + rng.range(-2.5, 2.5);
+    const z = s.z + rng.range(-2.5, 2.5);
+    if (waterLevel(plan, x, z) !== undefined) continue;
+    // Clear of buildings, cover and the egg pads.
+    let clear = true;
+    for (const q of [...plan.props, ...plan.flagBases]) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 16 * 16) clear = false;
+    if (!clear) continue;
+    // Only on nearly level ground (from the plan: the terrain may still be filling in).
+    const h = heightAt(plan, x, z);
+    let flat = true;
+    for (const [dx, dz] of [[4, 0], [-4, 0], [0, 4], [0, -4]])
+      if (math.abs(heightAt(plan, x + dx, z + dz) - h) > 0.35) flat = false;
+    if (!flat) continue;
+    const p = new Instance('Part');
+    p.Name = 'Puddle';
+    p.Shape = Enum.PartType.Cylinder;
+    p.Anchored = true;
+    p.CanCollide = false;
+    p.CanQuery = false;
+    p.CanTouch = false;
+    p.CastShadow = false;
+    p.Material = Enum.Material.SmoothPlastic;
+    p.Color = Color3.fromRGB(62, 70, 80);
+    p.Reflectance = 0.35;
+    p.Transparency = 1;
+    p.Size = new Vector3(0.12, rng.range(5, 12), rng.range(4, 9));
+    p.CFrame = new CFrame(new Vector3(x, h + 0.1, z)).mul(CFrame.Angles(0, rng.range(0, math.pi), 0)).mul(UP);
+    CollectionService.AddTag(p, 'Puddle');
+    p.Parent = m;
+    made++;
+  }
 }
 
 export function seasonOf(plan: FarmPlan): Season {

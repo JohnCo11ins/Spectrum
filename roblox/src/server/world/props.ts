@@ -2,7 +2,7 @@ import { CollectionService, Workspace } from '@rbxts/services';
 import { BALE, HOME_BARN, TREE, heightAt, homeBarnFloor, homeBarnPoint, type FarmPlan, type Prop } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
 import { Builder, C, UP } from './builder';
-import { arch, bales, barn, beehive, clutter, combine, coop, farLod, farmhouse, fence, greenhouse, hillMound, scarecrow, silo, tractor, truck, windmill } from './kits';
+import { arch, bales, lamp, snowRoofs, barn, beehive, clutter, combine, coop, farLod, farmhouse, fence, greenhouse, hillMound, scarecrow, silo, tractor, truck, windmill } from './kits';
 import { buildScenery, clearBaseplate, seasonOf, tree } from './scenery';
 
 /**
@@ -47,6 +47,8 @@ function homeBarn(b: Builder, team: number, drop: number, step: number): void {
   const banner = b.part(new Vector3(door - 4, 4, 0.4), new CFrame(0, doorHeight + 3.4, front - t - 0.4), col, Enum.Material.Fabric);
   banner.CanCollide = false;
   b.part(new Vector3(0.6, 7, 7), new CFrame(0, h + 6, front - t - 0.2).mul(CFrame.Angles(0, math.pi / 2, 0)).mul(UP), C.darkWood, Enum.Material.Wood, 'Cylinder');
+  // Lanterns inside, lit all day so the barn isn't pitch black (7.17).
+  for (const z of [mid - d / 4, mid + d / 4]) lamp(b, new CFrame(0, h - 3, z), 36).SetAttribute('Indoor', true);
   // Gambrel roof, front and back gables closed.
   for (const side of [-1, 1]) {
     b.part(new Vector3(d + 6, 12, w / 4 + 2), new CFrame(side * (w / 2 - w / 8 + 1), h + 6, mid).mul(CFrame.Angles(0, (-side * math.pi) / 2, 0)), C.roof, Enum.Material.Slate, 'Wedge');
@@ -200,6 +202,7 @@ export function buildProps(plan: FarmPlan): Folder {
     index++;
   }
   buildScenery(plan, folder);
+  if (plan.biome === 'winter') snowRoofs(folder);
   // Where the background sheep, goats and ducks graze (clients bring them to life).
   const pastures = new Instance('Folder');
   pastures.Name = 'Pastures';
@@ -264,8 +267,9 @@ function clearInside(p: Prop, origin: CFrame): void {
   };
   const r = room[p.kind];
   if (!r) return;
-  // From a little under the floor, so grass can't grow up through the boards.
-  Workspace.Terrain.FillBlock(origin.mul(new CFrame(r[0].add(new Vector3(0, -0.5, 0)))), r[1], Enum.Material.Air);
+  // From well under the floor (terrain is cut in 4-stud cells), so no ground or grass shows
+  // through the boards.
+  Workspace.Terrain.FillBlock(origin.mul(new CFrame(r[0].add(new Vector3(0, -2, 0)))), r[1].add(new Vector3(0, 3, 0)), Enum.Material.Air);
 }
 
 /** Sit buildings on the lowest corner of their footprint so they never float on a slope. */

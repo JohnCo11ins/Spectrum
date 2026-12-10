@@ -58,7 +58,7 @@ function hay(p: BasePart): BasePart {
 }
 
 /** A lantern or lamp that lights at dusk. */
-function lamp(b: Builder, at: CFrame, range = 26, size = new Vector3(1.2, 1.6, 1.2), spot?: Vector3): BasePart {
+export function lamp(b: Builder, at: CFrame, range = 26, size = new Vector3(1.2, 1.6, 1.2), spot?: Vector3): BasePart {
   const glow = ghost(b.part(size, at, K.lampGlow, Enum.Material.Glass));
   const light = spot ? new Instance('SpotLight') : new Instance('PointLight');
   light.Color = K.lampGlow;
@@ -116,6 +116,40 @@ export function farLod(model: Model): void {
   model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic;
   // Only settable where the engine allows it from scripts; without it buildings simply stream.
   pcall(() => (model.LevelOfDetail = Enum.ModelLevelOfDetail.StreamingMesh));
+}
+
+/**
+ * Winter: a layer of snow on every slate roof in `root` (plan 7.12), along a wedge's slope or on
+ * a flat block's top. Cosmetic only: shots and feet go to the roof under it.
+ */
+export function snowRoofs(root: Instance): void {
+  for (const p of root.GetDescendants()) {
+    if (!p.IsA('BasePart') || p.Material !== Enum.Material.Slate) continue;
+    let at: CFrame;
+    let size: Vector3;
+    if (p.IsA('WedgePart')) {
+      // The slope runs from the low -Z edge up to the tall +Z face; its normal leans to -Z.
+      const s = p.Size;
+      const n = new Vector3(0, s.Z, -s.Y).Unit;
+      at = p.CFrame.mul(CFrame.fromMatrix(n.mul(0.25), new Vector3(1, 0, 0), n));
+      size = new Vector3(s.X, 0.5, math.sqrt(s.Y * s.Y + s.Z * s.Z));
+    } else if (p.IsA('Part') && p.Shape === Enum.PartType.Block && p.CFrame.UpVector.Y > 0.7) {
+      at = p.CFrame.mul(new CFrame(0, p.Size.Y / 2 + 0.25, 0));
+      size = new Vector3(p.Size.X, 0.5, p.Size.Z);
+    } else continue;
+    const snow = new Instance('Part');
+    snow.Name = 'RoofSnow';
+    snow.Anchored = true;
+    snow.CanCollide = false;
+    snow.CanQuery = false;
+    snow.CanTouch = false;
+    snow.Material = Enum.Material.Snow;
+    snow.Color = Color3.fromRGB(240, 244, 250);
+    snow.Size = size;
+    snow.CFrame = at;
+    snow.TopSurface = Enum.SurfaceType.Smooth;
+    snow.Parent = p.Parent;
+  }
 }
 
 /** A gambrel (barn) roof over a w by d box whose walls stop at h. Returns the roof faces. */
@@ -234,7 +268,7 @@ export function barn(b: Builder, size: number, seed: number): void {
   for (let i = 0; i < 3; i++) {
     const z = -d / 2 + d / 4 + (i * d) / 4;
     ghost(b.part(new Vector3(0.15, 4, 0.15), new CFrame(0, h - 2, z), C.darkWood));
-    lamp(b, new CFrame(0, h - 4.8, z));
+    lamp(b, new CFrame(0, h - 4.8, z), 34).SetAttribute('Indoor', true);
   }
   // An outside lamp over each doorway.
   for (const face of [-1, 1]) lamp(b, new CFrame(0, y0 + doorH + 2.5, face * (d / 2 + 1.2)), 30, new Vector3(1.4, 1, 1.4), new Vector3(0, -1, 0));
