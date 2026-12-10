@@ -737,7 +737,8 @@ export function startHud(): void {
     }
     ammoHint.Visible = low;
     feedback.step(dt, w.id, alive);
-    hurt.BackgroundTransparency = 1 - weaponStatus.hurt * 0.5;
+    // The hurt flash is drawn by screenfx.ts now (a vignette and yolk drips).
+    hurt.BackgroundTransparency = 1;
 
     // Picker shows itself between lives and before the match; the mouse is free while it's open.
     // Between lives the kill cam keeps the screen; Tab still opens the picker.

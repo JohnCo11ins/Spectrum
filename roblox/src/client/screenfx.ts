@@ -1,0 +1,167 @@
+import { Players, RunService } from '@rbxts/services';
+import { moveStatus } from './controller';
+import { fxScale } from './fxbudget';
+import { pickerStatus } from './pickerStage';
+
+/**
+ * Effects drawn on the screen itself (plan 4.07, 4.21, 4.22):
+ * - wind streaks round the edges when moving very fast,
+ * - a soft warm vignette and yolk drips running down from the top when hurt (instead of a
+ *   flat red flash),
+ * - a red heartbeat pulse at the edges when health is low.
+ */
+const player = Players.LocalPlayer;
+const STREAKS = 18;
+
+function edge(parent: Instance, side: 'top' | 'bottom' | 'left' | 'right'): Frame {
+  const f = new Instance('Frame');
+  f.BorderSizePixel = 0;
+  f.BackgroundColor3 = new Color3(1, 1, 1);
+  const vertical = side === 'left' || side === 'right';
+  f.Size = vertical ? new UDim2(0.22, 0, 1, 0) : new UDim2(1, 0, 0.22, 0);
+  f.AnchorPoint = new Vector2(side === 'right' ? 1 : 0, side === 'bottom' ? 1 : 0);
+  f.Position = new UDim2(side === 'right' ? 1 : 0, 0, side === 'bottom' ? 1 : 0, 0);
+  const g = new Instance('UIGradient');
+  g.Rotation = side === 'top' ? 90 : side === 'bottom' ? -90 : side === 'left' ? 0 : 180;
+  g.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0), new NumberSequenceKeypoint(1, 1)]);
+  g.Parent = f;
+  f.Parent = parent;
+  return f;
+}
+
+interface Drip {
+  frame: Frame;
+  t: number;
+  life: number;
+  x: number;
+  fall: number;
+}
+
+export function startScreenFx(): void {
+  const gui = new Instance('ScreenGui');
+  gui.Name = 'CluckstormScreenFx';
+  gui.IgnoreGuiInset = true;
+  gui.ResetOnSpawn = false;
+  gui.DisplayOrder = 1;
+  gui.Parent = player.WaitForChild('PlayerGui');
+
+  const edges = (['top', 'bottom', 'left', 'right'] as const).map((s) => edge(gui, s));
+
+  // Wind streaks: thin bars pointing in towards the middle.
+  const streaks: { f: Frame; a: number; r: number; len: number; speed: number }[] = [];
+  for (let i = 0; i < STREAKS; i++) {
+    const f = new Instance('Frame');
+    f.BorderSizePixel = 0;
+    f.BackgroundColor3 = new Color3(1, 1, 1);
+    f.AnchorPoint = new Vector2(0.5, 0.5);
+    f.BackgroundTransparency = 1;
+    f.Parent = gui;
+    streaks.push({ f, a: (i / STREAKS) * math.pi * 2 + math.random() * 0.3, r: math.random(), len: 0, speed: 0.8 + math.random() });
+  }
+
+  const drips: Drip[] = [];
+  const dripFrames: Frame[] = [];
+  const addDrips = (n: number) => {
+    for (let i = 0; i < n; i++) {
+      let f = dripFrames.pop();
+      if (!f) {
+        f = new Instance('Frame');
+        f.BorderSizePixel = 0;
+        f.AnchorPoint = new Vector2(0.5, 1);
+        const c = new Instance('UICorner');
+        c.CornerRadius = new UDim(1, 0);
+        c.Parent = f;
+        const g = new Instance('UIGradient');
+        g.Rotation = 90;
+        g.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0.7), new NumberSequenceKeypoint(1, 0.05)]);
+        g.Parent = f;
+        f.Parent = gui;
+      }
+      f.BackgroundColor3 = math.random() < 0.7 ? Color3.fromRGB(255, 190, 40) : Color3.fromRGB(255, 248, 230);
+      f.Visible = true;
+      drips.push({ frame: f, t: 0, life: 1 + math.random() * 0.6, x: 0.08 + math.random() * 0.84, fall: 0.25 + math.random() * 0.35 });
+    }
+  };
+
+  let hurt = 0;
+  let health = 1;
+  let lastHealth = -1;
+  let watched: Humanoid | undefined;
+  const watch = (character: Model) => {
+    const hum = character.WaitForChild('Humanoid', 10) as Humanoid | undefined;
+    if (!hum) return;
+    watched = hum;
+    lastHealth = hum.Health;
+    hum.HealthChanged.Connect((h) => {
+      if (hum !== watched) return;
+      const lost = lastHealth - h;
+      lastHealth = h;
+      if (lost <= 0 || h <= 0) return;
+      const share = lost / math.max(hum.MaxHealth, 1);
+      hurt = math.min(1, hurt + 0.35 + share * 2);
+      if (fxScale() >= 0.5) addDrips(math.clamp(math.floor(share * 12), 1, 4));
+    });
+  };
+  if (player.Character) task.spawn(watch, player.Character);
+  player.CharacterAdded.Connect((c) => watch(c));
+
+  let beat = 0;
+  RunService.RenderStepped.Connect((dt) => {
+    const hidden = pickerStatus.open;
+    gui.Enabled = !hidden;
+    health = watched && watched.Health > 0 ? watched.Health / math.max(watched.MaxHealth, 1) : 1;
+
+    // Hurt and heartbeat share the edges: warm yolk-orange for a hit, red for the pulse.
+    hurt = math.max(0, hurt - dt * 1.6);
+    let pulse = 0;
+    if (health < 0.3) {
+      beat = (beat + dt * (1.1 + (0.3 - health) * 3)) % 1;
+      // Lub-dub: two quick beats then a rest.
+      const p1 = math.max(0, 1 - math.abs(beat - 0.08) * 12);
+      const p2 = math.max(0, 1 - math.abs(beat - 0.3) * 14) * 0.7;
+      pulse = (p1 + p2) * (0.55 + (0.3 - health) * 1.5);
+    }
+    const strength = math.clamp(math.max(hurt * 0.75, pulse), 0, 0.85);
+    const color = hurt * 0.75 >= pulse ? Color3.fromRGB(255, 120, 40) : Color3.fromRGB(220, 30, 30);
+    for (const e of edges) {
+      e.BackgroundColor3 = color;
+      e.BackgroundTransparency = 1 - strength;
+    }
+
+    // Wind streaks above about 70 studs/s.
+    const fast = math.clamp((moveStatus.speed - 70) / 70, 0, 1) * (fxScale() >= 0.5 ? 1 : 0);
+    const size = gui.AbsoluteSize;
+    for (const s of streaks) {
+      s.r -= dt * s.speed * (0.6 + fast);
+      if (s.r < 0) {
+        s.r = 1;
+        s.a = math.random() * math.pi * 2;
+        s.len = 40 + math.random() * 90;
+      }
+      const reach = 0.42 + s.r * 0.25;
+      const x = size.X / 2 + math.cos(s.a) * size.X * reach;
+      const y = size.Y / 2 + math.sin(s.a) * size.Y * reach;
+      s.f.Position = UDim2.fromOffset(x, y);
+      s.f.Size = UDim2.fromOffset(s.len * (0.5 + fast), 2);
+      s.f.Rotation = math.deg(s.a);
+      s.f.BackgroundTransparency = 1 - fast * 0.55 * math.sin(s.r * math.pi);
+    }
+
+    // Yolk drips: run down from the top edge and fade.
+    for (let i = drips.size() - 1; i >= 0; i--) {
+      const d = drips[i];
+      d.t += dt;
+      const k = d.t / d.life;
+      if (k >= 1) {
+        d.frame.Visible = false;
+        dripFrames.push(d.frame);
+        drips.remove(i);
+        continue;
+      }
+      const len = 30 + k * size.Y * d.fall;
+      d.frame.Size = UDim2.fromOffset(14, len);
+      d.frame.Position = new UDim2(d.x, 0, 0, len);
+      d.frame.BackgroundTransparency = k > 0.6 ? (k - 0.6) / 0.4 : 0.1;
+    }
+  });
+}
