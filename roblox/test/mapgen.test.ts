@@ -24,7 +24,7 @@ describe('farm generator', () => {
         expect(Math.abs(x.z)).toBeLessThan(p.half);
       }
       expect(p.clock).toBeGreaterThan(5);
-      expect(p.clock).toBeLessThan(19);
+      expect(p.clock).toBeLessThan(21);
     }
   });
 

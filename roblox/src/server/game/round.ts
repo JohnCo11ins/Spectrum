@@ -22,7 +22,7 @@ import {
   type ZoneCircle,
   type ZoneStage,
 } from 'shared/zone';
-import { applyLighting } from '../world/lighting';
+import { SkyClock } from '../world/lighting';
 import { buildProps } from '../world/props';
 import { buildTerrain } from '../world/terrain';
 import { ANIMAL_IDS } from 'shared/animals';
@@ -48,6 +48,7 @@ export class Rounds {
   private rng = new Rng(1);
   private modeIndex = 0;
   private readonly state = matchState();
+  private readonly sky = new SkyClock(this.state);
   private readonly feed = remote('Feed');
   private readonly guard = new MoveGuard();
   private readonly combat: Combat;
@@ -138,7 +139,6 @@ export class Rounds {
     buildProps(this.plan);
     // Until there are enough players to count down, nobody is shut in a home barn.
     if (Players.GetPlayers().size() < this.mode.minPlayers) this.swingDoors(true);
-    applyLighting(this.plan.clock, this.plan.weather);
     this.combat.clear();
     this.match = new Match(this.mode);
     this.clearObjectives();
@@ -147,7 +147,7 @@ export class Rounds {
     this.state.SetAttribute('modeName', this.mode.name);
     this.state.SetAttribute('tagline', this.mode.tagline);
     this.state.SetAttribute('seed', seed);
-    this.state.SetAttribute('weather', this.plan.weather);
+    this.sky.start(this.plan, this.mode.id, this.mode.timeLimit);
     this.state.SetAttribute('biome', this.plan.biome);
     this.state.SetAttribute('winner', '');
     for (const p of Players.GetPlayers()) this.admit(p);
@@ -429,6 +429,7 @@ export class Rounds {
 
   private stepObjectives(dt: number): void {
     if (this.match.phase !== 'live') return;
+    this.sky.step(dt, this.zone !== undefined && this.zone.stage >= this.zoneStages.size() - 2);
     if (this.zone) {
       this.zone = stepZone(this.zone, this.zoneStages, dt, this.plan.half);
       this.placeZoneWall();
