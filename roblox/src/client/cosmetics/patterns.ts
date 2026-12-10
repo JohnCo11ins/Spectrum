@@ -43,6 +43,7 @@ const painted = new Map<string, SurfaceAppearance>();
 const wanted = new Map<MeshPart, string>();
 const pending = new Map<string, ((sa?: SurfaceAppearance) => void)[]>();
 let unavailable = false;
+const otherMaps = new Map<AnimalId, Record<string, Content>>();
 
 function hash(x: number, y: number): number {
   const n = math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -121,14 +122,25 @@ function paint(source: SurfaceAppearance, animal: AnimalId, id: string): Surface
     image.WritePixelsBuffer(new Vector2(0, y0), new Vector2(w, n), buf);
     task.wait();
   }
-  const [made, sa] = pcall(() =>
-    AssetService.CreateSurfaceAppearanceAsync({
-      ColorMap: Content.fromObject(image),
-      NormalMap: source.NormalMapContent,
-      MetalnessMap: source.MetalnessMapContent,
-      RoughnessMap: source.RoughnessMapContent,
-    }),
-  );
+  // Every map of a made-up skin must be an editable image: the animal's other maps are loaded
+  // once and shared by all its colourways.
+  let maps = otherMaps.get(animal);
+  if (!maps) {
+    maps = {};
+    for (const [key, content] of [
+      ['NormalMap', source.NormalMapContent],
+      ['MetalnessMap', source.MetalnessMapContent],
+      ['RoughnessMap', source.RoughnessMapContent],
+    ] as const) {
+      if (content.SourceType === Enum.ContentSourceType.None) continue;
+      const [got, img] = pcall(() => AssetService.CreateEditableImageAsync(content));
+      if (got && img) maps[key] = Content.fromObject(img);
+    }
+    otherMaps.set(animal, maps);
+  }
+  const options: Record<string, Content> = { ColorMap: Content.fromObject(image) };
+  for (const [k, v] of pairs(maps)) options[k] = v;
+  const [made, sa] = pcall(() => AssetService.CreateSurfaceAppearanceAsync(options));
   if (!made || !sa) {
     unavailable = true;
     return undefined;
