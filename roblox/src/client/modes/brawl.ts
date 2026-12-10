@@ -13,22 +13,53 @@ import { deco, modeId } from './kit';
  */
 const GOLD = Color3.fromRGB(255, 200, 50);
 
+const VELVET = Color3.fromRGB(150, 24, 40);
+const FUR = Color3.fromRGB(246, 240, 228);
+const GEMS = [Color3.fromRGB(225, 35, 60), Color3.fromRGB(40, 120, 255), Color3.fromRGB(40, 190, 110)];
+
+/** One crown part, placed by its offset from the crown's centre each frame. */
+function piece(m: Model, size: Vector3, color: Color3, material: Enum.Material, offset: CFrame, shape?: Enum.PartType): Part {
+  const p = deco(m, size, color, material, shape);
+  p.SetAttribute('Offset', offset);
+  if (material === Enum.Material.Metal) p.Reflectance = 0.25;
+  return p;
+}
+
+/**
+ * A storybook crown: a red velvet cap inside a gold band, white fur round the bottom, eight
+ * gold points (tall and short in turn) with pearls, gems set round the band and a gold orb on top.
+ */
 function buildCrown(): Model {
   const m = new Instance('Model');
   m.Name = 'LeaderCrown';
-  const band = deco(m, new Vector3(0.9, 2.6, 2.6), GOLD, Enum.Material.Metal, Enum.PartType.Cylinder);
-  band.Reflectance = 0.3;
-  band.SetAttribute('Offset', CFrame.Angles(0, 0, math.pi / 2));
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * math.pi * 2;
-    const spike = deco(m, new Vector3(0.45, 1.1, 0.45), GOLD, Enum.Material.Metal);
-    spike.Reflectance = 0.3;
-    spike.SetAttribute('Offset', new CFrame(math.cos(a) * 1.15, 0.8, math.sin(a) * 1.15));
-    const ball = deco(m, new Vector3(0.45, 0.45, 0.45), GOLD, Enum.Material.Metal, Enum.PartType.Ball);
-    ball.SetAttribute('Offset', new CFrame(math.cos(a) * 1.15, 1.45, math.sin(a) * 1.15));
-    const gem = deco(m, new Vector3(0.4, 0.4, 0.2), i % 2 === 0 ? Color3.fromRGB(220, 40, 60) : Color3.fromRGB(60, 140, 255), Enum.Material.Neon);
-    gem.SetAttribute('Offset', CFrame.Angles(0, -a + math.pi / 2, 0).mul(new CFrame(0, 0, -1.32)));
+  const R = 1.05;
+  const metal = Enum.Material.Metal;
+  // The band, in flat gold segments round the head.
+  const band = piece(m, new Vector3(0.1, 0.1, 0.1), GOLD, metal, new CFrame());
+  band.Transparency = 1;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * math.pi * 2;
+    const at = CFrame.Angles(0, -a, 0).mul(new CFrame(R, 0, 0));
+    piece(m, new Vector3(0.12, 0.62, 0.44), GOLD, metal, at);
+    // White fur rolled round the bottom edge.
+    piece(m, new Vector3(0.42, 0.42, 0.42), FUR, Enum.Material.Fabric, CFrame.Angles(0, -a, 0).mul(new CFrame(R + 0.06, -0.36, 0)), Enum.PartType.Ball);
   }
+  // Points: diamonds half hidden in the band, so a gold triangle stands above it, each topped by a pearl.
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * math.pi * 2;
+    const tall = i % 2 === 0;
+    const d = tall ? 0.78 : 0.56;
+    const turn = CFrame.Angles(0, -a, 0).mul(new CFrame(R, 0.3, 0));
+    piece(m, new Vector3(0.1, d, d), GOLD, metal, turn.mul(CFrame.Angles(math.pi / 4, 0, 0)));
+    piece(m, new Vector3(0.2, 0.2, 0.2), FUR, Enum.Material.SmoothPlastic, turn.mul(new CFrame(0, d * 0.71 + 0.05, 0)), Enum.PartType.Ball);
+    // A gem on the band under every tall point.
+    if (tall) piece(m, new Vector3(0.1, 0.24, 0.24), GEMS[(i / 2) % 3], Enum.Material.Glass, CFrame.Angles(0, -a, 0).mul(new CFrame(R + 0.08, 0.02, 0)).mul(CFrame.Angles(math.pi / 4, 0, 0)));
+  }
+  // The velvet cap, and a little gold orb and cross on top.
+  piece(m, new Vector3(1.9, 1.15, 1.9), VELVET, Enum.Material.Fabric, new CFrame(0, 0.2, 0), Enum.PartType.Ball);
+  piece(m, new Vector3(0.36, 0.36, 0.36), GOLD, metal, new CFrame(0, 0.86, 0), Enum.PartType.Ball);
+  piece(m, new Vector3(0.08, 0.34, 0.08), GOLD, metal, new CFrame(0, 1.15, 0));
+  piece(m, new Vector3(0.24, 0.08, 0.08), GOLD, metal, new CFrame(0, 1.18, 0));
   const light = new Instance('PointLight');
   light.Color = GOLD;
   light.Range = 10;
@@ -130,15 +161,17 @@ export function startBrawl(): void {
     const alive = (leader?.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) > 0;
     if (leader && head && alive) {
       crown ??= buildCrown();
-      // Just over the top of the animal (its whole model, not the root, which sits low).
-      const [box, size] = leader.Character!.GetBoundingBox();
-      const topY = box.Position.Y + size.Y / 2 + 1 + math.sin(clock * 2) * 0.15;
-      const at = new CFrame(head.Position.X, topY, head.Position.Z).mul(CFrame.Angles(0, clock * 0.8, 0));
+      // Sat on the top of the animal's head (the top of its body mesh).
+      const body = leader.Character!.FindFirstChild('AnimalPart', true) as BasePart | undefined;
+      const topY = body ? body.Position.Y + body.Size.Y / 2 + 0.4 : head.Position.Y + 2.4;
+      // Facing the way the animal faces, worn at a slight jaunty tilt.
+      const at = new CFrame(head.Position.X, topY, head.Position.Z).mul(head.CFrame.Rotation).mul(CFrame.Angles(-0.08, 0, 0.12));
+      const firstPerson = leader === Players.LocalPlayer && (Workspace.CurrentCamera?.CFrame.Position.sub(head.Position).Magnitude ?? 10) < 3;
       for (const p of crown.GetChildren()) {
         if (!p.IsA('BasePart')) continue;
         p.CFrame = at.mul(p.GetAttribute('Offset') as CFrame);
         // Your own crown would sit in front of your eyes in first person.
-        p.LocalTransparencyModifier = leader === Players.LocalPlayer ? 0.6 : 0;
+        if (p.Transparency < 1) p.LocalTransparencyModifier = firstPerson ? 1 : 0;
       }
       const marker = (Players.LocalPlayer.FindFirstChild('PlayerGui')?.FindFirstChild('LeaderMarker') as BillboardGui | undefined);
       if (marker) marker.Enabled = leader !== Players.LocalPlayer;
