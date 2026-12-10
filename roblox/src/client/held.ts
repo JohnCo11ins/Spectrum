@@ -21,18 +21,28 @@ export class HeldProp {
     private readonly owner?: Player,
   ) {}
 
-  /** Tint the model with the owner's chosen skin (WeaponSkin attribute), if it changed. */
+  /** Tint the model with the owner's chosen skin (their Cos_weaponSkin attribute), if it changed. */
   private applySkin(force = false): void {
     const owner = this.owner ?? Players.GetPlayerFromCharacter(this.character);
-    const want = owner?.GetAttribute('WeaponSkin');
-    const id = typeIs(want, 'string') && WEAPON_SKINS[want as WeaponSkinId] ? want : 'Classic';
+    const want = owner?.GetAttribute('Cos_weaponSkin');
+    const id = typeIs(want, 'string') && WEAPON_SKINS[want as WeaponSkinId] ? want : 'ws_classic';
     if (!this.part || (!force && id === this.skin)) return;
     this.skin = id;
-    const [r, g, b] = WEAPON_SKINS[id as WeaponSkinId].tint;
+    const skin = WEAPON_SKINS[id as WeaponSkinId];
+    const [r, g, b] = skin.tint;
     // A weapon borrowing another's model wears its own tint under the skin.
     const [tr, tg, tb] = (this.id && WEAPON_TINT[this.id]) || [255, 255, 255];
     const c = Color3.fromRGB((r * tr) / 255, (g * tg) / 255, (b * tb) / 255);
     for (const d of this.part.GetDescendants()) if (d.IsA('SurfaceAppearance')) d.Color = c;
+    // The fancier skins catch the light: a glint that runs along the barrel now and then.
+    this.part.FindFirstChild('SkinGlint')?.Destroy();
+    if (skin.shine) {
+      const glint = new Instance('Sparkles');
+      glint.Name = 'SkinGlint';
+      glint.SparkleColor = c;
+      glint.TimeScale = 0.4;
+      glint.Parent = this.part;
+    }
   }
 
   /** Switch to this weapon (or none). Waits quietly if the models aren't ready yet. */

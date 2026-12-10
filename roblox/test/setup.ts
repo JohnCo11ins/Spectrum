@@ -50,3 +50,5 @@ const luauMath = {
 (globalThis as unknown as { typeIs: (v: unknown, t: string) => boolean }).typeIs = (v, t) =>
   t === 'table' ? typeof v === 'object' && v !== null : typeof v === t;
 export {};
+// Luau's pairs over a table, as roblox-ts writes `for (const [k, v] of pairs(t))`.
+(globalThis as unknown as { pairs: (t: object) => [string, unknown][] }).pairs = (t) => Object.entries(t);

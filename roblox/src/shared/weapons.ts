@@ -182,14 +182,22 @@ export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
  * server picks one by setting the player's WeaponSkin attribute to an id here (none for the
  * default look). Colours are plain numbers so the tests can load this file outside Roblox.
  */
-export type WeaponSkinId = 'Classic' | 'Golden' | 'Midnight' | 'Candy' | 'Mossy';
+export type WeaponSkinId =
+  | 'ws_classic' | 'ws_mossy' | 'ws_tractor' | 'ws_candy' | 'ws_midnight'
+  | 'ws_frost' | 'ws_bubblegum' | 'ws_lava' | 'ws_royal' | 'ws_golden';
 
-export const WEAPON_SKINS: Record<WeaponSkinId, { displayName: string; tint: readonly [number, number, number] }> = {
-  Classic: { displayName: 'Classic', tint: [255, 255, 255] },
-  Golden: { displayName: 'Golden Yolk', tint: [255, 214, 110] },
-  Midnight: { displayName: 'Midnight Barn', tint: [130, 140, 190] },
-  Candy: { displayName: 'Candy Corn', tint: [255, 175, 150] },
-  Mossy: { displayName: 'Mossy Fence', tint: [170, 210, 140] },
+/** Each skin's tint over the paint, and whether it shines (metal sheen and a glint). */
+export const WEAPON_SKINS: Record<WeaponSkinId, { tint: readonly [number, number, number]; shine?: boolean }> = {
+  ws_classic: { tint: [255, 255, 255] },
+  ws_mossy: { tint: [170, 210, 140] },
+  ws_tractor: { tint: [120, 200, 110] },
+  ws_candy: { tint: [255, 175, 150] },
+  ws_midnight: { tint: [130, 140, 190] },
+  ws_frost: { tint: [170, 225, 255] },
+  ws_bubblegum: { tint: [255, 150, 210] },
+  ws_lava: { tint: [255, 110, 60], shine: true },
+  ws_royal: { tint: [190, 120, 255], shine: true },
+  ws_golden: { tint: [255, 214, 110], shine: true },
 };
 
 export interface WeaponDef {

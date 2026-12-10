@@ -23,6 +23,10 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Announce(kind, ...) (to all: knockouts and banners, see server/game/announcer.ts)
  *   Vote(playlist: PlaylistId) (from a client: the playlist they want next, see shared/playlists.ts)
  *   Ready() (from a client: they left the lobby menu and want to play)
+ *   Profile(view: ProfileView) (to a player: their cosmetics and progress, see server/game/profile.ts)
+ *   Equip(slot, id) / OpenSack() / Emote(id) (from a client)
+ *   Unboxed(id) (to a player: what their feed sack held)
+ *   Reward(kind, ...) (to a player: XP after a round, level ups, finished challenges, season rewards)
  */
 export const REMOTES = [
   'ChooseAnimal',
@@ -42,6 +46,12 @@ export const REMOTES = [
   'Announce',
   'Vote',
   'Ready',
+  'Profile',
+  'Equip',
+  'OpenSack',
+  'Unboxed',
+  'Reward',
+  'Emote',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

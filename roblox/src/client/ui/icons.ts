@@ -185,7 +185,7 @@ export function weaponIcon(id: WeaponId, size: number, parent?: Instance, ring?:
     p.CFrame = new CFrame();
     p.Parent = m;
     const [tr, tg, tb] = WEAPON_TINT[id] ?? [255, 255, 255];
-    const [r, g, b] = WEAPON_SKINS.Classic.tint;
+    const [r, g, b] = WEAPON_SKINS.ws_classic.tint;
     for (const d of p.GetDescendants())
       if (d.IsA('SurfaceAppearance')) d.Color = Color3.fromRGB((r * tr) / 255, (g * tg) / 255, (b * tb) / 255);
     // The barrel points along +Z: look from the side so it points right.
