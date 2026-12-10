@@ -3,12 +3,20 @@
 declare global {
   interface Array<T> {
     size(): number;
+    remove(index: number): T | undefined;
   }
 }
 if (!('size' in Array.prototype)) {
   Object.defineProperty(Array.prototype, 'size', {
     value: function (this: unknown[]) {
       return this.length;
+    },
+  });
+}
+if (!('remove' in Array.prototype)) {
+  Object.defineProperty(Array.prototype, 'remove', {
+    value: function (this: unknown[], index: number) {
+      return this.splice(index, 1)[0];
     },
   });
 }
