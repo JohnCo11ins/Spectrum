@@ -5,6 +5,7 @@ import { piece } from './gear';
 /**
  * Jetpack effects for one animal, drawn on this client and following the animated body:
  * - glowing nozzles that heat up white-hot and cool through orange,
+ * - a ring of metal flaps round each nozzle that close when cold and flare open on ignition,
  * - a tight blue-white core flame inside a bigger orange flame, with sparks,
  * - exhaust streaks that trail behind the animal as it flies,
  * - smoke that thickens while hovering,
@@ -25,6 +26,13 @@ const CORE = Color3.fromRGB(170, 215, 255);
 const FLAME_HOT = Color3.fromRGB(255, 215, 110);
 const FLAME_COOL = Color3.fromRGB(255, 95, 25);
 const COLD_METAL = Color3.fromRGB(60, 55, 52);
+const FLAP_METAL = Color3.fromRGB(118, 112, 104);
+/** Flaps per nozzle, their hinge radius and length in studs, and closed/open angles in radians. */
+const FLAPS = 5;
+const FLAP_RING = 0.24;
+const FLAP_LEN = 0.42;
+const FLAP_SHUT = -0.32;
+const FLAP_OPEN = 0.6;
 const DUST_REACH = 16;
 
 const FIRE = 'rbxasset://textures/particles/fire_main.dds';
@@ -47,6 +55,7 @@ function emitter(parent: Instance, props: Partial<WritableInstanceProperties<Par
 interface Nozzle {
   side: number;
   glow: Part;
+  flaps: Part[];
   exhaust: Attachment;
   core: ParticleEmitter;
   flame: ParticleEmitter;
@@ -283,7 +292,13 @@ export class JetFx {
     trail.FaceCamera = true;
     trail.Enabled = false;
     trail.Parent = glow;
-    return { side, glow, exhaust, core, flame, sparks, smoke, soot, trail, plume, inner, tip };
+    const flaps: Part[] = [];
+    for (let k = 0; k < FLAPS; k++) {
+      const f = piece(new Vector3(0.05, FLAP_LEN, 0.27), FLAP_METAL, Enum.Material.Metal, this.folder);
+      f.Name = 'Flap';
+      flaps.push(f);
+    }
+    return { side, glow, flaps, exhaust, core, flame, sparks, smoke, soot, trail, plume, inner, tip };
   }
 
   /**
@@ -310,11 +325,24 @@ export class JetFx {
     const glowColor = COLD_METAL.Lerp(FLAME_COOL, math.min(heat * 2, 1)).Lerp(WHITE_HOT, math.max(heat * 2 - 1, 0));
     const speed = velocity.Magnitude;
     const hovering = speed < 12;
+    // Flaps flare with heat, trembling a little while burning.
+    const shake = burning ? math.noise(os.clock() * 23, n.Y) * 0.08 : 0;
+    const open = FLAP_SHUT + (FLAP_OPEN - FLAP_SHUT) * heat + shake;
 
     for (const z of this.nozzles) {
       // A cylinder's axis is its X, so stand it on end.
       z.glow.CFrame = base.mul(new CFrame(n.X * z.side, n.Y, n.Z)).mul(CFrame.Angles(0, 0, math.pi / 2));
       z.glow.Color = glowColor;
+      const centre = base.mul(new CFrame(n.X * z.side, n.Y + 0.05, n.Z));
+      z.flaps.forEach((f, k) => {
+        const a = (k / FLAPS) * math.pi * 2;
+        f.CFrame = centre
+          .mul(CFrame.Angles(0, -a, 0))
+          .mul(new CFrame(FLAP_RING, 0, 0))
+          .mul(CFrame.Angles(0, 0, open))
+          .mul(new CFrame(0, -FLAP_LEN / 2, 0));
+        f.Color = FLAP_METAL.Lerp(FLAME_COOL, heat * 0.25);
+      });
       z.glow.Transparency = heat > 0.02 ? 0.15 + (1 - heat) * 0.6 : 1;
       z.core.Enabled = burning;
       z.flame.Enabled = burning;
