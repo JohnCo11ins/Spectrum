@@ -30,6 +30,8 @@ export interface ModeDef {
   timeLimit: number;
   /** Seconds to respawn after a knockout; -1 means no respawn (eliminated). */
   respawnSeconds: number;
+  /** Seconds of countdown before the start, if not the usual. */
+  countdown?: number;
 }
 
 export const MODE_IDS: readonly ModeId[] = [
@@ -119,5 +121,7 @@ export const MODES: Record<ModeId, ModeDef> = {
     scoreLimit: 3,
     timeLimit: 900,
     respawnSeconds: 5,
+    // Time in the barn to pick a hero and loadout before the doors open.
+    countdown: 15,
   },
 };

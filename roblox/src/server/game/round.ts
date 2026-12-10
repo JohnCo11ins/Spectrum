@@ -1,4 +1,4 @@
-import { Players, RunService, Workspace } from '@rbxts/services';
+import { CollectionService, Players, RunService, TweenService, Workspace } from '@rbxts/services';
 import {
   dropEggs,
   moveCarried,
@@ -9,8 +9,8 @@ import {
   type EggEvent,
 } from 'shared/flag';
 import { HILL_CONTESTED, HILL_RADIUS, startHill, stepHill, type HillState } from 'shared/hill';
-import { heightAt, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
-import { Match, NO_TEAM, type MatchEvent } from 'shared/match';
+import { HOME_BARN, heightAt, homeBarnFloor, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
+import { COUNTDOWN_SECONDS, Match, NO_TEAM, type MatchEvent } from 'shared/match';
 import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS, TEAM_NAMES } from 'shared/net';
 import { Rng } from 'shared/rng';
@@ -104,6 +104,10 @@ export class Rounds {
   }
 
   private chooseMode(): ModeId {
+    // Studio play-tests can pick the mode with a DevMode attribute on Workspace.
+    const forced = Workspace.GetAttribute('DevMode');
+    if (RunService.IsStudio() && typeIs(forced, 'string') && MODES[forced as ModeId] !== undefined)
+      return forced as ModeId;
     // Rotate through the modes, skipping ones the server is too full for.
     const count = Players.GetPlayers().size();
     for (let i = 0; i < MODE_IDS.size(); i++) {
@@ -123,9 +127,15 @@ export class Rounds {
     if (RunService.IsStudio()) this.mode = { ...this.mode, minPlayers: 1 };
     const seed = this.rng.int(1, 2147483646);
     const teams = this.mode.teams > 0 ? 2 : 1;
-    this.plan = planFarm(seed, { teams, spawnsPerTeam: teams === 2 ? 8 : 24 });
+    this.plan = planFarm(seed, {
+      teams,
+      spawnsPerTeam: teams === 2 ? 8 : 24,
+      homeBarns: this.mode.objective === 'flag',
+    });
     buildTerrain(this.plan);
     buildProps(this.plan);
+    // Until there are enough players to count down, nobody is shut in a home barn.
+    if (Players.GetPlayers().size() < this.mode.minPlayers) this.swingDoors(true);
     applyLighting(this.plan.clock, this.plan.weather);
     this.combat.clear();
     this.match = new Match(this.mode);
@@ -203,7 +213,25 @@ export class Rounds {
       }
       spot = best;
     }
-    return new Vector3(spot.x, heightAt(this.plan, spot.x, spot.z) + 3, spot.z);
+    return new Vector3(spot.x, spot.y ?? heightAt(this.plan, spot.x, spot.z) + 3, spot.z);
+  }
+
+  /** Swing the home barns' doors open or shut (capture the flag). */
+  private swingDoors(open: boolean): void {
+    for (const door of CollectionService.GetTagged('BarnDoor')) {
+      if (!door.IsA('BasePart') || !door.IsDescendantOf(Workspace)) continue;
+      const closed = door.GetAttribute('Closed');
+      const hinge = door.GetAttribute('Hinge');
+      const side = door.GetAttribute('Side');
+      if (!typeIs(closed, 'CFrame') || !typeIs(hinge, 'CFrame') || !typeIs(side, 'number')) continue;
+      // Outward, away from the barn: each leaf turns about its outer edge.
+      const swung = hinge.mul(CFrame.Angles(0, math.rad(-side * 105), 0)).mul(hinge.Inverse()).mul(closed);
+      TweenService.Create(
+        door,
+        new TweenInfo(open ? 2.2 : 1.2, open ? Enum.EasingStyle.Back : Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        { CFrame: open ? swung : closed },
+      ).Play();
+    }
   }
 
   private spawn(player: Player): void {
@@ -316,8 +344,9 @@ export class Rounds {
     } else if (this.mode.objective === 'flag') {
       for (let t = 0; t < 2; t++) {
         const b = this.plan.flagBases[t];
-        // The egg floats over the glowing pad at the coop's front door (props.ts).
-        const y = heightAt(this.plan, b.x, b.z) + 3;
+        // The egg floats over the glowing pad: on the stage in a home barn, else at the coop's door (props.ts).
+        const barn = this.plan.props.find((p) => p.kind === 'homeBarn' && p.x === b.x && p.z === b.z);
+        const y = barn ? homeBarnFloor(this.plan, b, barn.yaw) + HOME_BARN.stage + 3 : heightAt(this.plan, b.x, b.z) + 3;
         this.eggs.push(newEgg(t, b.x, y, b.z));
         const egg = new Instance('Part');
         egg.Name = `GoldenEgg${t}`;
@@ -516,9 +545,24 @@ export class Rounds {
     for (const e of events) {
       if (e.kind === 'phase') {
         if (e.phase === 'live') {
-          this.broadcast('Go!');
-          for (const p of Players.GetPlayers()) if (this.match.player(p.UserId)) this.spawn(p);
-        } else if (e.phase === 'countdown') this.broadcast(`${this.mode.name} starts in 10…`);
+          this.broadcast(this.mode.objective === 'flag' ? 'The doors are open. Go get their egg!' : 'Go!');
+          this.swingDoors(true);
+          for (const p of Players.GetPlayers()) {
+            if (!this.match.player(p.UserId)) continue;
+            // In the barn start everyone is already in place: just hand over fresh weapons.
+            const hum = p.Character?.FindFirstChildOfClass('Humanoid');
+            if (this.mode.objective === 'flag' && hum && hum.Health > 0) this.combat.rearm(p);
+            else this.spawn(p);
+          }
+        } else if (e.phase === 'countdown') {
+          const secs = this.mode.countdown ?? COUNTDOWN_SECONDS;
+          this.swingDoors(false);
+          this.broadcast(
+            this.mode.objective === 'flag'
+              ? `Pick your hero and loadout. The barn doors open in ${secs}…`
+              : `${this.mode.name} starts in ${secs}…`,
+          );
+        } else if (e.phase === 'waiting') this.swingDoors(true);
       } else if (e.kind === 'knockout') {
         const v = Players.GetPlayerByUserId(e.victim);
         const a = Players.GetPlayerByUserId(e.attacker);

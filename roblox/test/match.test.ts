@@ -6,7 +6,7 @@ function live(mode: (typeof MODE_IDS)[number], players: number): Match {
   const m = new Match(MODES[mode]);
   for (let i = 1; i <= players; i++) m.join(i);
   m.tick(0);
-  m.tick(COUNTDOWN_SECONDS + 0.01);
+  m.tick((MODES[mode].countdown ?? COUNTDOWN_SECONDS) + 0.01);
   expect(m.phase).toBe('live');
   return m;
 }
@@ -22,6 +22,19 @@ describe('modes', () => {
     }
     expect(MODES.team_4v4.teamSize).toBe(4);
     expect(MODES.team_8v8.teamSize).toBe(8);
+  });
+});
+
+describe('barn start', () => {
+  it('gives capture the flag a 15 second countdown and others the usual', () => {
+    const m = new Match(MODES.capture_the_flag);
+    m.join(1);
+    m.join(2);
+    m.tick(0);
+    m.tick(COUNTDOWN_SECONDS + 0.01);
+    expect(m.phase).toBe('countdown');
+    m.tick(15 - COUNTDOWN_SECONDS);
+    expect(m.phase).toBe('live');
   });
 });
 

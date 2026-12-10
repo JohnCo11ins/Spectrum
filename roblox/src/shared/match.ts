@@ -118,7 +118,7 @@ export class Match {
   /** Advance the clocks by `dt` seconds. Returns the events since the last call. */
   tick(dt: number): MatchEvent[] {
     if (this.phase === 'waiting') {
-      if (this.playerCount() >= this.mode.minPlayers) this.setPhase('countdown', COUNTDOWN_SECONDS);
+      if (this.playerCount() >= this.mode.minPlayers) this.setPhase('countdown', this.mode.countdown ?? COUNTDOWN_SECONDS);
     } else if (this.phase === 'countdown') {
       if (this.playerCount() < this.mode.minPlayers) this.setPhase('waiting', 0);
       else {

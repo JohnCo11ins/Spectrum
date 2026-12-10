@@ -7,7 +7,16 @@ import { Rng } from './rng';
  * farm because it is all derived from the seed. Pure data: no Roblox APIs.
  */
 export type PropKind =
-  'barn' | 'silo' | 'coop' | 'haystack' | 'windmill' | 'tree' | 'fence' | 'tractor' | 'pond';
+  | 'barn'
+  | 'silo'
+  | 'coop'
+  | 'homeBarn'
+  | 'haystack'
+  | 'windmill'
+  | 'tree'
+  | 'fence'
+  | 'tractor'
+  | 'pond';
 export type Weather = 'clear' | 'hazy' | 'overcast' | 'drizzle' | 'storm';
 
 export interface Prop {
@@ -22,6 +31,33 @@ export interface Prop {
 export interface Spot {
   x: number;
   z: number;
+  /** Height to stand at, where it isn't simply the ground (inside a home barn). */
+  y?: number;
+}
+
+/**
+ * Home barns (capture the flag): each team starts inside a big barn, its golden egg on a stage.
+ * In the barn's own frame (origin at the egg, facing -Z towards the middle of the map) the
+ * walls run from HOME_BARN.front to HOME_BARN.back along Z and +-HOME_BARN.halfWidth along X.
+ */
+export const HOME_BARN = { halfWidth: 30, front: -30, back: 40, wall: 28, door: 30, doorHeight: 22, stage: 3 };
+
+/** A point in a home barn's frame, in the world. */
+export function homeBarnPoint(base: Spot, yaw: number, lx: number, lz: number): Spot {
+  const c = math.cos(yaw);
+  const s = math.sin(yaw);
+  return { x: base.x + lx * c + lz * s, z: base.z - lx * s + lz * c };
+}
+
+/** The floor height of a home barn: the highest ground under it, so no hill pokes through. */
+export function homeBarnFloor(plan: FarmPlan, base: Spot, yaw: number): number {
+  let high = -math.huge;
+  for (let lx = -HOME_BARN.halfWidth; lx <= HOME_BARN.halfWidth; lx += 10)
+    for (let lz = HOME_BARN.front; lz <= HOME_BARN.back; lz += 10) {
+      const w = homeBarnPoint(base, yaw, lx, lz);
+      high = math.max(high, heightAt(plan, w.x, w.z));
+    }
+  return high;
 }
 
 export interface FarmPlan {
@@ -53,6 +89,8 @@ export interface FarmOptions {
   half?: number;
   teams?: number;
   spawnsPerTeam?: number;
+  /** Capture the flag: home barns at the egg bases instead of coops, and spawns inside them. */
+  homeBarns?: boolean;
 }
 
 /** Ground height at (x, z), in studs above the base plane. Rolling hills, gentle near the middle. */
@@ -157,7 +195,7 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
     const a = axis + t * math.pi;
     const base = { x: math.cos(a) * inner * 0.85, z: math.sin(a) * inner * 0.85 };
     plan.flagBases.push(base);
-    plan.props.push({ kind: 'coop', x: base.x, z: base.z, yaw: a + math.pi, scale: 1 });
+    plan.props.push({ kind: opts.homeBarns ? 'homeBarn' : 'coop', x: base.x, z: base.z, yaw: a + math.pi, scale: 1 });
     taken.push(base);
   }
 
@@ -241,7 +279,18 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
   // Spawns: around each team's coop in team modes, spread over the farm otherwise.
   for (let t = 0; t < teams; t++) {
     const list: Spot[] = [];
-    if (teams === 2) {
+    if (teams === 2 && opts.homeBarns) {
+      // Inside the barn, behind and beside the egg stage.
+      const base = plan.flagBases[t];
+      const yaw = plan.props.find((p) => p.kind === 'homeBarn' && p.x === base.x && p.z === base.z)!.yaw;
+      const floor = homeBarnFloor(plan, base, yaw);
+      for (let i = 0; i < perTeam; i++) {
+        const col = i % 4;
+        const row = math.floor(i / 4) % 3;
+        const at = homeBarnPoint(base, yaw, -18 + col * 12, 14 + row * 9);
+        list.push({ x: at.x, z: at.z, y: floor + 3 });
+      }
+    } else if (teams === 2) {
       const base = plan.flagBases[t];
       for (let i = 0; i < perTeam; i++) {
         const a = (i / perTeam) * math.pi * 2;
@@ -252,6 +301,12 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
     }
     plan.spawns.push(list);
   }
+
+  // Nothing else may stand inside a home barn.
+  if (opts.homeBarns)
+    plan.props = plan.props.filter(
+      (p) => p.kind === 'homeBarn' || plan.flagBases.every((b) => (p.x - b.x) * (p.x - b.x) + (p.z - b.z) * (p.z - b.z) > 70 * 70),
+    );
 
   // Loot for the battle royale: near landmarks first, then anywhere.
   for (const p of plan.props)

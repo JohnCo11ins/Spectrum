@@ -569,6 +569,7 @@ export function startHud(): void {
     }
   };
   let pickerOpen = false;
+  let lastPhase: unknown;
   UserInputService.InputBegan.Connect((input) => {
     // Tab also opens Roblox's player list, which marks it processed, so ignore that flag here.
     if (input.KeyCode === Enum.KeyCode.Tab) pickerOpen = !pickerOpen;
@@ -740,16 +741,29 @@ export function startHud(): void {
 
     // Picker shows itself between lives and before the match; the mouse is free while it's open.
     // Between lives the kill cam keeps the screen; Tab still opens the picker.
-    const showPicker = pickerOpen || phase === 'waiting' || phase === 'countdown';
+    // In the barn start (capture the flag) the picker opens once as the countdown begins but can
+    // be closed to walk about the barn; it closes itself when the doors open.
+    const barnStart = state.GetAttribute('mode') === 'capture_the_flag';
+    if (barnStart && phase !== lastPhase) {
+      if (phase === 'countdown') pickerOpen = true;
+      if (phase === 'live') pickerOpen = false;
+    }
+    lastPhase = phase;
+    const forced = !barnStart && (phase === 'waiting' || phase === 'countdown');
+    const showPicker = pickerOpen || forced;
     picker.Visible = showPicker && phase !== 'ended';
     if (closing > 0 && os.clock() >= closing) {
       closing = 0;
       pickerOpen = false;
-      picker.Visible = phase === 'waiting' || phase === 'countdown';
+      picker.Visible = forced;
     }
     stage.setOpen(picker.Visible);
     gui.Enabled = !picker.Visible;
-    hint.Visible = !alive && !picker.Visible && phase === 'live';
+    hint.Visible = (!alive && !picker.Visible && phase === 'live') || (barnStart && phase === 'countdown' && !picker.Visible);
+    hint.Text =
+      barnStart && phase === 'countdown'
+        ? `Doors open in ${math.ceil(math.max(0, (state.GetAttribute('timeLeft') as number | undefined) ?? 0))}  ·  Tab for hero and loadout`
+        : 'Press Tab to change hero';
     if (picker.Visible)
       layoutPicker(character?.GetAttribute('Animal') as AnimalId | undefined, myTeam, alive && phase === 'live');
     pickerWasOpen = picker.Visible;
