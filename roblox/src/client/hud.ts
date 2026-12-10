@@ -2,7 +2,7 @@ import { Players, RunService, UserInputService, Workspace } from '@rbxts/service
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { MODES, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS, TEAM_NAMES } from 'shared/net';
-import { WEAPONS } from 'shared/weapons';
+import { DEFAULT_LOADOUT, WEAPONS, WEAPON_IDS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
 import { CombatFeedback } from './feedback';
 import { PickerStage } from './pickerStage';
@@ -304,7 +304,7 @@ export function startHud(): void {
       'TextButton',
       {
         AnchorPoint: new Vector2(0, 0.5),
-        Position: new UDim2(0, 40, 0.5, (i - 1) * 104),
+        Position: new UDim2(0, 40, 0.5, (i - 1) * 104 - 50),
         Size: new UDim2(0, 220, 0, 88),
         BackgroundColor3: CREAM,
         AutoButtonColor: false,
@@ -331,7 +331,7 @@ export function startHud(): void {
     'Frame',
     {
       AnchorPoint: new Vector2(1, 0.5),
-      Position: new UDim2(1, -40, 0.5, -20),
+      Position: new UDim2(1, -40, 0.5, -84),
       Size: new UDim2(0, 340, 0, 300),
       BackgroundColor3: CREAM,
       BackgroundTransparency: 0.05,
@@ -398,7 +398,7 @@ export function startHud(): void {
     'TextButton',
     {
       AnchorPoint: new Vector2(1, 0),
-      Position: new UDim2(1, -40, 0.5, 148),
+      Position: new UDim2(1, -40, 0.5, 80),
       Size: new UDim2(0, 340, 0, 72),
       BackgroundColor3: GOLD,
       AutoButtonColor: true,
@@ -412,7 +412,7 @@ export function startHud(): void {
   make('UIPadding', { PaddingTop: new UDim(0, 14), PaddingBottom: new UDim(0, 14) }, play);
   const playNote = label(picker, {
     AnchorPoint: new Vector2(1, 0),
-    Position: new UDim2(1, -40, 0.5, 226),
+    Position: new UDim2(1, -40, 0.5, 156),
     Size: new UDim2(0, 340, 0, 22),
     Text: 'You switch when you next respawn',
     Visible: false,
@@ -429,6 +429,117 @@ export function startHud(): void {
     // Let the cheer play for a moment before dropping back into the game.
     closing = os.clock() + 1.4;
   });
+  // Loadout along the bottom: the two weapons carried, and all twelve to pick from. A pick
+  // goes to the server at once; it arms you straight away before the match starts or just
+  // after a respawn at base, otherwise at your next respawn.
+  const chosen: WeaponId[] = [...DEFAULT_LOADOUT];
+  {
+    const saved = player.GetAttribute('Loadout');
+    if (typeIs(saved, 'string')) {
+      const parts = saved.split(',');
+      if (isWeaponId(parts[0]) && isWeaponId(parts[1]) && parts[0] !== parts[1]) {
+        chosen[0] = parts[0];
+        chosen[1] = parts[1];
+      }
+    }
+  }
+  let editing = 0;
+  const strip = make(
+    'Frame',
+    {
+      AnchorPoint: new Vector2(0.5, 1),
+      Position: new UDim2(0.5, 0, 1, -8),
+      Size: new UDim2(0, 900, 0, 128),
+      BackgroundColor3: CREAM,
+      BackgroundTransparency: 0.1,
+      ZIndex: 6,
+    },
+    picker,
+  );
+  corner(strip, 16);
+  make('UIStroke', { Thickness: 3, Color: SHADOW, Transparency: 0.5 }, strip);
+  const slotButtons: TextButton[] = [];
+  for (let i = 0; i < 2; i++) {
+    const b = make(
+      'TextButton',
+      {
+        Position: new UDim2(0, 12 + i * 232, 0, 8),
+        Size: new UDim2(0, 224, 0, 28),
+        BackgroundColor3: Color3.fromRGB(255, 232, 170),
+        AutoButtonColor: false,
+        Font: FONT,
+        TextScaled: true,
+        TextColor3: SHADOW,
+        ZIndex: 7,
+      },
+      strip,
+    );
+    corner(b, 8);
+    make('UIPadding', { PaddingTop: new UDim(0, 4), PaddingBottom: new UDim(0, 4) }, b);
+    make('UIStroke', { Thickness: 2, Color: SHADOW, Transparency: 0.5, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, b);
+    b.Activated.Connect(() => (editing = i));
+    slotButtons.push(b);
+  }
+  const weaponTip = label(strip, {
+    Position: new UDim2(0, 480, 0, 8),
+    Size: new UDim2(1, -492, 0, 28),
+    TextColor3: SHADOW,
+    TextStrokeTransparency: 1,
+    TextWrapped: true,
+    TextXAlignment: Enum.TextXAlignment.Left,
+    Font: Enum.Font.GothamMedium,
+    ZIndex: 7,
+  });
+  let hovered: WeaponId | undefined;
+  const chips = new Map<WeaponId, { button: TextButton; stroke: UIStroke }>();
+  WEAPON_IDS.forEach((id, i) => {
+    const col = i % 6;
+    const row = math.floor(i / 6);
+    const button = make(
+      'TextButton',
+      {
+        Position: new UDim2(0, 12 + col * 146, 0, 44 + row * 40),
+        Size: new UDim2(0, 140, 0, 34),
+        BackgroundColor3: Color3.fromRGB(255, 250, 238),
+        AutoButtonColor: false,
+        Font: FONT,
+        TextScaled: true,
+        TextColor3: SHADOW,
+        ZIndex: 7,
+      },
+      strip,
+    );
+    corner(button, 8);
+    make('UIPadding', { PaddingTop: new UDim(0, 6), PaddingBottom: new UDim(0, 6), PaddingLeft: new UDim(0, 6), PaddingRight: new UDim(0, 6) }, button);
+    const stroke = make('UIStroke', { Thickness: 2, Color: SHADOW, Transparency: 0.6, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, button);
+    button.MouseEnter.Connect(() => (hovered = id));
+    button.MouseLeave.Connect(() => hovered === id && (hovered = undefined));
+    button.Activated.Connect(() => {
+      const other = 1 - editing;
+      // Picking what the other slot holds swaps the two.
+      if (chosen[other] === id) chosen[other] = chosen[editing];
+      chosen[editing] = id;
+      remote('Loadout').FireServer(chosen[0], chosen[1]);
+      editing = other;
+    });
+    chips.set(id, { button, stroke });
+  });
+  const layoutLoadout = () => {
+    slotButtons.forEach((b, i) => {
+      b.Text = `${i + 1}: ${WEAPONS[chosen[i]].displayName.upper()}`;
+      b.BackgroundColor3 = i === editing ? GOLD : Color3.fromRGB(255, 240, 205);
+    });
+    const show = WEAPONS[hovered ?? chosen[editing]];
+    weaponTip.Text = `${show.role}. ${show.description}`;
+    for (const [id, c] of chips) {
+      const slot = chosen.indexOf(id);
+      c.button.Text = slot >= 0 ? `${WEAPONS[id].displayName}  (${slot + 1})` : WEAPONS[id].displayName;
+      c.button.BackgroundColor3 = slot >= 0 ? Color3.fromRGB(255, 225, 140) : Color3.fromRGB(255, 250, 238);
+      c.stroke.Color = slot >= 0 ? Color3.fromRGB(200, 120, 30) : SHADOW;
+      c.stroke.Transparency = slot >= 0 ? 0 : 0.6;
+    }
+  };
+
   let pickerWasOpen = false;
   /** Fills in the hero's panel and marks the portraits. */
   const layoutPicker = (current: AnimalId | undefined, team: number, live: boolean) => {
@@ -446,6 +557,7 @@ export function startHud(): void {
       const want = math.clamp(shares[i], 0.08, 1);
       f.Size = UDim2.fromScale(f.Size.X.Scale + (want - f.Size.X.Scale) * 0.2, 1);
     });
+    layoutLoadout();
     play.Text = viewing === current ? 'KEEP PLAYING' : `PLAY AS ${d.displayName.upper()}`;
     playNote.Visible = live && viewing !== current;
     for (const [id, p] of portraits) {
