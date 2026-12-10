@@ -20,6 +20,8 @@ export interface MoveStatus {
   sliding: boolean;
   free: boolean;
   speed: number;
+  /** Camera in the animal's head (V / R3). */
+  firstPerson: boolean;
 }
 
 export const moveStatus: MoveStatus = {
@@ -29,6 +31,7 @@ export const moveStatus: MoveStatus = {
   sliding: false,
   free: false,
   speed: 0,
+  firstPerson: false,
 };
 
 const player = Players.LocalPlayer;
@@ -140,6 +143,7 @@ class Controller {
   /** First person: camera in the animal's head, body hidden. Third person: over the shoulder. */
   private setFirstPerson(on: boolean): void {
     this.firstPerson = on;
+    moveStatus.firstPerson = on;
     if (on) {
       player.CameraMode = Enum.CameraMode.LockFirstPerson;
       if (this.humanoid) this.humanoid.CameraOffset = new Vector3(0, 0.6, 0);

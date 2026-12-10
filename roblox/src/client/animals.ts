@@ -4,6 +4,7 @@ import { remote } from 'shared/net';
 import { AnimalRig, Move, yawOf } from 'shared/rig';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
+import { ViewModel } from './viewmodel';
 import { Gear, hayPuff } from './gear';
 import { JetFx } from './jetfx';
 import { EyeLids } from './eyes';
@@ -77,6 +78,8 @@ class Tracked {
   private readonly eyes?: EyeLids;
   private readonly splats: Splats;
   private readonly held: HeldProp;
+  /** Your own animal only: the first-person arms. */
+  private readonly view?: ViewModel;
 
   constructor(
     readonly character: Model,
@@ -110,6 +113,7 @@ class Tracked {
     if (head && head.IsA('Bone')) this.eyes = new EyeLids(mesh, head, animal);
     this.splats = new Splats(mesh, animal);
     this.held = new HeldProp(character, this.rig);
+    if (local_) this.view = new ViewModel(mesh, animal);
     if (fresh) {
       this.rig.spawnIn();
       task.delay(0.3, () => {
@@ -149,9 +153,14 @@ class Tracked {
 
     const ground = Workspace.Raycast(this.root.Position, new Vector3(0, -this.reach, 0), this.params);
     const weapon = this.local_ ? weaponStatus.current : this.character.GetAttribute('Weapon');
-    if (this.weapon !== undefined && weapon !== this.weapon) this.rig.swap();
+    if (this.weapon !== undefined && weapon !== this.weapon) {
+      this.rig.swap();
+      this.view?.rig.swap();
+    }
     this.weapon = weapon;
-    this.held.set(isWeapon(weapon) ? weapon : 'EggLauncher');
+    const holding = isWeapon(weapon) ? weapon : 'EggLauncher';
+    this.held.set(holding);
+    this.view?.setWeapon(holding);
     // Foot placement costs two raycasts a frame, so only for animals near the camera.
     const near = dist < 80 && ground !== undefined;
     let move: Move;
@@ -170,7 +179,7 @@ class Tracked {
       const p = this.character.GetAttribute('AimPitch');
       aimPitch = typeIs(p, 'number') ? p : 0;
     }
-    this.rig.step({
+    const input = {
       dt: frameDt,
       velocity: this.root.AssemblyLinearVelocity,
       move,
@@ -182,8 +191,10 @@ class Tracked {
       dead: this.humanoid.Health <= 0,
       health: this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1),
       groundY: near ? ground!.Position.Y : undefined,
-      groundAt: near ? (at) => this.probe(at) : undefined,
-    });
+      groundAt: near ? (at: Vector3) => this.probe(at) : undefined,
+    };
+    this.rig.step(input);
+    this.view?.step(input, moveStatus.firstPerson && this.humanoid.Health > 0);
     this.weld.C0 = this.rig.body;
     this.held.step(this.root.CFrame.mul(this.rig.body));
     this.gear?.step(frameDt, this.root.AssemblyLinearVelocity.Magnitude);
@@ -199,6 +210,17 @@ class Tracked {
     this.eyes?.destroy();
     this.splats.destroy();
     this.held.destroy();
+    this.view?.destroy();
+  }
+
+  fire(kick: number): void {
+    this.rig.fire(kick);
+    this.view?.rig.fire(kick);
+  }
+
+  reload(seconds: number): void {
+    this.rig.reload(seconds);
+    this.view?.rig.reload(seconds);
   }
 }
 
@@ -266,11 +288,11 @@ export function startAnimals(): void {
   // Combat events: recoil on every shooter, reload on ours, hit direction when we know it.
   remote('Projectile').OnClientEvent.Connect((shooter: unknown, weapon: unknown) => {
     if (!isWeapon(weapon)) return;
-    trackedFor(shooter)?.rig.fire(math.clamp(WEAPONS[weapon].directDamage / 30, 0.5, 2));
+    trackedFor(shooter)?.fire(math.clamp(WEAPONS[weapon].directDamage / 30, 0.5, 2));
   });
   remote('Ammo').OnClientEvent.Connect((weapon: unknown, _left: unknown, reloading: unknown) => {
     if (reloading !== true || !isWeapon(weapon)) return;
-    trackedFor(player.UserId)?.rig.reload(WEAPONS[weapon].reloadSeconds);
+    trackedFor(player.UserId)?.reload(WEAPONS[weapon].reloadSeconds);
   });
   remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown) => {
     const a = trackedFor(attacker);

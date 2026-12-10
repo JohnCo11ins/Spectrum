@@ -24,14 +24,32 @@ const MESH_IDS: Record<WeaponArtId, string> = {
   Zapper: 'rbxassetid://77700607645903',
 };
 
-/** Swaps the real mesh into each weapon template. Sets Ready on the folder when done. */
+/**
+ * The first-person forearm pieces (ReplicatedStorage.Arms, assets/Arms.rbxm), cut from each
+ * animal model in Blender. They borrow the body's paint at runtime.
+ */
+const ARM_IDS: Record<string, string> = {
+  Arm_Chicken_Left: 'rbxassetid://115949984591285',
+  Arm_Chicken_Right: 'rbxassetid://126297573845269',
+  Arm_Pig_Left: 'rbxassetid://122115453728524',
+  Arm_Pig_Right: 'rbxassetid://119608545824478',
+  Arm_Cow_Left: 'rbxassetid://79551961797770',
+  Arm_Cow_Right: 'rbxassetid://103121856507032',
+};
+
+/** Swaps the real meshes into the weapon and arm templates. Sets Ready on each folder when done. */
 export function prepareWeaponArt(): void {
-  const folder = ReplicatedStorage.FindFirstChild('Weapons');
+  fill('Weapons', MESH_IDS);
+  fill('Arms', ARM_IDS);
+}
+
+function fill(folderName: string, ids: Record<string, string>): void {
+  const folder = ReplicatedStorage.FindFirstChild(folderName);
   if (!folder) {
-    warn('[weaponArt] ReplicatedStorage.Weapons is missing');
+    warn(`[weaponArt] ReplicatedStorage.${folderName} is missing`);
     return;
   }
-  for (const [name, id] of pairs(MESH_IDS)) {
+  for (const [name, id] of pairs(ids)) {
     const old = folder.FindFirstChild(name);
     if (!old || !old.IsA('MeshPart')) continue;
     const [ok, result] = pcall(() =>

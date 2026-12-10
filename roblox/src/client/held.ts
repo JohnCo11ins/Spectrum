@@ -35,7 +35,7 @@ export class HeldProp {
       this.rig.setWeapon(undefined);
       return;
     }
-    const k = (this.rig.armReach * hold.length) / template.Size.Z;
+    const k = (this.rig.armReach * hold.length * this.rig.propScale) / template.Size.Z;
     const part = template.Clone();
     part.Name = 'HeldWeapon';
     part.Size = template.Size.mul(k);

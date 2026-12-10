@@ -272,6 +272,13 @@ export class AnimalRig {
   armReach = 1;
   /** How far in front of the shoulders the chest and belly come (mesh Z, negative). */
   private front = -1;
+  /**
+   * First-person arms (client/viewmodel.ts): the weapon is raised higher and points straight
+   * ahead so it lines up with the crosshair.
+   */
+  viewmodel = false;
+  /** How much bigger the held weapon is drawn than its normal size (first person draws it larger). */
+  propScale = 1;
   /** How far the shoulders roll forward to bring the hands round the front. */
   private holdRoll = 0.45;
 
@@ -949,16 +956,17 @@ export class AnimalRig {
     const reload = this.reloadT > 0 ? math.sin(math.clamp(1 - this.reloadT / this.reloadLen, 0, 1) * math.pi) : 0;
     const turn = chest.Rotation
       .mul(rx(this.aimPitch * 0.6 + rec * 0.02 - swap * 0.9 + reload * 0.35))
-      .mul(rifle ? ry(R * 0.55).mul(rx(-0.1)) : I)
+      .mul(rifle ? (this.viewmodel ? ry(R * 0.2) : ry(R * 0.55).mul(rx(-0.1))) : I)
       .mul(rz(R * reload * 0.6))
       .mul(ry(math.pi));
     const mid = right.sh.add(left.sh).div(2);
     const reach = (right.a + right.b + left.a + left.b) / 2;
     const half = math.abs(right.sh.X - mid.X);
     const ahead = this.front - mid.Z;
+    const lift = this.viewmodel ? 0.45 : 0;
     const startAt = rifle
-      ? new Vector3(R * half * 0.4, -reach * 0.7, ahead)
-      : new Vector3(0, -reach * 0.55, ahead - reach * 0.1);
+      ? new Vector3(R * half * 0.4, -reach * (0.7 - lift), ahead)
+      : new Vector3(0, -reach * (0.55 - lift), ahead - reach * 0.1);
     let at = mid.add(chest.Rotation.mul(startAt)).add(chest.Rotation.mul(new Vector3(0, -swap * reach * 0.3, rec * 0.03)));
     let W = new CFrame(at).mul(turn).mul(new CFrame(held.grip.mul(-1)));
     // Pull the weapon toward any shoulder that can't reach its hold.
