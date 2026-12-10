@@ -445,9 +445,18 @@ export function publishBodies(): void {
     const body = buildBody(animal);
     if (!body) continue;
     body.Name = animal;
+    tintGear(body, TEAM_COLORS[0]);
     body.Parent = folder;
   }
   folder.Parent = ReplicatedStorage;
+}
+
+/**
+ * Team gear in the player's colour: the skins mark the harness straps and jetpack trim in their
+ * alpha channel (AlphaMode TintMask), so tinting the SurfaceAppearance colours only those.
+ */
+function tintGear(body: Instance, color: Color3): void {
+  for (const d of body.GetDescendants()) if (d.IsA('SurfaceAppearance')) d.Color = color;
 }
 
 /** A thin outline in the player's colour, hidden by walls, on top of the team gear. */
@@ -479,6 +488,7 @@ export function dress(character: Model, animal: AnimalId, team: number, color: C
   const mesh = meshBody(animal, root, humanoid);
   if (mesh) {
     for (const d of mesh.GetDescendants()) if (d.IsA('BasePart')) d.CanQuery = false;
+    tintGear(mesh, color);
     teamOutline(mesh, color);
     mesh.Parent = character;
     addHitbox(character, root, humanoid, animal);
