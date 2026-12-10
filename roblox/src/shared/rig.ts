@@ -75,7 +75,10 @@ interface Style {
   belly: boolean;
   slidePitch: number;
   slideDrop: number;
-  /** Gait: hip bob (studs), hip roll, hip twist, thigh swing, knee lift, arm swing, wing flap. */
+  /**
+   * Gait: bounce (studs, on top of the drop the legs need to stay on the ground), hip roll, hip
+   * twist, thigh swing, knee lift, arm swing, wing flap.
+   */
   bob: number;
   sway: number;
   twist: number;
@@ -83,14 +86,36 @@ interface Style {
   knee: number;
   armSwing: number;
   flap: number;
-  /** Head thrust per step (the chicken's bob). */
+  /** Whole-body strut per step (the chicken's bob; heads can't nod, so the body does). */
   headBob: number;
+  /**
+   * How much the feet may slide for a quicker step. 1 keeps them planted; more takes longer,
+   * slower strides than the legs can really cover.
+   */
+  slip: number;
+  /** Landing: how deep the legs fold (share of leg length per unit of spring) and the spring. */
+  land: number;
+  landK: number;
+  landC: number;
+  /**
+   * Head on turns: `stab` holds the head still in the world while the body turns under it and
+   * then snaps it round (a chicken); `lead` turns the head into a turn ahead of the body.
+   */
+  stab: number;
+  lead: number;
+  /** Small head turns now and then while standing: how far, how often, how snappy. */
+  glance: number;
+  glanceEvery: number;
+  glanceRate: number;
+  /** Standing weight shift from foot to foot: how far the body rolls, and how fast. */
+  shift: number;
+  shiftRate: number;
   /** How far the arms or wings drop from the bind T-pose to rest at the sides. */
   armDown: number;
   idles: readonly Idle[];
 }
 
-type Idle = 'look' | 'peck' | 'preen' | 'scratch' | 'sniff' | 'stomp' | 'shake';
+type Idle = 'look' | 'peck' | 'preen' | 'scratch' | 'sniff' | 'stomp' | 'shake' | 'rest';
 
 const STYLE: Record<AnimalId, Style> = {
   Chicken: {
@@ -101,7 +126,7 @@ const STYLE: Record<AnimalId, Style> = {
     belly: true,
     slidePitch: 72,
     slideDrop: 1.4,
-    bob: 0.28,
+    bob: 0.1,
     sway: 0.06,
     twist: 0.12,
     thigh: 0.75,
@@ -109,6 +134,17 @@ const STYLE: Record<AnimalId, Style> = {
     armSwing: 0.15,
     flap: 0.5,
     headBob: 0.35,
+    slip: 1.1,
+    land: 0.6,
+    landK: 260,
+    landC: 18,
+    stab: 1,
+    lead: 0,
+    glance: 0.45,
+    glanceEvery: 0.9,
+    glanceRate: 28,
+    shift: 0,
+    shiftRate: 0,
     armDown: 1.25,
     idles: ['look', 'peck', 'preen', 'scratch'],
   },
@@ -120,7 +156,7 @@ const STYLE: Record<AnimalId, Style> = {
     belly: true,
     slidePitch: 76,
     slideDrop: 1.6,
-    bob: 0.32,
+    bob: 0.22,
     sway: 0.1,
     twist: 0.15,
     thigh: 0.7,
@@ -128,6 +164,17 @@ const STYLE: Record<AnimalId, Style> = {
     armSwing: 0.7,
     flap: 0,
     headBob: 0.08,
+    slip: 1.2,
+    land: 0.8,
+    landK: 200,
+    landC: 9,
+    stab: 0,
+    lead: 0.05,
+    glance: 0.28,
+    glanceEvery: 2.2,
+    glanceRate: 9,
+    shift: 0.012,
+    shiftRate: 1.3,
     armDown: 1.2,
     idles: ['look', 'sniff', 'shake'],
   },
@@ -139,7 +186,7 @@ const STYLE: Record<AnimalId, Style> = {
     belly: false,
     slidePitch: -12,
     slideDrop: 0.6,
-    bob: 0.38,
+    bob: 0.06,
     sway: 0.16,
     twist: 0.1,
     thigh: 0.6,
@@ -147,8 +194,19 @@ const STYLE: Record<AnimalId, Style> = {
     armSwing: 0.55,
     flap: 0,
     headBob: 0.05,
+    slip: 1.3,
+    land: 1,
+    landK: 120,
+    landC: 13,
+    stab: 0,
+    lead: 0.08,
+    glance: 0.2,
+    glanceEvery: 3.5,
+    glanceRate: 3.5,
+    shift: 0.03,
+    shiftRate: 0.6,
     armDown: 1.1,
-    idles: ['look', 'stomp', 'shake'],
+    idles: ['look', 'stomp', 'shake', 'rest'],
   },
 };
 
@@ -315,12 +373,42 @@ export class AnimalRig {
   private wSlide = 0;
   private wDead = 0;
 
-  private readonly dip = new Spring(220, 16);
+  /** Landing squash: tuned per animal (a light chicken, a bouncy pig, a heavy cow). */
+  private readonly dip: Spring;
   private readonly hitPitch = new Spring(160, 11);
   private readonly hitRoll = new Spring(160, 11);
   private readonly recoil = new Spring(400, 22);
-  private readonly headLag = new Spring(90, 9);
   private readonly jiggle: Jiggle;
+  /**
+   * Soft parts (ears, comb, bell) swing on springs. The caller turns this off for animals too far
+   * away to see them, which saves the work and lets them settle back to rest.
+   */
+  soft = true;
+  private softOn = true;
+
+  /** Thigh and shin lengths, for folding the legs so the feet stay put when the hips drop. */
+  private thighLen = 1;
+  private shinLen = 1;
+  /** Velocity eased over a few frames: leaning from raw frame-to-frame changes jittered. */
+  private smoothVel?: Vector3;
+  /** How long the feet have been off the ground (a bump or a step isn't a jump). */
+  private airT = 0;
+  /** Walking backwards (kept until clearly walking forwards again, so it doesn't flip-flop). */
+  private back = false;
+  /** Standing and turning to face the aim, until it's done. */
+  private realign = false;
+  /** Head turn on top of the aim: held still against body turns, or leading into them. */
+  private stab = 0;
+  private snapping = false;
+  /** Small head glances while standing. */
+  private glance = 0;
+  private glanceTo = 0;
+  private glanceT = 1;
+  /** Set when the head snaps round a long way (the eyes blink with it); see takeSnap. */
+  private snapped = false;
+  /** Fades: idles and tumbling ease in and out instead of switching. */
+  private wIdle = 0;
+  private wTumble = 0;
 
   private idle?: Idle;
   private idleT = 0;
@@ -343,6 +431,7 @@ export class AnimalRig {
     startYaw: number,
   ) {
     this.style = STYLE[animal];
+    this.dip = new Spring(this.style.landK, this.style.landC);
     this.body = restBody;
     this.yaw = startYaw;
     const rest = new Map<Instance, CFrame>();
@@ -355,7 +444,7 @@ export class AnimalRig {
       }
     };
     walk(mesh, I);
-    this.jiggle = new Jiggle(mesh);
+    this.jiggle = new Jiggle(mesh, animal);
     for (const [bone, cf] of rest) {
       const b = bone as Bone;
       for (const name of BONES) {
@@ -394,7 +483,37 @@ export class AnimalRig {
     const hip = this.restPos.get('LeftUpLeg');
     const knee = this.restPos.get('LeftLeg');
     const ankle = this.restPos.get('LeftFoot');
-    if (hip && knee && ankle) this.legLength = hip.sub(knee).Magnitude + knee.sub(ankle).Magnitude;
+    if (hip && knee && ankle) {
+      this.thighLen = hip.sub(knee).Magnitude;
+      this.shinLen = knee.sub(ankle).Magnitude;
+      this.legLength = this.thighLen + this.shinLen;
+    }
+  }
+
+  /** True once after the head snaps round a long way (an animal blinks when it does). */
+  takeSnap(): boolean {
+    const s = this.snapped;
+    this.snapped = false;
+    return s;
+  }
+
+  /**
+   * Bend both legs so the hips sit `drop` studs lower with the feet still flat where they were:
+   * the thigh tips forward, the shin back under it and the foot levels out again. Used for
+   * crouching and landing, so the body sinks without pushing the feet into the ground.
+   */
+  private fold(drop: number, add: (name: BoneName, cf: CFrame) => void): void {
+    if (drop < 0.005) return;
+    const a = this.thighLen;
+    const b = this.shinLen;
+    // Small-angle fit of a(1 - cos t) + b(1 - cos f) = drop with the foot under the hip (a sin t = b sin f).
+    const t = math.min(math.sqrt((2 * drop) / (a + (a * a) / b)), 1.0);
+    const f = math.asin(math.min(0.98, (a * math.sin(t)) / b));
+    for (const pre of ['Left', 'Right']) {
+      add(`${pre}UpLeg` as BoneName, rx(t));
+      add(`${pre}Leg` as BoneName, rx(-(t + f)));
+      add(`${pre}Foot` as BoneName, rx(f));
+    }
   }
 
   private footOffset = [0, 0];
@@ -521,7 +640,10 @@ export class AnimalRig {
     const flat = new Vector3(v.X, 0, v.Z);
     const speed = flat.Magnitude;
     let move = input.move;
-    if (move === Move.Walk && !input.grounded) move = Move.Air;
+    // Off the ground counts as in the air only after a moment, or when clearly jumping or
+    // falling: running over bumps and down steps used to flick the legs into the air pose.
+    this.airT = input.grounded ? 0 : this.airT + dt;
+    if (move === Move.Walk && !input.grounded && (this.airT > 0.12 || math.abs(v.Y) > 10)) move = Move.Air;
 
     // Body-level state blends.
     this.wJet = approach(this.wJet, move === Move.Jet ? 1 : 0, 9, dt);
@@ -534,7 +656,8 @@ export class AnimalRig {
       this.deathStyle = math.random() < 0.5 ? -1 : 1;
     }
     if (input.dead) this.deathT += dt;
-    this.wDead = input.dead ? smooth(this.deathT / 0.55) : 0;
+    else this.deathT = 0; // so a second knockout falls over again instead of popping down
+    this.wDead = input.dead ? smooth(this.deathT / 0.55) : approach(this.wDead, 0, 6, dt);
 
     // Crest launch: a slide that leaves the ground going up.
     if (this.wasSlide && move === Move.Air && v.Y > 8) this.launchT = 0.6;
@@ -542,10 +665,16 @@ export class AnimalRig {
     this.launchT = math.max(0, this.launchT - dt);
 
     // Knockback: a sudden big change in velocity while not thrusting.
-    const accel = v.sub(this.lastVel).div(math.max(dt, 1e-3));
-    if (!input.grounded && move !== Move.Jet && accel.Magnitude > 900) this.knock();
+    const rawAccel = v.sub(this.lastVel).div(math.max(dt, 1e-3));
+    if (!input.grounded && move !== Move.Jet && rawAccel.Magnitude > 900) this.knock();
     if (this.tumbleT > 0) this.tumbleT = input.grounded ? math.max(0, this.tumbleT - dt * 4) : this.tumbleT - dt;
     if (this.tumbleT < 0) this.tumbleT = 0;
+    this.wTumble = approach(this.wTumble, this.tumbleT > 0 ? math.min(1, this.tumbleT * 4) : 0, 16, dt);
+    // Leaning and bracing read acceleration from an eased velocity: other players' velocities
+    // arrive in steps, and raw frame-to-frame changes made their bodies twitch.
+    const prevVel = this.smoothVel ?? v;
+    this.smoothVel = prevVel.Lerp(v, 1 - math.exp(-15 * dt));
+    const accel = this.smoothVel.sub(prevVel).div(math.max(dt, 1e-3));
 
     // ---- facing -----------------------------------------------------------------------
     const aim = input.aimYaw;
@@ -558,20 +687,46 @@ export class AnimalRig {
     } else if (move === Move.Walk && speed > 3) {
       const moveYaw = yawOf(flat);
       const rel = angleDiff(moveYaw, aim);
-      if (math.abs(rel) > math.rad(110)) {
+      // Two thresholds, so moving at about 110 degrees off the aim doesn't flip the body round
+      // and back every frame.
+      this.back = math.abs(rel) > math.rad(this.back ? 95 : 115);
+      if (this.back) {
         backwards = true;
         target = angleDiff(moveYaw + math.pi, 0);
       } else {
         target = aim + math.clamp(rel, -math.rad(70), math.rad(70));
       }
     } else if (move === Move.Walk) {
-      const off = angleDiff(aim, this.yaw);
-      target = math.abs(off) > math.rad(50) ? aim : this.yaw;
+      // Standing: once the aim is well off to the side, turn all the way round to it (with a
+      // shuffle of the feet, below) rather than creeping along at the edge in little jumps.
+      const off = math.abs(angleDiff(aim, this.yaw));
+      if (off > math.rad(50)) this.realign = true;
+      else if (off < math.rad(4)) this.realign = false;
+      target = this.realign ? aim : this.yaw;
     }
+    if (move !== Move.Walk || speed > 3) this.realign = false;
+    if (move !== Move.Walk || speed <= 3) this.back = false;
     const before = this.yaw;
     this.hurt = approach(this.hurt, !input.dead && (input.health ?? 1) < 0.25 ? 1 : 0, 3, dt);
     this.yaw = this.yaw + angleDiff(target, this.yaw) * (1 - math.exp(-s.turn * (1 - this.hurt * 0.35) * dt));
-    const yawRate = angleDiff(this.yaw, before) / math.max(dt, 1e-3);
+    const dYaw = angleDiff(this.yaw, before);
+    this.yaw = angleDiff(this.yaw, 0); // kept within a turn
+    const yawRate = dYaw / math.max(dt, 1e-3);
+    if (input.dead) {
+      this.stab = approach(this.stab, 0, 6, dt);
+    } else if (s.stab > 0) {
+      // The chicken's head stays put in the world as the body turns under it, then snaps round
+      // to catch up once it's a little way behind.
+      this.stab = math.clamp(this.stab - dYaw * s.stab, -0.7, 0.7);
+      if (math.abs(this.stab) > 0.2) {
+        if (!this.snapping && math.abs(this.stab) > 0.35) this.snapped = true;
+        this.snapping = true;
+      } else if (math.abs(this.stab) < 0.03) this.snapping = false;
+      this.stab = approach(this.stab, 0, this.snapping ? 26 : 2.5, dt);
+    } else {
+      // Pig and cow look into a turn a moment before the body comes round.
+      this.stab = approach(this.stab, math.clamp(yawRate * s.lead, -0.35, 0.35), 5, dt);
+    }
     const twistTarget = input.dead ? 0 : math.clamp(angleDiff(aim, this.yaw), -math.rad(80), math.rad(80));
     this.twist = approach(this.twist, move === Move.Slide ? twistTarget * 0.5 : twistTarget, 18, dt);
     this.aimPitch = approach(this.aimPitch, input.dead ? 0 : input.aimPitch, 14, dt);
@@ -628,16 +783,39 @@ export class AnimalRig {
       if (this.spawnT <= 0) this.dip.kick(-5);
     }
     const dip = this.dip.step(dt);
+    // The squash folds the legs (below) by as much as it drops the body, so the feet stay
+    // planted; the overshoot lifts it again, a little hop on the pig.
+    const landDrop = math.max(0, -dip) * s.land * this.legLength * 0.5;
+    const landHop = math.max(0, dip) * s.land * this.legLength * 0.5;
 
     // ---- gait ---------------------------------------------------------------------------
     const moving = move === Move.Walk && speed > 0.8;
-    this.gait = approach(this.gait, moving ? math.clamp(speed / s.runSpeed, 0.35, 1.15) : 0, 8, dt);
-    if (moving) this.phase = (this.phase + (speed / s.stride) * TAU * dt) % TAU;
-    else this.phase = approach(this.phase, this.phase < math.pi ? 0 : TAU, 6, dt) % TAU;
+    // Turning on the spot shuffles the feet a step or two instead of spinning on them.
+    const shuffle =
+      move === Move.Walk && !moving && input.grounded && !input.dead ? math.clamp((math.abs(yawRate) - 1.5) / 4, 0, 1) : 0;
+    this.gait = approach(this.gait, moving ? math.clamp(speed / s.runSpeed, 0.35, 1.15) : shuffle * 0.3, 8, dt);
+    if (moving) {
+      // Each step covers what the legs' swing can really reach (feet planted, not skating),
+      // allowing each animal a little slip; short steps at a walk come quicker.
+      const reach = 4 * this.legLength * math.sin(s.thigh * math.max(this.gait, 0.2));
+      const strideNow = math.max(math.min(s.stride, reach * s.slip), 0.5);
+      this.phase = (this.phase + (speed / strideNow) * TAU * dt) % TAU;
+    } else if (shuffle > 0) {
+      this.phase = (this.phase + TAU * 2.5 * shuffle * dt) % TAU;
+    } else {
+      // Stopping: finish the step under way (forwards) rather than running the legs back.
+      const settle = math.ceil(this.phase / math.pi - 1e-3) * math.pi;
+      this.phase = approach(this.phase, settle, 6, dt) % TAU;
+    }
     const g = this.gait * wWalk;
     // Slow movement crouches a little (a sneak).
     this.crouch = approach(this.crouch, moving && speed < s.runSpeed * 0.45 ? 1 : 0, 5, dt);
-    const bobY = s.bob * g * (math.abs(math.cos(this.phase)) - 0.5) - this.crouch * 0.25 * wWalk;
+    const crouchDrop = this.crouch * 0.25 * wWalk;
+    // The hips ride as low as the standing leg's swing needs, so that foot stays on the ground
+    // through the stride (a straight leg at an angle reaches less far down), plus each animal's
+    // own bounce on top.
+    const plant = this.legLength * (1 - math.cos(s.thigh * g * math.abs(math.sin(this.phase))));
+    const bobY = -plant + s.bob * g * (math.abs(math.cos(this.phase)) - 0.5) - crouchDrop;
 
     // ---- foot placement --------------------------------------------------------------------
     // Probe the ground under each foot. The hips drop to the lower foot and the other leg bends
@@ -658,6 +836,65 @@ export class AnimalRig {
     // Braking hard leans back and plants the feet; setting off leans in (from the pitch above).
     const braking = move === Move.Walk && input.grounded && speed > 2 ? math.clamp(-forwardAccel / 150, 0, 1) : 0;
     this.brace = approach(this.brace, braking, 10, dt);
+    // Braced legs reach out in front, and a leg at an angle reaches less far down: drop the hips
+    // to match so the feet stay on the ground instead of lifting off it.
+    const braceDrop = this.legLength * (1 - math.cos(0.6 * this.brace));
+
+    for (const name of BONES) {
+      this.pose.set(name, I);
+    }
+    const add = (name: BoneName, cf: CFrame) => this.pose.set(name, this.pose.get(name)!.mul(cf));
+
+    // Idle variations, picked at random while standing still. They fade in and out, so moving
+    // off in the middle of one eases out of it instead of snapping. They also make way for emotes
+    // and poses, which would otherwise have an idle stacked on top (feet sinking or lifting).
+    const still = move === Move.Walk && speed < 1 && input.grounded && !input.dead && shuffle === 0 && this.wMove < 0.05;
+    if (still && !this.idle) {
+      this.nextIdle -= dt;
+      if (this.nextIdle <= 0) {
+        this.idle = s.idles[math.random(0, s.idles.size() - 1)];
+        this.idleLen = this.idle === 'look' ? 2.4 : this.idle === 'shake' ? 0.9 : this.idle === 'rest' ? 3.5 : 1.8;
+        this.idleT = 0;
+        this.idleSide = math.random() < 0.5 ? -1 : 1;
+        this.wIdle = 1; // each idle eases itself in and out; this weight only cuts one short
+      }
+    }
+    let tipPitch = 0;
+    let tipRoll = 0;
+    if (this.idle) {
+      this.idleT += dt;
+      if (!still) this.wIdle = approach(this.wIdle, 0, 14, dt);
+      if (this.idleT >= this.idleLen || this.wIdle < 0.02) {
+        this.idle = undefined;
+        this.wIdle = 0;
+        this.nextIdle = 3 + math.random() * 4;
+      } else {
+        [tipPitch, tipRoll] = this.idlePose(this.idle, this.idleT / this.idleLen, this.wIdle, add);
+      }
+    }
+
+    // Small head glances now and then, quick and jerky on the chicken, slow on the cow. Mostly
+    // while standing; a little while walking; none while busy.
+    const calm = input.dead || this.viewmodel ? 0 : wWalk * (moving ? 0.3 : 1) * (1 - this.wIdle);
+    this.glanceT -= dt;
+    if (this.glanceT <= 0) {
+      this.glanceT = s.glanceEvery * (0.5 + math.random());
+      const to = math.random() < 0.35 ? 0 : (math.random() * 2 - 1) * s.glance;
+      if (math.abs(to - this.glanceTo) > 0.45) this.snapped = true;
+      this.glanceTo = to;
+    }
+    this.glance = approach(this.glance, this.glanceTo * calm, s.glanceRate, dt);
+
+    // Standing weight shift from foot to foot, and the chicken's strut: the body (not the head,
+    // which mustn't nod) tips forward a touch on each step. Both tip about the feet.
+    const standing = wWalk * (1 - math.min(1, this.gait * 3)) * (input.dead ? 0 : 1);
+    tipRoll += math.sin(this.time * s.shiftRate) * s.shift * standing;
+    tipPitch -= s.headBob * 0.12 * g * (0.5 - 0.5 * math.cos(this.phase * 2));
+    if (this.viewmodel) {
+      // First person sways the arms with the body's turn: keep these off it.
+      tipPitch = 0;
+      tipRoll = 0;
+    }
 
     // ---- whole body on the root ---------------------------------------------------------
     let deathPitch = 0;
@@ -695,23 +932,32 @@ export class AnimalRig {
         else if (!name.find('Shoulder')[0]) limbs.push([name, cf]);
       }
     const pos = this.restBody.Position.add(
-      new Vector3(0, -this.drop + math.min(dip, 0) * 0.35 + bobY - deathDrop + this.hipDrop + spawnLift + (mv ? mv.lift * this.mesh.Size.Y * 0.4 : 0), 0),
+      new Vector3(
+        0,
+        -this.drop - landDrop + landHop - braceDrop + bobY - deathDrop + this.hipDrop + spawnLift + (mv ? mv.lift * this.mesh.Size.Y * 0.4 : 0),
+        0,
+      ),
     );
+    // Tips about the feet rather than the middle of the body, so they don't lift the feet.
+    const feet = this.mesh.Size.Y / 2;
+    const tip =
+      tipPitch !== 0 || tipRoll !== 0
+        ? new CFrame(0, -feet, 0).mul(rx(tipPitch)).mul(rz(tipRoll)).mul(new CFrame(0, feet, 0))
+        : I;
     this.body = new CFrame(pos)
       .mul(ry(angleDiff(this.yaw, rootYaw)))
       .mul(rx(this.slopePitch))
       .mul(rz(this.slopeRoll))
       .mul(rx(this.pitch + hp * 0.04 + deathPitch + tumble + this.brace * 0.25))
       .mul(rz(this.roll + hr * 0.04 + deathRoll))
+      .mul(tip)
       .mul(mv ? ry(mv.yaw + leanY).mul(rx(-mv.pitch + math.clamp(leanX, -0.5, 0.5))).mul(rz(mv.roll + math.clamp(leanZ, -0.3, 0.3))) : I)
       .mul(this.restBody.Rotation);
 
     // ---- bones ----------------------------------------------------------------------------
-    for (const name of BONES) {
-      this.pose.set(name, I);
-    }
     const t = this.time;
-    const add = (name: BoneName, cf: CFrame) => this.pose.set(name, this.pose.get(name)!.mul(cf));
+    // Crouching and landing fold the legs by as much as the body drops.
+    this.fold(crouchDrop + landDrop * (1 - this.wJet) * (1 - this.wSlide), add);
 
     // Rest: arms or wings down at the sides instead of the bind T-pose.
     for (const side of [-1, 1]) {
@@ -743,23 +989,27 @@ export class AnimalRig {
         const lift = math.max(0, math.cos(ph)) * g;
         add(`${pre}UpLeg` as BoneName, CFrame.fromAxisAngle(axis, swing).mul(rx(s.knee * 0.45 * lift)));
         add(`${pre}Leg` as BoneName, rx(-s.knee * lift * (1 - sideways * 0.4)));
-        add(`${pre}Foot` as BoneName, rx(s.knee * 0.4 * lift - swing * 0.3));
+        // The foot tips toes-up as it reaches forward to land, and stays flat behind as it
+        // pushes off (tipping toes-down there dug them into the ground).
+        const pitch = swing * -dir.Z;
+        add(`${pre}Foot` as BoneName, rx(s.knee * 0.4 * lift - (pitch < 0 ? pitch : pitch * 0.3)));
         // Arms swing against the leg on their side; the chicken flaps instead.
         add(`${pre}Arm` as BoneName, rx(-s.armSwing * g * math.sin(ph)));
         if (s.flap > 0) add(`${pre}Arm` as BoneName, rz(side * s.flap * g * math.max(0, math.sin(this.phase * 2))));
       }
-      add('Hips', rz(s.sway * g * math.sin(this.phase)).mul(ry(s.twist * g * math.sin(this.phase))));
-      add('Spine02', ry(-s.twist * g * math.sin(this.phase)));
-      add('neck', rx(s.headBob * g * math.sin(this.phase * 2)));
-      // Sneak: knees bent, head low.
-      if (this.crouch > 0.01) {
-        const c = this.crouch * wWalk;
-        for (const pre of ['Left', 'Right']) {
-          add(`${pre}UpLeg` as BoneName, rx(0.35 * c));
-          add(`${pre}Leg` as BoneName, rx(-0.6 * c));
-        }
-        add('Spine01', rx(-0.15 * c));
+      const hipRoll = s.sway * g * math.sin(this.phase);
+      const hipTwist = s.twist * g * math.sin(this.phase);
+      add('Hips', rz(hipRoll).mul(ry(hipTwist)));
+      add('Spine02', ry(-hipTwist));
+      // The legs hang from the hips: take the hips' roll back out of them, so the body waddles
+      // over the feet instead of the feet swinging out sideways each step.
+      const undo = ry(-hipTwist).mul(rz(-hipRoll)).mul(ry(hipTwist));
+      for (const pre of ['Left', 'Right']) {
+        const name = `${pre}UpLeg` as BoneName;
+        this.pose.set(name, undo.mul(this.pose.get(name)!));
       }
+      // Sneak: knees bent (folded above, matching the drop), hunched a little.
+      if (this.crouch > 0.01) add('Spine01', rx(-0.15 * this.crouch * wWalk));
     }
 
     // Foot placement: bend each leg to reach ground above the hips' level.
@@ -778,27 +1028,6 @@ export class AnimalRig {
         const pre = side < 0 ? 'Left' : 'Right';
         add(`${pre}UpLeg` as BoneName, rx(this.brace * 0.45));
         add(`${pre}Arm` as BoneName, rz(side * this.brace * 0.5));
-      }
-    }
-
-    // Idle variations, picked at random while standing still.
-    const still = move === Move.Walk && speed < 1 && input.grounded && !input.dead;
-    if (still && !this.idle) {
-      this.nextIdle -= dt;
-      if (this.nextIdle <= 0) {
-        this.idle = s.idles[math.random(0, s.idles.size() - 1)];
-        this.idleLen = this.idle === 'look' ? 2.4 : this.idle === 'shake' ? 0.9 : 1.8;
-        this.idleT = 0;
-        this.idleSide = math.random() < 0.5 ? -1 : 1;
-      }
-    }
-    if (this.idle) {
-      this.idleT += dt;
-      if (!still || this.idleT >= this.idleLen) {
-        this.idle = undefined;
-        this.nextIdle = 3 + math.random() * 4;
-      } else {
-        this.idlePose(this.idle, this.idleT / this.idleLen, add);
       }
     }
 
@@ -867,9 +1096,9 @@ export class AnimalRig {
       }
     }
 
-    // Tumbling: limbs flung out.
-    if (this.tumbleT > 0) {
-      const w = math.min(1, this.tumbleT * 4);
+    // Tumbling: limbs flung out (eased, so they don't jump out on the first frame).
+    if (this.wTumble > 0.01) {
+      const w = this.wTumble;
       for (const side of [-1, 1]) {
         const pre = side < 0 ? 'Left' : 'Right';
         add(`${pre}Arm` as BoneName, rz(side * w * 1.3));
@@ -895,11 +1124,11 @@ export class AnimalRig {
     for (const name of ['Spine02', 'Spine01', 'Spine'] as const) {
       add(name, rx((this.aimPitch * 0.35 + counter + rec * 0.03 + hp * 0.02) / 3).mul(ry(this.twist * 0.2)).mul(rz(hr * 0.01)));
     }
-    // Head lags behind sudden body motion (secondary motion), then catches up.
-    this.headLag.kick(-forwardAccel * 0.0008 * dt * 60);
-    const lag = this.headLag.step(dt);
-    add('neck', rx(this.aimPitch * 0.25 + lag * 0.5).mul(ry(this.twist * 0.2)));
-    add('Head', rx(this.aimPitch * 0.3 + (move === Move.Slide ? -this.pitch * 0.4 : 0) - hp * 0.03).mul(ry(this.twist * 0.2)));
+    // The head turns toward the aim, plus its own turn: held against body turns or leading into
+    // them (stab), and the odd glance. Only turns: any up-and-down is dropped at the end.
+    const look = this.stab + this.glance;
+    add('neck', ry(this.twist * 0.2 + look * 0.5));
+    add('Head', ry(this.twist * 0.2 + look * 0.5));
     for (const side of [-1, 1]) {
       const pre = side < 0 ? 'Left' : 'Right';
       add(`${pre}Arm` as BoneName, rx(rec * 0.05));
@@ -972,7 +1201,9 @@ export class AnimalRig {
       const d = this.pose.get(name)!;
       bone.Transform = r.Inverse().mul(d).mul(r);
     }
-    this.jiggle.step(dt);
+    if (this.soft) this.jiggle.step(dt);
+    else if (this.softOn) this.jiggle.rest();
+    this.softOn = this.soft;
   }
 
   /** Where every bone's joint is and how it's turned in mesh space, for the current pose. */
@@ -1113,49 +1344,75 @@ export class AnimalRig {
     this.weapon = w > 0.99 ? W : hand.mul(this.inHand);
   }
 
-  private idlePose(idle: Idle, p: number, add: (name: BoneName, cf: CFrame) => void): void {
-    const e = math.sin(p * math.pi); // in and out
+  /**
+   * One idle's bone turns at `p` (0 to 1 through it), scaled by `k`, and how far it tips the
+   * whole body forward and sideways about the feet. Heads only turn: pecking, sniffing and
+   * looking down tip the body instead (the faces are skinned to the head, neck and spine).
+   */
+  private idlePose(idle: Idle, p: number, k: number, add: (name: BoneName, cf: CFrame) => void): [number, number] {
+    const e = math.sin(p * math.pi) * k; // in and out
     const side = this.idleSide;
+    const R = this.right;
     if (idle === 'look') {
-      const a = math.sin(p * TAU) * 0.8 * side;
+      let a: number;
+      if (this.style.stab > 0) {
+        // A chicken looks in jerks: snap to one side, hold, snap to the other, hold, back.
+        const at = (p0: number) => smooth((p - p0) / 0.05);
+        a = (at(0.1) - 1.7 * at(0.45) + 0.7 * at(0.8)) * 0.9 * side * k;
+      } else {
+        a = math.sin(p * TAU) * 0.8 * side * k;
+      }
       add('neck', ry(a * 0.6));
-      add('Head', ry(a * 0.6).mul(rx(e * 0.1)));
+      add('Head', ry(a * 0.6));
+      return [0, 0];
     } else if (idle === 'peck') {
-      const peck = math.max(0, math.sin(p * TAU * 3)) * e;
-      add('Spine02', rx(-0.5 * e));
-      add('Spine01', rx(-0.3 * e));
-      add('neck', rx(-0.6 * peck));
-      add('Head', rx(-0.4 * peck));
+      const peck = math.max(0, math.sin(p * TAU * 3)) ** 2;
+      return [-(0.25 * e + 0.15 * peck * e), 0];
     } else if (idle === 'preen') {
-      add('neck', ry(side * 1.0 * e).mul(rx(-0.3 * e)));
-      add('Head', ry(side * 0.5 * e).mul(rx(-0.3 * e)));
+      add('neck', ry(side * 1.0 * e));
+      add('Head', ry(side * 0.5 * e + math.sin(p * TAU * 6) * 0.06 * e));
       add((side > 0 ? 'LeftArm' : 'RightArm') as BoneName, rz(-side * 0.4 * e));
-      add('Head', rz(math.sin(p * TAU * 6) * 0.08 * e));
+      return [-0.05 * e, -side * R * 0.04 * e];
     } else if (idle === 'scratch') {
       const pre = side < 0 ? 'Left' : 'Right';
       const scr = math.sin(p * TAU * 4) * e;
       add(`${pre}UpLeg` as BoneName, rx(0.3 * e - 0.4 * math.max(0, scr)));
       add(`${pre}Leg` as BoneName, rx(-0.8 * e));
-      add('Spine02', rx(-0.2 * e));
-      add('neck', rx(-0.3 * e));
+      // Weight over the standing foot, eyes on the ground.
+      return [-0.12 * e, side * R * 0.04 * e];
     } else if (idle === 'sniff') {
-      add('Spine01', rx(-0.2 * e));
-      add('neck', rx(-0.4 * e + math.sin(p * TAU * 7) * 0.06 * e));
-      add('Head', ry(math.sin(p * TAU * 1.5) * 0.4 * e));
+      // Nose down and snuffling left and right; the quick turns flick the ears.
+      add('Head', ry(math.sin(p * TAU * 1.5) * 0.35 * e + math.sin(p * TAU * 9) * 0.05 * e));
+      return [-0.12 * e, 0];
     } else if (idle === 'stomp') {
       const pre = side < 0 ? 'Left' : 'Right';
-      const up = math.sin(math.clamp(p * 2, 0, 1) * math.pi);
+      // Shift onto the other foot first (anticipation), then lift and stamp.
+      const shift = math.sin(math.clamp(p * 1.4, 0, 1) * math.pi) * k;
+      const up = math.sin(math.clamp((p - 0.1) * 2.2, 0, 1) * math.pi) * k;
       add(`${pre}UpLeg` as BoneName, rx(0.5 * up));
       add(`${pre}Leg` as BoneName, rx(-0.7 * up));
       add('Hips', rz(side * 0.08 * up));
-      add('Head', rx(-0.2 * e));
+      return [-0.05 * up, side * R * 0.045 * shift];
     } else if (idle === 'shake') {
       const w = math.sin(p * TAU * 5) * e;
-      add('Spine02', ry(w * 0.2));
-      add('Spine', ry(-w * 0.25));
+      add('Spine02', ry(w * 0.15));
       add('neck', ry(w * 0.3));
       add('LeftArm', rz(w * 0.3));
       add('RightArm', rz(w * 0.3));
+      return [0, w * 0.05];
+    } else if (idle === 'rest') {
+      // The cow rests a leg: the knee goes slack, the weight settles on the other foot and the
+      // head drifts round to look at something.
+      const pre = side < 0 ? 'Left' : 'Right';
+      const ease = smooth(math.min(p, 1 - p) * 5) * k;
+      add(`${pre}UpLeg` as BoneName, rx(0.15 * ease));
+      add(`${pre}Leg` as BoneName, rx(-0.4 * ease));
+      add(`${pre}Foot` as BoneName, rx(0.1 * ease));
+      const look = math.sin(p * math.pi) * 0.35 * -side * k;
+      add('neck', ry(look * 0.5));
+      add('Head', ry(look * 0.5));
+      return [0, side * R * 0.035 * ease];
     }
+    return [0, 0];
   }
 }

@@ -240,6 +240,8 @@ class Tracked {
       groundY: near ? ground!.Position.Y : undefined,
       groundAt: near ? (at: Vector3) => this.probe(at) : undefined,
     };
+    // Ears, comb and bell only swing on animals near enough to see them.
+    this.rig.soft = detailed;
     this.rig.step(input);
     this.view?.step(input, moveStatus.firstPerson && this.humanoid.Health > 0 && !pickerStatus.open);
     this.weld.C0 = this.rig.body;
@@ -249,7 +251,13 @@ class Tracked {
     this.splats.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1));
     this.wear.step(frameDt);
     this.trails.step(frameDt, move === Move.Jet && !dead, move === Move.Slide && !dead, dist < 150);
-    this.eyes?.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dead, move === Move.Jet);
+    if (this.eyes) {
+      const snapped = this.rig.takeSnap();
+      if (detailed) {
+        if (snapped) this.eyes.blink();
+        this.eyes.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dead, move === Move.Jet);
+      } else this.eyes.hide();
+    }
     this.jet?.step(frameDt, move === Move.Jet && !dead, this.root.AssemblyLinearVelocity, this.local_ ? moveStatus.energy / math.max(1, moveStatus.maxEnergy) : undefined);
     this.moveFx.step(frameDt, this.root.AssemblyLinearVelocity, move, ground, dist, this.rig.stride(), dead);
   }

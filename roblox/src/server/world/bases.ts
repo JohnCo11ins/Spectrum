@@ -1,4 +1,4 @@
-import { Workspace } from '@rbxts/services';
+import { CollectionService, Workspace } from '@rbxts/services';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
 
@@ -28,6 +28,16 @@ function part(parent: Instance, size: Vector3, cf: CFrame, color: Color3, materi
   return p;
 }
 
+/** Weld a piece of cloth's trim to it, so it goes wherever the cloth is moved. */
+function weldTo(to: BasePart, p: BasePart): void {
+  const w = new Instance('WeldConstraint');
+  w.Part0 = to;
+  w.Part1 = p;
+  w.Parent = p;
+  p.Anchored = false;
+  p.Massless = true;
+}
+
 function banner(parent: Instance, foot: Vector3, facing: number, color: Color3): Vector3 {
   const h = 22;
   part(parent, new Vector3(0.7, h, 0.7), new CFrame(foot.add(new Vector3(0, h / 2, 0))), POLE, Enum.Material.Wood);
@@ -37,32 +47,48 @@ function banner(parent: Instance, foot: Vector3, facing: number, color: Color3):
   const turn = CFrame.Angles(0, facing, 0);
   const top = new CFrame(foot.add(new Vector3(0, h - 1.2, 0))).mul(turn);
   part(parent, new Vector3(4.2, 0.35, 0.35), top.mul(new CFrame(2.2, 0, 0)), POLE, Enum.Material.Wood);
-  const cloth = part(parent, new Vector3(3.6, 9, 0.15), top.mul(new CFrame(2.3, -4.8, 0)), color, Enum.Material.Fabric);
+  // The cloth's top edge is tucked into the arm, so it hangs from it rather than under it.
+  const cloth = part(parent, new Vector3(3.6, 9, 0.15), top.mul(new CFrame(2.3, -4.4, 0)), color, Enum.Material.Fabric);
   cloth.Name = 'Banner';
-  part(parent, new Vector3(3.62, 0.9, 0.17), top.mul(new CFrame(2.3, -2.2, 0)), CREAM, Enum.Material.Fabric);
-  for (const side of [-1, 1])
-    part(parent, new Vector3(1.4, 1.4, 0.16), top.mul(new CFrame(2.3 + side * 1.1, -9.6, 0)).mul(CFrame.Angles(0, 0, math.rad(45))), color, Enum.Material.Fabric);
+  const stripe = part(parent, new Vector3(3.62, 0.9, 0.17), top.mul(new CFrame(2.3, -2, 0)), CREAM, Enum.Material.Fabric);
+  // The swallowtail points, thinner than the cloth so the overlap never shares a face with it.
+  const tails = [-1, 1].map((side) =>
+    part(parent, new Vector3(1.4, 1.4, 0.12), top.mul(new CFrame(2.3 + side * 1.1, -9.1, 0)).mul(CFrame.Angles(0, 0, math.rad(45))), color, Enum.Material.Fabric),
+  );
+  // For clients to swing gently about the arm (the hinge's Y axis runs along it).
+  cloth.SetAttribute('Hinge', top.mul(CFrame.Angles(0, 0, math.pi / 2)));
+  CollectionService.AddTag(cloth, 'Flag');
+  for (const bit of [stripe, ...tails]) weldTo(cloth, bit);
   // A lantern at head height.
-  const lamp = part(parent, new Vector3(1, 1.4, 1), new CFrame(foot.add(new Vector3(0, 7, 0))).mul(turn).mul(new CFrame(0.9, 0, 0)), color, Enum.Material.Neon);
+  // A lantern at head height, against the pole; tagged "Lamp" so clients light it at dusk.
+  const lamp = part(parent, new Vector3(1, 1.4, 1), new CFrame(foot.add(new Vector3(0, 7, 0))).mul(turn).mul(new CFrame(0.84, 0, 0)), color, Enum.Material.Glass);
   lamp.Name = 'Lantern';
   const light = new Instance('PointLight');
   light.Color = color;
   light.Range = 18;
   light.Brightness = 1.6;
   light.Shadows = false;
+  light.Enabled = false;
   light.Parent = lamp;
+  CollectionService.AddTag(lamp, 'Lamp');
+  part(parent, new Vector3(1.3, 0.25, 1.3), new CFrame(foot.add(new Vector3(0, 7.82, 0))).mul(turn).mul(new CFrame(0.84, 0, 0)), POLE, Enum.Material.Metal);
   return foot.add(new Vector3(0, h - 0.5, 0));
 }
 
-/** Bunting: little triangular flags hung in a dip between two pole tops. */
+/** Bunting: little flags hung from a string that dips between two pole tops. */
 function bunting(parent: Instance, a: Vector3, b: Vector3, color: Color3): void {
   const n = math.max(4, math.floor(a.sub(b).Magnitude / 3));
-  for (let i = 1; i < n; i++) {
-    const t = i / n;
-    const sag = math.sin(t * math.pi) * 3;
-    const at = a.Lerp(b, t).sub(new Vector3(0, sag, 0));
-    const along = b.sub(a).Unit;
-    const flag = part(parent, new Vector3(1.1, 1.1, 0.1), CFrame.lookAt(at, at.add(along.Cross(new Vector3(0, 1, 0)))).mul(CFrame.Angles(0, 0, math.rad(45))), i % 2 === 0 ? color : CREAM, Enum.Material.Fabric);
+  const along = b.sub(a).Unit;
+  const at = (t: number) => a.Lerp(b, t).sub(new Vector3(0, math.sin(t * math.pi) * 3, 0));
+  for (let i = 0; i < n; i++) {
+    // The string, in straight runs between the flags.
+    const p0 = at(i / n);
+    const p1 = at((i + 1) / n);
+    const run = part(parent, new Vector3(0.08, 0.08, p1.sub(p0).Magnitude), CFrame.lookAt(p0.Lerp(p1, 0.5), p1), CREAM, Enum.Material.Fabric);
+    run.Name = 'BuntingString';
+    if (i === 0) continue;
+    // Each flag a diamond hung by its top corner from the string.
+    const flag = part(parent, new Vector3(1.1, 1.1, 0.1), CFrame.lookAt(p0, p0.add(along.Cross(new Vector3(0, 1, 0)))).mul(new CFrame(0, -0.78, 0)).mul(CFrame.Angles(0, 0, math.rad(45))), i % 2 === 0 ? color : CREAM, Enum.Material.Fabric);
     flag.Name = 'Bunting';
   }
 }
@@ -108,6 +134,13 @@ export function dressBases(plan: FarmPlan, homeBarns: boolean): void {
       board.CanCollide = true;
       board.Name = 'PaintedFence';
       part(home, new Vector3(9, 1.2, 0.4), cf.add(new Vector3(0, 1.6, 0)), CREAM, Enum.Material.WoodPlanks).CanCollide = true;
+      // A post at each end, behind the boards, down into the ground where it stands.
+      for (const e of [-1, 1]) {
+        const foot = cf.mul(new CFrame(e * 4.2, 0, 0.45));
+        const g = heightAt(plan, foot.X, foot.Z) - 0.6;
+        const top = y + 4.2;
+        part(home, new Vector3(0.6, top - g, 0.5), new CFrame(foot.X, (top + g) / 2, foot.Z).mul(foot.Rotation), POLE, Enum.Material.Wood).CanCollide = true;
+      }
     }
   });
 }

@@ -1,5 +1,6 @@
 import { Debris, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
+import { budget, fxScale } from './fxbudget';
 import { piece } from './gear';
 
 /**
@@ -13,6 +14,11 @@ import { piece } from './gear';
  * - dust and straw blasted off the ground beneath a low-flying animal,
  * - sputtering flames and black puffs when fuel runs low (own animal only),
  * - a roaring engine loop and a light that washes over the ground.
+ *
+ * The nozzles ride on the spine bone as it bends (aiming, leaning), like the tanks painted on
+ * the back, and are welded to the body so they keep up between animation updates on distant
+ * animals. The flame swells and dies over a few frames instead of switching on and off, the flaps
+ * spring open with a little overshoot, and rates follow the device's effects budget.
  */
 
 /** Bottom of the right-hand jetpack tank relative to the spine bone (the left mirrors it), in studs. */
@@ -34,6 +40,8 @@ const FLAP_LEN = 0.42;
 const FLAP_SHUT = -0.32;
 const FLAP_OPEN = 0.6;
 const DUST_REACH = 16;
+/** Past this distance from the camera: no ground dust or light, and thinner smoke. */
+const FAR = 120;
 
 const FIRE = 'rbxasset://textures/particles/fire_main.dds';
 const SMOKE = 'rbxasset://textures/particles/smoke_main.dds';
@@ -54,8 +62,12 @@ function emitter(parent: Instance, props: Partial<WritableInstanceProperties<Par
 
 interface Nozzle {
   side: number;
+  /** Where the nozzle sits relative to the spine bone. */
+  rest: CFrame;
   glow: Part;
+  glowWeld: Weld;
   flaps: Part[];
+  flapWelds: Weld[];
   exhaust: Attachment;
   core: ParticleEmitter;
   flame: ParticleEmitter;
@@ -80,9 +92,19 @@ export class JetFx {
   private readonly roar: Sound;
   private readonly params = new RaycastParams();
   private heat = 0;
+  /** How much flame there is (0 to 1), easing in and out so it doesn't pop. */
+  private fire = 0;
   private wasOn = false;
   private sputter = 0;
   private flicker = 0;
+  /** The flaps' angle and swing, sprung toward open or shut. */
+  private flap = FLAP_SHUT;
+  private flapV = 0;
+  /** What the welds were last set to, so a resting jetpack isn't re-posed every frame. */
+  private placedAt?: Vector3;
+  private placedFlap = math.huge;
+  private shownHeat = -1;
+  private readonly seed = math.random() * 100;
 
   constructor(
     private readonly mesh: BasePart,
@@ -93,7 +115,12 @@ export class JetFx {
     this.at = NOZZLE[animal];
     this.folder = new Instance('Folder');
     this.folder.Name = 'JetFx';
-    for (const side of [1, -1]) this.nozzles.push(this.nozzle(side));
+    // Before the rig has posed anything, the bone's bind frame and its animated frame agree.
+    const bind = new CFrame(spine.WorldPosition).mul(mesh.CFrame.Rotation);
+    for (const side of [1, -1]) {
+      const rest = spine.WorldCFrame.ToObjectSpace(bind.mul(new CFrame(this.at.X * side, this.at.Y, this.at.Z)));
+      this.nozzles.push(this.nozzle(side, rest));
+    }
 
     // One light between the nozzles, so the ground and body glow while flying.
     this.light = new Instance('PointLight');
@@ -171,11 +198,23 @@ export class JetFx {
     this.folder.Parent = character;
   }
 
-  private nozzle(side: number): Nozzle {
+  /** Welds a display part to the body; its place is set through the weld's C0 (mesh space). */
+  private weld(part: Part): Weld {
+    part.Anchored = false;
+    part.Massless = true;
+    const w = new Instance('Weld');
+    w.Part0 = this.mesh;
+    w.Part1 = part;
+    w.Parent = part;
+    return w;
+  }
+
+  private nozzle(side: number, rest: CFrame): Nozzle {
     // The visible hot ring at the bottom of the tank.
     const glow = piece(new Vector3(0.14, 0.5, 0.5), COLD_METAL, Enum.Material.Neon, this.folder);
     glow.Shape = Enum.PartType.Cylinder;
     glow.Transparency = 1;
+    const glowWeld = this.weld(glow);
     // Emitters hang off an attachment that undoes the cylinder's turn, so "Bottom" points down.
     const exhaust = new Instance('Attachment');
     exhaust.Name = 'Exhaust';
@@ -293,12 +332,14 @@ export class JetFx {
     trail.Enabled = false;
     trail.Parent = glow;
     const flaps: Part[] = [];
+    const flapWelds: Weld[] = [];
     for (let k = 0; k < FLAPS; k++) {
       const f = piece(new Vector3(0.05, FLAP_LEN, 0.27), FLAP_METAL, Enum.Material.Metal, this.folder);
       f.Name = 'Flap';
       flaps.push(f);
+      flapWelds.push(this.weld(f));
     }
-    return { side, glow, flaps, exhaust, core, flame, sparks, smoke, soot, trail, plume, inner, tip };
+    return { side, rest, glow, glowWeld, flaps, flapWelds, exhaust, core, flame, sparks, smoke, soot, trail, plume, inner, tip };
   }
 
   /**
@@ -306,10 +347,6 @@ export class JetFx {
    * @param fuel jetpack energy 0..1 when known (own animal), to sputter when nearly empty
    */
   step(dt: number, jetting: boolean, velocity: Vector3, fuel?: number): void {
-    const body = this.mesh.CFrame.Rotation;
-    const base = new CFrame(this.spine.WorldPosition).mul(body);
-    const n = this.at;
-
     // Running low: the flame chokes in and out.
     const low = fuel !== undefined && fuel < 0.18;
     let burning = jetting;
@@ -320,67 +357,110 @@ export class JetFx {
     }
 
     this.heat = math.clamp(this.heat + (burning ? dt * 7 : -dt * 1.6), 0, 1);
-    this.flicker = 0.85 + math.noise(os.clock() * 9, n.X) * 0.3;
+    this.fire += ((burning ? 1 : 0) - this.fire) * (1 - math.exp(-(burning ? 22 : 12) * dt));
+    if (!burning && this.fire < 0.02) this.fire = 0;
     const heat = this.heat;
-    const glowColor = COLD_METAL.Lerp(FLAME_COOL, math.min(heat * 2, 1)).Lerp(WHITE_HOT, math.max(heat * 2 - 1, 0));
+    const fire = this.fire;
+    const lit = fire > 0;
+    this.flicker = lit ? 0.85 + math.noise(os.clock() * 9, this.seed) * 0.3 : 1;
+    const cam = Workspace.CurrentCamera;
+    const dist = cam ? cam.CFrame.Position.sub(this.mesh.Position).Magnitude : 0;
+    const near = dist < FAR;
+    const scale = fxScale() * (near ? 1 : 0.5);
     const speed = velocity.Magnitude;
     const hovering = speed < 12;
-    // Flaps flare with heat, trembling a little while burning.
-    const shake = burning ? math.noise(os.clock() * 23, n.Y) * 0.08 : 0;
-    const open = FLAP_SHUT + (FLAP_OPEN - FLAP_SHUT) * heat + shake;
 
+    // Flaps spring toward open with the heat (overshooting a little), trembling while burning.
+    const target = FLAP_SHUT + (FLAP_OPEN - FLAP_SHUT) * heat;
+    const steps = math.max(1, math.ceil(dt * 120));
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      this.flapV += (180 * (target - this.flap) - 13 * this.flapV) * h;
+      this.flap += this.flapV * h;
+    }
+    const shake = burning ? math.noise(os.clock() * 23, this.seed + 7) * 0.08 : 0;
+    const open = this.flap + shake;
+
+    // Place the nozzles on the spine bone in the body's space (the welds carry them from there).
+    // At rest that rarely changes, so the welds are only touched when something moved.
+    const spine = this.mesh.CFrame.ToObjectSpace(this.spine.TransformedWorldCFrame);
+    const anchor = spine.mul(this.nozzles[0].rest).Position;
+    const moved = !this.placedAt || anchor.sub(this.placedAt).Magnitude > 0.01 || math.abs(open - this.placedFlap) > 0.004;
+    if (moved) {
+      this.placedAt = anchor;
+      this.placedFlap = open;
+    }
+
+    const warmed = heat !== this.shownHeat;
+    this.shownHeat = heat;
+    const glowColor = COLD_METAL.Lerp(FLAME_COOL, math.min(heat * 2, 1)).Lerp(WHITE_HOT, math.max(heat * 2 - 1, 0));
+    const flapColor = FLAP_METAL.Lerp(FLAME_COOL, heat * 0.25);
     for (const z of this.nozzles) {
-      // A cylinder's axis is its X, so stand it on end.
-      z.glow.CFrame = base.mul(new CFrame(n.X * z.side, n.Y, n.Z)).mul(CFrame.Angles(0, 0, math.pi / 2));
-      z.glow.Color = glowColor;
-      const centre = base.mul(new CFrame(n.X * z.side, n.Y + 0.05, n.Z));
-      z.flaps.forEach((f, k) => {
-        const a = (k / FLAPS) * math.pi * 2;
-        f.CFrame = centre
-          .mul(CFrame.Angles(0, -a, 0))
-          .mul(new CFrame(FLAP_RING, 0, 0))
-          .mul(CFrame.Angles(0, 0, open))
-          .mul(new CFrame(0, -FLAP_LEN / 2, 0));
-        f.Color = FLAP_METAL.Lerp(FLAME_COOL, heat * 0.25);
-      });
-      z.glow.Transparency = heat > 0.02 ? 0.15 + (1 - heat) * 0.6 : 1;
-      z.core.Enabled = burning;
-      z.flame.Enabled = burning;
+      if (moved) {
+        const at = spine.mul(z.rest);
+        // A cylinder's axis is its X, so stand it on end.
+        z.glowWeld.C0 = at.mul(CFrame.Angles(0, 0, math.pi / 2));
+        const centre = at.mul(new CFrame(0, 0.05, 0));
+        z.flapWelds.forEach((w, k) => {
+          const a = (k / FLAPS) * math.pi * 2;
+          w.C0 = centre
+            .mul(CFrame.Angles(0, -a, 0))
+            .mul(new CFrame(FLAP_RING, 0, 0))
+            .mul(CFrame.Angles(0, 0, open))
+            .mul(new CFrame(0, -FLAP_LEN / 2, 0));
+        });
+      }
+      if (warmed) {
+        z.glow.Color = glowColor;
+        // Fades in from fully clear as it warms (no pop at the first flicker of heat).
+        z.glow.Transparency = 1 - heat * 0.85;
+        for (const f of z.flaps) f.Color = flapColor;
+      }
+      z.core.Enabled = lit;
+      z.flame.Enabled = lit;
       z.sparks.Enabled = burning;
-      z.smoke.Enabled = burning;
-      // Thicker, lazier smoke while hovering; a thinner streak when moving fast.
-      // Denser when moving so the trail stays unbroken.
-      z.smoke.Rate = hovering ? 24 : 40;
-      z.flame.Size = seq([0, 0.9 * this.flicker], [0.4, 1.3 * this.flicker], [1, 0.3]);
-      // The solid plume stretches with heat and flickers.
-      const len = burning ? (2.2 + heat * 2.3) * this.flicker : 0;
+      z.smoke.Enabled = lit;
+      if (lit) {
+        z.core.Rate = 140 * fire * scale;
+        z.flame.Rate = 120 * fire * scale;
+        z.sparks.Rate = 18 * scale;
+        // Thicker, lazier smoke while hovering; denser when moving so the trail stays unbroken.
+        z.smoke.Rate = (hovering ? 24 : 40) * fire * scale;
+        z.flame.Size = seq([0, 0.9 * this.flicker * (0.5 + 0.5 * fire)], [0.4, 1.3 * this.flicker], [1, 0.3]);
+      }
+      // The solid plume grows out of the nozzle with the flame, stretches with heat and flickers.
+      const len = fire * (2.2 + heat * 2.3) * this.flicker;
       z.tip.Position = new Vector3(0, -len, 0);
       z.plume.Enabled = len > 0.05;
-      z.plume.Width0 = 0.8 * this.flicker;
       z.inner.Enabled = len > 0.05;
-      z.trail.Enabled = burning && speed > 8;
+      if (len > 0.05) {
+        z.plume.Width0 = 0.8 * this.flicker * (0.35 + 0.65 * fire);
+        z.inner.Width0 = 0.38 * (0.35 + 0.65 * fire);
+      }
+      z.trail.Enabled = burning && speed > 8 && scale >= 0.5;
       if (jetting && !this.wasOn) {
         // Ignition: a bang of flame and a puff of soot.
-        z.flame.Emit(14);
-        z.sparks.Emit(20);
-        z.soot.Emit(6);
+        z.flame.Emit(budget(14, 4));
+        z.sparks.Emit(budget(20, 5));
+        z.soot.Emit(budget(6, 2));
       } else if (!jetting && this.wasOn) {
-        z.soot.Emit(4);
+        z.soot.Emit(budget(4, 1));
       } else if (jetting && low && !burning && math.random() < dt * 25) {
         z.soot.Emit(1);
       }
     }
+    this.light.Enabled = near && heat > 0.01;
     this.light.Brightness = heat * 1.2 * this.flicker;
 
     // Dust kicked up off the ground under a low-flying animal.
     const from = this.mesh.Position;
-    const hit = burning ? Workspace.Raycast(from, new Vector3(0, -DUST_REACH, 0), this.params) : undefined;
+    const hit = lit && near ? Workspace.Raycast(from, new Vector3(0, -DUST_REACH, 0), this.params) : undefined;
     if (hit) {
       const close = 1 - (from.Y - hit.Position.Y) / DUST_REACH;
       this.dust.CFrame = new CFrame(hit.Position);
-      if (jetting && !this.wasOn) this.launch.Emit(math.floor(14 + close * 26));
-      this.dustCloud.Rate = 10 + close * 40;
-      this.dustStraw.Rate = hit.Material === Enum.Material.Grass || hit.Material === Enum.Material.LeafyGrass ? close * 30 : 0;
+      if (jetting && !this.wasOn) this.launch.Emit(budget(14 + close * 26, 6));
+      this.dustCloud.Rate = (10 + close * 40) * fire * scale;
+      this.dustStraw.Rate = hit.Material === Enum.Material.Grass || hit.Material === Enum.Material.LeafyGrass ? close * 30 * fire * scale : 0;
       this.dustCloud.Enabled = true;
       this.dustStraw.Enabled = true;
     } else {
@@ -391,8 +471,8 @@ export class JetFx {
     // Engine roar rises with heat; a lift in pitch on ignition settles back.
     if (heat > 0.01 && !this.roar.IsPlaying) this.roar.Play();
     else if (heat <= 0.01 && this.roar.IsPlaying) this.roar.Stop();
-    this.roar.Volume = heat * 0.7 * (burning ? 1 : 0.5);
-    this.roar.PlaybackSpeed = 0.5 + heat * 0.12 + (burning ? 0 : -0.08);
+    this.roar.Volume = heat * 0.7 * (0.5 + 0.5 * fire);
+    this.roar.PlaybackSpeed = 0.42 + heat * 0.12 + fire * 0.08;
 
     if (jetting && !this.wasOn) this.ignite();
     this.wasOn = jetting;

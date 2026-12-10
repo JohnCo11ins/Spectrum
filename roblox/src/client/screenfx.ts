@@ -12,6 +12,8 @@ import { pickerStatus } from './pickerStage';
  */
 const player = Players.LocalPlayer;
 const STREAKS = 18;
+const HURT = Color3.fromRGB(255, 120, 40);
+const PULSE = Color3.fromRGB(220, 30, 30);
 
 function edge(parent: Instance, side: 'top' | 'bottom' | 'left' | 'right'): Frame {
   const f = new Instance('Frame');
@@ -112,18 +114,27 @@ export function startScreenFx(): void {
     health = watched && watched.Health > 0 ? watched.Health / math.max(watched.MaxHealth, 1) : 1;
 
     // Hurt and heartbeat share the edges: warm yolk-orange for a hit, red for the pulse.
-    hurt = math.max(0, hurt - dt * 1.6);
+    // Eased off rather than a straight line, so the last of the glow melts away.
+    hurt *= math.exp(-dt * 2.4);
+    if (hurt < 0.01) hurt = 0;
     let pulse = 0;
     if (health < 0.3) {
       beat = (beat + dt * (1.1 + (0.3 - health) * 3)) % 1;
-      // Lub-dub: two quick beats then a rest.
-      const p1 = math.max(0, 1 - math.abs(beat - 0.08) * 12);
-      const p2 = math.max(0, 1 - math.abs(beat - 0.3) * 14) * 0.7;
-      pulse = (p1 + p2) * (0.55 + (0.3 - health) * 1.5);
+      // Lub-dub: two quick beats then a rest, the edges rising and falling smoothly.
+      const lub = (c: number, w: number) => {
+        const x = math.clamp(1 - math.abs(beat - c) * w, 0, 1);
+        return x * x * (3 - 2 * x);
+      };
+      // Builds in over the first few points below 30% rather than switching on.
+      const come = math.clamp((0.3 - health) / 0.04, 0, 1);
+      pulse = (lub(0.08, 10) + lub(0.3, 12) * 0.7) * (0.55 + (0.3 - health) * 1.5) * come;
     }
-    const strength = math.clamp(math.max(hurt * 0.75, pulse), 0, 0.85);
-    const color = hurt * 0.75 >= pulse ? Color3.fromRGB(255, 120, 40) : Color3.fromRGB(220, 30, 30);
+    const h = hurt * 0.75;
+    const strength = math.clamp(math.max(h, pulse), 0, 0.85);
+    // Blend the two colours by their share instead of flipping between them.
+    const color = h + pulse > 0 ? PULSE.Lerp(HURT, h / (h + pulse)) : HURT;
     for (const e of edges) {
+      e.Visible = strength > 0.005;
       e.BackgroundColor3 = color;
       e.BackgroundTransparency = 1 - strength;
     }
@@ -132,6 +143,7 @@ export function startScreenFx(): void {
     const fast = math.clamp((moveStatus.speed - 70) / 70, 0, 1) * (fxScale() >= 0.5 ? 1 : 0);
     const size = gui.AbsoluteSize;
     for (const s of streaks) {
+      s.f.Visible = fast > 0;
       s.r -= dt * s.speed * (0.6 + fast);
       if (s.r < 0) {
         s.r = 1;

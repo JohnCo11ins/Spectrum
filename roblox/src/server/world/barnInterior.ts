@@ -234,14 +234,15 @@ export function barnInterior(b: Builder, team: number): void {
   for (let i = 0; i < boards; i++)
     soft(b.part(new Vector3(bw - 0.04, 0.06, d), new CFrame(-hw + bw * (i + 0.5), FLOOR + 0.02, mid), OAK.Lerp(OAK_DARK, jitter(i + 100) * 0.45), Enum.Material.WoodPlanks));
 
-  // Walls: dark oak panelling to shoulder height with a rail, battens on the red boards above.
+  // Walls: dark oak panelling to shoulder height with a rail, battens on the red boards above
+  // (laid against the boards, not standing off them).
   const panel = 6;
   for (const side of [-1, 1]) {
     const x = side * (hw - 0.15);
     soft(b.part(new Vector3(0.3, panel, d), new CFrame(x, FLOOR + panel / 2, mid), OAK_DARK, Enum.Material.WoodPlanks));
     soft(b.part(new Vector3(0.6, 0.45, d), new CFrame(x - side * 0.15, FLOOR + panel + 0.2, mid), OAK, Enum.Material.Wood));
     for (let z = front + 2; z < back - 1; z += 3.5)
-      soft(b.part(new Vector3(0.3, h - panel - 2, 0.35), new CFrame(x - side * 0.2, FLOOR + panel + (h - panel - 2) / 2 + 0.4, z), wallRed, Enum.Material.WoodPlanks));
+      soft(b.part(new Vector3(0.3, h - panel - 2, 0.35), new CFrame(x, FLOOR + panel + (h - panel - 2) / 2 + 0.4, z), wallRed, Enum.Material.WoodPlanks));
   }
   for (const [x0, x1, z] of [
     [-hw, hw, back - 0.15],
@@ -253,7 +254,7 @@ export function barnInterior(b: Builder, team: number): void {
     soft(b.part(new Vector3(w, panel, 0.3), new CFrame((x0 + x1) / 2, FLOOR + panel / 2, z), OAK_DARK, Enum.Material.WoodPlanks));
     soft(b.part(new Vector3(w, 0.45, 0.6), new CFrame((x0 + x1) / 2, FLOOR + panel + 0.2, z + zIn * 0.15), OAK, Enum.Material.Wood));
     for (let x = x0 + 2; x < x1 - 1; x += 3.5)
-      soft(b.part(new Vector3(0.35, h - panel - 2, 0.3), new CFrame(x, FLOOR + panel + (h - panel - 2) / 2 + 0.4, z + zIn * 0.2), wallRed, Enum.Material.WoodPlanks));
+      soft(b.part(new Vector3(0.35, h - panel - 2, 0.3), new CFrame(x, FLOOR + panel + (h - panel - 2) / 2 + 0.4, z), wallRed, Enum.Material.WoodPlanks));
   }
 
   // A woven runner from the doors to the stage: the team's colour with cream stripes and a
@@ -273,7 +274,8 @@ export function barnInterior(b: Builder, team: number): void {
   // leaving the front corners for barrels.
   let seed = team * 100 + 1;
   for (const side of [-1, 1]) {
-    const x = side * (hw - 2.2);
+    // Clear of the timber posts against the walls.
+    const x = side * (hw - 2.9);
     baleStack(b, x, -12.5, 3, 2, seed);
     baleStack(b, x, 2.5, 3, 3, seed + 30);
     baleStack(b, x, 17.5, 3, 2, seed + 60);

@@ -11,8 +11,9 @@ import { C, DISPLAY, body, corner, make, stroke, title, tween } from './style';
  * the fields with a stone marker at every step, the road you have travelled lit gold. Each
  * reward hangs on a wooden signpost as a framed card in its rarity's colours; the next one
  * glows and bounces, every fifth step is a feed sack, and the last is the golden crown under
- * turning rays. Your tractor, a chicken at the wheel, headlight on and puffing smoke, sits
- * where you are. Fireflies drift over the crops.
+ * turning rays. Your tractor, a chicken at the wheel, headlight on and puffing smoke, drives
+ * in and pulls up where you are, wheels rolling with the ground and the body rocking on its
+ * springs; parked, the driver looks about. Fireflies drift and wheat sways over the crops.
  */
 
 const H = 486; // height of the road picture
@@ -29,6 +30,16 @@ const rarityCol = (it: Item) => rgb(RARITY_RGB[it.rarity][0], RARITY_RGB[it.rari
 const roadY = (x: number) => RY + math.sin(x / 170) * 14 + math.sin(x / 61) * 3;
 const roadAngle = (x: number) => math.deg(math.atan2(roadY(x + 4) - roadY(x - 4), 8));
 const nodeX = (tier: number) => X0 + (tier - 1) * STEP;
+/** The start gate, and where the tractor waits before step one (between the gate and the first stone). */
+const GATE_X = X0 - 165;
+const START_X = X0 - 72;
+/** Clouds sit on a layer sliding at this share of the road's speed, and wrap over this width. */
+const CLOUD_K = 0.12;
+const CLOUD_M = 170;
+const CLOUD_SPAN = VW + CLOUD_M * 2;
+const WHEAT_X0 = 20;
+const WHEAT_STEP = 14;
+const GRASS_STEP = 9;
 
 function box(parent: Instance, x: number, y: number, w: number, h: number, color: Color3, props: Partial<WritableInstanceProperties<Frame>> = {}): Frame {
   return make('Frame', { BackgroundColor3: color, BorderSizePixel: 0, Position: UDim2.fromOffset(x, y), Size: UDim2.fromOffset(w, h), ...props }, parent);
@@ -104,27 +115,51 @@ function farmhouse(parent: Instance, x: number, base: number, z: number): void {
 
 /** Returns the hub to turn. */
 function windmill(parent: Instance, x: number, base: number, z: number): Frame {
-  const tower = box(parent, x, base, 26, 120, rgb(226, 214, 196), { AnchorPoint: new Vector2(0.5, 1), ZIndex: z });
-  vgrad(tower, rgb(240, 230, 214), rgb(170, 150, 130));
-  make('UIGradient', { Transparency: new NumberSequence(0, 0), Color: new ColorSequence(rgb(240, 230, 214), rgb(160, 140, 120)) }, tower).Rotation = 0;
-  box(parent, x, base - 120, 40, 22, rgb(150, 60, 50), { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: z });
-  const hub = box(parent, x, base - 120, 4, 4, rgb(60, 50, 50), { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: z + 1 });
+  // A tapering tower of stacked courses, lit from the moon's side.
+  const shade = new ColorSequence([new ColorSequenceKeypoint(0, rgb(246, 238, 222)), new ColorSequenceKeypoint(0.45, rgb(224, 210, 190)), new ColorSequenceKeypoint(1, rgb(160, 140, 122))]);
   for (let i = 0; i < 4; i++) {
-    const arm = box(hub, 2, 2, 12, 72, rgb(236, 226, 210), { AnchorPoint: new Vector2(0.5, 1), Rotation: i * 90, ZIndex: z + 1 });
-    for (let k = 1; k < 5; k++) box(arm, 0, k * 14, 12, 2, rgb(150, 120, 100), { ZIndex: z + 1 });
-    stroke(arm, rgb(120, 100, 90), 1);
+    const seg = box(parent, x, base - i * 29, 30 - i * 4, 31, rgb(226, 214, 196), { AnchorPoint: new Vector2(0.5, 1), ZIndex: z });
+    make('UIGradient', { Color: shade }, seg);
+    box(seg, 0, 0, 30 - i * 4, 2, rgb(150, 128, 110), { ZIndex: z, BackgroundTransparency: 0.3 });
   }
-  blob(parent, x, base - 120, 12, 12, rgb(80, 60, 60), z + 2);
+  const door = box(parent, x, base, 10, 15, rgb(110, 70, 46), { AnchorPoint: new Vector2(0.5, 1), ZIndex: z });
+  corner(door, 4);
+  const hubY = base - 126;
+  const cap = box(parent, x, base - 112, 30, 22, rgb(150, 60, 50), { AnchorPoint: new Vector2(0.5, 1), ZIndex: z });
+  corner(cap, 11);
+  vgrad(cap, rgb(180, 76, 62), rgb(110, 40, 34));
+  const hub = box(parent, x, hubY, 4, 4, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: z + 1 });
+  // Two crossed arms, each centred on the hub so turning the hub swings all four sails around it.
+  const L = 74;
+  for (let i = 0; i < 2; i++) {
+    const arm = box(hub, 2, 2, 14, L * 2, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Rotation: i * 90, ZIndex: z + 1 });
+    box(arm, 7, L, 3, L * 2, rgb(96, 72, 60), { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: z + 1 }); // the spar
+    for (const side of [0, 1]) {
+      // A lattice sail on the trailing side of the spar (opposite sides at each end, like a pinwheel).
+      const sail = box(arm, side === 0 ? 14 : 0, side === 0 ? 0 : L * 2, 11, L - 10, rgb(236, 226, 210), { AnchorPoint: new Vector2(0.5, side), ZIndex: z + 1 });
+      stroke(sail, rgb(120, 96, 84), 1);
+      for (let k = 1; k < 5; k++) box(sail, 0, (k * (L - 10)) / 5, 11, 1, rgb(150, 120, 100), { ZIndex: z + 1 });
+    }
+  }
+  blob(parent, x, hubY, 10, 10, rgb(80, 60, 60), z + 2);
   return hub;
+}
+
+interface Cloud {
+  f: Frame;
+  x: number;
+  y: number;
+  speed: number;
 }
 
 function cloud(parent: Instance, cx: number, cy: number, s: number): Frame {
   const c = box(parent, cx, cy, 10, 10, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 3 });
-  const lit = rgb(255, 200, 190);
-  const dark = rgb(170, 120, 160);
-  for (const [dx, dy, w, h] of [[-40, 6, 70, 34], [0, -6, 80, 50], [42, 4, 66, 36], [18, 12, 90, 26]] as const) {
+  // A flat shadowed underside first, then the puffs on top, so no puff's own shading cuts across another.
+  const under = blob(c, 5 + 2 * s, 5 + 14 * s, 150 * s, 24 * s, rgb(150, 104, 150), 3);
+  vgrad(under, rgb(186, 128, 164), rgb(130, 92, 140));
+  for (const [dx, dy, w, h] of [[-42, 4, 66, 36], [42, 2, 64, 38], [0, -8, 82, 54], [-14, -16, 44, 34]] as const) {
     const p = blob(c, 5 + dx * s, 5 + dy * s, w * s, h * s, WHITE, 3);
-    vgrad(p, lit, dark);
+    vgrad(p, rgb(255, 214, 200), rgb(206, 150, 178));
   }
   return c;
 }
@@ -172,66 +207,107 @@ function sackIcon(parent: Instance, size: number, z: number, n: number): void {
 
 interface Tractor {
   root: Frame;
+  /** Cab, hood and fender: they ride on the springs while the wheels stay on the road. */
+  sprung: Frame[];
   rear: Frame;
   front: Frame;
+  rearR: number;
+  frontR: number;
+  beam: Frame;
+  /** The driver's head and the parts that move as she looks around. */
+  head: Frame;
+  beak: Frame;
+  wattle: Frame;
+  comb: Frame;
+  eyes: [Frame, Frame];
+  /** Top of the exhaust stack, in the tractor's own 110×90 box. */
   exhaust: Vector2;
 }
 
+const TW = 110;
+const TH = 90;
+
 function buildTractor(parent: Instance, z: number): Tractor {
-  const root = box(parent, 0, 0, 110, 90, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), ZIndex: z });
+  const root = box(parent, 0, 0, TW, TH, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), ZIndex: z });
   const red = rgb(214, 54, 44);
+  const redDark = rgb(110, 26, 22);
+  // A soft shadow on the road, then the sprung body behind the wheels, the wheels, and the fender in front.
+  blob(root, 58, TH - 1, 116, 12, BLACK, 1, 0.6);
+  const back = box(root, 0, 0, TW, TH, WHITE, { BackgroundTransparency: 1, ZIndex: 2 });
+  const fore = box(root, 0, 0, TW, TH, WHITE, { BackgroundTransparency: 1, ZIndex: 4 });
+
   // Headlight beam reaching down the road.
-  const beam = box(root, 104, 50, 170, 46, rgb(255, 236, 170), { AnchorPoint: new Vector2(0, 0.5), ZIndex: z });
-  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.45), new NumberSequenceKeypoint(1, 1)]) }, beam);
-  corner(beam, 23);
+  const beam = box(back, 104, 44, 170, 40, rgb(255, 236, 170), { AnchorPoint: new Vector2(0, 0.5), ZIndex: 1 });
+  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.5), new NumberSequenceKeypoint(0.7, 0.88), new NumberSequenceKeypoint(1, 1)]) }, beam);
+  corner(beam, 20);
+  // Exhaust stack with a cap, behind the hood.
+  box(back, 73, 32, 6, 28, rgb(70, 70, 76), { AnchorPoint: new Vector2(0.5, 1), ZIndex: 1 });
+  const capT = box(back, 73, 6, 10, 4, rgb(46, 46, 52), { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 1 });
+  corner(capT, 2);
   // Cab with a window and a roof.
-  const cab = box(root, 14, 10, 46, 46, red.Lerp(BLACK, 0.1), { ZIndex: z + 1 });
+  const cab = box(back, 14, 10, 46, 46, red.Lerp(BLACK, 0.1), { ZIndex: 2 });
   corner(cab, 6);
-  stroke(cab, rgb(110, 26, 22), 2);
-  const glass = box(cab, 8, 6, 30, 22, rgb(170, 220, 240), { ZIndex: z + 2 });
+  vgrad(cab, red.Lerp(WHITE, 0.05), red.Lerp(BLACK, 0.3));
+  stroke(cab, redDark, 2);
+  const glass = box(cab, 8, 6, 30, 22, rgb(170, 220, 240), { ZIndex: 3 });
   corner(glass, 4);
   make('UIGradient', { Color: new ColorSequence(rgb(220, 244, 255), rgb(120, 180, 210)), Rotation: 60 }, glass);
-  // The driver: a chicken.
-  blob(glass, 15, 16, 16, 16, WHITE, z + 3);
-  box(glass, 15, 6, 6, 6, rgb(230, 50, 40), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: 45, ZIndex: z + 3 });
-  box(glass, 24, 16, 6, 5, rgb(255, 180, 40), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: 45, ZIndex: z + 3 });
-  blob(glass, 19, 14, 3, 3, BLACK, z + 4);
-  const roofBar = box(root, 8, 6, 58, 8, rgb(60, 40, 36), { ZIndex: z + 2 });
+  // The driver: a chicken, kept inside the window (a turned tractor cannot clip, so nothing may stick out).
+  const bodyC = blob(glass, 12, 18, 16, 8, WHITE, 4);
+  vgrad(bodyC, WHITE, rgb(220, 220, 228));
+  const wing = blob(glass, 19, 17, 8, 4, rgb(236, 236, 240), 5);
+  wing.Rotation = -18;
+  const wheelC = box(glass, 25, 15, 3, 10, rgb(50, 40, 40), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: 18, ZIndex: 6 });
+  corner(wheelC, 1);
+  const head = box(glass, 13, 10, 14, 14, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 4 });
+  const comb = box(head, 7, 1, 11, 6, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 4 });
+  for (const [cx, cy, d] of [[2.5, 3.5, 5], [5.5, 2.5, 6], [8.5, 3.5, 5]] as const) blob(comb, cx, cy, d, d, rgb(230, 50, 40), 4);
+  const ball = blob(head, 7, 7, 13, 13, WHITE, 5);
+  vgrad(ball, WHITE, rgb(222, 222, 230));
+  const wattle = blob(head, 12, 12, 3, 5, rgb(230, 50, 40), 6);
+  const beak = box(head, 14, 8, 5, 5, rgb(255, 180, 40), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: 45, ZIndex: 7 });
+  const eyes: [Frame, Frame] = [blob(head, 10, 6, 3, 3, BLACK, 7), blob(head, 10, 6, 3, 3, BLACK, 7)];
+  // A glint on the glass, over the driver.
+  box(glass, 23, 1, 3, 14, WHITE, { BackgroundTransparency: 0.65, Rotation: 25, ZIndex: 8 });
+  const roofBar = box(back, 8, 6, 58, 8, rgb(60, 40, 36), { ZIndex: 3 });
   corner(roofBar, 3);
-  // Hood and grille.
-  const hood = box(root, 54, 30, 50, 30, red, { ZIndex: z + 1 });
+  // Hood, grille and headlamp.
+  const hood = box(back, 54, 30, 50, 30, red, { ZIndex: 2 });
   corner(hood, 8);
   vgrad(hood, red.Lerp(WHITE, 0.15), red.Lerp(BLACK, 0.2));
-  stroke(hood, rgb(110, 26, 22), 2);
-  for (let i = 0; i < 3; i++) box(hood, 40, 7 + i * 7, 8, 3, rgb(60, 40, 36), { ZIndex: z + 2 });
-  blob(root, 103, 44, 10, 10, rgb(255, 240, 180), z + 3);
-  // Exhaust stack.
-  box(root, 70, 6, 6, 26, rgb(70, 70, 76), { ZIndex: z });
-  // Wheels: a big rear one and a small front one, both with spokes so they can be seen turning.
+  stroke(hood, redDark, 2);
+  for (let i = 0; i < 3; i++) box(hood, 40, 7 + i * 7, 8, 3, rgb(60, 40, 36), { ZIndex: 3 });
+  glowAt(back, 104, 44, 36, rgb(255, 236, 170), 0.4, 3);
+  blob(back, 103, 44, 10, 10, rgb(255, 244, 200), 3);
+  // Wheels: a big rear one and a small front one, with spokes so they can be seen turning.
   const wheel = (cx: number, cy: number, d: number) => {
-    const w = blob(root, cx, cy, d, d, rgb(36, 32, 32), z + 3);
+    const w = blob(root, cx, cy, d, d, rgb(36, 32, 32), 3);
     stroke(w, rgb(20, 18, 18), 3);
-    const hub = blob(w, d / 2, d / 2, d * 0.55, d * 0.55, rgb(250, 196, 50), z + 4);
-    stroke(hub, rgb(170, 120, 20), 2);
-    for (let i = 0; i < 3; i++) box(hub, d * 0.275, d * 0.275, d * 0.5, 3, rgb(170, 120, 20), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: i * 60, ZIndex: z + 5 });
-    blob(hub, d * 0.275, d * 0.275, 7, 7, rgb(90, 60, 20), z + 6);
-    // Tread bumps.
+    // Tread bumps first, so the hub sits over them.
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * math.pi * 2;
-      box(w, d / 2 + (math.cos(a) * d) / 2, d / 2 + (math.sin(a) * d) / 2, 6, 6, rgb(36, 32, 32), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: math.deg(a), ZIndex: z + 3 });
+      box(w, d / 2 + (math.cos(a) * d) / 2, d / 2 + (math.sin(a) * d) / 2, 6, 6, rgb(36, 32, 32), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: math.deg(a), ZIndex: 3 });
     }
+    const hub = blob(w, d / 2, d / 2, d * 0.55, d * 0.55, rgb(250, 196, 50), 4);
+    stroke(hub, rgb(170, 120, 20), 2);
+    for (let i = 0; i < 3; i++) box(hub, d * 0.275, d * 0.275, d * 0.5, 3, rgb(170, 120, 20), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: i * 60, ZIndex: 5 });
+    blob(hub, d * 0.275, d * 0.275, 7, 7, rgb(90, 60, 20), 6);
     return w;
   };
   const rear = wheel(32, 64, 50);
   const front = wheel(88, 74, 30);
-  return { root, rear, front, exhaust: new Vector2(73, 4) };
+  // Fender over the big wheel, riding with the body.
+  const fender = box(fore, 32, 40, 60, 12, red.Lerp(BLACK, 0.2), { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 1 });
+  corner(fender, 6);
+  stroke(fender, redDark, 2);
+  return { root, sprung: [back, fore], rear, front, rearR: 25, frontR: 15, beam, head, beak, wattle, comb, eyes, exhaust: new Vector2(73, 4) };
 }
 
 // ---------------------------------------------------------------- reward cards
 
 interface Live {
   shimmer: UIGradient[];
-  pulse?: { glow: Frame; arrow: Frame; card: Frame };
+  pulse?: { glow: Frame; arrow: Frame; card: Frame; base: number; height: number };
   rays?: Frame;
 }
 
@@ -325,7 +401,7 @@ function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean
     corner(arrow, 15);
     stroke(arrow, C.shadow, 2);
     title(arrow, { Text: 'NEXT ▼', Size: new UDim2(1, -10, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 15, TextColor3: C.shadow, TextStrokeTransparency: 1 });
-    live.pulse = { glow, arrow, card };
+    live.pulse = { glow, arrow, card, base: bottom, height: ch };
   }
 }
 
@@ -383,9 +459,14 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
   make('UIGradient', { Color: new ColorSequence(rgb(255, 240, 200), rgb(250, 190, 110)), Rotation: 45 }, moon);
   for (const [cx, cy, d] of [[40, 44, 22], [80, 70, 16], [56, 92, 12], [86, 36, 10], [30, 76, 9]] as const) blob(moon, cx, cy, d, d, rgb(232, 180, 110), 2, 0.4);
   // Clouds drifting across.
-  const cloudLayer = layer(0.12, 3);
-  const clouds: Frame[] = [];
-  for (let i = 0; i < 9; i++) clouds.push(cloud(cloudLayer, 120 + i * 210 + (i % 2) * 60, 60 + ((i * 47) % 110), 0.7 + (i % 3) * 0.25));
+  const cloudLayer = layer(CLOUD_K, 3);
+  // They wrap around just outside the window, wherever it is scrolled to, so the sky never runs out of them.
+  const clouds: Cloud[] = [];
+  for (let i = 0; i < 7; i++) {
+    const x = (i + 0.3 * (i % 2)) * (CLOUD_SPAN / 7);
+    const y = 54 + ((i * 47) % 100);
+    clouds.push({ f: cloud(cloudLayer, x, y, 0.7 + (i % 3) * 0.22), x, y, speed: 6 + (i % 3) * 2.5 });
+  }
   // Far hills, misty purple.
   const hills1 = layer(0.22, 4);
   for (let x = -100; x < VW + 0.22 * W + 200; x += 230) {
@@ -405,7 +486,8 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
     barn(hills2, x, 262, 6);
     farmhouse(hills2, x + 330, 262, 6);
     mills.push(windmill(hills2, x + 560, 262, 6));
-    for (let k = 0; k < 6; k++) tree(hills2, x + 200 + k * 60 + (k % 2) * 14, 262 + (k % 2) * 6, 0.8 + (k % 3) * 0.2, rgb(70, 110, 70), 6);
+    // Trees in the gaps between the buildings, never over them: two groves per farm.
+    [140, 180, 222, 252, 672, 712, 756, 800].forEach((dx, k) => tree(hills2, x + dx, 262 + (k % 2) * 6, 0.8 + (k % 3) * 0.2, rgb(70, 110, 70).Lerp(rgb(96, 124, 70), (k % 2) * 0.5), 6));
   }
 
   // The scrolling ground with the road, rewards and tractor.
@@ -420,19 +502,28 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
     const yy = 278 + i * i * 2.6;
     box(scroll, 0, yy, W, 2 + i * 0.4, rgb(70, 110, 50), { BackgroundTransparency: 0.55, ZIndex: 6 });
   }
-  // Wheat in the field behind the road.
-  for (let x = 20; x < W; x += 14) {
+  // Wheat in the field behind the road (it sways in the breeze; see the loop below).
+  const wheat: { f: Frame; lean: number; x: number }[] = [];
+  for (let x = WHEAT_X0; x < W; x += WHEAT_STEP) {
     const hgt = 16 + ((x * 13) % 14);
     const s = box(scroll, x, 330 + ((x * 7) % 10), 3, hgt, rgb(236, 196, 100), { AnchorPoint: new Vector2(0.5, 1), Rotation: math.sin(x) * 8, ZIndex: 6 });
     blob(s, 1.5, 0, 6, 9, rgb(250, 214, 120), 6);
+    wheat.push({ f: s, lean: math.sin(x) * 8, x });
   }
   for (let x = 260; x < W; x += 520) hay(scroll, x, 318, 6);
 
   // The road: overlapping segments following the curve, a darker edge under a lighter top.
-  const travelled = tier <= 0 ? X0 - 78 : nodeX(tier);
+  const travelled = tier <= 0 ? START_X : nodeX(tier);
   for (let x = -10; x < W + 10; x += 18) {
     const a = roadAngle(x);
     box(scroll, x, roadY(x), 24, 66, rgb(130, 92, 58), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: a, ZIndex: 6 });
+  }
+  // A golden glow along the travelled part, following the bends, showing either side of the road.
+  for (let x = -10; x < travelled; x += 18) {
+    const g = box(scroll, x, roadY(x), 24, 96, rgb(255, 210, 100), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: roadAngle(x), ZIndex: 6 });
+    const fadeIn = math.clamp((travelled - x) / 120, 0, 1); // soften the glow's leading end
+    const edge = 1 - (1 - 0.35) * fadeIn;
+    make('UIGradient', { Rotation: 90, Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, edge), new NumberSequenceKeypoint(1, 1)]) }, g);
   }
   for (let x = -10; x < W + 10; x += 18) {
     const a = roadAngle(x);
@@ -445,11 +536,6 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
       const lit = x < travelled;
       box(seg, 3, 26, 16, 4, lit ? rgb(255, 214, 80) : rgb(120, 150, 70), { ZIndex: 6, BackgroundTransparency: lit ? 0 : 0.2 });
     }
-  }
-  // A golden glow along the travelled part.
-  if (travelled > 0) {
-    const trail = box(scroll, 0, RY - 40, travelled, 80, rgb(255, 210, 100), { ZIndex: 6, BackgroundTransparency: 0 });
-    make('UIGradient', { Rotation: 90, Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.82), new NumberSequenceKeypoint(1, 1)]) }, trail);
   }
   // Pebbles and pumpkins by the roadside.
   for (let x = 30; x < W; x += 37) blob(scroll, x, roadY(x) + ((x * 11) % 40) - 20, 4 + (x % 3), 3 + (x % 2), rgb(150, 120, 90), 6, 0.2);
@@ -470,42 +556,56 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
     rewardCard(scroll, t, got, t === tier + 1, live);
   }
   // The start gate and the finish barn arch.
-  for (const [gx, txt] of [[X0 - 150, 'START'], [nodeX(SEASON_TIERS) + 170, 'FINISH']] as const) {
+  for (const [gx, txt] of [[GATE_X, 'START'], [nodeX(SEASON_TIERS) + 170, 'FINISH']] as const) {
     for (const side of [-1, 1]) box(scroll, gx + side * 34, roadY(gx) + 34, 10, 120, rgb(110, 70, 44), { AnchorPoint: new Vector2(0.5, 1), ZIndex: 8 });
-    const sign = box(scroll, gx, roadY(gx) - 86, 100, 28, txt === 'FINISH' ? C.hay : C.barn, { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 9 });
+    const sign = box(scroll, gx, roadY(gx) - 86, 90, 28, txt === 'FINISH' ? C.hay : C.barn, { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 9 });
     corner(sign, 6);
     stroke(sign, C.shadow, 2);
     title(sign, { Text: txt, Size: new UDim2(1, -8, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: txt === 'FINISH' ? C.shadow : C.cream, TextStrokeTransparency: 1 });
   }
 
-  // The tractor.
+  // The tractor: it drives in from the left edge of the window and pulls up just short of your step.
   const tr = buildTractor(scroll, 16);
-  const tx = tier <= 0 ? X0 - 78 : nodeX(tier) - 52;
+  const tx = tier <= 0 ? START_X : nodeX(tier) - 78;
+  const homeX = math.clamp(tx - 380, 0, W - VW);
+  const fromX = math.min(homeX - TW, tx - 120);
+  const driveTime = 1.1 + (tx - fromX) / 380;
+  tr.root.Position = UDim2.fromOffset(fromX, roadY(fromX) + 22);
   // Fireflies over the field.
-  const flies: { f: Frame; x: number; y: number; p: number }[] = [];
+  const flies: { f: Frame; core: Frame; x: number; y: number; p: number; sx: number; sy: number }[] = [];
   for (let i = 0; i < 70; i++) {
     const fx = (i * 97.3) % W;
     const fy = 290 + ((i * 37) % 170);
     const fly = blob(scroll, fx, fy, 14, 14, rgb(255, 230, 120), 18, 0.7);
-    blob(fly, 7, 7, 5, 5, rgb(255, 255, 210), 18);
-    flies.push({ f: fly, x: fx, y: fy, p: i * 2.3 });
+    const core = blob(fly, 7, 7, 5, 5, rgb(255, 255, 210), 18);
+    flies.push({ f: fly, core, x: fx, y: fy, p: i * 2.3, sx: 0.5 + ((i * 7) % 5) * 0.08, sy: 0.7 + ((i * 3) % 4) * 0.1 });
   }
 
   // Foreground grass that slides faster than the road, for depth.
-  const front = box(view, 0, 0, VW + 1.3 * W, H, WHITE, { BackgroundTransparency: 1, ZIndex: 20 });
-  layers.push({ f: front, k: 1.3 });
-  for (let x = 0; x < VW + 1.3 * W; x += 9) {
+  const FRONT_K = 1.3;
+  const front = box(view, 0, 0, VW + FRONT_K * W, H, WHITE, { BackgroundTransparency: 1, ZIndex: 20 });
+  layers.push({ f: front, k: FRONT_K });
+  const blades: { f: Frame; lean: number }[] = [];
+  for (let x = 0; x < VW + FRONT_K * W; x += GRASS_STEP) {
     const hgt = 18 + ((x * 17) % 26);
-    box(front, x, H + 4, 5, hgt, x % 2 === 0 ? rgb(60, 100, 44) : rgb(76, 120, 52), { AnchorPoint: new Vector2(0.5, 1), Rotation: math.sin(x * 0.7) * 14, ZIndex: 20 });
+    const lean = math.sin(x * 0.7) * 14;
+    blades.push({ f: box(front, x, H + 4, 5, hgt, x % 2 === 0 ? rgb(60, 100, 44) : rgb(76, 120, 52), { AnchorPoint: new Vector2(0.5, 1), Rotation: lean, ZIndex: 20 }), lean });
   }
-  for (let x = 400; x < VW + 1.3 * W; x += 760) pumpkin(front, x, H - 10, 1.6, 21);
+  for (let x = 400; x < VW + FRONT_K * W; x += 760) pumpkin(front, x, H - 10, 1.6, 21);
 
   // A wooden frame around the picture.
   const rim = box(view, 0, 0, VW, H, WHITE, { BackgroundTransparency: 1, ZIndex: 30 });
   corner(rim, 12);
   stroke(rim, C.woodDark, 5);
 
-  // Arrows to drive along the road.
+  // CanvasPosition is in screen pixels, while everything here is laid out before the UI scale.
+  const px = () => (scroll.AbsoluteSize.X > 0 ? scroll.AbsoluteSize.X / VW : 1);
+  const camX = () => scroll.CanvasPosition.X / px();
+
+  // Arrows to drive along the road. Presses made while it is still gliding add on to where it is
+  // heading, rather than to wherever it happens to be mid-glide.
+  let aim: number | undefined;
+  let glide: Tween | undefined;
   const arrow = (side: number) => {
     const b = make('TextButton', {
       Text: side < 0 ? '◀' : '▶', Font: DISPLAY, TextScaled: true, TextColor3: C.shadow, BackgroundColor3: C.hay, AutoButtonColor: true,
@@ -515,72 +615,196 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
     stroke(b, C.shadow, 3);
     make('UIPadding', { PaddingTop: new UDim(0, 8), PaddingBottom: new UDim(0, 8), PaddingLeft: new UDim(0, 8), PaddingRight: new UDim(0, 8) }, b);
     b.Activated.Connect(() => {
-      const to = math.clamp(scroll.CanvasPosition.X / px() + side * STEP * 5, 0, W - VW);
-      tween(scroll, new TweenInfo(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CanvasPosition: new Vector2(to * px(), 0) });
+      aim = math.clamp((aim ?? camX()) + side * STEP * 5, 0, W - VW);
+      glide?.Cancel();
+      const g = tween(scroll, new TweenInfo(0.55, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { CanvasPosition: new Vector2(aim * px(), 0) });
+      glide = g;
+      g.Completed.Connect((state) => {
+        if (state === Enum.PlaybackState.Completed && glide === g) aim = undefined;
+      });
     });
   };
   arrow(-1);
   arrow(1);
+  // Dragging the bar yourself takes over from the arrows.
+  scroll.InputBegan.Connect((io) => {
+    if (io.UserInputType !== Enum.UserInputType.MouseButton1 && io.UserInputType !== Enum.UserInputType.Touch) return;
+    glide?.Cancel();
+    aim = undefined;
+  });
 
-  // CanvasPosition is in screen pixels, while everything here is laid out before the UI scale.
-  const px = () => (scroll.AbsoluteSize.X > 0 ? scroll.AbsoluteSize.X / VW : 1);
   const sync = () => {
-    const cx = scroll.CanvasPosition.X / px();
+    const cx = camX();
     for (const l of layers) l.f.Position = UDim2.fromOffset(-cx * l.k, 0);
   };
   scroll.GetPropertyChangedSignal('CanvasPosition').Connect(sync);
   const home = () => {
-    scroll.CanvasPosition = new Vector2(math.clamp(tx - 380, 0, W - VW) * px(), 0);
+    scroll.CanvasPosition = new Vector2(homeX * px(), 0);
     sync();
   };
   home();
   // The real size only arrives after layout: keep the tractor in view until then.
   const born = os.clock();
   scroll.GetPropertyChangedSignal('AbsoluteSize').Connect(() => (os.clock() - born < 1 ? home() : sync()));
-  task.delay(0.1, home);
+  task.delay(0.1, () => scroll.Parent && home());
 
-  // Everything that moves.
+  // ---- everything that moves
   let t = 0;
   let puff = 0;
+  // The drive in.
+  let driven = 0; // seconds into the drive
+  let x = fromX;
+  let vel = (3 * (tx - fromX)) / driveTime; // it arrives already rolling
+  // Springs: the body's pitch and bounce on the suspension.
+  let pitch = 0;
+  let pitchV = 0;
+  let bounce = 0;
+  let bounceV = 0;
+  // The driver.
+  let look = 1;
+  let lookAim = 1;
+  let lookClock = 2;
+  let blink = 3;
+  const hen = new Random(tier + 7);
+
   const panel = parent.Parent as GuiObject | undefined;
-  const conn = RunService.RenderStepped.Connect((dt) => {
+  const gui = parent.FindFirstAncestorWhichIsA('ScreenGui');
+  const smoke = (ex: number, ey: number, moving: boolean) => {
+    const d = moving ? 9 : 7;
+    const p = blob(scroll, ex, ey, d, d, moving ? rgb(120, 114, 122) : rgb(160, 154, 162), 17, 0.2);
+    vgrad(p, WHITE, rgb(190, 184, 196));
+    const life = 1.7 + hen.NextNumber() * 0.6;
+    const grow = 26 + hen.NextNumber() * 14;
+    // Rises and drifts back on the breeze, swelling quickly then slowly, thinning out as it goes.
+    tween(p, new TweenInfo(life, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+      Position: UDim2.fromOffset(ex - 22 - hen.NextNumber() * 18, ey - 58 - hen.NextNumber() * 18),
+      Rotation: hen.NextNumber(-40, 40),
+    });
+    tween(p, new TweenInfo(life, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Size: UDim2.fromOffset(grow, grow * 0.9) });
+    tween(p, new TweenInfo(life, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { BackgroundTransparency: 1, BackgroundColor3: rgb(226, 220, 230) }).Completed.Connect(() => p.Destroy());
+  };
+
+  const conn = RunService.RenderStepped.Connect((rawDt) => {
     if (!scroll.Parent) return conn.Disconnect();
-    if (panel && !panel.Visible) return;
+    if ((panel && !panel.Visible) || (gui && !gui.Enabled)) return;
+    const dt = math.min(rawDt, 0.1); // a hitch should not fling things
     t += dt;
+    const cx = camX();
+
+    // Sky.
     for (const s of stars) s.f.BackgroundTransparency = 0.2 + (math.sin(t * 2 + s.p) * 0.5 + 0.5) * 0.7;
+    const cloudLeft = cx * CLOUD_K - CLOUD_M; // the cloud layer's x at the window's left edge, less a margin
     for (const c of clouds) {
-      let nx = c.Position.X.Offset + dt * 8;
-      if (nx > VW + 0.12 * W + 160) nx = -160;
-      c.Position = UDim2.fromOffset(nx, c.Position.Y.Offset);
+      c.x += dt * c.speed;
+      c.f.Position = UDim2.fromOffset(cloudLeft + ((((c.x - cloudLeft) % CLOUD_SPAN) + CLOUD_SPAN) % CLOUD_SPAN), c.y);
     }
-    for (const m of mills) m.Rotation += dt * 40;
+    for (const m of mills) m.Rotation = (m.Rotation + dt * 40) % 360;
+
+    // Rewards.
     for (const g of live.shimmer) g.Rotation = (g.Rotation + dt * 120) % 360;
-    if (live.rays) live.rays.Rotation += dt * 10;
+    if (live.rays) live.rays.Rotation = (live.rays.Rotation + dt * 10) % 360;
     if (live.pulse) {
+      const pl = live.pulse;
       const s = 300 * (1 + math.sin(t * 3) * 0.12);
-      live.pulse.glow.Size = UDim2.fromOffset(s, s);
-      live.pulse.arrow.Rotation = math.sin(t * 2) * 3;
-      live.pulse.arrow.Position = new UDim2(live.pulse.arrow.Position.X, new UDim(0, live.pulse.card.Position.Y.Offset - live.pulse.card.Size.Y.Offset - 14 - math.abs(math.sin(t * 4)) * 8));
+      pl.glow.Size = UDim2.fromOffset(s, s);
+      const lift = (math.sin(t * 2.4) * 0.5 + 0.5) * 4;
+      pl.card.Position = UDim2.fromOffset(pl.card.Position.X.Offset, pl.base - lift);
+      pl.arrow.Rotation = math.sin(t * 2) * 3;
+      pl.arrow.Position = new UDim2(pl.arrow.Position.X, new UDim(0, pl.base - lift - pl.height - 14 - math.abs(math.sin(t * 4)) * 8));
     }
+
+    // Field: only what is in the window.
+    const lo = cx - 40;
+    const hi = cx + VW + 40;
     for (const f of flies) {
+      if (f.x < lo || f.x > hi) continue;
       const a = 0.15 + (math.sin(t * 3 + f.p) * 0.5 + 0.5) * 0.85;
       f.f.BackgroundTransparency = 0.55 + a * 0.45;
-      (f.f.FindFirstChildOfClass('Frame') as Frame).BackgroundTransparency = a;
-      f.f.Position = UDim2.fromOffset(f.x + math.sin(t * 0.7 + f.p) * 16, f.y + math.cos(t * 0.9 + f.p) * 10);
+      f.core.BackgroundTransparency = a;
+      f.f.Position = UDim2.fromOffset(f.x + math.sin(t * f.sx + f.p) * 16 + math.sin(t * 1.9 + f.p * 3) * 3, f.y + math.cos(t * f.sy + f.p) * 10);
     }
-    // Tractor idles: a little rumble, and smoke from the stack.
-    const ry = roadY(tx);
-    tr.root.Position = UDim2.fromOffset(tx, ry + 22 + math.sin(t * 30) * 0.8);
-    tr.root.Rotation = roadAngle(tx);
-    tr.rear.Rotation += dt * 30;
-    tr.front.Rotation += dt * 50;
+    const w0 = math.max(0, math.floor((lo - WHEAT_X0) / WHEAT_STEP));
+    const w1 = math.min(wheat.size() - 1, math.ceil((hi - WHEAT_X0) / WHEAT_STEP));
+    for (let i = w0; i <= w1; i++) {
+      const w = wheat[i];
+      w.f.Rotation = w.lean + math.sin(t * 1.7 - w.x * 0.012) * 4;
+    }
+    const fx = cx * FRONT_K;
+    const g0 = math.max(0, math.floor((fx - 20) / GRASS_STEP));
+    const g1 = math.min(blades.size() - 1, math.ceil((fx + VW + 20) / GRASS_STEP));
+    for (let i = g0; i <= g1; i++) {
+      const b = blades[i];
+      b.f.Rotation = b.lean + math.sin(t * 1.5 - i * 0.35) * 5;
+    }
+
+    // The tractor drives in, easing to a stop.
+    const lastX = x;
+    const lastVel = vel;
+    if (driven < driveTime) {
+      driven = math.min(driven + dt, driveTime);
+      const u = driven / driveTime;
+      x = fromX + (tx - fromX) * (1 - (1 - u) ** 3);
+    }
+    const dx = x - lastX;
+    vel = dt > 0 ? dx / dt : 0;
+    const acc = dt > 0 ? (vel - lastVel) / dt : 0;
+    const moving = math.abs(vel) > 4;
+    // Wheels roll exactly as far as the tractor moves.
+    tr.rear.Rotation = (tr.rear.Rotation + math.deg(dx / tr.rearR)) % 360;
+    tr.front.Rotation = (tr.front.Rotation + math.deg(dx / tr.frontR)) % 360;
+    // Springs, in small fixed steps so they behave the same at any frame rate.
+    const pitchAim = math.clamp(-acc * 0.005, -4, 4);
+    const steps = math.ceil(dt / (1 / 120));
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      pitchV += ((pitchAim - pitch) * 140 - pitchV * 10) * h;
+      pitch += pitchV * h;
+      bounceV += (-bounce * 260 - bounceV * 9) * h;
+      bounce += bounceV * h;
+    }
+    // Bumps in the road while rolling, and the engine's idle shiver.
+    const road = roadY(x);
+    const bumps = moving ? math.sin(x * 0.21) * 1.1 + math.sin(x * 0.53) * 0.5 : 0;
+    const rumble = math.sin(t * 31) * 0.6 + math.sin(t * 17) * 0.3;
+    if (moving && math.floor(x / 60) !== math.floor(lastX / 60)) bounceV -= 18; // a rut every so often
+    const bodyY = bounce + bumps + rumble;
+    tr.root.Position = UDim2.fromOffset(x, road + 22);
+    tr.root.Rotation = roadAngle(x);
+    for (const f of tr.sprung) {
+      f.Position = UDim2.fromOffset(0, bodyY);
+      f.Rotation = pitch;
+    }
+    tr.beam.BackgroundTransparency = 0.05 * (math.sin(t * 13) * 0.5 + 0.5); // the lamp flickers with the engine
+
+    // The driver: bobs with the body, looks ahead while driving, and looks around when parked.
+    lookClock -= dt;
+    if (moving) lookAim = 1;
+    else if (lookClock <= 0) {
+      const choices = [1, 1, 0.35, 0, -0.9];
+      lookAim = choices[hen.NextInteger(0, choices.size() - 1)];
+      lookClock = hen.NextNumber(1.2, 3.4);
+    }
+    look += (lookAim - look) * (1 - math.exp(-dt * 9));
+    const side = math.abs(look);
+    tr.head.Position = UDim2.fromOffset(13 + look * 0.6, 10 + math.sin(t * 6.5) * 0.5 + bumps * 0.4 - pitch * 0.2);
+    tr.head.Rotation = math.sin(t * 2.3) * 4 + (moving ? -4 : 0);
+    tr.beak.Position = UDim2.fromOffset(7 + 7 * look, 8);
+    tr.wattle.Position = UDim2.fromOffset(7 + 5 * look, 12);
+    tr.comb.Position = UDim2.fromOffset(7 - 1.5 * look, 1);
+    tr.eyes[0].Position = UDim2.fromOffset(7 + 3.5 * look - 3 * (1 - side), 6);
+    tr.eyes[1].Position = UDim2.fromOffset(7 + 3.5 * look + 3 * (1 - side), 6);
+    tr.eyes[1].BackgroundTransparency = side;
+    blink -= dt;
+    if (blink <= 0) blink = hen.NextNumber(2, 5);
+    const shut = blink < 0.12;
+    for (const e of tr.eyes) e.Size = UDim2.fromOffset(3, shut ? 1 : 3);
+
+    // Smoke: quick dark puffs while driving, lazy pale ones at idle.
     puff -= dt;
     if (puff <= 0) {
-      puff = 0.35;
-      const p = blob(scroll, tx - 55 + tr.exhaust.X, ry + 22 - 90 + tr.exhaust.Y, 10, 10, rgb(210, 200, 200), 17, 0.2);
-      tween(p, new TweenInfo(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Position: UDim2.fromOffset(p.Position.X.Offset - 30, p.Position.Y.Offset - 60), Size: UDim2.fromOffset(30, 30), BackgroundTransparency: 1,
-      }).Completed.Connect(() => p.Destroy());
+      puff = moving ? 0.09 : 0.38 + hen.NextNumber() * 0.12;
+      smoke(x - TW / 2 + tr.exhaust.X, road + 22 - TH + tr.exhaust.Y + bodyY, moving);
     }
   });
+  scroll.Destroying.Connect(() => conn.Disconnect());
 }

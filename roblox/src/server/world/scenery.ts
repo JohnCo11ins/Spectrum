@@ -148,8 +148,12 @@ export function tree(b: Builder, variant: number, seed: number, season: Season):
   if (!season.snow && !season.blossom)
     for (let i = 0; i < 5; i++) {
       const a = seed + i * 1.3;
-      const apple = b.part(new Vector3(1, 1, 1), new CFrame(math.cos(a) * 6, 12.5 + (i % 2) * 3, math.sin(a) * 6), C.apple, Enum.Material.SmoothPlastic, 'Ball');
+      // Half out of the crown's surface (wider higher up, where the crown is wider), and swaying
+      // with it so they stay put on the leaves.
+      const r = i % 2 === 0 ? 6.1 : 6.5;
+      const apple = b.part(new Vector3(1, 1, 1), new CFrame(math.cos(a) * r, 12.5 + (i % 2) * 3, math.sin(a) * r), C.apple, Enum.Material.SmoothPlastic, 'Ball');
       plain(apple);
+      sway(apple, ground, 'Leaves');
     }
 }
 
@@ -428,11 +432,16 @@ function buildPond(parent: Instance, plan: FarmPlan, season: Season): void {
     const at = start.sub(dir.mul(i * 2 + 1));
     flat(new Vector3(7, 0.5, 1.8), CFrame.lookAt(at, at.sub(dir)), C.wood, Enum.Material.WoodPlanks);
   }
-  for (const side of [-1, 1])
+  // Piles just outside the planks' edges, standing a little proud of the deck, and a stringer
+  // along each side under the planks so none of them hangs in the air.
+  for (const side of [-1, 1]) {
     for (let i = 0; i <= 2; i++) {
-      const at = start.sub(dir.mul(4 + i * 8)).add(outward.RightVector.mul(side * 3.2));
-      flat(new Vector3(0.8, 7, 0.8), new CFrame(at.sub(new Vector3(0, 3, 0))), C.darkWood, Enum.Material.Wood);
+      const at = start.sub(dir.mul(4 + i * 8)).add(outward.RightVector.mul(side * 3.9));
+      flat(new Vector3(0.8, 8, 0.8), new CFrame(at.sub(new Vector3(0, 2.8, 0))), C.darkWood, Enum.Material.Wood);
     }
+    const mid = start.sub(dir.mul(length / 2)).add(outward.RightVector.mul(side * 3.1)).sub(new Vector3(0, 0.55, 0));
+    flat(new Vector3(0.6, 0.6, length), CFrame.lookAt(mid, mid.sub(dir)), C.darkWood, Enum.Material.Wood);
+  }
   const boatAt = start.sub(dir.mul(length - 4)).add(outward.RightVector.mul(7)).sub(new Vector3(0, 1.4, 0));
   const boat = CFrame.lookAt(boatAt, boatAt.sub(dir)).mul(CFrame.Angles(0, 0.3, 0));
   const hull = Color3.fromRGB(70, 110, 150);
@@ -451,6 +460,9 @@ function buildBridge(parent: Instance, plan: FarmPlan, p: Prop): void {
   const deck = math.max(bank, bank2, (waterLevel(plan, p.x, p.z) ?? bank) + 1) + 0.6;
   const b = new Builder(m, new CFrame(p.x, deck, p.z).mul(CFrame.Angles(0, p.yaw, 0)), 1);
   b.part(new Vector3(8, 0.6, 22), new CFrame(0, 0, 0), C.wood, Enum.Material.WoodPlanks);
+  // Two beams under the deck, and a stone abutment sunk into each bank, so it never floats.
+  for (const x of [-2.8, 2.8]) b.part(new Vector3(0.8, 1, 22), new CFrame(x, -0.8, 0), C.darkWood, Enum.Material.Wood);
+  for (const z of [-10.4, 10.4]) b.part(new Vector3(9, 5, 2), new CFrame(0, -2.8, z), Color3.fromRGB(120, 116, 108), Enum.Material.Cobblestone);
   for (const side of [-1, 1]) {
     b.part(new Vector3(0.5, 0.5, 22), new CFrame(side * 3.8, 2.6, 0), C.darkWood, Enum.Material.Wood);
     for (const z of [-10, -3.3, 3.3, 10]) b.part(new Vector3(0.6, 3, 0.6), new CFrame(side * 3.8, 1.2, z), C.darkWood, Enum.Material.Wood);

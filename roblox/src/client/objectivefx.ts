@@ -157,7 +157,10 @@ interface Funnel {
   dust: ParticleEmitter;
   debris: ParticleEmitter;
   ground: number;
+  /** The last ground height found under it; `ground` eases toward it so the funnel never hops. */
+  target: number;
   checked: number;
+  seed: number;
 }
 const funnels: Funnel[] = [];
 
@@ -172,7 +175,7 @@ function funnel(): Funnel {
     texture: TEX.square, color: new ColorSequence(FX.husk, FX.leaf), size: grow(0.8, 0.5), transparency: fade(0, 1),
     lifetime: [2, 3.5], speed: [30, 55], spread: 30, accel: new Vector3(0, -6, 0), spin: [-500, 500],
   });
-  return { at, dust, debris, ground: 0, checked: -1 };
+  return { at, dust, debris, ground: 0, target: 0, checked: -1, seed: math.random() * 50 };
 }
 
 const rayParams = new RaycastParams();
@@ -256,6 +259,10 @@ export function startObjectiveFx(): void {
   const eggs: (EggFx | undefined)[] = [undefined, undefined];
   let ringTimer = 0;
   let clock = 0;
+  // The hill's breathing glow keeps its own phase, so it speeds up or slows without a jump.
+  let breathe = 0;
+  let twisterLook = 0;
+  const glint: number[] = [0, 0];
 
   onEggCapture((t, at) => captureBurst(at, 1 - t));
   RunService.RenderStepped.Connect((dt) => {
@@ -273,6 +280,12 @@ export function startObjectiveFx(): void {
         const carried = status === 'carried';
         fx.trail.Enabled = carried;
         fx.shine.Rate = (carried ? 18 : 6) * scale;
+        // Now and then a bigger twinkle, so it catches the eye from across the farm.
+        glint[t] -= dt;
+        if (glint[t] <= 0) {
+          glint[t] = 0.9 + math.random() * 0.9;
+          fx.shine.Emit(carried ? 3 : 2);
+        }
       }
       // A golden column over each egg wherever it is, tinted for its team when carried.
       placeBeacon(eggBeacons[t], part?.Position, status === 'carried' ? TEAM_COLORS[t].Lerp(FX.gold, 0.5) : FX.gold, math.sin(clock * 3));
@@ -285,8 +298,8 @@ export function startObjectiveFx(): void {
     if (ring && hillPart) {
       // A slow breathing glow, quicker when someone holds it.
       const held = num('hillHolder', -1) >= 0;
-      const speed = held ? 4 : 2;
-      ring.Transparency = math.clamp(hillBase + math.sin(clock * speed) * 0.15, 0, 0.95);
+      breathe += dt * (held ? 4 : 2);
+      ring.Transparency = math.clamp(hillBase + math.sin(breathe) * 0.15, 0, 0.95);
       if (strawBox && hillStraw) {
         strawBox.CFrame = new CFrame(top);
         const wind = Workspace.GlobalWind;
@@ -318,20 +331,29 @@ export function startObjectiveFx(): void {
         const a = (i / want) * math.pi * 2 + clock * 0.15;
         const x = zx + math.cos(a) * zr;
         const z = zz + math.sin(a) * zr;
-        if (clock - f.checked > 0.7) {
-          f.ground = groundAt(x, z);
+        if (f.checked < 0 || clock - f.checked > 0.5) {
+          f.target = groundAt(x, z);
+          if (f.checked < 0) f.ground = f.target;
           f.checked = clock + math.random() * 0.2;
         }
+        f.ground += (f.target - f.ground) * (1 - math.exp(-dt * 3));
         // Aim the jets (an attachment emits along its own up) up and along the wall, so they curl round it.
         const tangent = new Vector3(-math.sin(a), 0, math.cos(a));
         const up = new Vector3(0, 1, 0).mul(0.8).add(tangent.mul(0.6)).Unit;
         f.at.WorldCFrame = CFrame.fromMatrix(new Vector3(x, f.ground + 2, z), new Vector3(math.cos(a), 0, math.sin(a)), up);
-        f.dust.Rate = on ? 5 * scale : 0;
-        f.debris.Rate = on ? 5 * scale : 0;
+        // Each funnel puffs in its own rhythm, so the wall churns rather than streams.
+        const puff = math.clamp(1 + math.noise(clock * 0.6, f.seed) * 1.6, 0.25, 1.8);
+        f.dust.Rate = on ? 5 * scale * puff : 0;
+        f.debris.Rate = on ? 5 * scale * puff : 0;
       }
-      // The panels show a little less, now the dust carries the look.
-      for (const p of Workspace.GetChildren())
-        if (p.Name === 'Twister' && p.IsA('BasePart')) p.LocalTransparencyModifier = 0.35;
+      // The panels show a little less, now the dust carries the look (checked twice a second:
+      // listing the workspace every frame costs).
+      twisterLook -= dt;
+      if (twisterLook <= 0) {
+        twisterLook = 0.5;
+        for (const p of Workspace.GetChildren())
+          if (p.Name === 'Twister' && p.IsA('BasePart')) p.LocalTransparencyModifier = 0.35;
+      }
 
       // Dizzy swirls for anyone outside.
       const seen = new Set<Model>();
@@ -348,12 +370,13 @@ export function startObjectiveFx(): void {
           dizzy.set(c, stars);
         }
         const top = root.Position.add(new Vector3(0, root.Size.Y * 0.5 + 2.6, 0));
-        stars.forEach((s, j) => {
+        for (let j = 0; j < stars.size(); j++) {
+          const s = stars[j];
           const a = clock * 5 + (j / 3) * math.pi * 2;
           s.CFrame = new CFrame(top.add(new Vector3(math.cos(a) * 1.3, math.sin(clock * 7 + j) * 0.2, math.sin(a) * 1.3)));
           // Your own swirl would sit in front of your eyes in first person.
           s.LocalTransparencyModifier = pl === player ? 1 : 0;
-        });
+        }
       }
       for (const [c, stars] of dizzy)
         if (!seen.has(c)) {

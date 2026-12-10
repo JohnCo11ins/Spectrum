@@ -20,6 +20,9 @@ interface Face {
   w: number;
   h: number;
   skin: Color3;
+  /** Blink: how long one takes, and the shortest and longest wait between them. */
+  blink: number;
+  every: [number, number];
 }
 
 /** A mirrored pair of eyes, measured on a mesh `height` studs tall. */
@@ -36,18 +39,24 @@ const FACES: Record<AnimalId, Face> = {
     w: 0.54 / 5.4,
     h: 0.508 / 5.4,
     skin: Color3.fromRGB(232, 232, 230),
+    blink: 0.11,
+    every: [1.2, 3.5],
   },
   Pig: {
     eyes: pair(0.584, 1.83, -1.22, 0.21, 0.12, -0.97, 6),
     w: 0.54 / 6,
     h: 0.56 / 6,
     skin: Color3.fromRGB(240, 182, 176),
+    blink: 0.16,
+    every: [2, 6],
   },
   Cow: {
     eyes: pair(0.397, 2.38, -1.04, 0.44, 0.12, -0.88, 6.8),
     w: 0.5 / 6.8,
     h: 0.43 / 6.8,
     skin: Color3.fromRGB(232, 234, 234),
+    blink: 0.24,
+    every: [3, 7],
   },
 };
 
@@ -68,6 +77,7 @@ export class EyeLids {
   private blinkT = -1;
   private doubleBlink = false;
   private startle = 0;
+  private readonly face: Face;
 
   private readonly meshPart: BasePart;
 
@@ -78,6 +88,7 @@ export class EyeLids {
   ) {
     this.meshPart = mesh;
     const face = FACES[animal];
+    this.face = face;
     const size = mesh.Size.Y;
     // Bodies stretched sideways (server characters.ts) carry the stretch as an attribute.
     const stretch = mesh.GetAttribute('Shape');
@@ -111,6 +122,16 @@ export class EyeLids {
     }
   }
 
+  /** Blink now (animals blink as the head snaps round), unless already blinking. */
+  blink(): void {
+    if (this.blinkT < 0 && this.nextBlink > 0.3) this.nextBlink = 0;
+  }
+
+  /** Hide the lids (too far away to see); the next step shows them again. */
+  hide(): void {
+    for (const lid of this.lids) lid.part.Transparency = 1;
+  }
+
   /** A hit: eyes pop wide for a moment, then squeeze shut. */
   hit(): void {
     this.startle = 1;
@@ -122,12 +143,13 @@ export class EyeLids {
     if (this.blinkT < 0 && this.nextBlink <= 0) {
       this.blinkT = 0;
       this.doubleBlink = math.random() < 0.2;
-      this.nextBlink = 2 + math.random() * 4;
+      const [lo, hi] = this.face.every;
+      this.nextBlink = lo + math.random() * (hi - lo);
     }
     let blink = 0;
     if (this.blinkT >= 0) {
       this.blinkT += dt;
-      const len = 0.16;
+      const len = this.face.blink;
       const t = this.blinkT / len;
       blink = math.sin(math.clamp(t, 0, 1) * math.pi);
       if (t >= 1) {

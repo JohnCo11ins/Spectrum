@@ -20,6 +20,8 @@ interface Soft {
   max: number;
 }
 
+import type { AnimalId } from './animals';
+
 const SOFT: Record<string, Soft> = {
   Comb: { dir: new Vector3(0, 1, 0.2).Unit, k: 150, c: 7, gain: 0.8, max: 0.35 },
   LeftEar: { dir: new Vector3(-1, 0.1, 0).Unit, k: 90, c: 4.5, gain: 1.2, max: 0.7 },
@@ -27,23 +29,54 @@ const SOFT: Record<string, Soft> = {
   Bell: { dir: new Vector3(0, -1, 0), k: 60, c: 3, gain: 1.4, max: 0.8 },
 };
 
+/**
+ * Per animal tweaks on top: the pig's ears are floppier and bounce longer with its trot, the
+ * cow's heavier and slower to swing.
+ */
+const TUNE: Partial<Record<AnimalId, Record<string, Partial<Soft>>>> = {
+  Pig: {
+    LeftEar: { k: 75, c: 3.6, gain: 1.4 },
+    RightEar: { k: 75, c: 3.6, gain: 1.4 },
+  },
+  Cow: {
+    LeftEar: { k: 60, c: 3.8, gain: 1.1 },
+    RightEar: { k: 60, c: 3.8, gain: 1.1 },
+  },
+};
+
 interface Part extends Soft {
   bone: Bone;
   angle: Vector3; // axis * angle, world space
   spin: Vector3;
   lastPos?: Vector3;
+  /** The next frame's velocity is taken as is (no acceleration from it). */
+  seed?: boolean;
   vel: Vector3;
 }
 
 export class Jiggle {
   private readonly parts: Part[] = [];
 
-  constructor(private readonly mesh: BasePart) {
+  constructor(
+    private readonly mesh: BasePart,
+    animal?: AnimalId,
+  ) {
+    const tune = animal !== undefined ? TUNE[animal] : undefined;
     for (const d of mesh.GetDescendants()) {
       const soft = SOFT[d.Name];
       if (soft && d.IsA('Bone') && d.Parent?.IsA('Bone')) {
-        this.parts.push({ ...soft, bone: d, angle: Vector3.zero, spin: Vector3.zero, vel: Vector3.zero });
+        this.parts.push({ ...soft, ...(tune?.[d.Name] ?? {}), bone: d, angle: Vector3.zero, spin: Vector3.zero, vel: Vector3.zero });
       }
+    }
+  }
+
+  /** Settle every part back to its sculpted pose and forget its motion (when switched off). */
+  rest(): void {
+    for (const p of this.parts) {
+      p.angle = Vector3.zero;
+      p.spin = Vector3.zero;
+      p.lastPos = undefined;
+      p.bone.Transform = new CFrame();
     }
   }
 
@@ -54,8 +87,19 @@ export class Jiggle {
       const base = parent.TransformedWorldCFrame.mul(p.bone.CFrame);
       const pos = base.Position;
       // Smoothed velocity, then acceleration, so frame-time jitter doesn't shake the part.
-      const raw = p.lastPos ? pos.sub(p.lastPos).div(dt) : Vector3.zero;
+      if (!p.lastPos) {
+        // First frame (or back on after being off): start from rest, not with a fling from
+        // zero up to however fast the animal is already moving.
+        p.lastPos = pos;
+        p.seed = true;
+        continue;
+      }
+      const raw = pos.sub(p.lastPos).div(dt);
       p.lastPos = pos;
+      if (p.seed) {
+        p.seed = false;
+        p.vel = raw;
+      }
       const prev = p.vel;
       p.vel = prev.Lerp(raw, 1 - math.exp(-25 * dt));
       let acc = p.vel.sub(prev).div(dt);

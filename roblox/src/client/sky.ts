@@ -1,6 +1,6 @@
 import { CollectionService, Lighting, Players, RunService, Workspace } from '@rbxts/services';
 import type { Weather } from 'shared/mapgen';
-import { type Look, type RGB, WEATHER_LOOKS, resolveLook } from 'shared/looks';
+import { type Look, type RGB, WEATHER_LOOKS, resolveLook, timeAt, weatherBlend } from 'shared/looks';
 import { matchState } from 'shared/net';
 import { qualityLevel } from './fxbudget';
 
@@ -45,6 +45,9 @@ let paused = false;
 let cinematic = false;
 let look: Look = resolveLook(13, 'clear', 'clear', 1);
 let weatherNow: Weather = 'clear';
+let clockNow = 13;
+let nightNow = 0;
+let precipNow = 0;
 
 /** The look this client is showing now (night, wetness, gloom...). */
 export function currentLook(): Look {
@@ -54,6 +57,24 @@ export function currentLook(): Look {
 /** The weather the sky is turning towards. */
 export function currentWeather(): Weather {
   return weatherNow;
+}
+
+/** The hour the sky is showing (0..24), eased across jumps between rounds. */
+export function currentClock(): number {
+  return clockNow;
+}
+
+/** How far into night it is, 0 (day) to 1 (night), easing over dusk and dawn rather than flipping. */
+export function currentNight(): number {
+  return nightNow;
+}
+
+/**
+ * How much is falling from the sky, 0..1: the weather's wetness before winter turns it to snow
+ * (look.wet is kept at 0 in winter so the ground stays dry).
+ */
+export function currentPrecip(): number {
+  return precipNow;
 }
 
 /** Stop lighting the scene (the animal picker lights its own stage while open). */
@@ -66,35 +87,174 @@ export function setCinematic(on: boolean): void {
   cinematic = on;
 }
 
+// ---------------------------------------------------------------- smooth looks
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const mixRGB = (a: RGB, b: RGB, t: number): RGB => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+const mulRGB = (a: RGB, k: number): RGB => [math.min(255, a[0] * k), math.min(255, a[1] * k), math.min(255, a[2] * k)];
+const tintRGB = (a: RGB, b: RGB): RGB => [(a[0] * b[0]) / 255, (a[1] * b[1]) / 255, (a[2] * b[2]) / 255];
+const smooth01 = (x: number) => {
+  const t = math.clamp(x, 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * 0 by day, 1 by night. resolveLook switches night on at 18.6 and off at 6.1 in one step, which
+ * dropped the sky, clouds and moonlight by half in a single frame at dusk; this eases the same
+ * switch over about 50 game minutes centred on those hours.
+ */
+function nightness(clock: number): number {
+  const c = ((clock % 24) + 24) % 24;
+  return math.max(smooth01((c - 18.2) / 0.8), 1 - smooth01((c - 5.7) / 0.8));
+}
+
+/**
+ * resolveLook (shared/looks.ts) with its night switch eased by nightness(), and the golden-hour
+ * sun-ray boost eased too. Matches resolveLook exactly in full day and full night.
+ */
+function smoothLook(clock: number, from: Weather, to: Weather, blend: number, fog: number, winter: boolean): Look {
+  const time = timeAt(clock);
+  const w = weatherBlend(from, to, math.clamp(blend, 0, 1));
+  const nk = nightness(clock);
+  const light = lerp(w.light, lerp(1, w.light, 0.4), nk);
+  const brightness = time.sun * light;
+  const sky = mixRGB(w.atmosphere, time.sky, time.skyMix);
+  const dark = lerp(1, 0.55, nk);
+  return {
+    brightness,
+    ambient: mulRGB(time.ambient, w.fill),
+    outdoor: mulRGB(time.outdoor, w.fill),
+    tint: tintRGB(time.tint, w.tint),
+    saturation: time.saturation + w.saturation,
+    contrast: w.contrast,
+    exposure: time.exposure + (1 - light) * 0.25 - (winter ? 0.15 : 0),
+    sunSize: time.sunSize,
+    density: w.density + fog * 0.3,
+    haze: w.haze + fog * 2.2,
+    glare: w.glare * (1 - nk),
+    atmosphere: mixRGB(mulRGB(sky, dark), [235, 238, 242], fog * 0.6),
+    decay: mulRGB(w.decay, dark),
+    cover: w.cover,
+    cloudDensity: w.cloudDensity,
+    cloud: mulRGB(w.cloud, lerp(1, 0.45, nk)),
+    wind: w.wind,
+    wet: winter ? 0 : w.wet,
+    rays: w.rays * (1 + 0.6 * smooth01((time.sunSize - 14) / 2)) * (1 - nk),
+    gloom: math.clamp((2.6 - brightness) / 1.8, 0, 1),
+    night: nk >= 0.5,
+  };
+}
+
+/** Cross-fade between two looks (for jumps: a new round's clock or weather arriving at once). */
+function mixLook(a: Look, b: Look, t: number): Look {
+  return {
+    brightness: lerp(a.brightness, b.brightness, t),
+    ambient: mixRGB(a.ambient, b.ambient, t),
+    outdoor: mixRGB(a.outdoor, b.outdoor, t),
+    tint: mixRGB(a.tint, b.tint, t),
+    saturation: lerp(a.saturation, b.saturation, t),
+    contrast: lerp(a.contrast, b.contrast, t),
+    exposure: lerp(a.exposure, b.exposure, t),
+    sunSize: lerp(a.sunSize, b.sunSize, t),
+    density: lerp(a.density, b.density, t),
+    haze: lerp(a.haze, b.haze, t),
+    glare: lerp(a.glare, b.glare, t),
+    atmosphere: mixRGB(a.atmosphere, b.atmosphere, t),
+    decay: mixRGB(a.decay, b.decay, t),
+    cover: lerp(a.cover, b.cover, t),
+    cloudDensity: lerp(a.cloudDensity, b.cloudDensity, t),
+    cloud: mixRGB(a.cloud, b.cloud, t),
+    wind: lerp(a.wind, b.wind, t),
+    wet: lerp(a.wet, b.wet, t),
+    rays: lerp(a.rays, b.rays, t),
+    gloom: lerp(a.gloom, b.gloom, t),
+    night: t < 0.5 ? a.night : b.night,
+  };
+}
+
+/** The signed shortest step from hour `a` to hour `b` round the clock. */
+function hourStep(a: number, b: number): number {
+  return ((((b - a) % 24) + 36) % 24) - 12;
+}
+
 // ---------------------------------------------------------------- lightning (7.09)
 
-const boltParts: Part[] = [];
-function bolt(from: Vector3, to: Vector3): void {
-  const steps = 9;
-  let prev = from;
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    const jitter = i === steps ? Vector3.zero : new Vector3(math.random(-18, 18), 0, math.random(-18, 18));
-    const point = from.Lerp(to, t).add(jitter);
-    const p = new Instance('Part');
+const BOLT_COLOR = Color3.fromRGB(225, 232, 255);
+const boltPool: Part[] = [];
+const boltLive: Part[] = [];
+
+function boltPart(): Part {
+  let p = boltPool.pop();
+  if (!p) {
+    p = new Instance('Part');
     p.Anchored = true;
     p.CanCollide = false;
     p.CanQuery = false;
     p.CanTouch = false;
     p.CastShadow = false;
     p.Material = Enum.Material.Neon;
-    p.Color = Color3.fromRGB(225, 232, 255);
-    const len = point.sub(prev).Magnitude;
-    p.Size = new Vector3(1.4, 1.4, len);
-    p.CFrame = CFrame.lookAt(prev.Lerp(point, 0.5), point);
-    p.Parent = Workspace;
-    boltParts.push(p);
-    prev = point;
+    p.Color = BOLT_COLOR;
+    p.Name = 'CluckBolt';
   }
-  task.delay(0.18, () => {
-    for (const p of boltParts) p.Destroy();
-    boltParts.clear();
-  });
+  p.Transparency = 0;
+  p.Parent = Workspace;
+  boltLive.push(p);
+  return p;
+}
+
+function clearBolt(): void {
+  for (const p of boltLive) {
+    p.Parent = undefined;
+    boltPool.push(p);
+  }
+  boltLive.clear();
+}
+
+/** A jagged line from `from` to `to`: midpoints pushed sideways, less at each finer level. */
+function jagged(from: Vector3, to: Vector3, levels: number, rough: number): Vector3[] {
+  let pts = [from, to];
+  let amp = from.sub(to).Magnitude * rough;
+  for (let l = 0; l < levels; l++) {
+    const finer: Vector3[] = [pts[0]];
+    for (let i = 1; i < pts.size(); i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const off = new Vector3((math.random() - 0.5) * 2 * amp, (math.random() - 0.5) * amp * 0.4, (math.random() - 0.5) * 2 * amp);
+      finer.push(a.Lerp(b, 0.5).add(off), b);
+    }
+    pts = finer;
+    amp *= 0.5;
+  }
+  return pts;
+}
+
+function strokeLine(pts: Vector3[], w0: number, w1: number): void {
+  const n = pts.size() - 1;
+  for (let i = 1; i <= n; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const w = lerp(w0, w1, i / n);
+    const p = boltPart();
+    // A touch longer than the gap so the joints don't show cracks.
+    p.Size = new Vector3(w, w, a.sub(b).Magnitude + w * 0.6);
+    p.CFrame = CFrame.lookAt(a.Lerp(b, 0.5), b);
+  }
+}
+
+/** A forked bolt: a tapering trunk and one or two branches peeling off it. */
+function bolt(from: Vector3, to: Vector3): void {
+  clearBolt();
+  const trunk = jagged(from, to, 4, 0.12);
+  strokeLine(trunk, 2, 0.9);
+  const branches = math.random(1, 2);
+  for (let k = 0; k < branches; k++) {
+    const i = math.random(3, math.floor(trunk.size() * 0.6));
+    const start = trunk[i];
+    const dropLeft = start.Y - to.Y;
+    const out = new Vector3(math.random() - 0.5, 0, math.random() - 0.5).Unit.mul(dropLeft * (0.25 + math.random() * 0.25));
+    const tip = start.add(out).sub(new Vector3(0, dropLeft * (0.35 + math.random() * 0.25), 0));
+    strokeLine(jagged(start, tip, 3, 0.15), 0.9, 0.35);
+  }
 }
 
 // ---------------------------------------------------------------- puddles (7.10)
@@ -170,6 +330,32 @@ export function startSky(): void {
   let slow = 0;
   const farmRay = new RaycastParams();
   farmRay.FilterType = Enum.RaycastFilterType.Include;
+  const WALLS = [new Vector3(25, 0, 0), new Vector3(-25, 0, 0), new Vector3(0, 0, 25), new Vector3(0, 0, -25)];
+  const ROOF = new Vector3(0, 40, 0);
+  const FLASH_TINT = Color3.fromRGB(215, 225, 255);
+  const CLOUD_FLASH = Color3.fromRGB(235, 240, 255);
+  const WHITE = new Color3(1, 1, 1);
+
+  // Lightning: each strike is a few return strokes in quick succession (a flicker, not one blink).
+  const strokes: [number, number][] = [];
+  let strikeAge = 0;
+  let boltShown = false;
+
+  // Jumps (a new round's clock, or weather set outright) cross-fade over a few seconds instead
+  // of snapping: the last look shown is kept and blended out.
+  let shown: Look | undefined;
+  let fadeFrom: Look | undefined;
+  let fadeClock = 13;
+  let fadeT = 1;
+  let shownClock = 13;
+  // What was published last frame, to spot a change.
+  let lastClock0 = -1;
+  let lastClockAt = -1;
+  let lastFrom: Weather | undefined;
+  let lastTo: Weather | undefined;
+  let lastWeatherAt = -1;
+  let lastWinter = false;
+  const FADE_SECONDS = 3;
 
   RunService.RenderStepped.Connect((dt) => {
     if (paused) return;
@@ -179,34 +365,94 @@ export function startSky(): void {
     const clock = clock0 + num('clockRate', 0) * math.max(0, now - clockAt);
     const from = weatherAttr('weatherFrom');
     weatherNow = weatherAttr('weather');
-    const blend = from === weatherNow ? 1 : math.clamp((now - num('weatherAt', 0)) / TURN_SECONDS, 0, 1);
+    const weatherAt = num('weatherAt', 0);
+    const blend = from === weatherNow ? 1 : math.clamp((now - weatherAt) / TURN_SECONDS, 0, 1);
+    const eased = blend * blend * (3 - 2 * blend);
     // Mist in early-morning rounds, lifting over the first two minutes or so.
     const fog = clock0 < 8.5 ? 1 - math.clamp((now - clockAt - 20) / 130, 0, 1) : 0;
     const winter = state.GetAttribute('biome') === 'winter';
-    look = resolveLook(clock, from, weatherNow, blend * blend * (3 - 2 * blend), fog, winter);
+    const target = smoothLook(clock, from, weatherNow, eased, fog, winter);
+
+    // Something published outright (not a turn that starts from where we are)? Fade to it.
+    if (
+      clock0 !== lastClock0 || clockAt !== lastClockAt || from !== lastFrom || weatherNow !== lastTo ||
+      weatherAt !== lastWeatherAt || winter !== lastWinter
+    ) {
+      const jumped = shown !== undefined && (math.abs(hourStep(shownClock, clock)) > 0.2 || blend > 0.05);
+      lastClock0 = clock0;
+      lastClockAt = clockAt;
+      lastFrom = from;
+      lastTo = weatherNow;
+      lastWeatherAt = weatherAt;
+      lastWinter = winter;
+      if (jumped) {
+        fadeFrom = shown;
+        fadeClock = shownClock;
+        fadeT = 0;
+      }
+    }
+    if (fadeT < 1 && fadeFrom) {
+      fadeT = math.min(1, fadeT + dt / FADE_SECONDS);
+      const k = smooth01(fadeT);
+      look = mixLook(fadeFrom, target, k);
+      shownClock = (fadeClock + hourStep(fadeClock, clock) * k + 24) % 24;
+    } else {
+      look = target;
+      shownClock = ((clock % 24) + 24) % 24;
+    }
+    shown = look;
+    clockNow = shownClock;
+    nightNow = nightness(shownClock);
+    // Rain or snow, eased so a fade or a jump never pops the weather on or off.
+    const wantPrecip = lerp(WEATHER_LOOKS[from].wet, WEATHER_LOOKS[weatherNow].wet, eased);
+    precipNow = wantPrecip + (precipNow - wantPrecip) * math.exp(-dt / 1.2);
     const q = qualityLevel();
 
-    // Lightning: a flash that lights the farm, a flicker, and a bolt off in the distance.
+    // Lightning: a flash that lights the farm and the clouds from inside, flickering through a
+    // few strokes, with a forked bolt off in the distance (some strikes stay inside the clouds).
     const storminess = (look.wind - 16) / 12;
-    if (storminess > 0.5) {
+    if (storminess > 0.5 && strokes.size() === 0) {
       nextBolt -= dt;
       if (nextBolt <= 0) {
-        nextBolt = math.random(7, 18);
-        flashLevel = 1;
-        task.delay(0.12, () => (flashLevel = math.max(flashLevel, 0.7)));
+        nextBolt = 6 + math.random() * 12;
+        strikeAge = 0;
+        const n = math.random(2, 4);
+        let t = 0;
+        for (let i = 0; i < n; i++) {
+          strokes.push([t, i === 0 ? 1 : 0.45 + math.random() * 0.5]);
+          t += 0.06 + math.random() * 0.12;
+        }
         const cam = Workspace.CurrentCamera;
-        if (cam) {
+        boltShown = cam !== undefined && math.random() < 0.65;
+        if (cam && boltShown) {
+          // Near enough that the storm's haze doesn't swallow it.
           const a = math.random() * math.pi * 2;
-          const d = math.random(250, 600);
+          const d = 170 + math.random() * 220;
           const p = cam.CFrame.Position;
           const ground = new Vector3(p.X + math.cos(a) * d, p.Y - 30, p.Z + math.sin(a) * d);
-          bolt(ground.add(new Vector3(math.random(-60, 60), 420, math.random(-60, 60))), ground);
+          bolt(ground.add(new Vector3(math.random(-60, 60), 400, math.random(-60, 60))), ground);
         }
       }
     }
-    flashLevel = math.max(0, flashLevel - dt * 6);
+    if (strokes.size() > 0) {
+      strikeAge += dt;
+      while (strokes.size() > 0 && strokes[0][0] <= strikeAge) {
+        flashLevel = math.max(flashLevel, strokes[0][1]);
+        strokes.remove(0);
+      }
+    }
+    // Each stroke dies away fast (about a tenth of a second), the bolt with it.
+    flashLevel *= math.exp(-dt * 14);
+    if (flashLevel < 0.01) flashLevel = 0;
+    if (boltLive.size() > 0) {
+      if (flashLevel === 0 && strokes.size() === 0) clearBolt();
+      else {
+        const tr = 1 - math.clamp(flashLevel * 1.6, 0, 1);
+        for (const p of boltLive) p.Transparency = tr;
+      }
+    }
     flash.Brightness = flashLevel * 0.35;
-    flash.TintColor = new Color3(1, 1, 1).Lerp(Color3.fromRGB(215, 225, 255), flashLevel);
+    flash.TintColor = WHITE.Lerp(FLASH_TINT, flashLevel);
 
     // Eyes adjusting: brighter inside a barn, back to normal outside (7.18).
     indoorCheck -= dt;
@@ -218,20 +464,19 @@ export function startSky(): void {
       if (farm) {
         farmRay.FilterDescendantsInstances = [farm];
         const p = cam.CFrame.Position;
-        const up = Workspace.Raycast(p, new Vector3(0, 40, 0), farmRay);
+        const up = Workspace.Raycast(p, ROOF, farmRay);
         // Under a roof with walls close on at least two sides counts as inside.
         if (up) {
           let walls = 0;
-          for (const d of [new Vector3(25, 0, 0), new Vector3(-25, 0, 0), new Vector3(0, 0, 25), new Vector3(0, 0, -25)])
-            if (Workspace.Raycast(p, d, farmRay)) walls++;
+          for (const d of WALLS) if (Workspace.Raycast(p, d, farmRay)) walls++;
           indoor = walls >= 2;
         }
       }
     }
-    const want = look.exposure + (indoor ? (look.night ? 0.1 : 0.2) : 0);
-    exposure += (want - exposure) * math.min(1, dt * 1.5);
+    const want = look.exposure + (indoor ? lerp(0.2, 0.1, nightNow) : 0);
+    exposure = want + (exposure - want) * math.exp(-dt * 1.5);
 
-    Lighting.ClockTime = clock % 24;
+    Lighting.ClockTime = shownClock;
     Lighting.Brightness = look.brightness + flashLevel * 2.5;
     Lighting.Ambient = color(look.ambient);
     Lighting.OutdoorAmbient = color(look.outdoor);
@@ -247,9 +492,9 @@ export function startSky(): void {
     clouds.Enabled = q >= 3;
     clouds.Cover = look.cover;
     clouds.Density = look.cloudDensity * (q < 6 ? 0.7 : 1);
-    clouds.Color = color(look.cloud);
+    clouds.Color = flashLevel > 0 ? color(look.cloud).Lerp(CLOUD_FLASH, flashLevel * 0.7) : color(look.cloud);
     bloom.Enabled = q >= 4;
-    bloom.Intensity = look.night ? 0.5 : 0.35;
+    bloom.Intensity = lerp(0.35, 0.5, nightNow);
     rays.Enabled = q >= 4;
     rays.Intensity = look.rays;
     grade.Saturation = look.saturation - look.wet * 0.05;
@@ -257,7 +502,12 @@ export function startSky(): void {
     grade.Brightness = 0.01 - look.wet * 0.03;
     grade.TintColor = color(look.tint);
     dof.Enabled = cinematic;
-    Workspace.GlobalWind = new Vector3(look.wind, 0, look.wind * 0.4);
+    // Wind in gusts: the strength breathes by about a sixth and the direction wanders a little
+    // round the prevailing one, so grass, clouds and rain never move like a machine.
+    const gust = 1 + math.noise(now * 0.13, 3.7) * 0.34;
+    const heading = 0.3805 + math.noise(now * 0.05, 9.1) * 0.35;
+    const strength = look.wind * 1.077 * gust;
+    Workspace.GlobalWind = new Vector3(math.cos(heading) * strength, 0, math.sin(heading) * strength);
 
     // The slower things, a few times a second.
     slow -= dt;

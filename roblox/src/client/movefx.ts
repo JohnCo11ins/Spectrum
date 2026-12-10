@@ -13,6 +13,9 @@ import { TEX, emitter, fade, grow, splashPool, sparkPool, stain, surfaceColor } 
  * - a burst on being knocked out in the animal's own style (feathers, a pink poof, a bell
  *   clang) with stars circling where the head was,
  * - a shimmer of sparkles when it spawns in.
+ *
+ * The ribbon fades in and out with speed and the slide spray swells and dies away over a few
+ * frames instead of switching on and off; everything follows the device's effects budget.
  */
 
 const SOFT = new Set<Enum.Material>([Enum.Material.Mud, Enum.Material.Sand, Enum.Material.Snow, Enum.Material.Ground]);
@@ -30,6 +33,14 @@ const ROCK = new Set<Enum.Material>([
 
 /** Distance from the camera past which nothing here is drawn. */
 const NEAR = 140;
+/** Speeds (studs per second) over which the speed ribbon fades in. */
+const RIBBON_FROM = 50;
+const RIBBON_FULL = 70;
+
+/** Frame-rate independent ease of `current` toward `target`. */
+function approach(current: number, target: number, rate: number, dt: number): number {
+  return current + (target - current) * (1 - math.exp(-rate * dt));
+}
 
 /** Turns an attachment so emitters (which fire along its up axis) point along `dir`. */
 function aim(at: Attachment, pos: Vector3, dir: Vector3): void {
@@ -67,6 +78,13 @@ export class MoveFx {
   private lastStride = 0;
   private lastStep = 0;
   private dead = false;
+  private dist = 0;
+  /** Ribbon strength (0..1) and the strength its transparency was last drawn at. */
+  private streak = 0;
+  private streakShown = -1;
+  /** Slide spray strengths by kind, easing toward their targets. */
+  private readonly spray = { dirt: 0, grass: 0, sparks: 0, wake: 0 };
+  private dirtColor?: Color3;
 
   constructor(
     private readonly root: BasePart,
@@ -120,39 +138,64 @@ export class MoveFx {
   }
 
   step(dt: number, vel: Vector3, move: Move, ground: RaycastResult | undefined, dist: number, stride: number, dead: boolean): void {
+    this.dist = dist;
     if (dead && !this.dead) this.knockout();
     this.dead = dead;
     const flat = new Vector3(vel.X, 0, vel.Z);
     const speed = flat.Magnitude;
     const near = dist < NEAR && !dead;
-    this.ribbon.Enabled = near && speed > 55 && fxScale() >= 0.5;
+    const scale = fxScale();
 
-    // Slide spray.
+    // Speed ribbon: eases in over a band of speeds and fades with the trail's own lifetime when
+    // it stops, rather than popping on at one speed.
+    const want = near && scale >= 0.5 ? math.clamp((speed - RIBBON_FROM) / (RIBBON_FULL - RIBBON_FROM), 0, 1) : 0;
+    this.streak = approach(this.streak, want, want > this.streak ? 6 : 10, dt);
+    this.ribbon.Enabled = this.streak > 0.03;
+    const shown = math.floor(this.streak * 10 + 0.5) / 10;
+    if (this.ribbon.Enabled && shown !== this.streakShown) {
+      this.streakShown = shown;
+      this.ribbon.Transparency = new NumberSequence([
+        new NumberSequenceKeypoint(0, 1 - 0.55 * shown),
+        new NumberSequenceKeypoint(1, 1),
+      ]);
+    }
+
+    // Slide spray, by surface: dirt and grass on soil, sparks on rock, a wake on water. Each
+    // swells in quickly and dies away over a few frames.
     const sliding = near && move === Move.Slide && ground !== undefined && speed > 8;
     const water = ground?.Material === Enum.Material.Water;
     const rock = ground !== undefined && ROCK.has(ground.Material);
+    let dirt = 0;
+    let grass = 0;
+    let sparks = 0;
+    let wake = 0;
     if (sliding && ground) {
       const back = flat.Unit.mul(-1).add(new Vector3(0, 0.6, 0));
       aim(this.slide, ground.Position.add(new Vector3(0, 0.3, 0)), back);
-      const k = math.clamp(speed / 40, 0.3, 1.5) * fxScale();
-      this.dirt.Color = new ColorSequence(surfaceColor(ground));
-      this.dirt.Rate = water ? 0 : 30 * k;
-      this.grass.Rate = water || rock ? 0 : 40 * k;
-      this.sparks.Rate = rock ? 50 * k : 0;
-      this.wake.Rate = water ? 50 * k : 0;
+      const k = math.clamp(speed / 40, 0.3, 1.5) * scale;
+      const c = surfaceColor(ground);
+      if (c !== this.dirtColor) {
+        this.dirtColor = c;
+        this.dirt.Color = new ColorSequence(c);
+      }
+      dirt = water ? 0 : 30 * k;
+      grass = water || rock ? 0 : 40 * k;
+      sparks = rock ? 50 * k : 0;
+      wake = water ? 50 * k : 0;
     } else if (near && ground && water && speed > 6) {
       // Wading or skimming across water leaves a wake too.
       aim(this.slide, ground.Position.add(new Vector3(0, 0.2, 0)), flat.Unit.mul(-1).add(new Vector3(0, 0.8, 0)));
-      this.dirt.Rate = 0;
-      this.grass.Rate = 0;
-      this.sparks.Rate = 0;
-      this.wake.Rate = 25 * fxScale();
-    } else {
-      this.dirt.Rate = 0;
-      this.grass.Rate = 0;
-      this.sparks.Rate = 0;
-      this.wake.Rate = 0;
+      wake = 25 * scale;
     }
+    const sp = this.spray;
+    sp.dirt = approach(sp.dirt, dirt, dirt > sp.dirt ? 18 : 12, dt);
+    sp.grass = approach(sp.grass, grass, grass > sp.grass ? 18 : 12, dt);
+    sp.sparks = approach(sp.sparks, sparks, sparks > sp.sparks ? 25 : 16, dt);
+    sp.wake = approach(sp.wake, wake, wake > sp.wake ? 12 : 8, dt);
+    this.dirt.Rate = sp.dirt > 0.5 ? sp.dirt : 0;
+    this.grass.Rate = sp.grass > 0.5 ? sp.grass : 0;
+    this.sparks.Rate = sp.sparks > 0.5 ? sp.sparks : 0;
+    this.wake.Rate = sp.wake > 0.5 ? sp.wake : 0;
 
     // Landing: remember how fast it was falling while in the air.
     if (!ground) {
@@ -216,7 +259,7 @@ export class MoveFx {
 
   /** Knocked out: a burst in the animal's own style, then stars circling where its head was. */
   private knockout(): void {
-    const top = this.root.Position.add(new Vector3(0, this.up, 0));
+    if (this.dist > NEAR) return;
     const at = holder(this.root.Position, 3);
     if (this.animal === 'Chicken') {
       emitter(at, { texture: TEX.square, color: Color3.fromRGB(255, 255, 250), size: new NumberSequence([new NumberSequenceKeypoint(0, 0.35, 0.1), new NumberSequenceKeypoint(1, 0.25)]),
@@ -238,13 +281,18 @@ export class MoveFx {
       emitter(at, { texture: TEX.smoke, color: Color3.fromRGB(235, 225, 210), size: grow(2.5, 7), transparency: fade(0.3),
         lifetime: [0.6, 1], speed: [6, 12], spread: 180, drag: 3 }).Emit(budget(10, 3));
     }
-    this.stars(top);
+    this.stars();
   }
 
-  /** Little stars circling a point for a couple of seconds. */
-  private stars(at: Vector3): void {
+  /**
+   * Little stars circling the head for a couple of seconds, on a tilted wobbling ring that
+   * follows the body down as it falls; they pop in with a bounce and shrink away at the end.
+   */
+  private stars(): void {
     const parts: Part[] = [];
-    for (let i = 0; i < 5; i++) {
+    const count = fxScale() < 0.6 ? 3 : 5;
+    const size = 0.45;
+    for (let i = 0; i < count; i++) {
       const p = new Instance('Part');
       p.Anchored = true;
       p.CanCollide = false;
@@ -254,11 +302,12 @@ export class MoveFx {
       p.Material = Enum.Material.Neon;
       p.Color = Color3.fromRGB(255, 225, 90);
       p.Shape = Enum.PartType.Ball;
-      p.Size = new Vector3(0.45, 0.45, 0.45);
+      p.Size = Vector3.zero;
       p.Parent = Workspace;
       parts.push(p);
     }
     const start = os.clock();
+    let centre = this.root.Position;
     const conn = RunService.RenderStepped.Connect(() => {
       const t = os.clock() - start;
       if (t > 2.2) {
@@ -266,10 +315,21 @@ export class MoveFx {
         for (const p of parts) p.Destroy();
         return;
       }
+      // Follow the body (it may be flung), settling lower as it topples over.
+      if (this.root.Parent) centre = this.root.Position;
+      const top = centre.add(new Vector3(0, this.up * (1 - 0.35 * math.min(t / 0.5, 1)) + 0.6, 0));
+      // Pop in with an overshoot, one after another; shrink and fade at the end.
+      const out = math.clamp((t - 1.7) / 0.5, 0, 1);
+      const tilt = CFrame.Angles(0.35 * math.sin(t * 2.3), 0, 0.3 * math.cos(t * 1.7));
       parts.forEach((p, i) => {
+        const u = math.clamp((t - i * 0.05) / 0.3, 0, 1);
+        const pop = u < 1 ? 1 + 2.70158 * (u - 1) ** 3 + 1.70158 * (u - 1) ** 2 : 1;
+        const s = size * math.max(0, pop) * (1 - out * out);
+        p.Size = new Vector3(s, s, s);
         const a = t * 5 + (i / parts.size()) * math.pi * 2;
-        p.Position = at.add(new Vector3(math.cos(a) * 1.6, 0.6 + math.sin(t * 6 + i) * 0.25, math.sin(a) * 1.6));
-        p.Transparency = t > 1.7 ? (t - 1.7) / 0.5 : 0;
+        const ring = tilt.mul(new Vector3(math.cos(a) * 1.6, math.sin(t * 6 + i) * 0.2, math.sin(a) * 1.6));
+        p.Position = top.add(ring);
+        p.Transparency = out;
       });
     });
   }
