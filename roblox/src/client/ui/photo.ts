@@ -179,6 +179,9 @@ export function startPhoto(): void {
   };
 
   onAction('photo', () => (photoStatus.open ? leave() : enter()));
+  // Studio: changing the LocalPlayer attribute DevPhoto toggles it (for scripted store-art captures).
+  if (RunService.IsStudio())
+    Players.LocalPlayer.GetAttributeChangedSignal('DevPhoto').Connect(() => (photoStatus.open ? leave() : enter()));
   UserInputService.InputBegan.Connect((input, used) => {
     if (!photoStatus.open || used) return;
     const k = input.KeyCode;

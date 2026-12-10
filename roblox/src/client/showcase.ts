@@ -225,7 +225,9 @@ function open(): void {
       const air = extra.air ?? step.air ?? false;
       // Airborne steps float the animals a few studs up so flames and falls read clearly.
       a.lift += ((air ? 5 : 0) - a.lift) * math.min(1, dt * 4);
-      a.root.CFrame = a.base.add(new Vector3(0, a.lift, 0));
+      // An Offset attribute (Vector3) on an animal's root part moves it, for posed shots (store art).
+      const offset = a.root.GetAttribute('Offset');
+      a.root.CFrame = a.base.add(new Vector3(0, a.lift, 0)).add(typeIs(offset, 'Vector3') ? offset : Vector3.zero);
       const yaw = yawOf(a.root.CFrame.LookVector);
       a.held.set(extra.weapon ?? step.weapon ?? 'EggLauncher');
       a.rig.step({
@@ -261,6 +263,11 @@ function close(): void {
 
 export function startShowcase(): void {
   if (!RunService.IsStudio()) return;
+  // Scripts (store-art captures) can open or close it by changing the Workspace attribute DevTestRoom.
+  Workspace.GetAttributeChangedSignal('DevTestRoom').Connect(() => {
+    if (folder) close();
+    else open();
+  });
   ContextActionService.BindAction(
     'AnimationTestRoom',
     (_name, state) => {

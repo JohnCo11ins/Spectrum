@@ -76,7 +76,9 @@ export function startLobby(): void {
     for (const [id, [card, votes]] of cards) {
       const n = counts.get(id) ?? 0;
       votes.Text = n > 0 ? `${n} VOTE${n === 1 ? '' : 'S'}` : '';
-      const edge = card.FindFirstChild('Edge') as UIStroke;
+      // The card's outline may not be built yet on the first refresh.
+      const edge = card.FindFirstChild('Edge') as UIStroke | undefined;
+      if (!edge) continue;
       edge.Color = id === mine ? C.hay : C.shadow;
       edge.Thickness = id === mine ? 5 : 3;
       edge.Transparency = id === mine ? 0 : 0.5;
