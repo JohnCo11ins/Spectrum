@@ -35,6 +35,7 @@ export function isAction(input: InputObject, action: BindAction): boolean {
 
 /** Is `action` held right now (key, controller button or touch button)? */
 export function actionDown(action: BindAction): boolean {
+  if (inputGate.blocked) return false;
   if (held.has(action)) return true;
   if (UserInputService.GetFocusedTextBox() !== undefined) return false;
   const key = keyFor(action);
@@ -50,7 +51,11 @@ export function onAction(action: BindAction, fn: () => void): void {
   listeners.set(action, list);
 }
 
+/** While true (photo mode), game actions and held keys are ignored; only photo mode's own key still works. */
+export const inputGate = { blocked: false };
+
 function fire(action: BindAction): void {
+  if (inputGate.blocked && action !== 'photo') return;
   for (const fn of listeners.get(action) ?? []) task.spawn(fn);
 }
 

@@ -7,7 +7,7 @@ import { pickerStatus } from './pickerStage';
 import { muzzleFlash, muzzlePoint } from './weaponfx';
 import { startle } from './worldfx';
 import { shake } from './camshake';
-import { onAction } from './binds';
+import { inputGate, onAction } from './binds';
 import { SHAKE } from 'shared/camerafeel';
 
 /**
@@ -295,7 +295,7 @@ export function startWeapons(): void {
 
   UserInputService.InputBegan.Connect((input, processed) => {
     // Clicks in the animal picker are for its buttons, not the trigger.
-    if (processed || pickerStatus.open) return;
+    if (processed || pickerStatus.open || inputGate.blocked) return;
     const k = input.KeyCode;
     if (input.UserInputType === Enum.UserInputType.MouseButton1 || k === Enum.KeyCode.ButtonR2) {
       triggerHeld = true;

@@ -1,0 +1,218 @@
+import { CaptureService, ContextActionService, Players, RunService, StarterGui, UserInputService, Workspace } from '@rbxts/services';
+import { inputGate, keyLabel, onAction } from '../binds';
+import { animTime } from '../animals';
+import { BODY, C, DISPLAY, button, corner, make, screen, stroke, guiOf } from './style';
+
+/**
+ * Photo mode (plan 13.11). The photo key (K by default) hides every screen and button and frees
+ * the camera to fly around your animal: WASD to move, Q and E for down and up, the right mouse
+ * button (or a finger) to look, the wheel to zoom, Shift to go slowly, F to freeze every animal
+ * mid-motion, Enter to take a picture you can save to your Roblox captures, H to hide the help.
+ * Press the key again, Escape or DONE to go back. On a phone, the camera button by the locker
+ * opens it; drag to look, pinch to zoom, and the FREEZE, PICTURE and DONE buttons do the rest.
+ *
+ * Your animal stays where it is and can still be hit, and the camera can't go more than a short
+ * way from it, or through walls and the ground, so photo mode can't be used to scout in a fight.
+ */
+export const photoStatus = { open: false };
+// While open, inputGate (binds.ts) is set too: game keys are ignored and the camera code leaves the field of view alone.
+
+const REACH = 45;
+const blockers = new RaycastParams();
+blockers.FilterType = Enum.RaycastFilterType.Exclude;
+const SPEED = 22;
+
+/** Keys photo mode takes from the animal, so moving the camera doesn't walk, jet or slide. */
+const SUNK = [
+  Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D, Enum.KeyCode.Q, Enum.KeyCode.E,
+  Enum.KeyCode.Space, Enum.KeyCode.LeftShift, Enum.KeyCode.Up, Enum.KeyCode.Down, Enum.KeyCode.Left, Enum.KeyCode.Right,
+  Enum.KeyCode.Thumbstick1, Enum.KeyCode.ButtonA,
+];
+
+export function startPhoto(): void {
+  const canvas = screen('Photo', 50);
+  const gui = guiOf(canvas);
+  gui.Enabled = false;
+  const hint = make('Frame', {
+    BackgroundColor3: C.shadow, BackgroundTransparency: 0.35, AnchorPoint: new Vector2(0.5, 1),
+    Position: new UDim2(0.5, 0, 1, -24), Size: UDim2.fromOffset(860, 66),
+  }, canvas);
+  corner(hint, 14);
+  stroke(hint, C.hay, 2, 0.4);
+  make('TextLabel', {
+    BackgroundTransparency: 1, Font: DISPLAY, TextSize: 22, TextColor3: C.hay, Text: 'PHOTO MODE',
+    Size: UDim2.fromOffset(200, 26), Position: UDim2.fromOffset(16, 6), TextXAlignment: Enum.TextXAlignment.Left,
+  }, hint);
+  const help = make('TextLabel', {
+    BackgroundTransparency: 1, Font: BODY, TextSize: 16, TextColor3: C.cream,
+    Size: new UDim2(1, -20, 0, 22), Position: UDim2.fromOffset(10, 34),
+  }, hint);
+  // Buttons, for touch screens and anyone who prefers clicking.
+  const btn = (text: string, x: number) => {
+    const b = button(hint, { Text: text, Size: UDim2.fromOffset(104, 30), Position: new UDim2(1, x, 0, 4), TextSize: 15 }, C.cream);
+    return b;
+  };
+  const freezeBtn = btn('FREEZE', -340);
+  const snapBtn = btn('PICTURE', -228);
+  const doneBtn = btn('DONE', -116);
+  const flash = make('Frame', {
+    BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 10,
+  }, canvas);
+
+  const touch = UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled;
+  const setHelp = (frozen: boolean) => {
+    help.Text = touch
+      ? 'Drag to look around · pinch to zoom'
+      : `WASD move · Q/E down/up · right mouse look · wheel zoom · Shift slow · F freeze · H hide this · Enter picture · ${keyLabel('photo')} leave`;
+    freezeBtn.Text = frozen ? 'UNFREEZE' : 'FREEZE';
+  };
+
+  let cf = new CFrame();
+  let yaw = 0;
+  let pitch = 0;
+  let fov = 70;
+  let frozen = false;
+  let hidden: ScreenGui[] = [];
+
+  const anchor = () => {
+    const root = Players.LocalPlayer.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    return root?.Position ?? cf.Position;
+  };
+
+  const leave = () => {
+    if (!photoStatus.open) return;
+    photoStatus.open = false;
+    inputGate.blocked = false;
+    RunService.UnbindFromRenderStep('PhotoMode');
+    gui.Enabled = false;
+    for (const g of hidden) if (g.Parent) g.Enabled = true;
+    hidden = [];
+    pcall(() => StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Chat, true));
+    if (frozen) animTime.scale = 1;
+    frozen = false;
+    ContextActionService.UnbindAction('PhotoMode');
+    UserInputService.MouseBehavior = Enum.MouseBehavior.Default;
+    const cam = Workspace.CurrentCamera;
+    if (cam) cam.CameraType = Enum.CameraType.Custom;
+  };
+
+  const enter = () => {
+    const cam = Workspace.CurrentCamera;
+    if (!cam || photoStatus.open || cam.CameraType !== Enum.CameraType.Custom) return;
+    photoStatus.open = true;
+    inputGate.blocked = true;
+    cf = cam.CFrame;
+    const [, y] = cf.ToOrientation();
+    yaw = y;
+    pitch = math.asin(math.clamp(cf.LookVector.Y, -1, 1));
+    fov = cam.FieldOfView;
+    cam.CameraType = Enum.CameraType.Scriptable;
+    // Hide every screen of the game, and Roblox's chat, so nothing covers the picture.
+    for (const g of Players.LocalPlayer.WaitForChild('PlayerGui').GetChildren())
+      if (g.IsA('ScreenGui') && g !== gui && g.Enabled) {
+        g.Enabled = false;
+        hidden.push(g);
+      }
+    pcall(() => StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false));
+    ContextActionService.BindActionAtPriority('PhotoMode', () => Enum.ContextActionResult.Sink, false, 3000, ...SUNK);
+    hint.Visible = true;
+    setHelp(false);
+    gui.Enabled = true;
+
+    // Runs last each frame: the HUD switches itself back on every frame, so it's switched off after.
+    const pg = Players.LocalPlayer.WaitForChild('PlayerGui');
+    RunService.BindToRenderStep('PhotoMode', Enum.RenderPriority.Last.Value + 10, (dt) => {
+      for (const g of pg.GetChildren()) if (g.IsA('ScreenGui') && g !== gui && g.Enabled) g.Enabled = false;
+      const c = Workspace.CurrentCamera;
+      if (!c) return;
+      const alive = (Players.LocalPlayer.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) > 0;
+      if (!alive) return leave();
+      const look = UserInputService.IsMouseButtonPressed(Enum.UserInputType.MouseButton2);
+      UserInputService.MouseBehavior = look ? Enum.MouseBehavior.LockCurrentPosition : Enum.MouseBehavior.Default;
+      if (look) {
+        const d = UserInputService.GetMouseDelta();
+        yaw -= d.X * 0.004;
+        pitch = math.clamp(pitch - d.Y * 0.004, -1.45, 1.45);
+      }
+      const rot = CFrame.fromOrientation(pitch, yaw, 0);
+      const key = (k: Enum.KeyCode) => (UserInputService.IsKeyDown(k) ? 1 : 0);
+      const move = new Vector3(key(Enum.KeyCode.D) - key(Enum.KeyCode.A), key(Enum.KeyCode.E) - key(Enum.KeyCode.Q), key(Enum.KeyCode.S) - key(Enum.KeyCode.W));
+      const slow = UserInputService.IsKeyDown(Enum.KeyCode.LeftShift) ? 0.3 : 1;
+      let at = cf.Position.add(rot.VectorToWorldSpace(move).mul(SPEED * slow * dt));
+      // Stay near your animal.
+      const home = anchor();
+      const off = at.sub(home);
+      if (off.Magnitude > REACH) at = home.add(off.Unit.mul(REACH));
+      // Not through the ground or walls: the camera stops where a line from your animal meets one.
+      blockers.FilterDescendantsInstances = [Players.LocalPlayer.Character!];
+      const hit = Workspace.Raycast(home, at.sub(home), blockers);
+      if (hit) at = hit.Position.add(hit.Normal.mul(0.6));
+      cf = new CFrame(at).mul(rot);
+      c.CFrame = cf;
+      c.FieldOfView = fov;
+    });
+  };
+
+  const snap = () => {
+    if (!photoStatus.open) return;
+    const wasHint = hint.Visible;
+    hint.Visible = false;
+    task.wait();
+    const [ok] = pcall(() =>
+      CaptureService.CaptureScreenshot((id) => {
+        pcall(() => CaptureService.PromptSaveCapturesToGallery([id], () => {}));
+      }),
+    );
+    flash.BackgroundTransparency = 0.2;
+    for (let i = 1; i <= 10; i++) {
+      task.wait(0.02);
+      flash.BackgroundTransparency = 0.2 + i * 0.08;
+    }
+    hint.Visible = wasHint;
+    if (!ok) help.Text = 'Pictures are not available here. Use your device’s screenshot instead.';
+  };
+
+  const toggleFreeze = () => {
+    frozen = !frozen;
+    animTime.scale = frozen ? 0 : 1;
+    setHelp(frozen);
+  };
+
+  onAction('photo', () => (photoStatus.open ? leave() : enter()));
+  UserInputService.InputBegan.Connect((input, used) => {
+    if (!photoStatus.open || used) return;
+    const k = input.KeyCode;
+    if (k === Enum.KeyCode.Escape) leave();
+    else if (k === Enum.KeyCode.F) toggleFreeze();
+    else if (k === Enum.KeyCode.H) hint.Visible = !hint.Visible;
+    else if (k === Enum.KeyCode.Return) task.spawn(snap);
+  });
+  UserInputService.InputChanged.Connect((input) => {
+    if (photoStatus.open && input.UserInputType === Enum.UserInputType.MouseWheel)
+      fov = math.clamp(fov - input.Position.Z * 4, 15, 100);
+  });
+  // Touch: dragging looks around (the pan gives the total drag so far, so take the change).
+  let lastPan = Vector2.zero;
+  UserInputService.TouchPan.Connect((_, total, _v, state) => {
+    if (!photoStatus.open) return;
+    if (state === Enum.UserInputState.Begin) lastPan = Vector2.zero;
+    const d = total.sub(lastPan);
+    lastPan = total;
+    yaw -= d.X * 0.006;
+    pitch = math.clamp(pitch - d.Y * 0.006, -1.45, 1.45);
+  });
+  let pinchFov = fov;
+  UserInputService.TouchPinch.Connect((_, scale, _v, state) => {
+    if (!photoStatus.open) return;
+    if (state === Enum.UserInputState.Begin) pinchFov = fov;
+    else fov = math.clamp(pinchFov / math.max(scale, 0.1), 15, 100);
+  });
+  freezeBtn.Activated.Connect(toggleFreeze);
+  snapBtn.Activated.Connect(() => task.spawn(snap));
+  doneBtn.Activated.Connect(leave);
+
+  // A camera button by the locker, to get into photo mode without a keyboard.
+  const outside = screen('PhotoButton', 18);
+  const open = button(outside, { Text: '\u{1F4F7}', Size: UDim2.fromOffset(44, 40), Position: UDim2.fromOffset(180, 10), TextSize: 22 }, C.wood);
+  open.Activated.Connect(enter);
+}

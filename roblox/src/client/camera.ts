@@ -15,7 +15,7 @@ import { pickerStatus } from './pickerStage';
 import { playerSettings } from './settings';
 import { weaponStatus } from './weapons';
 import { freezeFrame, impulses, shake } from './camshake';
-import { onAction } from './binds';
+import { inputGate, onAction } from './binds';
 
 /**
  * The camera's feel (plan phase 8), layered on Roblox's own camera. Each frame Roblox places the
@@ -143,7 +143,7 @@ export function startCamera(): void {
 
     // Field of view: the player's choice, widened with speed, narrowed by aiming. The picker
     // stage sets its own.
-    if (!pickerStatus.open) {
+    if (!pickerStatus.open && !inputGate.blocked) {
       const want = settings.fov + speedWiden(alive ? v.Magnitude : 0) * motion;
       fov += (want - fov) * math.min(1, dt * 6);
       const punched = fov - 4 * fovPunch * motion;

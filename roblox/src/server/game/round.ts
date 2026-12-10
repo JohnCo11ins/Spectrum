@@ -26,6 +26,7 @@ import { SkyClock } from '../world/lighting';
 import { buildProps } from '../world/props';
 import { buildTerrain } from '../world/terrain';
 import { freshBreath } from '../world/breathe';
+import { fixFlicker } from '../world/zfix';
 import { ANIMAL_IDS } from 'shared/animals';
 import { spawnAnimal } from './characters';
 import { Combat, CREDIT_SECONDS } from './combat';
@@ -203,6 +204,8 @@ export class Rounds {
     freshBreath();
     buildTerrain(this.plan);
     buildProps(this.plan);
+    const flicker = fixFlicker(Workspace.WaitForChild('Farm'));
+    if (RunService.IsStudio()) print(`[round] ${flicker} flickering parts moved apart`);
     for (const r of held) if (r.Parent) r.Anchored = false;
     this.building = false;
     if (RunService.IsStudio()) print(`[round] farm built in ${math.floor((os.clock() - started) * 100) / 100} s`);

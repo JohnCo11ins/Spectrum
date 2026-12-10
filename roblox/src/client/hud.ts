@@ -1,7 +1,7 @@
 import { Players, RunService, StarterGui, UserInputService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { matchState } from 'shared/net';
-import { keyLabel, onAction } from './binds';
+import { inputGate, keyLabel, onAction } from './binds';
 import { cinemaStatus } from './cinema';
 import { CombatFeedback } from './feedback';
 import { settingsStatus } from './settings';
@@ -73,7 +73,8 @@ export function startHud(): void {
     const pickerUp = wantPicker && stillOpen;
 
     const ending = endScreen.step(ctx);
-    gui.Enabled = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending;
+    // Photo mode (ui/photo.ts) sets the input gate and wants a clear screen.
+    gui.Enabled = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked;
     if (gui.Enabled) {
       vitals.step(ctx);
       scoreBar.step(ctx);

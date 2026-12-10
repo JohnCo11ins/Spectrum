@@ -9,8 +9,8 @@ export type Colorblind = 'standard' | 'deuteranopia' | 'protanopia' | 'tritanopi
 export type Effects = 'full' | 'reduced';
 
 /** Things a key can be bound to. Weapon slots stay on 1 and 2. */
-export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings';
-export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote', 'settings'];
+export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo';
+export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo'];
 export const BIND_NAMES: Record<BindAction, string> = {
   jet: 'Jetpack',
   slide: 'Slide',
@@ -21,6 +21,7 @@ export const BIND_NAMES: Record<BindAction, string> = {
   hero: 'Hero and loadout',
   emote: 'Emote',
   settings: 'Settings',
+  photo: 'Photo mode',
 };
 /** Default keys, by Enum.KeyCode name. */
 export const DEFAULT_KEYS: Record<BindAction, string> = {
@@ -33,6 +34,7 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
   hero: 'H',
   emote: 'B',
   settings: 'P',
+  photo: 'K',
 };
 /** Keys that can't be bound: the game, Roblox and the weapon slots use them. */
 export const RESERVED_KEYS = ['Escape', 'Tab', 'One', 'Two', 'Three', 'W', 'A', 'S', 'D', 'Slash', 'Backquote', 'F9', 'F11', 'Unknown'];

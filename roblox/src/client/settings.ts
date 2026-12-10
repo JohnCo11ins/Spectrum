@@ -159,7 +159,7 @@ export function startSettings(): void {
         });
         refreshers.push(() => (b.Text = listening === a ? 'press a key' : current.keys[a]));
       });
-      const reset = button(body0, { Text: 'RESET KEYS', Size: UDim2.fromOffset(150, 30), Position: UDim2.fromOffset(436, y + 4 * 34) }, C.cream);
+      const reset = button(body0, { Text: 'RESET KEYS', Size: UDim2.fromOffset(150, 30), Position: UDim2.fromOffset(436, y + 5 * 34) }, C.cream);
       reset.Activated.Connect(() => set({ keys: { ...DEFAULT_KEYS } }));
     }
   };

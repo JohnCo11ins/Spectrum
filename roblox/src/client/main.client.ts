@@ -14,6 +14,7 @@ import { startFxGallery } from './fxgallery';
 import { startFoliage } from './foliage';
 import { startLod } from './lod';
 import { startPerfHud } from './ui/perfhud';
+import { startPhoto } from './ui/photo';
 import { startPropFx } from './propfx';
 import { startSky } from './sky';
 import { startSettings } from './settings';
@@ -48,6 +49,7 @@ startFxGallery();
 startFoliage();
 startLod();
 startPerfHud();
+startPhoto();
 startPropFx();
 
 // Windmill blades turn locally: smooth, and nothing to replicate. Each "Spin" model pivots on
