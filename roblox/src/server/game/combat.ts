@@ -13,6 +13,7 @@ import {
   type WeaponDef,
   type WeaponId,
 } from 'shared/weapons';
+import { Breakables } from './breakables';
 import { animalOf } from './characters';
 
 /**
@@ -73,6 +74,10 @@ export class Combat {
   private readonly hitRemote = remote('Hit');
   private readonly knockRemote = remote('Knockback');
   private readonly ammoRemote = remote('Ammo');
+  /** Crates, glass, hay and beehives that react to shots; bee stings count as Bee Zapper hits. */
+  private readonly props = new Breakables((attacker, victim, amount, at) =>
+    this.hurt(attacker, victim, amount, WEAPONS.BeeZapper, undefined, at),
+  );
 
   constructor(private readonly rules: CombatRules) {
     remote('Fire').OnServerEvent.Connect((player, weapon, origin, direction) =>
@@ -102,6 +107,7 @@ export class Combat {
 
   clear(): void {
     this.shots = [];
+    this.props.clear();
   }
 
   private startReload(player: Player, id: WeaponId): void {
@@ -171,6 +177,7 @@ export class Combat {
     for (let i = 0; i < (def.pellets ?? 1); i++) {
       const tr = traceLine(origin, spreadDir(dir, def.spread), def, skip);
       stops.push(tr.stop);
+      if (tr.surface) this.props.strike(tr.surface.Instance, tr.surface.Position, player);
       for (const h of tr.hits) {
         const victim = Players.GetPlayerFromCharacter(h.model);
         if (!victim) continue;
@@ -230,6 +237,7 @@ export class Combat {
       }
     }
 
+    this.props.step(dt);
     const keep: Shot[] = [];
     for (const s of this.shots) {
       const params = new RaycastParams();
@@ -244,6 +252,7 @@ export class Combat {
           keep.push(s);
           continue;
         }
+        if (!victim) this.props.strike(hit.Instance, hit.Position, s.shooter);
         if (victim && s.def.directDamage > 0)
           this.hurt(s.shooter, victim, s.def.directDamage, s.def, s.vel.Unit, hit.Position);
         if (s.def.splashRadius > 0) this.explode(hit.Position, s);
@@ -272,6 +281,7 @@ export class Combat {
 
   private explode(at: Vector3, s: Shot): void {
     this.explosionRemote.FireAllClients(at, s.id);
+    this.props.blast(at, s.def.splashRadius * 0.8, s.shooter);
     for (const p of Players.GetPlayers()) {
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (!root) continue;

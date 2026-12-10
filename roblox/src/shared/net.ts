@@ -18,6 +18,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Knockback(velocity: Vector3)                              (to the animal knocked back)
  *   Feed(text: string)                                        (kill feed and match news)
  *   Ammo(weapon: WeaponId, inMag: number, reloading: boolean) (to the shooter)
+ *   Prop(what: 'break' | 'crack' | 'straw', at: Vector3, size: Vector3, color: Color3, kind: string) (to all)
  */
 export const REMOTES = [
   'ChooseAnimal',
@@ -32,6 +33,7 @@ export const REMOTES = [
   'Pose',
   'Loadout',
   'Tracer',
+  'Prop',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

@@ -2,6 +2,7 @@ import { Lighting, Players, RunService, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
 import { budget, fxScale } from './fxbudget';
 import { FX } from './fxstyle';
+import { scareCritters } from './propfx';
 import { Pool, TEX, emitter, fade, grow, kit } from './weaponfx';
 
 /**
@@ -77,6 +78,7 @@ function makeBird(at: Vector3): Bird {
 
 /** Scare any birds within `radius` of a bang or shot. */
 export function startle(at: Vector3, radius: number): void {
+  scareCritters(at, radius);
   for (const f of flocks) {
     if (f.gone > 0 || f.center.sub(at).Magnitude > radius + 10) continue;
     for (const b of f.birds) {
