@@ -1,0 +1,586 @@
+import { Players, RunService } from '@rbxts/services';
+import { RARITY_NAMES, RARITY_RGB, SEASON, SEASON_NAME, SEASON_TIERS, item, tierAt, type Item, type ProfileView } from 'shared/cosmetics';
+import { itemIcon } from '../cosmetics/icons';
+import { C, DISPLAY, body, corner, make, stroke, title, tween } from './style';
+
+/**
+ * The season road (plan 11.15), drawn as a farm at harvest-moon dusk. The sky fades from
+ * indigo to a peach horizon under a huge glowing moon, twinkling stars and drifting clouds;
+ * far hills, then a farm with a barn, silo, lit farmhouse and a turning windmill slide past
+ * at their own speeds as you scroll, so the scene has depth. A winding dirt road runs through
+ * the fields with a stone marker at every step, the road you have travelled lit gold. Each
+ * reward hangs on a wooden signpost as a framed card in its rarity's colours; the next one
+ * glows and bounces, every fifth step is a feed sack, and the last is the golden crown under
+ * turning rays. Your tractor, a chicken at the wheel, headlight on and puffing smoke, sits
+ * where you are. Fireflies drift over the crops.
+ */
+
+const H = 486; // height of the road picture
+const VW = 1080; // width of the visible window
+const STEP = 150;
+const X0 = 210;
+const RY = 392; // road centre line
+const W = X0 * 2 + (SEASON_TIERS - 1) * STEP + 220;
+const WHITE = new Color3(1, 1, 1);
+const BLACK = new Color3(0, 0, 0);
+const rgb = Color3.fromRGB;
+const rarityCol = (it: Item) => rgb(RARITY_RGB[it.rarity][0], RARITY_RGB[it.rarity][1], RARITY_RGB[it.rarity][2]);
+
+const roadY = (x: number) => RY + math.sin(x / 170) * 14 + math.sin(x / 61) * 3;
+const roadAngle = (x: number) => math.deg(math.atan2(roadY(x + 4) - roadY(x - 4), 8));
+const nodeX = (tier: number) => X0 + (tier - 1) * STEP;
+
+function box(parent: Instance, x: number, y: number, w: number, h: number, color: Color3, props: Partial<WritableInstanceProperties<Frame>> = {}): Frame {
+  return make('Frame', { BackgroundColor3: color, BorderSizePixel: 0, Position: UDim2.fromOffset(x, y), Size: UDim2.fromOffset(w, h), ...props }, parent);
+}
+
+function blob(parent: Instance, cx: number, cy: number, w: number, h: number, color: Color3, z = 1, alpha = 0): Frame {
+  const f = box(parent, cx, cy, w, h, color, { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: z, BackgroundTransparency: alpha });
+  corner(f, 9999);
+  return f;
+}
+
+/** A soft round glow: stacked faint discs, brightest in the middle. */
+function glowAt(parent: Instance, cx: number, cy: number, size: number, color: Color3, alpha: number, z = 1): Frame {
+  const g = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(size, size), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(cx, cy), ZIndex: z }, parent);
+  const n = 12;
+  const each = 1 - (1 - alpha) / 6.5;
+  for (let i = 0; i < n; i++) {
+    const k = 1 - i / n;
+    const d = make('Frame', { BackgroundColor3: color, BackgroundTransparency: each, BorderSizePixel: 0, Size: UDim2.fromScale(k, k), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: z }, g);
+    corner(d, 9999);
+  }
+  return g;
+}
+
+function vgrad(f: GuiObject, top: Color3, bottom: Color3): UIGradient {
+  return make('UIGradient', { Color: new ColorSequence(top, bottom), Rotation: 90 }, f);
+}
+
+// ---------------------------------------------------------------- scenery pieces
+
+function tree(parent: Instance, x: number, base: number, s: number, leaf: Color3, z: number): void {
+  box(parent, x, base, 8 * s, 30 * s, rgb(70, 46, 36), { AnchorPoint: new Vector2(0.5, 1), ZIndex: z });
+  blob(parent, x, base - 34 * s, 46 * s, 42 * s, leaf, z);
+  blob(parent, x - 12 * s, base - 26 * s, 30 * s, 26 * s, leaf.Lerp(BLACK, 0.12), z);
+  blob(parent, x + 8 * s, base - 46 * s, 26 * s, 22 * s, leaf.Lerp(WHITE, 0.12), z);
+}
+
+function barn(parent: Instance, x: number, base: number, z: number): void {
+  const red = rgb(170, 52, 44);
+  const roof = box(parent, x, base - 70, 96, 96, rgb(90, 40, 38), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: 45, ZIndex: z });
+  roof.Size = UDim2.fromOffset(84, 84);
+  const b = box(parent, x, base, 120, 76, red, { AnchorPoint: new Vector2(0.5, 1), ZIndex: z + 1 });
+  vgrad(b, red.Lerp(WHITE, 0.08), red.Lerp(BLACK, 0.25));
+  stroke(b, rgb(240, 230, 214), 3);
+  // Big doors with the white cross.
+  const door = box(b, 60, 76, 50, 48, rgb(130, 36, 32), { AnchorPoint: new Vector2(0.5, 1), ZIndex: z + 2 });
+  stroke(door, rgb(240, 230, 214), 3);
+  for (const r of [40, -40]) box(door, 25, 24, 64, 4, rgb(240, 230, 214), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: r, ZIndex: z + 3 });
+  // Hay loft window, lit.
+  const loft = box(b, 60, 6, 22, 16, rgb(255, 210, 120), { AnchorPoint: new Vector2(0.5, 0), ZIndex: z + 2 });
+  stroke(loft, rgb(240, 230, 214), 2);
+  glowAt(parent, x, base - 64, 70, rgb(255, 200, 110), 0.5, z + 2);
+  // Silo.
+  const silo = box(parent, x + 84, base, 38, 110, rgb(196, 196, 204), { AnchorPoint: new Vector2(0.5, 1), ZIndex: z });
+  make('UIGradient', { Color: new ColorSequence([new ColorSequenceKeypoint(0, rgb(150, 150, 170)), new ColorSequenceKeypoint(0.4, rgb(226, 226, 236)), new ColorSequenceKeypoint(1, rgb(130, 130, 150))]) }, silo);
+  for (let i = 1; i < 6; i++) box(silo, 0, i * 18, 38, 2, rgb(140, 140, 160), { ZIndex: z });
+  blob(parent, x + 84, base - 110, 38, 34, rgb(120, 130, 160), z);
+}
+
+function farmhouse(parent: Instance, x: number, base: number, z: number): void {
+  const roof = box(parent, x, base - 52, 70, 70, rgb(70, 60, 80), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: 45, ZIndex: z });
+  roof.Size = UDim2.fromOffset(62, 62);
+  const h = box(parent, x, base, 90, 54, rgb(236, 222, 196), { AnchorPoint: new Vector2(0.5, 1), ZIndex: z + 1 });
+  vgrad(h, rgb(244, 232, 210), rgb(190, 170, 150));
+  for (const wx of [18, 56]) {
+    const win = box(h, wx, 14, 16, 16, rgb(255, 214, 120), { ZIndex: z + 2 });
+    stroke(win, rgb(110, 80, 60), 2);
+    glowAt(parent, x - 45 + wx + 8, base - 54 + 22, 46, rgb(255, 200, 110), 0.55, z + 2);
+  }
+  box(h, 38, 54, 14, 24, rgb(110, 70, 46), { AnchorPoint: new Vector2(0, 1), ZIndex: z + 2 });
+  box(parent, x + 22, base - 86, 12, 26, rgb(120, 70, 60), { ZIndex: z }); // chimney
+}
+
+/** Returns the hub to turn. */
+function windmill(parent: Instance, x: number, base: number, z: number): Frame {
+  const tower = box(parent, x, base, 26, 120, rgb(226, 214, 196), { AnchorPoint: new Vector2(0.5, 1), ZIndex: z });
+  vgrad(tower, rgb(240, 230, 214), rgb(170, 150, 130));
+  make('UIGradient', { Transparency: new NumberSequence(0, 0), Color: new ColorSequence(rgb(240, 230, 214), rgb(160, 140, 120)) }, tower).Rotation = 0;
+  box(parent, x, base - 120, 40, 22, rgb(150, 60, 50), { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: z });
+  const hub = box(parent, x, base - 120, 4, 4, rgb(60, 50, 50), { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: z + 1 });
+  for (let i = 0; i < 4; i++) {
+    const arm = box(hub, 2, 2, 12, 72, rgb(236, 226, 210), { AnchorPoint: new Vector2(0.5, 1), Rotation: i * 90, ZIndex: z + 1 });
+    for (let k = 1; k < 5; k++) box(arm, 0, k * 14, 12, 2, rgb(150, 120, 100), { ZIndex: z + 1 });
+    stroke(arm, rgb(120, 100, 90), 1);
+  }
+  blob(parent, x, base - 120, 12, 12, rgb(80, 60, 60), z + 2);
+  return hub;
+}
+
+function cloud(parent: Instance, cx: number, cy: number, s: number): Frame {
+  const c = box(parent, cx, cy, 10, 10, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 3 });
+  const lit = rgb(255, 200, 190);
+  const dark = rgb(170, 120, 160);
+  for (const [dx, dy, w, h] of [[-40, 6, 70, 34], [0, -6, 80, 50], [42, 4, 66, 36], [18, 12, 90, 26]] as const) {
+    const p = blob(c, 5 + dx * s, 5 + dy * s, w * s, h * s, WHITE, 3);
+    vgrad(p, lit, dark);
+  }
+  return c;
+}
+
+function hay(parent: Instance, x: number, y: number, z: number): void {
+  const b = blob(parent, x, y, 46, 34, rgb(232, 190, 96), z);
+  b.FindFirstChildOfClass('UICorner')!.CornerRadius = new UDim(0, 14);
+  vgrad(b, rgb(246, 210, 120), rgb(190, 140, 60));
+  stroke(b, rgb(160, 112, 50), 2);
+  for (const dx of [-12, 0, 12]) box(b, 23 + dx, 4, 2, 26, rgb(176, 130, 60), { ZIndex: z });
+}
+
+function pumpkin(parent: Instance, x: number, y: number, s: number, z: number): void {
+  for (const [dx, w] of [[-8, 18], [8, 18], [0, 20]] as const) {
+    const p = blob(parent, x + dx * s, y, w * s, 22 * s, rgb(236, 128, 40), z);
+    vgrad(p, rgb(255, 160, 60), rgb(200, 90, 30));
+  }
+  box(parent, x, y - 11 * s, 4 * s, 7 * s, rgb(90, 120, 50), { AnchorPoint: new Vector2(0.5, 1), Rotation: 12, ZIndex: z });
+}
+
+function sackIcon(parent: Instance, size: number, z: number, n: number): void {
+  const s = size / 100;
+  const holder = box(parent, size / 2, size / 2, size, size, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: z });
+  for (let i = 0; i < 7; i++) box(holder, 50 * s + (i - 3) * 5 * s, 22 * s, 3 * s, 18 * s, rgb(246, 212, 120), { AnchorPoint: new Vector2(0.5, 1), Rotation: (i - 3) * 12, ZIndex: z });
+  const neck = box(holder, 50 * s, 30 * s, 34 * s, 16 * s, rgb(184, 144, 92), { AnchorPoint: new Vector2(0.5, 1), ZIndex: z });
+  corner(neck, 6);
+  const bag = box(holder, 50 * s, 96 * s, 74 * s, 70 * s, rgb(196, 156, 104), { AnchorPoint: new Vector2(0.5, 1), ZIndex: z + 1 });
+  corner(bag, math.floor(28 * s));
+  stroke(bag, rgb(128, 92, 54), 2);
+  vgrad(bag, rgb(226, 190, 136), rgb(150, 110, 66));
+  box(holder, 50 * s, 30 * s, 42 * s, 7 * s, C.barn, { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: z + 2 });
+  const t = make('TextLabel', {
+    BackgroundTransparency: 1, Text: 'FEED', Font: DISPLAY, TextScaled: true, TextColor3: C.barn, Rotation: -6,
+    Size: UDim2.fromOffset(50 * s, 22 * s), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(37 * s, 30 * s), ZIndex: z + 2,
+  }, bag);
+  t.TextTransparency = 0.1;
+  if (n > 1) {
+    const badge = blob(holder, 84 * s, 80 * s, 34 * s, 34 * s, C.barn, z + 3);
+    stroke(badge, C.cream, 2);
+    title(badge, { Text: `×${n}`, Size: UDim2.fromScale(0.8, 0.7), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: z + 4, TextStrokeTransparency: 1 });
+  }
+}
+
+// ---------------------------------------------------------------- the tractor
+
+interface Tractor {
+  root: Frame;
+  rear: Frame;
+  front: Frame;
+  exhaust: Vector2;
+}
+
+function buildTractor(parent: Instance, z: number): Tractor {
+  const root = box(parent, 0, 0, 110, 90, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), ZIndex: z });
+  const red = rgb(214, 54, 44);
+  // Headlight beam reaching down the road.
+  const beam = box(root, 104, 50, 170, 46, rgb(255, 236, 170), { AnchorPoint: new Vector2(0, 0.5), ZIndex: z });
+  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.45), new NumberSequenceKeypoint(1, 1)]) }, beam);
+  corner(beam, 23);
+  // Cab with a window and a roof.
+  const cab = box(root, 14, 10, 46, 46, red.Lerp(BLACK, 0.1), { ZIndex: z + 1 });
+  corner(cab, 6);
+  stroke(cab, rgb(110, 26, 22), 2);
+  const glass = box(cab, 8, 6, 30, 22, rgb(170, 220, 240), { ZIndex: z + 2 });
+  corner(glass, 4);
+  make('UIGradient', { Color: new ColorSequence(rgb(220, 244, 255), rgb(120, 180, 210)), Rotation: 60 }, glass);
+  // The driver: a chicken.
+  blob(glass, 15, 16, 16, 16, WHITE, z + 3);
+  box(glass, 15, 6, 6, 6, rgb(230, 50, 40), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: 45, ZIndex: z + 3 });
+  box(glass, 24, 16, 6, 5, rgb(255, 180, 40), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: 45, ZIndex: z + 3 });
+  blob(glass, 19, 14, 3, 3, BLACK, z + 4);
+  const roofBar = box(root, 8, 6, 58, 8, rgb(60, 40, 36), { ZIndex: z + 2 });
+  corner(roofBar, 3);
+  // Hood and grille.
+  const hood = box(root, 54, 30, 50, 30, red, { ZIndex: z + 1 });
+  corner(hood, 8);
+  vgrad(hood, red.Lerp(WHITE, 0.15), red.Lerp(BLACK, 0.2));
+  stroke(hood, rgb(110, 26, 22), 2);
+  for (let i = 0; i < 3; i++) box(hood, 40, 7 + i * 7, 8, 3, rgb(60, 40, 36), { ZIndex: z + 2 });
+  blob(root, 103, 44, 10, 10, rgb(255, 240, 180), z + 3);
+  // Exhaust stack.
+  box(root, 70, 6, 6, 26, rgb(70, 70, 76), { ZIndex: z });
+  // Wheels: a big rear one and a small front one, both with spokes so they can be seen turning.
+  const wheel = (cx: number, cy: number, d: number) => {
+    const w = blob(root, cx, cy, d, d, rgb(36, 32, 32), z + 3);
+    stroke(w, rgb(20, 18, 18), 3);
+    const hub = blob(w, d / 2, d / 2, d * 0.55, d * 0.55, rgb(250, 196, 50), z + 4);
+    stroke(hub, rgb(170, 120, 20), 2);
+    for (let i = 0; i < 3; i++) box(hub, d * 0.275, d * 0.275, d * 0.5, 3, rgb(170, 120, 20), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: i * 60, ZIndex: z + 5 });
+    blob(hub, d * 0.275, d * 0.275, 7, 7, rgb(90, 60, 20), z + 6);
+    // Tread bumps.
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * math.pi * 2;
+      box(w, d / 2 + (math.cos(a) * d) / 2, d / 2 + (math.sin(a) * d) / 2, 6, 6, rgb(36, 32, 32), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: math.deg(a), ZIndex: z + 3 });
+    }
+    return w;
+  };
+  const rear = wheel(32, 64, 50);
+  const front = wheel(88, 74, 30);
+  return { root, rear, front, exhaust: new Vector2(73, 4) };
+}
+
+// ---------------------------------------------------------------- reward cards
+
+interface Live {
+  shimmer: UIGradient[];
+  pulse?: { glow: Frame; arrow: Frame; card: Frame };
+  rays?: Frame;
+}
+
+function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean, live: Live): void {
+  const r = SEASON[tier - 1];
+  const x = nodeX(tier);
+  const y = roadY(x);
+  const grand = tier === SEASON_TIERS;
+  const sack = r.sacks !== undefined && !grand;
+  const it = r.item !== undefined ? item(r.item) : undefined;
+  const cw = grand ? 150 : 120;
+  const ch = grand ? 190 : 156;
+  const lift = grand ? 70 : 56 + (tier % 2) * 18; // alternate heights so the row has rhythm
+  const bottom = y - lift;
+  const col = grand ? rgb(255, 200, 60) : sack ? rgb(214, 170, 80) : it ? rarityCol(it) : C.hay;
+
+  // Post down to the road.
+  const post = box(layer, x, y - 18, 10, lift, rgb(96, 62, 38), { AnchorPoint: new Vector2(0.5, 1), ZIndex: 6 });
+  vgrad(post, rgb(130, 86, 52), rgb(70, 44, 28));
+  // Grand prize: turning rays and a glow behind.
+  if (grand) {
+    glowAt(layer, x, bottom - ch / 2, 420, rgb(255, 210, 90), 0.2, 5);
+    const hub = box(layer, x, bottom - ch / 2, 2, 2, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 5 });
+    for (let i = 0; i < 12; i++) {
+      const ray = box(hub, 1, 1, i % 2 === 0 ? 40 : 18, 520, rgb(255, 226, 130), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: i * 15, ZIndex: 5 });
+      make('UIGradient', { Rotation: 90, Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.45), new NumberSequenceKeypoint(1, 1)]) }, ray);
+    }
+    live.rays = hub;
+  }
+  let glow: Frame | undefined;
+  if (nextUp) glow = glowAt(layer, x, bottom - ch / 2, 300, col.Lerp(WHITE, 0.3), 0.3, 6);
+
+  const card = box(layer, x, bottom, cw, ch, C.wood, { AnchorPoint: new Vector2(0.5, 1), ZIndex: 7 });
+  corner(card, 14);
+  vgrad(card, rgb(150, 98, 58), rgb(96, 62, 38));
+  const edge = stroke(card, col, grand ? 5 : 3);
+  if (grand || (it && it.rarity >= 2)) {
+    const g = make('UIGradient', {
+      Color: new ColorSequence([
+        new ColorSequenceKeypoint(0, col), new ColorSequenceKeypoint(0.25, col.Lerp(WHITE, 0.8)),
+        new ColorSequenceKeypoint(0.5, col), new ColorSequenceKeypoint(0.75, col.Lerp(WHITE, 0.8)), new ColorSequenceKeypoint(1, col),
+      ]),
+    }, edge);
+    live.shimmer.push(g);
+  }
+  // Inner panel in the rarity's colours.
+  const inner = box(card, cw / 2, 8, cw - 16, ch - 44, col, { AnchorPoint: new Vector2(0.5, 0), ZIndex: 8, ClipsDescendants: true });
+  corner(inner, 9);
+  make('UIGradient', {
+    Color: new ColorSequence([new ColorSequenceKeypoint(0, col.Lerp(WHITE, 0.55)), new ColorSequenceKeypoint(0.6, col), new ColorSequenceKeypoint(1, col.Lerp(BLACK, 0.35))]),
+    Rotation: 90,
+  }, inner);
+  glowAt(inner, (cw - 16) / 2, (ch - 44) / 2 + 4, cw * 1.1, WHITE, 0.35, 8);
+  // Rarity strip at the top.
+  const label = grand ? 'GRAND PRIZE' : sack ? 'FEED SACK' : it ? RARITY_NAMES[it.rarity].upper() : '';
+  const strip = box(inner, 0, 0, cw - 16, 18, col.Lerp(BLACK, 0.45), { BackgroundTransparency: 0.25, ZIndex: 9 });
+  body(strip, { Text: label, Size: new UDim2(1, -8, 1, -4), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: C.cream });
+  // The picture.
+  const ps = grand ? 104 : 84;
+  const pic = box(inner, (cw - 16) / 2, 20 + (ch - 64 - ps) / 2, ps, ps, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), ZIndex: 10 });
+  if (it && !sack) itemIcon(pic, it, ps);
+  if (sack) sackIcon(pic, ps, 10, r.sacks ?? 1);
+  if (grand) {
+    const extra = box(inner, cw - 30, ch - 66, 36, 36, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 12 });
+    sackIcon(extra, 36, 12, 3);
+  }
+  for (const d of pic.GetDescendants()) if (d.IsA('GuiObject')) d.ZIndex = math.max(d.ZIndex, 10);
+  // Name plank.
+  const plank = box(card, cw / 2, ch - 8, cw - 12, 28, C.cream, { AnchorPoint: new Vector2(0.5, 1), ZIndex: 9 });
+  corner(plank, 6);
+  vgrad(plank, C.cream, C.creamDark);
+  stroke(plank, rgb(96, 62, 38), 2);
+  const name = grand ? 'Golden Crown' : sack ? (r.sacks! > 1 ? `${r.sacks} Feed Sacks` : 'Feed Sack') : it ? it.name : '';
+  body(plank, { Text: name, Size: new UDim2(1, -8, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: C.shadow });
+  // Nails.
+  for (const nx of [10, cw - 10]) blob(card, nx, 10, 6, 6, rgb(200, 190, 170), 9);
+
+  if (got) {
+    const tick = blob(card, cw - 6, 4, 32, 32, C.good, 13);
+    stroke(tick, C.cream, 3);
+    title(tick, { Text: '✓', Size: UDim2.fromScale(0.75, 0.75), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 14 });
+  } else if (!nextUp) {
+    const dim = box(card, 0, 0, cw, ch, rgb(30, 20, 50), { BackgroundTransparency: 0.72, ZIndex: 12 });
+    corner(dim, 14);
+    const lock = blob(card, cw - 6, 4, 30, 30, rgb(60, 46, 70), 13);
+    stroke(lock, C.cream, 2);
+    title(lock, { Text: '🔒', Size: UDim2.fromScale(0.6, 0.6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 14, TextStrokeTransparency: 1 });
+  }
+  if (nextUp && glow) {
+    const arrow = box(layer, x, bottom - ch - 14, 90, 30, C.hay, { AnchorPoint: new Vector2(0.5, 1), ZIndex: 14 });
+    corner(arrow, 15);
+    stroke(arrow, C.shadow, 2);
+    title(arrow, { Text: 'NEXT ▼', Size: new UDim2(1, -10, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 15, TextColor3: C.shadow, TextStrokeTransparency: 1 });
+    live.pulse = { glow, arrow, card };
+  }
+}
+
+// ---------------------------------------------------------------- the road
+
+export function seasonRoad(parent: Frame, v: ProfileView): void {
+  const dev = RunService.IsStudio() ? Players.LocalPlayer.GetAttribute('DevTier') : undefined;
+  const tier = typeIs(dev, 'number') ? dev : tierAt(v.level);
+  title(parent, { Text: SEASON_NAME.upper(), TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
+  body(parent, { Text: 'Every level moves your tractor one step down the road. Scroll to see what is ahead.', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.cream });
+  // Progress along the season, top right.
+  title(parent, { Text: `STEP ${tier} / ${SEASON_TIERS}`, TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(200, 26), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -4, 0, 2), TextColor3: C.hay });
+  const bar = box(parent, 0, 36, 320, 16, C.woodDark, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -4, 0, 38) });
+  corner(bar, 8);
+  stroke(bar, C.shadow, 2);
+  const fill = box(bar, 0, 0, 0, 16, C.hay, { Size: UDim2.fromScale(math.max(tier / SEASON_TIERS, 0.02), 1) });
+  corner(fill, 8);
+  vgrad(fill, rgb(255, 236, 140), C.hayDark);
+  for (let i = 1; i < 8; i++) box(bar, 0, 0, 2, 16, C.shadow, { Position: new UDim2(i / 8, -1, 0, 0), BackgroundTransparency: 0.6 });
+
+  // The picture: background layers that slide at their own speed, the scrolling road, and a frame on top.
+  const view = box(parent, 0, 66, VW, H, rgb(40, 40, 90), { ClipsDescendants: true });
+  corner(view, 12);
+  const layers: { f: Frame; k: number; drift?: number }[] = [];
+  const layer = (k: number, z: number) => {
+    const f = box(view, 0, 0, VW + k * W + 40, H, WHITE, { BackgroundTransparency: 1, ZIndex: z });
+    layers.push({ f, k });
+    return f;
+  };
+  // Sky.
+  const sky = box(view, 0, 0, VW, H, WHITE, { ZIndex: 1 });
+  make('UIGradient', {
+    Color: new ColorSequence([
+      new ColorSequenceKeypoint(0, rgb(34, 34, 86)),
+      new ColorSequenceKeypoint(0.22, rgb(80, 60, 130)),
+      new ColorSequenceKeypoint(0.4, rgb(196, 110, 140)),
+      new ColorSequenceKeypoint(0.52, rgb(255, 170, 110)),
+      new ColorSequenceKeypoint(0.62, rgb(255, 214, 150)),
+      new ColorSequenceKeypoint(1, rgb(255, 214, 150)),
+    ]),
+    Rotation: 90,
+  }, sky);
+  // Stars and the harvest moon, barely moving.
+  const far = layer(0.04, 2);
+  const stars: { f: Frame; p: number }[] = [];
+  for (let i = 0; i < 90; i++) {
+    const s = 1.5 + (i % 3);
+    const st = blob(far, (i * 137.5) % (VW + 0.04 * W), 6 + ((i * 61) % 120), s, s, rgb(255, 250, 230), 2);
+    stars.push({ f: st, p: i * 1.7 });
+  }
+  const moonX = 700;
+  glowAt(far, moonX, 96, 420, rgb(255, 190, 120), 0.35, 2);
+  glowAt(far, moonX, 96, 230, rgb(255, 230, 170), 0.15, 2);
+  const moon = blob(far, moonX, 96, 124, 124, rgb(255, 226, 160), 2);
+  make('UIGradient', { Color: new ColorSequence(rgb(255, 240, 200), rgb(250, 190, 110)), Rotation: 45 }, moon);
+  for (const [cx, cy, d] of [[40, 44, 22], [80, 70, 16], [56, 92, 12], [86, 36, 10], [30, 76, 9]] as const) blob(moon, cx, cy, d, d, rgb(232, 180, 110), 2, 0.4);
+  // Clouds drifting across.
+  const cloudLayer = layer(0.12, 3);
+  const clouds: Frame[] = [];
+  for (let i = 0; i < 9; i++) clouds.push(cloud(cloudLayer, 120 + i * 210 + (i % 2) * 60, 60 + ((i * 47) % 110), 0.7 + (i % 3) * 0.25));
+  // Far hills, misty purple.
+  const hills1 = layer(0.22, 4);
+  for (let x = -100; x < VW + 0.22 * W + 200; x += 230) {
+    const hgt = 120 + ((x * 7) % 60);
+    const h = blob(hills1, x, 290, 380, hgt * 2, rgb(130, 100, 150), 4);
+    vgrad(h, rgb(150, 112, 160), rgb(110, 90, 140));
+  }
+  // Near hills with the farm on them.
+  const hills2 = layer(0.5, 5);
+  const hillsW = VW + 0.5 * W + 200;
+  for (let x = -100; x < hillsW; x += 300) {
+    const h = blob(hills2, x, 330, 460, 200 + ((x * 3) % 50), rgb(90, 130, 80), 5);
+    vgrad(h, rgb(120, 156, 90), rgb(70, 110, 64));
+  }
+  const mills: Frame[] = [];
+  for (let x = 160; x < hillsW; x += 900) {
+    barn(hills2, x, 262, 6);
+    farmhouse(hills2, x + 330, 262, 6);
+    mills.push(windmill(hills2, x + 560, 262, 6));
+    for (let k = 0; k < 6; k++) tree(hills2, x + 200 + k * 60 + (k % 2) * 14, 262 + (k % 2) * 6, 0.8 + (k % 3) * 0.2, rgb(70, 110, 70), 6);
+  }
+
+  // The scrolling ground with the road, rewards and tractor.
+  const scroll = make('ScrollingFrame', {
+    BackgroundTransparency: 1, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), CanvasSize: UDim2.fromOffset(W, 0),
+    ScrollingDirection: Enum.ScrollingDirection.X, ScrollBarThickness: 8, ScrollBarImageColor3: C.hay, ElasticBehavior: Enum.ElasticBehavior.Never, ZIndex: 6,
+  }, view);
+  const ground = box(scroll, 0, 270, W, H - 270, rgb(110, 150, 70), { ZIndex: 6 });
+  vgrad(ground, rgb(150, 170, 90), rgb(76, 120, 56));
+  // Field furrows: long rows that get wider and darker toward the front.
+  for (let i = 0; i < 9; i++) {
+    const yy = 278 + i * i * 2.6;
+    box(scroll, 0, yy, W, 2 + i * 0.4, rgb(70, 110, 50), { BackgroundTransparency: 0.55, ZIndex: 6 });
+  }
+  // Wheat in the field behind the road.
+  for (let x = 20; x < W; x += 14) {
+    const hgt = 16 + ((x * 13) % 14);
+    const s = box(scroll, x, 330 + ((x * 7) % 10), 3, hgt, rgb(236, 196, 100), { AnchorPoint: new Vector2(0.5, 1), Rotation: math.sin(x) * 8, ZIndex: 6 });
+    blob(s, 1.5, 0, 6, 9, rgb(250, 214, 120), 6);
+  }
+  for (let x = 260; x < W; x += 520) hay(scroll, x, 318, 6);
+
+  // The road: overlapping segments following the curve, a darker edge under a lighter top.
+  const travelled = tier <= 0 ? X0 - 78 : nodeX(tier);
+  for (let x = -10; x < W + 10; x += 18) {
+    const a = roadAngle(x);
+    box(scroll, x, roadY(x), 24, 66, rgb(130, 92, 58), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: a, ZIndex: 6 });
+  }
+  for (let x = -10; x < W + 10; x += 18) {
+    const a = roadAngle(x);
+    const seg = box(scroll, x, roadY(x), 24, 56, rgb(196, 150, 100), { AnchorPoint: new Vector2(0.5, 0.5), Rotation: a, ZIndex: 6 });
+    vgrad(seg, rgb(214, 170, 120), rgb(170, 124, 80));
+    // Wheel ruts and the grassy middle.
+    box(seg, 0, 12, 24, 4, rgb(150, 108, 70), { ZIndex: 6, BackgroundTransparency: 0.2 });
+    box(seg, 0, 40, 24, 4, rgb(150, 108, 70), { ZIndex: 6, BackgroundTransparency: 0.2 });
+    if (math.floor(x / 18) % 2 === 0) {
+      const lit = x < travelled;
+      box(seg, 3, 26, 16, 4, lit ? rgb(255, 214, 80) : rgb(120, 150, 70), { ZIndex: 6, BackgroundTransparency: lit ? 0 : 0.2 });
+    }
+  }
+  // A golden glow along the travelled part.
+  if (travelled > 0) {
+    const trail = box(scroll, 0, RY - 40, travelled, 80, rgb(255, 210, 100), { ZIndex: 6, BackgroundTransparency: 0 });
+    make('UIGradient', { Rotation: 90, Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.82), new NumberSequenceKeypoint(1, 1)]) }, trail);
+  }
+  // Pebbles and pumpkins by the roadside.
+  for (let x = 30; x < W; x += 37) blob(scroll, x, roadY(x) + ((x * 11) % 40) - 20, 4 + (x % 3), 3 + (x % 2), rgb(150, 120, 90), 6, 0.2);
+  for (let x = 205; x < W; x += 300) pumpkin(scroll, x, roadY(x) + 46, 1, 7);
+
+  // Stone markers on the road and the reward cards.
+  const live: Live = { shimmer: [] };
+  for (let t = 1; t <= SEASON_TIERS; t++) {
+    const x = nodeX(t);
+    const got = t <= tier;
+    const big = t % 5 === 0;
+    const d = big ? 46 : 36;
+    blob(scroll, x, roadY(x) + 4, d + 8, d * 0.5, BLACK, 6, 0.7);
+    const stone = blob(scroll, x, roadY(x), d, d, got ? rgb(255, 206, 70) : rgb(170, 160, 150), 7);
+    vgrad(stone, got ? rgb(255, 236, 150) : rgb(206, 198, 190), got ? rgb(220, 150, 30) : rgb(120, 112, 106));
+    stroke(stone, got ? rgb(150, 90, 20) : rgb(80, 74, 70), 3);
+    title(stone, { Text: `${t}`, Size: UDim2.fromScale(0.7, 0.6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 8, TextColor3: got ? C.shadow : C.cream, TextStrokeTransparency: got ? 1 : 0.4 });
+    rewardCard(scroll, t, got, t === tier + 1, live);
+  }
+  // The start gate and the finish barn arch.
+  for (const [gx, txt] of [[X0 - 150, 'START'], [nodeX(SEASON_TIERS) + 170, 'FINISH']] as const) {
+    for (const side of [-1, 1]) box(scroll, gx + side * 34, roadY(gx) + 34, 10, 120, rgb(110, 70, 44), { AnchorPoint: new Vector2(0.5, 1), ZIndex: 8 });
+    const sign = box(scroll, gx, roadY(gx) - 86, 100, 28, txt === 'FINISH' ? C.hay : C.barn, { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 9 });
+    corner(sign, 6);
+    stroke(sign, C.shadow, 2);
+    title(sign, { Text: txt, Size: new UDim2(1, -8, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: txt === 'FINISH' ? C.shadow : C.cream, TextStrokeTransparency: 1 });
+  }
+
+  // The tractor.
+  const tr = buildTractor(scroll, 16);
+  const tx = tier <= 0 ? X0 - 78 : nodeX(tier) - 52;
+  // Fireflies over the field.
+  const flies: { f: Frame; x: number; y: number; p: number }[] = [];
+  for (let i = 0; i < 70; i++) {
+    const fx = (i * 97.3) % W;
+    const fy = 290 + ((i * 37) % 170);
+    const fly = blob(scroll, fx, fy, 14, 14, rgb(255, 230, 120), 18, 0.7);
+    blob(fly, 7, 7, 5, 5, rgb(255, 255, 210), 18);
+    flies.push({ f: fly, x: fx, y: fy, p: i * 2.3 });
+  }
+
+  // Foreground grass that slides faster than the road, for depth.
+  const front = box(view, 0, 0, VW + 1.3 * W, H, WHITE, { BackgroundTransparency: 1, ZIndex: 20 });
+  layers.push({ f: front, k: 1.3 });
+  for (let x = 0; x < VW + 1.3 * W; x += 9) {
+    const hgt = 18 + ((x * 17) % 26);
+    box(front, x, H + 4, 5, hgt, x % 2 === 0 ? rgb(60, 100, 44) : rgb(76, 120, 52), { AnchorPoint: new Vector2(0.5, 1), Rotation: math.sin(x * 0.7) * 14, ZIndex: 20 });
+  }
+  for (let x = 400; x < VW + 1.3 * W; x += 760) pumpkin(front, x, H - 10, 1.6, 21);
+
+  // A wooden frame around the picture.
+  const rim = box(view, 0, 0, VW, H, WHITE, { BackgroundTransparency: 1, ZIndex: 30 });
+  corner(rim, 12);
+  stroke(rim, C.woodDark, 5);
+
+  // Arrows to drive along the road.
+  const arrow = (side: number) => {
+    const b = make('TextButton', {
+      Text: side < 0 ? '◀' : '▶', Font: DISPLAY, TextScaled: true, TextColor3: C.shadow, BackgroundColor3: C.hay, AutoButtonColor: true,
+      Size: UDim2.fromOffset(44, 44), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(side < 0 ? 0 : 1, side * -34, 0, 66 + 150), ZIndex: 31,
+    }, parent);
+    corner(b, 22);
+    stroke(b, C.shadow, 3);
+    make('UIPadding', { PaddingTop: new UDim(0, 8), PaddingBottom: new UDim(0, 8), PaddingLeft: new UDim(0, 8), PaddingRight: new UDim(0, 8) }, b);
+    b.Activated.Connect(() => {
+      const to = math.clamp(scroll.CanvasPosition.X / px() + side * STEP * 5, 0, W - VW);
+      tween(scroll, new TweenInfo(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CanvasPosition: new Vector2(to * px(), 0) });
+    });
+  };
+  arrow(-1);
+  arrow(1);
+
+  // CanvasPosition is in screen pixels, while everything here is laid out before the UI scale.
+  const px = () => (scroll.AbsoluteSize.X > 0 ? scroll.AbsoluteSize.X / VW : 1);
+  const sync = () => {
+    const cx = scroll.CanvasPosition.X / px();
+    for (const l of layers) l.f.Position = UDim2.fromOffset(-cx * l.k, 0);
+  };
+  scroll.GetPropertyChangedSignal('CanvasPosition').Connect(sync);
+  const home = () => {
+    scroll.CanvasPosition = new Vector2(math.clamp(tx - 380, 0, W - VW) * px(), 0);
+    sync();
+  };
+  home();
+  // The real size only arrives after layout: keep the tractor in view until then.
+  const born = os.clock();
+  scroll.GetPropertyChangedSignal('AbsoluteSize').Connect(() => (os.clock() - born < 1 ? home() : sync()));
+  task.delay(0.1, home);
+
+  // Everything that moves.
+  let t = 0;
+  let puff = 0;
+  const panel = parent.Parent as GuiObject | undefined;
+  const conn = RunService.RenderStepped.Connect((dt) => {
+    if (!scroll.Parent) return conn.Disconnect();
+    if (panel && !panel.Visible) return;
+    t += dt;
+    for (const s of stars) s.f.BackgroundTransparency = 0.2 + (math.sin(t * 2 + s.p) * 0.5 + 0.5) * 0.7;
+    for (const c of clouds) {
+      let nx = c.Position.X.Offset + dt * 8;
+      if (nx > VW + 0.12 * W + 160) nx = -160;
+      c.Position = UDim2.fromOffset(nx, c.Position.Y.Offset);
+    }
+    for (const m of mills) m.Rotation += dt * 40;
+    for (const g of live.shimmer) g.Rotation = (g.Rotation + dt * 120) % 360;
+    if (live.rays) live.rays.Rotation += dt * 10;
+    if (live.pulse) {
+      const s = 300 * (1 + math.sin(t * 3) * 0.12);
+      live.pulse.glow.Size = UDim2.fromOffset(s, s);
+      live.pulse.arrow.Rotation = math.sin(t * 2) * 3;
+      live.pulse.arrow.Position = new UDim2(live.pulse.arrow.Position.X, new UDim(0, live.pulse.card.Position.Y.Offset - live.pulse.card.Size.Y.Offset - 14 - math.abs(math.sin(t * 4)) * 8));
+    }
+    for (const f of flies) {
+      const a = 0.15 + (math.sin(t * 3 + f.p) * 0.5 + 0.5) * 0.85;
+      f.f.BackgroundTransparency = 0.55 + a * 0.45;
+      (f.f.FindFirstChildOfClass('Frame') as Frame).BackgroundTransparency = a;
+      f.f.Position = UDim2.fromOffset(f.x + math.sin(t * 0.7 + f.p) * 16, f.y + math.cos(t * 0.9 + f.p) * 10);
+    }
+    // Tractor idles: a little rumble, and smoke from the stack.
+    const ry = roadY(tx);
+    tr.root.Position = UDim2.fromOffset(tx, ry + 22 + math.sin(t * 30) * 0.8);
+    tr.root.Rotation = roadAngle(tx);
+    tr.rear.Rotation += dt * 30;
+    tr.front.Rotation += dt * 50;
+    puff -= dt;
+    if (puff <= 0) {
+      puff = 0.35;
+      const p = blob(scroll, tx - 55 + tr.exhaust.X, ry + 22 - 90 + tr.exhaust.Y, 10, 10, rgb(210, 200, 200), 17, 0.2);
+      tween(p, new TweenInfo(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Position: UDim2.fromOffset(p.Position.X.Offset - 30, p.Position.Y.Offset - 60), Size: UDim2.fromOffset(30, 30), BackgroundTransparency: 1,
+      }).Completed.Connect(() => p.Destroy());
+    }
+  });
+}

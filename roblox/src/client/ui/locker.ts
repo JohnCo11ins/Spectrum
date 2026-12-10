@@ -1,7 +1,7 @@
 import { Players, ReplicatedStorage, RunService, UserInputService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import {
-  RARITY_NAMES, RARITY_RGB, SEASON, SEASON_NAME, SEASON_TIERS, SLOTS, SLOT_NAMES, defaultItem, item, itemsIn, tierAt,
+  RARITY_NAMES, RARITY_RGB, SLOTS, SLOT_NAMES, defaultItem, item, itemsIn,
   type Item, type ProfileView, type Rarity, type Slot,
 } from 'shared/cosmetics';
 import { remote } from 'shared/net';
@@ -10,6 +10,7 @@ import { cardFrame } from '../cosmetics/cards';
 import { itemIcon } from '../cosmetics/icons';
 import { Wear } from '../cosmetics/wear';
 import { reveal } from './reveal';
+import { seasonRoad } from './season';
 import { C, body, button, corner, make, popIn, screen, sign, stroke, ticket, title, tween, MOTION } from './style';
 
 /**
@@ -200,81 +201,7 @@ function popups(canvas: Frame): void {
   });
 }
 
-// ---------------------------------------------------------------- season road
 
-function seasonRoad(parent: Frame, v: ProfileView): void {
-  const tier = tierAt(v.level);
-  title(parent, { Text: SEASON_NAME.upper(), TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
-  body(parent, { Text: `Road step ${tier} of ${SEASON_TIERS}. Every level moves your tractor one step.`, TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(700, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.cream });
-  const STEP = 132;
-  const scroll = make('ScrollingFrame', {
-    BackgroundColor3: Color3.fromRGB(120, 180, 90), BorderSizePixel: 0, Position: UDim2.fromOffset(0, 66), Size: new UDim2(1, 0, 1, -66),
-    CanvasSize: UDim2.fromOffset(STEP * SEASON_TIERS + 160, 0), ScrollingDirection: Enum.ScrollingDirection.X, ScrollBarThickness: 10,
-    ScrollBarImageColor3: C.wood, ElasticBehavior: Enum.ElasticBehavior.Never,
-  }, parent);
-  corner(scroll, 10);
-  const w = STEP * SEASON_TIERS + 160;
-  // Sky over rolling green hills behind the road (a gradient on the scroller would tint everything in it).
-  const back = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Size: new UDim2(0, w, 1, 0) }, scroll);
-  make('UIGradient', {
-    Color: new ColorSequence([
-      new ColorSequenceKeypoint(0, Color3.fromRGB(150, 205, 245)),
-      new ColorSequenceKeypoint(0.3, Color3.fromRGB(205, 232, 245)),
-      new ColorSequenceKeypoint(0.31, Color3.fromRGB(140, 196, 100)),
-      new ColorSequenceKeypoint(1, Color3.fromRGB(96, 150, 70)),
-    ]),
-    Rotation: 90,
-  }, back);
-  for (let x = 0; x < w; x += 260) {
-    const hill = make('Frame', { BackgroundColor3: Color3.fromRGB(120, 178, 86), BorderSizePixel: 0, Size: UDim2.fromOffset(340, 120), AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0, x + ((x / 260) % 2) * 60, 0.3, -36) }, scroll);
-    corner(hill, 60);
-    if ((x / 260) % 3 === 1) {
-      make('Frame', { BackgroundColor3: C.woodDark, BorderSizePixel: 0, Size: UDim2.fromOffset(8, 28), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x + 40, 0.3, -20) }, scroll);
-      corner(make('Frame', { BackgroundColor3: Color3.fromRGB(70, 140, 60), BorderSizePixel: 0, Size: UDim2.fromOffset(44, 40), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x + 40, 0.3, -42) }, scroll), 20);
-    }
-  }
-  // Dirt road with wheel ruts and a grassy middle strip.
-  const road = make('Frame', { BackgroundColor3: Color3.fromRGB(176, 132, 84), BorderSizePixel: 0, Size: UDim2.fromOffset(w, 70), Position: new UDim2(0, 0, 1, -110) }, scroll);
-  make('Frame', { BackgroundColor3: Color3.fromRGB(150, 108, 66), BorderSizePixel: 0, Size: new UDim2(1, 0, 0, 6), Position: UDim2.fromOffset(0, 16) }, road);
-  make('Frame', { BackgroundColor3: Color3.fromRGB(150, 108, 66), BorderSizePixel: 0, Size: new UDim2(1, 0, 0, 6), Position: UDim2.fromOffset(0, 48) }, road);
-  for (let x = 0; x < w; x += 46) make('Frame', { BackgroundColor3: Color3.fromRGB(110, 160, 70), BorderSizePixel: 0, Size: UDim2.fromOffset(20, 5), Position: UDim2.fromOffset(x, 33) }, road);
-  // A fence along the top of the field.
-  for (let x = 10; x < w; x += 40) make('Frame', { BackgroundColor3: Color3.fromRGB(236, 226, 206), BorderSizePixel: 0, Size: UDim2.fromOffset(6, 30), Position: new UDim2(0, x, 0.3, 30) }, scroll);
-  make('Frame', { BackgroundColor3: Color3.fromRGB(236, 226, 206), BorderSizePixel: 0, Size: UDim2.fromOffset(w, 5), Position: new UDim2(0, 0, 0.3, 38) }, scroll);
-  make('Frame', { BackgroundColor3: Color3.fromRGB(236, 226, 206), BorderSizePixel: 0, Size: UDim2.fromOffset(w, 5), Position: new UDim2(0, 0, 0.3, 52) }, scroll);
-
-  for (const r of SEASON) {
-    const x = 80 + (r.tier - 1) * STEP;
-    const got = r.tier <= tier;
-    const nextUp = r.tier === tier + 1;
-    // A signpost by the road with the reward on it.
-    make('Frame', { BackgroundColor3: C.woodDark, BorderSizePixel: 0, Size: UDim2.fromOffset(8, 60), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -104) }, scroll);
-    const it = r.item !== undefined ? item(r.item) : undefined;
-    const board = make('Frame', { BackgroundColor3: got ? C.cream : Color3.fromRGB(200, 186, 160), BorderSizePixel: 0, Size: UDim2.fromOffset(108, 128), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -150) }, scroll);
-    corner(board, 10);
-    if (it) rarityFrame(board, it.rarity);
-    else stroke(board, C.hayDark, 3);
-    title(board, { Text: `${r.tier}`, Size: UDim2.fromOffset(40, 22), Position: UDim2.fromOffset(4, 2), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.barn, TextStrokeTransparency: 1 });
-    const pic = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(80, 80), AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromOffset(54, 20) }, board);
-    if (it) itemIcon(pic, it, 80);
-    else title(pic, { Text: r.sacks && r.sacks > 1 ? `🌾×${r.sacks}` : '🌾', Size: UDim2.fromScale(1, 0.8), Position: UDim2.fromScale(0, 0.1) });
-    body(board, { Text: it ? it.name : 'Feed sack', Size: new UDim2(1, -8, 0, 18), Position: new UDim2(0, 4, 1, -22) });
-    if (r.item === 'hat_crown') title(board, { Text: '+ Crown', Size: UDim2.fromOffset(80, 18), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -4, 0, 4), TextColor3: C.hayDark, TextStrokeTransparency: 1 });
-    if (got) {
-      const tick = make('Frame', { BackgroundColor3: C.good, Size: UDim2.fromOffset(24, 24), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 4, 0, -6) }, board);
-      corner(tick, 12);
-      title(tick, { Text: '✓', Size: UDim2.fromScale(0.8, 0.8), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5) });
-    } else {
-      make('Frame', { BackgroundColor3: C.shadow, BackgroundTransparency: nextUp ? 0.8 : 0.55, Size: UDim2.fromScale(1, 1), ZIndex: 3 }, board).Name = 'Dim';
-      corner(board.FindFirstChild('Dim') as Frame, 10);
-    }
-  }
-  // The tractor: where you are on the road.
-  const tx = 80 + math.max(tier - 1, 0) * STEP + (tier === 0 ? -50 : 0);
-  const tractor = title(scroll, { Text: '🚜', Size: UDim2.fromOffset(60, 54), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, tx, 1, -44), ZIndex: 5 });
-  tractor.TextStrokeTransparency = 1;
-  scroll.CanvasPosition = new Vector2(math.max(0, tx - 300), 0);
-}
 
 // ---------------------------------------------------------------- challenges
 
