@@ -75,8 +75,49 @@ export function lamp(b: Builder, at: CFrame, range = 26, size = new Vector3(1.2,
   return glow;
 }
 
+/**
+ * A white-framed barn panel whose X braces fit exactly inside the frame (a door leaf, a loft
+ * door). `at` is the panel's centre; it lies in its local XY plane. `panels` 2 stacks two
+ * braced squares with a middle rail, as on tall barn doors. All cosmetic: no collisions.
+ */
+export function braced(b: Builder, at: CFrame, w: number, h: number, panels = 1, bar = 0.8, thick = 0.35, color = C.trim): BasePart[] {
+  const parts: BasePart[] = [];
+  const add = (size: Vector3, cf: CFrame) => parts.push(ghost(b.part(size, at.mul(cf), color)));
+  for (const y of [-1, 1]) add(new Vector3(w, bar, thick), new CFrame(0, y * (h / 2 - bar / 2), 0));
+  for (const x of [-1, 1]) add(new Vector3(bar, h - bar * 2, thick), new CFrame(x * (w / 2 - bar / 2), 0, 0));
+  const iw = w - bar * 2;
+  const ih = (h - bar * (panels + 1)) / panels;
+  for (let i = 0; i < panels; i++) {
+    // Each opening's centre, from the bottom up; a rail between openings.
+    const y = -h / 2 + bar + ih / 2 + i * (ih + bar);
+    if (i > 0) add(new Vector3(iw, bar, thick), new CFrame(0, y - ih / 2 - bar / 2, 0));
+    // Corner to corner of the opening: the bar's ends tuck under the frame, never past it.
+    const angle = math.atan2(iw, ih);
+    const len = math.sqrt(iw * iw + ih * ih);
+    for (const s of [-1, 1]) add(new Vector3(bar, len, thick), new CFrame(0, y, 0).mul(CFrame.Angles(0, 0, s * angle)));
+  }
+  return parts;
+}
+
+/**
+ * A window in a wall: glass with a white frame and a cross of glazing bars. `at` is the glass
+ * centre with the wall's normal along local Z; the frame sits astride the glass so it shows
+ * whichever way that normal points.
+ */
+export function framedWindow(b: Builder, at: CFrame, w: number, h: number, breaks = true): void {
+  window(b, new Vector3(w, h, 0.2), at, breaks);
+  const bar = 0.5;
+  const trim = (size: Vector3, cf: CFrame) => ghost(b.part(size, at.mul(cf), C.trim));
+  for (const y of [-1, 1]) trim(new Vector3(w + bar * 2, bar, 0.5), new CFrame(0, y * (h / 2 + bar / 2), 0));
+  for (const x of [-1, 1]) trim(new Vector3(bar, h, 0.5), new CFrame(x * (w / 2 + bar / 2), 0, 0));
+  trim(new Vector3(0.25, h, 0.4), new CFrame());
+  trim(new Vector3(w, 0.25, 0.4), new CFrame());
+  // A little sill.
+  trim(new Vector3(w + bar * 3, 0.4, 0.9), new CFrame(0, -h / 2 - bar - 0.2, 0));
+}
+
 /** A window pane: glows warm at night; breakable glass when `breaks`. */
-function window(b: Builder, size: Vector3, at: CFrame, breaks = true, glows = true): BasePart {
+export function window(b: Builder, size: Vector3, at: CFrame, breaks = true, glows = true): BasePart {
   const w = b.part(size, at, K.glass, Enum.Material.Glass);
   w.Transparency = 0.35;
   w.Reflectance = 0.1;
@@ -213,17 +254,24 @@ export function barn(b: Builder, size: number, seed: number): void {
       const x = side * (door / 2 + door / 4 + 0.5);
       const leaf = b.part(new Vector3(door / 2, doorH, 0.6), new CFrame(x, y0 + doorH / 2, face * (d / 2 + 0.9)), C.barnRed, Enum.Material.WoodPlanks);
       leaf.CanCollide = false;
-      for (const tilt of [0.95, -0.95]) ghost(b.part(new Vector3(0.8, doorH * 1.05, 0.3), new CFrame(x, y0 + doorH / 2, face * (d / 2 + 1.3)).mul(CFrame.Angles(0, 0, tilt)), C.trim));
-      for (const yy of [0.6, doorH - 0.6]) ghost(b.part(new Vector3(door / 2, 0.8, 0.3), new CFrame(x, y0 + yy, face * (d / 2 + 1.3)), C.trim));
+      // Framed, with an X in each of its two panels, fitted inside the leaf.
+      braced(b, new CFrame(x, y0 + doorH / 2, face * (d / 2 + 1.3)), door / 2, doorH, 2, 0.7, 0.3);
+      // Rollers on the track, and an iron pull on the edge by the doorway.
+      for (const dx of [-door / 8, door / 8])
+        ghost(b.part(new Vector3(0.5, 1.1, 1.1), new CFrame(x + dx, y0 + doorH + 0.9, face * (d / 2 + 0.9)).mul(CFrame.Angles(0, math.pi / 2, 0)), C.darkWood, Enum.Material.Metal, 'Cylinder'));
+      ghost(b.part(new Vector3(0.3, 2.4, 0.3), new CFrame(x - side * (door / 4 - 1.2), y0 + doorH / 2, face * (d / 2 + 1.55)), C.darkWood, Enum.Material.Metal));
     }
     // Trim round the doorway and along the eaves; a hayloft door with a hoist beam at the front.
     b.part(new Vector3(door + 2, 1, 0.8), new CFrame(0, y0 + doorH + 0.5, face * (d / 2 + 0.3)), C.trim);
     b.part(new Vector3(w + 1, 1, 0.8), new CFrame(0, h, face * (d / 2 + 0.3)), C.trim);
     b.part(new Vector3(7, 7, 0.6), new CFrame(0, h + 6, face * (d / 2 + 2.3)), C.darkWood, Enum.Material.WoodPlanks);
-    for (const tilt of [0.78, -0.78]) ghost(b.part(new Vector3(0.6, 9, 0.2), new CFrame(0, h + 6, face * (d / 2 + 2.7)).mul(CFrame.Angles(0, 0, tilt)), C.trim));
+    braced(b, new CFrame(0, h + 6, face * (d / 2 + 2.75)), 7, 7, 1, 0.6, 0.3);
     if (face < 0) b.part(new Vector3(1, 1, 6), new CFrame(0, h + 11, -d / 2 - 2), C.darkWood, Enum.Material.Wood);
   }
   for (const x of [-w / 2, w / 2]) for (const z of [-d / 2, d / 2]) b.part(new Vector3(1.2, wallH, 1.2), new CFrame(x, y0 + wallH / 2, z), C.trim);
+  // Windows down both sides, high up over the stalls and the loft.
+  for (const side of [-1, 1])
+    for (const z of [-d / 4, 0, d / 4]) framedWindow(b, new CFrame(side * (w / 2 + 0.12), y0 + 14, z).mul(CFrame.Angles(0, math.pi / 2, 0)), 3.6, 4.4);
   gambrel(b, w, d, h);
   gables(b, w, d, h, C.barnRed);
   // Cupola and a rooster weathervane on the ridge.

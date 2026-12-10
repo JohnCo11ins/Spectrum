@@ -1120,9 +1120,10 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
       const yaw = plan.props.find((p) => p.kind === 'homeBarn' && p.x === base.x && p.z === base.z)!.yaw;
       const floor = homeBarnFloor(plan, base, yaw);
       for (let i = 0; i < perTeam; i++) {
+        // Four across, up to four rows deep: room for 16 a side, well spaced.
         const col = i % 4;
-        const row = math.floor(i / 4) % 3;
-        const at = homeBarnPoint(base, yaw, -18 + col * 12, 14 + row * 9);
+        const row = math.floor(i / 4) % 4;
+        const at = homeBarnPoint(base, yaw, -18 + col * 12, 12 + row * 7);
         list.push({ x: at.x, z: at.z, y: floor + 3 });
       }
     } else if (teams === 2) {

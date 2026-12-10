@@ -2,7 +2,7 @@ import { CollectionService, Workspace } from '@rbxts/services';
 import { BALE, HOME_BARN, TREE, heightAt, homeBarnFloor, homeBarnPoint, type FarmPlan, type Prop } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
 import { Builder, C, UP } from './builder';
-import { arch, bales, lamp, snowRoofs, barn, beehive, clutter, combine, coop, farLod, farmhouse, fence, greenhouse, hillMound, scarecrow, silo, tractor, truck, windmill } from './kits';
+import { arch, bales, braced, framedWindow, lamp, snowRoofs, barn, beehive, clutter, combine, coop, farLod, farmhouse, fence, greenhouse, hillMound, scarecrow, silo, tractor, truck, windmill } from './kits';
 import { buildScenery, clearBaseplate, seasonOf, tree } from './scenery';
 
 /**
@@ -46,7 +46,64 @@ function homeBarn(b: Builder, team: number, drop: number, step: number): void {
   // A team banner over the doors, and a round hay-loft window.
   const banner = b.part(new Vector3(door - 4, 4, 0.4), new CFrame(0, doorHeight + 3.4, front - t - 0.4), col, Enum.Material.Fabric);
   banner.CanCollide = false;
-  b.part(new Vector3(0.6, 7, 7), new CFrame(0, h + 6, front - t - 0.2).mul(CFrame.Angles(0, math.pi / 2, 0)).mul(UP), C.darkWood, Enum.Material.Wood, 'Cylinder');
+  // Gable ends, flush with the roof's overhang so its ends are hidden: plank walls with a white
+  // edge, a round loft window at the front and a loft door at the back.
+  for (const face of [-1, 1]) {
+    const gz = (face < 0 ? front : back) + face * 3.35;
+    b.part(new Vector3(w / 2, 12, 0.7), new CFrame(0, h + 6, gz), C.barnRed, Enum.Material.WoodPlanks);
+    for (const side of [-1, 1]) {
+      const turn = CFrame.Angles(0, (-side * math.pi) / 2, 0);
+      b.part(new Vector3(0.7, 11.6, w / 4 + 1.6), new CFrame(side * ((3 * w) / 8 + 1), h + 5.8, gz).mul(turn), C.barnRed, Enum.Material.WoodPlanks, 'Wedge');
+      b.part(new Vector3(0.7, 9.6, w / 4 + 0.8), new CFrame(side * (w / 8), h + 16.8, gz).mul(turn), C.barnRed, Enum.Material.WoodPlanks, 'Wedge');
+    }
+    // A white band where the gable meets the walls below.
+    b.part(new Vector3(w + 5, 1.2, 1), new CFrame(0, h + 0.6, gz + face * 0.3), C.trim);
+    const out = gz + face * 0.5;
+    if (face < 0) {
+      b.part(new Vector3(0.5, 9, 9), new CFrame(0, h + 8, out).mul(CFrame.Angles(0, math.pi / 2, 0)), C.trim, Enum.Material.SmoothPlastic, 'Cylinder');
+      b.part(new Vector3(0.6, 7.4, 7.4), new CFrame(0, h + 8, out + face * 0.1).mul(CFrame.Angles(0, math.pi / 2, 0)), C.darkWood, Enum.Material.Wood, 'Cylinder');
+      // Four spokes across the round window.
+      for (const a of [0, math.pi / 4, math.pi / 2, (3 * math.pi) / 4])
+        b.part(new Vector3(0.4, 7.4, 0.3), new CFrame(0, h + 8, out + face * 0.45).mul(CFrame.Angles(0, 0, a)), C.trim).CanCollide = false;
+    } else {
+      b.part(new Vector3(8, 8, 0.4), new CFrame(0, h + 6.5, out), C.darkWood, Enum.Material.WoodPlanks);
+      braced(b, new CFrame(0, h + 6.5, out + face * 0.3), 8, 8, 1, 0.7, 0.3);
+      // The hay hoist beam above the loft door.
+      b.part(new Vector3(1, 1, 5), new CFrame(0, h + 12, out + face * 2.3), C.darkWood, Enum.Material.Wood);
+    }
+  }
+  // Windows down both sides.
+  for (const side of [-1, 1])
+    for (const z of [front + 14, mid + 4, back - 10]) framedWindow(b, new CFrame(side * (hw + t + 0.12), h * 0.62, z).mul(CFrame.Angles(0, math.pi / 2, 0)), 4.4, 5.4, false);
+  // A white band at the eaves along both sides, and the sill line of the stone footing.
+  for (const side of [-1, 1]) b.part(new Vector3(1, 1.4, d + 4), new CFrame(side * (hw + t + 0.3), h, mid), C.trim);
+  // Cupola on the ridge with a rooster weathervane.
+  const ridge = h + 22;
+  b.part(new Vector3(8, 6, 8), new CFrame(0, ridge + 2, mid), C.barnRed, Enum.Material.WoodPlanks);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) b.part(new Vector3(0.8, 6, 0.8), new CFrame(x * 4, ridge + 2, mid + z * 4), C.trim);
+  for (const a of [0, math.pi / 2]) {
+    const louvre = b.part(new Vector3(5, 3.4, 8.3), new CFrame(0, ridge + 2.6, mid).mul(CFrame.Angles(0, a, 0)), C.trim);
+    louvre.CanCollide = false;
+  }
+  b.part(new Vector3(9.6, 3, 4.8), new CFrame(0, ridge + 6.5, mid + 2.4).mul(CFrame.Angles(0, math.pi, 0)), C.roof, Enum.Material.Slate, 'Wedge');
+  b.part(new Vector3(9.6, 3, 4.8), new CFrame(0, ridge + 6.5, mid - 2.4), C.roof, Enum.Material.Slate, 'Wedge');
+  for (const [size, cf] of [
+    [new Vector3(0.3, 5, 0.3), new CFrame(0, ridge + 10.5, mid)],
+    [new Vector3(0.3, 0.3, 3.2), new CFrame(0, ridge + 11.5, mid)],
+    [new Vector3(0.3, 3.2, 0.3), new CFrame(0, ridge + 11.5, mid)],
+    [new Vector3(0.3, 1.8, 2.6), new CFrame(0, ridge + 13.4, mid)],
+    [new Vector3(0.3, 2.6, 1), new CFrame(0, ridge + 13.9, mid + 1.2).mul(CFrame.Angles(0.5, 0, 0))],
+  ] as const)
+    b.part(size, cf, C.darkWood, Enum.Material.Metal).CanCollide = false;
+  // The timber frame inside: posts against the walls and beams across under the roof.
+  for (const z of [front + 10, front + 25, front + 40, front + 55]) {
+    for (const side of [-1, 1]) b.part(new Vector3(1.4, h, 1.4), new CFrame(side * (hw - 0.7), h / 2, z), C.darkWood, Enum.Material.Wood);
+    b.part(new Vector3(w, 1.6, 1.4), new CFrame(0, h - 0.8, z), C.darkWood, Enum.Material.Wood);
+    // Knee braces where each beam meets its posts.
+    for (const side of [-1, 1])
+      b.part(new Vector3(0.8, 5, 0.8), new CFrame(side * (hw - 2.4), h - 3.2, z).mul(CFrame.Angles(0, 0, side * 0.7)), C.darkWood, Enum.Material.Wood).CanCollide = false;
+  }
+  b.part(new Vector3(1.4, 1.6, d), new CFrame(0, h - 0.8, mid), C.darkWood, Enum.Material.Wood);
   // Lanterns inside, lit all day so the barn isn't pitch black (7.17).
   for (const z of [mid - d / 4, mid + d / 4]) lamp(b, new CFrame(0, h - 3, z), 36).SetAttribute('Indoor', true);
   // Gambrel roof, front and back gables closed.
@@ -67,9 +124,15 @@ function homeBarn(b: Builder, team: number, drop: number, step: number): void {
     // Where it swings from: the outer edge.
     panel.SetAttribute('Hinge', b.origin.mul(new CFrame(side * leaf * b.s, 0, z * b.s)));
     CollectionService.AddTag(panel, 'BarnDoor');
-    for (const tilt of [0.83, -0.83]) {
-      const bar = b.part(new Vector3(1, doorHeight * 1.12, 0.4), new CFrame(x, doorHeight / 2, z - 0.7).mul(CFrame.Angles(0, 0, tilt)), C.trim);
+    // A white frame with an X in each of its two panels, fitted inside the leaf, and iron
+    // hinges and a pull: welded on so they swing with it.
+    const trim = braced(b, new CFrame(x, doorHeight / 2, z - 0.65), leaf, doorHeight, 2, 1.1, 0.4);
+    for (const dy of [3, doorHeight / 2, doorHeight - 3])
+      trim.push(b.part(new Vector3(2.6, 0.7, 0.3), new CFrame(side * (leaf - 2.2), dy, z - 0.95), C.darkWood, Enum.Material.Metal));
+    trim.push(b.part(new Vector3(0.45, 3.2, 0.45), new CFrame(side * 1.8, doorHeight / 2, z - 1.05), C.darkWood, Enum.Material.Metal));
+    for (const bar of trim) {
       bar.CanCollide = false;
+      bar.CanQuery = false;
       const weld = new Instance('WeldConstraint');
       weld.Part0 = panel;
       weld.Part1 = bar;
