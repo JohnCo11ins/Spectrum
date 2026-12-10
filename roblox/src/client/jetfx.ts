@@ -16,7 +16,7 @@ import { piece } from './gear';
  */
 
 /** Bottom of the right-hand jetpack tank relative to the spine bone (the left mirrors it), in studs. */
-const NOZZLE: Record<AnimalId, Vector3> = {
+export const NOZZLE: Record<AnimalId, Vector3> = {
   Chicken: new Vector3(1.57, -0.99, 0.6),
   Pig: new Vector3(1.19, -0.98, 1.17),
   Cow: new Vector3(1.5, -1.4, 1.36),
