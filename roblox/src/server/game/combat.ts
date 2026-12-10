@@ -154,7 +154,7 @@ export class Combat {
       if (hit) {
         const victim = this.playerFromPart(hit.Instance);
         if (victim && s.def.directDamage > 0)
-          this.hurt(s.shooter, victim, s.def.directDamage, s.def, s.dir);
+          this.hurt(s.shooter, victim, s.def.directDamage, s.def, s.dir, hit.Position);
         if (s.def.splashRadius > 0) this.explode(hit.Position, s);
         continue;
       }
@@ -192,7 +192,7 @@ export class Combat {
       // A direct hit takes the direct damage and the splash, as in the browser game.
       let dmg = splashAt(s.def, dist);
       if (p === s.shooter) dmg *= SELF_DAMAGE;
-      if (dmg > 0) this.hurt(s.shooter, p, dmg, s.def, undefined);
+      if (dmg > 0) this.hurt(s.shooter, p, dmg, s.def, undefined, root.Position);
       const push = knockbackAt(s.def, ANIMALS[animalOf(p)], dist);
       if (push > 0 && (p === s.shooter || this.rules.canHurt(s.shooter, p))) {
         const away = dist > 0.1 ? offset.Unit : new Vector3(0, 1, 0);
@@ -211,6 +211,7 @@ export class Combat {
     amount: number,
     def: WeaponDef,
     dir: Vector3 | undefined,
+    at?: Vector3,
   ): void {
     if (!this.rules.canHurt(attacker, victim)) return;
     const hum = victim.Character?.FindFirstChildOfClass('Humanoid');
@@ -227,8 +228,13 @@ export class Combat {
       }
     }
     const rounded = math.floor(dmg + 0.5);
-    this.hitRemote.FireClient(attacker, attacker.UserId, victim.UserId, rounded);
-    if (attacker !== victim)
-      this.hitRemote.FireClient(victim, attacker.UserId, victim.UserId, rounded);
+    // For the hit feedback: a direct hit (it has a travel direction) or splash, whether it
+    // knocked them out, and where, so the number can pop up on the spot.
+    const kind = dir ? 'direct' : 'splash';
+    const ko = hum.Health <= 0;
+    const where = at ?? (victim.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position;
+    const args = [attacker.UserId, victim.UserId, rounded, kind, ko, where, def.damageType] as const;
+    this.hitRemote.FireClient(attacker, ...args);
+    if (attacker !== victim) this.hitRemote.FireClient(victim, ...args);
   }
 }

@@ -284,44 +284,67 @@ function surfaceColor(hit: RaycastResult): Color3 {
   return inst.IsA('BasePart') ? inst.Color : Color3.fromRGB(140, 120, 90);
 }
 
-/** A yolk puddle left where an egg burst on the ground, fading out after a few seconds. */
-function puddle(at: Vector3): void {
+const stains: BasePart[] = [];
+const MAX_STAINS = 40;
+
+/** The nearest surface to a point (ground first, then walls), ignoring animals. */
+function surfaceNear(at: Vector3, reach: number): RaycastResult | undefined {
   const params = new RaycastParams();
-  params.FilterType = Enum.RaycastFilterType.Include;
-  params.FilterDescendantsInstances = [Workspace.Terrain];
-  const down = Workspace.Raycast(at.add(new Vector3(0, 2, 0)), new Vector3(0, -14, 0), params);
-  if (!down) return;
-  const flat = CFrame.lookAt(down.Position, down.Position.add(down.Normal)).mul(CFrame.Angles(0, math.pi / 2, 0));
-  const spin = CFrame.Angles(math.random() * math.pi * 2, 0, 0);
-  const disc = (d: number, color: Color3, lift: number, off: Vector3) => {
-    const p = new Instance('Part');
-    p.Shape = Enum.PartType.Cylinder;
-    p.Anchored = true;
-    p.CanCollide = false;
-    p.CanQuery = false;
-    p.CanTouch = false;
-    p.CastShadow = false;
-    p.Material = Enum.Material.Glass;
-    p.Reflectance = 0.15;
-    p.Color = color;
-    p.Size = new Vector3(0.06, d, d);
-    p.CFrame = flat.mul(spin).mul(new CFrame(lift, off.Y, off.Z));
-    p.Parent = Workspace;
-    TweenService.Create(p, new TweenInfo(1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 5), {
-      Transparency: 1,
-    }).Play();
-    Debris.AddItem(p, 7);
-  };
+  params.FilterType = Enum.RaycastFilterType.Exclude;
+  const skip: Instance[] = [];
+  for (const p of Players.GetPlayers()) if (p.Character) skip.push(p.Character);
+  const cam = Workspace.CurrentCamera;
+  if (cam) skip.push(cam);
+  params.FilterDescendantsInstances = skip;
+  let best: RaycastResult | undefined;
+  for (const d of [new Vector3(0, -1, 0), new Vector3(1, 0, 0), new Vector3(-1, 0, 0), new Vector3(0, 0, 1), new Vector3(0, 0, -1), new Vector3(0, 1, 0)]) {
+    const r = Workspace.Raycast(at.sub(d.mul(0.5)), d.mul(reach), params);
+    if (r && (!best || r.Distance < best.Distance)) best = r;
+  }
+  return best;
+}
+
+/** A flat mark lying on a surface that stays a while, then fades. */
+function stain(hit: RaycastResult, d: number, color: Color3, lift: number, off: Vector2, spin: number, hold: number, glossy: boolean): void {
+  const flat = CFrame.lookAt(hit.Position, hit.Position.add(hit.Normal)).mul(CFrame.Angles(0, math.pi / 2, 0));
+  const p = new Instance('Part');
+  p.Shape = Enum.PartType.Cylinder;
+  p.Anchored = true;
+  p.CanCollide = false;
+  p.CanQuery = false;
+  p.CanTouch = false;
+  p.CastShadow = false;
+  p.Material = glossy ? Enum.Material.Glass : Enum.Material.SmoothPlastic;
+  p.Reflectance = glossy ? 0.15 : 0;
+  p.Color = color;
+  p.Size = new Vector3(0.05, d, d);
+  p.CFrame = flat.mul(CFrame.Angles(spin, 0, 0)).mul(new CFrame(lift, off.X, off.Y));
+  p.Parent = Workspace;
+  TweenService.Create(p, new TweenInfo(2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, hold), {
+    Transparency: 1,
+  }).Play();
+  Debris.AddItem(p, hold + 2.2);
+  stains.push(p);
+  // Keep the count down in long fights: the oldest marks go first.
+  while (stains.size() > MAX_STAINS) stains.shift()?.Destroy();
+}
+
+/** A yolk splat left on the nearest ground or wall where an egg burst. */
+function yolkSplat(at: Vector3): void {
+  const hit = surfaceNear(at, 5);
+  if (!hit) return;
+  const spin = math.random() * math.pi * 2;
   // Egg white in a lumpy spill, the yolk sitting off-centre on top.
-  disc(4.2, Color3.fromRGB(250, 248, 240), 0.03, Vector3.zero);
-  disc(2.6, Color3.fromRGB(252, 250, 244), 0.035, new Vector3(0, 1.2, 0.7));
-  disc(1.6, YOLK, 0.07, new Vector3(0, 0.3, 0.2));
+  stain(hit, 4.2, Color3.fromRGB(250, 248, 240), 0.03, Vector2.zero, spin, 12, true);
+  stain(hit, 2.6, Color3.fromRGB(252, 250, 244), 0.035, new Vector2(1.2, 0.7), spin, 12, true);
+  stain(hit, 1.2, Color3.fromRGB(252, 250, 244), 0.035, new Vector2(-1.5, -0.9), spin, 12, true);
+  stain(hit, 1.6, YOLK, 0.07, new Vector2(0.3, 0.2), spin, 12, true);
 }
 
 /** An egg bursting: flash, ring, shards, yolk, dust, and a puddle if it was near the ground. */
 export function eggBurst(at: Vector3, radius: number): void {
   eggPool.fire(new CFrame(at), radius / 11);
-  puddle(at);
+  yolkSplat(at);
   const light = new Instance('PointLight');
   light.Color = Color3.fromRGB(255, 210, 120);
   light.Range = radius * 2.2;
@@ -339,4 +362,10 @@ export function eggBurst(at: Vector3, radius: number): void {
 export function popHit(hit: RaycastResult): void {
   const at = hit.Position.add(hit.Normal.mul(0.1));
   popPool.fire(CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1, surfaceColor(hit));
+  // A small toasted kernel mark with a buttery edge, on anything but water.
+  if (hit.Material !== Enum.Material.Water) {
+    const spin = math.random() * math.pi * 2;
+    stain(hit, 0.7, Color3.fromRGB(235, 190, 80), 0.02, Vector2.zero, spin, 6, false);
+    stain(hit, 0.45, Color3.fromRGB(120, 72, 30), 0.03, Vector2.zero, spin, 6, false);
+  }
 }

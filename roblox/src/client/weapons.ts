@@ -27,6 +27,8 @@ export interface WeaponStatus {
   lastDamage: number;
   /** Seconds left on the hurt flash. */
   hurt: number;
+  /** Called on each of our own shots (the crosshair kicks). */
+  onFire?: (id: WeaponId) => void;
 }
 
 export const weaponStatus: WeaponStatus = {
@@ -173,6 +175,7 @@ function tryFire(): void {
   nextFire = now + def.fireInterval;
   weaponStatus.ammo.set(id, left - 1);
   launch(id, aim.origin, aim.dir, player);
+  weaponStatus.onFire?.(id);
   fireRemote.FireServer(id, aim.origin, aim.dir);
 }
 

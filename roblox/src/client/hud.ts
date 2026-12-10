@@ -4,6 +4,7 @@ import { MODES, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS, TEAM_NAMES } from 'shared/net';
 import { WEAPONS } from 'shared/weapons';
 import { moveStatus } from './controller';
+import { CombatFeedback } from './feedback';
 import { PickerStage } from './pickerStage';
 import { weaponStatus } from './weapons';
 
@@ -151,27 +152,9 @@ export function startHud(): void {
   });
   const objective = label(top, { Position: new UDim2(0, 0, 0, 70), Size: new UDim2(1, 0, 0, 24) });
 
-  // Centre: crosshair, hitmarker, big messages.
-  const cross = make(
-    'Frame',
-    {
-      AnchorPoint: new Vector2(0.5, 0.5),
-      Position: new UDim2(0.5, 0, 0.5, 0),
-      Size: new UDim2(0, 6, 0, 6),
-      BackgroundColor3: INK,
-      BorderSizePixel: 0,
-    },
-    gui,
-  );
-  corner(cross, 3);
-  make('UIStroke', { Color: SHADOW, Thickness: 1.5 }, cross);
-  const hit = label(gui, {
-    AnchorPoint: new Vector2(0.5, 0.5),
-    Position: new UDim2(0.5, 30, 0.5, -26),
-    Size: new UDim2(0, 60, 0, 26),
-    TextColor3: Color3.fromRGB(255, 220, 80),
-    Text: '',
-  });
+  // Centre: crosshair and hitmarker (feedback.ts), big messages.
+  const feedback = new CombatFeedback(gui);
+  weaponStatus.onFire = (id) => feedback.fired(id);
   const big = label(gui, {
     AnchorPoint: new Vector2(0.5, 0.5),
     Position: new UDim2(0.5, 0, 0.32, 0),
@@ -501,7 +484,7 @@ export function startHud(): void {
   hillMark.Adornee = anchor;
   eggMarks.forEach((m, i) => (m.Adornee = eggAnchors[i]));
 
-  RunService.RenderStepped.Connect(() => {
+  RunService.RenderStepped.Connect((dt) => {
     const modeId = state.GetAttribute('mode') as ModeId | undefined;
     const mode = modeId !== undefined ? MODES[modeId] : undefined;
     const phase = state.GetAttribute('phase') as string | undefined;
@@ -614,8 +597,7 @@ export function startHud(): void {
     ammo.Text = weaponStatus.reloading.get(w.id)
       ? 'Reloading…'
       : `${weaponStatus.ammo.get(w.id) ?? 0} / ${w.magazine}`;
-    hit.Text = weaponStatus.hitmarker > 0 ? `${weaponStatus.lastDamage}` : '';
-    cross.BackgroundColor3 = weaponStatus.hitmarker > 0 ? Color3.fromRGB(255, 220, 80) : INK;
+    feedback.step(dt, w.id, alive);
     hurt.BackgroundTransparency = 1 - weaponStatus.hurt * 0.5;
 
     // Picker shows itself between lives and before the match; the mouse is free while it's open.
