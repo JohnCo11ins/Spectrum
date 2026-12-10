@@ -2,6 +2,7 @@ import { ReplicatedStorage, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { AnimalRig, type RigInput } from 'shared/rig';
 import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
+import { moveStatus } from './controller';
 import { HeldProp } from './held';
 
 /**
@@ -24,6 +25,84 @@ const VIEW = {
   pistol: { at: new Vector3(0.6, -0.45, -1.6), scale: 1.5, wingDrop: 0 },
   rifle: { at: new Vector3(0.8, -0.8, -2.0), scale: 1.8, wingDrop: 1 },
 };
+
+/** A value that chases a target like a damped spring. */
+class Spring {
+  value = Vector3.zero;
+  private speed = Vector3.zero;
+  constructor(
+    private readonly stiffness: number,
+    private readonly damping: number,
+  ) {}
+  step(target: Vector3, dt: number): Vector3 {
+    const accel = target.sub(this.value).mul(this.stiffness).sub(this.speed.mul(this.damping));
+    this.speed = this.speed.add(accel.mul(dt));
+    this.value = this.value.add(this.speed.mul(dt));
+    return this.value;
+  }
+  kick(by: Vector3): void {
+    this.speed = this.speed.add(by);
+  }
+}
+
+/**
+ * How the weapon moves in view (in arm-lengths and radians, camera space): it lags behind quick
+ * looks (sway), bobs while walking, lifts and shakes while jetting, tilts while sliding and
+ * dips on landing.
+ */
+class ViewFeel {
+  private readonly move = new Spring(120, 16);
+  private readonly turn = new Spring(90, 13);
+  private lastLook?: CFrame;
+  private phase = 0;
+  private wasGrounded = true;
+  private fallSpeed = 0;
+
+  step(cam: CFrame, input: RigInput): CFrame {
+    const dt = math.clamp(input.dt, 1 / 240, 1 / 20);
+    // Sway: the weapon trails a little behind the turn of the camera.
+    let lookYaw = 0;
+    let lookPitch = 0;
+    if (this.lastLook) {
+      const [pitch, yaw] = this.lastLook.Rotation.ToObjectSpace(cam.Rotation).ToEulerAnglesYXZ();
+      lookYaw = math.clamp(yaw / dt, -8, 8);
+      lookPitch = math.clamp(pitch / dt, -8, 8);
+    }
+    this.lastLook = cam;
+
+    const flat = new Vector3(input.velocity.X, 0, input.velocity.Z).Magnitude;
+    const walking = input.grounded && !moveStatus.sliding ? math.clamp(flat / 16, 0, 1.4) : 0;
+    this.phase += dt * (4 + flat * 0.45);
+    // Bob: a small figure-eight as the feet fall.
+    let target = new Vector3(math.sin(this.phase) * 0.035, -math.abs(math.cos(this.phase)) * 0.045, 0).mul(walking);
+    let tilt = new Vector3(0, 0, math.sin(this.phase) * 0.02 * walking);
+    target = target.add(new Vector3(-lookYaw * 0.012, -lookPitch * 0.012, 0));
+    tilt = tilt.add(new Vector3(lookPitch * 0.01, lookYaw * 0.012, lookYaw * 0.02));
+    if (moveStatus.thrusting) {
+      // Jetting: lifted a little and buzzing.
+      const t = os.clock();
+      target = target.add(new Vector3(math.noise(t * 9, 1) * 0.02, 0.06 + math.noise(t * 9, 2) * 0.02, 0));
+      tilt = tilt.add(new Vector3(-0.06, 0, math.noise(t * 7, 3) * 0.02));
+    }
+    if (moveStatus.sliding) {
+      // Sliding: tipped over to the side and pulled in a touch.
+      target = target.add(new Vector3(-0.08, -0.05, 0.08));
+      tilt = tilt.add(new Vector3(0, 0, 0.35));
+    }
+    // Landing: a dip that grows with how fast the animal came down.
+    if (!input.grounded) this.fallSpeed = math.max(0, -input.velocity.Y);
+    else if (!this.wasGrounded) {
+      const hard = math.clamp(this.fallSpeed / 60, 0.15, 1);
+      this.move.kick(new Vector3(0, -1.4 * hard, 0));
+      this.turn.kick(new Vector3(-1.1 * hard, 0, 0));
+    }
+    this.wasGrounded = input.grounded;
+
+    const at = this.move.step(target, dt);
+    const r = this.turn.step(tilt, dt);
+    return new CFrame(at).mul(CFrame.fromEulerAnglesYXZ(r.X, r.Y, r.Z));
+  }
+}
 
 export class ViewModel {
   readonly rig: AnimalRig;
@@ -95,6 +174,7 @@ export class ViewModel {
   }
 
   private view = VIEW.pistol;
+  private readonly feel = new ViewFeel();
   setWeapon(id: WeaponId): void {
     this.view = WEAPON_HOLD[WEAPON_ART[id]]?.style === 'rifle' ? VIEW.rifle : VIEW.pistol;
     this.rig.propScale = this.view.scale;
@@ -121,8 +201,10 @@ export class ViewModel {
     // (recoil, reload, the switch) still show. The arms reach back from it to the hidden body.
     this.anchor = this.anchor ? this.anchor.Lerp(weapon.Position, math.min(1, input.dt * 3)) : weapon.Position;
     const reach = this.rig.armReach;
+    const feel = this.feel.step(cam.CFrame, input);
     const sway = new CFrame().Lerp(this.rig.body.Rotation, 0.25);
-    this.mesh.CFrame = cam.CFrame.mul(new CFrame(this.view.at.mul(reach))).mul(sway).mul(new CFrame(this.anchor.mul(-1)));
+    const shake = new CFrame(feel.Position.mul(reach)).mul(feel.Rotation);
+    this.mesh.CFrame = cam.CFrame.mul(new CFrame(this.view.at.mul(reach))).mul(shake).mul(sway).mul(new CFrame(this.anchor.mul(-1)));
     this.held.step(this.mesh.CFrame);
     // Each forearm piece turns with its bone, about the body's frame.
     // Dropped below the weapon (in view): the Corn Popper hides its wings off the bottom edge.
