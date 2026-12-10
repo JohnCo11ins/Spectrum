@@ -677,6 +677,23 @@ export class AnimalRig {
     const hr = this.hitRoll.step(dt);
     const rootYaw = input.rootYaw;
     const mv = this.moveFrame(dt, input.dead || speed > 3 || move !== Move.Walk);
+    // Emotes and poses never bend the trunk or nod the head: the faces are skinned across the
+    // spine, neck, head and shoulders, so bending any of them squashes the face. A lean or bow
+    // asked of the spine tips the whole body instead; the head may only turn.
+    let leanX = 0;
+    let leanY = 0;
+    let leanZ = 0;
+    const limbs: [string, CFrame][] = [];
+    if (mv)
+      for (const [name, cf] of mv.bones) {
+        const [x, y, z] = cf.ToEulerAnglesYXZ();
+        if (name === 'Hips' || name === 'Spine' || name === 'Spine01' || name === 'Spine02') {
+          leanX += x * 0.6;
+          leanY += y * 0.6;
+          leanZ += z * 0.6;
+        } else if (name === 'neck' || name === 'Head') limbs.push([name, ry(y)]);
+        else if (!name.find('Shoulder')[0]) limbs.push([name, cf]);
+      }
     const pos = this.restBody.Position.add(
       new Vector3(0, -this.drop + math.min(dip, 0) * 0.35 + bobY - deathDrop + this.hipDrop + spawnLift + (mv ? mv.lift * this.mesh.Size.Y * 0.4 : 0), 0),
     );
@@ -686,7 +703,7 @@ export class AnimalRig {
       .mul(rz(this.slopeRoll))
       .mul(rx(this.pitch + hp * 0.04 + deathPitch + tumble + this.brace * 0.25))
       .mul(rz(this.roll + hr * 0.04 + deathRoll))
-      .mul(mv ? ry(mv.yaw).mul(rx(-mv.pitch)).mul(rz(mv.roll)) : I)
+      .mul(mv ? ry(mv.yaw + leanY).mul(rx(-mv.pitch + math.clamp(leanX, -0.5, 0.5))).mul(rz(mv.roll + math.clamp(leanZ, -0.3, 0.3))) : I)
       .mul(this.restBody.Rotation);
 
     // ---- bones ----------------------------------------------------------------------------
@@ -925,7 +942,7 @@ export class AnimalRig {
       add('neck', rx(-0.15 * env - pump * 0.12));
       add('Head', rx(-0.1 * env));
     }
-    if (mv) for (const [name, cf] of mv.bones) add(name as BoneName, cf);
+    for (const [name, cf] of limbs) add(name as BoneName, cf);
 
     // Knocked out: limbs go stiff, the chicken's feet point up and twitch.
     if (this.wDead > 0) {
@@ -941,6 +958,13 @@ export class AnimalRig {
     }
 
     if (this.held) this.holdPose(this.held, dt, input.dead, rec, add);
+
+    // The face is skinned across the neck and head, so tipping either bone up or down squashes
+    // or stretches it. They only turn left and right.
+    for (const name of ['neck', 'Head'] as const) {
+      const [, y] = this.pose.get(name)!.ToEulerAnglesYXZ();
+      this.pose.set(name, ry(math.clamp(y, -0.9, 0.9)));
+    }
 
     // Write the pose.
     for (const [name, bone] of this.bones) {
@@ -988,14 +1012,8 @@ export class AnimalRig {
     const R = this.right;
     const rifle = held.style === 'rifle';
 
-    // Shoulders roll forward and drop a little to bring short arms and wings round the front.
-    if (w > 0.001) {
-      for (const side of [-1, 1]) {
-        const pre = side < 0 ? 'Left' : 'Right';
-        const s = side * R;
-        add(`${pre}Shoulder` as BoneName, ry(s * this.holdRoll * w).mul(rz(-s * 0.15 * w)));
-      }
-    }
+    // The shoulders stay put: the faces are partly skinned to them, so rolling them to bring the
+    // arms round the front pulled the cheeks and snout out of shape. The arms reach on their own.
     const { rot, pos } = this.solve();
     const arm = (side: 'Left' | 'Right') => {
       const sh = pos.get(`${side}Arm` as BoneName);
