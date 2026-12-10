@@ -25,6 +25,48 @@ export const WEAPON_ART: Record<WeaponId, WeaponArtId> = {
   CornPopper: 'Buzzline',
 };
 
+/**
+ * How a weapon model is held. Handguns ('pistol') are held two-handed close in front of the
+ * chest: the right hand on the grip, the left wrapped under and around it. Long guns ('rifle')
+ * sit at the right hip, angled in, the right hand on the trigger grip and the left forward
+ * steadying the barrel.
+ *
+ * Points are in the model's own space as imported (the barrel points along +Z, Y is up, and +X
+ * is the holder's left once the barrel faces forward), measured from the model's centre.
+ */
+export interface WeaponHold {
+  style: 'pistol' | 'rifle';
+  /** Overall length in arm-lengths of the holder, so short wings and long legs both fit. */
+  length: number;
+  /** x, y, z. Plain numbers so the tests can load this file outside Roblox. */
+  grip: readonly [number, number, number];
+  support: readonly [number, number, number];
+}
+
+export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
+  BigThump: undefined,
+  Bouncer: undefined,
+  Buzzline: {
+    style: 'rifle',
+    length: 1.5,
+    grip: [0, -0.101, -0.356],
+    support: [0.05, -0.04, 0.095],
+  },
+  Grinder: undefined,
+  Longshot: undefined,
+  PatchBeam: undefined,
+  Pip: undefined,
+  Ringer: {
+    style: 'pistol',
+    length: 1.25,
+    grip: [0, -0.205, -0.306],
+    support: [0.07, -0.245, -0.256],
+  },
+  Seeker: undefined,
+  Sizzler: undefined,
+  Zapper: undefined,
+};
+
 export interface WeaponDef {
   id: WeaponId;
   displayName: string;

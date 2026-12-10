@@ -3,11 +3,14 @@ import { ANIMAL_IDS } from 'shared/animals';
 import { AnimalRig, Move, yawOf } from 'shared/rig';
 import { JetFx } from './jetfx';
 import { EyeLids } from './eyes';
+import { HeldProp } from './held';
+import type { WeaponId } from 'shared/weapons';
 
 /**
  * The animation test room (Studio only): press T (or F7) in a play test and the Chicken, Pig and Cow
  * line up in front of you and run through every animation side by side, with a caption for
- * each. Press it again to put them away. Bodies come from ReplicatedStorage.AnimalBodies, which
+ * each. Press it again to put them away. To hold one step on repeat, set a number attribute
+ * Step on Workspace.AnimationTestRoom (1 is the first step). Bodies come from ReplicatedStorage.AnimalBodies, which
  * the server fills in Studio.
  */
 
@@ -20,6 +23,9 @@ interface Step {
   /** Velocity in the animal's own space (-Z is forward). */
   vel?: Vector3;
   air?: boolean;
+  /** Weapon in hand (Egg Launcher unless given) and aim pitch in radians. */
+  weapon?: WeaponId;
+  pitch?: number;
   dead?: boolean;
   health?: number;
   /** Called once when the step starts, and each frame with the time into the step. */
@@ -60,7 +66,21 @@ const PROGRAM: Step[] = [
       if (math.floor(t / 0.75) !== math.floor((t - dt) / 0.75)) rig.fire(1.5);
     },
   },
-  { name: 'Weapon switch', seconds: 1.5, start: (rig) => rig.swap() },
+  { name: 'Aim up and down', seconds: 4, tick: (_rig, t) => ({ pitch: math.sin(t * 1.6) * 1.1 }) },
+  { name: 'Weapon switch', seconds: 1.5, weapon: 'CornPopper', start: (rig) => rig.swap() },
+  { name: 'Corn Popper: idle', seconds: 3, weapon: 'CornPopper' },
+  { name: 'Corn Popper: walk', seconds: 3, weapon: 'CornPopper', vel: new Vector3(0, 0, -11) },
+  {
+    name: 'Corn Popper: shooting',
+    seconds: 3,
+    weapon: 'CornPopper',
+    tick: (rig, t, dt) => {
+      if (math.floor(t / 0.09) !== math.floor((t - dt) / 0.09)) rig.fire(0.5);
+    },
+  },
+  { name: 'Corn Popper: aim up and down', seconds: 4, weapon: 'CornPopper', tick: (_rig, t) => ({ pitch: math.sin(t * 1.6) * 1.1 }) },
+  { name: 'Corn Popper: reload', seconds: 2.6, weapon: 'CornPopper', start: (rig) => rig.reload(2.4) },
+  { name: 'Weapon switch back', seconds: 1.5, start: (rig) => rig.swap() },
   { name: 'Reload', seconds: 2.2, start: (rig) => rig.reload(1.8) },
   { name: 'Hit from the front', seconds: 1.5, start: (rig) => rig.hit(new Vector3(0, 0, -1), true) },
   { name: 'Hit from the side', seconds: 1.5, start: (rig) => rig.hit(new Vector3(1, 0, 0), true) },
@@ -83,6 +103,7 @@ interface Actor {
   mesh: BasePart;
   jet?: JetFx;
   eyes?: EyeLids;
+  held: HeldProp;
   base: CFrame;
   lift: number;
 }
@@ -157,7 +178,7 @@ function open(): void {
     const jet = spine && spine.IsA('Bone') ? new JetFx(mesh, spine, animal, body) : undefined;
     const head = mesh.FindFirstChild('Head', true);
     const eyes = head && head.IsA('Bone') ? new EyeLids(mesh, head, animal) : undefined;
-    actors.push({ root, weld, rig, animal, mesh, jet, eyes, base: root.CFrame, lift: 0 });
+    actors.push({ root, weld, rig, animal, mesh, jet, eyes, held: new HeldProp(body, rig), base: root.CFrame, lift: 0 });
   });
   const screen = new Instance('ScreenGui');
   screen.Name = 'AnimationTestRoom';
@@ -170,15 +191,29 @@ function open(): void {
   let t = 0;
   let started = false;
   conn = RunService.PreRender.Connect((dt) => {
+    // A Step attribute on the room's folder (set from the command bar) holds one step on repeat.
+    const pin = folder?.GetAttribute('Step');
+    if (typeIs(pin, 'number') && pin >= 1 && pin <= PROGRAM.size() && index !== pin - 1) {
+      index = pin - 1;
+      t = 0;
+      started = false;
+    }
     let step = PROGRAM[index];
-    if (t >= step.seconds) {
+    if (t >= step.seconds && typeIs(pin, 'number')) {
+      t = 0;
+      started = false;
+    } else if (t >= step.seconds) {
       t = 0;
       index = (index + 1) % PROGRAM.size();
       step = PROGRAM[index];
       started = false;
       if (index === 0) {
         // Start the loop fresh after the knockout.
-        for (const a of actors) a.rig = new AnimalRig(a.animal, a.mesh, new CFrame(), yawOf(a.root.CFrame.LookVector));
+        for (const a of actors) {
+          a.rig = new AnimalRig(a.animal, a.mesh, new CFrame(), yawOf(a.root.CFrame.LookVector));
+          a.held.destroy();
+          a.held = new HeldProp(a.mesh.Parent as Model, a.rig);
+        }
       }
     }
     caption.Text = `${index + 1}/${PROGRAM.size()}  ${step.name}`;
@@ -192,6 +227,7 @@ function open(): void {
       a.lift += ((air ? 5 : 0) - a.lift) * math.min(1, dt * 4);
       a.root.CFrame = a.base.add(new Vector3(0, a.lift, 0));
       const yaw = yawOf(a.root.CFrame.LookVector);
+      a.held.set(extra.weapon ?? step.weapon ?? 'EggLauncher');
       a.rig.step({
         dt,
         velocity: a.root.CFrame.VectorToWorldSpace(vel),
@@ -199,12 +235,13 @@ function open(): void {
         grounded: !air,
         normal: new Vector3(0, 1, 0),
         aimYaw: yaw,
-        aimPitch: 0,
+        aimPitch: extra.pitch ?? step.pitch ?? 0,
         rootYaw: yaw,
         dead: step.dead ?? false,
         health: step.health ?? 1,
       });
       a.weld.C0 = a.rig.body;
+      a.held.step(a.root.CFrame.mul(a.rig.body));
       a.jet?.step(dt, move === Move.Jet, a.root.CFrame.VectorToWorldSpace(vel), step.fuel);
       a.eyes?.step(dt, step.health ?? 1, step.dead ?? false, move === Move.Jet);
     }

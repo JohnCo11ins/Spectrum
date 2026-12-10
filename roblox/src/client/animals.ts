@@ -7,6 +7,7 @@ import { moveStatus } from './controller';
 import { Gear, hayPuff } from './gear';
 import { JetFx } from './jetfx';
 import { EyeLids } from './eyes';
+import { HeldProp } from './held';
 import { Splats } from './splats';
 import { weaponStatus } from './weapons';
 
@@ -57,6 +58,10 @@ function teamLook(character: Model, mesh: MeshPart, own: boolean, color?: Color3
   light.Parent = at;
 }
 
+function isWeapon(id: unknown): id is WeaponId {
+  return typeIs(id, 'string') && WEAPONS[id as WeaponId] !== undefined;
+}
+
 class Tracked {
   readonly rig: AnimalRig;
   private readonly weld: Weld;
@@ -71,6 +76,7 @@ class Tracked {
   private readonly jet?: JetFx;
   private readonly eyes?: EyeLids;
   private readonly splats: Splats;
+  private readonly held: HeldProp;
 
   constructor(
     readonly character: Model,
@@ -103,6 +109,7 @@ class Tracked {
     const head = mesh.FindFirstChild('Head', true);
     if (head && head.IsA('Bone')) this.eyes = new EyeLids(mesh, head, animal);
     this.splats = new Splats(mesh, animal);
+    this.held = new HeldProp(character, this.rig);
     if (fresh) {
       this.rig.spawnIn();
       task.delay(0.3, () => {
@@ -144,6 +151,7 @@ class Tracked {
     const weapon = this.local_ ? weaponStatus.current : this.character.GetAttribute('Weapon');
     if (this.weapon !== undefined && weapon !== this.weapon) this.rig.swap();
     this.weapon = weapon;
+    this.held.set(isWeapon(weapon) ? weapon : 'EggLauncher');
     // Foot placement costs two raycasts a frame, so only for animals near the camera.
     const near = dist < 80 && ground !== undefined;
     let move: Move;
@@ -177,6 +185,7 @@ class Tracked {
       groundAt: near ? (at) => this.probe(at) : undefined,
     });
     this.weld.C0 = this.rig.body;
+    this.held.step(this.root.CFrame.mul(this.rig.body));
     this.gear?.step(frameDt, this.root.AssemblyLinearVelocity.Magnitude);
     const dead = this.humanoid.Health <= 0;
     this.splats.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1));
@@ -189,6 +198,7 @@ class Tracked {
     this.jet?.destroy();
     this.eyes?.destroy();
     this.splats.destroy();
+    this.held.destroy();
   }
 }
 
@@ -232,9 +242,6 @@ function trackedFor(userId: unknown): Tracked | undefined {
   return c ? tracked.get(c) : undefined;
 }
 
-function isWeapon(id: unknown): id is WeaponId {
-  return typeIs(id, 'string') && WEAPONS[id as WeaponId] !== undefined;
-}
 
 export function startAnimals(): void {
   const watch = (p: Player) => {

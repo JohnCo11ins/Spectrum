@@ -51,6 +51,18 @@ export interface RigInput {
   health?: number;
 }
 
+/**
+ * A weapon in the animal's hands, in studs in the weapon model's own space (barrel along +Z),
+ * already scaled to this animal. See WeaponHold in shared/weapons.ts.
+ */
+export interface HeldWeapon {
+  style: 'pistol' | 'rifle';
+  grip: Vector3;
+  support: Vector3;
+  /** Barrel length in studs. */
+  length: number;
+}
+
 interface Style {
   /** Studs travelled per full gait cycle (two steps). */
   stride: number;
@@ -205,6 +217,17 @@ function smooth(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
+/** A rotation whose X and Y axes are `u` and `n` (unit and at right angles). */
+function basis(u: Vector3, n: Vector3): CFrame {
+  return CFrame.fromMatrix(Vector3.zero, u, n, u.Cross(n));
+}
+
+/** The part of `v` at right angles to unit `u`, as a unit vector (or `fallback`). */
+function across(v: Vector3, u: Vector3, fallback: Vector3): Vector3 {
+  const p = v.sub(u.mul(v.Dot(u)));
+  return p.Magnitude > 1e-4 ? p.Unit : fallback;
+}
+
 /** A damped spring, for reactions that overshoot and settle (hits, recoil). */
 class Spring {
   x = 0;
@@ -235,6 +258,22 @@ export class AnimalRig {
   private readonly restPos = new Map<BoneName, Vector3>();
   private legLength = 2;
   private readonly pose = new Map<BoneName, CFrame>();
+  private readonly parent = new Map<BoneName, BoneName>();
+  /** Which way is the animal's right in mesh space (+1 when the right arm is on +X). */
+  private right = 1;
+
+  /** The held weapon's CFrame in mesh space after each step, when there is one. */
+  weapon?: CFrame;
+  private held?: HeldWeapon;
+  private wHold = 0;
+  /** The weapon relative to the right hand, so it stays in the hand when the arms let go. */
+  private inHand?: CFrame;
+  /** One arm's full reach (shoulder to hand), in studs. Weapons are sized from it. */
+  armReach = 1;
+  /** How far in front of the shoulders the chest and belly come (mesh Z, negative). */
+  private front = -1;
+  /** How far the shoulders roll forward to bring the hands round the front. */
+  private holdRoll = 0.45;
 
   /** The body's CFrame relative to the root, to apply to the weld or part. */
   body: CFrame;
@@ -315,6 +354,31 @@ export class AnimalRig {
         }
       }
     }
+    for (const [name, bone] of this.bones) {
+      const up = bone.Parent;
+      if (!up) continue;
+      for (const other of BONES) if (up.Name === other && this.bones.get(other) === up) this.parent.set(name, other);
+    }
+    const ra = this.restPos.get('RightArm');
+    if (ra && ra.X < 0) this.right = -1;
+    // The chest's front, roughly a third of the depth forward (the jetpack fills the back).
+    this.front = -0.32 * mesh.Size.Z;
+    const rs = this.restPos.get('RightShoulder');
+    const rf = this.restPos.get('RightForeArm');
+    const rh = this.restPos.get('RightHand');
+    if (ra && rs && rf && rh) {
+      this.armReach = ra.sub(rf).Magnitude + rf.sub(rh).Magnitude;
+      // Roll the shoulders forward just enough for a hand to reach the middle of the chest front.
+      const want = new Vector3(0, ra.Y - 0.4 * this.armReach, this.front - 0.1 * this.armReach);
+      this.holdRoll = 1.2;
+      for (let roll = 0.2; roll <= 1.2; roll += 0.1) {
+        const joint = rs.add(ry(this.right * roll).mul(ra.sub(rs)));
+        if (want.sub(joint).Magnitude <= 0.95 * this.armReach) {
+          this.holdRoll = roll;
+          break;
+        }
+      }
+    }
     const hip = this.restPos.get('LeftUpLeg');
     const knee = this.restPos.get('LeftLeg');
     const ankle = this.restPos.get('LeftFoot');
@@ -357,6 +421,13 @@ export class AnimalRig {
   /** Changed weapon: a quick holster-and-draw with the arms. */
   swap(): void {
     this.swapT = 0.45;
+  }
+
+  /** The weapon now in hand (undefined for none): the arms reach for it from now on. */
+  setWeapon(held: HeldWeapon | undefined): void {
+    this.held = held;
+    this.inHand = undefined;
+    if (!held) this.weapon = undefined;
   }
 
   /** Celebrating a knockout (seen in the victim's kill cam): arms up, pumping, chest out. */
@@ -802,6 +873,8 @@ export class AnimalRig {
       add('Head', rx(-w * 0.3));
     }
 
+    if (this.held) this.holdPose(this.held, dt, input.dead, rec, add);
+
     // Write the pose.
     for (const [name, bone] of this.bones) {
       const r = this.rest.get(name)!;
@@ -809,6 +882,149 @@ export class AnimalRig {
       bone.Transform = r.Inverse().mul(d).mul(r);
     }
     this.jiggle.step(dt);
+  }
+
+  /** Where every bone's joint is and how it's turned in mesh space, for the current pose. */
+  private solve(): { rot: Map<BoneName, CFrame>; pos: Map<BoneName, Vector3> } {
+    const rot = new Map<BoneName, CFrame>();
+    const pos = new Map<BoneName, Vector3>();
+    // BONES lists parents before their children.
+    for (const name of BONES) {
+      const at = this.restPos.get(name);
+      if (!at) continue;
+      const up = this.parent.get(name);
+      const upRot = up ? rot.get(up) : undefined;
+      const upPos = up ? pos.get(up) : undefined;
+      const upRest = up ? this.restPos.get(up) : undefined;
+      const d = this.pose.get(name) ?? I;
+      if (upRot && upPos && upRest) {
+        pos.set(name, upPos.add(upRot.mul(at.sub(upRest))));
+        rot.set(name, upRot.mul(d));
+      } else {
+        pos.set(name, at);
+        rot.set(name, d);
+      }
+    }
+    return { rot, pos };
+  }
+
+  /**
+   * Both hands on the weapon: place the weapon in front of the body, following the aim, then
+   * bend each arm (two-bone reach) so its hand lands on the grip or the barrel. Recoil, the
+   * reload and the weapon swap move the weapon, and the hands follow. While knocked out or
+   * cheering the arms let go and the weapon stays in the right hand.
+   */
+  private holdPose(held: HeldWeapon, dt: number, dead: boolean, rec: number, add: (name: BoneName, cf: CFrame) => void): void {
+    const want = dead || this.cheerT > 0 ? 0 : 1;
+    this.wHold = approach(this.wHold, want, want > 0 ? 8 : 12, dt);
+    const w = this.wHold;
+    const R = this.right;
+    const rifle = held.style === 'rifle';
+
+    // Shoulders roll forward and drop a little to bring short arms and wings round the front.
+    if (w > 0.001) {
+      for (const side of [-1, 1]) {
+        const pre = side < 0 ? 'Left' : 'Right';
+        const s = side * R;
+        add(`${pre}Shoulder` as BoneName, ry(s * this.holdRoll * w).mul(rz(-s * 0.15 * w)));
+      }
+    }
+    const { rot, pos } = this.solve();
+    const arm = (side: 'Left' | 'Right') => {
+      const sh = pos.get(`${side}Arm` as BoneName);
+      const el = this.restPos.get(`${side}ForeArm` as BoneName);
+      const hd = this.restPos.get(`${side}Hand` as BoneName);
+      const restSh = this.restPos.get(`${side}Arm` as BoneName);
+      if (!sh || !el || !hd || !restSh) return undefined;
+      return { sh, a: el.sub(restSh).Magnitude, b: hd.sub(el).Magnitude };
+    };
+    const right = arm('Right');
+    const left = arm('Left');
+    const chest = rot.get('Spine');
+    if (!right || !left || !chest) return;
+
+    // The weapon's frame: the chest's turn, the rest of the aim pitch, the style's angle, then
+    // a half turn so the barrel (+Z in the model) points forward (-Z).
+    const swap = this.swapT > 0 ? math.sin((1 - this.swapT / 0.45) * math.pi) : 0;
+    const reload = this.reloadT > 0 ? math.sin(math.clamp(1 - this.reloadT / this.reloadLen, 0, 1) * math.pi) : 0;
+    const turn = chest.Rotation
+      .mul(rx(this.aimPitch * 0.6 + rec * 0.02 - swap * 0.9 + reload * 0.35))
+      .mul(rifle ? ry(R * 0.55).mul(rx(-0.1)) : I)
+      .mul(rz(R * reload * 0.6))
+      .mul(ry(math.pi));
+    const mid = right.sh.add(left.sh).div(2);
+    const reach = (right.a + right.b + left.a + left.b) / 2;
+    const half = math.abs(right.sh.X - mid.X);
+    const ahead = this.front - mid.Z;
+    const startAt = rifle
+      ? new Vector3(R * half * 0.4, -reach * 0.7, ahead)
+      : new Vector3(0, -reach * 0.55, ahead - reach * 0.1);
+    let at = mid.add(chest.Rotation.mul(startAt)).add(chest.Rotation.mul(new Vector3(0, -swap * reach * 0.3, rec * 0.03)));
+    let W = new CFrame(at).mul(turn).mul(new CFrame(held.grip.mul(-1)));
+    // Pull the weapon toward any shoulder that can't reach its hold.
+    const supportAt = held.support.Lerp(new Vector3(held.grip.X, held.length * 0.15, 0), reload);
+    for (let k = 0; k < 6; k++) {
+      let shift = Vector3.zero;
+      for (const [side, point] of [[right, held.grip], [left, supportAt]] as const) {
+        const target = W.mul(point);
+        const off = target.sub(side.sh);
+        const over = off.Magnitude - (side.a + side.b) * 0.96;
+        if (over > 0) shift = shift.sub(off.Unit.mul(over));
+      }
+      if (shift.Magnitude < 1e-3) break;
+      at = at.add(shift.mul(0.6));
+      // ...but never back into the body: the arms stretch for it instead.
+      const rel = chest.Rotation.Inverse().mul(at.sub(mid));
+      if (rel.Z > ahead) at = mid.add(chest.Rotation.mul(new Vector3(rel.X, rel.Y, ahead)));
+      W = new CFrame(at).mul(turn).mul(new CFrame(held.grip.mul(-1)));
+    }
+
+    // Two-bone reach for each arm. Elbows point down, out and a little back.
+    const fwd = new Vector3(0, 0, -1);
+    for (const [pre, side, target] of [
+      ['Right', 1, W.mul(held.grip)],
+      ['Left', -1, W.mul(supportAt)],
+    ] as const) {
+      const limb = pre === 'Right' ? right : left;
+      const up = rot.get(`${pre}Shoulder` as BoneName);
+      const restSh = this.restPos.get(`${pre}Arm` as BoneName)!;
+      const restEl = this.restPos.get(`${pre}ForeArm` as BoneName)!;
+      const restHd = this.restPos.get(`${pre}Hand` as BoneName)!;
+      if (!up) continue;
+      const toward = target.sub(limb.sh);
+      const dir = toward.Magnitude > 1e-4 ? toward.Unit : fwd;
+      const dist = math.clamp(toward.Magnitude, math.abs(limb.a - limb.b) + 1e-3, (limb.a + limb.b) * 0.999);
+      const x = (limb.a * limb.a - limb.b * limb.b + dist * dist) / (2 * dist);
+      const h = math.sqrt(math.max(0, limb.a * limb.a - x * x));
+      const bend = across(new Vector3(side * R * 0.7, -1, 0.4), dir, new Vector3(0, -1, 0));
+      const elbow = limb.sh.add(dir.mul(x)).add(bend.mul(h));
+      const hand = limb.sh.add(dir.mul(dist));
+      const u1 = elbow.sub(limb.sh).Unit;
+      const l1 = hand.sub(elbow).Unit;
+      const n1 = bend.Cross(dir).Unit;
+      const u0 = restEl.sub(restSh).Unit;
+      const l0 = restHd.sub(restEl).Unit;
+      const n0 = across(u0.Cross(fwd), u0, new Vector3(0, 1, 0));
+      const n0f = across(l0.Cross(fwd), l0, new Vector3(0, 1, 0));
+      const upperRot = basis(u1, across(n1, u1, n1)).mul(basis(u0, n0).Inverse());
+      const lowerRot = basis(l1, across(n1, l1, n1)).mul(basis(l0, n0f).Inverse());
+      const armName = `${pre}Arm` as BoneName;
+      const foreName = `${pre}ForeArm` as BoneName;
+      this.pose.set(armName, this.pose.get(armName)!.Lerp(up.Inverse().mul(upperRot), w));
+      this.pose.set(foreName, this.pose.get(foreName)!.Lerp(upperRot.Inverse().mul(lowerRot), w));
+    }
+
+    // Keep the weapon in the right hand, wherever the arms are now.
+    const final = this.solve();
+    const handRot = final.rot.get('RightHand');
+    const handPos = final.pos.get('RightHand');
+    if (!handRot || !handPos) {
+      this.weapon = W;
+      return;
+    }
+    const hand = new CFrame(handPos).mul(handRot);
+    if (w > 0.99 || !this.inHand) this.inHand = hand.Inverse().mul(W);
+    this.weapon = w > 0.99 ? W : hand.mul(this.inHand);
   }
 
   private idlePose(idle: Idle, p: number, add: (name: BoneName, cf: CFrame) => void): void {
