@@ -1,8 +1,9 @@
-import { Lighting, Players, RunService, Workspace } from '@rbxts/services';
+import { Players, RunService, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
 import { budget, fxScale } from './fxbudget';
 import { FX } from './fxstyle';
 import { scareCritters } from './propfx';
+import { currentLook, currentWeather } from './sky';
 import { Pool, TEX, emitter, fade, grow, kit } from './weaponfx';
 
 /**
@@ -268,10 +269,12 @@ export function startWorldFx(): void {
     if (!cam) return;
     const pos = cam.CFrame.Position;
     const scale = fxScale();
-    const weather = tostring(state.GetAttribute('weather') ?? 'clear');
+    const weather = currentWeather();
+    const look = currentLook();
     const winter = state.GetAttribute('biome') === 'winter';
-    // In winter the rain falls as snow (and light snow drifts from grey skies).
-    const wet = !winter && (weather === 'drizzle' || weather === 'storm');
+    // In winter the rain falls as snow (and light snow drifts from grey skies). Rain builds up
+    // and dies away as the weather turns.
+    const wet = !winter && look.wet > 0.05;
     const snowing = winter && (weather === 'drizzle' || weather === 'storm' || weather === 'overcast');
 
     // Under a roof? Then no rain or blown straw.
@@ -283,9 +286,9 @@ export function startWorldFx(): void {
     const wind = Workspace.GlobalWind;
     sky.CFrame = new CFrame(pos.add(new Vector3(0, 32, 0)).sub(new Vector3(wind.X, 0, wind.Z).mul(0.6)));
     const raining = wet && !covered;
-    rain.Rate = raining ? (weather === 'storm' ? 900 : 320) * scale : 0;
+    rain.Rate = raining ? 900 * look.wet ** 1.6 * scale : 0;
     rain.Acceleration = new Vector3(wind.X * 2, 0, wind.Z * 2);
-    debris.Rate = raining && weather === 'storm' ? 25 * scale : 0;
+    debris.Rate = raining && look.wet > 0.85 ? 25 * scale : 0;
     snow.Rate = snowing && !covered ? (weather === 'storm' ? 260 : weather === 'drizzle' ? 140 : 50) * scale : 0;
     snow.Acceleration = new Vector3(wind.X * 0.8, -2, wind.Z * 0.8);
     debris.Acceleration = new Vector3(wind.X * 2.5, -8, wind.Z * 2.5);
@@ -302,8 +305,7 @@ export function startWorldFx(): void {
     }
 
     // Time of day: fireflies after dusk, butterflies by day in fair weather.
-    const t = Lighting.ClockTime;
-    const night = t < 6.3 || t > 17.8;
+    const night = look.night;
     const g = ground(pos.X, pos.Z, pos.Y + 20);
     meadow.CFrame = new CFrame(new Vector3(pos.X, (g ? g.Position.Y : pos.Y - 5) + 4, pos.Z));
     fireflies.Rate = night && weather !== 'storm' && !winter ? 10 * scale : 0;

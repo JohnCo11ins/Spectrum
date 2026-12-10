@@ -7,6 +7,7 @@ import { UserInputService } from '@rbxts/services';
  */
 let cached = 1;
 let checked = 0;
+let qualityCached = 10;
 
 export function fxScale(): number {
   const now = os.clock();
@@ -17,7 +18,17 @@ export function fxScale(): number {
   if (ok && typeIs(q, 'number') && q > 0) level = q; // 0 is "automatic"
   const phone = UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled;
   cached = math.clamp(level / 8, 0.35, 1) * (phone ? 0.5 : 1);
+  qualityCached = phone ? math.min(level, 4) : level;
   return cached;
+}
+
+/**
+ * The player's graphics level, 1 (lowest) to 10, capped at 4 on phones. Lighting uses it to
+ * drop shadows, clouds and glows on weaker devices (plan 7.20).
+ */
+export function qualityLevel(): number {
+  fxScale();
+  return qualityCached;
 }
 
 /** Whole-number count scaled to the budget, at least `min`. */

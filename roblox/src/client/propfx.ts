@@ -1,6 +1,7 @@
-import { CollectionService, Debris, Lighting, RunService, TweenService, Workspace } from '@rbxts/services';
+import { CollectionService, Debris, RunService, TweenService, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
 import { fxScale } from './fxbudget';
+import { currentLook } from './sky';
 import { Pool, TEX, fade, grow, kit } from './weaponfx';
 
 /**
@@ -72,14 +73,21 @@ function setNight(night: boolean): void {
   lit = night;
   for (const p of CollectionService.GetTagged('Lamp')) {
     if (!p.IsA('BasePart')) continue;
-    p.Material = night ? Enum.Material.Neon : Enum.Material.Glass;
-    for (const l of p.GetChildren()) if (l.IsA('Light')) l.Enabled = night;
+    // Lanterns inside barns stay on all day, dimmer, so the inside isn't pitch black (7.17).
+    const indoor = p.GetAttribute('Indoor') === true;
+    const on = night || indoor;
+    p.Material = on ? Enum.Material.Neon : Enum.Material.Glass;
+    for (const l of p.GetChildren())
+      if (l.IsA('Light')) {
+        l.Enabled = on;
+        if (indoor) l.Brightness = night ? 1.2 : 0.8;
+      }
   }
   for (const p of CollectionService.GetTagged('Window')) {
     if (!p.IsA('BasePart') || p.Material === Enum.Material.Ice) continue;
     if (!dayLook.has(p)) dayLook.set(p, { color: p.Color, material: p.Material, transparency: p.Transparency });
     const day = dayLook.get(p)!;
-    p.Color = night ? Color3.fromRGB(255, 200, 120) : day.color;
+    p.Color = night ? Color3.fromRGB(255, 168, 76) : day.color;
     p.Material = night ? Enum.Material.Neon : day.material;
     p.Transparency = night ? 0.25 : day.transparency;
   }
@@ -258,8 +266,7 @@ export function startPropFx(): void {
     check -= dt;
     if (check <= 0) {
       check = 1;
-      const t = Lighting.ClockTime;
-      setNight(t < 6.4 || t > 17.7);
+      setNight(currentLook().night);
     }
     const cam = Workspace.CurrentCamera;
     if (cam) stepCritters(dt, cam.CFrame.Position);

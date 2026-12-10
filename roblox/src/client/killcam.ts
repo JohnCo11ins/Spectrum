@@ -1,6 +1,7 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { TEAM_COLORS } from 'shared/net';
 import { cheer } from './animals';
+import { setCinematic } from './sky';
 
 /**
  * Kill cam and spectating.
@@ -94,6 +95,7 @@ export function startKillCam(): void {
       player.CameraMode = savedMode;
     }
     mode = 'off';
+    setCinematic(false);
   };
 
   const takeCamera = () => {
@@ -137,6 +139,7 @@ export function startKillCam(): void {
     if (!target || !root || !cam) return startSpectating();
     takeCamera();
     mode = 'kill';
+    setCinematic(true);
     show('KNOCKED OUT BY', killer, '');
     cheer(target);
     // Frame the animal's body (the whole model also holds tall things like the pennant).

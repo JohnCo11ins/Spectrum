@@ -1,4 +1,4 @@
-import { Lighting, RunService, UserInputService, Workspace } from '@rbxts/services';
+import { RunService, UserInputService, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
 import { WEAPON_IDS, WEAPONS } from 'shared/weapons';
 import { blast, tracer } from './arsenalfx';
@@ -23,9 +23,15 @@ export function startFxGallery(): void {
     const cam = Workspace.CurrentCamera;
     if (!cam) return;
     if (UserInputService.IsKeyDown(Enum.KeyCode.LeftShift)) {
+      const state = matchState();
+      const now = Workspace.GetServerTimeNow();
+      state.SetAttribute('weatherFrom', WEATHER[w]);
       w = (w + 1) % WEATHER.size();
-      matchState().SetAttribute('weather', WEATHER[w]);
-      Lighting.ClockTime = CLOCKS[w];
+      state.SetAttribute('weather', WEATHER[w]);
+      state.SetAttribute('weatherAt', now - 1000);
+      state.SetAttribute('clock', CLOCKS[w]);
+      state.SetAttribute('clockAt', now);
+      state.SetAttribute('clockRate', 0);
       print(`[fx gallery] weather ${WEATHER[w]}, clock ${CLOCKS[w]}`);
       return;
     }

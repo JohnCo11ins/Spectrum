@@ -1,6 +1,7 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { TEAM_COLORS, matchState } from 'shared/net';
 import { budget, fxScale } from './fxbudget';
+import { currentLook } from './sky';
 import { FX } from './fxstyle';
 import { Pool, TEX, emitter, fade, grow, kit } from './weaponfx';
 
@@ -203,7 +204,54 @@ function swirl(): BasePart[] {
   return out;
 }
 
+// ---------------------------------------------------------------- beacons (7.16)
+
+/**
+ * A soft column of light over an objective, seen from across the farm in any light: faint at
+ * noon, stronger at dusk, at night and in storms (when it's needed most).
+ */
+interface Beacon {
+  beam: Part;
+  light: PointLight;
+}
+function beacon(): Beacon {
+  const beam = new Instance('Part');
+  beam.Name = 'CluckstormBeacon';
+  beam.Shape = Enum.PartType.Cylinder;
+  beam.Material = Enum.Material.Neon;
+  beam.Anchored = true;
+  beam.CanCollide = false;
+  beam.CanQuery = false;
+  beam.CanTouch = false;
+  beam.CastShadow = false;
+  beam.Size = new Vector3(160, 2.2, 2.2);
+  beam.Transparency = 1;
+  beam.Parent = Workspace;
+  const light = new Instance('PointLight');
+  light.Range = 30;
+  light.Shadows = false;
+  light.Parent = beam;
+  return { beam, light };
+}
+function placeBeacon(b: Beacon, base: Vector3 | undefined, color: Color3, pulse: number): void {
+  if (!base) {
+    b.beam.Transparency = 1;
+    b.light.Enabled = false;
+    return;
+  }
+  const gloom = currentLook().gloom;
+  // Cylinders run along X: stand it up, its foot at the objective.
+  b.beam.CFrame = new CFrame(base.add(new Vector3(0, 80, 0))).mul(CFrame.Angles(0, 0, math.pi / 2));
+  b.beam.Color = color;
+  b.beam.Transparency = 0.82 - gloom * 0.3 - pulse * 0.05;
+  b.light.Enabled = gloom > 0.2;
+  b.light.Color = color;
+  b.light.Brightness = 1 + gloom * 2;
+}
+
 export function startObjectiveFx(): void {
+  const hillBeacon = beacon();
+  const eggBeacons = [beacon(), beacon()];
   const eggs: (EggFx | undefined)[] = [undefined, undefined];
   const lastStatus: string[] = ['', ''];
   const lastPos: Vector3[] = [Vector3.zero, Vector3.zero];
@@ -232,6 +280,8 @@ export function startObjectiveFx(): void {
       // Carried, then home with the score going up: that was a capture, not a return.
       if (lastStatus[t] === 'carried' && status === 'home' && scores !== lastScores) captureBurst(lastPos[t], 1 - t);
       lastStatus[t] = status;
+      // A golden column over each egg wherever it is, tinted for its team when carried.
+      placeBeacon(eggBeacons[t], part?.Position, status === 'carried' ? TEAM_COLORS[t].Lerp(FX.gold, 0.5) : FX.gold, math.sin(clock * 3));
     }
     lastScores = scores;
 
@@ -257,6 +307,10 @@ export function startObjectiveFx(): void {
         hillRing(top.sub(new Vector3(0, 13, 0)), h >= 0 ? TEAM_COLORS[h] : h === -1 ? FX.butter : FX.cream);
       }
     } else if (hillStraw) hillStraw.Rate = 0;
+    {
+      const h = num('hillHolder', -1);
+      placeBeacon(hillBeacon, ring && hillPart ? top : undefined, h >= 0 ? TEAM_COLORS[h] : FX.butter, math.sin(clock * 2));
+    }
     // ---- twister
     const zr = state.GetAttribute('zoneR');
     if (typeIs(zr, 'number')) {

@@ -1,4 +1,5 @@
 import { Lighting, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
+import { pauseSky } from './sky';
 import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { AnimalRig, Move } from 'shared/rig';
 
@@ -210,6 +211,7 @@ export class PickerStage {
    * so while it's open this client lights it like a clear midday, then puts the map's back.
    */
   private brighten(): void {
+    pauseSky(true);
     const effects = new Map<PostEffect, boolean>();
     for (const e of Lighting.GetChildren())
       if (e.IsA('PostEffect') && !e.IsA('BloomEffect')) {
@@ -232,6 +234,7 @@ export class PickerStage {
   private restoreLight(): void {
     const l = this.savedLight;
     if (!l) return;
+    pauseSky(false);
     this.savedLight = undefined;
     Lighting.ClockTime = l.clock;
     Lighting.Brightness = l.brightness;

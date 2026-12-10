@@ -13,10 +13,12 @@ import { startWorldFx } from './worldfx';
 import { startFxGallery } from './fxgallery';
 import { startFoliage } from './foliage';
 import { startPropFx } from './propfx';
+import { startSky } from './sky';
 
 // Cluckstorm client.
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Health, false);
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false);
+startSky();
 startController();
 startAnimals();
 startShowcase();
