@@ -1,5 +1,6 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
+import { TrailFx, watchKnockouts } from './cosmetics/fx';
 import { Wear } from './cosmetics/wear';
 import { remote } from 'shared/net';
 import { AnimalRig, Move, yawOf } from 'shared/rig';
@@ -84,6 +85,8 @@ class Tracked {
   private readonly moveFx: MoveFx;
   private readonly eyes?: EyeLids;
   private readonly wear: Wear;
+  private readonly trails: TrailFx;
+  private readonly koWatch: RBXScriptConnection;
   private readonly splats: Splats;
   private readonly held: HeldProp;
   /** Your own animal only: the first-person arms. */
@@ -121,6 +124,8 @@ class Tracked {
     if (head && head.IsA('Bone')) this.eyes = new EyeLids(mesh, head, animal);
     this.splats = new Splats(mesh, animal);
     this.wear = Wear.forPlayer(mesh, animal, Players.GetPlayerFromCharacter(character));
+    this.trails = new TrailFx(root, Players.GetPlayerFromCharacter(character), math.abs(rest.Position.Y) + mesh.Size.Y / 2);
+    this.koWatch = watchKnockouts(character, root);
     this.moveFx = new MoveFx(
       root,
       animal,
@@ -219,6 +224,7 @@ class Tracked {
     const dead = this.humanoid.Health <= 0;
     this.splats.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1));
     this.wear.step(frameDt);
+    this.trails.step(frameDt, move === Move.Jet && !dead, move === Move.Slide && !dead, dist < 150);
     this.eyes?.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dead, move === Move.Jet);
     this.jet?.step(frameDt, move === Move.Jet && !dead, this.root.AssemblyLinearVelocity, this.local_ ? moveStatus.energy / math.max(1, moveStatus.maxEnergy) : undefined);
     this.moveFx.step(frameDt, this.root.AssemblyLinearVelocity, move, ground, dist, this.rig.stride(), dead);
@@ -230,6 +236,8 @@ class Tracked {
     this.moveFx.destroy();
     this.eyes?.destroy();
     this.wear.destroy();
+    this.trails.destroy();
+    this.koWatch.Disconnect();
     this.splats.destroy();
     this.held.destroy();
     this.view?.destroy();

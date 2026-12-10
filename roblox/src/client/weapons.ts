@@ -78,7 +78,7 @@ function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, t
   const offset = barrel && barrel.sub(origin).Magnitude < 12 ? barrel.sub(origin) : Vector3.zero;
   muzzleFlash(shooter, id);
   visuals.push({
-    part: shotPart(def),
+    part: shotPart(def, shooter),
     def,
     pos: origin,
     vel: dir.mul(def.projectileSpeed),
@@ -255,7 +255,7 @@ export function startWeapons(): void {
       if (shooter === player.UserId) {
         // Our own flash already went off when we pulled the trigger.
         const def = WEAPONS[id];
-        visuals.push({ part: shotPart(def), def, pos: origin, vel: dir.mul(def.projectileSpeed), t: 0,
+        visuals.push({ part: shotPart(def, player), def, pos: origin, vel: dir.mul(def.projectileSpeed), t: 0,
           ignore: player.Character, target: chasing, offset: Vector3.zero, spin: 0 });
       } else launch(id, origin, dir, who, chasing);
     },

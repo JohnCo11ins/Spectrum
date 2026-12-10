@@ -1,3 +1,4 @@
+import { skinEgg } from './cosmetics/fx';
 import { Debris, TweenService, Workspace } from '@rbxts/services';
 import type { WeaponDef, WeaponId } from 'shared/weapons';
 import { eggBurst, farmBlast, popHit, smallHit } from './weaponfx';
@@ -55,7 +56,7 @@ const LOOKS: Partial<Record<WeaponId, Look>> = {
 };
 
 /** The part drawn for a projectile in flight. */
-export function shotPart(def: WeaponDef): BasePart {
+export function shotPart(def: WeaponDef, shooter?: Player): BasePart {
   const look = LOOKS[def.id] ?? LOOKS.CornPopper!;
   const p = new Instance('Part');
   p.Anchored = true;
@@ -118,6 +119,7 @@ export function shotPart(def: WeaponDef): BasePart {
     light.Shadows = false;
     light.Parent = p;
   }
+  if (def.id === 'EggLauncher') skinEgg(p, shooter);
   p.Parent = Workspace;
   return p;
 }

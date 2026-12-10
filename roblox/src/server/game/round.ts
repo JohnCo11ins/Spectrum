@@ -715,6 +715,8 @@ export class Rounds {
       } else if (e.kind === 'knockout') {
         const v = Players.GetPlayerByUserId(e.victim);
         const a = Players.GetPlayerByUserId(e.attacker);
+        // Who knocked them out, so every client can play the attacker's knockout effect.
+        if (v && a && a !== v) v.Character?.SetAttribute('KnockedBy', a.UserId);
         if (v && a && a !== v) this.broadcast(`${a.DisplayName} knocked out ${v.DisplayName}`);
         else if (v) this.broadcast(`${v.DisplayName} got scrambled`);
       } else if (e.kind === 'respawn') {
