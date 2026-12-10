@@ -19,6 +19,7 @@ import { startCamera } from './camera';
 import { startModeFx } from './modes';
 import { startBinds } from './binds';
 import { startCinema } from './cinema';
+import { startLocker } from './ui/locker';
 
 // Cluckstorm client.
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Health, false);
@@ -36,6 +37,7 @@ startAimArc();
 startHud();
 startKillCam();
 startCinema();
+startLocker();
 startScreenFx();
 startObjectiveFx();
 startModeFx();

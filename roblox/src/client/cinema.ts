@@ -1,6 +1,6 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
-import { cheer } from './animals';
+import { victoryPose } from './animals';
 import { pickerStatus } from './pickerStage';
 import { currentWeather, setCinematic } from './sky';
 
@@ -78,8 +78,11 @@ export function startCinema(): void {
   };
   let serial = 0;
 
+  const posed: Model[] = [];
   const release = () => {
     serial++;
+    for (const c of posed) victoryPose(c, undefined);
+    posed.clear();
     RunService.UnbindFromRenderStep(BIND);
     gui.Enabled = false;
     if (owner === 'intro') hideHud(false);
@@ -155,24 +158,26 @@ export function startCinema(): void {
     owner = 'victory';
     cam.CameraType = Enum.CameraType.Scriptable;
     setCinematic(true);
-    for (const p of list) if (p.Character) cheer(p.Character);
+    // Each winner strikes the victory pose they chose in the locker.
+    for (const p of list) {
+      const c = p.Character;
+      const id = p.GetAttribute('Cos_pose');
+      if (c) victoryPose(c, typeIs(id, 'string') ? id : 'po_cheer');
+      if (c) posed.push(c);
+    }
     const from = cam.CFrame;
     let t = 0;
-    let cheerClock = 0;
     const lead = list[0].Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     const face = lead ? lead.CFrame.LookVector : new Vector3(0, 0, -1);
     const startAngle = math.atan2(face.Z, face.X);
     RunService.BindToRenderStep(BIND, Enum.RenderPriority.Camera.Value + 4, (dt) => {
       if (serial !== mine) return;
       t += dt;
-      cheerClock += dt;
       const roots: Vector3[] = [];
       for (const p of list) {
         const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
         if (root && root.Parent) roots.push(root.Position);
-        if (cheerClock > 2.5 && p.Character) cheer(p.Character);
       }
-      if (cheerClock > 2.5) cheerClock = 0;
       if (roots.size() === 0) return;
       let mid = Vector3.zero;
       let far = 0;

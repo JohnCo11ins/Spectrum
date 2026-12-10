@@ -148,6 +148,25 @@ export class TrailFx {
   }
 }
 
+/** What a trail or knockout effect is made of, for its locker icon. */
+const KO_LOOK: Record<string, [BitKind, Color3[]]> = {
+  ko_feathers: ['feather', [rgb(255, 252, 244), rgb(240, 220, 190)]],
+  ko_hay: ['hay', [rgb(236, 205, 120), rgb(214, 170, 80)]],
+  ko_bubbles: ['bubble', [rgb(200, 235, 255), rgb(235, 210, 255)]],
+  ko_confetti: ['confetti', RAINBOW],
+  ko_popcorn: ['popcorn', [rgb(255, 252, 240)]],
+  ko_hearts: ['heart', [rgb(255, 70, 110), rgb(255, 150, 190)]],
+  ko_firework: ['sparkle', [rgb(255, 90, 120), rgb(255, 220, 90), rgb(120, 220, 255)]],
+  ko_lightning: ['sparkle', [rgb(255, 240, 120), rgb(200, 230, 255)]],
+  ko_coins: ['coin', [rgb(255, 205, 60), rgb(255, 225, 120)]],
+  jt_rainbow: ['confetti', RAINBOW],
+};
+export function lookOf(id: string): [BitKind, Color3[]] | undefined {
+  const l = JET[id] ?? SLIDE[id];
+  if (l) return [l.kind, l.colors];
+  return KO_LOOK[id];
+}
+
 // ---------------------------------------------------------------- knockout effects
 
 /** The attacker's knockout effect, where their victim went down. */
@@ -230,7 +249,12 @@ export function watchKnockouts(character: Model, root: BasePart): RBXScriptConne
 /** Dress an Egg Launcher egg in its shooter's egg skin. */
 export function skinEgg(egg: BasePart, shooter: Player | undefined): void {
   const id = wearing(shooter, 'egg');
-  if (!id || id === 'egg_standard') return;
+  if (id) dressEgg(egg, id);
+}
+
+/** Dress an egg in an egg skin by id. */
+export function dressEgg(egg: BasePart, id: string): void {
+  if (id === 'egg_standard') return;
   const spots = (color: Color3, n: number, size: number) => {
     for (let i = 0; i < n; i++) {
       const s = new Instance('Part');

@@ -1,6 +1,6 @@
 import { DataStoreService, Players, RunService } from '@rbxts/services';
 import {
-  ITEMS, SEASON, SLOTS, challengesFor, cleanProfile, item, levelOf, rollSack, roundXp, slotAttr, tierAt, type Profile,
+  ITEMS, SEASON, SLOTS, challengesFor, cleanProfile, item, levelOf, rollSack, roundXp, slotAttr, tierAt, type Profile, type ProfileView,
 } from 'shared/cosmetics';
 import { matchState, remote } from 'shared/net';
 import { Rng } from 'shared/rng';
@@ -13,15 +13,6 @@ import { Rng } from 'shared/rng';
  *
  * In Studio every item is unlocked, so the whole catalogue can be tried on while building.
  */
-
-/** What the client gets: the profile plus the numbers it would otherwise work out itself. */
-export interface ProfileView {
-  profile: Profile;
-  level: number;
-  into: number;
-  need: number;
-  challenges: { id: string; text: string; goal: number; xp: number; progress: number; done: boolean }[];
-}
 
 const KEY = (p: Player) => `u${p.UserId}`;
 const today = () => math.floor(os.time() / 86400);

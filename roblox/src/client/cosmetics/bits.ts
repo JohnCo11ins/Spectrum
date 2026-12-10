@@ -205,3 +205,8 @@ RunService.RenderStepped.Connect((dt) => {
     }
   }
 });
+
+/** A bit's parts and offsets, for showing one still (locker icons). The caller parents them. */
+export function bitShape(kind: BitKind, color: Color3): [BasePart[], CFrame[]] {
+  return make(kind, color);
+}

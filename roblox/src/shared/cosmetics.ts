@@ -413,3 +413,12 @@ export function cleanProfile(raw: unknown): Profile {
 export function slotAttr(slot: Slot): string {
   return `Cos_${slot}`;
 }
+
+/** What the client gets: the profile plus the numbers it would otherwise work out itself. */
+export interface ProfileView {
+  profile: Profile;
+  level: number;
+  into: number;
+  need: number;
+  challenges: { id: string; text: string; goal: number; xp: number; progress: number; done: boolean }[];
+}

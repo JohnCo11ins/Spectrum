@@ -87,6 +87,7 @@ class Tracked {
   private readonly wear: Wear;
   private readonly trails: TrailFx;
   private readonly koWatch: RBXScriptConnection;
+  private readonly emoteWatch: RBXScriptConnection;
   private readonly splats: Splats;
   private readonly held: HeldProp;
   /** Your own animal only: the first-person arms. */
@@ -126,6 +127,13 @@ class Tracked {
     this.wear = Wear.forPlayer(mesh, animal, Players.GetPlayerFromCharacter(character));
     this.trails = new TrailFx(root, Players.GetPlayerFromCharacter(character), math.abs(rest.Position.Y) + mesh.Size.Y / 2);
     this.koWatch = watchKnockouts(character, root);
+    // Emotes: the server stamps `id:n` on the character so everyone sees it. In Studio a
+    // DevPose attribute also holds a victory pose, to look at them without a round.
+    this.emoteWatch = character.AttributeChanged.Connect((name) => {
+      const v = character.GetAttribute(name);
+      if (name === 'Emote' && typeIs(v, 'string')) this.rig.emote(v.split(':')[0]);
+      else if (name === 'DevPose' && RunService.IsStudio()) this.rig.victoryPose(typeIs(v, 'string') ? v : undefined);
+    });
     this.moveFx = new MoveFx(
       root,
       animal,
@@ -238,6 +246,7 @@ class Tracked {
     this.wear.destroy();
     this.trails.destroy();
     this.koWatch.Disconnect();
+    this.emoteWatch.Disconnect();
     this.splats.destroy();
     this.held.destroy();
     this.view?.destroy();
@@ -284,6 +293,11 @@ function track(character: Model): void {
 }
 
 /** Have this animal celebrate (the kill cam shows the victim their attacker cheering). */
+/** Hold (or with undefined, drop) a victory pose on an animal. */
+export function victoryPose(character: Model, id: string | undefined): void {
+  tracked.get(character)?.rig.victoryPose(id);
+}
+
 export function cheer(character: Model): void {
   tracked.get(character)?.rig.cheer();
 }

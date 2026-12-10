@@ -2,6 +2,7 @@ import { Players, UserInputService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
 import { isWeaponId } from 'shared/weapons';
+import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, weaponIcon } from './icons';
 import { C, MOTION, body, corner, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
@@ -138,8 +139,18 @@ export class News {
     let n = 0;
     const word = (text: string, color: Color3) => title(row, { Text: text, TextColor3: color, TextStrokeTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: 17, LayoutOrder: n++ });
     if (attacker >= 0) {
-      animalIcon(animalOfId(attacker), 24, row, colorOf(attacker)).LayoutOrder = n++;
-      word(nameOf(attacker), colorOf(attacker));
+      // The attacker's name rides on their player card.
+      const card = Players.GetPlayerByUserId(attacker)?.GetAttribute('Cos_card');
+      const chip = make('Frame', { BackgroundTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), LayoutOrder: n++ }, row);
+      const bg = cardFrame(chip, typeIs(card, 'string') ? card : undefined, { Size: UDim2.fromScale(1, 1) });
+      corner(bg, 6);
+      const inner = make('Frame', { BackgroundTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), ZIndex: 3 }, chip);
+      make('UIPadding', { PaddingLeft: new UDim(0, 3), PaddingRight: new UDim(0, 6) }, inner);
+      make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 4), SortOrder: Enum.SortOrder.LayoutOrder }, inner);
+      const icon = animalIcon(animalOfId(attacker), 22, inner, colorOf(attacker));
+      icon.LayoutOrder = 1;
+      icon.ZIndex = 3;
+      title(inner, { Text: nameOf(attacker), TextColor3: C.ink, TextStrokeTransparency: 0.2, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: 17, LayoutOrder: 2, ZIndex: 3 });
     }
     if (isWeaponId(weapon)) weaponIcon(weapon, 24, row, C.shadow).LayoutOrder = n++;
     else glyphIcon('crackedEgg', 24, row, C.shadow).LayoutOrder = n++;

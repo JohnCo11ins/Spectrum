@@ -16,6 +16,7 @@ const PAD: Partial<Record<BindAction, Enum.KeyCode>> = {
   view: Enum.KeyCode.ButtonR3,
   shoulder: Enum.KeyCode.ButtonL3,
   hero: Enum.KeyCode.DPadUp,
+  emote: Enum.KeyCode.DPadDown,
 };
 
 const held = new Set<BindAction>();

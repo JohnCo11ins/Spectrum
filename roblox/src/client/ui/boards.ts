@@ -1,6 +1,7 @@
 import { Players, UserInputService } from '@rbxts/services';
 import { matchState } from 'shared/net';
 import type { AnimalId } from 'shared/animals';
+import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon } from './icons';
 import { C, body, corner, make, popIn, screen, sign, slideIn, teamColor, ticket, title } from './style';
@@ -94,7 +95,8 @@ export class Scoreboard {
     const keep = new Set<string>();
     people.forEach((p, i) => {
       const team = numAttr(p, 'Team');
-      const key = `${p.UserId}:${animalOf(p)}:${teams ? team : 0}`;
+      const cardId = p.GetAttribute('Cos_card');
+      const key = `${p.UserId}:${animalOf(p)}:${teams ? team : 0}:${cardId}`;
       keep.add(key);
       let row = this.rows.get(key);
       if (!row) {
@@ -106,7 +108,10 @@ export class Scoreboard {
         corner(pic, 16);
         const icon = animalIcon(animalOf(p), 32, row, C.shadow);
         icon.Position = UDim2.fromOffset(50, 4);
-        title(row, { Text: p.DisplayName, Position: UDim2.fromOffset(90, 9), Size: UDim2.fromOffset(300, 22), TextColor3: C.shadow, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
+        // The player's card as a banner behind their name.
+        const card = cardFrame(row, typeIs(cardId, 'string') ? cardId : undefined, { Position: UDim2.fromOffset(86, 4), Size: UDim2.fromOffset(236, 32) });
+        corner(card, 6);
+        title(row, { Text: p.DisplayName, Position: UDim2.fromOffset(94, 9), Size: UDim2.fromOffset(222, 22), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
         body(row, { Name: 'Down', Text: 'down', Position: UDim2.fromOffset(330, 12), Size: UDim2.fromOffset(60, 16), TextColor3: C.bad });
         for (const [name, x] of [['KO', 430], ['Falls', 500], ['Score', 590]] as const)
           title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(60, 24), TextColor3: C.shadow, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });

@@ -1,4 +1,5 @@
 import type { AnimalId } from './animals';
+import { EMOTES, POSES, type MoveFrame } from './emotes';
 import { Jiggle } from './jiggle';
 
 /**
@@ -401,6 +402,12 @@ export class AnimalRig {
   private brace = 0;
   private swapT = 0;
   private cheerT = 0;
+  /** An emote playing (its id and time in), or a victory pose held. */
+  private emoteId?: string;
+  private emoteT = 0;
+  private poseId?: string;
+  private poseT = 0;
+  private wMove = 0;
   private hurt = 0;
   private spawnT = 0;
 
@@ -442,6 +449,52 @@ export class AnimalRig {
   }
 
   /** Celebrating a knockout (seen in the victim's kill cam): arms up, pumping, chest out. */
+  /** Play an emote from shared/emotes (stops any held pose). */
+  emote(id: string): void {
+    if (!EMOTES[id]) return;
+    this.emoteId = id;
+    this.emoteT = 0;
+  }
+
+  /** Hold a victory pose until cleared (undefined). */
+  victoryPose(id: string | undefined): void {
+    this.poseId = id !== undefined && POSES[id] ? id : undefined;
+    this.poseT = 0;
+  }
+
+  /** The emote or pose frame for now, eased in and out, if one is on. */
+  private moveFrame(dt: number, moving: boolean): MoveFrame | undefined {
+    if (this.emoteId !== undefined) {
+      const e = EMOTES[this.emoteId];
+      this.emoteT += dt;
+      // Moving or getting hurt cuts an emote short.
+      if (this.emoteT >= e.seconds || moving) this.emoteId = undefined;
+    }
+    if (this.poseId !== undefined) this.poseT += dt;
+    const on = this.emoteId !== undefined || this.poseId !== undefined;
+    this.wMove = approach(this.wMove, on ? 1 : 0, on ? 7 : 5, dt);
+    if (this.wMove < 0.001) return undefined;
+    const s = STYLE[this.animal];
+    if (this.emoteId !== undefined) {
+      const e = EMOTES[this.emoteId];
+      const fadeOut = math.clamp((e.seconds - this.emoteT) * 3, 0, 1);
+      return (this.lastMove = e.fn(this.emoteT, this.wMove * fadeOut, s.armDown));
+    }
+    if (this.poseId !== undefined) return (this.lastMove = POSES[this.poseId](this.poseT, this.wMove, s.armDown));
+    // Fading out after an emote was cut short: the last frame, eased back to nothing.
+    const last = this.lastMove;
+    if (!last) return undefined;
+    const k = this.wMove;
+    return {
+      bones: last.bones.map(([n, c]) => [n, I.Lerp(c, k)] as [string, CFrame]),
+      lift: last.lift * k,
+      yaw: last.yaw * k,
+      pitch: last.pitch * k,
+      roll: last.roll * k,
+    };
+  }
+  private lastMove?: MoveFrame;
+
   cheer(): void {
     this.cheerT = CHEER_SECONDS;
   }
@@ -623,8 +676,9 @@ export class AnimalRig {
     const hp = this.hitPitch.step(dt);
     const hr = this.hitRoll.step(dt);
     const rootYaw = input.rootYaw;
+    const mv = this.moveFrame(dt, input.dead || speed > 3 || move !== Move.Walk);
     const pos = this.restBody.Position.add(
-      new Vector3(0, -this.drop + math.min(dip, 0) * 0.35 + bobY - deathDrop + this.hipDrop + spawnLift, 0),
+      new Vector3(0, -this.drop + math.min(dip, 0) * 0.35 + bobY - deathDrop + this.hipDrop + spawnLift + (mv ? mv.lift * this.mesh.Size.Y * 0.4 : 0), 0),
     );
     this.body = new CFrame(pos)
       .mul(ry(angleDiff(this.yaw, rootYaw)))
@@ -632,6 +686,7 @@ export class AnimalRig {
       .mul(rz(this.slopeRoll))
       .mul(rx(this.pitch + hp * 0.04 + deathPitch + tumble + this.brace * 0.25))
       .mul(rz(this.roll + hr * 0.04 + deathRoll))
+      .mul(mv ? ry(mv.yaw).mul(rx(-mv.pitch)).mul(rz(mv.roll)) : I)
       .mul(this.restBody.Rotation);
 
     // ---- bones ----------------------------------------------------------------------------
@@ -870,6 +925,7 @@ export class AnimalRig {
       add('neck', rx(-0.15 * env - pump * 0.12));
       add('Head', rx(-0.1 * env));
     }
+    if (mv) for (const [name, cf] of mv.bones) add(name as BoneName, cf);
 
     // Knocked out: limbs go stiff, the chicken's feet point up and twitch.
     if (this.wDead > 0) {
@@ -926,7 +982,7 @@ export class AnimalRig {
    * cheering the arms let go and the weapon stays in the right hand.
    */
   private holdPose(held: HeldWeapon, dt: number, dead: boolean, rec: number, add: (name: BoneName, cf: CFrame) => void): void {
-    const want = dead || this.cheerT > 0 ? 0 : 1;
+    const want = dead || this.cheerT > 0 || this.wMove > 0.05 ? 0 : 1;
     this.wHold = approach(this.wHold, want, want > 0 ? 8 : 12, dt);
     const w = this.wHold;
     const R = this.right;
