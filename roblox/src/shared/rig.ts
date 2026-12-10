@@ -294,6 +294,10 @@ export class AnimalRig {
   private twist = 0;
   private aimPitch = 0;
   private phase = 0;
+  /** Where the walk cycle is, 0 to 2π: a foot comes down at 0 and at π. */
+  stride(): number {
+    return this.phase;
+  }
   private gait = 0;
   private lastVel = Vector3.zero;
   private wasAir = false;

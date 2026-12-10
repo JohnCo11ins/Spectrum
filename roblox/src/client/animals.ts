@@ -8,6 +8,7 @@ import { pickerStatus } from './pickerStage';
 import { ViewModel } from './viewmodel';
 import { Gear, hayPuff } from './gear';
 import { JetFx } from './jetfx';
+import { MoveFx } from './movefx';
 import { EyeLids } from './eyes';
 import { HeldProp } from './held';
 import { Splats } from './splats';
@@ -76,6 +77,7 @@ class Tracked {
   private weapon?: unknown;
   private readonly gear?: Gear;
   private readonly jet?: JetFx;
+  private readonly moveFx: MoveFx;
   private readonly eyes?: EyeLids;
   private readonly splats: Splats;
   private readonly held: HeldProp;
@@ -113,6 +115,14 @@ class Tracked {
     const head = mesh.FindFirstChild('Head', true);
     if (head && head.IsA('Bone')) this.eyes = new EyeLids(mesh, head, animal);
     this.splats = new Splats(mesh, animal);
+    this.moveFx = new MoveFx(
+      root,
+      animal,
+      math.abs(rest.Position.Y) + mesh.Size.Y / 2,
+      math.max(1, mesh.Size.Y / 2 + rest.Position.Y),
+      typeIs(color, 'Color3') ? color : undefined,
+      fresh,
+    );
     this.held = new HeldProp(character, this.rig);
     if (local_) this.view = new ViewModel(mesh, animal);
     if (fresh) {
@@ -203,11 +213,13 @@ class Tracked {
     this.splats.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1));
     this.eyes?.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dead, move === Move.Jet);
     this.jet?.step(frameDt, move === Move.Jet && !dead, this.root.AssemblyLinearVelocity, this.local_ ? moveStatus.energy / math.max(1, moveStatus.maxEnergy) : undefined);
+    this.moveFx.step(frameDt, this.root.AssemblyLinearVelocity, move, ground, dist, this.rig.stride(), dead);
   }
 
   destroy(): void {
     this.gear?.destroy();
     this.jet?.destroy();
+    this.moveFx.destroy();
     this.eyes?.destroy();
     this.splats.destroy();
     this.held.destroy();

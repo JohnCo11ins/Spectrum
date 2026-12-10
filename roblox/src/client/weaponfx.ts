@@ -12,7 +12,7 @@ import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
  * impact emitters are pooled: a handful of holders moved to each hit rather than built per shot.
  */
 
-const TEX = {
+export const TEX = {
   smoke: 'rbxasset://textures/particles/smoke_main.dds',
   core: 'rbxasset://textures/particles/explosion01_core_main.dds',
   ring: 'rbxasset://textures/particles/explosion01_shockwave_main.dds',
@@ -42,7 +42,7 @@ const FLASH: Partial<Record<WeaponId, Color3>> = {
   Haybaler: Color3.fromRGB(255, 215, 120),
 };
 
-interface Spec {
+export interface Spec {
   texture: string;
   color: ColorSequence | Color3;
   size: NumberSequence | number;
@@ -60,7 +60,7 @@ interface Spec {
   direction?: Enum.NormalId;
 }
 
-function emitter(parent: Instance, spec: Spec, scale = 1): ParticleEmitter {
+export function emitter(parent: Instance, spec: Spec, scale = 1): ParticleEmitter {
   const e = new Instance('ParticleEmitter');
   e.Texture = spec.texture;
   e.Color = typeIs(spec.color, 'Color3') ? new ColorSequence(spec.color) : spec.color;
@@ -90,8 +90,8 @@ function emitter(parent: Instance, spec: Spec, scale = 1): ParticleEmitter {
   return e;
 }
 
-const fade = (a: number, b = 1) => new NumberSequence([new NumberSequenceKeypoint(0, a), new NumberSequenceKeypoint(1, b)]);
-const grow = (a: number, b: number) => new NumberSequence([new NumberSequenceKeypoint(0, a), new NumberSequenceKeypoint(1, b)]);
+export const fade = (a: number, b = 1) => new NumberSequence([new NumberSequenceKeypoint(0, a), new NumberSequenceKeypoint(1, b)]);
+export const grow = (a: number, b: number) => new NumberSequence([new NumberSequenceKeypoint(0, a), new NumberSequenceKeypoint(1, b)]);
 
 // ---------------------------------------------------------------- muzzle flashes
 
@@ -322,7 +322,7 @@ interface Burst {
 }
 
 /** A few holders for one kind of impact, reused round-robin. */
-class Pool {
+export class Pool {
   private readonly items: Burst[] = [];
   private next = 0;
   constructor(
@@ -343,7 +343,7 @@ class Pool {
 }
 
 /** Builds a set of emitters once and returns how to fire them at a scale. */
-function kit(at: Attachment, specs: [Spec, number][], tinted?: number[]): Burst['emit'] {
+export function kit(at: Attachment, specs: [Spec, number][], tinted?: number[]): Burst['emit'] {
   const built = specs.map(([spec, n]) => [emitter(at, spec), n, spec] as const);
   return (scale, color) => {
     built.forEach(([e, n, spec], i) => {
@@ -425,7 +425,7 @@ const splinterPool = new Pool(
     ]),
   8,
 );
-const sparkPool = new Pool(
+export const sparkPool = new Pool(
   (at) =>
     kit(at, [
       [{ texture: TEX.sparks, color: new ColorSequence(Color3.fromRGB(255, 250, 220), Color3.fromRGB(255, 170, 60)),
@@ -434,7 +434,7 @@ const sparkPool = new Pool(
     ]),
   8,
 );
-const splashPool = new Pool(
+export const splashPool = new Pool(
   (at) =>
     kit(at, [
       // Droplets thrown up and falling back.
@@ -457,7 +457,7 @@ function surfaceBits(hit: RaycastResult, scale: number): void {
 }
 
 /** The colour of the surface a shot hit, for its dust. */
-function surfaceColor(hit: RaycastResult): Color3 {
+export function surfaceColor(hit: RaycastResult): Color3 {
   const inst = hit.Instance;
   if (inst.IsA('Terrain')) {
     const ok = pcall(() => Workspace.Terrain.GetMaterialColor(hit.Material));
@@ -487,7 +487,7 @@ function surfaceNear(at: Vector3, reach: number): RaycastResult | undefined {
 }
 
 /** A flat mark lying on a surface that stays a while, then fades. */
-function stain(hit: RaycastResult, d: number, color: Color3, lift: number, off: Vector2, spin: number, hold: number, glossy: boolean): void {
+export function stain(hit: RaycastResult, d: number, color: Color3, lift: number, off: Vector2, spin: number, hold: number, glossy: boolean): void {
   const flat = CFrame.lookAt(hit.Position, hit.Position.add(hit.Normal)).mul(CFrame.Angles(0, math.pi / 2, 0));
   const p = new Instance('Part');
   p.Shape = Enum.PartType.Cylinder;
