@@ -2,7 +2,7 @@ import { CollectionService, Workspace } from '@rbxts/services';
 import { breathe } from './breathe';
 import { TREE, fieldPoint, heightAt, waterLevel, type Biome, type FarmPlan, type Field, type Prop } from 'shared/mapgen';
 import { Rng } from 'shared/rng';
-import { Builder, C, UP } from './builder';
+import { Builder, C, UP, ovalBall } from './builder';
 import { breakable } from './kits';
 import { terrainExtent } from './terrain';
 
@@ -103,7 +103,9 @@ export function tree(b: Builder, variant: number, seed: number, season: Season):
     const p = b.part(size, at, color, Enum.Material.Grass, 'Ball');
     sway(p, ground, 'Leaves');
     if (season.snow) {
-      const cap = b.part(size.mul(new Vector3(0.8, 0.35, 0.8)), at.mul(new CFrame(0, size.Y * 0.38, 0)), SNOW, Enum.Material.Snow, 'Ball');
+      // A snow dome on top: the crown's own shape, a little smaller and raised, so only its top
+      // shows above the leaves.
+      const cap = b.part(size.mul(0.9), at.mul(new CFrame(0, size.Y * 0.08, 0)), SNOW, Enum.Material.Snow, 'Ball');
       plain(cap);
       sway(cap, ground, 'Leaves');
     }
@@ -114,7 +116,7 @@ export function tree(b: Builder, variant: number, seed: number, season: Season):
     b.part(new Vector3(14, 3, 3), new CFrame(0, 7, 0).mul(UP), C.darkWood, Enum.Material.Wood, 'Cylinder');
     b.part(new Vector3(20, 16, 20), new CFrame(0, 20, 0), leaf, Enum.Material.Grass, 'Ball');
     b.part(new Vector3(13, 11, 13), new CFrame(5, 16, 3), season.leaf[(seed + 1) % season.leaf.size()], Enum.Material.Grass, 'Ball');
-    if (season.snow) plain(b.part(new Vector3(16, 5, 16), new CFrame(0, 26, 0), SNOW, Enum.Material.Snow, 'Ball'));
+    if (season.snow) plain(b.part(new Vector3(18, 14.4, 18), new CFrame(0, 21.3, 0), SNOW, Enum.Material.Snow, 'Ball'));
     return;
   }
   if (variant === TREE.oak) {
@@ -241,8 +243,7 @@ function buildField(parent: Instance, plan: FarmPlan, f: Field, season: Season, 
       if ((lx * 3 + lz * 5) % 3 < 1) continue;
       const size = 2.2 + ((lx * 7 + lz * 3) % 1.6);
       const p = new Instance('Part');
-      p.Shape = Enum.PartType.Ball;
-      p.Size = new Vector3(size * 1.15, size * 0.85, size * 1.15);
+      ovalBall(p, new Vector3(size * 1.15, size * 0.85, size * 1.15));
       p.CFrame = new CFrame(at(lx + ((lz * 11) % 1.2) - 0.6, lz, size * 0.35));
       p.Color = Color3.fromRGB(235, 125 + ((lz * 13) % 20), 30);
       p.Material = Enum.Material.SmoothPlastic;
@@ -347,8 +348,7 @@ function buildRock(parent: Instance, plan: FarmPlan, x: number, z: number, size:
     p.Parent = parent;
     if (season.snow && i === 0) {
       const cap = new Instance('Part');
-      cap.Shape = Enum.PartType.Ball;
-      cap.Size = new Vector3(s * 1.1, s * 0.3, s * 0.9);
+      ovalBall(cap, new Vector3(s * 1.1, s * 0.3, s * 0.9));
       cap.CFrame = new CFrame(p.Position.add(new Vector3(0, s * 0.38, 0)));
       cap.Color = SNOW;
       cap.Material = Enum.Material.Snow;
@@ -367,9 +367,8 @@ function buildFlowers(parent: Instance, plan: FarmPlan, x: number, z: number, i:
     const fx = x + math.cos(a) * r;
     const fz = z + math.sin(a) * r;
     const p = new Instance('Part');
-    p.Shape = Enum.PartType.Ball;
     const s = season === SEASONS.autumn ? 1.6 : 0.8;
-    p.Size = season === SEASONS.autumn ? new Vector3(s, 0.4, s) : new Vector3(s, s, s);
+    ovalBall(p, season === SEASONS.autumn ? new Vector3(s, 0.4, s) : new Vector3(s, s, s));
     p.CFrame = new CFrame(fx, heightAt(plan, fx, fz) + (season === SEASONS.autumn ? 0.1 : 0.9), fz);
     p.Color = k === 3 ? season.flowers[(i + 1) % season.flowers.size()] : color;
     p.Material = Enum.Material.SmoothPlastic;

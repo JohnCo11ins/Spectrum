@@ -11,8 +11,9 @@
  * - The faces are skinned across the spine, neck and head, so none of those may bend: a bow or a
  *   lean tips the whole body (`pitch` forward, `roll` toward the animal's left, `yaw` turning
  *   left), and the head and neck may only turn left and right (`head`). The body tips about its
- *   middle, so `legs` counter-turns the thighs to keep the feet planted and works out the lift
- *   that keeps the soles on the ground through squats, steps and leans.
+ *   hips, so `legs` counter-turns the thighs to keep the feet planted and works out, from the
+ *   animal's own leg proportions, the lift that keeps the soles on the ground through squats,
+ *   steps and leans.
  * - `lift` is in units of 0.4 x the mesh's height; it should only go negative with bent knees.
  *
  * Every motion is keyed with eased curves (anticipation, overshoot, settle) and blends in and
@@ -29,7 +30,24 @@ export interface MoveFrame {
   roll: number;
 }
 
-type MoveFn = (t: number, k: number, armDown: number) => MoveFrame;
+/**
+ * One animal's leg, measured by the rig from its skeleton, in lift units (0.4 x the mesh's
+ * height): thigh and shin lengths (side view) and how far each leans at rest (the thigh forward,
+ * the shin back), ankle-to-sole height, and how far each hip sits out from the middle.
+ */
+export interface LegShape {
+  thigh: number;
+  thighRest: number;
+  shin: number;
+  shinRest: number;
+  sole: number;
+  hipOut: number;
+}
+
+/** Proportions shared by the three animals, for when the rig can't measure them. */
+export const DEFAULT_LEGS: LegShape = { thigh: 0.28, thighRest: 0.27, shin: 0.2, shinRest: -0.29, sole: 0.13, hipOut: 0.18 };
+
+type MoveFn = (t: number, k: number, armDown: number, shape: LegShape) => MoveFrame;
 type Bones = [string, CFrame][];
 /** One leg's own move on top of the planted stance: thigh forward, thigh out, knee bend. */
 type Leg = [number, number, number];
@@ -131,43 +149,32 @@ function head(bones: Bones, yaw: number): void {
   bones.push(['Head', ry(yaw * 0.45)]);
 }
 
-// Leg proportions shared by the three animals, in lift units (0.4 x the mesh's height): thigh and
-// shin lengths and how far each leans at rest (the thigh forward, the shin back), ankle-to-sole
-// height, and how far the hips sit below the body's middle, ahead of it and out to each side.
-const THIGH = 0.28;
-const THIGH_REST = 0.27;
-const SHIN = 0.2;
-const SHIN_REST = -0.29;
-const SOLE = 0.13;
-const HIP_DOWN = 0.62;
-const HIP_FWD = 0.06;
-const HIP_OUT = 0.18;
-const LEG_REST = THIGH * math.cos(THIGH_REST) + SHIN * math.cos(SHIN_REST) + SOLE;
-
 /**
- * Both legs, feet kept planted while the body tips: each thigh undoes the body's pitch, roll and
- * yaw (pass 0 yaw to turn with the body, as in a spin), then reaches forward by the pitch again,
- * since the body pivots about its middle and carries the hips back. `squat` bends both knees with
- * the feet flat; l and r add each leg's own move. Returns the lift that keeps the lowest sole (or
- * a kneeling knee) on the ground.
+ * Both legs, feet kept planted while the body tips: the rig tips the body about the hips, so
+ * each thigh just undoes the body's pitch, roll and yaw (pass 0 yaw to turn with the body, as in
+ * a spin). `squat` bends both knees with the feet flat; l and r add each leg's own move. Returns
+ * the lift that keeps the lowest sole (or a kneeling knee) on the ground, from this animal's own
+ * leg proportions.
  */
-function legs(bones: Bones, pitch: number, roll: number, yaw: number, squat: number, l?: Leg, r?: Leg): number {
+function legs(shape: LegShape, bones: Bones, pitch: number, roll: number, yaw: number, squat: number, l?: Leg, r?: Leg): number {
   const undo = rz(-roll).mul(rx(pitch)).mul(ry(-yaw));
+  const legRest = shape.thigh * math.cos(shape.thighRest) + shape.shin * math.cos(shape.shinRest) + shape.sole;
   let low = math.huge;
   for (const side of [-1, 1]) {
     const own = side < 0 ? l : r;
     const fwd = own ? own[0] : 0;
     const out = own ? own[1] : 0;
     const knee = 2 * squat + (own ? own[2] : 0);
-    const thigh = pitch + squat + fwd;
+    const thigh = squat + fwd;
     bones.push([upLeg(side), undo.mul(rx(thigh)).mul(rz(side * out))]);
     bones.push([leg(side), rx(-knee)]);
     bones.push([foot(side), rx(knee - thigh)]);
-    // How far this sole (or knee, when kneeling) moves up from where it stood.
-    const kneeY = THIGH * math.cos(thigh + THIGH_REST) * math.cos(out);
-    const reach = math.max(kneeY, kneeY + SHIN * math.cos(SHIN_REST + thigh - knee) + SOLE);
-    const hip = HIP_DOWN * (1 - math.cos(pitch) * math.cos(roll)) - HIP_FWD * math.sin(pitch) + side * HIP_OUT * math.sin(roll);
-    low = math.min(low, hip + LEG_REST - reach);
+    // How far this sole (or knee, when kneeling) moves up from where it stood. The hips only
+    // move when the body rolls (one up, one down).
+    const kneeY = shape.thigh * math.cos(thigh + shape.thighRest) * math.cos(out);
+    const reach = math.max(kneeY, kneeY + shape.shin * math.cos(shape.shinRest + thigh - knee) + shape.sole);
+    const hip = side * shape.hipOut * math.sin(roll);
+    low = math.min(low, hip + legRest - reach);
   }
   return -low;
 }
@@ -220,7 +227,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
   // waves from the elbow with the upper arm rocking a beat ahead, the body swaying along.
   em_wave: {
     seconds: 2.6,
-    fn: (t, k, down) => {
+    fn: (t, k, down, shape) => {
       const e = envelope(k);
       const up = curve(t, WAVE_RAISE);
       const dip = curve(t, WAVE_DIP);
@@ -235,7 +242,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       head(b, e * (-0.15 * up + amp * 0.08 * math.sin(ph + 1.4)));
       const pitch = e * (0.06 * dip - 0.05 * up);
       const roll = e * (0.06 * up + amp * 0.03 * math.sin(ph - 0.4));
-      return frame(b, legs(b, pitch, roll, 0, e * 0.2 * dip), 0, pitch, roll);
+      return frame(b, legs(shape, b, pitch, roll, 0, e * 0.2 * dip), 0, pitch, roll);
     },
   },
 
@@ -243,7 +250,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
   // the whole body at every footfall and the head held steady while the body turns (very chicken).
   em_strut: {
     seconds: 3.2,
-    fn: (t, k, down) => {
+    fn: (t, k, down, shape) => {
       const e = envelope(k);
       const on = during(t, 0.1, 3.1, 0.4) * e;
       const ph = (t - 0.25) * TAU;
@@ -260,7 +267,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       const roll = -on * 0.06 * math.sin(ph);
       const lt = on * hump(ph);
       const rt = on * hump(ph + math.pi);
-      const lift = legs(b, pitch, roll, yaw, on * 0.06 * peck, [0.85 * lt, 0, 1.2 * lt], [0.85 * rt, 0, 1.2 * rt]);
+      const lift = legs(shape, b, pitch, roll, yaw, on * 0.06 * peck, [0.85 * lt, 0, 1.2 * lt], [0.85 * rt, 0, 1.2 * rt]);
       return frame(b, lift, yaw, pitch, roll);
     },
   },
@@ -269,7 +276,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
   // three heavy stomps: knee up, slammed down, the body jolting and the arms bouncing.
   em_moo: {
     seconds: 3.4,
-    fn: (t, k, down) => {
+    fn: (t, k, down, shape) => {
       const e = envelope(k);
       const gather = curve(t, MOO_GATHER);
       const moo = curve(t, MOO_CALL);
@@ -301,7 +308,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       const pitch = e * (0.1 * gather - 0.26 * moo + stomping * (0.07 * hit - 0.03 * (lt + rt)));
       const roll = e * (shake - 0.05 * lean * stomping);
       const s = e * stomping;
-      const lift = legs(b, pitch, roll, 0, e * (0.28 * gather + 0.3 * hit * stomping), [0.95 * lt * s, 0, 1.1 * lt * s], [0.95 * rt * s, 0, 1.1 * rt * s]);
+      const lift = legs(shape, b, pitch, roll, 0, e * (0.28 * gather + 0.3 * hit * stomping), [0.95 * lt * s, 0, 1.1 * lt * s], [0.95 * rt * s, 0, 1.1 * rt * s]);
       return frame(b, lift, 0, pitch, roll);
     },
   },
@@ -310,7 +317,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
   // slapping a knee, the head shaking with it.
   em_laugh: {
     seconds: 2.8,
-    fn: (t, k, down) => {
+    fn: (t, k, down, shape) => {
       const e = envelope(k);
       const snort = curve(t, LAUGH_SNORT);
       const back = curve(t, LAUGH_BACK);
@@ -331,7 +338,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       const pitch = e * (0.1 * snort - 0.2 * back + 0.32 * bent + 0.04 * slap);
       const roll = e * (-0.06 * bent + 0.02 * chuckle * back);
       const squat = e * (0.15 * snort + 0.1 * back * (0.5 + 0.5 * chuckle) + bent * (0.12 + 0.12 * slap));
-      return frame(b, legs(b, pitch, roll, 0, squat), 0, pitch, roll);
+      return frame(b, legs(shape, b, pitch, roll, 0, squat), 0, pitch, roll);
     },
   },
 
@@ -339,7 +346,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
   // with a turn of the body, pumping again, the eyes kept on the crowd.
   em_flex: {
     seconds: 3,
-    fn: (t, k, down) => {
+    fn: (t, k, down, shape) => {
       const e = envelope(k);
       const dip = curve(t, FLEX_DIP);
       const up = curve(t, FLEX_ARMS);
@@ -357,7 +364,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       head(b, -yaw * 0.7);
       const pitch = e * (0.09 * dip - 0.07 * up - 0.03 * pump);
       const roll = e * 0.05 * turn;
-      return frame(b, legs(b, pitch, roll, yaw, e * (0.32 * dip + 0.06 * pump)), yaw, pitch, roll);
+      return frame(b, legs(shape, b, pitch, roll, yaw, e * (0.32 * dip + 0.06 * pump)), yaw, pitch, roll);
     },
   },
 
@@ -365,7 +372,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
   // running man, a bounce on every beat.
   em_shuffle: {
     seconds: 3.2,
-    fn: (t, k, down) => {
+    fn: (t, k, down, shape) => {
       const e = envelope(k);
       const on = during(t, 0.05, 3.15, 0.4) * e;
       const ph = t * TAU;
@@ -380,7 +387,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       const yaw = on * 0.22 * math.sin(ph);
       head(b, -yaw * 0.6);
       const roll = -on * 0.08 * math.sin(ph);
-      const lift = legs(b, 0, roll, yaw, on * 0.16 * pulse(t, 0.5, 0.25), [0.15 * lk, 0.45 * lk, 0.5 * lk], [0.15 * rk, 0.45 * rk, 0.5 * rk]);
+      const lift = legs(shape, b, 0, roll, yaw, on * 0.16 * pulse(t, 0.5, 0.25), [0.15 * lk, 0.45 * lk, 0.5 * lk], [0.15 * rk, 0.45 * rk, 0.5 * rk]);
       return frame(b, lift, yaw, 0, roll);
     },
   },
@@ -389,7 +396,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
   // the other arm pressed to the side, then a flourish away.
   em_salute: {
     seconds: 2.4,
-    fn: (t, k, down) => {
+    fn: (t, k, down, shape) => {
       const e = envelope(k);
       const up = curve(t, SALUTE_ARM);
       const stand = curve(t, SALUTE_STAND);
@@ -403,7 +410,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       ];
       head(b, e * 0.08 * stand);
       const pitch = e * (0.04 * dip - 0.07 * stand);
-      return frame(b, legs(b, pitch, 0, 0, e * 0.12 * dip), 0, pitch);
+      return frame(b, legs(shape, b, pitch, 0, 0, e * 0.12 * dip), 0, pitch);
     },
   },
 
@@ -411,7 +418,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
   // with a "ta-da!". The turn always finishes a whole number of turns before the fade.
   em_spin: {
     seconds: 2.2,
-    fn: (t, k, down) => {
+    fn: (t, k, down, shape) => {
       const e = envelope(k);
       const wind = curve(t, SPIN_WIND);
       const hop = curve(t, SPIN_HOP);
@@ -432,7 +439,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       }
       const tuck = e * hop;
       const pitch = e * (0.08 * wind - 0.05 * tada);
-      const lift = legs(b, pitch, 0, 0, e * (0.32 * wind + 0.35 * land + 0.12 * crouch), [0.5 * tuck, 0, 0.9 * tuck], [0.5 * tuck, 0, 0.9 * tuck]);
+      const lift = legs(shape, b, pitch, 0, 0, e * (0.32 * wind + 0.35 * land + 0.12 * crouch), [0.5 * tuck, 0, 0.9 * tuck], [0.5 * tuck, 0, 0.9 * tuck]);
       return frame(b, lift + e * 0.42 * hop, yaw, pitch);
     },
   },
@@ -441,7 +448,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
   // with the chest thrust forward twice, bouncing on the toes.
   em_taunt: {
     seconds: 2.8,
-    fn: (t, k, down) => {
+    fn: (t, k, down, shape) => {
       const e = envelope(k);
       const lean = curve(t, TAUNT_LEAN);
       const beckon = curve(t, TAUNT_BECKON);
@@ -459,7 +466,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       const pitch = e * (-0.09 * lean - 0.05 * beckon + 0.13 * thrust + 0.04 * bring);
       const roll = e * 0.04 * beckon;
       const squat = e * (0.1 * beckon * (0.5 + 0.5 * math.sin(t * TAU * 2.4)) + bring * (0.1 + 0.08 * thrust));
-      return frame(b, legs(b, pitch, roll, 0, squat), 0, pitch, roll);
+      return frame(b, legs(shape, b, pitch, roll, 0, squat), 0, pitch, roll);
     },
   },
 
@@ -467,7 +474,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
   // swing, a knee pops in on each down beat and the head follows the finger.
   em_disco: {
     seconds: 3.6,
-    fn: (t, k, down) => {
+    fn: (t, k, down, shape) => {
       const e = envelope(k);
       const on = during(t, 0.05, 3.55, 0.45) * e;
       const beat = t * 2; // two beats a second
@@ -485,7 +492,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       const yaw = on * 0.24 * sway;
       const roll = on * 0.06 * sway;
       const pop = on * (1 - point);
-      const lift = legs(b, 0, roll, yaw, on * 0.14 * pulse(t, 0.5, 0.25), [0.3 * pop, -0.12 * pop, 0.6 * pop], undefined);
+      const lift = legs(shape, b, 0, roll, yaw, on * 0.14 * pulse(t, 0.5, 0.25), [0.3 * pop, -0.12 * pop, 0.6 * pop], undefined);
       return frame(b, lift, yaw, 0, roll);
     },
   },
@@ -519,7 +526,7 @@ function idleLife(t: number, from: number): [number, number, number] {
 /** Victory poses, held on the podium; each has a little life (a breath, a wave) in it. */
 export const POSES: Record<string, MoveFn> = {
   // Jump for joy with the arms thrown up in a V, land with a squash, then keep pumping.
-  po_cheer: (t, k, down) => {
+  po_cheer: (t, k, down, shape) => {
     const e = envelope(k);
     const hop = curve(t, CHEER_HOP);
     const crouch = curve(t, CHEER_CROUCH);
@@ -537,13 +544,13 @@ export const POSES: Record<string, MoveFn> = {
     const pitch = e * (-0.06 * up - 0.02 * pump);
     const roll = e * loop * 0.04 * math.sin(t * TAU * 0.65);
     const squat = e * (0.3 * crouch + 0.3 * land + loop * 0.1 * (0.5 + 0.5 * pump));
-    const lift = legs(b, pitch, roll, 0, squat, [0.45 * tuck, 0, 0.8 * tuck], [0.45 * tuck, 0, 0.8 * tuck]);
+    const lift = legs(shape, b, pitch, roll, 0, squat, [0.45 * tuck, 0, 0.8 * tuck], [0.45 * tuck, 0, 0.8 * tuck]);
     return frame(b, lift + e * 0.3 * hop, 0, pitch, roll);
   },
 
   // A big wave over the head: the whole arm rocks, the forearm following a beat behind, the
   // body swaying with it.
-  po_wave: (t, k, down) => {
+  po_wave: (t, k, down, shape) => {
     const e = envelope(k);
     const up = curve(t, ENTER);
     const dip = curve(t, ENTER_DIP);
@@ -558,12 +565,12 @@ export const POSES: Record<string, MoveFn> = {
     head(b, e * (-0.12 + 0.08 * rock));
     const pitch = e * (0.06 * dip - 0.04 * up + breathP);
     const roll = e * (0.06 * up + 0.04 * rock + shift);
-    return frame(b, legs(b, pitch, roll, 0, e * 0.25 * dip), 0, pitch, roll);
+    return frame(b, legs(shape, b, pitch, roll, 0, e * 0.25 * dip), 0, pitch, roll);
   },
 
   // Fists on hips with a "hmph": the wing tips snap onto the hips, chest out, weight on one leg,
   // the head slowly looking over the crowd.
-  po_hips: (t, k, down) => {
+  po_hips: (t, k, down, shape) => {
     const e = envelope(k);
     const up = curve(t, ENTER);
     const dip = curve(t, ENTER_DIP);
@@ -576,12 +583,12 @@ export const POSES: Record<string, MoveFn> = {
     head(b, e * ramp(t, 0.8, 1.6) * 0.4 * math.sin((t - 0.8) * TAU * 0.12));
     const pitch = e * (0.07 * dip - 0.07 * up + breathP);
     const roll = e * (0.03 * up + shift);
-    return frame(b, legs(b, pitch, roll, 0, e * 0.25 * dip), 0, pitch, roll);
+    return frame(b, legs(shape, b, pitch, roll, 0, e * 0.25 * dip), 0, pitch, roll);
   },
 
   // A theatrical bow again and again: rise up, sweep one wing to the front and the other out
   // behind, tip right over, hold, and come back up with a little lift, then enjoy the applause.
-  po_bow: (t, k, down) => {
+  po_bow: (t, k, down, shape) => {
     const e = envelope(k);
     const w = cycle(t, 4.2, BOW_CYCLE);
     const between = 1 - smooth(w * 3);
@@ -593,11 +600,11 @@ export const POSES: Record<string, MoveFn> = {
     ];
     head(b, e * between * 0.35 * math.sin(t * TAU * 0.24));
     const pitch = e * 0.5 * w;
-    return frame(b, legs(b, pitch, 0, 0, e * 0.06 * w * w), 0, pitch);
+    return frame(b, legs(shape, b, pitch, 0, 0, e * 0.06 * w * w), 0, pitch);
   },
 
   // Double biceps, pumping each arm in turn with the body turning to show it off.
-  po_flex: (t, k, down) => {
+  po_flex: (t, k, down, shape) => {
     const e = envelope(k);
     const up = curve(t, ENTER);
     const dip = curve(t, ENTER_DIP);
@@ -612,12 +619,12 @@ export const POSES: Record<string, MoveFn> = {
     const yaw = e * loop * 0.15 * math.sin((t - 0.7) * TAU * 0.45);
     head(b, -yaw * 0.6);
     const pitch = e * (0.08 * dip - 0.07 * up + breathP);
-    return frame(b, legs(b, pitch, 0, yaw, e * 0.3 * dip), yaw, pitch);
+    return frame(b, legs(shape, b, pitch, 0, yaw, e * 0.3 * dip), yaw, pitch);
   },
 
   // Crouch and thrust a wing up at the sky, the other on the hip, leaning back to look up after
   // it, jabbing it skyward again now and then.
-  po_point: (t, k, down) => {
+  po_point: (t, k, down, shape) => {
     const e = envelope(k);
     const up = curve(t, ENTER);
     const dip = curve(t, ENTER_DIP);
@@ -632,11 +639,11 @@ export const POSES: Record<string, MoveFn> = {
     head(b, -e * 0.3 * up);
     const pitch = e * (0.1 * dip - 0.1 * up - 0.03 * jab + breathP);
     const roll = e * (0.05 * up + shift);
-    return frame(b, legs(b, pitch, roll, 0, e * (0.35 * dip + 0.05 * jab)), 0, pitch, roll);
+    return frame(b, legs(shape, b, pitch, roll, 0, e * (0.35 * dip + 0.05 * jab)), 0, pitch, roll);
   },
 
   // At attention with a crisp salute, re-snapping it every few seconds.
-  po_salute: (t, k, down) => {
+  po_salute: (t, k, down, shape) => {
     const e = envelope(k);
     const up = curve(t, SALUTE_IN);
     const snap = ramp(t, 0.6, 1) * cycle(t, 5, SALUTE_SNAP);
@@ -647,12 +654,12 @@ export const POSES: Record<string, MoveFn> = {
       [arm(-1), armAt(-1, -down - 0.06, 0, e, down)],
     ];
     const pitch = e * (-0.07 * up + breathP);
-    return frame(b, legs(b, pitch, 0, 0, 0), 0, pitch);
+    return frame(b, legs(shape, b, pitch, 0, 0, 0), 0, pitch);
   },
 
   // Hmm... a wing tip at the chin, leaning in, the other wing tucked behind, tapping the chin and
   // turning the head slowly as the thought develops.
-  po_thinker: (t, k, down) => {
+  po_thinker: (t, k, down, shape) => {
     const e = envelope(k);
     const up = curve(t, ENTER);
     const tap = ramp(t, 0.8, 1.2) * cycle(t, 3.6, THINK_TAP);
@@ -666,12 +673,12 @@ export const POSES: Record<string, MoveFn> = {
     head(b, e * ramp(t, 0.6, 1.4) * (0.2 + 0.25 * math.sin((t - 0.6) * TAU * 0.11)));
     const pitch = e * (0.12 * up + breathP);
     const roll = e * (-0.04 * up + shift);
-    return frame(b, legs(b, pitch, roll, 0, 0, undefined, [0.12 * e, 0.06 * e, 0.3 * e]), 0, pitch, roll);
+    return frame(b, legs(shape, b, pitch, roll, 0, 0, undefined, [0.12 * e, 0.06 * e, 0.3 * e]), 0, pitch, roll);
   },
 
   // Too cool: turned half away and leaning back, one wing held up by the face like a peace sign,
   // the other on the hip, a relaxed knee, and a slow "'sup" tip of the whole body now and then.
-  po_crossed: (t, k, down) => {
+  po_crossed: (t, k, down, shape) => {
     const e = envelope(k);
     const up = curve(t, ENTER);
     const nod = ramp(t, 1, 1.5) * cycle(t, 4.4, COOL_NOD);
@@ -687,12 +694,12 @@ export const POSES: Record<string, MoveFn> = {
     const pitch = e * (-0.08 * up - 0.06 * nod + breathP);
     const roll = e * -0.06 * up;
     const relax = e * up;
-    return frame(b, legs(b, pitch, roll, yaw, 0, [0.2 * relax, -0.05 * relax, 0.45 * relax], undefined), yaw, pitch, roll);
+    return frame(b, legs(shape, b, pitch, roll, yaw, 0, [0.2 * relax, -0.05 * relax, 0.45 * relax], undefined), yaw, pitch, roll);
   },
 
   // Hero landing: spring up, slam down onto one knee with a wing swept down to the ground and the
   // other out behind, then hold it, breathing hard.
-  po_hero: (t, k, down) => {
+  po_hero: (t, k, down, shape) => {
     const e = envelope(k);
     const drop = curve(t, HERO_DROP);
     const crouch = curve(t, HERO_CROUCH);
@@ -708,7 +715,7 @@ export const POSES: Record<string, MoveFn> = {
     head(b, e * 0.15 * pose);
     const air = drop * e;
     const pitch = e * (0.28 * pose + 0.02 * breath);
-    const lift = legs(b, pitch, 0, 0, e * 0.3 * crouch + 0.02 * (1 + breath) * p, [1.15 * p + 0.4 * air, 0.1 * p, 1.5 * p + 0.7 * air], [-0.4 * p + 0.4 * air, 0.05 * p, 1.75 * p + 0.7 * air]);
+    const lift = legs(shape, b, pitch, 0, 0, e * 0.3 * crouch + 0.02 * (1 + breath) * p, [1.15 * p + 0.4 * air, 0.1 * p, 1.5 * p + 0.7 * air], [-0.4 * p + 0.4 * air, 0.05 * p, 1.75 * p + 0.7 * air]);
     return frame(b, lift + 0.35 * air + 0.05 * p, 0, pitch);
   },
 };

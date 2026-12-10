@@ -560,8 +560,16 @@ function spawnCritter(kind: CritterKind, seed: number, home: Vector3, x: number,
   const fluffy = kind !== 'duck';
   for (const [j, size, at, turn, paint, round] of rig.parts) {
     const p = new Instance('Part');
-    p.Shape = round ? Enum.PartType.Ball : Enum.PartType.Block;
+    // Ball parts are always perfectly round (sized by their smallest side), so a long fleecy
+    // body or an egg-shaped head is a block wearing a sphere mesh instead.
+    const oval = round && (size[0] !== size[1] || size[1] !== size[2]);
+    p.Shape = round && !oval ? Enum.PartType.Ball : Enum.PartType.Block;
     p.Size = new Vector3(size[0], size[1], size[2]);
+    if (oval) {
+      const mesh = new Instance('SpecialMesh');
+      mesh.MeshType = Enum.MeshType.Sphere;
+      mesh.Parent = p;
+    }
     p.Color = colors[paint];
     p.Material = fluffy && (paint === 'coat' || paint === 'neck') ? Enum.Material.Fabric : Enum.Material.SmoothPlastic;
     p.Anchored = true;
@@ -1077,6 +1085,53 @@ function stepSwingers(dt: number, cam: Vector3): void {
   }
 }
 
+
+// ---------------------------------------------------------------- barn doors
+// The home barns' door leaves ("BarnDoor"): the server moves each leaf straight to where it ends
+// up and sets "Open" (round.ts swingDoors); here the swing is played locally, every frame, so it
+// is smooth instead of arriving in network-rate steps. Opening swings out with a little bounce
+// past the stop; closing is a quicker, firm push.
+
+/** Where a leaf sits when open: turned 105 degrees outward about its outer edge (as round.ts). */
+function doorSwung(closed: CFrame, hinge: CFrame, side: number): CFrame {
+  return hinge.mul(CFrame.Angles(0, math.rad(-side * 105), 0)).mul(hinge.Inverse()).mul(closed);
+}
+
+const doorTweens = new Map<BasePart, Tween>();
+
+function addDoor(p: Instance): void {
+  if (!p.IsA('BasePart')) return;
+  // A new barn's doors start with no "Open" at all; being marked shut then is not a swing.
+  let was = p.GetAttribute('Open') === true;
+  p.GetAttributeChangedSignal('Open').Connect(() => {
+    const now = p.GetAttribute('Open') === true;
+    if (now === was) return;
+    was = now;
+    const closed = p.GetAttribute('Closed');
+    const hinge = p.GetAttribute('Hinge');
+    const side = p.GetAttribute('Side');
+    if (!typeIs(closed, 'CFrame') || !typeIs(hinge, 'CFrame') || !typeIs(side, 'number')) return;
+    const open = now;
+    const swung = doorSwung(closed, hinge, side);
+    // Start from wherever a swing already under way has got to; otherwise from the other end
+    // (the server's jump to the end may have landed a moment before this signal).
+    const running = doorTweens.get(p);
+    let from = open ? closed : swung;
+    if (running && running.PlaybackState === Enum.PlaybackState.Playing) {
+      from = p.CFrame;
+      running.Cancel();
+    }
+    p.CFrame = from;
+    const tween = TweenService.Create(
+      p,
+      new TweenInfo(open ? 2.2 : 1.2, open ? Enum.EasingStyle.Back : Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+      { CFrame: open ? swung : closed },
+    );
+    doorTweens.set(p, tween);
+    tween.Play();
+  });
+}
+
 export function startPropFx(): void {
   holder.Parent = Workspace;
   remote('Prop').OnClientEvent.Connect((what: unknown, at: unknown, size: unknown, color: unknown, kind: unknown) => {
@@ -1090,6 +1145,11 @@ export function startPropFx(): void {
   for (const p of CollectionService.GetTagged('Window')) addWindow(p);
   CollectionService.GetInstanceAddedSignal('Lamp').Connect(addLamp);
   CollectionService.GetInstanceAddedSignal('Window').Connect(addWindow);
+  for (const d of CollectionService.GetTagged('BarnDoor')) addDoor(d);
+  CollectionService.GetInstanceAddedSignal('BarnDoor').Connect(addDoor);
+  CollectionService.GetInstanceRemovedSignal('BarnDoor').Connect((d) => {
+    if (d.IsA('BasePart')) doorTweens.delete(d);
+  });
   for (const m of CollectionService.GetTagged('Vane')) addVane(m);
   for (const p of CollectionService.GetTagged('Flag')) addFlag(p);
   CollectionService.GetInstanceAddedSignal('Vane').Connect(addVane);

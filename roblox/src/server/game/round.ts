@@ -1,4 +1,4 @@
-import { CollectionService, Players, RunService, TweenService, Workspace } from '@rbxts/services';
+import { CollectionService, Players, RunService, Workspace } from '@rbxts/services';
 import {
   dropEggs,
   moveCarried,
@@ -353,7 +353,11 @@ export class Rounds {
     return out;
   }
 
-  /** Swing the home barns' doors open or shut (capture the flag). */
+  /**
+   * Swing the home barns' doors open or shut (capture the flag). The server only puts each leaf
+   * where it ends up (so collisions are right straight away) and flags it with "Open"; clients
+   * play the swing themselves (propfx.ts), since a server tween reaches them in choppy steps.
+   */
   private swingDoors(open: boolean): void {
     for (const door of CollectionService.GetTagged('BarnDoor')) {
       if (!door.IsA('BasePart') || !door.IsDescendantOf(Workspace)) continue;
@@ -361,13 +365,12 @@ export class Rounds {
       const hinge = door.GetAttribute('Hinge');
       const side = door.GetAttribute('Side');
       if (!typeIs(closed, 'CFrame') || !typeIs(hinge, 'CFrame') || !typeIs(side, 'number')) continue;
-      // Outward, away from the barn: each leaf turns about its outer edge.
+      if (door.GetAttribute('Open') === open) continue;
+      // Outward, away from the barn: each leaf turns about its outer edge. propfx.ts doorSwung
+      // does the same sum.
       const swung = hinge.mul(CFrame.Angles(0, math.rad(-side * 105), 0)).mul(hinge.Inverse()).mul(closed);
-      TweenService.Create(
-        door,
-        new TweenInfo(open ? 2.2 : 1.2, open ? Enum.EasingStyle.Back : Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-        { CFrame: open ? swung : closed },
-      ).Play();
+      door.CFrame = open ? swung : closed;
+      door.SetAttribute('Open', open);
     }
   }
 

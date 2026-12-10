@@ -1,5 +1,5 @@
 import type { AnimalId } from './animals';
-import { EMOTES, POSES, type MoveFrame } from './emotes';
+import { DEFAULT_LEGS, EMOTES, POSES, type LegShape, type MoveFrame } from './emotes';
 import { Jiggle } from './jiggle';
 
 /**
@@ -386,6 +386,10 @@ export class AnimalRig {
   soft = true;
   private softOn = true;
 
+  /** This animal's leg proportions for the emotes (lift units), measured from the skeleton. */
+  private legShape: LegShape = DEFAULT_LEGS;
+  /** Between the hip joints, relative to the mesh's middle (rest axes, before the mesh's turn). */
+  private hipPivot = Vector3.zero;
   /** Thigh and shin lengths, for folding the legs so the feet stay put when the hips drop. */
   private thighLen = 1;
   private shinLen = 1;
@@ -487,6 +491,21 @@ export class AnimalRig {
       this.thighLen = hip.sub(knee).Magnitude;
       this.shinLen = knee.sub(ankle).Magnitude;
       this.legLength = this.thighLen + this.shinLen;
+      // The emotes plant feet and knees from these, in their units (0.4 x the mesh's height),
+      // seen from the side (forward is -Z).
+      const unit = 0.4 * mesh.Size.Y;
+      const th = knee.sub(hip);
+      const sh = ankle.sub(knee);
+      const otherHip = this.restPos.get('RightUpLeg') ?? hip.mul(new Vector3(-1, 1, 1));
+      this.legShape = {
+        thigh: math.sqrt(th.Y * th.Y + th.Z * th.Z) / unit,
+        thighRest: math.atan2(-th.Z, -th.Y),
+        shin: math.sqrt(sh.Y * sh.Y + sh.Z * sh.Z) / unit,
+        shinRest: math.atan2(-sh.Z, -sh.Y),
+        sole: math.max(0, ankle.Y + mesh.Size.Y / 2) / unit,
+        hipOut: math.abs(hip.X - otherHip.X) / 2 / unit,
+      };
+      this.hipPivot = restBody.Rotation.mul(hip.add(otherHip).div(2));
     }
   }
 
@@ -597,13 +616,14 @@ export class AnimalRig {
     if (this.emoteId !== undefined) {
       const e = EMOTES[this.emoteId];
       const fadeOut = math.clamp((e.seconds - this.emoteT) * 3, 0, 1);
-      return (this.lastMove = e.fn(this.emoteT, this.wMove * fadeOut, s.armDown));
+      return (this.lastMove = e.fn(this.emoteT, this.wMove * fadeOut, s.armDown, this.legShape));
     }
-    if (this.poseId !== undefined) return (this.lastMove = POSES[this.poseId](this.poseT, this.wMove, s.armDown));
-    // Fading out after an emote was cut short: the last frame, eased back to nothing.
+    if (this.poseId !== undefined) return (this.lastMove = POSES[this.poseId](this.poseT, this.wMove, s.armDown, this.legShape));
+    // Fading out after an emote was cut short: the last frame, eased back to nothing. The blend
+    // falls fastest at its start, so it's reshaped to leave the frozen frame gently.
     const last = this.lastMove;
     if (!last) return undefined;
-    const k = this.wMove;
+    const k = smooth(this.wMove);
     return {
       bones: last.bones.map(([n, c]) => [n, I.Lerp(c, k)] as [string, CFrame]),
       lift: last.lift * k,
@@ -844,6 +864,8 @@ export class AnimalRig {
       this.pose.set(name, I);
     }
     const add = (name: BoneName, cf: CFrame) => this.pose.set(name, this.pose.get(name)!.mul(cf));
+    /** Turn a bone after everything else on it: about the mesh's axes where the bone now points. */
+    const pre_ = (name: BoneName, cf: CFrame) => this.pose.set(name, cf.mul(this.pose.get(name)!));
 
     // Idle variations, picked at random while standing still. They fade in and out, so moving
     // off in the middle of one eases out of it instead of snapping. They also make way for emotes
@@ -914,22 +936,14 @@ export class AnimalRig {
     const hr = this.hitRoll.step(dt);
     const rootYaw = input.rootYaw;
     const mv = this.moveFrame(dt, input.dead || speed > 3 || move !== Move.Walk);
-    // Emotes and poses never bend the trunk or nod the head: the faces are skinned across the
-    // spine, neck, head and shoulders, so bending any of them squashes the face. A lean or bow
-    // asked of the spine tips the whole body instead; the head may only turn.
-    let leanX = 0;
-    let leanY = 0;
-    let leanZ = 0;
+    // Emotes and poses lean by tipping the whole body (pitch, roll, yaw below) and only turn
+    // the head, which the end of this step enforces; the trunk and shoulders are never theirs to
+    // bend (the faces are skinned to them), so any such bone in a frame is ignored.
     const limbs: [string, CFrame][] = [];
     if (mv)
       for (const [name, cf] of mv.bones) {
-        const [x, y, z] = cf.ToEulerAnglesYXZ();
-        if (name === 'Hips' || name === 'Spine' || name === 'Spine01' || name === 'Spine02') {
-          leanX += x * 0.6;
-          leanY += y * 0.6;
-          leanZ += z * 0.6;
-        } else if (name === 'neck' || name === 'Head') limbs.push([name, ry(y)]);
-        else if (!name.find('Shoulder')[0]) limbs.push([name, cf]);
+        if (name === 'Hips' || name.sub(1, 5) === 'Spine' || name.find('Shoulder')[0] !== undefined) continue;
+        limbs.push([name, cf]);
       }
     const pos = this.restBody.Position.add(
       new Vector3(
@@ -951,7 +965,9 @@ export class AnimalRig {
       .mul(rx(this.pitch + hp * 0.04 + deathPitch + tumble + this.brace * 0.25))
       .mul(rz(this.roll + hr * 0.04 + deathRoll))
       .mul(tip)
-      .mul(mv ? ry(mv.yaw + leanY).mul(rx(-mv.pitch + math.clamp(leanX, -0.5, 0.5))).mul(rz(mv.roll + math.clamp(leanZ, -0.3, 0.3))) : I)
+      // Emote and pose leans tip about the hips, so the thighs (emotes.ts legs) can undo them and
+      // keep the feet where they stood.
+      .mul(mv ? new CFrame(this.hipPivot).mul(ry(mv.yaw)).mul(rx(-mv.pitch)).mul(rz(mv.roll)).mul(new CFrame(this.hipPivot.mul(-1))) : I)
       .mul(this.restBody.Rotation);
 
     // ---- bones ----------------------------------------------------------------------------
@@ -993,8 +1009,9 @@ export class AnimalRig {
         // pushes off (tipping toes-down there dug them into the ground).
         const pitch = swing * -dir.Z;
         add(`${pre}Foot` as BoneName, rx(s.knee * 0.4 * lift - (pitch < 0 ? pitch : pitch * 0.3)));
-        // Arms swing against the leg on their side; the chicken flaps instead.
-        add(`${pre}Arm` as BoneName, rx(-s.armSwing * g * math.sin(ph)));
+        // Arms swing against the leg on their side; the chicken flaps instead. The swing turns
+        // the hanging arm forward and back (turned first, it only twisted along its length).
+        pre_(`${pre}Arm` as BoneName, rx(-s.armSwing * g * math.sin(ph)));
         if (s.flap > 0) add(`${pre}Arm` as BoneName, rz(side * s.flap * g * math.max(0, math.sin(this.phase * 2))));
       }
       const hipRoll = s.sway * g * math.sin(this.phase);
@@ -1042,7 +1059,8 @@ export class AnimalRig {
         const kick = math.sin(t * 5 + side) * 0.15 * hover;
         add(`${pre}UpLeg` as BoneName, rx(w * (0.7 - trail * 1.0 + kick)));
         add(`${pre}Leg` as BoneName, rx(-w * (1.0 - trail * 0.6)));
-        add(`${pre}Arm` as BoneName, rz(side * w * (0.55 + math.sin(t * 3 + side) * 0.12 * hover)).mul(rx(-0.35 * w)));
+        add(`${pre}Arm` as BoneName, rz(side * w * (0.55 + math.sin(t * 3 + side) * 0.12 * hover)));
+        pre_(`${pre}Arm` as BoneName, rx(-0.35 * w)); // swept back a little, as a real swing
       }
       add('Spine01', rx(w * 0.15 * trail));
     }

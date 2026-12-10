@@ -46,6 +46,17 @@ export class Builder {
     }
     p.Anchored = true;
     p.Size = size.mul(this.s);
+    // Ball parts are always perfectly round (Roblox sizes them by their smallest side), so an
+    // oval one (a tree crown, a dome, a snow cap) keeps that round ball for collisions and wears
+    // a sphere mesh stretched to the size asked for.
+    if (kind === 'Ball' && (size.X !== size.Y || size.Y !== size.Z)) {
+      const r = math.min(size.X, size.Y, size.Z);
+      p.Size = Vector3.one.mul(r * this.s);
+      const mesh = new Instance('SpecialMesh');
+      mesh.MeshType = Enum.MeshType.Sphere;
+      mesh.Scale = size.div(r);
+      mesh.Parent = p;
+    }
     const scaled = new CFrame(offset.Position.mul(this.s)).mul(offset.Rotation);
     p.CFrame = this.origin.mul(scaled);
     p.Color = color;
@@ -59,3 +70,17 @@ export class Builder {
 
 export const UP = CFrame.Angles(0, 0, math.pi / 2); // cylinders run along X; this stands them up
 
+/**
+ * Shape `p` as a ball of `size`: Ball parts are always perfectly round, so an oval one keeps a
+ * round ball (its smallest side) for collisions and wears a sphere mesh stretched to `size`.
+ */
+export function ovalBall(p: Part, size: Vector3): void {
+  p.Shape = Enum.PartType.Ball;
+  const r = math.min(size.X, size.Y, size.Z);
+  p.Size = Vector3.one.mul(r);
+  if (size.X === size.Y && size.Y === size.Z) return;
+  const mesh = new Instance('SpecialMesh');
+  mesh.MeshType = Enum.MeshType.Sphere;
+  mesh.Scale = size.div(r);
+  mesh.Parent = p;
+}
