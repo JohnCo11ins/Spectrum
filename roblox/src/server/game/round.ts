@@ -198,6 +198,7 @@ export class Rounds {
 
   private spawn(player: Player): void {
     const serial = this.roundSerial;
+    player.SetAttribute('KnockedOutBy', undefined);
     task.spawn(() => {
       const at = this.spawnSpot(player);
       this.guard.grace(player, 3);
@@ -217,6 +218,8 @@ export class Rounds {
       typeIs(by, 'number') && typeIs(at, 'number') && os.clock() - at < CREDIT_SECONDS;
     const attacker = credited ? (by as number) : -1;
     player.SetAttribute('LastAttacker', undefined);
+    // For the victim's kill cam.
+    player.SetAttribute('KnockedOutBy', attacker);
     this.handleEggEvents(dropEggs(this.eggs, player.UserId));
     if (this.match.phase === 'live')
       this.handleMatchEvents(this.match.knockout(attacker, player.UserId));

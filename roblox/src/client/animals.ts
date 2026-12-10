@@ -221,6 +221,11 @@ function track(character: Model): void {
   });
 }
 
+/** Have this animal celebrate (the kill cam shows the victim their attacker cheering). */
+export function cheer(character: Model): void {
+  tracked.get(character)?.rig.cheer();
+}
+
 function trackedFor(userId: unknown): Tracked | undefined {
   if (!typeIs(userId, 'number')) return undefined;
   const c = Players.GetPlayerByUserId(userId)?.Character;

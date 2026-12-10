@@ -62,7 +62,8 @@ export function remote(name: RemoteName): RemoteEvent {
  *   winner (string, set when the match ends)
  * Character attributes AimPitch (radians), Move (0 walk, 1 jet, 2 slide, 3 air) and Weapon come from
  * the owner's Pose reports, so every client can animate every animal the same way.
- * Player attributes: Animal (AnimalId), Team (number), Score, Knockouts, Energy (0..1, set by
+ * Player attributes: Animal (AnimalId), Team (number), Score, Knockouts, KnockedOutBy (attacker's
+ * UserId or -1, set on a knockout and cleared on respawn, for the kill cam), Energy (0..1, set by
  * the client for its own HUD only), Place.
  */
 export const STATE = 'MatchState';

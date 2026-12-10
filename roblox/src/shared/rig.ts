@@ -139,6 +139,8 @@ const STYLE: Record<AnimalId, Style> = {
   },
 };
 
+const CHEER_SECONDS = 2.4;
+
 const BONES = [
   'Hips',
   'Spine02',
@@ -323,6 +325,7 @@ export class AnimalRig {
   private hipDrop = 0;
   private brace = 0;
   private swapT = 0;
+  private cheerT = 0;
   private hurt = 0;
   private spawnT = 0;
 
@@ -354,6 +357,11 @@ export class AnimalRig {
   /** Changed weapon: a quick holster-and-draw with the arms. */
   swap(): void {
     this.swapT = 0.45;
+  }
+
+  /** Celebrating a knockout (seen in the victim's kill cam): arms up, pumping, chest out. */
+  cheer(): void {
+    this.cheerT = CHEER_SECONDS;
   }
 
   reload(seconds: number): void {
@@ -764,6 +772,21 @@ export class AnimalRig {
         add(`${pre}ForeArm` as BoneName, ry(-side * env * 0.6));
       }
       add('Head', rx(-env * 0.35));
+    }
+
+    if (this.cheerT > 0) {
+      this.cheerT -= dt;
+      const p = 1 - this.cheerT / CHEER_SECONDS;
+      const env = math.clamp(math.min(p * 6, (1 - p) * 4), 0, 1);
+      const pump = math.max(0, math.sin(p * TAU * 4)) * env;
+      for (const side of [-1, 1]) {
+        const pre = side < 0 ? 'Left' : 'Right';
+        add(`${pre}Arm` as BoneName, rz(side * env * (s.armDown + 1.1 + pump * 0.35)));
+        add(`${pre}ForeArm` as BoneName, rz(side * env * 0.3));
+      }
+      add('Spine01', rx(-0.18 * env));
+      add('neck', rx(-0.15 * env - pump * 0.12));
+      add('Head', rx(-0.1 * env));
     }
 
     // Knocked out: limbs go stiff, the chicken's feet point up and twitch.

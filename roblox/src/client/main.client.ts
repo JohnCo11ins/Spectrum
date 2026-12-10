@@ -4,6 +4,7 @@ import { startShowcase } from './showcase';
 import { startTags } from './tags';
 import { startController } from './controller';
 import { startHud } from './hud';
+import { startKillCam } from './killcam';
 import { startWeapons } from './weapons';
 
 // Cluckstorm client.
@@ -15,6 +16,7 @@ startShowcase();
 startTags();
 startWeapons();
 startHud();
+startKillCam();
 
 // Windmill blades turn locally: smooth, and nothing to replicate. Each "Spin" model pivots on
 // its hub, whose X axis is the axle.
