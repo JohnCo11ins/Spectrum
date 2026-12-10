@@ -603,7 +603,9 @@ export function startHud(): void {
       ? `${math.floor(moveStatus.speed)} studs/s${moveStatus.sliding ? '  sliding' : ''}`
       : '';
     const w = WEAPONS[weaponStatus.current];
-    weaponName.Text = `${w.displayName}  [1/2]`;
+    const slot = weaponStatus.slots.indexOf(w.id) + 1;
+    const spinning = w.spinUp !== undefined && weaponStatus.spin < 1 && weaponStatus.spin > 0 ? '  spinning up…' : '';
+    weaponName.Text = `${w.displayName}  [${slot}/${weaponStatus.slots.size()}]${spinning}`;
     ammo.Text = weaponStatus.reloading.get(w.id)
       ? 'Reloading…'
       : `${weaponStatus.ammo.get(w.id) ?? 0} / ${w.magazine}`;

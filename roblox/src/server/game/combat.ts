@@ -1,10 +1,13 @@
 import { Players, Workspace } from '@rbxts/services';
 import { ANIMALS } from 'shared/animals';
-import { GRAVITY } from 'shared/movement';
+import { bounceOff, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
 import { remote } from 'shared/net';
 import {
+  DEFAULT_LOADOUT,
+  LOADOUT_SIZE,
   WEAPONS,
   damageTo,
+  isWeaponId,
   knockbackAt,
   splashAt,
   type WeaponDef,
@@ -14,21 +17,21 @@ import { animalOf } from './characters';
 
 /**
  * Server-side weapons. Clients ask to fire; the server checks the request (alive, rate, ammo,
- * a muzzle near the animal), simulates the projectile itself with raycasts, and decides hits,
- * damage and knockback. Clients draw the projectile from the broadcast, so everyone sees the
- * same shots; the shooter draws theirs at once and ignores its own echo.
+ * a weapon they carry, a muzzle near the animal), then either flies the projectile itself with
+ * raycasts or traces the hitscan line at once, and decides hits, damage, healing and knockback.
+ * Clients draw the shots from the broadcasts, so everyone sees the same thing; the shooter draws
+ * theirs at once and ignores its own echo.
  */
-interface Shot {
+interface Shot extends Flight {
   shooter: Player;
   def: WeaponDef;
   id: WeaponId;
-  origin: Vector3;
-  dir: Vector3;
-  t: number;
-  pos: Vector3;
+  /** The animal a homing shot is chasing. */
+  target?: Player;
 }
 
 interface Arsenal {
+  loadout: WeaponId[];
   mag: Map<WeaponId, number>;
   nextFire: number;
   reloadingUntil: number;
@@ -38,18 +41,34 @@ interface Arsenal {
 export interface CombatRules {
   /** May `attacker` hurt `victim` right now (live phase, not a teammate)? Self is asked too. */
   canHurt: (attacker: Player, victim: Player) => boolean;
+  /** Is `other` on `player`'s team (for healing)? Never true for oneself. */
+  isAlly: (player: Player, other: Player) => boolean;
   /** `player` was just sent knockback. */
   knocked: (player: Player) => void;
+  /** `player` changed their loadout: may they have it straight away (in base, before the start)? */
+  rearmNow: (player: Player) => boolean;
 }
 
 const SELF_DAMAGE = 0.5;
 /** Seconds after a hit during which a knockout still credits the attacker. */
 export const CREDIT_SECONDS = 8;
 
+/** The weapons a player has chosen (Loadout attribute, "A,B"), checked and filled in. */
+export function loadoutOf(player: Player): WeaponId[] {
+  const raw = player.GetAttribute('Loadout');
+  const out: WeaponId[] = [];
+  if (typeIs(raw, 'string'))
+    for (const part of raw.split(',')) if (isWeaponId(part) && !out.includes(part)) out.push(part);
+  for (const d of DEFAULT_LOADOUT) if (out.size() < LOADOUT_SIZE && !out.includes(d)) out.push(d);
+  while (out.size() > LOADOUT_SIZE) out.pop();
+  return out;
+}
+
 export class Combat {
   private shots: Shot[] = [];
   private arsenals = new Map<Player, Arsenal>();
   private readonly projectileRemote = remote('Projectile');
+  private readonly tracerRemote = remote('Tracer');
   private readonly explosionRemote = remote('Explosion');
   private readonly hitRemote = remote('Hit');
   private readonly knockRemote = remote('Knockback');
@@ -60,20 +79,25 @@ export class Combat {
       this.onFire(player, weapon, origin, direction),
     );
     remote('Reload').OnServerEvent.Connect((player, weapon) => {
-      if (typeIs(weapon, 'string') && (weapon === 'EggLauncher' || weapon === 'CornPopper'))
-        this.startReload(player, weapon);
+      const a = this.arsenals.get(player);
+      if (isWeaponId(weapon) && a && a.loadout.includes(weapon)) this.startReload(player, weapon);
+    });
+    remote('Loadout').OnServerEvent.Connect((player, a, b) => {
+      if (!isWeaponId(a) || !isWeaponId(b) || a === b) return;
+      player.SetAttribute('Loadout', `${a},${b}`);
+      if (this.rules.rearmNow(player)) this.rearm(player);
     });
     Players.PlayerRemoving.Connect((p) => this.arsenals.delete(p));
   }
 
-  /** Full magazines, e.g. on spawn. */
+  /** The chosen loadout with full magazines, e.g. on spawn. */
   rearm(player: Player): void {
+    const loadout = loadoutOf(player);
     const mag = new Map<WeaponId, number>();
-    mag.set('EggLauncher', WEAPONS.EggLauncher.magazine);
-    mag.set('CornPopper', WEAPONS.CornPopper.magazine);
-    this.arsenals.set(player, { mag, nextFire: 0, reloadingUntil: 0 });
-    this.ammoRemote.FireClient(player, 'EggLauncher', WEAPONS.EggLauncher.magazine, false);
-    this.ammoRemote.FireClient(player, 'CornPopper', WEAPONS.CornPopper.magazine, false);
+    for (const id of loadout) mag.set(id, WEAPONS[id].magazine);
+    this.arsenals.set(player, { loadout, mag, nextFire: 0, reloadingUntil: 0 });
+    player.SetAttribute('Armed', loadout.join(','));
+    for (const id of loadout) this.ammoRemote.FireClient(player, id, WEAPONS[id].magazine, false);
   }
 
   clear(): void {
@@ -91,15 +115,13 @@ export class Combat {
   }
 
   private onFire(player: Player, weapon: unknown, origin: unknown, direction: unknown): void {
-    if (!typeIs(weapon, 'string') || !typeIs(origin, 'Vector3') || !typeIs(direction, 'Vector3'))
-      return;
-    if (weapon !== 'EggLauncher' && weapon !== 'CornPopper') return;
-    const id: WeaponId = weapon;
+    if (!isWeaponId(weapon) || !typeIs(origin, 'Vector3') || !typeIs(direction, 'Vector3')) return;
+    const id = weapon;
     const def = WEAPONS[id];
     const a = this.arsenals.get(player);
     const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     const hum = player.Character?.FindFirstChildOfClass('Humanoid');
-    if (!a || !root || !hum || hum.Health <= 0) return;
+    if (!a || !root || !hum || hum.Health <= 0 || !a.loadout.includes(id)) return;
     if (direction.Magnitude < 0.5 || direction.Magnitude > 1.5) return;
     if (origin.sub(root.Position).Magnitude > 14) return;
     const now = os.clock();
@@ -111,20 +133,90 @@ export class Combat {
       this.startReload(player, id);
       return;
     }
-    a.mag.set(id, left - 1);
     a.nextFire = math.max(now, a.nextFire) + def.fireInterval;
-    this.ammoRemote.FireClient(player, id, left - 1, false);
-    if (left - 1 <= 0) this.startReload(player, id);
-
-    let dir = direction.Unit;
-    if (def.spread > 0) {
-      const s = math.rad(def.spread);
-      dir = CFrame.lookAt(Vector3.zero, dir).mul(
-        CFrame.Angles((math.random() - 0.5) * s, (math.random() - 0.5) * s, 0),
-      ).LookVector;
+    const dir = direction.Unit;
+    const shots = math.min(def.burst ?? 1, left);
+    this.spend(player, a, id, shots);
+    for (let i = 0; i < shots; i++) {
+      if (i === 0) this.shoot(player, def, origin, dir);
+      else
+        task.delay(i * (def.burstGap ?? 0.1), () => {
+          // Later rounds of a burst leave from wherever the animal is by then.
+          const r = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+          const h = player.Character?.FindFirstChildOfClass('Humanoid');
+          if (r && h && h.Health > 0) this.shoot(player, def, origin.add(r.Position.sub(root.Position)), dir);
+        });
     }
-    this.shots.push({ shooter: player, def, id, origin, dir, t: 0, pos: origin });
-    this.projectileRemote.FireAllClients(player.UserId, id, origin, dir);
+  }
+
+  private spend(player: Player, a: Arsenal, id: WeaponId, n: number): void {
+    const left = (a.mag.get(id) ?? 0) - n;
+    a.mag.set(id, left);
+    this.ammoRemote.FireClient(player, id, left, false);
+    if (left <= 0) this.startReload(player, id);
+  }
+
+  private shoot(player: Player, def: WeaponDef, origin: Vector3, dir: Vector3): void {
+    if (def.mode === 'projectile') {
+      const d = spreadDir(dir, def.spread);
+      const target = def.homing !== undefined ? this.lockOn(player, def, origin, d) : undefined;
+      this.shots.push({ shooter: player, def, id: def.id, pos: origin, vel: d.mul(def.projectileSpeed), t: 0, target });
+      this.projectileRemote.FireAllClients(player.UserId, def.id, origin, d, target?.UserId ?? 0);
+      return;
+    }
+    // Hitscan and beams: trace every pellet now, then deal each animal its share at once.
+    const skip: Instance[] = player.Character ? [player.Character] : [];
+    const stops: Vector3[] = [];
+    const struck = new Map<Player, { n: number; at: Vector3 }>();
+    for (let i = 0; i < (def.pellets ?? 1); i++) {
+      const tr = traceLine(origin, spreadDir(dir, def.spread), def, skip);
+      stops.push(tr.stop);
+      for (const h of tr.hits) {
+        const victim = Players.GetPlayerFromCharacter(h.model);
+        if (!victim) continue;
+        const prev = struck.get(victim);
+        struck.set(victim, { n: (prev?.n ?? 0) + 1, at: prev?.at ?? h.at });
+      }
+    }
+    this.tracerRemote.FireAllClients(player.UserId, def.id, origin, stops);
+    for (const [victim, s] of struck) {
+      if (def.heal !== undefined && this.rules.isAlly(player, victim)) {
+        this.healOne(player, victim, def.heal * s.n, s.at);
+        continue;
+      }
+      const amount = def.directDamage * (def.once ? 1 : s.n);
+      if (amount > 0) this.hurt(player, victim, amount, def, dir, s.at);
+    }
+  }
+
+  /** The enemy a homing shot locks onto: the one nearest the aim, inside the cone and reach. */
+  private lockOn(player: Player, def: WeaponDef, origin: Vector3, dir: Vector3): Player | undefined {
+    let best: Player | undefined;
+    let bestAngle = math.rad(def.lockCone ?? 15);
+    for (const p of Players.GetPlayers()) {
+      if (p === player || !this.rules.canHurt(player, p)) continue;
+      const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      const hum = p.Character?.FindFirstChildOfClass('Humanoid');
+      if (!root || !hum || hum.Health <= 0) continue;
+      const to = root.Position.sub(origin);
+      if (to.Magnitude > (def.lockRange ?? 200)) continue;
+      const angle = math.acos(math.clamp(to.Unit.Dot(dir), -1, 1));
+      if (angle < bestAngle) {
+        best = p;
+        bestAngle = angle;
+      }
+    }
+    return best;
+  }
+
+  private healOne(healer: Player, ally: Player, amount: number, at: Vector3): void {
+    const hum = ally.Character?.FindFirstChildOfClass('Humanoid');
+    if (!hum || hum.Health <= 0 || hum.Health >= hum.MaxHealth) return;
+    const gain = math.min(amount, hum.MaxHealth - hum.Health);
+    hum.Health += gain;
+    const args = [healer.UserId, ally.UserId, math.floor(gain + 0.5), 'heal', false, at, 'energy'] as const;
+    this.hitRemote.FireClient(healer, ...args);
+    this.hitRemote.FireClient(ally, ...args);
   }
 
   step(dt: number): void {
@@ -140,30 +232,27 @@ export class Combat {
 
     const keep: Shot[] = [];
     for (const s of this.shots) {
-      const t = s.t + dt;
-      const g = GRAVITY * s.def.gravityScale;
-      const ahead = s.origin
-        .add(s.dir.mul(s.def.projectileSpeed * t))
-        .sub(new Vector3(0, 0.5 * g * t * t, 0));
       const params = new RaycastParams();
-      const ignore: Instance[] = [];
-      if (s.shooter.Character) ignore.push(s.shooter.Character);
-      params.FilterDescendantsInstances = ignore;
+      params.FilterDescendantsInstances = s.shooter.Character ? [s.shooter.Character] : [];
       params.FilterType = Enum.RaycastFilterType.Exclude;
-      const hit = Workspace.Raycast(s.pos, ahead.sub(s.pos), params);
+      const chase = s.target?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      const hit = flyStep(s, s.def, dt, params, chase?.Position);
       if (hit) {
         const victim = this.playerFromPart(hit.Instance);
+        if (!victim && s.def.bounce !== undefined && s.t < s.def.lifetime) {
+          bounceOff(s, hit, s.def);
+          keep.push(s);
+          continue;
+        }
         if (victim && s.def.directDamage > 0)
-          this.hurt(s.shooter, victim, s.def.directDamage, s.def, s.dir, hit.Position);
+          this.hurt(s.shooter, victim, s.def.directDamage, s.def, s.vel.Unit, hit.Position);
         if (s.def.splashRadius > 0) this.explode(hit.Position, s);
         continue;
       }
-      if (t >= s.def.lifetime) {
-        if (s.def.splashRadius > 0) this.explode(ahead, s);
+      if (s.t >= s.def.lifetime) {
+        if (s.def.splashRadius > 0) this.explode(s.pos, s);
         continue;
       }
-      s.t = t;
-      s.pos = ahead;
       keep.push(s);
     }
     this.shots = keep;

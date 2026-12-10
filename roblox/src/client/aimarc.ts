@@ -1,6 +1,6 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { GRAVITY } from 'shared/movement';
-import { WEAPONS } from 'shared/weapons';
+import { WEAPONS, type WeaponDef } from 'shared/weapons';
 import { pickerStatus } from './pickerStage';
 import { aimRay, weaponStatus } from './weapons';
 
@@ -15,6 +15,10 @@ const STEP = 0.06; // seconds of flight between dots
 const ZOOM_FOV = 56;
 
 const player = Players.LocalPlayer;
+
+/** Lobbed exploding weapons get the arc; they and the railgun get the zoom. */
+const lobbed = (def: WeaponDef) => def.gravityScale > 0 && def.splashRadius > 0;
+const zooms = (def: WeaponDef) => lobbed(def) || def.id === 'PeaRailgun';
 
 function dot(): Part {
   const p = new Instance('Part');
@@ -66,7 +70,7 @@ export function startAimArc(): void {
       UserInputService.IsMouseButtonPressed(Enum.UserInputType.MouseButton2) ||
       UserInputService.IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL1);
     const aiming =
-      held && !pickerStatus.open && weaponStatus.current === 'EggLauncher' && hum !== undefined && hum.Health > 0;
+      held && !pickerStatus.open && zooms(WEAPONS[weaponStatus.current]) && hum !== undefined && hum.Health > 0;
 
     // A gentle zoom while aiming, eased in and out. The picker owns the camera while it's open.
     if (cam && !pickerStatus.open) {
@@ -74,18 +78,18 @@ export function startAimArc(): void {
       zoom = math.clamp(zoom + (aiming ? dt : -dt) * 6, 0, 1);
       if (baseFov !== undefined) {
         const e = zoom * zoom * (3 - 2 * zoom);
-        cam.FieldOfView = baseFov + (ZOOM_FOV - baseFov) * e;
+        cam.FieldOfView = baseFov + ((weaponStatus.current === 'PeaRailgun' ? 30 : ZOOM_FOV) - baseFov) * e;
         if (zoom === 0) baseFov = undefined;
       }
     }
 
-    const aim = aiming ? aimRay() : undefined;
+    const aim = aiming && lobbed(WEAPONS[weaponStatus.current]) ? aimRay() : undefined;
     if (!aim || !cam) {
       folder.Parent = undefined;
       return;
     }
     folder.Parent = cam;
-    const def = WEAPONS.EggLauncher;
+    const def = WEAPONS[weaponStatus.current];
     const params = new RaycastParams();
     params.FilterType = Enum.RaycastFilterType.Exclude;
     params.FilterDescendantsInstances = player.Character ? [player.Character, cam] : [cam];

@@ -135,6 +135,10 @@ export class CombatFeedback {
     remote('Hit').OnClientEvent.Connect(
       (attacker: unknown, victim: unknown, damage: unknown, kind: unknown, ko: unknown, at: unknown, dtype: unknown) => {
         if (attacker !== player.UserId || victim === player.UserId || !typeIs(damage, 'number')) return;
+        if (kind === 'heal') {
+          if (typeIs(at, 'Vector3') && damage > 0) this.float(at, damage, false, false, false, true);
+          return;
+        }
         const direct = kind === 'direct';
         this.hit(direct, ko === true);
         if (typeIs(at, 'Vector3') && damage > 0) this.float(at, damage, direct, ko === true, dtype === 'explosive');
@@ -152,7 +156,7 @@ export class CombatFeedback {
   }
 
   /** A damage number popping up where the hit landed. */
-  private float(at: Vector3, damage: number, direct: boolean, ko: boolean, egg: boolean): void {
+  private float(at: Vector3, damage: number, direct: boolean, ko: boolean, egg: boolean, heal = false): void {
     let n = this.pool.pop();
     if (!n) {
       // Drawn on the screen layer at the hit's projected spot, so it stays crisp at any range.
@@ -167,8 +171,8 @@ export class CombatFeedback {
       text.Parent = this.layer;
       n = { text, t: 0, life: 0.9, rise: 0, drift: 0, base: at, scale: 1 };
     }
-    n.text.Text = ko ? `${damage}  KO!` : `${damage}`;
-    n.text.TextColor3 = ko ? KO_RED : egg ? EGG_ORANGE : POP_YELLOW;
+    n.text.Text = heal ? `+${damage}` : ko ? `${damage}  KO!` : `${damage}`;
+    n.text.TextColor3 = heal ? Color3.fromRGB(120, 230, 110) : ko ? KO_RED : egg ? EGG_ORANGE : POP_YELLOW;
     n.scale = ko ? 1.3 : direct ? 1.1 : 0.8;
     n.t = 0;
     n.life = ko ? 1.3 : 0.9;
@@ -181,14 +185,16 @@ export class CombatFeedback {
 
   /** The Corn Popper kicks its ticks out a little each shot. */
   fired(id: WeaponId): void {
-    if (id === 'CornPopper') this.kick = math.min(1, this.kick + 0.25);
+    if (WEAPONS[id].auto) this.kick = math.min(1, this.kick + 0.25);
     else this.kick = 1;
   }
 
   step(dt: number, weapon: WeaponId, visible: boolean): void {
     this.root.Visible = visible;
     this.layer.Enabled = this.gui.Enabled;
-    const egg = weapon === 'EggLauncher';
+    const def = WEAPONS[weapon];
+    // Lobbed and exploding shots get the ring; everything else the spread ticks.
+    const egg = def.mode === 'projectile' && def.splashRadius > 0;
     // Pixels per degree at the current field of view, so the ticks sit at the real spread.
     const cam = Workspace.CurrentCamera;
     const pxPerDeg = cam ? cam.ViewportSize.Y / cam.FieldOfView : 10;
@@ -197,7 +203,9 @@ export class CombatFeedback {
     this.ring.Visible = egg;
     const ringSize = 26 + this.kick * 10 + move * 6;
     this.ring.Size = new UDim2(0, ringSize, 0, ringSize);
-    const gap = WEAPONS.CornPopper.spread * pxPerDeg + 4 + move * 10 + this.kick * 10;
+    // The Corn Popper keeps the gap it was tuned with; wider weapons show their real cone.
+    const spread = weapon === 'CornPopper' ? def.spread : def.spread / 2;
+    const gap = spread * pxPerDeg + 4 + move * 10 + this.kick * 10;
     const offsets = [new Vector2(0, -gap), new Vector2(gap, 0), new Vector2(0, gap), new Vector2(-gap, 0)];
     this.ticks.forEach((t, i) => {
       t.Visible = !egg;

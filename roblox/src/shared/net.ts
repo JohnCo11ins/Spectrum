@@ -9,8 +9,10 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Fire(weapon: WeaponId, origin: Vector3, direction: Vector3)
  *   Reload()
  *   Pose(aimPitch: number, move: number, weapon: WeaponId)    (about 10 times a second)
+ *   Loadout(first: WeaponId, second: WeaponId)
  * Server to client:
- *   Projectile(shooter: number, weapon: WeaponId, origin: Vector3, direction: Vector3)
+ *   Projectile(shooter: number, weapon: WeaponId, origin: Vector3, direction: Vector3, target: number)
+ *   Tracer(shooter: number, weapon: WeaponId, origin: Vector3, stops: Vector3[])  (hitscan lines)
  *   Explosion(position: Vector3, weapon: WeaponId)
  *   Hit(attacker: number, victim: number, damage: number)      (attacker and victim only)
  *   Knockback(velocity: Vector3)                              (to the animal knocked back)
@@ -28,6 +30,8 @@ export const REMOTES = [
   'Feed',
   'Ammo',
   'Pose',
+  'Loadout',
+  'Tracer',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

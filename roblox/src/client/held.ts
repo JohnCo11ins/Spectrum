@@ -1,6 +1,6 @@
 import { Players, ReplicatedStorage } from '@rbxts/services';
 import type { AnimalRig, HeldWeapon } from 'shared/rig';
-import { WEAPON_ART, WEAPON_HOLD, WEAPON_SKINS, type WeaponId, type WeaponSkinId } from 'shared/weapons';
+import { WEAPON_ART, WEAPON_HOLD, WEAPON_SKINS, WEAPON_TINT, type WeaponId, type WeaponSkinId } from 'shared/weapons';
 
 /**
  * The weapon an animal carries, drawn on this client from the painted models in
@@ -29,7 +29,10 @@ export class HeldProp {
     if (!this.part || (!force && id === this.skin)) return;
     this.skin = id;
     const [r, g, b] = WEAPON_SKINS[id as WeaponSkinId].tint;
-    for (const d of this.part.GetDescendants()) if (d.IsA('SurfaceAppearance')) d.Color = Color3.fromRGB(r, g, b);
+    // A weapon borrowing another's model wears its own tint under the skin.
+    const [tr, tg, tb] = (this.id && WEAPON_TINT[this.id]) || [255, 255, 255];
+    const c = Color3.fromRGB((r * tr) / 255, (g * tg) / 255, (b * tb) / 255);
+    for (const d of this.part.GetDescendants()) if (d.IsA('SurfaceAppearance')) d.Color = c;
   }
 
   /** Switch to this weapon (or none). Waits quietly if the models aren't ready yet. */

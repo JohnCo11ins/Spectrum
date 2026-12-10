@@ -3,7 +3,43 @@ import type { AnimalDef } from './animals';
 /** Damage types: each animal takes a different share of each (see animals.ts). */
 export type DamageType = 'explosive' | 'bullet' | 'energy';
 
-export type WeaponId = 'EggLauncher' | 'CornPopper';
+export type WeaponId =
+  | 'EggLauncher'
+  | 'CornPopper'
+  | 'Thresher'
+  | 'PeaRailgun'
+  | 'TurnipSeeker'
+  | 'PumpkinLobber'
+  | 'BigThump'
+  | 'ChiliSizzler'
+  | 'SunflowerPip'
+  | 'BeeZapper'
+  | 'PatchCan'
+  | 'Haybaler';
+
+/** Every weapon, in the order the loadout screen shows them. */
+export const WEAPON_IDS: readonly WeaponId[] = [
+  'EggLauncher',
+  'CornPopper',
+  'Thresher',
+  'PeaRailgun',
+  'TurnipSeeker',
+  'PumpkinLobber',
+  'BigThump',
+  'ChiliSizzler',
+  'SunflowerPip',
+  'BeeZapper',
+  'PatchCan',
+  'Haybaler',
+];
+
+/** How many weapons an animal carries, and what they start with. */
+export const LOADOUT_SIZE = 2;
+export const DEFAULT_LOADOUT: readonly WeaponId[] = ['EggLauncher', 'CornPopper'];
+
+export function isWeaponId(x: unknown): x is WeaponId {
+  return typeIs(x, 'string') && WEAPON_IDS.includes(x as WeaponId);
+}
 
 /** The painted weapon models, by name in ReplicatedStorage.Weapons (assets/Weapons.rbxm). */
 export type WeaponArtId =
@@ -19,10 +55,26 @@ export type WeaponArtId =
   | 'Sizzler'
   | 'Zapper';
 
-/** Which model each weapon wears: the egg-nest blaster and the corn gatling. */
+/** Which model each weapon wears. */
 export const WEAPON_ART: Record<WeaponId, WeaponArtId> = {
   EggLauncher: 'Ringer',
   CornPopper: 'Buzzline',
+  Thresher: 'Grinder',
+  PeaRailgun: 'Longshot',
+  TurnipSeeker: 'Seeker',
+  PumpkinLobber: 'Bouncer',
+  BigThump: 'BigThump',
+  ChiliSizzler: 'Sizzler',
+  SunflowerPip: 'Pip',
+  BeeZapper: 'Zapper',
+  PatchCan: 'PatchBeam',
+  // No model of its own yet: the pumpkin gun's, painted gourd green.
+  Haybaler: 'Bouncer',
+};
+
+/** A tint over the model's paint, for weapons that borrow another's model. */
+export const WEAPON_TINT: Partial<Record<WeaponId, readonly [number, number, number]>> = {
+  Haybaler: [175, 220, 110],
 };
 
 /**
@@ -46,8 +98,20 @@ export interface WeaponHold {
 }
 
 export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
-  BigThump: undefined,
-  Bouncer: undefined,
+  BigThump: {
+    style: 'rifle',
+    length: 1.15,
+    grip: [0, -0.23, -0.386],
+    support: [0.06, -0.25, 0.183],
+    muzzle: [0, 0.12, 0.5],
+  },
+  Bouncer: {
+    style: 'rifle',
+    length: 1.3,
+    grip: [0, -0.053, -0.114],
+    support: [0.04, -0.039, 0.133],
+    muzzle: [0, 0.02, 0.5],
+  },
   Buzzline: {
     style: 'rifle',
     length: 1.5,
@@ -55,10 +119,34 @@ export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
     support: [0.05, -0.04, 0.095],
     muzzle: [0, 0.02, 0.5],
   },
-  Grinder: undefined,
-  Longshot: undefined,
-  PatchBeam: undefined,
-  Pip: undefined,
+  Grinder: {
+    style: 'rifle',
+    length: 1.3,
+    grip: [0, -0.18, -0.44],
+    support: [0.06, -0.128, 0],
+    muzzle: [0, 0.03, 0.5],
+  },
+  Longshot: {
+    style: 'rifle',
+    length: 1.55,
+    grip: [0, -0.095, -0.314],
+    support: [0.04, -0.032, 0.208],
+    muzzle: [0, -0.026, 0.5],
+  },
+  PatchBeam: {
+    style: 'rifle',
+    length: 1.05,
+    grip: [0, -0.026, -0.308],
+    support: [0.06, -0.159, 0],
+    muzzle: [0, 0.034, 0.5],
+  },
+  Pip: {
+    style: 'pistol',
+    length: 0.9,
+    grip: [0, -0.087, -0.159],
+    support: [0.06, -0.127, -0.109],
+    muzzle: [0, 0.17, 0.5],
+  },
   Ringer: {
     style: 'pistol',
     length: 1.25,
@@ -66,9 +154,27 @@ export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
     support: [0.07, -0.245, -0.256],
     muzzle: [0, 0.05, 0.5],
   },
-  Seeker: undefined,
-  Sizzler: undefined,
-  Zapper: undefined,
+  Seeker: {
+    style: 'rifle',
+    length: 1.35,
+    grip: [0, -0.143, -0.276],
+    support: [0.05, -0.124, 0.026],
+    muzzle: [0, 0.02, 0.5],
+  },
+  Sizzler: {
+    style: 'pistol',
+    length: 1.1,
+    grip: [0, -0.148, -0.228],
+    support: [0.06, -0.188, -0.178],
+    muzzle: [0, 0.167, 0.5],
+  },
+  Zapper: {
+    style: 'pistol',
+    length: 1.05,
+    grip: [0, -0.113, -0.239],
+    support: [0.05, -0.153, -0.189],
+    muzzle: [0, 0.167, 0.5],
+  },
 };
 
 /**
@@ -89,9 +195,18 @@ export const WEAPON_SKINS: Record<WeaponSkinId, { displayName: string; tint: rea
 export interface WeaponDef {
   id: WeaponId;
   displayName: string;
+  /** What it is, in shooter terms (shown on the loadout screen). */
+  role: string;
   description: string;
   damageType: DamageType;
-  /** Seconds between shots. */
+  /**
+   * projectile: a shot that flies (eggs, pumpkins, rockets). hitscan: lands at once along the
+   * aim (rails, pellets, zaps). beam: a short hitscan stream fired many times a second.
+   */
+  mode: 'projectile' | 'hitscan' | 'beam';
+  /** Keeps firing while the trigger is held. */
+  auto: boolean;
+  /** Seconds between shots (for a burst weapon, between bursts). */
   fireInterval: number;
   /** Shots per magazine, and seconds to reload it. */
   magazine: number;
@@ -101,20 +216,55 @@ export interface WeaponDef {
   gravityScale: number;
   /** Seconds before an unexploded projectile pops on its own. */
   lifetime: number;
-  /** Damage on a direct hit, and at the centre of the splash (falling to zero at the radius). */
+  /** Damage on a direct hit (each pellet), and at the centre of the splash (falling to zero at the radius). */
   directDamage: number;
   splashDamage: number;
   splashRadius: number;
   /** Knockback speed (studs/s) at the centre of the splash, before the target's mass. */
   knockback: number;
-  /** Spread in degrees (0 for the egg). */
+  /** Spread in degrees, edge to edge. */
   spread: number;
+  /** Hitscan reach in studs. */
+  range?: number;
+  /** Pellets per shot; `once` counts a target hit by several pellets only once. */
+  pellets?: number;
+  once?: boolean;
+  /** A hitscan shot that carries on through animals. */
+  pierce?: boolean;
+  /** Share of speed kept on each bounce; the shot bursts when its lifetime runs out or it hits an animal. */
+  bounce?: number;
+  /** Turn rate (degrees/s) towards the animal locked at launch, and the lock's reach and cone (half angle). */
+  homing?: number;
+  lockRange?: number;
+  lockCone?: number;
+  /** Shots per pull of the trigger, and seconds between them. */
+  burst?: number;
+  burstGap?: number;
+  /** Seconds of holding the trigger before it fires. */
+  spinUp?: number;
+  /** Health given to a teammate per hit. */
+  heal?: number;
 }
+
+const base = {
+  mode: 'projectile' as WeaponDef['mode'],
+  auto: false,
+  projectileSpeed: 0,
+  gravityScale: 0,
+  lifetime: 1,
+  directDamage: 0,
+  splashDamage: 0,
+  splashRadius: 0,
+  knockback: 0,
+  spread: 0,
+};
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   EggLauncher: {
+    ...base,
     id: 'EggLauncher',
     displayName: 'Egg Launcher',
+    role: 'Rocket launcher',
     description: 'Splatting eggs: the all-rounder. Shoot your feet to egg-jump.',
     damageType: 'explosive',
     fireInterval: 0.75,
@@ -127,24 +277,198 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     splashDamage: 40,
     splashRadius: 11,
     knockback: 95,
-    spread: 0,
   },
   CornPopper: {
+    ...base,
     id: 'CornPopper',
     displayName: 'Corn Popper',
-    description: 'Popcorn chaingun: spread grows while you hold the trigger.',
+    role: 'Submachine gun',
+    description: 'Popcorn spray: spread grows while you hold the trigger.',
     damageType: 'bullet',
+    auto: true,
     fireInterval: 0.09,
     magazine: 60,
     reloadSeconds: 2.4,
     projectileSpeed: 700,
-    gravityScale: 0,
     lifetime: 0.6,
     directDamage: 7,
-    splashDamage: 0,
-    splashRadius: 0,
     knockback: 6,
     spread: 2.5,
+  },
+  Thresher: {
+    ...base,
+    id: 'Thresher',
+    displayName: 'Thresher',
+    role: 'Heavy machine gun',
+    description: 'Spins up, then shreds. Keep the trigger held to keep it spinning.',
+    damageType: 'bullet',
+    mode: 'hitscan',
+    auto: true,
+    fireInterval: 0.07,
+    magazine: 100,
+    reloadSeconds: 3.2,
+    range: 500,
+    directDamage: 8,
+    knockback: 4,
+    spread: 3.5,
+    spinUp: 0.6,
+  },
+  PeaRailgun: {
+    ...base,
+    id: 'PeaRailgun',
+    displayName: 'Pea Railgun',
+    role: 'Railgun',
+    description: 'A supercharged pea that goes straight through every animal in a line.',
+    damageType: 'energy',
+    mode: 'hitscan',
+    fireInterval: 1.3,
+    magazine: 5,
+    reloadSeconds: 2.4,
+    range: 1500,
+    directDamage: 70,
+    knockback: 40,
+    pierce: true,
+  },
+  TurnipSeeker: {
+    ...base,
+    id: 'TurnipSeeker',
+    displayName: 'Turnip Seeker',
+    role: 'Tracking rockets',
+    description: 'Fire near an enemy to lock on, and the turnip chases them down.',
+    damageType: 'explosive',
+    fireInterval: 1.2,
+    magazine: 4,
+    reloadSeconds: 2.6,
+    projectileSpeed: 95,
+    lifetime: 4,
+    directDamage: 25,
+    splashDamage: 50,
+    splashRadius: 9,
+    knockback: 80,
+    homing: 140,
+    lockRange: 260,
+    lockCone: 16,
+  },
+  PumpkinLobber: {
+    ...base,
+    id: 'PumpkinLobber',
+    displayName: 'Pumpkin Lobber',
+    role: 'Grenade launcher',
+    description: 'Bouncing pumpkins that burst after a moment, or as soon as they touch an animal.',
+    damageType: 'explosive',
+    fireInterval: 0.75,
+    magazine: 5,
+    reloadSeconds: 2.2,
+    projectileSpeed: 105,
+    gravityScale: 0.8,
+    lifetime: 1.8,
+    splashDamage: 65,
+    splashRadius: 12,
+    knockback: 100,
+    bounce: 0.5,
+  },
+  BigThump: {
+    ...base,
+    id: 'BigThump',
+    displayName: 'Big Thump',
+    role: 'Heavy mortar',
+    description: 'Lobs a whole milk churn. A huge splash, and slow to reload.',
+    damageType: 'explosive',
+    fireInterval: 1.6,
+    magazine: 3,
+    reloadSeconds: 3,
+    projectileSpeed: 130,
+    gravityScale: 0.8,
+    lifetime: 5,
+    directDamage: 50,
+    splashDamage: 85,
+    splashRadius: 18,
+    knockback: 170,
+  },
+  ChiliSizzler: {
+    ...base,
+    id: 'ChiliSizzler',
+    displayName: 'Chili Sizzler',
+    role: 'Burst rifle',
+    description: 'Three fiery bolts with every pull of the trigger.',
+    damageType: 'energy',
+    fireInterval: 0.55,
+    magazine: 30,
+    reloadSeconds: 1.9,
+    projectileSpeed: 420,
+    lifetime: 1.2,
+    directDamage: 16,
+    knockback: 8,
+    spread: 0.6,
+    burst: 3,
+    burstGap: 0.08,
+  },
+  SunflowerPip: {
+    ...base,
+    id: 'SunflowerPip',
+    displayName: 'Sunflower Pip',
+    role: 'Pistol',
+    description: 'Quick, accurate sunflower seeds. Reloads in a flash.',
+    damageType: 'bullet',
+    fireInterval: 0.28,
+    magazine: 12,
+    reloadSeconds: 1.3,
+    projectileSpeed: 520,
+    lifetime: 1,
+    directDamage: 20,
+    knockback: 10,
+    spread: 0.4,
+  },
+  BeeZapper: {
+    ...base,
+    id: 'BeeZapper',
+    displayName: 'Bee Zapper',
+    role: 'Shock blaster',
+    description: 'A close-range zap that throws animals clean across the yard.',
+    damageType: 'energy',
+    mode: 'hitscan',
+    fireInterval: 0.9,
+    magazine: 6,
+    reloadSeconds: 2,
+    range: 22,
+    directDamage: 35,
+    knockback: 130,
+    spread: 22,
+    pellets: 7,
+    once: true,
+  },
+  PatchCan: {
+    ...base,
+    id: 'PatchCan',
+    displayName: 'Patch Can',
+    role: 'Healing beam',
+    description: 'Waters teammates back to health. Stings enemies a little.',
+    damageType: 'energy',
+    mode: 'beam',
+    auto: true,
+    fireInterval: 0.1,
+    magazine: 80,
+    reloadSeconds: 2,
+    range: 34,
+    directDamage: 2,
+    heal: 3,
+  },
+  Haybaler: {
+    ...base,
+    id: 'Haybaler',
+    displayName: 'Haybaler',
+    role: 'Shotgun',
+    description: 'A blast of hay pellets. Brutal up close, useless far away.',
+    damageType: 'bullet',
+    mode: 'hitscan',
+    fireInterval: 0.85,
+    magazine: 6,
+    reloadSeconds: 2.4,
+    range: 120,
+    directDamage: 9,
+    knockback: 35,
+    spread: 8,
+    pellets: 9,
   },
 };
 

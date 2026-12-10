@@ -38,6 +38,8 @@ import { MoveGuard } from './guard';
 const END_SCREEN_SECONDS = 9;
 const STATE_HZ = 10;
 const BR_DROP_HEIGHT = 260;
+/** Seconds after a respawn during which a loadout change takes effect at once. */
+const SWAP_AFTER_SPAWN = 10;
 
 export class Rounds {
   private mode!: ModeDef;
@@ -71,8 +73,16 @@ export class Rounds {
         if (this.mode.teams === 0) return true;
         return this.teamOf(a) !== this.teamOf(v);
       },
+      isAlly: (a, v) => a !== v && this.mode.teams > 0 && this.teamOf(a) === this.teamOf(v),
       // The knockback a client was just sent shouldn't trip the move check.
       knocked: (p) => this.guard.grace(p, 1.2),
+      // A new loadout is handed over at once before the match starts
+      // (or still at base, just after a respawn); otherwise at the next spawn.
+      rearmNow: (p) => {
+        if (this.match === undefined || this.match.phase !== 'live') return true;
+        const at = p.GetAttribute('SpawnedAt');
+        return typeIs(at, 'number') && os.clock() - at < SWAP_AFTER_SPAWN;
+      },
     });
     remote('ChooseAnimal').OnServerEvent.Connect((player, animal) => {
       for (const id of ANIMAL_IDS) if (id === animal) player.SetAttribute('Animal', id);
@@ -205,6 +215,7 @@ export class Rounds {
       const character = spawnAnimal(player, at, this.teamOf(player));
       if (!character || serial !== this.roundSerial) return;
       this.combat.rearm(player);
+      player.SetAttribute('SpawnedAt', os.clock());
       const hum = character.FindFirstChildOfClass('Humanoid');
       hum?.Died.Connect(() => this.onDied(player, serial));
     });

@@ -28,6 +28,20 @@ const HUSK = Color3.fromRGB(214, 150, 52);
 
 const player = Players.LocalPlayer;
 
+/** Flash colours for the guns that use the plain starburst. */
+const FLASH: Partial<Record<WeaponId, Color3>> = {
+  Thresher: Color3.fromRGB(255, 190, 80),
+  PeaRailgun: Color3.fromRGB(150, 255, 110),
+  TurnipSeeker: Color3.fromRGB(230, 150, 255),
+  PumpkinLobber: Color3.fromRGB(255, 150, 50),
+  BigThump: Color3.fromRGB(235, 245, 255),
+  ChiliSizzler: Color3.fromRGB(255, 90, 40),
+  SunflowerPip: Color3.fromRGB(255, 220, 60),
+  BeeZapper: Color3.fromRGB(255, 235, 80),
+  PatchCan: Color3.fromRGB(150, 210, 255),
+  Haybaler: Color3.fromRGB(255, 215, 120),
+};
+
 interface Spec {
   texture: string;
   color: ColorSequence | Color3;
@@ -132,6 +146,25 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
     bursts.push([emitter(at, { texture: TEX.square, color: Color3.fromRGB(255, 255, 250), size: 0.1,
       transparency: fade(0, 0.6), lifetime: [0.9, 1.4], speed: [5, 9], spread: 55, drag: 3.5,
       accel: new Vector3(0, -6, 0), spin: [-260, 260] }, s), 2]);
+  } else if (id !== 'CornPopper') {
+    // The other guns: a starburst in the weapon's own colour and a little smoke.
+    const c = FLASH[id] ?? BUTTER;
+    light.Color = c;
+    light.Range = 8 * s;
+    bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 252, 235), c),
+      size: grow(1.2, 0.4), transparency: fade(0, 1), lifetime: [0.06, 0.09], light: 1, locked: true, zoff: 0.3 }, s), 1]);
+    bursts.push([emitter(at, { texture: TEX.sparks, color: c, size: 0.22, transparency: fade(0, 1),
+      lifetime: [0.08, 0.16], speed: [14, 26], spread: 22, light: 1 }, s), 2]);
+    bursts.push([emitter(at, { texture: TEX.smoke, color: Color3.fromRGB(240, 236, 228), size: grow(0.3, 1.2),
+      transparency: fade(0.6), lifetime: [0.4, 0.7], speed: [1, 3], spread: 30, drag: 2,
+      accel: new Vector3(0, 3, 0), spin: [-30, 30] }, s), 1]);
+    if (id === 'Thresher' || id === 'Haybaler') {
+      const eject = new Instance('Attachment');
+      eject.Name = 'Eject';
+      eject.Position = new Vector3(-0.1 * L, 0.04 * L, -0.05 * L);
+      eject.Orientation = new Vector3(0, 0, 70);
+      eject.Parent = part;
+    }
   } else {
     light.Color = Color3.fromRGB(255, 205, 110);
     light.Range = 8 * s;
@@ -179,7 +212,7 @@ export function muzzleFlash(shooter: Player | undefined, id: WeaponId): void {
   const cam = Workspace.CurrentCamera;
   if (eject && eject.IsA('Attachment') && cam && eject.WorldPosition.sub(cam.CFrame.Position).Magnitude < 60)
     husk(eject.WorldCFrame);
-  m.light.Brightness = id === 'EggLauncher' ? 3 : 2;
+  m.light.Brightness = id === 'EggLauncher' || id === 'BigThump' ? 3 : id === 'PatchCan' ? 0.5 : 2;
   m.light.Enabled = true;
   task.delay(id === 'EggLauncher' ? 0.07 : 0.035, () => (m.light.Enabled = false));
 }
@@ -527,4 +560,59 @@ export function bodyHit(at: Vector3): void {
   const cam = Workspace.CurrentCamera;
   const toward = cam ? cam.CFrame.Position.sub(at).Unit : new Vector3(0, 1, 0);
   popPool.fire(CFrame.lookAt(at, at.add(toward)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1.3, Color3.fromRGB(255, 220, 120));
+}
+
+/**
+ * A blast for the other exploding weapons, in their own colours: a flash, a ring, chunks of
+ * whatever it was (pumpkin, turnip, milk churn) and a cloud of dust.
+ */
+const blastPool = new Pool(
+  (at) =>
+    kit(
+      at,
+      [
+        [{ texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 245, 210), YOLK), size: grow(5, 13),
+          transparency: fade(0, 1), lifetime: [0.18, 0.22], light: 0.8, zoff: 1 }, 2],
+        [{ texture: TEX.ring, color: CREAM, size: grow(2, 22), transparency: fade(0.2, 1), lifetime: [0.3, 0.3],
+          light: 0.3 }, 1],
+        [{ texture: TEX.square, color: Color3.fromRGB(255, 150, 50), size: new NumberSequence([new NumberSequenceKeypoint(0, 0.7, 0.3), new NumberSequenceKeypoint(1, 0.45, 0.15)]),
+          transparency: fade(0, 0.2), lifetime: [0.6, 1.0], speed: [20, 42], spread: 75,
+          accel: new Vector3(0, -GRAVITY * 0.55, 0), spin: [-400, 400] }, 20],
+        [{ texture: TEX.smoke, color: Color3.fromRGB(255, 150, 50), size: grow(1.6, 0.7), transparency: new NumberSequence(0),
+          lifetime: [0.45, 0.75], speed: [12, 26], spread: 70, accel: new Vector3(0, -GRAVITY * 0.55, 0),
+          spin: [-90, 90] }, 12],
+        [{ texture: TEX.smoke, color: Color3.fromRGB(235, 225, 205), size: grow(3, 9), transparency: fade(0.55),
+          lifetime: [0.7, 1.1], speed: [4, 9], spread: 90, drag: 2.5, accel: new Vector3(0, 2, 0),
+          spin: [-25, 25] }, 10],
+      ],
+      [0, 2, 3],
+    ),
+  4,
+);
+
+/** One of the other weapons going off: `color` tints the flash, chunks and blobs. */
+export function farmBlast(at: Vector3, radius: number, color: Color3): void {
+  blastPool.fire(new CFrame(at), radius / 11, color);
+  const near = surfaceNear(at, 5);
+  if (near) surfaceBits(near, 2);
+  const light = new Instance('PointLight');
+  light.Color = color;
+  light.Range = radius * 2.2;
+  light.Brightness = 5;
+  light.Shadows = false;
+  const holder = new Instance('Attachment');
+  holder.WorldPosition = at;
+  holder.Parent = Workspace.Terrain;
+  light.Parent = holder;
+  TweenService.Create(light, new TweenInfo(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Brightness: 0 }).Play();
+  Debris.AddItem(holder, 0.5);
+}
+
+/** A small round striking a surface: a puff tinted like the surface, and a mark if `mark` is given. */
+export function smallHit(hit: RaycastResult, scale: number, mark?: Color3): void {
+  const at = hit.Position.add(hit.Normal.mul(0.1));
+  popPool.fire(CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), scale, surfaceColor(hit));
+  surfaceBits(hit, scale);
+  if (mark && hit.Material !== Enum.Material.Water)
+    stain(hit, 0.6 * scale, mark, 0.02, Vector2.zero, math.random() * math.pi * 2, 5, false);
 }
