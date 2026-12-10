@@ -41,6 +41,8 @@ export interface WeaponHold {
   /** x, y, z. Plain numbers so the tests can load this file outside Roblox. */
   grip: readonly [number, number, number];
   support: readonly [number, number, number];
+  /** The end of the barrel, as fractions of the model's length from its centre (for the flash). */
+  muzzle: readonly [number, number, number];
 }
 
 export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
@@ -51,6 +53,7 @@ export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
     length: 1.5,
     grip: [0, -0.101, -0.356],
     support: [0.05, -0.04, 0.095],
+    muzzle: [0, 0.02, 0.5],
   },
   Grinder: undefined,
   Longshot: undefined,
@@ -61,6 +64,7 @@ export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
     length: 1.25,
     grip: [0, -0.205, -0.306],
     support: [0.07, -0.245, -0.256],
+    muzzle: [0, 0.05, 0.5],
   },
   Seeker: undefined,
   Sizzler: undefined,

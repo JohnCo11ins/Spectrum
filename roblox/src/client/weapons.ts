@@ -1,8 +1,6 @@
 import {
-  Debris,
   Players,
   RunService,
-  TweenService,
   UserInputService,
   Workspace,
 } from '@rbxts/services';
@@ -10,6 +8,7 @@ import { GRAVITY } from 'shared/movement';
 import { remote } from 'shared/net';
 import { WEAPONS, type WeaponDef, type WeaponId } from 'shared/weapons';
 import { pickerStatus } from './pickerStage';
+import { eggBurst, muzzleFlash, muzzlePoint, popHit } from './weaponfx';
 
 /**
  * Firing and weapon effects on the client. The shot is drawn the moment you click and the
@@ -54,6 +53,9 @@ interface Visual {
   dir: Vector3;
   t: number;
   ignore?: Instance;
+  /** Drawn from the barrel: the gap to the true path, closed over the first moments of flight. */
+  offset: Vector3;
+  spin: number;
 }
 
 const visuals: Visual[] = [];
@@ -61,100 +63,73 @@ let nextFire = 0;
 let triggerHeld = false;
 let shake = 0;
 
-function eggPart(def: WeaponDef): BasePart {
+function shotPart(def: WeaponDef): BasePart {
   const p = new Instance('Part');
   p.Anchored = true;
   p.CanCollide = false;
   p.CanQuery = false;
   p.CanTouch = false;
   p.CastShadow = false;
-  if (def.id === 'EggLauncher') {
+  const egg = def.id === 'EggLauncher';
+  if (egg) {
+    // A real egg shape: rounder at one end, a warm off-white with a little sheen.
     p.Shape = Enum.PartType.Ball;
     p.Size = new Vector3(1.4, 1.4, 1.4);
-    p.Color = Color3.fromRGB(250, 245, 230);
+    p.Color = Color3.fromRGB(250, 243, 226);
     p.Material = Enum.Material.SmoothPlastic;
+    p.Reflectance = 0.05;
     const mesh = new Instance('SpecialMesh');
     mesh.MeshType = Enum.MeshType.Sphere;
-    mesh.Scale = new Vector3(1, 1, 1.3);
+    mesh.Scale = new Vector3(0.85, 0.85, 1.15);
     mesh.Parent = p;
   } else {
-    p.Size = new Vector3(0.35, 0.35, 0.9);
-    p.Color = Color3.fromRGB(255, 220, 80);
+    // A popped kernel: a puffy cream ball with a glowing butter core for the tracer.
+    p.Shape = Enum.PartType.Ball;
+    p.Size = new Vector3(0.45, 0.45, 0.45);
+    p.Color = Color3.fromRGB(255, 236, 160);
     p.Material = Enum.Material.Neon;
   }
   const a0 = new Instance('Attachment');
-  a0.Position = new Vector3(0, 0.2, 0);
+  a0.Position = new Vector3(0, egg ? 0.35 : 0.1, 0);
   a0.Parent = p;
   const a1 = new Instance('Attachment');
-  a1.Position = new Vector3(0, -0.2, 0);
+  a1.Position = new Vector3(0, egg ? -0.35 : -0.1, 0);
   a1.Parent = p;
   const trail = new Instance('Trail');
   trail.Attachment0 = a0;
   trail.Attachment1 = a1;
-  trail.Lifetime = def.id === 'EggLauncher' ? 0.25 : 0.08;
-  trail.Color = new ColorSequence(
-    def.id === 'EggLauncher' ? Color3.fromRGB(255, 250, 235) : Color3.fromRGB(255, 230, 120),
-  );
-  trail.Transparency = new NumberSequence(0.3, 1);
-  trail.LightEmission = 0.5;
+  trail.FaceCamera = true;
+  if (egg) {
+    // A soft cream streak with a gold edge, thinning to nothing.
+    trail.Lifetime = 0.3;
+    trail.Color = new ColorSequence(Color3.fromRGB(255, 252, 240), Color3.fromRGB(255, 205, 110));
+    trail.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0.25), new NumberSequenceKeypoint(1, 1)]);
+    trail.WidthScale = new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(1, 0.1)]);
+    trail.LightEmission = 0.35;
+  } else {
+    trail.Lifetime = 0.07;
+    trail.Color = new ColorSequence(Color3.fromRGB(255, 250, 215), Color3.fromRGB(255, 190, 60));
+    trail.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0.1), new NumberSequenceKeypoint(1, 1)]);
+    trail.LightEmission = 1;
+  }
   trail.Parent = p;
   p.Parent = Workspace;
   return p;
 }
 
-function launch(id: WeaponId, origin: Vector3, dir: Vector3, ignore?: Instance): void {
+function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player): void {
   const def = WEAPONS[id];
-  visuals.push({ part: eggPart(def), def, origin, dir, t: 0, ignore });
+  // The server fires from the animal's shoulder; the shot is drawn leaving the gun's barrel.
+  const barrel = muzzlePoint(shooter, id);
+  const offset = barrel && barrel.sub(origin).Magnitude < 12 ? barrel.sub(origin) : Vector3.zero;
+  muzzleFlash(shooter, id);
+  visuals.push({ part: shotPart(def), def, origin, dir, t: 0, ignore: shooter?.Character, offset, spin: math.random() * 6 });
 }
 
 function splat(at: Vector3, id: WeaponId): void {
   const def = WEAPONS[id];
   const r = def.splashRadius > 0 ? def.splashRadius : 2;
-  const flash = new Instance('Part');
-  flash.Shape = Enum.PartType.Ball;
-  flash.Anchored = true;
-  flash.CanCollide = false;
-  flash.CanQuery = false;
-  flash.CastShadow = false;
-  flash.Material = Enum.Material.Neon;
-  flash.Color = Color3.fromRGB(255, 200, 50);
-  flash.Size = new Vector3(2, 2, 2);
-  flash.CFrame = new CFrame(at);
-  flash.Parent = Workspace;
-  const light = new Instance('PointLight');
-  light.Color = Color3.fromRGB(255, 210, 120);
-  light.Range = r * 2;
-  light.Brightness = 4;
-  light.Parent = flash;
-  TweenService.Create(flash, new TweenInfo(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-    Size: new Vector3(r * 1.6, r * 1.6, r * 1.6),
-    Transparency: 1,
-  }).Play();
-  TweenService.Create(light, new TweenInfo(0.35), { Brightness: 0 }).Play();
-  Debris.AddItem(flash, 0.4);
-
-  const holder = new Instance('Attachment');
-  holder.WorldPosition = at;
-  holder.Parent = Workspace.Terrain;
-  const shells = new Instance('ParticleEmitter');
-  shells.Color = new ColorSequence(Color3.fromRGB(255, 252, 240));
-  shells.Size = new NumberSequence(0.5, 0.2);
-  shells.Speed = new NumberRange(25, 50);
-  shells.SpreadAngle = new Vector2(180, 180);
-  shells.Lifetime = new NumberRange(0.5, 0.9);
-  shells.Acceleration = new Vector3(0, -GRAVITY * 0.5, 0);
-  shells.RotSpeed = new NumberRange(-300, 300);
-  shells.Rate = 0;
-  shells.Parent = holder;
-  shells.Emit(28);
-  const yolk = shells.Clone();
-  yolk.Color = new ColorSequence(Color3.fromRGB(255, 190, 30));
-  yolk.Size = new NumberSequence(1.1, 0.4);
-  yolk.Speed = new NumberRange(10, 25);
-  yolk.Parent = holder;
-  yolk.Emit(14);
-  Debris.AddItem(holder, 1.5);
-
+  eggBurst(at, r);
   const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
   if (root) {
     const d = root.Position.sub(at).Magnitude;
@@ -197,7 +172,7 @@ function tryFire(): void {
   if (!aim) return;
   nextFire = now + def.fireInterval;
   weaponStatus.ammo.set(id, left - 1);
-  launch(id, aim.origin, aim.dir, player.Character);
+  launch(id, aim.origin, aim.dir, player);
   fireRemote.FireServer(id, aim.origin, aim.dir);
 }
 
@@ -217,15 +192,23 @@ function stepVisuals(dt: number): void {
     const prev = v.part.Position;
     v.t += dt;
     const g = GRAVITY * v.def.gravityScale;
+    const settle = math.max(0, 1 - v.t / 0.12);
     const pos = v.origin
       .add(v.dir.mul(v.def.projectileSpeed * v.t))
-      .sub(new Vector3(0, 0.5 * g * v.t * v.t, 0));
+      .sub(new Vector3(0, 0.5 * g * v.t * v.t, 0))
+      .add(v.offset.mul(settle * settle));
     let stop = v.t >= v.def.lifetime;
     if (v.t > dt) {
       const params = new RaycastParams();
       params.FilterType = Enum.RaycastFilterType.Exclude;
-      params.FilterDescendantsInstances = v.ignore ? [v.ignore] : [];
-      if (Workspace.Raycast(prev, pos.sub(prev), params)) stop = true;
+      const cam = Workspace.CurrentCamera;
+      params.FilterDescendantsInstances = v.ignore && cam ? [v.ignore, cam] : cam ? [cam] : [];
+      const hit = Workspace.Raycast(prev, pos.sub(prev), params);
+      if (hit) {
+        stop = true;
+        // Eggs burst where the server says; popcorn just pops where it lands.
+        if (v.def.splashRadius <= 0) popHit(hit);
+      }
     }
     if (stop) {
       v.part.Destroy();
@@ -233,7 +216,9 @@ function stepVisuals(dt: number): void {
       continue;
     }
     const vel = v.dir.mul(v.def.projectileSpeed).sub(new Vector3(0, g * v.t, 0));
-    v.part.CFrame = CFrame.lookAt(pos, pos.add(vel));
+    v.spin += dt * (v.def.splashRadius > 0 ? 9 : 25);
+    // The egg wobbles end over end a little as it flies; popcorn tumbles.
+    v.part.CFrame = CFrame.lookAt(pos, pos.add(vel)).mul(CFrame.Angles(math.sin(v.spin) * 0.35, 0, v.spin));
   }
 }
 
@@ -244,7 +229,7 @@ export function startWeapons(): void {
       if (!typeIs(origin, 'Vector3') || !typeIs(dir, 'Vector3')) return;
       if (id !== 'EggLauncher' && id !== 'CornPopper') return;
       const who = typeIs(shooter, 'number') ? Players.GetPlayerByUserId(shooter) : undefined;
-      launch(id, origin, dir, who?.Character);
+      launch(id, origin, dir, who);
     },
   );
   remote('Explosion').OnClientEvent.Connect((at: unknown, id: unknown) => {
