@@ -1,4 +1,5 @@
 import { Workspace } from '@rbxts/services';
+import { breathe } from './breathe';
 import { heightAt, slopeOf, surfaceAt, waterLevel, type Biome, type FarmPlan, type Surface } from 'shared/mapgen';
 
 /**
@@ -96,6 +97,7 @@ export function buildTerrain(plan: FarmPlan): void {
 
   for (let ci = 0; ci < n; ci += CHUNK)
     for (let cj = 0; cj < n; cj += CHUNK) {
+      breathe();
       // Per column: ground height, surface material and water level.
       let low = math.huge;
       let high = -math.huge;

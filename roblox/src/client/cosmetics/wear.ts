@@ -136,13 +136,13 @@ export class Wear {
         const b = new Build(this.folder);
         skin.tank(b, side);
         const point = new Vector3(t.at.X * side * this.shape.X, t.at.Y, t.at.Z).div(this.shape);
-        this.worn.set(`${slot}:${side}`, new Worn(b, this.anchor(point, this.spine), this.spine, tank));
+        this.put(`${slot}:${side}`, new Worn(b, this.anchor(point, this.spine), this.spine, tank));
       }
       if (skin.centre) {
         const b = new Build(this.folder);
         skin.centre(b);
         const gap = new Vector3((t.at.X * 2 - t.size.X) * this.shape.X * k, tank.Y * 0.9, tank.Z * 1.1);
-        this.worn.set(`${slot}:c`, new Worn(b, this.anchor(new Vector3(0, t.at.Y, t.at.Z).div(this.shape), this.spine), this.spine, gap));
+        this.put(`${slot}:c`, new Worn(b, this.anchor(new Vector3(0, t.at.Y, t.at.Z).div(this.shape), this.spine), this.spine, gap));
       }
       return;
     }
@@ -154,7 +154,7 @@ export class Wear {
     if (b.pieces.size() === 0) return;
     const point = slot === 'hat' ? f.crown : f.face;
     const unit = (slot === 'hat' ? f.headWidth : f.eyeSpan) * this.shape.X * this.size;
-    this.worn.set(slot, new Worn(b, this.anchor(point, bone), bone, unit));
+    this.put(slot, new Worn(b, this.anchor(point, bone), bone, unit));
   }
 
   /** Re-dress anything that changed. */
@@ -168,13 +168,27 @@ export class Wear {
     }
   }
 
+  private visible = true;
+
+  private put(key: string, w: Worn): void {
+    this.worn.set(key, w);
+    if (!this.visible) w.build.setVisible(false);
+  }
+
+  /** Hide everything worn (far-away animals, 12.03); hidden items aren't moved either. */
+  setVisible(on: boolean): void {
+    if (on === this.visible) return;
+    this.visible = on;
+    for (const [, w] of this.worn) w.build.setVisible(on);
+  }
+
   step(dt: number): void {
     this.check -= dt;
     if (this.check <= 0) {
       this.check = 0.5;
       this.refresh();
     }
-    for (const [, w] of this.worn) w.step();
+    if (this.visible) for (const [, w] of this.worn) w.step();
   }
 
   destroy(): void {

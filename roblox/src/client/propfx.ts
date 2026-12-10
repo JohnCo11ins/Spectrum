@@ -1,6 +1,7 @@
 import { CollectionService, Debris, RunService, TweenService, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
 import { fxScale } from './fxbudget';
+import { perf } from './perf';
 import { currentLook } from './sky';
 import { Pool, TEX, fade, grow, kit } from './weaponfx';
 
@@ -83,6 +84,7 @@ function setNight(night: boolean): void {
         if (indoor) l.Brightness = night ? 1.2 : 0.8;
       }
   }
+  nearestLights();
   for (const p of CollectionService.GetTagged('Window')) {
     if (!p.IsA('BasePart') || p.Material === Enum.Material.Ice) continue;
     if (!dayLook.has(p)) dayLook.set(p, { color: p.Color, material: p.Material, transparency: p.Transparency });
@@ -91,6 +93,33 @@ function setNight(night: boolean): void {
     p.Material = night ? Enum.Material.Neon : day.material;
     p.Transparency = night ? 0.25 : day.transparency;
   }
+}
+
+/**
+ * Real lights cost a lot, so only the lamps nearest the camera cast light, up to the device's
+ * budget (12.01); the rest still glow, they just don't light their surroundings.
+ */
+function nearestLights(): void {
+  const cam = Workspace.CurrentCamera;
+  if (!cam) return;
+  const eye = cam.CFrame.Position;
+  const lamps: [number, Light[]][] = [];
+  for (const p of CollectionService.GetTagged('Lamp')) {
+    if (!p.IsA('BasePart')) continue;
+    const on = lit === true || p.GetAttribute('Indoor') === true;
+    const lights = p.GetChildren().filter((l): l is Light => l.IsA('Light'));
+    if (lights.size() === 0) continue;
+    if (!on) {
+      for (const l of lights) l.Enabled = false;
+      continue;
+    }
+    lamps.push([p.Position.sub(eye).Magnitude, lights]);
+  }
+  lamps.sort((a, b) => a[0] < b[0]);
+  const cap = perf().lights;
+  lamps.forEach(([, lights], i) => {
+    for (const l of lights) l.Enabled = i < cap;
+  });
 }
 
 // ---------------------------------------------------------------- grazing animals
@@ -267,6 +296,7 @@ export function startPropFx(): void {
     if (check <= 0) {
       check = 1;
       setNight(currentLook().night);
+      nearestLights();
     }
     const cam = Workspace.CurrentCamera;
     if (cam) stepCritters(dt, cam.CFrame.Position);

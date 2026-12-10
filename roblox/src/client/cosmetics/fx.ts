@@ -44,7 +44,7 @@ const SLIDE: Record<string, Look> = {
   st_gold: { kind: 'coin', colors: [rgb(255, 205, 60)], size: 0.5, rate: 24, grav: 45 },
 };
 
-function wearing(owner: Player | undefined, slot: Slot): string | undefined {
+export function wearing(owner: Player | undefined, slot: Slot): string | undefined {
   const v = owner?.GetAttribute(slotAttr(slot));
   return typeIs(v, 'string') ? v : undefined;
 }

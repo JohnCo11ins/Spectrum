@@ -1,4 +1,5 @@
 import { Debris, Players, RunService, TweenService, Workspace } from '@rbxts/services';
+import { perf } from './perf';
 import { GRAVITY } from 'shared/movement';
 import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
 
@@ -227,7 +228,6 @@ interface Husk {
 }
 
 const husks: Husk[] = [];
-const MAX_HUSKS = 36;
 let nextHusk = 0;
 const HUSK_REST = 3;
 
@@ -250,11 +250,12 @@ function huskPart(): Part {
 /** Throw a husk out of the ejector: it tumbles, lands, lies a few seconds and fades. */
 function husk(from: CFrame): void {
   let h: Husk;
-  if (husks.size() < MAX_HUSKS) {
+  const cap = perf().husks;
+  if (husks.size() < cap) {
     h = { part: huskPart(), vel: Vector3.zero, spin: Vector3.zero, rest: -1 };
     husks.push(h);
   } else {
-    h = husks[nextHusk % MAX_HUSKS];
+    h = husks[nextHusk % husks.size()];
     nextHusk++;
   }
   // Out along the ejector's up axis (the holder's right), up a bit, with some scatter.
@@ -467,7 +468,6 @@ export function surfaceColor(hit: RaycastResult): Color3 {
 }
 
 const stains: BasePart[] = [];
-const MAX_STAINS = 40;
 
 /** The nearest surface to a point (ground first, then walls), ignoring animals. */
 function surfaceNear(at: Vector3, reach: number): RaycastResult | undefined {
@@ -507,8 +507,13 @@ export function stain(hit: RaycastResult, d: number, color: Color3, lift: number
   }).Play();
   Debris.AddItem(p, hold + 2.2);
   stains.push(p);
-  // Keep the count down in long fights: the oldest marks go first.
-  while (stains.size() > MAX_STAINS) stains.shift()?.Destroy();
+  // Keep the count to the device's budget in long fights (12.07): the oldest marks fade out first.
+  const cap = perf().stains;
+  while (stains.size() > cap) {
+    const old = stains.shift();
+    if (old && old.Parent) TweenService.Create(old, new TweenInfo(0.4), { Transparency: 1 }).Play();
+    if (old) Debris.AddItem(old, 0.45);
+  }
 }
 
 /** A yolk splat left on the nearest ground or wall where an egg burst. */

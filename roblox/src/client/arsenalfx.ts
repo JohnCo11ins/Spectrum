@@ -1,4 +1,4 @@
-import { skinEgg } from './cosmetics/fx';
+import { skinEgg, wearing } from './cosmetics/fx';
 import { Debris, TweenService, Workspace } from '@rbxts/services';
 import type { WeaponDef, WeaponId } from 'shared/weapons';
 import { eggBurst, farmBlast, popHit, smallHit } from './weaponfx';
@@ -56,7 +56,57 @@ const LOOKS: Partial<Record<WeaponId, Look>> = {
 };
 
 /** The part drawn for a projectile in flight. */
+/**
+ * Shots are pooled (plan 12.05): a finished shot goes back on a shelf for its weapon and egg
+ * skin and is handed out again, rather than built for every trigger pull and thrown away.
+ */
+const shelves = new Map<string, BasePart[]>();
+const SHELF = 24;
+
+function shelfKey(def: WeaponDef, shooter?: Player): string {
+  return def.id === 'EggLauncher' ? `${def.id}|${wearing(shooter, 'egg') ?? ''}` : def.id;
+}
+
+/** Hand back a shot that has landed or run out of time. */
+export function releaseShot(p: BasePart): void {
+  const key = p.GetAttribute('Shelf');
+  const shelf = typeIs(key, 'string') ? shelves.get(key) : undefined;
+  if (!shelf || shelf.size() >= SHELF) {
+    p.Destroy();
+    return;
+  }
+  for (const d of p.GetDescendants()) if (d.IsA('Trail')) d.Enabled = false;
+  p.Parent = undefined;
+  shelf.push(p);
+}
+
+/** Call once a shot from the shelf has been moved to where it starts, so its trail doesn't streak from its last flight. */
+export function wakeShot(p: BasePart): void {
+  for (const d of p.GetDescendants())
+    if (d.IsA('Trail') && !d.Enabled) {
+      d.Clear();
+      d.Enabled = true;
+    }
+}
+
 export function shotPart(def: WeaponDef, shooter?: Player): BasePart {
+  const key = shelfKey(def, shooter);
+  let shelf = shelves.get(key);
+  if (!shelf) {
+    shelf = [];
+    shelves.set(key, shelf);
+  }
+  const used = shelf.pop();
+  if (used) {
+    used.Parent = Workspace;
+    return used;
+  }
+  const p = buildShot(def, shooter);
+  p.SetAttribute('Shelf', key);
+  return p;
+}
+
+function buildShot(def: WeaponDef, shooter?: Player): BasePart {
   const look = LOOKS[def.id] ?? LOOKS.CornPopper!;
   const p = new Instance('Part');
   p.Anchored = true;

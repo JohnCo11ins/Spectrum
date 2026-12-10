@@ -1,4 +1,5 @@
 import { CollectionService, Workspace } from '@rbxts/services';
+import { breathe } from './breathe';
 import { BALE, HOME_BARN, TREE, heightAt, homeBarnFloor, homeBarnPoint, type FarmPlan, type Prop } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
 import { barnInterior } from './barnInterior';
@@ -154,9 +155,12 @@ export function buildProps(plan: FarmPlan): Folder {
   const season = seasonOf(plan);
   const folder = new Instance('Folder');
   folder.Name = 'Farm';
+  // In the world from the start, so the farm streams to players piece by piece as it is built.
+  folder.Parent = Workspace;
   let coopTeam = 0;
   let index = 0;
   for (const p of plan.props) {
+    breathe();
     if (p.kind === 'pond') continue;
     const model = new Instance('Model');
     model.Name = p.kind;
@@ -236,7 +240,6 @@ export function buildProps(plan: FarmPlan): Folder {
   }
   pastures.Parent = folder;
   folder.SetAttribute('FarmName', plan.name);
-  folder.Parent = Workspace;
   return folder;
 }
 

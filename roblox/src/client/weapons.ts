@@ -2,7 +2,7 @@ import { Players, RunService, UserInputService, Workspace } from '@rbxts/service
 import { bounceOff, characterOf, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
 import { remote } from 'shared/net';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponDef, type WeaponId } from 'shared/weapons';
-import { blast, shotPart, shotHit, tracer } from './arsenalfx';
+import { blast, releaseShot, shotPart, shotHit, tracer, wakeShot } from './arsenalfx';
 import { pickerStatus } from './pickerStage';
 import { muzzleFlash, muzzlePoint } from './weaponfx';
 import { startle } from './worldfx';
@@ -59,6 +59,8 @@ interface Visual extends Flight {
   /** Drawn from the barrel: the gap to the true path, closed over the first moments of flight. */
   offset: Vector3;
   spin: number;
+  /** Its trail is switched on after it is first placed (pooled shots). */
+  awake?: boolean;
 }
 
 const visuals: Visual[] = [];
@@ -232,7 +234,7 @@ function stepVisuals(dt: number): void {
       }
     }
     if (stop) {
-      v.part.Destroy();
+      releaseShot(v.part);
       visuals.remove(i);
       continue;
     }
@@ -241,6 +243,10 @@ function stepVisuals(dt: number): void {
     v.spin += dt * (v.def.splashRadius > 0 ? 9 : 25);
     // Lobbed shots wobble end over end a little as they fly; small rounds tumble.
     v.part.CFrame = CFrame.lookAt(pos, pos.add(v.vel)).mul(CFrame.Angles(math.sin(v.spin) * 0.35, 0, v.spin));
+    if (!v.awake) {
+      wakeShot(v.part);
+      v.awake = true;
+    }
   }
 }
 

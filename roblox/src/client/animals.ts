@@ -1,4 +1,4 @@
-import { Players, RunService, Workspace } from '@rbxts/services';
+import { CollectionService, Players, RunService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { TrailFx, watchKnockouts } from './cosmetics/fx';
 import { Wear } from './cosmetics/wear';
@@ -15,6 +15,7 @@ import { EyeLids } from './eyes';
 import { HeldProp } from './held';
 import { Splats } from './splats';
 import { weaponStatus } from './weapons';
+import { perf } from './perf';
 
 /**
  * Animates every animal on this client, the local player's and everyone else's, with the
@@ -76,6 +77,10 @@ class Tracked {
   private readonly params = new RaycastParams();
   private readonly reach: number;
   private skipped = 0;
+  private tick = 0;
+  /** Spreads which frame each animal updates on, so they don't all land on the same one. */
+  private readonly stagger = math.random(0, 3);
+  private detailed = true;
   lastHitFrom?: Vector3;
   lastHitAt = 0;
   private health: number;
@@ -172,14 +177,25 @@ class Tracked {
     return this.root.Parent !== undefined && this.mesh.Parent !== undefined && this.character.Parent !== undefined;
   }
 
-  step(dt: number, camPos: Vector3): void {
-    // Distant animals update less often (about every 2nd or 3rd frame).
-    const dist = this.root.Position.sub(camPos).Magnitude;
-    const skip = dist > 250 ? 2 : dist > 120 ? 1 : 0;
+  step(dt: number, camPos: Vector3, camLook?: Vector3): void {
+    // Distant animals update less often (12.06): every frame up close, every 2nd frame farther,
+    // every 4th far away or out of sight behind the camera. Distances follow the device's budget.
+    const toAnimal = this.root.Position.sub(camPos);
+    const dist = toAnimal.Magnitude;
+    const b = perf();
+    const behind = camLook !== undefined && dist > b.animUnseen && toAnimal.Dot(camLook) < 0;
+    const every = this.local_ ? 1 : behind || dist > b.animHalf ? 4 : dist > b.animFull ? 2 : 1;
     this.skipped += dt;
-    if (skip > 0 && math.random(0, skip) !== 0) return;
+    this.tick++;
+    if ((this.tick + this.stagger) % every !== 0) return;
     const frameDt = this.skipped;
     this.skipped = 0;
+    // Hats, glasses, eyes and body splats only show on animals near enough to see them (12.03).
+    const detailed = this.local_ || dist < b.animalDetail;
+    if (detailed !== this.detailed) {
+      this.detailed = detailed;
+      this.wear.setVisible(detailed);
+    }
 
     const ground = Workspace.Raycast(this.root.Position, new Vector3(0, -this.reach, 0), this.params);
     const weapon = this.local_ ? weaponStatus.current : this.character.GetAttribute('Weapon');
@@ -316,16 +332,20 @@ export function startAnimals(): void {
   };
   for (const p of Players.GetPlayers()) watch(p);
   Players.PlayerAdded.Connect(watch);
+  // Benchmark bots (Studio, server/game/bots.ts) are drawn like anyone else.
+  for (const b of CollectionService.GetTagged('Bot')) if (b.IsA('Model')) track(b);
+  CollectionService.GetInstanceAddedSignal('Bot').Connect((b) => b.IsA('Model') && track(b));
 
   // Each frame, after physics and before the frame is drawn.
   RunService.PreRender.Connect((dt) => {
     const camPos = Workspace.CurrentCamera?.CFrame.Position ?? Vector3.zero;
+    const camLook = Workspace.CurrentCamera?.CFrame.LookVector;
     for (const [character, t] of tracked) {
       if (!t.alive()) {
         t.destroy();
         tracked.delete(character);
       }
-      else t.step(dt * animTime.scale, camPos);
+      else t.step(dt * animTime.scale, camPos, camLook);
     }
   });
 

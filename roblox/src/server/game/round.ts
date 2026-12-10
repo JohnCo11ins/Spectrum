@@ -25,6 +25,7 @@ import {
 import { SkyClock } from '../world/lighting';
 import { buildProps } from '../world/props';
 import { buildTerrain } from '../world/terrain';
+import { freshBreath } from '../world/breathe';
 import { ANIMAL_IDS } from 'shared/animals';
 import { spawnAnimal } from './characters';
 import { Combat, CREDIT_SECONDS } from './combat';
@@ -65,6 +66,8 @@ export class Rounds {
   private zoneTick = 0;
   private endTimer = 0;
   private roundSerial = 0;
+  /** True while a new farm is being built over several frames. */
+  private building = false;
 
   // Objectives (only the current mode's are set).
   private zoneStages: ZoneStage[] = [];
@@ -119,6 +122,11 @@ export class Rounds {
     Players.PlayerAdded.Connect((p) => this.onJoin(p));
     Players.PlayerRemoving.Connect((p) => this.onLeave(p));
     RunService.Heartbeat.Connect((dt) => this.heartbeat(dt));
+    // Studio: changing the Workspace attribute DevEndRound ends the round now (memory checks, 12.14).
+    if (RunService.IsStudio())
+      Workspace.GetAttributeChangedSignal('DevEndRound').Connect(() => {
+        if (this.match && this.match.phase === 'live') this.match.timeLeft = 0;
+      });
   }
 
   start(): void {
@@ -180,8 +188,24 @@ export class Rounds {
       // Studio play-tests can pick the season with a DevBiome attribute on Workspace.
       biome: RunService.IsStudio() ? devBiome() : undefined,
     });
+    // The build is spread over many frames (12.11). Meanwhile animals stay put, so nobody drops
+    // through ground being rebuilt under them, and the round loop waits for it to finish.
+    this.building = true;
+    const held: BasePart[] = [];
+    for (const p of Players.GetPlayers()) {
+      const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      if (root && !root.Anchored) {
+        root.Anchored = true;
+        held.push(root);
+      }
+    }
+    const started = os.clock();
+    freshBreath();
     buildTerrain(this.plan);
     buildProps(this.plan);
+    for (const r of held) if (r.Parent) r.Anchored = false;
+    this.building = false;
+    if (RunService.IsStudio()) print(`[round] farm built in ${math.floor((os.clock() - started) * 100) / 100} s`);
     // Until there are enough players to count down, nobody is shut in a home barn.
     if (Players.GetPlayers().size() < this.mode.minPlayers) this.swingDoors(true);
     this.combat.clear();
@@ -212,12 +236,21 @@ export class Rounds {
     if (player.GetAttribute('Animal') === undefined) player.SetAttribute('Animal', 'Chicken');
     // New arrivals start in the lobby menu (client/ui/lobby.ts) and spawn once they press play.
     player.SetAttribute('InLobby', true);
-    this.admit(player);
+    // Joining while a farm is going up: the new round lets everyone in once it's built.
+    if (this.match && !this.building) this.admit(player);
   }
 
   /** Left the lobby: spawn now if the round wants them in. */
   private onReady(player: Player): void {
     if (player.GetAttribute('InLobby') !== true) return;
+    if (this.building) {
+      // Pressed play while the farm is going up: spawn once it's built.
+      task.spawn(() => {
+        while (this.building) task.wait(0.1);
+        this.onReady(player);
+      });
+      return;
+    }
     player.SetAttribute('InLobby', false);
     const mp = this.match.player(player.UserId);
     const hum = player.Character?.FindFirstChildOfClass('Humanoid');
@@ -306,6 +339,15 @@ export class Rounds {
       spot = best;
     }
     return new Vector3(spot.x, spot.y ?? heightAt(this.plan, spot.x, spot.z) + 3, spot.z);
+  }
+
+  /** Every spawn spot on the current farm, in the world (benchmark bots use these). */
+  spawnPoints(): Vector3[] {
+    const out: Vector3[] = [];
+    if (!this.plan || this.building) return out;
+    for (const team of this.plan.spawns)
+      for (const s of team) out.push(new Vector3(s.x, s.y ?? heightAt(this.plan, s.x, s.z) + 3, s.z));
+    return out;
   }
 
   /** Swing the home barns' doors open or shut (capture the flag). */
@@ -666,7 +708,7 @@ export class Rounds {
   // ---- match flow ----------------------------------------------------------
 
   private heartbeat(dt: number): void {
-    if (!this.match) return;
+    if (!this.match || this.building) return;
     if (this.match.phase === 'ended') {
       this.endTimer -= dt;
       if (this.endTimer <= 0) this.newRound();

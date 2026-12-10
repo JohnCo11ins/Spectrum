@@ -1,0 +1,99 @@
+import { CollectionService, Players, RunService, Stats, UserInputService } from '@rbxts/services';
+import { BUDGETS, perf, tier } from '../perf';
+import { BODY, C, corner, make, screen, stroke, title } from './style';
+
+/**
+ * A performance overlay for testing (plan 12.12), shown and hidden with F3. It shows frames a
+ * second, the average and worst frame times against this device tier's budget, client memory,
+ * how many parts and instances exist, and network use, each turning orange then red when it
+ * goes over its budget. Numbers the engine doesn't share with scripts on a device are left out.
+ */
+
+/** Frame times of the last few seconds, for the average and the worst 1%. */
+const times: number[] = [];
+const KEEP = 240;
+
+export const perfLog = {
+  /** Every reading taken while the overlay (or a benchmark) is recording. */
+  samples: [] as { t: number; ms: number; mem: number }[],
+  recording: false,
+};
+
+function stat(name: string): number | undefined {
+  const [ok, v] = pcall(() => (Stats as unknown as Record<string, unknown>)[name]);
+  return ok && typeIs(v, 'number') ? v : undefined;
+}
+
+function memory(tag?: Enum.DeveloperMemoryTag): number | undefined {
+  const [ok, v] = pcall(() => (tag ? Stats.GetMemoryUsageMbForTag(tag) : Stats.GetTotalMemoryUsageMb()));
+  return ok && typeIs(v, 'number') ? v : undefined;
+}
+
+export function frameStats(): { avg: number; worst: number; fps: number } {
+  if (times.size() === 0) return { avg: 0, worst: 0, fps: 0 };
+  let sum = 0;
+  for (const t of times) sum += t;
+  const sorted = [...times].sort((a, b) => a > b);
+  const worst = sorted[math.min(sorted.size() - 1, math.floor(sorted.size() * 0.01))];
+  const avg = sum / times.size();
+  return { avg: avg * 1000, worst: worst * 1000, fps: 1 / avg };
+}
+
+export function startPerfHud(): void {
+  const canvas = screen('PerfHud', 40);
+  const panel = make('Frame', {
+    BackgroundColor3: C.shadow, BackgroundTransparency: 0.15, Size: UDim2.fromOffset(300, 250),
+    Position: new UDim2(1, -316, 0, 70), Visible: false,
+  }, canvas);
+  corner(panel, 10);
+  stroke(panel, C.hay, 2);
+  title(panel, { Text: 'PERFORMANCE', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(200, 22), Position: UDim2.fromOffset(12, 8), TextColor3: C.hay });
+  const lines: TextLabel[] = [];
+  for (let i = 0; i < 10; i++)
+    lines.push(make('TextLabel', {
+      BackgroundTransparency: 1, Font: BODY, TextSize: 15, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream,
+      Size: new UDim2(1, -24, 0, 20), Position: UDim2.fromOffset(12, 34 + i * 21), Text: '', RichText: true,
+    }, panel));
+
+  UserInputService.InputBegan.Connect((input, used) => {
+    if (used || input.KeyCode !== Enum.KeyCode.F3) return;
+    panel.Visible = !panel.Visible;
+  });
+  // On a phone or tablet: a three-finger tap shows or hides it.
+  const fingers = new Set<InputObject>();
+  UserInputService.TouchStarted.Connect((t) => {
+    fingers.add(t);
+    if (fingers.size() === 3) panel.Visible = !panel.Visible;
+  });
+  UserInputService.TouchEnded.Connect((t) => fingers.delete(t));
+
+  let since = 0;
+  RunService.Heartbeat.Connect((dt) => {
+    times.push(dt);
+    if (times.size() > KEEP) times.shift();
+    const mem = memory() ?? 0;
+    if (perfLog.recording) perfLog.samples.push({ t: os.clock(), ms: dt * 1000, mem });
+    since += dt;
+    if (!panel.Visible || since < 0.25) return;
+    since = 0;
+    const b = perf();
+    const f = frameStats();
+    const col = (v: number, limit: number) => (v <= limit ? '#9be27a' : v <= limit * 1.4 ? '#ffb347' : '#ff6a55');
+    const show = (v: number | undefined, unit: string, limit?: number) =>
+      v === undefined ? 'n/a' : limit !== undefined ? `<font color="${col(v, limit)}">${math.floor(v + 0.5)}${unit}</font>` : `${math.floor(v + 0.5)}${unit}`;
+    const t = tier();
+    const rows = [
+      `Tier <b>${t.upper()}</b> · budget ${math.floor(BUDGETS[t].frameMs * 10) / 10} ms (${math.floor(1000 / BUDGETS[t].frameMs + 0.5)} fps)`,
+      `FPS ${show(f.fps, '')} · avg ${show(f.avg, ' ms', b.frameMs)}`,
+      `Worst 1% ${show(f.worst, ' ms', b.frameMs * 2)}`,
+      `Memory ${show(mem, ' MB', RunService.IsStudio() ? undefined : b.memoryMb)}${RunService.IsStudio() ? ' (includes Studio)' : ''}`,
+      `Graphics memory ${show(memory(Enum.DeveloperMemoryTag.GraphicsTexture), ' MB')} tex, ${show(memory(Enum.DeveloperMemoryTag.GraphicsMeshParts), ' MB')} mesh`,
+      `Instances ${show(stat('InstanceCount'), '')}`,
+      `Parts ${show(stat('PrimitivesCount'), '')} · moving ${show(stat('MovingPrimitivesCount'), '')}`,
+      `Animals ${Players.GetPlayers().size() + CollectionService.GetTagged('Bot').size()} · lights, effects and decals by tier`,
+      `Network in ${show(stat('DataReceiveKbps'), ' kb/s')} · out ${show(stat('DataSendKbps'), ' kb/s')}`,
+      `Heartbeat ${show(stat('HeartbeatTimeMs'), ' ms')} · physics ${show(stat('PhysicsStepTimeMs'), ' ms')}`,
+    ];
+    rows.forEach((r, i) => (lines[i].Text = r));
+  });
+}

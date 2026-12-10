@@ -1,5 +1,6 @@
 import { CollectionService, Players, RunService, Workspace } from '@rbxts/services';
 import { fxScale } from './fxbudget';
+import { perf } from './perf';
 
 /**
  * Crops and leaves that move (plan 5.07, 5.10). The server tags crop rows "Crop" and tree
@@ -16,7 +17,6 @@ interface Plant {
   moved: boolean;
 }
 
-const RANGE = 150;
 const PUSH = 7;
 
 export function startFoliage(): void {
@@ -37,12 +37,34 @@ export function startFoliage(): void {
     });
   }
 
+  // Only plants near the camera move. Which ones are near is worked out a few times a second,
+  // not every frame, so a farm with thousands of crop rows costs little (12.01).
   let clock = 0;
+  let near: Plant[] = [];
+  let sorted = -1;
   RunService.RenderStepped.Connect((dt) => {
     clock += dt;
     const cam = Workspace.CurrentCamera;
     if (!cam || fxScale() < 0.4) return;
     const eye = cam.CFrame.Position;
+    const parts: BasePart[] = [];
+    const frames: CFrame[] = [];
+    if (clock - sorted > 0.4) {
+      sorted = clock;
+      const range = perf().sway;
+      near = [];
+      for (const [, p] of plants) {
+        const off = p.root.sub(eye);
+        if (off.X * off.X + off.Z * off.Z <= range * range) near.push(p);
+        else if (p.moved) {
+          // Out of range: put it back upright once.
+          parts.push(p.part);
+          frames.push(p.base);
+          p.moved = false;
+          p.lean = Vector3.zero;
+        }
+      }
+    }
     const wind = Workspace.GlobalWind;
     const flatWind = new Vector3(wind.X, 0, wind.Z);
     const windDir = flatWind.Magnitude > 0.1 ? flatWind.Unit : new Vector3(1, 0, 0);
@@ -52,20 +74,9 @@ export function startFoliage(): void {
       const r = pl.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (r) pushers.push(r.Position);
     }
-    const parts: BasePart[] = [];
-    const frames: CFrame[] = [];
     const k = math.min(1, dt * 7);
-    for (const [, p] of plants) {
-      const off = p.root.sub(eye);
-      if (off.X * off.X + off.Z * off.Z > RANGE * RANGE) {
-        if (p.moved) {
-          parts.push(p.part);
-          frames.push(p.base);
-          p.moved = false;
-          p.lean = Vector3.zero;
-        }
-        continue;
-      }
+    for (const p of near) {
+      if (!p.part.Parent) continue;
       // Wind: a gusting lean downwind, rolling across the field in waves.
       const wave = math.sin(clock * 1.7 - (p.root.X * windDir.X + p.root.Z * windDir.Z) * 0.06);
       let target = windDir.mul((p.crop ? 0.05 + wave * 0.06 : 0.008 + wave * 0.012) * strength);

@@ -60,6 +60,9 @@ class Controller {
   private slideProps?: PhysicalProperties;
   private normalProps = new Map<BasePart, PhysicalProperties | undefined>();
   private firstPerson = false;
+  /** Every part of our character, kept up to date, so first person hides them without a search each frame (12.10). */
+  private bodyParts = new Set<BasePart>();
+  private bodyConns: RBXScriptConnection[] = [];
 
   constructor() {
     player.CharacterAdded.Connect((c) => this.attach(c));
@@ -76,6 +79,13 @@ class Controller {
 
   private attach(character: Model): void {
     this.character = character;
+    for (const c of this.bodyConns) c.Disconnect();
+    this.bodyParts.clear();
+    for (const d of character.GetDescendants()) if (d.IsA('BasePart')) this.bodyParts.add(d);
+    this.bodyConns = [
+      character.DescendantAdded.Connect((d) => d.IsA('BasePart') && this.bodyParts.add(d)),
+      character.DescendantRemoving.Connect((d) => d.IsA('BasePart') && this.bodyParts.delete(d)),
+    ];
     this.humanoid = character.WaitForChild('Humanoid') as Humanoid;
     this.root = character.WaitForChild('HumanoidRootPart') as BasePart;
     // The server sets the animal before parenting the body; wait for it briefly.
@@ -265,9 +275,7 @@ class Controller {
       root.CFrame = new CFrame(root.Position).mul(facing);
     }
 
-    if (this.firstPerson && this.character)
-      for (const d of this.character.GetDescendants())
-        if (d.IsA('BasePart')) d.LocalTransparencyModifier = 1;
+    if (this.firstPerson && this.character) for (const d of this.bodyParts) d.LocalTransparencyModifier = 1;
 
     // Mud is heavy going on foot.
     if (!this.free) hum.WalkSpeed = this.def.walkSpeed * (hum.FloorMaterial === Enum.Material.Mud ? 0.6 : 1);

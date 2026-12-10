@@ -1,4 +1,5 @@
 import { CollectionService, Workspace } from '@rbxts/services';
+import { breathe } from './breathe';
 import { TREE, fieldPoint, heightAt, waterLevel, type Biome, type FarmPlan, type Field, type Prop } from 'shared/mapgen';
 import { Rng } from 'shared/rng';
 import { Builder, C, UP } from './builder';
@@ -528,16 +529,28 @@ export function buildScenery(plan: FarmPlan, folder: Folder): void {
   const fields = new Instance('Folder');
   fields.Name = 'Fields';
   fields.Parent = folder;
-  plan.fields.forEach((f, i) => buildField(fields, plan, f, season, i));
+  plan.fields.forEach((f, i) => {
+    breathe();
+    buildField(fields, plan, f, season, i);
+  });
 
   const nature = new Instance('Folder');
   nature.Name = 'Nature';
   nature.Parent = folder;
-  for (const b of plan.borders) buildBorder(nature, plan, b.x1, b.z1, b.x2, b.z2, b.kind === 'hedge', season);
+  for (const b of plan.borders) {
+    breathe();
+    buildBorder(nature, plan, b.x1, b.z1, b.x2, b.z2, b.kind === 'hedge', season);
+  }
   const rocks = model(nature, 'Rocks');
-  for (const r of plan.rocks) buildRock(rocks, plan, r.x, r.z, r.size, r.yaw, season);
+  for (const r of plan.rocks) {
+    breathe();
+    buildRock(rocks, plan, r.x, r.z, r.size, r.yaw, season);
+  }
   const flowers = model(nature, 'Flowers');
-  plan.flowers.forEach((f, i) => buildFlowers(flowers, plan, f.x, f.z, i, season));
+  plan.flowers.forEach((f, i) => {
+    breathe();
+    buildFlowers(flowers, plan, f.x, f.z, i, season);
+  });
   buildPond(nature, plan, season);
   for (const b of plan.bridges) buildBridge(nature, plan, b);
 
@@ -546,11 +559,14 @@ export function buildScenery(plan: FarmPlan, folder: Folder): void {
   rim.Name = 'TreeLine';
   rim.Parent = folder;
   plan.rimTrees.forEach((t, i) => {
+    breathe();
     const m = model(rim, 'tree');
     tree(new Builder(m, new CFrame(t.x, heightAt(plan, t.x, t.z) - 1, t.z).mul(CFrame.Angles(0, t.yaw, 0)), t.scale), RIM, i, season);
   });
 
+  breathe();
   buildBackdrop(folder, plan, season);
+  breathe();
   if (plan.biome !== 'winter') buildPuddles(nature, plan);
 }
 
