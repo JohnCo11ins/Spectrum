@@ -21,6 +21,41 @@ import { weaponStatus } from './weapons';
 
 const player = Players.LocalPlayer;
 
+/**
+ * Team readability (art style guide): your own side shows no outline, enemies a faint one in
+ * their colour, and every animal a soft back light in its colour so a dark jetpack doesn't
+ * vanish against dark ground.
+ */
+function teamLook(character: Model, mesh: MeshPart, own: boolean, color?: Color3): void {
+  const mine = player.GetAttribute('Team');
+  const theirs = character.GetAttribute('Team');
+  const friendly = own || (typeIs(mine, 'number') && mine >= 0 && mine === theirs);
+  const style = (h: Highlight) => {
+    h.Enabled = !friendly;
+    h.OutlineTransparency = 0.7;
+  };
+  const outline = character.FindFirstChildWhichIsA('Highlight', true);
+  if (outline) style(outline);
+  else {
+    const conn = character.DescendantAdded.Connect((d) => {
+      if (!d.IsA('Highlight')) return;
+      conn.Disconnect();
+      style(d);
+    });
+  }
+  if (!color) return;
+  const at = new Instance('Attachment');
+  at.Name = 'RimLight';
+  at.Position = new Vector3(0, mesh.Size.Y * 0.15, mesh.Size.Z * 0.75);
+  at.Parent = mesh;
+  const light = new Instance('PointLight');
+  light.Color = color;
+  light.Brightness = 0.6;
+  light.Range = mesh.Size.Y * 0.9;
+  light.Shadows = false;
+  light.Parent = at;
+}
+
 class Tracked {
   readonly rig: AnimalRig;
   private readonly weld: Weld;
@@ -60,6 +95,7 @@ class Tracked {
 
     const color = character.GetAttribute('Color');
     this.gear = new Gear(mesh, animal, typeIs(color, 'Color3') ? color : undefined);
+    teamLook(character, mesh, local_, typeIs(color, 'Color3') ? color : undefined);
     const spine = mesh.FindFirstChild('Spine', true);
     if (spine && spine.IsA('Bone')) this.jet = new JetFx(mesh, spine, animal, character);
     const head = mesh.FindFirstChild('Head', true);
