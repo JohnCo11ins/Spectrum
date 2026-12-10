@@ -9,6 +9,7 @@ import { onAction } from '../binds';
 import { cardFrame } from '../cosmetics/cards';
 import { itemIcon } from '../cosmetics/icons';
 import { Wear } from '../cosmetics/wear';
+import { reveal } from './reveal';
 import { C, body, button, corner, make, popIn, screen, sign, stroke, ticket, title, tween, MOTION } from './style';
 
 /**
@@ -134,71 +135,9 @@ class Preview {
 
 // ---------------------------------------------------------------- unboxing
 
-function unbox(canvas: Frame, id: string): void {
+function unbox(canvas: Frame, id: string, hold = 0): void {
   const it = item(id);
-  if (!it) return;
-  const col = rarityColor(it.rarity);
-  const shade = make('TextButton', { Text: '', AutoButtonColor: false, BackgroundColor3: Color3.fromRGB(20, 14, 10), BackgroundTransparency: 1, Size: new UDim2(4, 0, 4, 0), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 50 }, canvas);
-  tween(shade, MOTION.FADE, { BackgroundTransparency: 0.25 });
-  const stage = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(500, 500), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 51 }, canvas);
-
-  // The sack: a burlap bag with a tied neck.
-  const sack = make('Frame', { BackgroundColor3: Color3.fromRGB(186, 146, 96), Size: UDim2.fromOffset(170, 190), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 0.5, 110), ZIndex: 52 }, stage);
-  corner(sack, 60);
-  stroke(sack, Color3.fromRGB(110, 80, 46), 4);
-  make('UIGradient', { Color: new ColorSequence(Color3.fromRGB(214, 176, 120), Color3.fromRGB(150, 110, 66)), Rotation: 90 }, sack);
-  const neck = make('Frame', { BackgroundColor3: Color3.fromRGB(176, 136, 86), Size: UDim2.fromOffset(80, 50), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 0, 20), ZIndex: 51 }, sack);
-  corner(neck, 18);
-  make('Frame', { BackgroundColor3: C.barn, Size: UDim2.fromOffset(96, 12), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 14), ZIndex: 53 }, sack);
-  title(sack, { Text: 'FEED', Size: UDim2.fromOffset(120, 40), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.55), TextColor3: C.cream, ZIndex: 53 });
-  const glow = make('UIStroke', { Color: col, Thickness: 0, Transparency: 0.2 }, sack);
-  popIn(sack);
-
-  task.spawn(() => {
-    // Three wobbles, each bigger, the last glowing the rarity's colour.
-    for (let i = 0; i < 3; i++) {
-      task.wait(0.32);
-      const k = 6 + i * 6;
-      tween(sack, new TweenInfo(0.08), { Rotation: k });
-      task.wait(0.08);
-      tween(sack, new TweenInfo(0.12), { Rotation: -k });
-      task.wait(0.12);
-      tween(sack, new TweenInfo(0.08), { Rotation: 0 });
-      if (i === 2) tween(glow, new TweenInfo(0.3), { Thickness: 10 + it.rarity * 4 });
-    }
-    task.wait(0.35);
-    if (!stage.Parent) return;
-    sack.Destroy();
-    // Burst: rays in the rarity's colour behind the card.
-    const rays = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(10, 10), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.45), ZIndex: 51 }, stage);
-    for (let r = 0; r < 12; r++)
-      make('Frame', { BackgroundColor3: col, BackgroundTransparency: 0.7, BorderSizePixel: 0, Size: UDim2.fromOffset(16, 900), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Rotation: r * 15, ZIndex: 51 }, rays);
-    const spin = RunService.RenderStepped.Connect((dt) => {
-      if (!rays.Parent) return spin.Disconnect();
-      rays.Rotation += dt * 20;
-    });
-    const flash = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), Size: new UDim2(4, 0, 4, 0), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 60 }, canvas);
-    tween(flash, new TweenInfo(0.4), { BackgroundTransparency: 1 }).Completed.Connect(() => flash.Destroy());
-    const card = itemCard(stage, it, 220, 280, true, false);
-    card.AnchorPoint = new Vector2(0.5, 0.5);
-    card.Position = UDim2.fromScale(0.5, 0.45);
-    card.ZIndex = 55;
-    for (const d of card.GetDescendants()) if (d.IsA('GuiObject')) d.ZIndex += 55;
-    popIn(card);
-    title(stage, { Text: RARITY_NAMES[it.rarity].upper(), TextColor3: col, Size: UDim2.fromOffset(400, 40), AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.45, 150), ZIndex: 56 });
-    body(stage, { Text: `New ${SLOT_NAMES[it.slot].lower()}!`, TextColor3: C.cream, Size: UDim2.fromOffset(400, 22), AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.45, 192), ZIndex: 56 });
-    const equip = button(stage, { Text: 'EQUIP', Size: UDim2.fromOffset(140, 46), AnchorPoint: new Vector2(1, 0), Position: new UDim2(0.5, -8, 0.45, 222), ZIndex: 56 }, C.good);
-    const ok = button(stage, { Text: 'NICE!', Size: UDim2.fromOffset(140, 46), Position: new UDim2(0.5, 8, 0.45, 222), ZIndex: 56 });
-    const close = () => {
-      stage.Destroy();
-      shade.Destroy();
-    };
-    equip.Activated.Connect(() => {
-      remote('Equip').FireServer(it.slot, it.id);
-      close();
-    });
-    ok.Activated.Connect(close);
-  });
+  if (it) reveal(canvas, it, hold);
 }
 
 // ---------------------------------------------------------------- pop-ups
@@ -482,7 +421,7 @@ export function startLocker(): void {
   if (RunService.IsStudio())
     player.AttributeChanged.Connect((name) => {
       const v = player.GetAttribute(name);
-      if (name === 'DevUnbox' && typeIs(v, 'string')) unbox(canvas, v.split(':')[0]);
+      if (name === 'DevUnbox' && typeIs(v, 'string')) unbox(canvas, v.split(':')[0], v.find('slow')[0] !== undefined ? 8 : 0);
       if (name !== 'DevLocker') return;
       if (!typeIs(v, 'string')) {
         if (lockerStatus.open) toggle();
