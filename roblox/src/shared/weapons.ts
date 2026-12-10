@@ -71,6 +71,21 @@ export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
   Zapper: undefined,
 };
 
+/**
+ * Weapon skins: the slot for cosmetics later. A skin tints the weapon's painted texture; the
+ * server picks one by setting the player's WeaponSkin attribute to an id here (none for the
+ * default look). Colours are plain numbers so the tests can load this file outside Roblox.
+ */
+export type WeaponSkinId = 'Classic' | 'Golden' | 'Midnight' | 'Candy' | 'Mossy';
+
+export const WEAPON_SKINS: Record<WeaponSkinId, { displayName: string; tint: readonly [number, number, number] }> = {
+  Classic: { displayName: 'Classic', tint: [255, 255, 255] },
+  Golden: { displayName: 'Golden Yolk', tint: [255, 214, 110] },
+  Midnight: { displayName: 'Midnight Barn', tint: [130, 140, 190] },
+  Candy: { displayName: 'Candy Corn', tint: [255, 175, 150] },
+  Mossy: { displayName: 'Mossy Fence', tint: [170, 210, 140] },
+};
+
 export interface WeaponDef {
   id: WeaponId;
   displayName: string;

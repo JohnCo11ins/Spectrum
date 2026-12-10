@@ -1,4 +1,4 @@
-import { Debris, Players, TweenService, Workspace } from '@rbxts/services';
+import { Debris, Players, RunService, TweenService, Workspace } from '@rbxts/services';
 import { GRAVITY } from 'shared/movement';
 import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
 
@@ -153,9 +153,6 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
     eject.Position = new Vector3(-0.08 * L, 0.04 * L, 0.05 * L);
     eject.Orientation = new Vector3(0, 0, 70); // up axis tipped to the holder's right
     eject.Parent = part;
-    bursts.push([emitter(eject, { texture: TEX.square, color: HUSK, size: 0.13, transparency: fade(0, 0.3),
-      lifetime: [0.5, 0.7], speed: [7, 11], spread: 20, accel: new Vector3(0, -GRAVITY * 0.4, 0),
-      spin: [-500, 500] }, s), 1]);
   }
   const m = { part, at, bursts, light };
   muzzles.set(part, m);
@@ -177,10 +174,112 @@ export function muzzleFlash(shooter: Player | undefined, id: WeaponId): void {
   if (!part) return;
   const m = muzzles.get(part) ?? buildMuzzle(part, id);
   for (const [e, n] of m.bursts) e.Emit(n);
+  // A spent husk flicked out of the Corn Popper, if it's near enough to see.
+  const eject = part.FindFirstChild('Eject');
+  const cam = Workspace.CurrentCamera;
+  if (eject && eject.IsA('Attachment') && cam && eject.WorldPosition.sub(cam.CFrame.Position).Magnitude < 60)
+    husk(eject.WorldCFrame);
   m.light.Brightness = id === 'EggLauncher' ? 3 : 2;
   m.light.Enabled = true;
   task.delay(id === 'EggLauncher' ? 0.07 : 0.035, () => (m.light.Enabled = false));
 }
+
+// ---------------------------------------------------------------- husks
+
+interface Husk {
+  part: Part;
+  vel: Vector3;
+  spin: Vector3;
+  rest: number; // seconds lying on the ground so far, or -1 while flying
+}
+
+const husks: Husk[] = [];
+const MAX_HUSKS = 36;
+let nextHusk = 0;
+const HUSK_REST = 3;
+
+function huskPart(): Part {
+  const p = new Instance('Part');
+  p.Anchored = true;
+  p.CanCollide = false;
+  p.CanQuery = false;
+  p.CanTouch = false;
+  p.CastShadow = false;
+  p.Size = new Vector3(0.22, 0.1, 0.18);
+  p.Color = HUSK;
+  p.Material = Enum.Material.SmoothPlastic;
+  const mesh = new Instance('SpecialMesh');
+  mesh.MeshType = Enum.MeshType.Sphere; // a flattened kernel hull
+  mesh.Parent = p;
+  return p;
+}
+
+/** Throw a husk out of the ejector: it tumbles, lands, lies a few seconds and fades. */
+function husk(from: CFrame): void {
+  let h: Husk;
+  if (husks.size() < MAX_HUSKS) {
+    h = { part: huskPart(), vel: Vector3.zero, spin: Vector3.zero, rest: -1 };
+    husks.push(h);
+  } else {
+    h = husks[nextHusk % MAX_HUSKS];
+    nextHusk++;
+  }
+  // Out along the ejector's up axis (the holder's right), up a bit, with some scatter.
+  const out = from.UpVector.mul(7 + math.random() * 4)
+    .add(new Vector3(0, 4 + math.random() * 3, 0))
+    .add(new Vector3(math.random() - 0.5, 0, math.random() - 0.5).mul(3));
+  h.vel = out;
+  h.spin = new Vector3(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).mul(30);
+  h.rest = -1;
+  h.part.Transparency = 0;
+  h.part.CFrame = new CFrame(from.Position);
+  h.part.Parent = Workspace;
+}
+
+RunService.RenderStepped.Connect((dt) => {
+  if (husks.size() === 0) return;
+  let params: RaycastParams | undefined;
+  for (const h of husks) {
+    if (!h.part.Parent) continue;
+    if (h.rest >= 0) {
+      h.rest += dt;
+      if (h.rest > HUSK_REST) h.part.Transparency = math.min(1, (h.rest - HUSK_REST) / 1);
+      if (h.rest > HUSK_REST + 1) h.part.Parent = undefined;
+      continue;
+    }
+    if (!params) {
+      params = new RaycastParams();
+      params.FilterType = Enum.RaycastFilterType.Exclude;
+      const skip: Instance[] = [];
+      for (const p of Players.GetPlayers()) if (p.Character) skip.push(p.Character);
+      const cam = Workspace.CurrentCamera;
+      if (cam) skip.push(cam);
+      params.FilterDescendantsInstances = skip;
+    }
+    h.vel = h.vel.add(new Vector3(0, -GRAVITY * 0.6 * dt, 0));
+    const from = h.part.Position;
+    const step = h.vel.mul(dt);
+    const hit = Workspace.Raycast(from, step, params);
+    if (hit) {
+      if (h.vel.Y < -6 && h.vel.Magnitude > 8) {
+        // A little bounce off the first touch, then it settles.
+        h.vel = h.vel.sub(hit.Normal.mul(2 * h.vel.Dot(hit.Normal))).mul(0.3);
+        h.part.Position = hit.Position.add(hit.Normal.mul(0.06));
+      } else {
+        // Lie flat on the surface at a random turn.
+        const flat = CFrame.lookAt(hit.Position, hit.Position.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0));
+        h.part.CFrame = flat.mul(new CFrame(0, 0.05, 0)).mul(CFrame.Angles(0, math.random() * math.pi * 2, 0));
+        h.rest = 0;
+      }
+      continue;
+    }
+    h.part.CFrame = new CFrame(from.add(step)).mul(h.part.CFrame.Rotation).mul(
+      CFrame.Angles(h.spin.X * dt, h.spin.Y * dt, h.spin.Z * dt),
+    );
+    // Give up on one that falls out of the world.
+    if (from.Y < -500) h.part.Parent = undefined;
+  }
+});
 
 // ---------------------------------------------------------------- impacts
 
@@ -266,7 +365,7 @@ const popPool = new Pool(
         [{ texture: TEX.glint, color: BUTTER, size: grow(1.1, 0), transparency: fade(0, 1), lifetime: [0.08, 0.12],
           light: 1, zoff: 0.5 }, 1],
         // Dust in the colour of whatever was hit.
-        [{ texture: TEX.smoke, color: Color3.fromRGB(160, 140, 110), size: grow(0.6, 2), transparency: fade(0.5),
+        [{ texture: TEX.smoke, color: Color3.fromRGB(160, 140, 110), size: grow(0.5, 1.5), transparency: fade(0.7),
           lifetime: [0.4, 0.7], speed: [3, 6], spread: 40, drag: 3, spin: [-30, 30] }, 2],
       ],
       [2],
@@ -421,4 +520,11 @@ export function popHit(hit: RaycastResult): void {
     stain(hit, 0.7, Color3.fromRGB(235, 190, 80), 0.02, Vector2.zero, spin, 6, false);
     stain(hit, 0.45, Color3.fromRGB(120, 72, 30), 0.03, Vector2.zero, spin, 6, false);
   }
+}
+
+/** A popcorn round striking an animal: a burst of popcorn and butter right on the body. */
+export function bodyHit(at: Vector3): void {
+  const cam = Workspace.CurrentCamera;
+  const toward = cam ? cam.CFrame.Position.sub(at).Unit : new Vector3(0, 1, 0);
+  popPool.fire(CFrame.lookAt(at, at.add(toward)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1.3, Color3.fromRGB(255, 220, 120));
 }

@@ -1,6 +1,6 @@
-import { ReplicatedStorage } from '@rbxts/services';
+import { Players, ReplicatedStorage } from '@rbxts/services';
 import type { AnimalRig, HeldWeapon } from 'shared/rig';
-import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
+import { WEAPON_ART, WEAPON_HOLD, WEAPON_SKINS, type WeaponId, type WeaponSkinId } from 'shared/weapons';
 
 /**
  * The weapon an animal carries, drawn on this client from the painted models in
@@ -12,10 +12,25 @@ export class HeldProp {
   private part?: MeshPart;
   private id?: WeaponId;
 
+  private skin?: string;
+
   constructor(
     private readonly character: Model,
     private readonly rig: AnimalRig,
+    /** Whose skin to wear; found from the character when not given. */
+    private readonly owner?: Player,
   ) {}
+
+  /** Tint the model with the owner's chosen skin (WeaponSkin attribute), if it changed. */
+  private applySkin(force = false): void {
+    const owner = this.owner ?? Players.GetPlayerFromCharacter(this.character);
+    const want = owner?.GetAttribute('WeaponSkin');
+    const id = typeIs(want, 'string') && WEAPON_SKINS[want as WeaponSkinId] ? want : 'Classic';
+    if (!this.part || (!force && id === this.skin)) return;
+    this.skin = id;
+    const [r, g, b] = WEAPON_SKINS[id as WeaponSkinId].tint;
+    for (const d of this.part.GetDescendants()) if (d.IsA('SurfaceAppearance')) d.Color = Color3.fromRGB(r, g, b);
+  }
 
   /** Switch to this weapon (or none). Waits quietly if the models aren't ready yet. */
   set(id: WeaponId | undefined): void {
@@ -46,6 +61,7 @@ export class HeldProp {
     part.Massless = true;
     part.Parent = this.character;
     this.part = part;
+    this.applySkin(true);
     const [gx, gy, gz] = hold.grip;
     const [sx, sy, sz] = hold.support;
     const held: HeldWeapon = {
@@ -63,6 +79,7 @@ export class HeldProp {
     const at = this.rig.weapon;
     if (!this.part || !at) return;
     this.part.CFrame = body.mul(at);
+    this.applySkin();
   }
 
   destroy(): void {

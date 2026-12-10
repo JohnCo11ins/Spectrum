@@ -2,6 +2,7 @@ import { Players, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
+import { bodyHit } from './weaponfx';
 
 /**
  * Combat feedback on screen: the crosshair, the hitmarker and floating damage numbers.
@@ -137,6 +138,8 @@ export class CombatFeedback {
         const direct = kind === 'direct';
         this.hit(direct, ko === true);
         if (typeIs(at, 'Vector3') && damage > 0) this.float(at, damage, direct, ko === true, dtype === 'explosive');
+        // Eggs already burst on the spot; popcorn needs its own pop on the body.
+        if (typeIs(at, 'Vector3') && direct && dtype === 'bullet') bodyHit(at);
       },
     );
   }

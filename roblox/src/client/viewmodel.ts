@@ -1,4 +1,4 @@
-import { ReplicatedStorage, Workspace } from '@rbxts/services';
+import { Players, ReplicatedStorage, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { AnimalRig, type RigInput } from 'shared/rig';
 import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
@@ -136,7 +136,7 @@ export class ViewModel {
     this.mesh = mesh;
     this.rig = new AnimalRig(animal, mesh, new CFrame(), 0);
     this.rig.viewmodel = true;
-    this.held = new HeldProp(model, this.rig);
+    this.held = new HeldProp(model, this.rig, Players.LocalPlayer);
     this.source = source;
     this.animal = animal;
   }
