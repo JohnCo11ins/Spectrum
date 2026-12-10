@@ -20,6 +20,14 @@ export type PropKind =
   | 'tree'
   | 'fence'
   | 'tractor'
+  | 'farmhouse'
+  | 'greenhouse'
+  | 'combine'
+  | 'truck'
+  | 'scarecrow'
+  | 'beehive'
+  | 'arch'
+  | 'clutter'
   | 'pond';
 export type Weather = 'clear' | 'hazy' | 'overcast' | 'drizzle' | 'storm';
 export type Biome = 'summer' | 'autumn' | 'winter' | 'spring';
@@ -29,6 +37,30 @@ export type Surface = 'grass' | 'lush' | 'worn' | 'soil' | 'path' | 'gravel' | '
 
 /** Tree kinds (Prop.variant for 'tree'). */
 export const TREE = { apple: 0, oak: 1, willow: 2 } as const;
+/** Fence styles (Prop.variant for 'fence'). */
+export const FENCE = { rail: 0, picket: 1, wire: 2 } as const;
+/** Hay (Prop.variant for small 'haystack' cover). */
+export const BALE = { round: 0, square: 1 } as const;
+/** Small cover (Prop.variant for 'clutter'). */
+export const CLUTTER = { trough: 0, tank: 1, barrels: 2, crates: 3, wheelbarrow: 4, milk: 5 } as const;
+
+/** Ground levelled for a building: flat at `y` within `r`, blending back over 20 studs. */
+export interface Pad {
+  x: number;
+  z: number;
+  r: number;
+  y: number;
+}
+
+/** A spot where background farm animals graze. */
+export interface Pasture {
+  x: number;
+  z: number;
+  kind: 'sheep' | 'goat' | 'duck';
+}
+
+const NAME_A = ['Clucky', 'Muddy', 'Sunny', 'Windy', 'Old Oak', 'Golden', 'Rooster', 'Buttercup', 'Thistle', 'Puddle', 'Barley', 'Honeybee', 'Turnip', 'Haywire'];
+const NAME_B = ['Acres', 'Meadows', 'Hollow', 'Farm', 'Fields', 'Ridge', 'Bottom', 'Pastures', 'Croft', 'Orchard', 'Downs', 'Patch'];
 
 export interface Prop {
   kind: PropKind;
@@ -165,6 +197,12 @@ export interface FarmPlan {
   /** The tree line along the hills at the edge (outside the play area proper). */
   rimTrees: Prop[];
   backdrop: Backdrop[];
+  /** The farm's name, painted on the entrance arch. */
+  name: string;
+  /** Where sheep, goats and ducks wander. */
+  pastures: Pasture[];
+  /** Building sites levelled into the ground. */
+  pads: Pad[];
 }
 
 export interface Wave {
@@ -326,6 +364,15 @@ export function heightAt(plan: FarmPlan, x: number, z: number): number {
       if (d < p.r) h -= 8 * (1 - smooth(d / p.r));
     }
   }
+  // Building sites: levelled so nothing sits half in a hillside.
+  for (const pad of plan.pads) {
+    const dx = x - pad.x;
+    const dz = z - pad.z;
+    const reach = pad.r + 20;
+    if (dx * dx + dz * dz > reach * reach) continue;
+    const d = math.sqrt(dx * dx + dz * dz);
+    h += (pad.y - h) * (1 - smoothstep(pad.r, reach, d));
+  }
   return h;
 }
 
@@ -409,6 +456,14 @@ const FOOTPRINT: Partial<Record<PropKind, number>> = {
   tree: 6,
   fence: 18,
   tractor: 8,
+  farmhouse: 24,
+  greenhouse: 16,
+  combine: 13,
+  truck: 9,
+  scarecrow: 3,
+  beehive: 3,
+  arch: 10,
+  clutter: 5,
 };
 
 function far(spots: Spot[], x: number, z: number, gap: number): boolean {
@@ -537,6 +592,7 @@ function landmarkTop(p: Prop): number {
   if (p.kind === 'windmill') return 52;
   if (p.kind === 'barn') return 36 * p.scale;
   if (p.kind === 'homeBarn') return 36;
+  if (p.kind === 'farmhouse') return 32;
   return 0;
 }
 
@@ -589,6 +645,13 @@ function safeSpot(plan: FarmPlan, s: Spot, limit: number): Spot {
 
 // ---------------------------------------------------------------- the plan
 
+/** Level a building site: flat at the ground's middle height within `r`. */
+function level(plan: FarmPlan, x: number, z: number, r: number): void {
+  let y = 0;
+  for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) y += heightAt(plan, x + dx * 0.7, z + dz * 0.7);
+  plan.pads.push({ x, z, r, y: y / 5 });
+}
+
 export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
   const half = opts.half ?? 600;
   const teams = math.max(1, opts.teams ?? 2);
@@ -635,6 +698,9 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
     bridges: [],
     rimTrees: [],
     backdrop: [],
+    name: '',
+    pastures: [],
+    pads: [],
   };
   const inner = half * 0.78;
   const taken: Spot[] = [];
@@ -646,6 +712,12 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
     const base = { x: math.cos(a) * inner * 0.85, z: math.sin(a) * inner * 0.85 };
     plan.flagBases.push(base);
     plan.props.push({ kind: opts.homeBarns ? 'homeBarn' : 'coop', x: base.x, z: base.z, yaw: a + math.pi, scale: 1 });
+    if (!opts.homeBarns) {
+      // Level the yard: the egg pad in front and the coop behind it.
+      const bx = base.x + math.sin(a + math.pi) * 10;
+      const bz = base.z + math.cos(a + math.pi) * 10;
+      level(plan, bx, bz, 24);
+    }
     taken.push(base);
   }
 
@@ -712,7 +784,9 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
   const barns = scatter(rng, taken, rng.int(1, 2), inner * 0.6, 160, featureFree(40));
   for (const b of barns) {
     const yaw = rng.range(0, math.pi * 2);
-    plan.props.push({ kind: 'barn', x: b.x, z: b.z, yaw, scale: rng.range(0.9, 1.2) });
+    const scale = rng.range(0.9, 1.2);
+    plan.props.push({ kind: 'barn', x: b.x, z: b.z, yaw, scale });
+    level(plan, b.x, b.z, 36 * scale);
     plan.props.push({
       kind: 'silo',
       x: b.x + math.cos(yaw) * 55,
@@ -721,6 +795,38 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
       scale: rng.range(0.9, 1.3),
     });
     taken.push(b);
+  }
+  // The homestead: a farmhouse beside the first barn, a greenhouse in its garden, and the
+  // entrance arch with the farm's name on its drive.
+  plan.name = `${NAME_A[rng.int(0, NAME_A.size() - 1)]} ${NAME_B[rng.int(0, NAME_B.size() - 1)]}`;
+  if (barns.size() > 0) {
+    const b = barns[0];
+    for (let t = 0; t < 16; t++) {
+      const a = rng.range(0, math.pi * 2);
+      const x = b.x + math.cos(a) * 85;
+      const z = b.z + math.sin(a) * 85;
+      if (math.abs(x) > inner * 0.8 || math.abs(z) > inner * 0.8) continue;
+      if (featureGap(plan, x, z) < 40 || !far(taken, x, z, 70) || slopeAt(plan, x, z, 20) > 12) continue;
+      // Facing the middle of the farm.
+      const yaw = math.atan2(x, z);
+      plan.props.push({ kind: 'farmhouse', x, z, yaw, scale: 1 });
+      level(plan, x, z, 24);
+      taken.push({ x, z });
+      const gx = x + math.cos(yaw) * 42;
+      const gz = z - math.sin(yaw) * 42;
+      if (featureGap(plan, gx, gz) > 20 && far(taken, gx, gz, 30)) {
+        plan.props.push({ kind: 'greenhouse', x: gx, z: gz, yaw, scale: 1 });
+        level(plan, gx, gz, 18);
+        taken.push({ x: gx, z: gz });
+      }
+      const ax = x - math.sin(yaw) * 55;
+      const az = z - math.cos(yaw) * 55;
+      if (featureGap(plan, ax, az) > 14) {
+        plan.props.push({ kind: 'arch', x: ax, z: az, yaw, scale: 1 });
+        taken.push({ x: ax, z: az });
+      }
+      break;
+    }
   }
   let best = { x: 0, z: 0 };
   let bestH = -math.huge;
@@ -734,6 +840,7 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
     }
   }
   plan.props.push({ kind: 'windmill', x: best.x, z: best.z, yaw: rng.range(0, math.pi * 2), scale: 1 });
+  level(plan, best.x, best.z, 12);
   taken.push(best);
 
   // King of the Haystack sites: big haystacks spread across the farm.
@@ -849,11 +956,32 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
   }
   const clearOfFields = (x: number, z: number, m: number) => plan.fields.every((f) => !inField(f, x, z, m));
 
-  // Cover: small haystacks, tractors, fence runs.
-  for (const s of scatter(rng, taken, 26, inner, 38, (x, z) => featureGap(plan, x, z) > 12 && pathGap(plan, x, z) > 10 && clearOfFields(x, z, 10))) {
+  // Scarecrows watch over a few of the fields.
+  plan.fields.forEach((f, i) => {
+    if (i < 3) plan.props.push({ kind: 'scarecrow', x: f.x, z: f.z, yaw: f.yaw + rng.range(-0.6, 0.6), scale: 1, variant: rng.int(0, 3) });
+  });
+
+  // Odds and ends round each barn: troughs, barrels, crates, milk cans, a wheelbarrow.
+  for (const p of [...plan.props])
+    if (p.kind === 'barn' || p.kind === 'farmhouse')
+      for (let k = 0; k < 3; k++) {
+        const a = p.yaw + (k - 1) * 0.9 + math.pi / 2 + (k % 2) * math.pi;
+        const r = (p.kind === 'barn' ? 42 : 30) * p.scale + rng.range(0, 6);
+        const x = p.x + math.cos(a) * r;
+        const z = p.z + math.sin(a) * r;
+        if (featureGap(plan, x, z) < 8 || pathGap(plan, x, z) < 5 || !clearOfFields(x, z, 4)) continue;
+        plan.props.push({ kind: 'clutter', variant: rng.int(0, 5), x, z, yaw: rng.range(0, math.pi * 2), scale: 1 });
+      }
+
+  // Cover spread evenly over the open ground (plan 6.22): every piece keeps a fair gap from the
+  // next, clear of water, lanes, paths, fields and the objectives.
+  const objectives = [...plan.flagBases, ...plan.hillSites];
+  for (const s of scatter(rng, taken, 34, inner, 36, (x, z) => featureGap(plan, x, z) > 12 && pathGap(plan, x, z) > 10 && clearOfFields(x, z, 10) && far(objectives, x, z, 40))) {
     const roll = rng.next();
-    const kind: PropKind = roll < 0.45 ? 'haystack' : roll < 0.6 ? 'tractor' : 'fence';
-    plan.props.push({ kind, x: s.x, z: s.z, yaw: rng.range(0, math.pi * 2), scale: rng.range(0.8, 1.2) });
+    const kind: PropKind =
+      roll < 0.3 ? 'haystack' : roll < 0.4 ? 'tractor' : roll < 0.46 ? 'combine' : roll < 0.54 ? 'truck' : roll < 0.74 ? 'fence' : 'clutter';
+    const variant = kind === 'haystack' ? rng.int(0, 1) : kind === 'fence' ? rng.int(0, 2) : kind === 'clutter' ? rng.int(0, 5) : undefined;
+    plan.props.push({ kind, variant, x: s.x, z: s.z, yaw: rng.range(0, math.pi * 2), scale: kind === 'clutter' ? 1 : rng.range(0.85, 1.15) });
     taken.push(s);
   }
   // Apple orchards, lone oaks, willows by the water.
@@ -867,6 +995,11 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
         yaw: rng.range(0, math.pi * 2),
         scale: rng.range(0.85, 1.25),
       });
+    }
+    // Beehives at the orchard's edge (stir them up and the bees go for whoever is near).
+    for (let k = 0; k < 2; k++) {
+      const a = rng.range(0, math.pi * 2);
+      plan.props.push({ kind: 'beehive', x: o.x + math.cos(a) * 40, z: o.z + math.sin(a) * 40, yaw: rng.range(0, math.pi * 2), scale: 1 });
     }
     taken.push(o);
   }
@@ -893,6 +1026,11 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
       willows++;
     }
   }
+
+  // Pastures for the background animals: sheep and goats on open grass, ducks by the pond.
+  if (plan.pond) plan.pastures.push({ x: plan.pond.x + plan.pond.r + 10, z: plan.pond.z, kind: 'duck' });
+  for (const s of scatter(rng, taken, 4, inner * 0.9, 80, (x, z) => featureGap(plan, x, z) > 20 && pathGap(plan, x, z) > 12 && clearOfFields(x, z, 12) && slopeAt(plan, x, z, 10) < 15))
+    plan.pastures.push({ x: s.x, z: s.z, kind: rng.next() < 0.6 ? 'sheep' : 'goat' });
 
   // Rocks: on slopes and along field edges, three sizes.
   for (let t = 0; t < 400 && plan.rocks.size() < 40; t++) {
@@ -1028,7 +1166,7 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
 
   // Loot for the battle royale: near landmarks first, then anywhere.
   for (const p of plan.props)
-    if (p.kind === 'barn' || p.kind === 'silo' || p.kind === 'windmill' || p.kind === 'coop')
+    if (p.kind === 'barn' || p.kind === 'silo' || p.kind === 'windmill' || p.kind === 'coop' || p.kind === 'farmhouse' || p.kind === 'greenhouse')
       plan.loot.push({ x: p.x + rng.range(-20, 20), z: p.z + rng.range(-20, 20) });
   for (const s of scatter(rng, plan.loot, 40, inner, 30, (x, z) => waterLevel(plan, x, z) === undefined)) plan.loot.push(s);
 
