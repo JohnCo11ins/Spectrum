@@ -46,7 +46,7 @@
         "StreamingEnabled": true
       },
       "Terrain": {
-        "$properties": { "Decoration": true }
+        "$properties": { "Decoration": true, "GrassLength": 0.35 }
       }
     },
     "SoundService": {

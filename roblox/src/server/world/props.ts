@@ -1,6 +1,8 @@
 import { CollectionService, Workspace } from '@rbxts/services';
-import { HOME_BARN, heightAt, homeBarnFloor, homeBarnPoint, type FarmPlan, type Prop } from 'shared/mapgen';
+import { HOME_BARN, TREE, heightAt, homeBarnFloor, homeBarnPoint, type FarmPlan, type Prop } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
+import { Builder, C, UP } from './builder';
+import { buildScenery, clearBaseplate, seasonOf, tree } from './scenery';
 
 /**
  * Farm buildings and cover built from parts, so the prototype needs no uploaded assets. Each
@@ -11,63 +13,6 @@ import { TEAM_COLORS } from 'shared/net';
  * Tags: "Spin" (windmill blade models, spun by clients), "HillSite", "EggBase", "BarnDoor"
  * (the two leaves of each home barn's doors, swung open by round.ts when the match starts).
  */
-const C = {
-  barnRed: Color3.fromRGB(168, 44, 36),
-  trim: Color3.fromRGB(240, 236, 226),
-  roof: Color3.fromRGB(70, 62, 58),
-  wood: Color3.fromRGB(140, 100, 64),
-  darkWood: Color3.fromRGB(96, 66, 42),
-  hay: Color3.fromRGB(226, 186, 92),
-  metal: Color3.fromRGB(190, 196, 200),
-  leaf: Color3.fromRGB(78, 128, 52),
-  leaf2: Color3.fromRGB(102, 150, 60),
-  apple: Color3.fromRGB(200, 40, 40),
-  tractor: Color3.fromRGB(50, 140, 60),
-  tyre: Color3.fromRGB(30, 30, 30),
-  gold: Color3.fromRGB(255, 200, 40),
-};
-
-class Builder {
-  constructor(
-    readonly model: Model,
-    readonly origin: CFrame,
-    readonly s: number,
-  ) {}
-
-  part(
-    size: Vector3,
-    offset: CFrame,
-    color: Color3,
-    material: Enum.Material = Enum.Material.SmoothPlastic,
-    kind: 'Block' | 'Wedge' | 'Cylinder' | 'Ball' = 'Block',
-  ): BasePart {
-    let p: BasePart;
-    if (kind === 'Wedge') p = new Instance('WedgePart');
-    else {
-      const b = new Instance('Part');
-      b.Shape =
-        kind === 'Cylinder'
-          ? Enum.PartType.Cylinder
-          : kind === 'Ball'
-            ? Enum.PartType.Ball
-            : Enum.PartType.Block;
-      p = b;
-    }
-    p.Anchored = true;
-    p.Size = size.mul(this.s);
-    const scaled = new CFrame(offset.Position.mul(this.s)).mul(offset.Rotation);
-    p.CFrame = this.origin.mul(scaled);
-    p.Color = color;
-    p.Material = material;
-    p.TopSurface = Enum.SurfaceType.Smooth;
-    p.BottomSurface = Enum.SurfaceType.Smooth;
-    p.Parent = this.model;
-    return p;
-  }
-}
-
-const UP = CFrame.Angles(0, 0, math.pi / 2); // cylinders run along X; this stands them up
-
 function barn(b: Builder): void {
   const w = 40;
   const d = 56;
@@ -350,35 +295,6 @@ function windmill(b: Builder): void {
   CollectionService.AddTag(blades, 'Spin');
 }
 
-function tree(b: Builder, seed: number): void {
-  b.part(
-    new Vector3(12, 2.2, 2.2),
-    new CFrame(0, 6, 0).mul(UP),
-    C.darkWood,
-    Enum.Material.Wood,
-    'Cylinder',
-  );
-  b.part(
-    new Vector3(13, 13, 13),
-    new CFrame(0, 15, 0),
-    seed % 2 === 0 ? C.leaf : C.leaf2,
-    Enum.Material.Grass,
-    'Ball',
-  );
-  b.part(new Vector3(9, 9, 9), new CFrame(3, 18, 2), C.leaf2, Enum.Material.Grass, 'Ball');
-  for (let i = 0; i < 4; i++) {
-    const a = seed + i * 1.7;
-    const apple = b.part(
-      new Vector3(1, 1, 1),
-      new CFrame(math.cos(a) * 6, 13 + (i % 2) * 3, math.sin(a) * 6),
-      C.apple,
-      Enum.Material.SmoothPlastic,
-      'Ball',
-    );
-    apple.CanCollide = false;
-  }
-}
-
 function fence(b: Builder): void {
   for (let i = 0; i < 5; i++)
     b.part(new Vector3(1, 5, 1), new CFrame(-16 + i * 8, 2.5, 0), C.wood, Enum.Material.Wood);
@@ -405,6 +321,8 @@ function tractor(b: Builder): void {
 /** Build every prop in the plan into Workspace.Farm (replacing the last farm). */
 export function buildProps(plan: FarmPlan): Folder {
   Workspace.FindFirstChild('Farm')?.Destroy();
+  clearBaseplate();
+  const season = seasonOf(plan);
   const folder = new Instance('Folder');
   folder.Name = 'Farm';
   let coopTeam = 0;
@@ -441,12 +359,13 @@ export function buildProps(plan: FarmPlan): Folder {
         CollectionService.AddTag(model, 'HillSite');
       }
     } else if (p.kind === 'windmill') windmill(b);
-    else if (p.kind === 'tree') tree(b, index);
+    else if (p.kind === 'tree') tree(b, p.variant ?? TREE.apple, index, season);
     else if (p.kind === 'fence') fence(b);
     else if (p.kind === 'tractor') tractor(b);
     model.Parent = folder;
     index++;
   }
+  buildScenery(plan, folder);
   folder.Parent = Workspace;
   return folder;
 }

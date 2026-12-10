@@ -1,0 +1,61 @@
+/**
+ * Shared bits for building props from parts: the palette and a Builder that places parts in a
+ * prop's local frame (origin on the ground, facing -Z), scaled by the plan.
+ */
+export const C = {
+  barnRed: Color3.fromRGB(168, 44, 36),
+  trim: Color3.fromRGB(240, 236, 226),
+  roof: Color3.fromRGB(70, 62, 58),
+  wood: Color3.fromRGB(140, 100, 64),
+  darkWood: Color3.fromRGB(96, 66, 42),
+  hay: Color3.fromRGB(226, 186, 92),
+  metal: Color3.fromRGB(190, 196, 200),
+  leaf: Color3.fromRGB(78, 128, 52),
+  leaf2: Color3.fromRGB(102, 150, 60),
+  apple: Color3.fromRGB(200, 40, 40),
+  tractor: Color3.fromRGB(50, 140, 60),
+  tyre: Color3.fromRGB(30, 30, 30),
+  gold: Color3.fromRGB(255, 200, 40),
+};
+
+export class Builder {
+  constructor(
+    readonly model: Model,
+    readonly origin: CFrame,
+    readonly s: number,
+  ) {}
+
+  part(
+    size: Vector3,
+    offset: CFrame,
+    color: Color3,
+    material: Enum.Material = Enum.Material.SmoothPlastic,
+    kind: 'Block' | 'Wedge' | 'Cylinder' | 'Ball' = 'Block',
+  ): BasePart {
+    let p: BasePart;
+    if (kind === 'Wedge') p = new Instance('WedgePart');
+    else {
+      const b = new Instance('Part');
+      b.Shape =
+        kind === 'Cylinder'
+          ? Enum.PartType.Cylinder
+          : kind === 'Ball'
+            ? Enum.PartType.Ball
+            : Enum.PartType.Block;
+      p = b;
+    }
+    p.Anchored = true;
+    p.Size = size.mul(this.s);
+    const scaled = new CFrame(offset.Position.mul(this.s)).mul(offset.Rotation);
+    p.CFrame = this.origin.mul(scaled);
+    p.Color = color;
+    p.Material = material;
+    p.TopSurface = Enum.SurfaceType.Smooth;
+    p.BottomSurface = Enum.SurfaceType.Smooth;
+    p.Parent = this.model;
+    return p;
+  }
+}
+
+export const UP = CFrame.Angles(0, 0, math.pi / 2); // cylinders run along X; this stands them up
+

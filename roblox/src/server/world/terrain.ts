@@ -1,12 +1,73 @@
 import { Workspace } from '@rbxts/services';
-import { heightAt, slopeAt, type FarmPlan } from 'shared/mapgen';
+import { heightAt, slopeOf, surfaceAt, waterLevel, type Biome, type FarmPlan, type Surface } from 'shared/mapgen';
 
 /**
- * Smooth Terrain from the plan's height field. Grass on the flats, ground on the steeper
- * slopes, mud and water at the pond, crop fields as patches of a different grass.
+ * Smooth Terrain from the plan, written voxel by voxel (plan 5.19, 5.20). The height field is
+ * sampled once on a 4-stud grid, then written in chunks with WriteVoxels: the top voxel of each
+ * column is only part full, so slopes are smooth with no 12-stud steps, and a whole farm is a
+ * few dozen calls instead of thousands of FillBlocks. Each column's material comes from
+ * surfaceAt (slope, height, fields, paths, mud...), mapped to a material per season (5.02, 5.03).
  */
-const CELL = 12;
-const FLOOR = -40;
+const RES = 4;
+const CHUNK = 32; // columns per chunk side
+
+type Look = Record<Surface, Enum.Material>;
+
+/** Which Roblox material draws each surface. */
+const MATERIAL: Look = {
+  grass: Enum.Material.Grass,
+  lush: Enum.Material.LeafyGrass,
+  worn: Enum.Material.Ground,
+  soil: Enum.Material.Asphalt,
+  path: Enum.Material.Sand,
+  gravel: Enum.Material.Cobblestone,
+  mud: Enum.Material.Mud,
+  rock: Enum.Material.Rock,
+  slide: Enum.Material.LeafyGrass,
+};
+const WINTER: Partial<Look> = {
+  grass: Enum.Material.Snow,
+  lush: Enum.Material.Snow,
+  slide: Enum.Material.Glacier,
+};
+
+/** Colours per season: [material, colour] pairs set with SetMaterialColor. */
+const COLORS: Record<Biome, [Enum.Material, Color3][]> = {
+  summer: [
+    [Enum.Material.Grass, Color3.fromRGB(106, 150, 62)],
+    [Enum.Material.LeafyGrass, Color3.fromRGB(92, 146, 60)],
+    [Enum.Material.Ground, Color3.fromRGB(118, 122, 70)],
+  ],
+  spring: [
+    [Enum.Material.Grass, Color3.fromRGB(118, 170, 70)],
+    [Enum.Material.LeafyGrass, Color3.fromRGB(110, 168, 78)],
+    [Enum.Material.Ground, Color3.fromRGB(116, 128, 74)],
+  ],
+  autumn: [
+    [Enum.Material.Grass, Color3.fromRGB(150, 140, 64)],
+    [Enum.Material.LeafyGrass, Color3.fromRGB(128, 130, 58)],
+    [Enum.Material.Ground, Color3.fromRGB(132, 114, 70)],
+  ],
+  winter: [
+    [Enum.Material.Grass, Color3.fromRGB(120, 140, 100)],
+    [Enum.Material.LeafyGrass, Color3.fromRGB(110, 130, 96)],
+    [Enum.Material.Ground, Color3.fromRGB(116, 108, 96)],
+    [Enum.Material.Snow, Color3.fromRGB(236, 242, 248)],
+    [Enum.Material.Glacier, Color3.fromRGB(200, 226, 240)],
+  ],
+};
+const SHARED: [Enum.Material, Color3][] = [
+  [Enum.Material.Asphalt, Color3.fromRGB(92, 66, 46)],
+  [Enum.Material.Sand, Color3.fromRGB(176, 146, 102)],
+  [Enum.Material.Cobblestone, Color3.fromRGB(138, 134, 124)],
+  [Enum.Material.Mud, Color3.fromRGB(88, 68, 50)],
+  [Enum.Material.Rock, Color3.fromRGB(122, 120, 114)],
+];
+
+/** How far out the ground goes: past the play area, over the hills at the edge. */
+export function terrainExtent(plan: FarmPlan): number {
+  return math.ceil((plan.half * 1.3) / (RES * CHUNK)) * RES * CHUNK;
+}
 
 export function buildTerrain(plan: FarmPlan): void {
   const terrain = Workspace.Terrain;
@@ -15,35 +76,90 @@ export function buildTerrain(plan: FarmPlan): void {
   terrain.WaterTransparency = 0.6;
   terrain.WaterWaveSize = 0.08;
   terrain.WaterReflectance = 0.5;
-  terrain.SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(106, 150, 62));
-  terrain.SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(150, 160, 70));
-  terrain.SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(120, 95, 70));
-  terrain.SetMaterialColor(Enum.Material.Mud, Color3.fromRGB(90, 70, 52));
+  // Short grass, so it doesn't hide animals' feet and pickups (plan 5.04).
+  pcall(() => (terrain.GrassLength = 0.35));
+  for (const [m, c] of SHARED) terrain.SetMaterialColor(m, c);
+  for (const [m, c] of COLORS[plan.biome]) terrain.SetMaterialColor(m, c);
+  const look: Look = plan.biome === 'winter' ? { ...MATERIAL, ...WINTER } : MATERIAL;
+  const frozen = plan.biome === 'winter';
 
-  const extent = plan.half + CELL * 4;
-  for (let x = -extent; x <= extent; x += CELL) {
-    for (let z = -extent; z <= extent; z += CELL) {
-      const h = heightAt(plan, x, z);
-      const slope = slopeAt(plan, x, z, CELL / 2);
-      // Field patches: a low-frequency checker of wheat-coloured grass.
-      const field = math.sin(x * 0.011 + plan.seed) * math.cos(z * 0.009 - plan.seed) > 0.55;
-      const material =
-        slope > 28 ? Enum.Material.Ground : field ? Enum.Material.LeafyGrass : Enum.Material.Grass;
-      const height = h - FLOOR;
-      terrain.FillBlock(
-        new CFrame(x, FLOOR + height / 2, z),
-        new Vector3(CELL, height, CELL),
-        material,
-      );
+  const ext = terrainExtent(plan);
+  const n = (ext * 2) / RES; // columns per side
+  // Heights at column centres, with a one-column border for slopes.
+  const H: number[][] = [];
+  for (let i = -1; i <= n; i++) {
+    const row: number[] = [];
+    for (let j = -1; j <= n; j++) row.push(heightAt(plan, -ext + (i + 0.5) * RES, -ext + (j + 0.5) * RES));
+    H.push(row);
+  }
+  const height = (i: number, j: number) => H[i + 1][j + 1];
+
+  for (let ci = 0; ci < n; ci += CHUNK)
+    for (let cj = 0; cj < n; cj += CHUNK) {
+      // Per column: ground height, surface material and water level.
+      let low = math.huge;
+      let high = -math.huge;
+      const mats: Enum.Material[][] = [];
+      const water: number[][] = []; // -huge where there is none
+      for (let a = 0; a < CHUNK; a++) {
+        const mrow: Enum.Material[] = [];
+        const wrow: number[] = [];
+        for (let b = 0; b < CHUNK; b++) {
+          const i = ci + a;
+          const j = cj + b;
+          const x = -ext + (i + 0.5) * RES;
+          const z = -ext + (j + 0.5) * RES;
+          const h = height(i, j);
+          const slope = slopeOf((height(i + 1, j) - height(i - 1, j)) / (2 * RES), (height(i, j + 1) - height(i, j - 1)) / (2 * RES));
+          mrow.push(look[surfaceAt(plan, x, z, h, slope)]);
+          const w = waterLevel(plan, x, z);
+          wrow.push(w !== undefined && w > h ? w : -math.huge);
+          low = math.min(low, h);
+          high = math.max(high, w !== undefined ? math.max(h, w) : h);
+        }
+        mats.push(mrow);
+        water.push(wrow);
+      }
+      // Only the band round the surface is written; the crust is 12 studs deep under the lowest.
+      const y0 = math.floor((low - 12) / RES) * RES;
+      const y1 = math.ceil((high + RES) / RES) * RES;
+      const layers = (y1 - y0) / RES;
+      const material: Enum.Material[][][] = [];
+      const occupancy: number[][][] = [];
+      for (let a = 0; a < CHUNK; a++) {
+        const mx: Enum.Material[][] = [];
+        const ox: number[][] = [];
+        for (let l = 0; l < layers; l++) {
+          const my: Enum.Material[] = [];
+          const oy: number[] = [];
+          const yb = y0 + l * RES;
+          for (let b = 0; b < CHUNK; b++) {
+            const h = height(ci + a, cj + b);
+            const fill = math.clamp((h - yb) / RES, 0, 1);
+            const w = water[a][b];
+            if (fill >= 0.5 || (fill > 0 && yb + RES * 0.5 > w)) {
+              // Surface material on top, packed ground or rock beneath.
+              const deep = h - yb > RES * 2;
+              my.push(deep ? (mats[a][b] === Enum.Material.Rock ? Enum.Material.Rock : Enum.Material.Ground) : mats[a][b]);
+              oy.push(fill);
+            } else if (yb < w) {
+              const top = w - yb < RES;
+              my.push(frozen && top ? Enum.Material.Glacier : Enum.Material.Water);
+              oy.push(frozen && top ? math.clamp((w - yb) / RES, 0.3, 1) : 1);
+            } else {
+              my.push(Enum.Material.Air);
+              oy.push(0);
+            }
+          }
+          mx.push(my);
+          ox.push(oy);
+        }
+        material.push(mx);
+        occupancy.push(ox);
+      }
+      const x0 = -ext + ci * RES;
+      const z0 = -ext + cj * RES;
+      const region = new Region3(new Vector3(x0, y0, z0), new Vector3(x0 + CHUNK * RES, y1, z0 + CHUNK * RES));
+      terrain.WriteVoxels(region, RES, material, occupancy);
     }
-  }
-
-  for (const p of plan.props) {
-    if (p.kind !== 'pond') continue;
-    const r = 34 * p.scale;
-    const h = heightAt(plan, p.x, p.z);
-    terrain.FillCylinder(new CFrame(p.x, h - 3, p.z), 10, r + 6, Enum.Material.Mud);
-    terrain.FillCylinder(new CFrame(p.x, h - 4, p.z), 8, r, Enum.Material.Air);
-    terrain.FillCylinder(new CFrame(p.x, h - 5.5, p.z), 5, r, Enum.Material.Water);
-  }
 }

@@ -9,7 +9,7 @@ import {
   type EggEvent,
 } from 'shared/flag';
 import { HILL_CONTESTED, HILL_RADIUS, startHill, stepHill, type HillState } from 'shared/hill';
-import { HOME_BARN, heightAt, homeBarnFloor, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
+import { HOME_BARN, type Biome, heightAt, homeBarnFloor, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
 import { COUNTDOWN_SECONDS, Match, NO_TEAM, type MatchEvent } from 'shared/match';
 import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS, TEAM_NAMES } from 'shared/net';
@@ -131,6 +131,8 @@ export class Rounds {
       teams,
       spawnsPerTeam: teams === 2 ? 8 : 24,
       homeBarns: this.mode.objective === 'flag',
+      // Studio play-tests can pick the season with a DevBiome attribute on Workspace.
+      biome: RunService.IsStudio() ? devBiome() : undefined,
     });
     buildTerrain(this.plan);
     buildProps(this.plan);
@@ -146,6 +148,7 @@ export class Rounds {
     this.state.SetAttribute('tagline', this.mode.tagline);
     this.state.SetAttribute('seed', seed);
     this.state.SetAttribute('weather', this.plan.weather);
+    this.state.SetAttribute('biome', this.plan.biome);
     this.state.SetAttribute('winner', '');
     for (const p of Players.GetPlayers()) this.admit(p);
     this.publish();
@@ -620,4 +623,9 @@ export class Rounds {
   private broadcast(text: string): void {
     this.feed.FireAllClients(text);
   }
+}
+
+function devBiome(): Biome | undefined {
+  const b = Workspace.GetAttribute('DevBiome');
+  return b === 'summer' || b === 'autumn' || b === 'winter' || b === 'spring' ? b : undefined;
 }

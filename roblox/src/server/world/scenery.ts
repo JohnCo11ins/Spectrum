@@ -1,0 +1,560 @@
+import { CollectionService, Workspace } from '@rbxts/services';
+import { TREE, fieldPoint, heightAt, waterLevel, type Biome, type FarmPlan, type Field, type Prop } from 'shared/mapgen';
+import { Builder, C, UP } from './builder';
+import { terrainExtent } from './terrain';
+
+/**
+ * The living farm round the buildings (plan 5.06 to 5.13, 5.18): crop rows, trees, hedges and
+ * stone walls, rocks, flowers, the pond's dock and boat, creek bridges, the tree line on the
+ * hills and the far backdrop. Built from parts like the rest; colours follow the season.
+ *
+ * Tags for the client (foliage.ts): "Crop" parts sway in the wind and lean away from animals
+ * running through; "Leaves" sway gently. Both carry a "Root" attribute, the point they bend at.
+ */
+interface Season {
+  leaf: Color3[];
+  wheat: Color3;
+  wheatHeight: number;
+  corn: Color3;
+  tassel: Color3;
+  hedge: Color3;
+  flowers: Color3[];
+  blossom?: Color3;
+  snow: boolean;
+}
+
+const SEASONS: Record<Biome, Season> = {
+  summer: {
+    leaf: [Color3.fromRGB(78, 128, 52), Color3.fromRGB(102, 150, 60), Color3.fromRGB(64, 112, 46)],
+    wheat: Color3.fromRGB(226, 190, 92),
+    wheatHeight: 3.4,
+    corn: Color3.fromRGB(88, 140, 50),
+    tassel: Color3.fromRGB(230, 200, 110),
+    hedge: Color3.fromRGB(58, 104, 44),
+    flowers: [Color3.fromRGB(250, 240, 120), Color3.fromRGB(240, 120, 180), Color3.fromRGB(255, 255, 250), Color3.fromRGB(170, 140, 240)],
+    snow: false,
+  },
+  spring: {
+    leaf: [Color3.fromRGB(120, 176, 74), Color3.fromRGB(140, 190, 90), Color3.fromRGB(100, 160, 64)],
+    wheat: Color3.fromRGB(150, 196, 84),
+    wheatHeight: 2.4,
+    corn: Color3.fromRGB(110, 170, 70),
+    tassel: Color3.fromRGB(170, 200, 110),
+    hedge: Color3.fromRGB(80, 136, 56),
+    flowers: [Color3.fromRGB(255, 220, 90), Color3.fromRGB(255, 160, 200), Color3.fromRGB(255, 255, 255), Color3.fromRGB(150, 180, 255)],
+    blossom: Color3.fromRGB(255, 190, 210),
+    snow: false,
+  },
+  autumn: {
+    leaf: [Color3.fromRGB(214, 120, 40), Color3.fromRGB(190, 70, 36), Color3.fromRGB(220, 170, 60)],
+    wheat: Color3.fromRGB(200, 170, 100),
+    wheatHeight: 1.2,
+    corn: Color3.fromRGB(170, 150, 90),
+    tassel: Color3.fromRGB(200, 170, 110),
+    hedge: Color3.fromRGB(110, 100, 46),
+    flowers: [Color3.fromRGB(210, 110, 40), Color3.fromRGB(180, 70, 30), Color3.fromRGB(220, 170, 60)],
+    snow: false,
+  },
+  winter: {
+    leaf: [Color3.fromRGB(70, 100, 70), Color3.fromRGB(60, 90, 66), Color3.fromRGB(80, 110, 76)],
+    wheat: Color3.fromRGB(236, 240, 246),
+    wheatHeight: 1,
+    corn: Color3.fromRGB(150, 140, 110),
+    tassel: Color3.fromRGB(236, 240, 246),
+    hedge: Color3.fromRGB(64, 92, 64),
+    flowers: [],
+    snow: true,
+  },
+};
+const SNOW = Color3.fromRGB(238, 243, 248);
+/** Tree variant for the far tree line. */
+const RIM = 9;
+
+function plain(p: BasePart): BasePart {
+  p.CanCollide = false;
+  p.CanQuery = false;
+  p.CanTouch = false;
+  p.CastShadow = false;
+  return p;
+}
+
+function sway(p: BasePart, root: Vector3, tag: 'Crop' | 'Leaves'): void {
+  p.SetAttribute('Root', root);
+  CollectionService.AddTag(p, tag);
+}
+
+function model(parent: Instance, name: string): Model {
+  const m = new Instance('Model');
+  m.Name = name;
+  m.Parent = parent;
+  return m;
+}
+
+// ---------------------------------------------------------------- trees
+
+/** A tree: apple (orchard, with fruit), oak (big, round) or willow (drooping, by water). */
+export function tree(b: Builder, variant: number, seed: number, season: Season): void {
+  const leaf = season.leaf[seed % season.leaf.size()];
+  const ground = b.origin.Position;
+  const leaves = (size: Vector3, at: CFrame, color: Color3) => {
+    const p = b.part(size, at, color, Enum.Material.Grass, 'Ball');
+    sway(p, ground, 'Leaves');
+    if (season.snow) {
+      const cap = b.part(size.mul(new Vector3(0.8, 0.35, 0.8)), at.mul(new CFrame(0, size.Y * 0.38, 0)), SNOW, Enum.Material.Snow, 'Ball');
+      plain(cap);
+      sway(cap, ground, 'Leaves');
+    }
+    return p;
+  };
+  if (variant === RIM) {
+    // Far trees on the hills: fewer parts and no swaying.
+    b.part(new Vector3(14, 3, 3), new CFrame(0, 7, 0).mul(UP), C.darkWood, Enum.Material.Wood, 'Cylinder');
+    b.part(new Vector3(20, 16, 20), new CFrame(0, 20, 0), leaf, Enum.Material.Grass, 'Ball');
+    b.part(new Vector3(13, 11, 13), new CFrame(5, 16, 3), season.leaf[(seed + 1) % season.leaf.size()], Enum.Material.Grass, 'Ball');
+    if (season.snow) plain(b.part(new Vector3(16, 5, 16), new CFrame(0, 26, 0), SNOW, Enum.Material.Snow, 'Ball'));
+    return;
+  }
+  if (variant === TREE.oak) {
+    b.part(new Vector3(16, 3.4, 3.4), new CFrame(0, 8, 0).mul(UP), C.darkWood, Enum.Material.Wood, 'Cylinder');
+    b.part(new Vector3(7, 1.6, 1.6), new CFrame(2.5, 13, 0).mul(CFrame.Angles(0, 0, 0.9)), C.darkWood, Enum.Material.Wood, 'Cylinder');
+    leaves(new Vector3(20, 15, 20), new CFrame(0, 21, 0), leaf);
+    leaves(new Vector3(13, 11, 13), new CFrame(6, 18, 3), season.leaf[(seed + 1) % season.leaf.size()]);
+    leaves(new Vector3(12, 10, 12), new CFrame(-5, 19, -4), leaf);
+    return;
+  }
+  if (variant === TREE.willow) {
+    b.part(new Vector3(12, 2.8, 2.8), new CFrame(0, 6, 0).mul(UP), C.darkWood, Enum.Material.Wood, 'Cylinder');
+    const top = leaves(new Vector3(18, 9, 18), new CFrame(0, 14, 0), leaf);
+    top.Material = Enum.Material.LeafyGrass;
+    // Hanging strands round the edge, swaying more than the crown.
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * math.pi * 2 + seed;
+      const r = 7.5 + (i % 2) * 1.2;
+      const len = 9 + (i % 3) * 2;
+      const strand = b.part(new Vector3(1.4, len, 1.4), new CFrame(math.cos(a) * r, 14 - len / 2, math.sin(a) * r), season.leaf[(seed + i) % season.leaf.size()], Enum.Material.LeafyGrass);
+      plain(strand);
+      sway(strand, ground.add(new Vector3(math.cos(a) * r, 14 * b.s, math.sin(a) * r)), 'Leaves');
+    }
+    return;
+  }
+  // Apple tree.
+  b.part(new Vector3(12, 2.2, 2.2), new CFrame(0, 6, 0).mul(UP), C.darkWood, Enum.Material.Wood, 'Cylinder');
+  const crown = season.blossom && seed % 3 !== 0 ? season.blossom : leaf;
+  leaves(new Vector3(13, 12, 13), new CFrame(0, 15, 0), crown);
+  leaves(new Vector3(9, 8, 9), new CFrame(3, 18, 2), season.leaf[(seed + 1) % season.leaf.size()]);
+  if (!season.snow && !season.blossom)
+    for (let i = 0; i < 5; i++) {
+      const a = seed + i * 1.3;
+      const apple = b.part(new Vector3(1, 1, 1), new CFrame(math.cos(a) * 6, 12.5 + (i % 2) * 3, math.sin(a) * 6), C.apple, Enum.Material.SmoothPlastic, 'Ball');
+      plain(apple);
+    }
+}
+
+// ---------------------------------------------------------------- fields
+
+function buildField(parent: Instance, plan: FarmPlan, f: Field, season: Season, index: number): void {
+  const m = model(parent, `Field_${f.crop}`);
+  const yawCf = CFrame.Angles(0, f.yaw, 0);
+  const at = (lx: number, lz: number, up: number) => {
+    const p = fieldPoint(f, lx, lz);
+    return new Vector3(p.x, heightAt(plan, p.x, p.z) + up, p.z);
+  };
+  if (f.crop === 'wheat' || f.crop === 'corn') {
+    const corn = f.crop === 'corn';
+    const gap = corn ? 4.5 : 3.4;
+    const seg = corn ? 6 : 8;
+    const tall = corn ? (season.snow ? 3 : 9) : season.wheatHeight;
+    for (let lx = -f.w / 2 + gap / 2; lx < f.w / 2; lx += gap)
+      for (let lz = -f.d / 2 + seg / 2; lz < f.d / 2; lz += seg) {
+        const root = at(lx, lz, -0.4);
+        const cf = new CFrame(root.add(new Vector3(0, tall / 2, 0))).mul(yawCf);
+        const row = new Instance('Part');
+        row.Size = new Vector3(corn ? 1.3 : 1.8, tall, seg - 0.4);
+        row.CFrame = cf;
+        row.Color = corn ? season.corn : season.wheat;
+        row.Material = season.snow && !corn ? Enum.Material.Snow : corn ? Enum.Material.Grass : Enum.Material.Fabric;
+        row.Anchored = true;
+        plain(row);
+        row.Parent = m;
+        sway(row, root, 'Crop');
+        if (corn && !season.snow) {
+          const tassel = new Instance('Part');
+          tassel.Size = new Vector3(1.6, 1, seg - 1);
+          tassel.CFrame = cf.mul(new CFrame(0, tall / 2 + 0.5, 0));
+          tassel.Color = season.tassel;
+          tassel.Material = Enum.Material.Fabric;
+          tassel.Anchored = true;
+          plain(tassel);
+          tassel.Parent = m;
+          sway(tassel, root, 'Crop');
+        }
+      }
+    return;
+  }
+  if (f.crop === 'sunflower') {
+    for (let lx = -f.w / 2 + 2.5; lx < f.w / 2; lx += 5)
+      for (let lz = -f.d / 2 + 2; lz < f.d / 2; lz += 4) {
+        const root = at(lx + ((lz * 7) % 1.5), lz, -0.3);
+        const h = 7 + ((lx * 13 + lz * 7) % 2.5);
+        const stalk = new Instance('Part');
+        stalk.Size = new Vector3(0.5, h, 0.5);
+        stalk.CFrame = new CFrame(root.add(new Vector3(0, h / 2, 0)));
+        stalk.Color = season.leaf[0];
+        stalk.Material = Enum.Material.Grass;
+        stalk.Anchored = true;
+        plain(stalk);
+        stalk.Parent = m;
+        sway(stalk, root, 'Crop');
+        // Heads all face the same way: the morning sun.
+        const head = new Instance('Part');
+        head.Shape = Enum.PartType.Cylinder;
+        head.Size = new Vector3(0.7, 3.2, 3.2);
+        head.CFrame = new CFrame(root.add(new Vector3(0, h + 0.6, 0))).mul(CFrame.Angles(0, index + 0.5, -0.35));
+        head.Color = season.snow ? C.darkWood : Color3.fromRGB(250, 205, 40);
+        head.Material = Enum.Material.SmoothPlastic;
+        head.Anchored = true;
+        plain(head);
+        head.Parent = m;
+        sway(head, root, 'Crop');
+      }
+    return;
+  }
+  // Pumpkins: vine rows with pumpkins sitting along them. Solid: a little low cover.
+  for (let lx = -f.w / 2 + 2.5; lx < f.w / 2; lx += 5) {
+    const a = at(lx, 0, 0.2);
+    const vine = new Instance('Part');
+    vine.Size = new Vector3(1.4, 0.5, f.d - 2);
+    vine.CFrame = new CFrame(a).mul(yawCf);
+    vine.Color = season.snow ? SNOW : Color3.fromRGB(70, 110, 46);
+    vine.Material = season.snow ? Enum.Material.Snow : Enum.Material.Grass;
+    vine.Anchored = true;
+    plain(vine);
+    vine.Parent = m;
+    for (let lz = -f.d / 2 + 3; lz < f.d / 2 - 2; lz += 4.5) {
+      if ((lx * 3 + lz * 5) % 3 < 1) continue;
+      const size = 2.2 + ((lx * 7 + lz * 3) % 1.6);
+      const p = new Instance('Part');
+      p.Shape = Enum.PartType.Ball;
+      p.Size = new Vector3(size * 1.15, size * 0.85, size * 1.15);
+      p.CFrame = new CFrame(at(lx + ((lz * 11) % 1.2) - 0.6, lz, size * 0.35));
+      p.Color = Color3.fromRGB(235, 125 + ((lz * 13) % 20), 30);
+      p.Material = Enum.Material.SmoothPlastic;
+      p.Anchored = true;
+      p.CastShadow = true;
+      p.Parent = m;
+      const stem = new Instance('Part');
+      stem.Size = new Vector3(0.3, 0.6, 0.3);
+      stem.CFrame = p.CFrame.mul(new CFrame(0, size * 0.45, 0));
+      stem.Color = C.darkWood;
+      stem.Anchored = true;
+      plain(stem);
+      stem.Parent = m;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- borders, rocks, flowers
+
+function buildBorder(parent: Instance, plan: FarmPlan, x1: number, z1: number, x2: number, z2: number, hedge: boolean, season: Season): void {
+  const m = model(parent, hedge ? 'Hedge' : 'StoneWall');
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const len = math.sqrt(dx * dx + dz * dz);
+  const yaw = math.atan2(dx, dz);
+  const seg = hedge ? 7 : 5;
+  const n = math.max(1, math.floor(len / seg));
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const x = x1 + dx * t;
+    const z = z1 + dz * t;
+    const g = heightAt(plan, x, z);
+    const k = (i * 37 + math.floor(x)) % 5;
+    if (hedge) {
+      const h = 5 + k * 0.3;
+      const p = new Instance('Part');
+      p.Size = new Vector3(3.6, h, len / n + 0.6);
+      p.CFrame = new CFrame(x, g + h / 2 - 0.4, z).mul(CFrame.Angles(0, yaw, 0));
+      p.Color = season.hedge;
+      p.Material = Enum.Material.Grass;
+      p.Anchored = true;
+      p.Parent = m;
+      if (season.snow) {
+        const cap = new Instance('Part');
+        cap.Size = new Vector3(3.8, 0.6, len / n + 0.6);
+        cap.CFrame = p.CFrame.mul(new CFrame(0, h / 2, 0));
+        cap.Color = SNOW;
+        cap.Material = Enum.Material.Snow;
+        cap.Anchored = true;
+        plain(cap).Parent = m;
+      }
+      // A rounded top every other block.
+      if (k % 2 === 0) {
+        const bump = new Instance('Part');
+        bump.Shape = Enum.PartType.Ball;
+        bump.Size = new Vector3(4.2, 4.2, 4.2);
+        bump.CFrame = p.CFrame.mul(new CFrame(0, h / 2 - 0.6, 0));
+        bump.Color = season.hedge;
+        bump.Material = Enum.Material.Grass;
+        bump.Anchored = true;
+        bump.Parent = m;
+      }
+    } else {
+      // Dry stone: two courses of slightly jumbled stones.
+      for (let c = 0; c < 2; c++) {
+        const p = new Instance('Part');
+        p.Size = new Vector3(2.8 - c * 0.5, 1.6, len / n + 0.4 - c * 0.3);
+        p.CFrame = new CFrame(x, g + 0.5 + c * 1.5, z)
+          .mul(CFrame.Angles(0, yaw + (k - 2) * 0.03, (k - 2) * 0.02 * (c === 0 ? 1 : -1)));
+        p.Color = Color3.fromRGB(150 - k * 6, 146 - k * 6, 138 - k * 5);
+        p.Material = Enum.Material.Slate;
+        p.Anchored = true;
+        p.Parent = m;
+      }
+      if (season.snow) {
+        const cap = new Instance('Part');
+        cap.Size = new Vector3(2.4, 0.4, len / n + 0.4);
+        cap.CFrame = new CFrame(x, g + 2.9, z).mul(CFrame.Angles(0, yaw, 0));
+        cap.Color = SNOW;
+        cap.Material = Enum.Material.Snow;
+        cap.Anchored = true;
+        plain(cap).Parent = m;
+      }
+    }
+  }
+}
+
+function buildRock(parent: Instance, plan: FarmPlan, x: number, z: number, size: number, yaw: number, season: Season): void {
+  const g = heightAt(plan, x, z);
+  const base = size === 1 ? 2.6 : size === 2 ? 6 : 12;
+  const pieces = size;
+  for (let i = 0; i < pieces; i++) {
+    const s = base * (1 - i * 0.25);
+    const p = new Instance('Part');
+    p.Size = new Vector3(s * 1.3, s * 0.8, s);
+    const off = new Vector3(math.cos(yaw + i * 2.1) * base * 0.35 * i, 0, math.sin(yaw + i * 2.1) * base * 0.35 * i);
+    p.CFrame = new CFrame(new Vector3(x, g + s * 0.25, z).add(off)).mul(CFrame.Angles(0.2 * i, yaw + i, 0.15));
+    p.Color = Color3.fromRGB(128 - i * 8, 126 - i * 8, 120 - i * 6);
+    p.Material = i % 2 === 0 ? Enum.Material.Rock : Enum.Material.Slate;
+    p.Anchored = true;
+    p.Parent = parent;
+    if (season.snow && i === 0) {
+      const cap = new Instance('Part');
+      cap.Shape = Enum.PartType.Ball;
+      cap.Size = new Vector3(s * 1.1, s * 0.3, s * 0.9);
+      cap.CFrame = new CFrame(p.Position.add(new Vector3(0, s * 0.38, 0)));
+      cap.Color = SNOW;
+      cap.Material = Enum.Material.Snow;
+      cap.Anchored = true;
+      plain(cap).Parent = parent;
+    }
+  }
+}
+
+function buildFlowers(parent: Instance, plan: FarmPlan, x: number, z: number, i: number, season: Season): void {
+  if (season.flowers.size() === 0) return;
+  const color = season.flowers[i % season.flowers.size()];
+  for (let k = 0; k < 4; k++) {
+    const a = i * 1.7 + k * 1.9;
+    const r = 0.8 + (k % 2) * 1.1;
+    const fx = x + math.cos(a) * r;
+    const fz = z + math.sin(a) * r;
+    const p = new Instance('Part');
+    p.Shape = Enum.PartType.Ball;
+    const s = season === SEASONS.autumn ? 1.6 : 0.8;
+    p.Size = season === SEASONS.autumn ? new Vector3(s, 0.4, s) : new Vector3(s, s, s);
+    p.CFrame = new CFrame(fx, heightAt(plan, fx, fz) + (season === SEASONS.autumn ? 0.1 : 0.9), fz);
+    p.Color = k === 3 ? season.flowers[(i + 1) % season.flowers.size()] : color;
+    p.Material = Enum.Material.SmoothPlastic;
+    p.Anchored = true;
+    plain(p).Parent = parent;
+  }
+}
+
+// ---------------------------------------------------------------- water
+
+function buildPond(parent: Instance, plan: FarmPlan, season: Season): void {
+  const pond = plan.pond;
+  if (!pond) return;
+  const m = model(parent, 'PondDressing');
+  const level = pond.ground - 1.5;
+  const flat = (size: Vector3, cf: CFrame, color: Color3, material: Enum.Material) => {
+    const p = new Instance('Part');
+    p.Size = size;
+    p.CFrame = cf;
+    p.Color = color;
+    p.Material = material;
+    p.Anchored = true;
+    p.Parent = m;
+    return p;
+  };
+  // Lily pads (not on ice).
+  if (!season.snow)
+    for (let i = 0; i < 14; i++) {
+      const a = i * 2.39996;
+      const r = pond.r * (0.3 + ((i * 0.37) % 0.55));
+      const pad = flat(new Vector3(0.15, 3, 3), new CFrame(pond.x + math.cos(a) * r, level + 0.1, pond.z + math.sin(a) * r).mul(UP), Color3.fromRGB(70, 130, 50), Enum.Material.SmoothPlastic);
+      pad.Shape = Enum.PartType.Cylinder;
+      plain(pad);
+      if (i % 4 === 0) plain(flat(new Vector3(0.8, 0.6, 0.8), pad.CFrame.mul(new CFrame(0.4, 0, 0)), Color3.fromRGB(255, 180, 210), Enum.Material.SmoothPlastic));
+    }
+  // Reeds round the edge.
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * math.pi * 2 + 0.3;
+    const r = pond.r + 1.5 + (i % 3);
+    const x = pond.x + math.cos(a) * r;
+    const z = pond.z + math.sin(a) * r;
+    if (i % 5 === 0) continue;
+    for (let k = 0; k < 3; k++) {
+      const h = 4 + ((i + k) % 3);
+      const reed = flat(new Vector3(0.3, h, 0.3), new CFrame(x + k * 0.6 - 0.6, heightAt(plan, x, z) + h / 2 - 0.5, z + ((k * 7) % 3) * 0.3).mul(CFrame.Angles(0.08 * (k - 1), 0, 0.06 * (k - 1))), season.snow ? Color3.fromRGB(170, 150, 110) : Color3.fromRGB(110, 140, 60), Enum.Material.Grass);
+      plain(reed);
+      sway(reed, new Vector3(x, heightAt(plan, x, z), z), 'Crop');
+      if (k === 1) plain(flat(new Vector3(0.6, 1.4, 0.6), reed.CFrame.mul(new CFrame(0, h / 2, 0)), C.darkWood, Enum.Material.SmoothPlastic));
+    }
+  }
+  // The dock: planks from the bank out over the water on posts, and a rowboat tied to it.
+  const a = (plan.seed % 628) / 100;
+  const dir = new Vector3(math.cos(a), 0, math.sin(a));
+  const shore = new Vector3(pond.x, 0, pond.z).add(dir.mul(pond.r + 6));
+  const outward = CFrame.lookAt(shore, shore.sub(dir));
+  const deck = level + 1.6;
+  const length = 22;
+  const start = new Vector3(shore.X, deck, shore.Z);
+  for (let i = 0; i < length / 2; i++) {
+    const at = start.sub(dir.mul(i * 2 + 1));
+    flat(new Vector3(7, 0.5, 1.8), CFrame.lookAt(at, at.sub(dir)), C.wood, Enum.Material.WoodPlanks);
+  }
+  for (const side of [-1, 1])
+    for (let i = 0; i <= 2; i++) {
+      const at = start.sub(dir.mul(4 + i * 8)).add(outward.RightVector.mul(side * 3.2));
+      flat(new Vector3(0.8, 7, 0.8), new CFrame(at.sub(new Vector3(0, 3, 0))), C.darkWood, Enum.Material.Wood);
+    }
+  const boatAt = start.sub(dir.mul(length - 4)).add(outward.RightVector.mul(7)).sub(new Vector3(0, 1.4, 0));
+  const boat = CFrame.lookAt(boatAt, boatAt.sub(dir)).mul(CFrame.Angles(0, 0.3, 0));
+  const hull = Color3.fromRGB(70, 110, 150);
+  flat(new Vector3(4.4, 0.4, 10), boat, C.wood, Enum.Material.WoodPlanks);
+  for (const side of [-1, 1]) flat(new Vector3(0.4, 1.6, 10), boat.mul(new CFrame(side * 2.2, 0.8, 0)), hull, Enum.Material.WoodPlanks);
+  flat(new Vector3(4.4, 1.6, 0.4), boat.mul(new CFrame(0, 0.8, 5)), hull, Enum.Material.WoodPlanks);
+  flat(new Vector3(4.8, 1.6, 2.6), boat.mul(new CFrame(0, 0.8, -6.2)).mul(CFrame.Angles(0, math.pi, 0)), hull, Enum.Material.WoodPlanks);
+  flat(new Vector3(4.4, 0.4, 1.4), boat.mul(new CFrame(0, 1, 0)), C.wood, Enum.Material.WoodPlanks);
+  plain(flat(new Vector3(0.3, 0.3, 7), boat.mul(new CFrame(1.6, 1.4, 1)).mul(CFrame.Angles(0, 0.2, 0.1)), C.darkWood, Enum.Material.Wood));
+}
+
+function buildBridge(parent: Instance, plan: FarmPlan, p: Prop): void {
+  const m = model(parent, 'Bridge');
+  const bank = heightAt(plan, p.x + math.sin(p.yaw) * 12, p.z + math.cos(p.yaw) * 12);
+  const bank2 = heightAt(plan, p.x - math.sin(p.yaw) * 12, p.z - math.cos(p.yaw) * 12);
+  const deck = math.max(bank, bank2, (waterLevel(plan, p.x, p.z) ?? bank) + 1) + 0.6;
+  const b = new Builder(m, new CFrame(p.x, deck, p.z).mul(CFrame.Angles(0, p.yaw, 0)), 1);
+  b.part(new Vector3(8, 0.6, 22), new CFrame(0, 0, 0), C.wood, Enum.Material.WoodPlanks);
+  for (const side of [-1, 1]) {
+    b.part(new Vector3(0.5, 0.5, 22), new CFrame(side * 3.8, 2.6, 0), C.darkWood, Enum.Material.Wood);
+    for (const z of [-10, -3.3, 3.3, 10]) b.part(new Vector3(0.6, 3, 0.6), new CFrame(side * 3.8, 1.2, z), C.darkWood, Enum.Material.Wood);
+  }
+}
+
+// ---------------------------------------------------------------- backdrop
+
+function buildBackdrop(parent: Instance, plan: FarmPlan, season: Season): void {
+  const m = model(parent, 'Backdrop');
+  m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent;
+  const far = (size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, shape?: Enum.PartType) => {
+    const p = new Instance('Part');
+    if (shape) p.Shape = shape;
+    p.Size = size;
+    p.CFrame = cf;
+    p.Color = color;
+    p.Material = material;
+    p.Anchored = true;
+    plain(p);
+    p.Parent = m;
+    return p;
+  };
+  const groundColor = season.snow ? SNOW : season === SEASONS.autumn ? Color3.fromRGB(140, 130, 66) : Color3.fromRGB(96, 140, 60);
+  const groundMat = season.snow ? Enum.Material.Snow : Enum.Material.Grass;
+  // A wide plain at the height of the hilltops, so there is land, not sky, beyond them.
+  const level = 24 + 60;
+  // A ring round the terrain, never over it: four strips, each split in two (parts top out at 2048).
+  const e = terrainExtent(plan) - 24;
+  const r = 2600;
+  const strip = (x0: number, x1: number, z0: number, z1: number) =>
+    far(new Vector3(x1 - x0, 4, z1 - z0), new CFrame((x0 + x1) / 2, level, (z0 + z1) / 2), groundColor, groundMat);
+  for (const side of [-1, 1]) {
+    for (const half of [-1, 1]) {
+      const [a, b] = half < 0 ? [-r, 0] : [0, r];
+      strip(a, b, side < 0 ? -r : e, side < 0 ? -e : r);
+      strip(side < 0 ? -r : e, side < 0 ? -e : r, half < 0 ? -e : 0, half < 0 ? 0 : e);
+    }
+  }
+  for (const d of plan.backdrop) {
+    if (d.kind === 'hill') {
+      far(new Vector3(420, 160, 420).mul(d.scale), new CFrame(d.x, level, d.z).mul(CFrame.Angles(0, d.yaw, 0)), groundColor.Lerp(Color3.fromRGB(80, 110, 70), 0.3), groundMat, Enum.PartType.Ball);
+      far(new Vector3(260, 120, 300).mul(d.scale), new CFrame(d.x + 160, level, d.z + 90).mul(CFrame.Angles(0, d.yaw, 0)), groundColor, groundMat, Enum.PartType.Ball);
+    } else if (d.kind === 'farm') {
+      const o = new CFrame(d.x, level + 2, d.z).mul(CFrame.Angles(0, d.yaw, 0));
+      far(new Vector3(40, 26, 56), o.mul(new CFrame(0, 13, 0)), C.barnRed, Enum.Material.WoodPlanks);
+      far(new Vector3(42, 10, 58), o.mul(new CFrame(0, 30, 0)), C.roof, Enum.Material.Slate);
+      far(new Vector3(48, 18, 18), o.mul(new CFrame(50, 24, 10)).mul(UP), C.metal, Enum.Material.Metal, Enum.PartType.Cylinder);
+      for (let i = 0; i < 4; i++)
+        far(new Vector3(70, 0.5, 50), o.mul(new CFrame(-80 + (i % 2) * 80, 0.3, 70 + math.floor(i / 2) * 60)), i % 2 === 0 ? SEASONS.summer.wheat : Color3.fromRGB(92, 66, 46), Enum.Material.Fabric);
+    } else {
+      // The town: houses, a church with a steeple and a water tower, as silhouettes.
+      const o = new CFrame(d.x, level + 2, d.z).mul(CFrame.Angles(0, d.yaw, 0));
+      for (let i = 0; i < 14; i++) {
+        const w = 18 + (i % 3) * 6;
+        const h = 14 + (i % 4) * 5;
+        const at = o.mul(new CFrame(-140 + i * 22, h / 2, (i % 3) * 26));
+        far(new Vector3(w, h, w), at, Color3.fromRGB(200 - (i % 3) * 20, 190 - (i % 4) * 15, 180), Enum.Material.SmoothPlastic);
+        far(new Vector3(w + 2, 8, w + 2), at.mul(new CFrame(0, h / 2 + 4, 0)), Color3.fromRGB(120, 60, 50), Enum.Material.Slate);
+      }
+      far(new Vector3(24, 40, 40), o.mul(new CFrame(30, 20, -40)), Color3.fromRGB(230, 226, 214), Enum.Material.SmoothPlastic);
+      far(new Vector3(12, 60, 12), o.mul(new CFrame(30, 60, -58)), Color3.fromRGB(230, 226, 214), Enum.Material.SmoothPlastic);
+      far(new Vector3(8, 30, 8), o.mul(new CFrame(30, 105, -58)).mul(CFrame.Angles(0, math.pi / 4, 0)), Color3.fromRGB(90, 90, 100), Enum.Material.Slate);
+      far(new Vector3(30, 22, 30), o.mul(new CFrame(-90, 70, -30)), Color3.fromRGB(170, 180, 190), Enum.Material.Metal, Enum.PartType.Ball);
+      for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
+        far(new Vector3(1.5, 60, 1.5), o.mul(new CFrame(-90 + lx * 10, 30, -30 + lz * 10)), Color3.fromRGB(120, 120, 130), Enum.Material.Metal);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- everything
+
+/** Build all the scenery into `folder` (Workspace.Farm). */
+export function buildScenery(plan: FarmPlan, folder: Folder): void {
+  const season = SEASONS[plan.biome];
+  const fields = new Instance('Folder');
+  fields.Name = 'Fields';
+  fields.Parent = folder;
+  plan.fields.forEach((f, i) => buildField(fields, plan, f, season, i));
+
+  const nature = new Instance('Folder');
+  nature.Name = 'Nature';
+  nature.Parent = folder;
+  for (const b of plan.borders) buildBorder(nature, plan, b.x1, b.z1, b.x2, b.z2, b.kind === 'hedge', season);
+  const rocks = model(nature, 'Rocks');
+  for (const r of plan.rocks) buildRock(rocks, plan, r.x, r.z, r.size, r.yaw, season);
+  const flowers = model(nature, 'Flowers');
+  plan.flowers.forEach((f, i) => buildFlowers(flowers, plan, f.x, f.z, i, season));
+  buildPond(nature, plan, season);
+  for (const b of plan.bridges) buildBridge(nature, plan, b);
+
+  // The tree line on the hills.
+  const rim = new Instance('Folder');
+  rim.Name = 'TreeLine';
+  rim.Parent = folder;
+  plan.rimTrees.forEach((t, i) => {
+    const m = model(rim, 'tree');
+    tree(new Builder(m, new CFrame(t.x, heightAt(plan, t.x, t.z) - 1, t.z).mul(CFrame.Angles(0, t.yaw, 0)), t.scale), RIM, i, season);
+  });
+
+  buildBackdrop(folder, plan, season);
+}
+
+export function seasonOf(plan: FarmPlan): Season {
+  return SEASONS[plan.biome];
+}
+
+/** Remove Studio's default baseplate if the place still has one; the farm has its own ground. */
+export function clearBaseplate(): void {
+  Workspace.FindFirstChild('Baseplate')?.Destroy();
+}
