@@ -22,7 +22,7 @@ const SCALE = 0.35;
  */
 const VIEW = {
   pistol: { at: new Vector3(0.6, -0.45, -1.6), scale: 1.5, wingDrop: 0 },
-  rifle: { at: new Vector3(0.8, -0.8, -2.0), scale: 1.8, wingDrop: 0.45 },
+  rifle: { at: new Vector3(0.8, -0.8, -2.0), scale: 1.8, wingDrop: 1 },
 };
 
 export class ViewModel {
@@ -125,7 +125,7 @@ export class ViewModel {
     this.mesh.CFrame = cam.CFrame.mul(new CFrame(this.view.at.mul(reach))).mul(sway).mul(new CFrame(this.anchor.mul(-1)));
     this.held.step(this.mesh.CFrame);
     // Each forearm piece turns with its bone, about the body's frame.
-    // Dropped a little below the weapon (in view), so the wings don't cut through its middle.
+    // Dropped below the weapon (in view): the Corn Popper hides its wings off the bottom edge.
     const drop = cam.CFrame.UpVector.mul(-this.view.wingDrop * reach);
     for (const { part, bone, rest } of this.arms) part.CFrame = bone.TransformedWorldCFrame.mul(rest).add(drop);
   }
