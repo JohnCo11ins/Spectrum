@@ -435,8 +435,8 @@ function meshBody(animal: AnimalId, root: BasePart, humanoid: Humanoid): Model |
 }
 
 /**
- * Ready-made bodies in ReplicatedStorage.AnimalBodies, for the animal picker's turntables
- * (client/hud.ts) and the Studio animation test room (client/showcase.ts).
+ * Ready-made bodies in ReplicatedStorage.AnimalBodies, for the animal picker's stage
+ * (client/pickerStage.ts) and the Studio animation test room (client/showcase.ts).
  */
 export function publishBodies(): void {
   const folder = new Instance('Folder');

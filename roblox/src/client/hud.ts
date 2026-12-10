@@ -4,7 +4,7 @@ import { MODES, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS, TEAM_NAMES } from 'shared/net';
 import { WEAPONS } from 'shared/weapons';
 import { moveStatus } from './controller';
-import { turntable } from './turntable';
+import { PickerStage } from './pickerStage';
 import { weaponStatus } from './weapons';
 
 /**
@@ -249,69 +249,220 @@ export function startHud(): void {
     task.delay(7, () => line.Destroy());
   });
 
-  // Animal picker.
+  // Animal picker: a full-screen scene (client/pickerStage.ts) with the controls on top:
+  // portraits on the left, the hero's stats on the right and a big play button.
+  const stage = new PickerStage();
+  // Its own screen, so the game HUD can be hidden underneath while it's open.
+  const pickerGui = make(
+    'ScreenGui',
+    {
+      Name: 'CluckstormPicker',
+      IgnoreGuiInset: true,
+      ResetOnSpawn: false,
+      DisplayOrder: 5,
+      ZIndexBehavior: Enum.ZIndexBehavior.Sibling,
+    },
+    player.WaitForChild('PlayerGui'),
+  );
   const picker = make(
     'Frame',
-    {
-      AnchorPoint: new Vector2(0.5, 1),
-      Position: new UDim2(0.5, 0, 1, -110),
-      Size: new UDim2(0, 640, 0, 290),
-      BackgroundColor3: SHADOW,
-      BackgroundTransparency: 0.25,
-      Visible: false,
-    },
-    gui,
+    { Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1, Visible: false, ZIndex: 5 },
+    pickerGui,
   );
-  corner(picker, 16);
   label(picker, {
-    Text: 'Pick your animal (Tab)',
-    Size: new UDim2(1, 0, 0, 30),
-    Position: new UDim2(0, 0, 0, 6),
+    Text: 'CHOOSE YOUR ANIMAL',
+    AnchorPoint: new Vector2(0.5, 0),
+    Position: new UDim2(0.5, 0, 0, 22),
+    Size: new UDim2(0.5, 0, 0, 50),
+    TextColor3: Color3.fromRGB(255, 215, 90),
+    ZIndex: 6,
   });
-  const blurb: Record<AnimalId, string> = {
-    Chicken: 'Quick, nimble, fragile',
-    Pig: 'All-rounder',
-    Cow: 'Tough, slow, hard to shove',
+  const hint = label(gui, {
+    Text: 'Press Tab to change animal',
+    AnchorPoint: new Vector2(0.5, 0),
+    Position: new UDim2(0.5, 0, 0, 170),
+    Size: new UDim2(0, 360, 0, 26),
+    Visible: false,
+  });
+  const CREAM = Color3.fromRGB(255, 244, 222);
+  const GOLD = Color3.fromRGB(255, 215, 90);
+  const most = { health: 0, speed: 0, jet: 0, tough: 0 };
+  const toughness = (id: AnimalId) => {
+    const d = ANIMALS[id];
+    return (d.mass * 2) / (d.takeBullet + d.takeExplosive);
   };
+  for (const id of ANIMAL_IDS) {
+    const d = ANIMALS[id];
+    most.health = math.max(most.health, d.health);
+    most.speed = math.max(most.speed, d.walkSpeed);
+    most.jet = math.max(most.jet, d.jetEnergy / d.jetDrain);
+    most.tough = math.max(most.tough, toughness(id));
+  }
+  const tips: Record<AnimalId, string> = {
+    Chicken: 'Jet high, strike from above and never stand still.',
+    Pig: 'Slide down hills for speed, then turn and fight.',
+    Cow: 'Hold the middle and soak the hits for your team.',
+  };
+
+  // Portraits on the left.
+  const portraits = new Map<AnimalId, { button: TextButton; stroke: UIStroke }>();
   ANIMAL_IDS.forEach((id, i) => {
-    const b = make(
+    const button = make(
       'TextButton',
       {
-        Position: new UDim2(0, 16 + i * 208, 0, 44),
-        Size: new UDim2(0, 192, 0, 232),
-        BackgroundColor3: Color3.fromRGB(255, 240, 210),
+        AnchorPoint: new Vector2(0, 0.5),
+        Position: new UDim2(0, 40, 0.5, (i - 1) * 104),
+        Size: new UDim2(0, 220, 0, 88),
+        BackgroundColor3: CREAM,
+        AutoButtonColor: false,
         Font: FONT,
-        Text: '',
-        AutoButtonColor: true,
+        Text: ANIMALS[id].displayName.upper(),
+        TextScaled: true,
+        TextColor3: SHADOW,
+        ZIndex: 7,
       },
       picker,
     );
-    corner(b, 12);
-    const stage = make(
-      'Frame',
-      { Size: new UDim2(1, 0, 0, 150), BackgroundTransparency: 1 },
-      b,
-    );
-    turntable(stage, id);
-    label(b, {
-      Text: id,
-      Position: new UDim2(0, 0, 0, 148),
-      Size: new UDim2(1, 0, 0, 30),
-      TextColor3: SHADOW,
-      TextStrokeTransparency: 1,
+    make('UIPadding', { PaddingTop: new UDim(0, 18), PaddingBottom: new UDim(0, 18) }, button);
+    corner(button, 16);
+    const stroke = make('UIStroke', { Thickness: 4, Color: SHADOW, Transparency: 0.5, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, button);
+    button.Activated.Connect(() => {
+      viewing = id;
+      stage.show(id);
     });
-    label(b, {
-      Text: `${blurb[id]}\n${ANIMALS[id].health} HP`,
-      Size: new UDim2(1, -10, 0, 50),
-      Position: new UDim2(0, 5, 0, 176),
-      TextColor3: SHADOW,
-      TextStrokeTransparency: 1,
-    });
-    b.Activated.Connect(() => {
-      remote('ChooseAnimal').FireServer(id);
-      pickerOpen = false;
-    });
+    portraits.set(id, { button, stroke });
   });
+
+  // The hero's stats on the right.
+  const panel = make(
+    'Frame',
+    {
+      AnchorPoint: new Vector2(1, 0.5),
+      Position: new UDim2(1, -40, 0.5, -20),
+      Size: new UDim2(0, 340, 0, 300),
+      BackgroundColor3: CREAM,
+      BackgroundTransparency: 0.05,
+      ZIndex: 6,
+    },
+    picker,
+  );
+  corner(panel, 18);
+  make('UIStroke', { Thickness: 4, Color: SHADOW, Transparency: 0.5 }, panel);
+  const heroName = label(panel, {
+    Position: new UDim2(0, 0, 0, 12),
+    Size: new UDim2(1, 0, 0, 46),
+    TextColor3: SHADOW,
+    TextStrokeTransparency: 1,
+    ZIndex: 7,
+  });
+  const heroRole = label(panel, {
+    Position: new UDim2(0, 0, 0, 58),
+    Size: new UDim2(1, 0, 0, 24),
+    TextColor3: Color3.fromRGB(170, 95, 45),
+    TextStrokeTransparency: 1,
+    ZIndex: 7,
+  });
+  const fills: Frame[] = [];
+  const STATS = [
+    ['Health', Color3.fromRGB(120, 200, 90)],
+    ['Speed', Color3.fromRGB(80, 170, 235)],
+    ['Jetpack', Color3.fromRGB(245, 170, 60)],
+    ['Toughness', Color3.fromRGB(205, 110, 200)],
+  ] as const;
+  STATS.forEach(([title, color], i) => {
+    const y = 96 + i * 34;
+    label(panel, {
+      Text: title,
+      Position: new UDim2(0, 20, 0, y),
+      Size: new UDim2(0, 110, 0, 22),
+      TextXAlignment: Enum.TextXAlignment.Left,
+      TextColor3: SHADOW,
+      TextStrokeTransparency: 1,
+      ZIndex: 7,
+    });
+    const back = make(
+      'Frame',
+      { Position: new UDim2(0, 136, 0, y + 4), Size: new UDim2(1, -156, 0, 14), BackgroundColor3: Color3.fromRGB(215, 196, 160), ZIndex: 7 },
+      panel,
+    );
+    corner(back, 7);
+    const fill = make('Frame', { Size: UDim2.fromScale(0.5, 1), BackgroundColor3: color, ZIndex: 8 }, back);
+    corner(fill, 7);
+    fills.push(fill);
+  });
+  const heroTip = label(panel, {
+    Position: new UDim2(0, 20, 0, 236),
+    Size: new UDim2(1, -40, 0, 48),
+    TextColor3: SHADOW,
+    TextStrokeTransparency: 1,
+    TextWrapped: true,
+    Font: Enum.Font.GothamMedium,
+    ZIndex: 7,
+  });
+
+  // The big play button under the stats.
+  const play = make(
+    'TextButton',
+    {
+      AnchorPoint: new Vector2(1, 0),
+      Position: new UDim2(1, -40, 0.5, 148),
+      Size: new UDim2(0, 340, 0, 72),
+      BackgroundColor3: GOLD,
+      AutoButtonColor: true,
+      Font: FONT,
+      TextScaled: true,
+      TextColor3: SHADOW,
+      ZIndex: 7,
+    },
+    picker,
+  );
+  make('UIPadding', { PaddingTop: new UDim(0, 14), PaddingBottom: new UDim(0, 14) }, play);
+  const playNote = label(picker, {
+    AnchorPoint: new Vector2(1, 0),
+    Position: new UDim2(1, -40, 0.5, 226),
+    Size: new UDim2(0, 340, 0, 22),
+    Text: 'You switch when you next respawn',
+    Visible: false,
+    ZIndex: 7,
+  });
+  corner(play, 18);
+  make('UIStroke', { Thickness: 4, Color: SHADOW, Transparency: 0.3, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, play);
+  let viewing: AnimalId = 'Chicken';
+  let closing = 0;
+  play.Activated.Connect(() => {
+    if (closing > 0) return;
+    remote('ChooseAnimal').FireServer(viewing);
+    stage.celebrate();
+    // Let the cheer play for a moment before dropping back into the game.
+    closing = os.clock() + 1.4;
+  });
+  let pickerWasOpen = false;
+  /** Fills in the hero's panel and marks the portraits. */
+  const layoutPicker = (current: AnimalId | undefined, team: number, live: boolean) => {
+    if (!pickerWasOpen && current) {
+      viewing = current;
+      stage.show(current);
+    }
+    if (team >= 0 && team < TEAM_COLORS.size()) stage.tint(TEAM_COLORS[team]);
+    const d = ANIMALS[viewing];
+    heroName.Text = d.displayName.upper();
+    heroRole.Text = d.role.split(':')[0];
+    heroTip.Text = tips[viewing];
+    const shares = [d.health / most.health, d.walkSpeed / most.speed, d.jetEnergy / d.jetDrain / most.jet, toughness(viewing) / most.tough];
+    fills.forEach((f, i) => {
+      const want = math.clamp(shares[i], 0.08, 1);
+      f.Size = UDim2.fromScale(f.Size.X.Scale + (want - f.Size.X.Scale) * 0.2, 1);
+    });
+    play.Text = viewing === current ? 'KEEP PLAYING' : `PLAY AS ${d.displayName.upper()}`;
+    playNote.Visible = live && viewing !== current;
+    for (const [id, p] of portraits) {
+      const on = id === viewing;
+      p.stroke.Color = on ? GOLD : SHADOW;
+      p.stroke.Transparency = on ? 0 : 0.5;
+      p.button.BackgroundColor3 = on ? Color3.fromRGB(255, 232, 170) : CREAM;
+      p.button.Text = id === current ? `${ANIMALS[id].displayName.upper()}  ★` : ANIMALS[id].displayName.upper();
+    }
+  };
   let pickerOpen = false;
   UserInputService.InputBegan.Connect((input) => {
     // Tab also opens Roblox's player list, which marks it processed, so ignore that flag here.
@@ -468,8 +619,20 @@ export function startHud(): void {
     hurt.BackgroundTransparency = 1 - weaponStatus.hurt * 0.5;
 
     // Picker shows itself between lives and before the match; the mouse is free while it's open.
-    const showPicker = pickerOpen || !alive || phase === 'waiting' || phase === 'countdown';
+    // Between lives the kill cam keeps the screen; Tab still opens the picker.
+    const showPicker = pickerOpen || phase === 'waiting' || phase === 'countdown';
     picker.Visible = showPicker && phase !== 'ended';
+    if (closing > 0 && os.clock() >= closing) {
+      closing = 0;
+      pickerOpen = false;
+      picker.Visible = phase === 'waiting' || phase === 'countdown';
+    }
+    stage.setOpen(picker.Visible);
+    gui.Enabled = !picker.Visible;
+    hint.Visible = !alive && !picker.Visible && phase === 'live';
+    if (picker.Visible)
+      layoutPicker(character?.GetAttribute('Animal') as AnimalId | undefined, myTeam, alive && phase === 'live');
+    pickerWasOpen = picker.Visible;
     UserInputService.MouseBehavior = picker.Visible
       ? Enum.MouseBehavior.Default
       : Enum.MouseBehavior.LockCenter;

@@ -1,0 +1,235 @@
+import { ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
+import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
+import { AnimalRig, Move } from 'shared/rig';
+
+/**
+ * The animal picker's stage: a little barn room far above the map, built only on this client,
+ * with one animal at a time (the hero) on a spotlit turntable in the middle. Switching hops the
+ * new animal in; choosing makes it cheer. While the picker is open the camera is
+ * held here (after every other camera script), so the animals render at full game quality
+ * instead of in flat preview boxes. client/hud.ts draws the names, stats and buttons on top.
+ */
+export const pickerStatus = { open: false };
+
+const ORIGIN = new Vector3(0, 2600, 0);
+const WOOD = Color3.fromRGB(150, 62, 44);
+const TRIM = Color3.fromRGB(235, 225, 205);
+const BIND = 'PickerStage';
+
+interface Actor {
+  id: AnimalId;
+  mesh: BasePart;
+  rig: AnimalRig;
+  base: CFrame;
+  spot: SpotLight;
+  spin: number;
+  height: number;
+  body: Model;
+}
+
+function part(props: Partial<WritableInstanceProperties<Part>>, parent: Instance): Part {
+  const p = new Instance('Part');
+  p.Anchored = true;
+  p.CanCollide = false;
+  p.CanQuery = false;
+  p.CanTouch = false;
+  p.TopSurface = Enum.SurfaceType.Smooth;
+  p.BottomSurface = Enum.SurfaceType.Smooth;
+  for (const [k, v] of pairs(props as object)) (p as unknown as Record<string, unknown>)[k as string] = v;
+  p.Parent = parent;
+  return p;
+}
+
+export class PickerStage {
+  private readonly model = new Instance('Model');
+  private readonly actors: Actor[] = [];
+  private camera = new CFrame();
+  private bound = false;
+  private hero?: AnimalId;
+  private hop = 1;
+  private drift = 0;
+  private teamColor?: Color3;
+  private savedFov = 70;
+
+  constructor() {
+    this.model.Name = 'PickerStage';
+    const m = this.model;
+    const at = (x: number, y: number, z: number) => new CFrame(ORIGIN.add(new Vector3(x, y, z)));
+    // The room: plank floor, red barn walls with white trim, and a dark beam ceiling.
+    part({ Size: new Vector3(46, 1, 30), CFrame: at(0, -0.5, -4), Material: Enum.Material.WoodPlanks, Color: Color3.fromRGB(120, 86, 58) }, m);
+    part({ Size: new Vector3(46, 22, 1), CFrame: at(0, 10, -14), Material: Enum.Material.WoodPlanks, Color: WOOD }, m);
+    for (const s of [-1, 1]) {
+      part({ Size: new Vector3(1, 22, 30), CFrame: at(s * 23, 10, -4), Material: Enum.Material.WoodPlanks, Color: WOOD }, m);
+      // White X-brace boards, like a barn door.
+      for (const tilt of [-1, 1])
+        part(
+          {
+            Size: new Vector3(0.6, 15, 0.3),
+            CFrame: at(s * 15, 6.5, -13.4).mul(CFrame.Angles(0, 0, tilt * 0.62)),
+            Material: Enum.Material.WoodPlanks,
+            Color: TRIM,
+          },
+          m,
+        );
+      part({ Size: new Vector3(11, 0.6, 0.3), CFrame: at(s * 15, 1.6, -13.4), Material: Enum.Material.WoodPlanks, Color: TRIM }, m);
+      part({ Size: new Vector3(11, 0.6, 0.3), CFrame: at(s * 15, 11.4, -13.4), Material: Enum.Material.WoodPlanks, Color: TRIM }, m);
+    }
+    part({ Size: new Vector3(46, 1, 30), CFrame: at(0, 20.5, -4), Material: Enum.Material.Wood, Color: Color3.fromRGB(70, 46, 34) }, m);
+    // Hay bales in the back corners.
+    for (const [x, z] of [[-19, -11], [19, -11], [-20, -7.5]] as const)
+      part({ Size: new Vector3(4, 2.4, 2.6), CFrame: at(x, 1.2, z), Material: Enum.Material.Grass, Color: Color3.fromRGB(222, 186, 92) }, m);
+    // Soft warm fill from above so nothing is pitch black, whatever the time of day.
+    const fill = part({ Size: new Vector3(40, 0.2, 20), CFrame: at(0, 19.9, -2), Transparency: 1 }, m);
+    const glow = new Instance('SurfaceLight');
+    glow.Face = Enum.NormalId.Bottom;
+    glow.Brightness = 1.2;
+    glow.Range = 26;
+    glow.Angle = 90;
+    glow.Color = Color3.fromRGB(255, 225, 185);
+    glow.Shadows = false;
+    glow.Parent = fill;
+    this.model.Parent = undefined;
+  }
+
+  /** Builds the turntable and stands the animals on it, once the server's bodies arrive. */
+  private load(): void {
+    if (this.actors.size() > 0) return;
+    const bodies = ReplicatedStorage.FindFirstChild('AnimalBodies');
+    if (!bodies) return;
+    const top = ORIGIN.add(new Vector3(0, 0.8, 0));
+    // A round wooden turntable with a white rim.
+    part(
+      {
+        Shape: Enum.PartType.Cylinder,
+        Size: new Vector3(0.8, 9, 9),
+        CFrame: new CFrame(ORIGIN.add(new Vector3(0, 0.4, 0))).mul(CFrame.Angles(0, 0, math.pi / 2)),
+        Material: Enum.Material.Wood,
+        Color: Color3.fromRGB(176, 128, 84),
+      },
+      this.model,
+    );
+    part(
+      {
+        Shape: Enum.PartType.Cylinder,
+        Size: new Vector3(0.5, 9.8, 9.8),
+        CFrame: new CFrame(ORIGIN.add(new Vector3(0, 0.25, 0))).mul(CFrame.Angles(0, 0, math.pi / 2)),
+        Material: Enum.Material.SmoothPlastic,
+        Color: TRIM,
+      },
+      this.model,
+    );
+    // Key light from above and in front, and a cooler rim light from behind.
+    const lamp = (from: Vector3, brightness: number, color: Color3, angle: number) => {
+      const holder = part({ Size: new Vector3(0.2, 0.2, 0.2), CFrame: CFrame.lookAt(top.add(from), top.add(new Vector3(0, 2, 0))), Transparency: 1 }, this.model);
+      const spot = new Instance('SpotLight');
+      spot.Face = Enum.NormalId.Front;
+      spot.Angle = angle;
+      spot.Range = 30;
+      spot.Brightness = brightness;
+      spot.Color = color;
+      spot.Shadows = true;
+      spot.Parent = holder;
+      return spot;
+    };
+    const key = lamp(new Vector3(4, 13, 10), 4, Color3.fromRGB(255, 238, 210), 40);
+    lamp(new Vector3(-6, 9, -8), 3, Color3.fromRGB(190, 215, 255), 45);
+    ANIMAL_IDS.forEach((id) => {
+      const template = bodies.FindFirstChild(id);
+      const src = template?.FindFirstChild('AnimalPart');
+      if (!template || !template.IsA('Model') || !src || !src.IsA('BasePart')) return;
+      const body = template.Clone();
+      const mesh = body.FindFirstChild('AnimalPart') as BasePart;
+      for (const d of body.GetDescendants()) if (d.IsA('BasePart')) d.Anchored = true;
+      body.PrimaryPart = mesh;
+      const height = mesh.Size.Y;
+      // Stand the body on the turntable: the mesh's centre sits half its height up.
+      const base = new CFrame(top.add(new Vector3(0, height / 2, 0)));
+      body.PivotTo(base);
+      body.Parent = undefined;
+      const rig = new AnimalRig(id, mesh, new CFrame(), 0);
+      this.actors.push({ id, mesh, rig, base, spot: key, spin: 0, height, body });
+    });
+    if (this.teamColor) this.tint(this.teamColor);
+    this.show(this.hero ?? 'Chicken');
+  }
+
+  /** Puts this animal on the stage; it hops in when it changes. */
+  show(id: AnimalId): void {
+    if (this.hero === id && this.actors.some((a) => a.body.Parent !== undefined)) return;
+    this.hero = id;
+    this.hop = 0;
+    for (const a of this.actors) {
+      a.body.Parent = a.id === id ? this.model : undefined;
+      if (a.id === id) a.spin = -0.5;
+    }
+  }
+
+  /** The hero cheers (when it's chosen). */
+  celebrate(): void {
+    this.actors.find((a) => a.id === this.hero)?.rig.cheer();
+  }
+
+  /** Team gear (straps and jetpack trim) in the player's colour. */
+  tint(color: Color3): void {
+    this.teamColor = color;
+    for (const a of this.actors)
+      for (const d of a.mesh.GetDescendants()) if (d.IsA('SurfaceAppearance')) d.Color = color;
+  }
+
+  setOpen(on: boolean): void {
+    if (on === pickerStatus.open) return;
+    pickerStatus.open = on;
+    const cam = Workspace.CurrentCamera;
+    if (on) {
+      if (cam) this.savedFov = cam.FieldOfView;
+      this.load();
+      this.model.Parent = Workspace;
+      if (!this.bound) {
+        this.bound = true;
+        // After the normal camera and the kill cam, so the stage wins while it's open.
+        RunService.BindToRenderStep(BIND, Enum.RenderPriority.Camera.Value + 5, (dt) => this.step(dt));
+      }
+    } else {
+      this.model.Parent = undefined;
+      if (cam) cam.FieldOfView = this.savedFov;
+      if (this.bound) {
+        this.bound = false;
+        RunService.UnbindFromRenderStep(BIND);
+      }
+    }
+  }
+
+  private step(dt: number): void {
+    const cam = Workspace.CurrentCamera;
+    if (!cam) return;
+    if (this.actors.size() === 0) this.load();
+    const a = this.actors.find((x) => x.id === this.hero);
+    this.drift += dt;
+    // Framed on the hero, a little left of centre (the stats sit on the right), drifting slowly.
+    const h = a ? a.height : 4;
+    const look = ORIGIN.add(new Vector3(h * 0.12, 0.8 + h * 0.45, 0));
+    const from = look.add(new Vector3(math.sin(this.drift * 0.25) * h * 0.25, h * 0.22, h * 2.9 + 3));
+    cam.CFrame = CFrame.lookAt(from, look);
+    cam.Focus = cam.CFrame;
+    cam.FieldOfView = 40;
+    if (!a) return;
+    // Hop in: dropped from above with a small bounce.
+    this.hop = math.min(1, this.hop + dt * 2.2);
+    const k = this.hop;
+    const lift = k < 0.6 ? (1 - k / 0.6) ** 2 * h * 0.9 : math.sin(((k - 0.6) / 0.4) * math.pi) * h * 0.05;
+    a.spin += dt * 0.35;
+    a.rig.step({
+      dt,
+      velocity: Vector3.zero,
+      move: k < 0.6 ? Move.Jet : Move.Walk,
+      grounded: k >= 0.6,
+      aimYaw: 0,
+      aimPitch: 0,
+      rootYaw: 0,
+      dead: false,
+    });
+    // Turned so it faces the camera (+Z) at spin 0, swinging gently either side.
+    const face = math.sin(a.spin) * 0.6;
+    a.mesh.CFrame = a.base.add(new Vector3(0, lift, 0)).mul(CFrame.Angles(0, face + math.pi, 0)).mul(a.rig.body);
+  }
+}

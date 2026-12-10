@@ -4,6 +4,7 @@ import { remote } from 'shared/net';
 import { AnimalRig, Move, yawOf } from 'shared/rig';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
+import { pickerStatus } from './pickerStage';
 import { ViewModel } from './viewmodel';
 import { Gear, hayPuff } from './gear';
 import { JetFx } from './jetfx';
@@ -194,7 +195,7 @@ class Tracked {
       groundAt: near ? (at: Vector3) => this.probe(at) : undefined,
     };
     this.rig.step(input);
-    this.view?.step(input, moveStatus.firstPerson && this.humanoid.Health > 0);
+    this.view?.step(input, moveStatus.firstPerson && this.humanoid.Health > 0 && !pickerStatus.open);
     this.weld.C0 = this.rig.body;
     this.held.step(this.root.CFrame.mul(this.rig.body));
     this.gear?.step(frameDt, this.root.AssemblyLinearVelocity.Magnitude);

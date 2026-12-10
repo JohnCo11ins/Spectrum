@@ -9,6 +9,7 @@ import {
 import { GRAVITY } from 'shared/movement';
 import { remote } from 'shared/net';
 import { WEAPONS, type WeaponDef, type WeaponId } from 'shared/weapons';
+import { pickerStatus } from './pickerStage';
 
 /**
  * Firing and weapon effects on the client. The shot is drawn the moment you click and the
@@ -267,7 +268,8 @@ export function startWeapons(): void {
   });
 
   UserInputService.InputBegan.Connect((input, processed) => {
-    if (processed) return;
+    // Clicks in the animal picker are for its buttons, not the trigger.
+    if (processed || pickerStatus.open) return;
     const k = input.KeyCode;
     if (input.UserInputType === Enum.UserInputType.MouseButton1 || k === Enum.KeyCode.ButtonR2) {
       triggerHeld = true;
