@@ -22,7 +22,7 @@ const SCALE = 0.35;
  */
 const VIEW = {
   pistol: { at: new Vector3(0.6, -0.45, -1.6), scale: 1.5, wingDrop: 0 },
-  rifle: { at: new Vector3(0.8, -0.8, -2.0), scale: 1.8, wingDrop: 0.25 },
+  rifle: { at: new Vector3(0.8, -0.8, -2.0), scale: 1.8, wingDrop: 0.45 },
 };
 
 export class ViewModel {
