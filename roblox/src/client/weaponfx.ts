@@ -274,6 +274,56 @@ const popPool = new Pool(
   12,
 );
 
+const WOOD = new Set<Enum.Material>([Enum.Material.Wood, Enum.Material.WoodPlanks]);
+const METAL = new Set<Enum.Material>([
+  Enum.Material.Metal,
+  Enum.Material.CorrodedMetal,
+  Enum.Material.DiamondPlate,
+  Enum.Material.Foil,
+]);
+
+/** Extra bits that depend on what was hit: splinters, sparks or a splash. */
+const splinterPool = new Pool(
+  (at) =>
+    kit(at, [
+      [{ texture: TEX.square, color: new ColorSequence(Color3.fromRGB(196, 150, 96), Color3.fromRGB(150, 100, 60)),
+        size: new NumberSequence([new NumberSequenceKeypoint(0, 0.22, 0.08), new NumberSequenceKeypoint(1, 0.15, 0.05)]),
+        transparency: fade(0, 0.2), lifetime: [0.5, 0.8], speed: [12, 22], spread: 50,
+        accel: new Vector3(0, -GRAVITY * 0.5, 0), spin: [-600, 600] }, 5],
+    ]),
+  8,
+);
+const sparkPool = new Pool(
+  (at) =>
+    kit(at, [
+      [{ texture: TEX.sparks, color: new ColorSequence(Color3.fromRGB(255, 250, 220), Color3.fromRGB(255, 170, 60)),
+        size: grow(0.35, 0.1), transparency: fade(0, 1), lifetime: [0.15, 0.35], speed: [25, 45], spread: 60,
+        accel: new Vector3(0, -GRAVITY * 0.6, 0), light: 1 }, 7],
+    ]),
+  8,
+);
+const splashPool = new Pool(
+  (at) =>
+    kit(at, [
+      // Droplets thrown up and falling back.
+      [{ texture: TEX.smoke, color: Color3.fromRGB(225, 240, 255), size: grow(0.5, 0.25), transparency: fade(0.1, 0.6),
+        lifetime: [0.5, 0.8], speed: [14, 24], spread: 25, accel: new Vector3(0, -GRAVITY * 0.6, 0) }, 10],
+      // A ripple ring on the surface.
+      [{ texture: TEX.ring, color: Color3.fromRGB(235, 245, 255), size: grow(0.5, 6), transparency: fade(0.3, 1),
+        lifetime: [0.6, 0.6] }, 1],
+    ]),
+  6,
+);
+
+/** The bits that suit the surface. `scale` is bigger for an egg than a kernel. */
+function surfaceBits(hit: RaycastResult, scale: number): void {
+  const at = hit.Position.add(hit.Normal.mul(0.1));
+  const facing = CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0));
+  if (hit.Material === Enum.Material.Water) splashPool.fire(facing, scale);
+  else if (WOOD.has(hit.Material)) splinterPool.fire(facing, scale);
+  else if (METAL.has(hit.Material)) sparkPool.fire(facing, scale);
+}
+
 /** The colour of the surface a shot hit, for its dust. */
 function surfaceColor(hit: RaycastResult): Color3 {
   const inst = hit.Instance;
@@ -332,7 +382,7 @@ function stain(hit: RaycastResult, d: number, color: Color3, lift: number, off: 
 /** A yolk splat left on the nearest ground or wall where an egg burst. */
 function yolkSplat(at: Vector3): void {
   const hit = surfaceNear(at, 5);
-  if (!hit) return;
+  if (!hit || hit.Material === Enum.Material.Water) return;
   const spin = math.random() * math.pi * 2;
   // Egg white in a lumpy spill, the yolk sitting off-centre on top.
   stain(hit, 4.2, Color3.fromRGB(250, 248, 240), 0.03, Vector2.zero, spin, 12, true);
@@ -344,6 +394,8 @@ function yolkSplat(at: Vector3): void {
 /** An egg bursting: flash, ring, shards, yolk, dust, and a puddle if it was near the ground. */
 export function eggBurst(at: Vector3, radius: number): void {
   eggPool.fire(new CFrame(at), radius / 11);
+  const near = surfaceNear(at, 5);
+  if (near) surfaceBits(near, 2);
   yolkSplat(at);
   const light = new Instance('PointLight');
   light.Color = Color3.fromRGB(255, 210, 120);
@@ -362,6 +414,7 @@ export function eggBurst(at: Vector3, radius: number): void {
 export function popHit(hit: RaycastResult): void {
   const at = hit.Position.add(hit.Normal.mul(0.1));
   popPool.fire(CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1, surfaceColor(hit));
+  surfaceBits(hit, 1);
   // A small toasted kernel mark with a buttery edge, on anything but water.
   if (hit.Material !== Enum.Material.Water) {
     const spin = math.random() * math.pi * 2;

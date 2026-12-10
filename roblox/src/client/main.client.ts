@@ -6,6 +6,7 @@ import { startController } from './controller';
 import { startHud } from './hud';
 import { startKillCam } from './killcam';
 import { startWeapons } from './weapons';
+import { startAimArc } from './aimarc';
 
 // Cluckstorm client.
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Health, false);
@@ -15,6 +16,7 @@ startAnimals();
 startShowcase();
 startTags();
 startWeapons();
+startAimArc();
 startHud();
 startKillCam();
 

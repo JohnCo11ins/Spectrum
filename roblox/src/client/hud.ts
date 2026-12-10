@@ -194,6 +194,16 @@ export function startHud(): void {
     Size: new UDim2(0, 300, 0, 44),
     TextXAlignment: Enum.TextXAlignment.Right,
   });
+  const ammoScale = make('UIScale', {}, ammo);
+  const ammoHint = label(gui, {
+    AnchorPoint: new Vector2(1, 1),
+    Position: new UDim2(1, -24, 1, -90),
+    Size: new UDim2(0, 300, 0, 22),
+    TextXAlignment: Enum.TextXAlignment.Right,
+    TextColor3: Color3.fromRGB(255, 200, 90),
+    Text: 'R to reload',
+    Visible: false,
+  });
 
   // Right: news feed.
   const feed = make(
@@ -597,6 +607,20 @@ export function startHud(): void {
     ammo.Text = weaponStatus.reloading.get(w.id)
       ? 'Reloading…'
       : `${weaponStatus.ammo.get(w.id) ?? 0} / ${w.magazine}`;
+    // Low ammo: the count turns warm and pulses, faster when nearly out, with a reload hint.
+    const left = weaponStatus.ammo.get(w.id) ?? 0;
+    const reloading = weaponStatus.reloading.get(w.id) === true;
+    const low = !reloading && left <= math.max(1, math.floor(w.magazine / 4));
+    if (low) {
+      const rate = left === 0 ? 10 : 6;
+      const beat = (math.sin(os.clock() * rate) + 1) / 2;
+      ammoScale.Scale = 1 + beat * 0.08;
+      ammo.TextColor3 = (left === 0 ? Color3.fromRGB(255, 80, 60) : Color3.fromRGB(255, 170, 60)).Lerp(INK, beat * 0.35);
+    } else {
+      ammoScale.Scale = 1;
+      ammo.TextColor3 = INK;
+    }
+    ammoHint.Visible = low;
     feedback.step(dt, w.id, alive);
     hurt.BackgroundTransparency = 1 - weaponStatus.hurt * 0.5;
 

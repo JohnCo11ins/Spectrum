@@ -1,0 +1,135 @@
+import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
+import { GRAVITY } from 'shared/movement';
+import { WEAPONS } from 'shared/weapons';
+import { pickerStatus } from './pickerStage';
+import { aimRay, weaponStatus } from './weapons';
+
+/**
+ * Aiming the Egg Launcher: hold the right mouse button (or L1 on a gamepad) to zoom in a little
+ * and see where the egg will fly, as a dotted arc ending in a ring the size of its splash on
+ * whatever it would hit. The path is the same sum the server uses, so it lands where shown.
+ */
+
+const DOTS = 28;
+const STEP = 0.06; // seconds of flight between dots
+const ZOOM_FOV = 56;
+
+const player = Players.LocalPlayer;
+
+function dot(): Part {
+  const p = new Instance('Part');
+  p.Shape = Enum.PartType.Ball;
+  p.Anchored = true;
+  p.CanCollide = false;
+  p.CanQuery = false;
+  p.CanTouch = false;
+  p.CastShadow = false;
+  p.Material = Enum.Material.Neon;
+  p.Color = Color3.fromRGB(255, 236, 190);
+  p.Size = new Vector3(0.28, 0.28, 0.28);
+  return p;
+}
+
+export function startAimArc(): void {
+  const folder = new Instance('Folder');
+  folder.Name = 'AimArc';
+  const dots: Part[] = [];
+  for (let i = 0; i < DOTS; i++) {
+    const d = dot();
+    d.Parent = folder;
+    dots.push(d);
+  }
+  // The landing ring: a thin disc with a brighter rim.
+  const ring = new Instance('Part');
+  ring.Shape = Enum.PartType.Cylinder;
+  ring.Anchored = true;
+  ring.CanCollide = false;
+  ring.CanQuery = false;
+  ring.CanTouch = false;
+  ring.CastShadow = false;
+  ring.Material = Enum.Material.Neon;
+  ring.Color = Color3.fromRGB(255, 196, 60);
+  ring.Transparency = 0.75;
+  ring.Parent = folder;
+  const rim = ring.Clone();
+  rim.Transparency = 0.35;
+  rim.Color = Color3.fromRGB(255, 240, 200);
+  rim.Parent = folder;
+
+  let zoom = 0;
+  let baseFov: number | undefined;
+
+  RunService.RenderStepped.Connect((dt) => {
+    const cam = Workspace.CurrentCamera;
+    const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+    const held =
+      UserInputService.IsMouseButtonPressed(Enum.UserInputType.MouseButton2) ||
+      UserInputService.IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL1);
+    const aiming =
+      held && !pickerStatus.open && weaponStatus.current === 'EggLauncher' && hum !== undefined && hum.Health > 0;
+
+    // A gentle zoom while aiming, eased in and out. The picker owns the camera while it's open.
+    if (cam && !pickerStatus.open) {
+      if (zoom === 0 && aiming) baseFov = cam.FieldOfView;
+      zoom = math.clamp(zoom + (aiming ? dt : -dt) * 6, 0, 1);
+      if (baseFov !== undefined) {
+        const e = zoom * zoom * (3 - 2 * zoom);
+        cam.FieldOfView = baseFov + (ZOOM_FOV - baseFov) * e;
+        if (zoom === 0) baseFov = undefined;
+      }
+    }
+
+    const aim = aiming ? aimRay() : undefined;
+    if (!aim || !cam) {
+      folder.Parent = undefined;
+      return;
+    }
+    folder.Parent = cam;
+    const def = WEAPONS.EggLauncher;
+    const params = new RaycastParams();
+    params.FilterType = Enum.RaycastFilterType.Exclude;
+    params.FilterDescendantsInstances = player.Character ? [player.Character, cam] : [cam];
+    const g = GRAVITY * def.gravityScale;
+    const at = (t: number) =>
+      aim.origin.add(aim.dir.mul(def.projectileSpeed * t)).sub(new Vector3(0, 0.5 * g * t * t, 0));
+
+    let prev = aim.origin;
+    let landed: RaycastResult | undefined;
+    let shown = 0;
+    for (let i = 1; i <= DOTS; i++) {
+      const t = i * STEP;
+      if (t > def.lifetime) break;
+      const p = at(t);
+      const hit = Workspace.Raycast(prev, p.sub(prev), params);
+      if (hit) {
+        landed = hit;
+        break;
+      }
+      // Dots shrink and fade a little towards the far end, and drift along so the arc reads as motion.
+      const d = dots[shown];
+      const k = shown / DOTS;
+      const slide = (os.clock() * 2) % 1;
+      d.Position = at((i - 1 + slide) * STEP);
+      d.Size = Vector3.one.mul(0.3 - k * 0.12);
+      d.Transparency = 0.15 + k * 0.5;
+      shown++;
+      prev = p;
+    }
+    for (let i = shown; i < DOTS; i++) dots[i].Position = new Vector3(0, -1e4, 0);
+
+    if (landed) {
+      const flat = CFrame.lookAt(landed.Position, landed.Position.add(landed.Normal)).mul(
+        CFrame.Angles(0, math.pi / 2, 0),
+      );
+      const r = def.splashRadius;
+      const pulse = 1 + math.sin(os.clock() * 6) * 0.04;
+      ring.Size = new Vector3(0.04, r * 2 * pulse, r * 2 * pulse);
+      ring.CFrame = flat.mul(new CFrame(0.05, 0, 0));
+      rim.Size = new Vector3(0.05, 1.2, 1.2);
+      rim.CFrame = flat.mul(new CFrame(0.08, 0, 0));
+    } else {
+      ring.Position = new Vector3(0, -1e4, 0);
+      rim.Position = new Vector3(0, -1e4, 0);
+    }
+  });
+}

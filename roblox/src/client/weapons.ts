@@ -139,7 +139,7 @@ function splat(at: Vector3, id: WeaponId): void {
   }
 }
 
-function aimRay(): { origin: Vector3; dir: Vector3 } | undefined {
+export function aimRay(): { origin: Vector3; dir: Vector3 } | undefined {
   const cam = Workspace.CurrentCamera;
   const character = player.Character;
   const root = character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
