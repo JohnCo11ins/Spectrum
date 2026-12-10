@@ -1,4 +1,4 @@
-import { ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
+import { Lighting, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { AnimalRig, Move } from 'shared/rig';
 
@@ -50,16 +50,17 @@ export class PickerStage {
   private drift = 0;
   private teamColor?: Color3;
   private savedFov = 70;
+  private savedLight?: { clock: number; brightness: number; ambient: Color3; outdoor: Color3; effects: Map<PostEffect, boolean> };
 
   constructor() {
     this.model.Name = 'PickerStage';
     const m = this.model;
     const at = (x: number, y: number, z: number) => new CFrame(ORIGIN.add(new Vector3(x, y, z)));
     // The room: plank floor, red barn walls with white trim, and a dark beam ceiling.
-    part({ Size: new Vector3(46, 1, 30), CFrame: at(0, -0.5, -4), Material: Enum.Material.WoodPlanks, Color: Color3.fromRGB(120, 86, 58) }, m);
+    part({ Size: new Vector3(46, 1, 46), CFrame: at(0, -0.5, 4), Material: Enum.Material.WoodPlanks, Color: Color3.fromRGB(120, 86, 58) }, m);
     part({ Size: new Vector3(46, 22, 1), CFrame: at(0, 10, -14), Material: Enum.Material.WoodPlanks, Color: WOOD }, m);
     for (const s of [-1, 1]) {
-      part({ Size: new Vector3(1, 22, 30), CFrame: at(s * 23, 10, -4), Material: Enum.Material.WoodPlanks, Color: WOOD }, m);
+      part({ Size: new Vector3(1, 22, 46), CFrame: at(s * 23, 10, 4), Material: Enum.Material.WoodPlanks, Color: WOOD }, m);
       // White X-brace boards, like a barn door.
       for (const tilt of [-1, 1])
         part(
@@ -74,7 +75,10 @@ export class PickerStage {
       part({ Size: new Vector3(11, 0.6, 0.3), CFrame: at(s * 15, 1.6, -13.4), Material: Enum.Material.WoodPlanks, Color: TRIM }, m);
       part({ Size: new Vector3(11, 0.6, 0.3), CFrame: at(s * 15, 11.4, -13.4), Material: Enum.Material.WoodPlanks, Color: TRIM }, m);
     }
-    part({ Size: new Vector3(46, 1, 30), CFrame: at(0, 20.5, -4), Material: Enum.Material.Wood, Color: Color3.fromRGB(70, 46, 34) }, m);
+    part({ Size: new Vector3(46, 1, 46), CFrame: at(0, 20.5, 4), Material: Enum.Material.Wood, Color: Color3.fromRGB(70, 46, 34) }, m);
+    // A wall behind the camera too: the room is closed, so the outdoor sky and time of day
+    // never change how it's lit.
+    part({ Size: new Vector3(46, 22, 1), CFrame: at(0, 10, 26.5), Material: Enum.Material.WoodPlanks, Color: WOOD }, m);
     // Hay bales in the back corners.
     for (const [x, z] of [[-19, -11], [19, -11], [-20, -7.5]] as const)
       part({ Size: new Vector3(4, 2.4, 2.6), CFrame: at(x, 1.2, z), Material: Enum.Material.Grass, Color: Color3.fromRGB(222, 186, 92) }, m);
@@ -182,6 +186,7 @@ export class PickerStage {
     const cam = Workspace.CurrentCamera;
     if (on) {
       if (cam) this.savedFov = cam.FieldOfView;
+      this.brighten();
       this.load();
       this.model.Parent = Workspace;
       if (!this.bound) {
@@ -192,11 +197,47 @@ export class PickerStage {
     } else {
       this.model.Parent = undefined;
       if (cam) cam.FieldOfView = this.savedFov;
+      this.restoreLight();
       if (this.bound) {
         this.bound = false;
         RunService.UnbindFromRenderStep(BIND);
       }
     }
+  }
+
+  /**
+   * The map's time of day and weather grade would tint the stage (dark at night, blue in rain),
+   * so while it's open this client lights it like a clear midday, then puts the map's back.
+   */
+  private brighten(): void {
+    const effects = new Map<PostEffect, boolean>();
+    for (const e of Lighting.GetChildren())
+      if (e.IsA('PostEffect') && !e.IsA('BloomEffect')) {
+        effects.set(e, e.Enabled);
+        e.Enabled = false;
+      }
+    this.savedLight = {
+      clock: Lighting.ClockTime,
+      brightness: Lighting.Brightness,
+      ambient: Lighting.Ambient,
+      outdoor: Lighting.OutdoorAmbient,
+      effects,
+    };
+    Lighting.ClockTime = 13;
+    Lighting.Brightness = 2;
+    Lighting.Ambient = Color3.fromRGB(55, 60, 70);
+    Lighting.OutdoorAmbient = Color3.fromRGB(128, 135, 145);
+  }
+
+  private restoreLight(): void {
+    const l = this.savedLight;
+    if (!l) return;
+    this.savedLight = undefined;
+    Lighting.ClockTime = l.clock;
+    Lighting.Brightness = l.brightness;
+    Lighting.Ambient = l.ambient;
+    Lighting.OutdoorAmbient = l.outdoor;
+    for (const [e, on] of l.effects) if (e.Parent) e.Enabled = on;
   }
 
   private step(dt: number): void {

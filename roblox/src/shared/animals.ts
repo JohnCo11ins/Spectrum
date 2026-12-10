@@ -36,7 +36,7 @@ export interface AnimalDef {
 export const ANIMALS: Record<AnimalId, AnimalDef> = {
   Chicken: {
     id: 'Chicken',
-    displayName: 'Chicken',
+    displayName: 'Eggbert',
     role: 'Fast flanker: quickest on foot, best jetpack, fragile.',
     health: 75,
     walkSpeed: 22,
@@ -54,7 +54,7 @@ export const ANIMALS: Record<AnimalId, AnimalDef> = {
   },
   Pig: {
     id: 'Pig',
-    displayName: 'Pig',
+    displayName: 'Hamhock',
     role: 'All-rounder: balanced speed and toughness, the best slider.',
     health: 115,
     walkSpeed: 19,
@@ -72,7 +72,7 @@ export const ANIMALS: Record<AnimalId, AnimalDef> = {
   },
   Cow: {
     id: 'Cow',
-    displayName: 'Cow',
+    displayName: 'Big Moo',
     role: 'Tank: slow and heavy, hard to knock back, soaks damage.',
     health: 170,
     walkSpeed: 16,

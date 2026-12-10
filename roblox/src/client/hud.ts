@@ -270,7 +270,7 @@ export function startHud(): void {
     pickerGui,
   );
   label(picker, {
-    Text: 'CHOOSE YOUR ANIMAL',
+    Text: 'CHOOSE YOUR HERO',
     AnchorPoint: new Vector2(0.5, 0),
     Position: new UDim2(0.5, 0, 0, 22),
     Size: new UDim2(0.5, 0, 0, 50),
@@ -278,7 +278,7 @@ export function startHud(): void {
     ZIndex: 6,
   });
   const hint = label(gui, {
-    Text: 'Press Tab to change animal',
+    Text: 'Press Tab to change hero',
     AnchorPoint: new Vector2(0.5, 0),
     Position: new UDim2(0.5, 0, 0, 170),
     Size: new UDim2(0, 360, 0, 26),
@@ -446,7 +446,7 @@ export function startHud(): void {
     if (team >= 0 && team < TEAM_COLORS.size()) stage.tint(TEAM_COLORS[team]);
     const d = ANIMALS[viewing];
     heroName.Text = d.displayName.upper();
-    heroRole.Text = d.role.split(':')[0];
+    heroRole.Text = `The ${d.id.lower()}  ·  ${d.role.split(':')[0]}`;
     heroTip.Text = tips[viewing];
     const shares = [d.health / most.health, d.walkSpeed / most.speed, d.jetEnergy / d.jetDrain / most.jet, toughness(viewing) / most.tough];
     fills.forEach((f, i) => {
