@@ -9,7 +9,7 @@ import { CollectionService, ReplicatedStorage } from '@rbxts/services';
  *
  * The model's meshes are pure looks: nothing collides with, touches or aims at them.
  */
-export function dress(model: Model, name: string, origin: CFrame, scale = 1): boolean {
+export function dress(model: Model, name: string, origin: CFrame, scale = 1, tints?: Record<string, Color3>): boolean {
   const lib = ReplicatedStorage.FindFirstChild('Props');
   const art = lib?.FindFirstChild(name);
   if (!art || !art.IsA('Model')) return false;
@@ -26,8 +26,35 @@ export function dress(model: Model, name: string, origin: CFrame, scale = 1): bo
   const copy = art.Clone();
   copy.Name = 'Art';
   if (scale !== 1) copy.ScaleTo(scale);
+  // Tinted materials (a house's own wall colour): the white texture times the colour.
+  if (tints)
+    for (const p of copy.GetChildren()) {
+      const tint = tints[p.Name];
+      const sa = p.FindFirstChildOfClass('SurfaceAppearance');
+      if (tint && sa) sa.Color = tint;
+    }
   copy.PivotTo(origin);
   for (const p of copy.GetChildren()) if (p.IsA('MeshPart') && p.GetAttribute('Mat') === 'glass') CollectionService.AddTag(p, 'Window');
   copy.Parent = model;
+  // Moving parts: ready-made pieces that join one of the kit's moving models (a windmill's
+  // spinning "Blades") so they move with it; the kit's own pieces there are hidden.
+  const moving = lib!.FindFirstChild(`${name}sails`);
+  const blades = model.FindFirstChild('Blades');
+  if (moving && moving.IsA('Model') && blades && blades.IsA('Model')) {
+    for (const p of blades.GetDescendants()) {
+      if (!p.IsA('BasePart')) continue;
+      p.Transparency = 1;
+      p.CastShadow = false;
+    }
+    const sails = moving.Clone();
+    if (scale !== 1) sails.ScaleTo(scale);
+    sails.PivotTo(origin);
+    for (const p of sails.GetChildren()) {
+      if (!p.IsA('BasePart')) continue;
+      p.Anchored = true;
+      p.Parent = blades;
+    }
+    sails.Destroy();
+  }
   return true;
 }

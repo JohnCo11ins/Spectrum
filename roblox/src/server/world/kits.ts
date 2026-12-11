@@ -598,6 +598,9 @@ export function windmill(b: Builder): void {
   // and a rickety deck round the back.
   const tierH = 9;
   const radius = (i: number) => 7 - i * 0.9;
+  // The tower and deck are the shell a ready-made windmill replaces; the sails stay a
+  // spinning "Blades" model that the ready-made sails join (dress.ts).
+  b.shell = true;
   for (let i = 0; i < 5; i++) {
     const r = radius(i);
     b.part(new Vector3(tierH, r * 2, r * 2), new CFrame(0, i * tierH + tierH / 2, 0).mul(UP), i === 0 ? K.stone : K.white, i === 0 ? Enum.Material.Cobblestone : Enum.Material.WoodPlanks, 'Cylinder');
@@ -619,6 +622,7 @@ export function windmill(b: Builder): void {
   b.part(new Vector3(8.6, 7, 8.6), new CFrame(0, capY, 0), C.roof, Enum.Material.Slate, 'Ball');
   b.part(new Vector3(0.7, 0.7, 0.7), new CFrame(0, capY + 3.6, 0), C.gold, Enum.Material.Metal, 'Ball');
   // The sails, turned by clients about the hub's X axis (the axle, pointing out of the cap).
+  b.shell = false;
   const blades = new Instance('Model');
   blades.Name = 'Blades';
   const hub = ghost(b.part(new Vector3(2, 2.4, 2.4), new CFrame(0, capY, -5.2).mul(CFrame.Angles(0, math.pi / 2, 0)), C.darkWood, Enum.Material.Wood, 'Cylinder'));
@@ -636,6 +640,7 @@ export function windmill(b: Builder): void {
   blades.PrimaryPart = hub;
   blades.Parent = b.model;
   CollectionService.AddTag(blades, 'Spin');
+  b.shell = true;
   // The deck behind the sails, on two tall legs with ties and a cross brace, a patchy rail and a
   // ladder up the back, rising past the deck so climbers step straight on.
   const deckY = 36.5;
@@ -651,19 +656,31 @@ export function windmill(b: Builder): void {
   ladder(b, deckY + 2, new CFrame(3.5, 0, 11.6));
   // A lantern on the tower's back wall, under a little hood.
   const r4 = radius(4);
+  b.shell = false;
   lamp(b, new CFrame(0, deckY + 2.2, r4 + 0.5), 22, new Vector3(1, 1.3, 1));
+  b.shell = true;
   ghost(b.part(new Vector3(1.4, 0.25, 1.4), new CFrame(0, deckY + 3, r4 + 0.55), C.tyre, Enum.Material.Metal));
+  b.shell = false;
 }
 
 // ---------------------------------------------------------------- farmhouse (6.06)
+
+/** The farmhouse's wall colour for a seed (the ready-made model is tinted to match). */
+export const SHUTTER_BLUE = K.blue;
+
+export function farmhouseWall(seed: number): Color3 {
+  return [K.white, K.cream, K.sage, Color3.fromRGB(230, 200, 170)][seed % 4];
+}
 
 export function farmhouse(b: Builder, seed: number): void {
   const w = 30;
   const d = 22;
   const h1 = 11;
   const h2 = 21;
-  const wall = [K.white, K.cream, K.sage, Color3.fromRGB(230, 200, 170)][seed % 4];
+  const wall = farmhouseWall(seed);
   const roofCol = Color3.fromRGB(110, 60, 50);
+  // All of it is the shell a ready-made farmhouse replaces, but the porch light (dress.ts).
+  b.shell = true;
   b.part(new Vector3(w + 2, 2, d + 2), new CFrame(0, 0, 0), K.stone, Enum.Material.Cobblestone);
   b.part(new Vector3(w, h2 - 1, d), new CFrame(0, 1 + (h2 - 1) / 2, 0), wall, Enum.Material.WoodPlanks);
   for (const [x, z, len, yaw] of [[0, -d / 2 - 0.06, w, 0], [0, d / 2 + 0.06, w, 0], [-w / 2 - 0.06, 0, d, math.pi / 2], [w / 2 + 0.06, 0, d, math.pi / 2]] as const)
@@ -720,13 +737,16 @@ export function farmhouse(b: Builder, seed: number): void {
     ghost(b.part(new Vector3(0.3, 0.3, 7.6), new CFrame(x, 4, -d / 2 - 4), K.white));
     for (let k = 0; k < 4; k++) ghost(b.part(new Vector3(0.25, 2.4, 0.25), new CFrame(x, 3, -d / 2 - 1.5 - k * 1.8), K.white));
   }
+  b.shell = false;
   lamp(b, new CFrame(-3.5, 8, -d / 2 - 0.6), 26, new Vector3(0.8, 1.2, 0.8));
+  b.shell = true;
   // A rocking chair and a bench on the porch, standing on the boards.
   b.part(new Vector3(2.4, 0.4, 2.4), new CFrame(-9, 3.2, -d / 2 - 3), C.darkWood, Enum.Material.Wood);
   b.part(new Vector3(2.4, 3, 0.3), new CFrame(-9, 4.6, -d / 2 - 1.9).mul(CFrame.Angles(-0.2, 0, 0)), C.darkWood, Enum.Material.Wood);
   for (const s of [-1, 1]) ghost(b.part(new Vector3(0.25, 1.2, 2.8), new CFrame(-9 + s * 1.05, 2.5, -d / 2 - 3), C.darkWood, Enum.Material.Wood));
   b.part(new Vector3(6, 0.5, 1.6), new CFrame(8, 3.4, -d / 2 - 1.4), C.wood, Enum.Material.Wood);
   for (const s of [-1, 1]) ghost(b.part(new Vector3(0.4, 1.2, 1.3), new CFrame(8 + s * 2.5, 2.55, -d / 2 - 1.4), C.darkWood, Enum.Material.Wood));
+  b.shell = false;
 }
 
 // ---------------------------------------------------------------- greenhouse (6.07)

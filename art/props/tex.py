@@ -310,6 +310,61 @@ def rust(name, seed=81):
     write_png(os.path.join(OUT, f'{name}_rough.png'), np.full((N, N, 3), 0.8))
     print('wrote', name)
 
+# ------------------------------------------------------------------ clapboard, timber, canvas (windmill, houses)
+def clapboard(name, base, rows=10, seed=91, paint_wear=0.25):
+    """Horizontal lapped weatherboards: each board's lower edge stands proud and throws a soft
+    shadow on the board below; paint worn to grey wood on the lips and in patches."""
+    yy, xx = np.mgrid[0:N, 0:N] / N
+    row = np.floor(yy * rows).astype(int); fy = yy * rows - row     # 0 at a board's top, 1 at its lip
+    r = np.random.default_rng(seed)
+    shade = r.uniform(-1, 1, rows)[row]
+    grain = stretched(2, rows * 3, seed + 1, 4).T
+    lip = np.clip((fy - 0.86) / 0.14, 0, 1)
+    shadow = np.clip(1 - fy / 0.22, 0, 1) ** 2
+    h = 0.3 + 0.6 * fy - 0.9 * lip ** 4 + 0.04 * (grain - 0.5)
+    c = base * (1 + 0.05 * shade[..., None] + 0.08 * (grain[..., None] - 0.5) + 0.08 * fy[..., None])
+    c = lerp(c, base * 0.42, shadow * 0.6)
+    worn = np.clip((noise(9, seed + 2, 4) - (1 - paint_wear)) * 6 + lip * 0.7 - 0.35, 0, 1)
+    c = lerp(c, rgb('8a7a66') * (0.8 + 0.4 * grain[..., None]), worn)
+    rough = 0.75 + 0.15 * worn
+    save(name, c, normal_from_height(blur(h, 1), 5.0), rough)
+
+def canvas(name, base, seed=95):
+    """Sailcloth: a fine weave, seams across, weather stains and the odd darker patch."""
+    yy, xx = np.mgrid[0:N, 0:N] / N
+    weave = 0.5 + 0.25 * np.sin(xx * N * np.pi / 3) * np.sin(yy * N * np.pi / 3)
+    seam = np.clip(1 - np.abs(((yy * 4) % 1) - 0.5) * 2 / 0.03, 0, 1)
+    stain = noise(5, seed, 4); patch = (noise(3, seed + 1, 2) > 0.72).astype(float); patch = blur(patch, 4)
+    c = base * (0.9 + 0.08 * (weave[..., None] - 0.5) - 0.25 * np.clip(stain[..., None] - 0.55, 0, 1) * 2)
+    c = lerp(c, base * 0.8, patch * 0.6)
+    c = lerp(c, base * 0.65, seam * 0.7)
+    h = 0.5 + 0.1 * weave + 0.2 * seam
+    rough = 0.9 + 0.05 * (stain - 0.5)
+    save(name, c, normal_from_height(blur(h, 1), 2.0), rough)
+
+# ------------------------------------------------------------------ brick (chimneys, walls)
+def brick(name, base, rows=16, per_row=6, seed=101, mortar=rgb('b3aa98')):
+    """Running-bond brick: each brick its own shade, soft rounded edges, recessed mortar, soot."""
+    yy, xx = np.mgrid[0:N, 0:N] / N
+    row = np.floor(yy * rows).astype(int); fy = yy * rows - row
+    xs = xx * per_row + np.where(row % 2 == 0, 0.0, 0.5)
+    col = np.floor(xs).astype(int); fx = xs - col
+    key = (row * 31 + (col % per_row) * 7) % 997
+    shade = np.random.default_rng(seed).uniform(-1, 1, 997)[key]
+    ex = np.minimum(fx, 1 - fx) * 2.2; ey = np.minimum(fy, 1 - fy)   # distance to the edge, about equal in studs
+    edge = np.minimum(ex / per_row * rows / 2.2, ey)
+    mort = np.clip(1 - edge / 0.07, 0, 1)
+    dome = np.clip(edge / 0.2, 0, 1) ** 0.5
+    speck = noise(80, seed + 1, 2); big = noise(4, seed + 2, 3)
+    soot = np.clip(1 - yy * 1.6, 0, 1) * noise(6, seed + 3, 3)
+    c = base * (1 + 0.18 * shade[..., None] + 0.12 * (speck[..., None] - 0.5) + 0.1 * (big[..., None] - 0.5))
+    c = c * (0.85 + 0.2 * dome[..., None])
+    c = lerp(c, mortar * (0.85 + 0.2 * speck[..., None]), mort)
+    c = lerp(c, rgb('2a2420'), soot * 0.5)
+    h = 0.4 + 0.5 * dome - 0.3 * mort + 0.04 * (speck - 0.5)
+    rough = 0.88 + 0.05 * mort
+    save(name, c, normal_from_height(blur(h, 1), 6.0), rough)
+
 LIBRARY = {
     'grime': lambda: grime('grime'),
     'barn_red': lambda: boards('barn_red', rgb('8a2a20'), 8, seed=1, paint_wear=0.3),
@@ -325,6 +380,10 @@ LIBRARY = {
     'concrete': lambda: concrete('concrete', rgb('b5afa4')),
     'plate': lambda: plate('plate', rgb('7c8082')),
     'rust': lambda: rust('rust'),
+    'clapboard_white': lambda: clapboard('clapboard_white', rgb('e6dfcf')),
+    'timber_dark': lambda: boards('timber_dark', rgb('4d3828'), 3, gap=0.004, seed=97),
+    'canvas': lambda: canvas('canvas', rgb('ddd0b0')),
+    'brick': lambda: brick('brick', rgb('8e4636')),
 }
 
 if __name__ == '__main__':

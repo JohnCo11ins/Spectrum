@@ -21,6 +21,7 @@ TILE = {
     'shingle_wood': (12.0, 12.0), 'grime': (1.0, 1.0), 'fieldstone': (8.0, 8.0), 'iron': (4.0, 4.0), 'glass': (8.0, 8.0),
     'straw': (6.0, 6.0), 'brass': (4.0, 4.0),
     'galv': (8.0, 8.0), 'sheet_steel': (8.0, 8.0), 'concrete': (10.0, 10.0), 'plate': (6.0, 6.0), 'rust': (12.0, 46.0),
+    'clapboard_white': (8.0, 8.0), 'timber_dark': (6.0, 6.0), 'canvas': (8.0, 8.0), 'brick': (4.0, 4.0), 'walls': (8.0, 8.0), 'paint': (6.0, 6.0),
 }
 
 def ring(r0, r1, y0, y1, mat, verts=48, at=(0, 0)):

@@ -17,13 +17,23 @@ sc = bpy.context.scene
 data = json.load(open(os.path.join(OUT, f'{name}.json')))
 lo = Vector((1e9,) * 3); hi = Vector((-1e9,) * 3)
 
+ALIAS = {"walls": "clapboard_white", "paint": "trim_white"}
+TINT = {"walls": (0.94, 0.89, 0.75), "paint": (0.31, 0.47, 0.67)}
 def material(m):
+    m = m[:-2] if m.endswith("_s") else m
+    tint = TINT.get(m); m = ALIAS.get(m, m)
     mat = bpy.data.materials.new(m); mat.use_nodes = True
     nt = mat.node_tree; bsdf = nt.nodes['Principled BSDF']
     col = os.path.join(OUT, f'{m}_color.png')
     if os.path.exists(col):
         t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(col)
-        nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
+        if tint:
+            mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'
+            mix.inputs['Factor'].default_value = 1.0
+            nt.links.new(t.outputs['Color'], mix.inputs['A']); mix.inputs['B'].default_value = (*tint, 1)
+            nt.links.new(mix.outputs['Result'], bsdf.inputs['Base Color'])
+        else:
+            nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
         nm = nt.nodes.new('ShaderNodeTexImage'); nm.image = bpy.data.images.load(os.path.join(OUT, f'{m}_normal.png'))
         nm.image.colorspace_settings.name = 'Non-Color'
         nmap = nt.nodes.new('ShaderNodeNormalMap'); nt.links.new(nm.outputs['Color'], nmap.inputs['Color'])
