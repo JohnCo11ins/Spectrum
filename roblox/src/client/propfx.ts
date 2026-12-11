@@ -85,6 +85,8 @@ interface LampRec {
   at: number;
   sputter: number;
   near: boolean;
+  /** The pool of light the lamp throws on the ground under it (10), if it has one. */
+  pool?: Frame[];
 }
 interface Look {
   color: Color3;
@@ -129,8 +131,63 @@ function addLamp(p: Instance): void {
     part: p, lights, base, color: p.Color, indoor, seed: math.random() * 100,
     on: !want, want, at: lampClock, sputter: -1, near: false,
   };
+  if (!indoor) rec.pool = lightPool(p, lights[0]);
   lamps.set(p, rec);
   pendingLamps.add(rec);
+}
+
+const POOL_WARM = Color3.fromRGB(255, 206, 140);
+const poolRay = new RaycastParams();
+poolRay.FilterType = Enum.RaycastFilterType.Include;
+poolRay.FilterDescendantsInstances = [Workspace.Terrain];
+
+/**
+ * A warm pool of light on the ground under an outdoor lamp (10). Real lamp light only reaches
+ * the few lamps nearest the camera (12.01), so without it a farm at night is lanterns hanging over
+ * darkness; the pool shows where every lamp falls. Warm rings stacked on the ground, brightest in
+ * the middle, drawn by the engine (no image). Local, pure looks.
+ */
+function lightPool(p: BasePart, light: Light | undefined): Frame[] | undefined {
+  const hit = Workspace.Raycast(p.Position, new Vector3(0, -40, 0), poolRay);
+  if (!hit || hit.Material === Enum.Material.Water) return undefined;
+  const range = light && (light.IsA('PointLight') || light.IsA('SpotLight')) ? light.Range : 20;
+  const size = math.clamp(range * 0.9, 8, 26) * math.clamp(1.2 - (p.Position.Y - hit.Position.Y) / 30, 0.6, 1);
+  const pad = new Instance('Part');
+  pad.Name = 'LightPool';
+  pad.Anchored = true;
+  pad.CanCollide = false;
+  pad.CanQuery = false;
+  pad.CanTouch = false;
+  pad.CastShadow = false;
+  pad.Transparency = 1;
+  pad.Size = new Vector3(size, 0.05, size);
+  pad.CFrame = new CFrame(hit.Position.add(new Vector3(0, 0.15, 0)));
+  const gui = new Instance('SurfaceGui');
+  gui.Face = Enum.NormalId.Top;
+  gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud;
+  gui.PixelsPerStud = 5;
+  gui.LightInfluence = 0;
+  gui.Brightness = 1.4;
+  gui.MaxDistance = 300;
+  const rings: Frame[] = [];
+  for (let i = 0; i < 9; i++) {
+    const f = new Instance('Frame');
+    const k = 1 - i * 0.095;
+    f.Size = UDim2.fromScale(k, k);
+    f.Position = UDim2.fromScale(0.5, 0.5);
+    f.AnchorPoint = new Vector2(0.5, 0.5);
+    f.BackgroundColor3 = POOL_WARM;
+    f.BackgroundTransparency = 1;
+    f.BorderSizePixel = 0;
+    const r = new Instance('UICorner');
+    r.CornerRadius = new UDim(0.5, 0);
+    r.Parent = f;
+    f.Parent = gui;
+    rings.push(f);
+  }
+  gui.Parent = pad;
+  pad.Parent = p;
+  return rings;
 }
 
 function addWindow(p: Instance): void {
@@ -147,6 +204,9 @@ function addWindow(p: Instance): void {
 function showLamp(l: LampRec, glow: number): void {
   l.part.Material = glow > 0.5 ? Enum.Material.Neon : Enum.Material.Glass;
   if (glow <= 0.5) l.part.Color = l.color;
+  // The ground may not have streamed in when the lamp did: try again as it lights.
+  if (!l.indoor && !l.pool && glow > 0) l.pool = lightPool(l.part, l.lights[0]);
+  if (l.pool) for (const f of l.pool) f.BackgroundTransparency = 1 - 0.055 * glow;
   for (let i = 0; i < l.lights.size(); i++) {
     const light = l.lights[i];
     const b = l.indoor ? (lit ? 1.2 : 0.8) : l.base[i];
@@ -155,9 +215,15 @@ function showLamp(l: LampRec, glow: number): void {
   }
 }
 
+/** Sun shafts in the barns (10): gone at night, back by day. */
+function showSunbeam(s: Instance): void {
+  if (s.IsA('Beam')) s.Enabled = !lit;
+}
+
 function setNight(night: boolean): void {
   if (night === lit) return;
   lit = night;
+  for (const s of CollectionService.GetTagged('Sunbeam')) showSunbeam(s);
   for (const [, l] of lamps) {
     const want = night || l.indoor;
     if (l.indoor) showLamp(l, 1);
@@ -1205,6 +1271,8 @@ export function startPropFx(): void {
   CollectionService.GetInstanceRemovedSignal('Flag').Connect((p) => {
     if (p.IsA('BasePart')) flags.delete(p);
   });
+  CollectionService.GetInstanceAddedSignal('Sunbeam').Connect(showSunbeam);
+  for (const s of CollectionService.GetTagged('Sunbeam')) showSunbeam(s);
   CollectionService.GetInstanceRemovedSignal('Lamp').Connect((p) => {
     if (p.IsA('BasePart')) lamps.delete(p);
   });

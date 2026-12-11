@@ -1,5 +1,6 @@
 import { CollectionService, Workspace } from '@rbxts/services';
 import { breathe } from './breathe';
+import { contactShadow } from './ground';
 import { BALE, HOME_BARN, TREE, heightAt, homeBarnFloor, homeBarnPoint, type FarmPlan, type Prop } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
 import { barnInterior } from './barnInterior';
@@ -160,9 +161,12 @@ export function buildProps(plan: FarmPlan): Folder {
     const ground = lowestGround(plan, p);
     // Hill haystacks are flagged by a scale over 2 in the plan but built at a fixed gameplay size.
     const hill = p.kind === 'haystack' && p.scale > 2;
+    const vehicle = VEHICLE_FOOT[p.kind];
     const b = new Builder(
       model,
-      new CFrame(p.x, ground - 0.5, p.z).mul(CFrame.Angles(0, p.yaw, 0)),
+      vehicle
+        ? slopeFit(plan, p, vehicle[0] * p.scale, vehicle[1] * p.scale)
+        : new CFrame(p.x, ground - 0.5, p.z).mul(CFrame.Angles(0, p.yaw, 0)),
       hill ? 1 : p.scale,
     );
     const v = p.variant ?? 0;
@@ -241,6 +245,7 @@ export function buildProps(plan: FarmPlan): Folder {
     // Pivot on the prop's own ground point and facing, not its bounding box.
     model.WorldPivot = b.origin;
     model.Parent = folder;
+    groundProp(model, p, b, season.snow);
     index++;
   }
   buildScenery(plan, folder);
@@ -313,6 +318,50 @@ function clearInside(p: Prop, origin: CFrame): void {
   // From well under the floor (terrain is cut in 4-stud cells), so no ground or grass shows
   // through the boards.
   Workspace.Terrain.FillBlock(origin.mul(new CFrame(r[0].add(new Vector3(0, -2, 0)))), r[1].add(new Vector3(0, 3, 0)), Enum.Material.Air);
+}
+
+/** Half the wheelbase (across, along) of the vehicles, which sit tilted with the slope (10). */
+const VEHICLE_FOOT: Partial<Record<string, [number, number]>> = { tractor: [3, 4.5], combine: [5, 7], truck: [3.5, 6] };
+
+/**
+ * A vehicle's frame: pitched and rolled with the ground under its wheels (up to about 20
+ * degrees) at their average height, so it neither sinks into the uphill side nor floats.
+ */
+function slopeFit(plan: FarmPlan, p: Prop, halfW: number, halfL: number): CFrame {
+  const yaw = CFrame.Angles(0, p.yaw, 0);
+  const at = (x: number, z: number) => {
+    const q = new CFrame(p.x, 0, p.z).mul(yaw).mul(new Vector3(x, 0, z));
+    return heightAt(plan, q.X, q.Z);
+  };
+  const front = at(0, -halfL);
+  const back = at(0, halfL);
+  const left = at(-halfW, 0);
+  const right = at(halfW, 0);
+  const pitch = math.clamp(math.atan2(front - back, halfL * 2), -0.35, 0.35);
+  const roll = math.clamp(math.atan2(right - left, halfW * 2), -0.35, 0.35);
+  const y = (front + back + left + right) / 4 - 0.35;
+  return new CFrame(p.x, y, p.z).mul(yaw).mul(CFrame.Angles(pitch, 0, roll));
+}
+
+/** Kinds that get no contact shadow: buildings meet the ground on a foundation; fences are long and thin. */
+const NO_CONTACT = new Set(['barn', 'farmhouse', 'greenhouse', 'arch', 'fence']);
+
+/** A contact shadow under a finished prop, sized from its footprint (trees: round the trunk's foot). */
+function groundProp(model: Model, p: Prop, b: Builder, snow: boolean): void {
+  if (NO_CONTACT.has(p.kind) || (p.kind === 'haystack' && p.scale > 2)) return;
+  const tint = snow ? Color3.fromRGB(150, 165, 190) : undefined;
+  const dark = snow ? 0.45 : 0.8;
+  if (p.kind === 'tree') {
+    contactShadow(model, b.origin, 9 * b.s, 9 * b.s, dark * 0.9, tint);
+    return;
+  }
+  const [cf, size] = model.GetBoundingBox();
+  const flat = new CFrame(cf.Position.X, b.origin.Y + 0.5, cf.Position.Z).mul(CFrame.Angles(0, p.yaw, 0));
+  const rel = b.origin.Rotation.Inverse().mul(cf.Rotation);
+  // The box's footprint along the prop's own axes (the box may come back turned a quarter).
+  const sx = math.abs(rel.RightVector.X) * size.X + math.abs(rel.UpVector.X) * size.Y + math.abs(rel.LookVector.X) * size.Z;
+  const sz = math.abs(rel.RightVector.Z) * size.X + math.abs(rel.UpVector.Z) * size.Y + math.abs(rel.LookVector.Z) * size.Z;
+  contactShadow(model, flat, sx * 1.2 + 1.5, sz * 1.2 + 1.5, dark, tint);
 }
 
 /** Sit buildings on the lowest corner of their footprint so they never float on a slope. */

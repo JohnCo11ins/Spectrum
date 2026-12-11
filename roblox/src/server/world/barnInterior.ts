@@ -296,4 +296,71 @@ export function barnInterior(b: Builder, team: number): void {
   for (const z of [front + 10, front + 40, front + 55]) for (const x of [-14, 14]) lantern(b, x, h - 1.6, z, 7);
   chandelier(b);
   stage(b, col);
+  sunlight(b);
+}
+
+/**
+ * Sunlight through the barn (10): shafts of light slanting from the gaps high in one side wall
+ * down to the floor, and dust drifting in the air. A barn interior lit only by lanterns reads as
+ * a box; light you can see in the air gives it depth and the warm, still feel of a real hay barn.
+ * The shafts are tagged "Sunbeam" and fade out at night (props fx). Pure looks.
+ */
+function sunlight(b: Builder): void {
+  const { halfWidth: hw, front, back, wall: h } = HOME_BARN;
+  const holder = soft(b.part(new Vector3(1, 1, 1), new CFrame(0, h / 2, (front + back) / 2), GLOW, Enum.Material.SmoothPlastic));
+  holder.Transparency = 1;
+  holder.Name = 'Sunlight';
+  for (const [z, w] of [[-14, 3.2], [2, 4], [18, 3.4], [31, 2.8]] as const) {
+    const a0 = new Instance('Attachment');
+    a0.Parent = holder;
+    a0.WorldPosition = b.origin.PointToWorldSpace(new Vector3(hw - 0.6, h - 3.5, z));
+    const a1 = new Instance('Attachment');
+    a1.Parent = holder;
+    a1.WorldPosition = b.origin.PointToWorldSpace(new Vector3(hw - 15, FLOOR + 0.2, z - 3));
+    // A faint wide shaft round a brighter narrow core reads as a soft-edged beam; both fade out
+    // toward the floor, as light does through dusty air.
+    for (const [k, t] of [[1, 0.86], [0.55, 0.8]] as const) {
+      const s = new Instance('Beam');
+      s.Attachment0 = a0;
+      s.Attachment1 = a1;
+      s.Width0 = w * k;
+      s.Width1 = w * 1.8 * k;
+      s.FaceCamera = true;
+      s.LightEmission = 1;
+      s.LightInfluence = 0;
+      s.Color = new ColorSequence(Color3.fromRGB(255, 232, 186));
+      s.Transparency = new NumberSequence([
+        new NumberSequenceKeypoint(0, 1),
+        new NumberSequenceKeypoint(0.08, t),
+        new NumberSequenceKeypoint(0.7, t + (1 - t) * 0.5),
+        new NumberSequenceKeypoint(1, 1),
+      ]);
+      s.Segments = 8;
+      s.Parent = holder;
+      CollectionService.AddTag(s, 'Sunbeam');
+    }
+  }
+  // Dust motes: the engine's own soft particle, tiny and slow, glinting in the light.
+  const air = soft(b.part(new Vector3(hw * 2 - 6, h - 6, back - front - 8), new CFrame(0, FLOOR + h / 2 - 2, (front + back) / 2), GLOW, Enum.Material.SmoothPlastic));
+  air.Transparency = 1;
+  air.Name = 'Dust';
+  const e = new Instance('ParticleEmitter');
+  e.Shape = Enum.ParticleEmitterShape.Box;
+  e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume;
+  e.Rate = 10;
+  e.Lifetime = new NumberRange(8, 14);
+  e.Speed = new NumberRange(0.05, 0.25);
+  e.SpreadAngle = new Vector2(180, 180);
+  e.Acceleration = new Vector3(0, -0.01, 0);
+  e.Size = new NumberSequence(0.08);
+  e.Transparency = new NumberSequence([
+    new NumberSequenceKeypoint(0, 1),
+    new NumberSequenceKeypoint(0.2, 0.4),
+    new NumberSequenceKeypoint(0.8, 0.4),
+    new NumberSequenceKeypoint(1, 1),
+  ]);
+  e.LightEmission = 0.8;
+  e.LightInfluence = 0.3;
+  e.Color = new ColorSequence(Color3.fromRGB(255, 240, 210));
+  e.Parent = air;
 }

@@ -4,6 +4,7 @@ import { TREE, fieldPoint, heightAt, waterLevel, type Biome, type FarmPlan, type
 import { Rng } from 'shared/rng';
 import { Builder, C, UP, ovalBall } from './builder';
 import { breakable } from './kits';
+import { contactShadow } from './ground';
 import { artFit, dress, hideShell, placeArt, weldArt } from './dress';
 import { terrainExtent } from './terrain';
 
@@ -419,6 +420,7 @@ function buildBorder(parent: Instance, plan: FarmPlan, x1: number, z1: number, x
 function buildRock(parent: Instance, plan: FarmPlan, x: number, z: number, size: number, yaw: number, season: Season): void {
   const g = heightAt(plan, x, z);
   const base = size === 1 ? 2.6 : size === 2 ? 6 : 12;
+  contactShadow(parent, new CFrame(x, g, z).mul(CFrame.Angles(0, yaw, 0)), base * 2, base * 1.8, season.snow ? 0.4 : 0.75, season.snow ? Color3.fromRGB(150, 165, 190) : undefined);
   const pieces = size;
   for (let i = 0; i < pieces; i++) {
     const s = base * (1 - i * 0.25);
