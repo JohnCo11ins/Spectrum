@@ -81,7 +81,7 @@ def wheel(x, y, z, r, width, lugs):
             # Chevron lugs: each half angled the other way.
             cy, cz = y + math.sin(a) * r * 0.93, z + math.cos(a) * r * 0.93
             box((width * 0.46, r * 0.14, r * 0.3), (x + half * width * 0.24, cy, cz), 'rubber',
-                rot=(-a + half * 0.35, 0, 0), bevel=0.05)
+                rot=(math.pi / 2 - a + half * 0.35, 0, 0), bevel=0.05)
     cylinder(r * 0.58, width + 0.08, (x, y, z), 'hub', axis='X', verts=24, bevel=0.06)
     cylinder(r * 0.22, width + 0.2, (x, y, z), 'iron', axis='X', verts=12, bevel=0.04)
     for k in range(6):

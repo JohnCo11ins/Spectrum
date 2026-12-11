@@ -125,7 +125,7 @@ def wheel(x, y, z, r, width, lugs):
     for k in range(lugs):
         a = k / lugs * math.pi * 2
         for half in (-1, 1):
-            box((width * 0.46, r * 0.13, r * 0.26), (x + half * width * 0.24, y + math.sin(a) * r * 0.93, z + math.cos(a) * r * 0.93), 'rubber', rot=(-a + half * 0.35, 0, 0), bevel=0.05)
+            box((width * 0.46, r * 0.13, r * 0.26), (x + half * width * 0.24, y + math.sin(a) * r * 0.93, z + math.cos(a) * r * 0.93), 'rubber', rot=(math.pi / 2 - a + half * 0.35, 0, 0), bevel=0.05)
     cylinder(r * 0.6, width + 0.08, (x, y, z), 'sheet_steel', axis='X', verts=24, bevel=0.06)
     cylinder(r * 0.22, width + 0.2, (x, y, z), 'iron', axis='X', verts=12, bevel=0.04)
     for k in range(8):

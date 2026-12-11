@@ -68,7 +68,7 @@ def wing(y):
     for k in range(-15, 16, 2):
         if abs(k) < 2:
             continue
-        box((0.12, 0.62, 4.6), (k, y, -4), 'wing', bevel=0.04)          # rib tapes
+        box((0.1, 0.59, 4.6), (k, y, -4), 'wing', bevel=0.03)          # rib tapes
     for sx in (-1, 1):
         box((1.6, 0.6, 4.8), (sx * 15.0, y, -4), 'hub', bevel=0.1)        # red wingtip bands
 wing(-1.6)
