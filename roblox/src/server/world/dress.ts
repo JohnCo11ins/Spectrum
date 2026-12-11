@@ -58,3 +58,33 @@ export function dress(model: Model, name: string, origin: CFrame, scale = 1, tin
   }
   return true;
 }
+
+/**
+ * Put a ready-made model from the library at `cf` (for pieces placed outside a kit, like the
+ * team bases' poles and fences). Returns false, placing nothing, when it isn't uploaded yet.
+ */
+export function placeArt(parent: Instance, name: string, cf: CFrame, tints?: Record<string, Color3>): boolean {
+  const art = ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(name);
+  if (!art || !art.IsA('Model')) return false;
+  const copy = art.Clone();
+  copy.Name = 'Art';
+  if (tints)
+    for (const p of copy.GetChildren()) {
+      const tint = tints[p.Name];
+      const sa = p.FindFirstChildOfClass('SurfaceAppearance');
+      if (tint && sa) sa.Color = tint;
+    }
+  copy.PivotTo(cf);
+  copy.Parent = parent;
+  return true;
+}
+
+/** Hide kit parts a placed model now shows: removed if nothing collides with them, else invisible. */
+export function hideShell(parts: BasePart[]): void {
+  for (const p of parts) {
+    if (p.CanCollide || p.CanQuery) {
+      p.Transparency = 1;
+      p.CastShadow = false;
+    } else p.Destroy();
+  }
+}

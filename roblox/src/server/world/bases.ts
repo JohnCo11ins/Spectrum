@@ -1,6 +1,7 @@
 import { CollectionService, Workspace } from '@rbxts/services';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
+import { hideShell, placeArt } from './dress';
 
 /**
  * Team bases (plan 10.11): in the team modes each side's home (its coop, or its home barn in the
@@ -40,13 +41,15 @@ function weldTo(to: BasePart, p: BasePart): void {
 
 function banner(parent: Instance, foot: Vector3, facing: number, color: Color3): Vector3 {
   const h = 22;
-  part(parent, new Vector3(0.7, h, 0.7), new CFrame(foot.add(new Vector3(0, h / 2, 0))), POLE, Enum.Material.Wood);
-  part(parent, new Vector3(1.3, 1.3, 1.3), new CFrame(foot.add(new Vector3(0, h + 0.4, 0))), Color3.fromRGB(240, 200, 70), Enum.Material.Metal).Shape =
-    Enum.PartType.Ball;
+  const shell: BasePart[] = [];
+  shell.push(part(parent, new Vector3(0.7, h, 0.7), new CFrame(foot.add(new Vector3(0, h / 2, 0))), POLE, Enum.Material.Wood));
+  const ball = part(parent, new Vector3(1.3, 1.3, 1.3), new CFrame(foot.add(new Vector3(0, h + 0.4, 0))), Color3.fromRGB(240, 200, 70), Enum.Material.Metal);
+  ball.Shape = Enum.PartType.Ball;
+  shell.push(ball);
   // A hanging banner: a long cloth with a cream stripe and a swallowtail notch.
   const turn = CFrame.Angles(0, facing, 0);
   const top = new CFrame(foot.add(new Vector3(0, h - 1.2, 0))).mul(turn);
-  part(parent, new Vector3(4.2, 0.35, 0.35), top.mul(new CFrame(2.2, 0, 0)), POLE, Enum.Material.Wood);
+  shell.push(part(parent, new Vector3(4.2, 0.35, 0.35), top.mul(new CFrame(2.2, 0, 0)), POLE, Enum.Material.Wood));
   // The cloth's top edge is tucked into the arm, so it hangs from it rather than under it.
   const cloth = part(parent, new Vector3(3.6, 9, 0.15), top.mul(new CFrame(2.3, -4.4, 0)), color, Enum.Material.Fabric);
   cloth.Name = 'Banner';
@@ -71,7 +74,9 @@ function banner(parent: Instance, foot: Vector3, facing: number, color: Color3):
   light.Enabled = false;
   light.Parent = lamp;
   CollectionService.AddTag(lamp, 'Lamp');
-  part(parent, new Vector3(1.3, 0.25, 1.3), new CFrame(foot.add(new Vector3(0, 7.82, 0))).mul(turn).mul(new CFrame(0.84, 0, 0)), POLE, Enum.Material.Metal);
+  shell.push(part(parent, new Vector3(1.3, 0.25, 1.3), new CFrame(foot.add(new Vector3(0, 7.82, 0))).mul(turn).mul(new CFrame(0.84, 0, 0)), POLE, Enum.Material.Metal));
+  // The ready-made pole (forged arm, iron bands, lantern cage) over the plain one, once uploaded.
+  if (placeArt(parent, 'basepole', new CFrame(foot).mul(turn))) hideShell(shell);
   return foot.add(new Vector3(0, h - 0.5, 0));
 }
 
@@ -133,14 +138,21 @@ export function dressBases(plan: FarmPlan, homeBarns: boolean): void {
       const board = part(home, new Vector3(9, 1.2, 0.4), cf, color, Enum.Material.WoodPlanks);
       board.CanCollide = true;
       board.Name = 'PaintedFence';
-      part(home, new Vector3(9, 1.2, 0.4), cf.add(new Vector3(0, 1.6, 0)), CREAM, Enum.Material.WoodPlanks).CanCollide = true;
+      const cream = part(home, new Vector3(9, 1.2, 0.4), cf.add(new Vector3(0, 1.6, 0)), CREAM, Enum.Material.WoodPlanks);
+      cream.CanCollide = true;
+      const fence: BasePart[] = [board, cream];
       // A post at each end, behind the boards, down into the ground where it stands.
       for (const e of [-1, 1]) {
         const foot = cf.mul(new CFrame(e * 4.2, 0, 0.45));
         const g = heightAt(plan, foot.X, foot.Z) - 0.6;
         const top = y + 4.2;
-        part(home, new Vector3(0.6, top - g, 0.5), new CFrame(foot.X, (top + g) / 2, foot.Z).mul(foot.Rotation), POLE, Enum.Material.Wood).CanCollide = true;
+        const post = part(home, new Vector3(0.6, top - g, 0.5), new CFrame(foot.X, (top + g) / 2, foot.Z).mul(foot.Rotation), POLE, Enum.Material.Wood);
+        post.CanCollide = true;
+        fence.push(post);
       }
+      // The ready-made section (team board, cream board, capped posts), once uploaded; the plain
+      // parts stay as its invisible collisions.
+      if (placeArt(home, 'basefence', cf, { teamtrim: color })) hideShell(fence);
     }
   });
 }
