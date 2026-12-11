@@ -94,11 +94,12 @@ export function hideShell(parts: BasePart[]): void {
  * Weld a ready-made model onto a part that moves (the golden egg), so it goes wherever the part
  * is put. Pure looks: nothing collides with, touches or aims at it. False if not uploaded yet.
  */
-export function weldArt(to: BasePart, name: string): boolean {
+export function weldArt(to: BasePart, name: string, scale = 1): boolean {
   const art = ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(name);
   if (!art || !art.IsA('Model')) return false;
   const copy = art.Clone();
   copy.Name = 'Art';
+  if (scale !== 1) copy.ScaleTo(scale);
   copy.PivotTo(to.CFrame);
   for (const p of copy.GetChildren()) {
     if (!p.IsA('BasePart')) continue;

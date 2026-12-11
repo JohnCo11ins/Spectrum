@@ -2,6 +2,7 @@ import { CollectionService } from '@rbxts/services';
 import { CLUTTER, FENCE } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
 import { Builder, C, UP } from './builder';
+import { placeArt, weldArt } from './dress';
 
 /**
  * Farm buildings and props as modular kits (plan phase 6). Every piece is built from parts in
@@ -88,6 +89,8 @@ export function lamp(b: Builder, at: CFrame, range = 26, size = new Vector3(1.2,
   }
   light.Parent = glow;
   CollectionService.AddTag(glow, 'Lamp');
+  // Hanging and wall lamps get an iron lantern cage round the glowing glass (headlamps don't).
+  if (!spot && glow.Parent) placeArt(glow.Parent, 'lantern', glow.CFrame, undefined, glow.Size.Y / 1.6);
   return glow;
 }
 
@@ -966,12 +969,19 @@ export function truck(b: Builder, seed: number): void {
 /** A 32-stud run of fence in one of three styles, with a gate in rail and picket runs. */
 export function fence(b: Builder, style: number): void {
   const len = 32;
+  // Posts, the gate and the wire are shell (dress.ts, under one ready-made model per style);
+  // each breakable rail or picket carries its own model, so it goes when the rail breaks.
+  b.shell = true;
+  const rail = (p: BasePart, name: string) => {
+    if (weldArt(p, name, b.s)) p.Transparency = 1;
+  };
   if (style === FENCE.wire) {
     for (let i = 0; i <= 4; i++) {
       b.part(new Vector3(0.5, 5, 0.5), new CFrame(-len / 2 + i * 8, 2.5, 0), i % 4 === 0 ? C.wood : C.metal, i % 4 === 0 ? Enum.Material.Wood : Enum.Material.Metal);
     }
     for (const y of [1.2, 2.4, 3.6, 4.6]) ghost(b.part(new Vector3(len, 0.08, 0.08), new CFrame(0, y, 0), C.metal, Enum.Material.Metal));
     for (let i = 0; i < 8; i++) ghost(b.part(new Vector3(0.12, 0.3, 0.12), new CFrame(-len / 2 + 2 + i * 4, 4.6, 0), C.metal, Enum.Material.Metal));
+    b.shell = false;
     return;
   }
   const gateAt = 1; // the gate fills the second bay
@@ -995,19 +1005,26 @@ export function fence(b: Builder, style: number): void {
       continue;
     }
     if (style === FENCE.picket) {
-      for (const y of [1.2, 3]) breakable(b.part(new Vector3(bay, 0.4, 0.25), new CFrame(x, y, 0.3), K.white, Enum.Material.Wood), 'rail');
+      b.shell = false;
+      for (const y of [1.2, 3]) rail(breakable(b.part(new Vector3(bay, 0.4, 0.25), new CFrame(x, y, 0.3), K.white, Enum.Material.Wood), 'rail'), 'picketrail');
       for (let k = 0; k < 6; k++)
-        breakable(b.part(new Vector3(0.9, 3.8, 0.2), new CFrame(-len / 2 + i * bay + 0.9 + k * (bay - 1.2) / 5.5, 1.9, 0.5), K.white, Enum.Material.Wood), 'rail');
+        rail(breakable(b.part(new Vector3(0.9, 3.8, 0.2), new CFrame(-len / 2 + i * bay + 0.9 + k * (bay - 1.2) / 5.5, 1.9, 0.5), K.white, Enum.Material.Wood), 'rail'), 'picketboard');
+      b.shell = true;
     } else {
-      for (const y of [1.8, 3.6]) breakable(b.part(new Vector3(bay + 0.6, 0.7, 0.4), new CFrame(x, y, 0).mul(CFrame.Angles(0, 0, (((i * 37) % 5) - 2) * 0.01)), C.wood, Enum.Material.WoodPlanks), 'rail');
+      b.shell = false;
+      for (const y of [1.8, 3.6]) rail(breakable(b.part(new Vector3(bay + 0.6, 0.7, 0.4), new CFrame(x, y, 0).mul(CFrame.Angles(0, 0, (((i * 37) % 5) - 2) * 0.01)), C.wood, Enum.Material.WoodPlanks), 'rail'), 'raillog');
+      b.shell = true;
     }
   }
+  b.shell = false;
 }
 
 // ---------------------------------------------------------------- hay (6.10, 6.11)
 
 export function bales(b: Builder, square: boolean): void {
   // Each bale a shade of its own, so a stack reads as bales rather than one block.
+  // All shell (dress.ts): the ready-made bales replace them once uploaded.
+  b.shell = true;
   let k = 0;
   const tone = () => C.hay.Lerp(C.darkWood, ((k++ * 37) % 5) * 0.035);
   if (square) {
@@ -1016,6 +1033,7 @@ export function bales(b: Builder, square: boolean): void {
     for (let i = 0; i < 3; i++) at(-5.1 + i * 5.1, 0, 3.4, (i - 1) * 0.03);
     for (let i = 0; i < 2; i++) at(-2.55 + i * 5.1, 3, 1.7);
     at(0, 6, 1.7, 0.2);
+    b.shell = false;
     return;
   }
   // Round bales: two side by side and one resting in the groove between them, each with twine.
@@ -1027,6 +1045,7 @@ export function bales(b: Builder, square: boolean): void {
   round(3.5, 7.4);
   // Touching both: centres 7 apart, 3.7 across, so sqrt(49 - 3.7^2) higher.
   round(3.5 + math.sqrt(49 - 3.7 * 3.7), 3.7);
+  b.shell = false;
 }
 
 /** The King of the Haystack hill: a broad stepped mound of hay, a bale ramp, and a flagpole. */
@@ -1061,27 +1080,41 @@ export function hillMound(b: Builder): void {
 // ---------------------------------------------------------------- small cover (6.12)
 
 export function clutter(b: Builder, variant: number): void {
+  // Troughs, tanks, wheelbarrows and milk cans are shell under one model (dress.ts, called from
+  // props.ts); barrels and crates break one by one, so each carries its own model.
+  const piece = (p: BasePart, name: string, scale = 1) => {
+    if (!weldArt(p, name, scale)) return;
+    p.Transparency = 1;
+    for (const c of p.GetChildren()) if (c.IsA('BasePart')) c.Destroy();
+  };
   if (variant === CLUTTER.trough) {
+    b.shell = true;
     // A body with a rim of boards round its top, the water sitting inside the rim.
     b.part(new Vector3(10, 2.2, 3.4), new CFrame(0, 1.6, 0), C.darkWood, Enum.Material.WoodPlanks);
     for (const z of [-1.5, 1.5]) b.part(new Vector3(10, 0.5, 0.4), new CFrame(0, 2.95, z), C.darkWood.Lerp(C.wood, 0.3), Enum.Material.WoodPlanks);
     for (const x of [-4.8, 4.8]) b.part(new Vector3(0.4, 0.5, 2.6), new CFrame(x, 2.95, 0), C.darkWood.Lerp(C.wood, 0.3), Enum.Material.WoodPlanks);
+    b.shell = false;
     ghost(b.part(new Vector3(9.2, 0.1, 2.6), new CFrame(0, 2.9, 0), K.water, Enum.Material.Glass)).Transparency = 0.2;
+    b.shell = true;
     for (const x of [-4, 4]) b.part(new Vector3(0.8, 1, 3.8), new CFrame(x, 0.5, 0), C.darkWood, Enum.Material.Wood);
+    b.shell = false;
     return;
   }
   if (variant === CLUTTER.tank) {
+    b.shell = true;
     b.part(new Vector3(12, 7, 7), new CFrame(0, 5.5, 0), C.metal, Enum.Material.CorrodedMetal, 'Cylinder');
     for (const x of [-4, 4]) b.part(new Vector3(1, 2.4, 6), new CFrame(x, 1.2, 0), C.darkWood, Enum.Material.Wood);
     for (const x of [-5.5, 0, 5.5]) ghost(b.part(new Vector3(0.3, 7.2, 7.2), new CFrame(x, 5.5, 0), C.darkWood, Enum.Material.Metal, 'Cylinder'));
     // Streaks lie flat on the side, short enough to follow its curve.
     rustStreaks(b, 4, (i) => new CFrame(-4 + i * 2.6, 5.3, 3.5).mul(CFrame.Angles(0, math.pi / 2, 0)), 1.5);
+    b.shell = false;
     return;
   }
   if (variant === CLUTTER.barrels) {
     for (const [x, z, y] of [[0, 0, 0], [3, 0.6, 0], [1.4, 2.8, 0], [1.5, 1.2, 4]] as const) {
-      breakable(b.part(new Vector3(4, 3, 3), new CFrame(x, y + 2, z).mul(UP), C.wood, Enum.Material.WoodPlanks, 'Cylinder'), 'crate', 2);
-      for (const yy of [0.8, 3.2]) ghost(b.part(new Vector3(0.3, 3.1, 3.1), new CFrame(x, y + yy, z).mul(UP), C.tyre, Enum.Material.Metal, 'Cylinder'));
+      const barrel = breakable(b.part(new Vector3(4, 3, 3), new CFrame(x, y + 2, z).mul(UP), C.wood, Enum.Material.WoodPlanks, 'Cylinder'), 'crate', 2);
+      for (const yy of [0.8, 3.2]) ghost(b.part(new Vector3(0.3, 3.1, 3.1), new CFrame(x, y + yy, z).mul(UP), C.tyre, Enum.Material.Metal, 'Cylinder')).Parent = barrel;
+      piece(barrel, 'barrel', b.s);
     }
     return;
   }
@@ -1092,10 +1125,12 @@ export function clutter(b: Builder, variant: number): void {
         const slat = ghost(b.part(new Vector3(0.4, 5, 0.1), new CFrame(x, y + 1.9, z).mul(CFrame.Angles(0, yaw, 0)).mul(new CFrame(0, 0, -1.95)).mul(CFrame.Angles(0, 0, tilt)), C.darkWood, Enum.Material.Wood));
         slat.Parent = c;
       }
+      piece(c, 'cratebox', b.s);
     }
     return;
   }
   if (variant === CLUTTER.wheelbarrow) {
+    b.shell = true;
     b.part(new Vector3(3, 1.8, 4.4), new CFrame(0, 2.6, 0).mul(CFrame.Angles(0.1, 0, 0)), Color3.fromRGB(60, 110, 70), Enum.Material.Metal);
     hay(ghost(b.part(new Vector3(2.6, 0.8, 3.8), new CFrame(0, 3.6, 0), C.hay, Enum.Material.Fabric)));
     b.part(new Vector3(0.5, 2, 2), new CFrame(0, 1, -2.8), C.tyre, Enum.Material.Rubber, 'Cylinder');
@@ -1103,20 +1138,29 @@ export function clutter(b: Builder, variant: number): void {
       ghost(b.part(new Vector3(0.25, 0.25, 4), new CFrame(x, 2.4, 3.6).mul(CFrame.Angles(0.25, 0, 0)), C.wood, Enum.Material.Wood));
       ghost(b.part(new Vector3(0.25, 1.8, 0.25), new CFrame(x, 0.9, 1.4), C.metal, Enum.Material.Metal));
     }
+    b.shell = false;
     return;
   }
   // Milk cans and a crate to stand them by.
+  b.shell = true;
   for (const [x, z] of [[0, 0], [1.6, 0.4], [0.7, 1.6], [-1, 1.2]] as const) {
     b.part(new Vector3(2.6, 1.4, 1.4), new CFrame(x, 1.3, z).mul(UP), C.metal, Enum.Material.Metal, 'Cylinder');
     ghost(b.part(new Vector3(0.6, 0.9, 0.9), new CFrame(x, 2.9, z).mul(UP), C.metal, Enum.Material.Metal, 'Cylinder'));
   }
-  breakable(b.part(new Vector3(3.4, 3, 3.4), new CFrame(-2.8, 1.5, -1.6).mul(CFrame.Angles(0, 0.3, 0)), C.wood, Enum.Material.WoodPlanks), 'crate', 2);
+  b.shell = false;
+  piece(breakable(b.part(new Vector3(3.4, 3, 3.4), new CFrame(-2.8, 1.5, -1.6).mul(CFrame.Angles(0, 0.3, 0)), C.wood, Enum.Material.WoodPlanks), 'crate', 2), 'cratebox', (b.s * 3.2) / 3.8);
 }
 
 // ---------------------------------------------------------------- scarecrow (6.13)
 
+/** The scarecrow's shirt, one of four by seed. */
+export function scarecrowShirt(seed: number): Color3 {
+  return [Color3.fromRGB(170, 50, 40), Color3.fromRGB(60, 90, 150), Color3.fromRGB(200, 160, 60), Color3.fromRGB(90, 120, 70)][seed % 4];
+}
 export function scarecrow(b: Builder, pose: number, seed: number): void {
-  const shirt = [Color3.fromRGB(170, 50, 40), Color3.fromRGB(60, 90, 150), Color3.fromRGB(200, 160, 60), Color3.fromRGB(90, 120, 70)][seed % 4];
+  const shirt = scarecrowShirt(seed);
+  // All shell (dress.ts, scarecrow0..3 by pose); the crow is placed on its own.
+  b.shell = true;
   const lean = pose === 3 ? 0.25 : 0;
   const root = new CFrame(0, 0, 0).mul(CFrame.Angles(0, 0, lean));
   b.part(new Vector3(0.5, 9, 0.5), root.mul(new CFrame(0, 4.5, 0)), C.darkWood, Enum.Material.Wood);
@@ -1144,9 +1188,11 @@ export function scarecrow(b: Builder, pose: number, seed: number): void {
   ghost(b.part(new Vector3(1.2, 1.6, 1.6), head.mul(new CFrame(0, 1.6, 0)).mul(UP), C.hay, Enum.Material.Fabric, 'Cylinder'));
   // A crow perched on the hat, now and then.
   if (seed % 3 === 0) {
-    ghost(b.part(new Vector3(0.8, 0.8, 1.4), head.mul(new CFrame(0.3, 2.55, 0)), C.tyre, Enum.Material.SmoothPlastic, 'Ball'));
+    const crow = ghost(b.part(new Vector3(0.8, 0.8, 1.4), head.mul(new CFrame(0.3, 2.55, 0)), C.tyre, Enum.Material.SmoothPlastic, 'Ball'));
+    if (crow.Parent) placeArt(crow.Parent, 'crow', crow.CFrame, undefined, b.s);
     ghost(b.part(new Vector3(0.2, 0.2, 0.5), head.mul(new CFrame(0.3, 2.65, -0.85)), K.orange));
   }
+  b.shell = false;
 }
 
 // ---------------------------------------------------------------- entrance (6.14)
@@ -1208,6 +1254,8 @@ export function arch(b: Builder, name: string): void {
 // ---------------------------------------------------------------- beehive (6.15)
 
 export function beehive(b: Builder): void {
+  // All shell (dress.ts, called from props.ts) but the bees.
+  b.shell = true;
   b.part(new Vector3(4, 1.4, 4), new CFrame(0, 0.7, 0), C.darkWood, Enum.Material.Wood);
   // Three boxes stacked straight on the stand (no gaps), a lid and a little pitched roof.
   for (let i = 0; i < 3; i++)
@@ -1217,6 +1265,7 @@ export function beehive(b: Builder): void {
     b.part(new Vector3(4.3, 0.9, 2.15), new CFrame(0, 6.75, face * 1.075).mul(CFrame.Angles(0, face > 0 ? math.pi : 0, 0)), C.roof, Enum.Material.Slate, 'Wedge');
   ghost(b.part(new Vector3(1.6, 0.3, 0.1), new CFrame(0, 1.7, -1.72), C.tyre));
   ghost(b.part(new Vector3(2, 0.15, 0.6), new CFrame(0, 1.48, -1.95), C.wood, Enum.Material.Wood));
+  b.shell = false;
   // The bees: a lazy drift normally; breakables.ts turns it up when the hive is stirred.
   const at = new Instance('Attachment');
   at.Position = new Vector3(0, 3, 0);

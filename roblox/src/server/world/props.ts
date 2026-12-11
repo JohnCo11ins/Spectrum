@@ -5,7 +5,7 @@ import { TEAM_COLORS } from 'shared/net';
 import { barnInterior } from './barnInterior';
 import { Builder, C, UP } from './builder';
 import { dress } from './dress';
-import { arch, bales, boardRoof, braced, cupola, framedWindow, gableFill, lamp, rakeTrim, snowRoofs, barn, type P2, beehive, clutter, combine, coop, farLod, farmhouse, farmhouseWall, fence, greenhouse, hillMound, scarecrow, silo, SHUTTER_BLUE, K, tractor, tractorColor, truck, truckColor, windmill } from './kits';
+import { arch, bales, boardRoof, braced, cupola, framedWindow, gableFill, lamp, rakeTrim, snowRoofs, barn, type P2, beehive, clutter, combine, coop, farLod, farmhouse, farmhouseWall, fence, greenhouse, hillMound, scarecrow, scarecrowShirt, silo, SHUTTER_BLUE, K, tractor, tractorColor, truck, truckColor, windmill } from './kits';
 import { buildScenery, clearBaseplate, seasonOf, tree } from './scenery';
 
 /**
@@ -187,13 +187,19 @@ export function buildProps(plan: FarmPlan): Folder {
         dress(model, 'hill', b.origin, b.s);
         model.Name = 'HillSite';
         CollectionService.AddTag(model, 'HillSite');
-      } else bales(b, v === BALE.square);
+      } else {
+        bales(b, v === BALE.square);
+        dress(model, v === BALE.square ? 'balesquare' : 'baleround', b.origin, b.s);
+      }
     } else if (p.kind === 'windmill') {
       windmill(b);
       dress(model, 'windmill', b.origin, b.s);
       farLod(model);
     } else if (p.kind === 'tree') tree(b, p.variant ?? TREE.apple, index, season);
-    else if (p.kind === 'fence') fence(b, v);
+    else if (p.kind === 'fence') {
+      fence(b, v);
+      dress(model, ['fencerail', 'fencepicket', 'fencewire'][v] ?? 'fencerail', b.origin, b.s);
+    }
     else if (p.kind === 'tractor') {
       tractor(b, index);
       dress(model, 'tractor', b.origin, b.s, { body: tractorColor(index), hub: K.orange });
@@ -216,13 +222,22 @@ export function buildProps(plan: FarmPlan): Folder {
     }
     else if (p.kind === 'scarecrow') {
       // Scarecrows stand in the crop, on the ground where they are rather than the lowest corner.
-      scarecrow(new Builder(model, new CFrame(p.x, heightAt(plan, p.x, p.z) - 0.6, p.z).mul(CFrame.Angles(0, p.yaw, 0)), 1), v, index);
-    } else if (p.kind === 'beehive') beehive(new Builder(model, b.origin, 1));
+      const at = new CFrame(p.x, heightAt(plan, p.x, p.z) - 0.6, p.z).mul(CFrame.Angles(0, p.yaw, 0));
+      scarecrow(new Builder(model, at, 1), v, index);
+      dress(model, `scarecrow${v % 4}`, at, 1, { shirt: scarecrowShirt(index), pants: K.blue });
+    } else if (p.kind === 'beehive') {
+      beehive(new Builder(model, b.origin, 1));
+      dress(model, 'beehive', b.origin, 1, { paint: K.cream });
+    }
     else if (p.kind === 'arch') {
       arch(new Builder(model, b.origin, 1), plan.name);
       dress(model, 'arch', b.origin);
     }
-    else if (p.kind === 'clutter') clutter(new Builder(model, b.origin, 1), v);
+    else if (p.kind === 'clutter') {
+      clutter(new Builder(model, b.origin, 1), v);
+      const whole = ['trough', 'watertank', undefined, undefined, 'wheelbarrow', 'milkcans'][v];
+      if (whole !== undefined) dress(model, whole, b.origin, 1, { body: Color3.fromRGB(60, 110, 70) });
+    }
     // Pivot on the prop's own ground point and facing, not its bounding box.
     model.WorldPivot = b.origin;
     model.Parent = folder;
