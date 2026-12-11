@@ -181,7 +181,9 @@ export class Rounds {
     this.mode = MODES[this.chooseMode()];
     // Play-testing alone in Studio: let a match start with one animal.
     if (RunService.IsStudio()) this.mode = { ...this.mode, minPlayers: 1 };
-    const seed = this.rng.int(1, 2147483646);
+    const fixed = RunService.IsStudio() ? Workspace.GetAttribute('DevSeed') : undefined;
+    // Studio play-tests can pin the farm with a DevSeed attribute (same layout every round, for comparisons).
+    const seed = typeIs(fixed, 'number') && fixed > 0 ? fixed : this.rng.int(1, 2147483646);
     const teams = this.mode.teams > 0 ? 2 : 1;
     this.plan = planFarm(seed, {
       teams,

@@ -826,7 +826,7 @@ export function startWorldFx(): void {
   // Straw and leaves skittering along the ground before a storm wind (two emitters so each
   // bit keeps one colour instead of fading from straw into leaf).
   const debrisSpec = (color: Color3) => ({
-    texture: TEX.square, color, size: grow(0.45, 0.3),
+    texture: TEX.chip, color, size: grow(0.45, 0.3),
     transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.12, 0.05), new NumberSequenceKeypoint(0.8, 0.1), new NumberSequenceKeypoint(1, 1)]),
     lifetime: [2.5, 3.5] as [number, number], speed: [0, 3] as [number, number], spread: 180, spin: [-400, 400] as [number, number], drag: 1.4,
   });

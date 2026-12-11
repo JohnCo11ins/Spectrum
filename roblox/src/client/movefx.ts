@@ -125,7 +125,7 @@ export class MoveFx {
     this.dirt = emitter(this.slide, { texture: TEX.dust, color: Color3.fromRGB(140, 115, 80), size: grow(0.6, 2.2),
       transparency: fade(0.35), lifetime: [0.4, 0.8], speed: [6, 14], spread: 35, drag: 3,
       accel: new Vector3(0, -12, 0), spin: [-60, 60] });
-    this.grass = emitter(this.slide, { texture: TEX.square, color: Color3.fromRGB(110, 160, 70), size: 0.18,
+    this.grass = emitter(this.slide, { texture: TEX.chip, color: Color3.fromRGB(110, 160, 70), size: 0.18,
       transparency: fade(0, 0.4), lifetime: [0.4, 0.7], speed: [10, 18], spread: 40,
       accel: new Vector3(0, -60, 0), spin: [-400, 400] });
     this.sparks = emitter(this.slide, { texture: TEX.sparks, color: new ColorSequence(Color3.fromRGB(255, 245, 210), Color3.fromRGB(255, 160, 50)),

@@ -203,8 +203,26 @@ def flake(n=128):
     return np.ones((n, n, 3)), np.clip(a, 0, 1) * smoothstep(1.0, 0.85, d)
 
 
+def chip(n=128):
+    """A torn chip for confetti, eggshell, straw and splinters: an uneven five-sided scrap with
+    a fold across it (one half a little darker), so it flickers as it tumbles. White for tinting."""
+    x, y = grid(n)
+    ang = np.arctan2(y, x)
+    d = np.sqrt(x * x + y * y)
+    # An uneven pentagon: five straight sides at uneven angles and distances, edges a little torn.
+    sides = [(0.3, 0.72), (1.55, 0.6), (2.75, 0.7), (3.9, 0.58), (5.1, 0.66)]
+    tear = 0.012 * np.sin(ang * 31) + 0.01 * np.sin(ang * 53 + 1) + 0.03 * (field(n, 78, ((16, 1.0),)) - 0.5)
+    out = np.full_like(x, -1.0)
+    for th, r in sides:
+        out = np.maximum(out, (x * np.cos(th) + y * np.sin(th)) / r)
+    a = smoothstep(1.0, 0.96, out + tear)
+    fold = smoothstep(0.03, 0.07, x * 0.6 + y * 0.8)
+    tone = (1.0 - 0.2 * fold) * (0.95 + 0.05 * field(n, 77, ((8, 1.0),)))
+    return np.stack([tone, tone, tone * 0.98], -1), a
+
+
 ALL = {'smoke': smoke, 'dust': dust, 'core': core, 'ring': ring, 'sparks': sparks, 'glint': glint,
-       'feather': feather, 'drop': drop, 'flake': flake}
+       'feather': feather, 'drop': drop, 'flake': flake, 'chip': chip}
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)

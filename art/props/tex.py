@@ -611,25 +611,39 @@ def hide(name, base, seed=281):
     save(name, c, normal_from_height(blur(hair, 1) * 0.6, 2.5), 0.7 - 0.15 * hair)
 
 def feather(name, seed=291):
-    """Body feathers: overlapping rounded scales in offset rows, each with a pale edge, a shaft
-    and fine barbs. Near white for tinting (white farm ducks, brown hens, green heads)."""
-    rows, per = 24, 18
-    y = np.linspace(0, rows, N, endpoint=False)[:, None]
-    x = np.linspace(0, per, N, endpoint=False)[None, :]
+    """Body feathers: soft, overlapping rounded feathers in loose offset rows, near white for
+    tinting (white farm ducks, brown hens, green heads). Seen from a few studs away, so the
+    feathers are big and low in contrast, with wobbly rows; small, sharp, even scales read as
+    knitting (overhaul 13). Each row's feathers hang over the top of the row below, so their
+    rounded tips cast a soft shadow and no straight line runs across."""
+    rows, per, R = 8, 6, 1.15
+    y = np.linspace(0, rows, N, endpoint=False)[:, None] + 0.3 * (noise(3, seed + 3, 2) - 0.5)
+    x = np.linspace(0, per, N, endpoint=False)[None, :] + 0.3 * (noise(3, seed + 4, 2) - 0.5)
+    y = np.broadcast_to(y, (N, N)); x = np.broadcast_to(x, (N, N))
+    r = np.random.default_rng(seed)
+    shifts = r.uniform(0.25, 0.75, rows)
+    def nearest(k):
+        """Distance to the nearest feather root of row k (wrapping), and an id for that feather."""
+        sh = shifts[k.astype(int) % rows]
+        xs = x + sh
+        fx = xs - np.floor(xs) - 0.5
+        dy = y - k
+        return np.sqrt(fx * fx * 1.3 + dy * dy), np.floor(xs) * 7.3 + (k % rows) * 3.1, fx
     row = np.floor(y)
-    xs = x + 0.5 * (row % 2)
-    fx = xs - np.floor(xs) - 0.5
-    fy = y - row
-    # Each feather's rounded lower edge; the next row overlaps its top.
-    edge = np.sqrt(fx * fx * 1.6 + (fy - 0.15) ** 2)
-    rim = np.clip((edge - 0.42) * 12, 0, 1)
-    barbs = 0.5 + 0.5 * np.sin((fx * 60) + fy * 8)
-    shaft = np.abs(fx) < 0.03
-    h = (1 - fy) * 0.7 + 0.15 * barbs - 0.3 * rim
-    v = 0.78 + 0.15 * (1 - fy) + 0.06 * barbs - 0.25 * rim + 0.08 * shaft
+    d0, id0, fx0 = nearest(row)
+    d1, id1, fx1 = nearest(row - 1)
+    over = d1 < R                                   # the feather from the row above covers it
+    d = np.where(over, d1, d0); cid = np.where(over, id1, id0); fx = np.where(over, fx1, fx0)
+    shadow = np.where(over, 0, np.clip(1 - (d1 - R) / 0.25, 0, 1))
+    dome = np.clip(1 - d / R, 0, 1)
+    each = 0.5 + 0.5 * np.sin(cid * 12.9898) * np.cos(cid * 4.1414)
+    barbs = 0.5 + 0.5 * np.sin(fx * 70 + d * 10)
+    soft = noise(24, seed + 5, 3)
+    h = 0.5 * dome + 0.05 * barbs - 0.25 * shadow + 0.15 * soft
+    v = 0.87 + 0.06 * dome + 0.02 * barbs - 0.08 * shadow + 0.04 * (soft - 0.5) + 0.03 * (each - 0.5)
     tone = noise(5, seed, 2)
-    c = lerp(rgb('9a948a'), rgb('fdfbf6'), np.clip(v + 0.08 * (tone - 0.5), 0, 1)[..., None])
-    save(name, c, normal_from_height(blur(h, 1), 4.0), np.broadcast_to(0.75 - 0.1 * (1 - fy), (N, N)).copy())
+    c = lerp(rgb('a8a298'), rgb('fdfbf6'), np.clip(v + 0.06 * (tone - 0.5), 0, 1)[..., None])
+    save(name, c, normal_from_height(blur(h, 3), 1.6), (0.8 - 0.06 * dome).copy())
 
 def horn(name, base, seed=301):
     """Horn, hoof and bill: growth rings across, faint streaks along, waxy."""

@@ -141,7 +141,7 @@ function celebrate(at: Vector3, team: number): void {
   holder.WorldPosition = at;
   holder.Parent = Workspace.Terrain;
   const confetti = emitter(holder, {
-    texture: TEX.square, color: new ColorSequence(color, FX.gold), size: grow(0.6, 0.4), transparency: fade(0, 1), lifetime: [2, 3.5],
+    texture: TEX.chip, color: new ColorSequence(color, FX.gold), size: grow(0.6, 0.4), transparency: fade(0, 1), lifetime: [2, 3.5],
     speed: [40, 80], spread: 50, drag: 1.5, accel: new Vector3(0, -25, 0), spin: [-500, 500],
   });
   confetti.Emit(math.floor(160 * fxScale()) + 30);

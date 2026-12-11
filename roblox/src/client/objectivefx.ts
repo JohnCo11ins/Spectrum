@@ -29,9 +29,9 @@ const captureKit = new Pool(
     kit(
       at,
       [
-        [{ texture: TEX.square, color: FX.gold, size: grow(0.5, 0.3), transparency: fade(0, 1), lifetime: [1.4, 2.4],
+        [{ texture: TEX.chip, color: FX.gold, size: grow(0.5, 0.3), transparency: fade(0, 1), lifetime: [1.4, 2.4],
            speed: [25, 55], spread: 70, drag: 2, accel: new Vector3(0, -30, 0), spin: [-400, 400] }, 60],
-        [{ texture: TEX.square, color: FX.cream, size: grow(0.4, 0.25), transparency: fade(0, 1), lifetime: [1.2, 2.2],
+        [{ texture: TEX.chip, color: FX.cream, size: grow(0.4, 0.25), transparency: fade(0, 1), lifetime: [1.2, 2.2],
            speed: [25, 50], spread: 70, drag: 2, accel: new Vector3(0, -30, 0), spin: [-400, 400] }, 40],
         [{ texture: TEX.ring, color: FX.gold, size: grow(2, 26), transparency: fade(0.1, 1), lifetime: [0.7, 0.7], light: 1, zoff: 1 }, 2],
         [{ texture: TEX.glint, color: FX.butter, size: grow(2, 0.5), transparency: fade(0, 1), lifetime: [0.8, 1.6],
@@ -125,7 +125,7 @@ function dressHill(part: BasePart): void {
     strawBox.CanTouch = false;
     strawBox.Parent = Workspace;
     hillStraw = emitter(strawBox, {
-      texture: TEX.square, color: new ColorSequence(FX.straw, FX.husk), size: grow(0.4, 0.25), transparency: fade(0.05, 1),
+      texture: TEX.chip, color: new ColorSequence(FX.straw, FX.husk), size: grow(0.4, 0.25), transparency: fade(0.05, 1),
       lifetime: [2.5, 4], speed: [3, 7], spread: 35, accel: new Vector3(0, -1.5, 0), spin: [-160, 160], drag: 0.4,
     });
   }
@@ -172,7 +172,7 @@ function funnel(): Funnel {
     lifetime: [2.5, 4], speed: [18, 34], spread: 15, accel: new Vector3(0, 6, 0), spin: [-60, 60], drag: 0.3,
   });
   const debris = emitter(at, {
-    texture: TEX.square, color: new ColorSequence(FX.husk, FX.leaf), size: grow(0.8, 0.5), transparency: fade(0, 1),
+    texture: TEX.chip, color: new ColorSequence(FX.husk, FX.leaf), size: grow(0.8, 0.5), transparency: fade(0, 1),
     lifetime: [2, 3.5], speed: [30, 55], spread: 30, accel: new Vector3(0, -6, 0), spin: [-500, 500],
   });
   return { at, dust, debris, ground: 0, target: 0, checked: -1, seed: math.random() * 50 };

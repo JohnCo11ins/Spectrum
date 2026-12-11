@@ -22,7 +22,7 @@ function strawGust(at: Vector3): void {
   holder.WorldPosition = at;
   holder.Parent = Workspace.Terrain;
   const e = emitter(holder, {
-    texture: TEX.square, color: new ColorSequence(FX.straw, FX.husk), size: grow(0.7, 0.3), transparency: fade(0, 1),
+    texture: TEX.chip, color: new ColorSequence(FX.straw, FX.husk), size: grow(0.7, 0.3), transparency: fade(0, 1),
     lifetime: [1.5, 3], speed: [25, 55], spread: 60, accel: new Vector3(0, -18, 0), spin: [-400, 400], drag: 1,
   });
   const dust = emitter(holder, {

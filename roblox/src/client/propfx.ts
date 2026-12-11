@@ -20,9 +20,9 @@ const STRAW = Color3.fromRGB(236, 200, 110);
 const straw = new Pool(
   (at) =>
     kit(at, [
-      [{ texture: TEX.square, color: STRAW, size: grow(0.5, 0.3), transparency: fade(0, 1), lifetime: [0.8, 1.4], speed: [8, 18], spread: 70, spin: [-300, 300], accel: new Vector3(0, -20, 0), drag: 1.5 }, 14],
+      [{ texture: TEX.chip, color: STRAW, size: grow(0.5, 0.3), transparency: fade(0, 1), lifetime: [0.8, 1.4], speed: [8, 18], spread: 70, spin: [-300, 300], accel: new Vector3(0, -20, 0), drag: 1.5 }, 14],
       // A few light stalks that float down slowly, tumbling.
-      [{ texture: TEX.square, color: STRAW, size: grow(0.35, 0.25), transparency: fade(0, 1), lifetime: [1.8, 2.8], speed: [4, 9], spread: 80, spin: [-160, 160], accel: new Vector3(0, -3, 0), drag: 2.5 }, 8],
+      [{ texture: TEX.chip, color: STRAW, size: grow(0.35, 0.25), transparency: fade(0, 1), lifetime: [1.8, 2.8], speed: [4, 9], spread: 80, spin: [-160, 160], accel: new Vector3(0, -3, 0), drag: 2.5 }, 8],
       [{ texture: TEX.smoke, color: STRAW, size: grow(1.5, 4), transparency: fade(0.5, 1), lifetime: [0.6, 0.9], speed: [1, 3], spread: 180 }, 3],
     ]),
   6,

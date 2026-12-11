@@ -22,7 +22,9 @@ export const TEX = {
   ring: 'rbxassetid://140302127564419',
   sparks: 'rbxassetid://105545767452699',
   glint: 'rbxassetid://107452601866554',
-  square: 'rbxasset://textures/particles/SquareParticle.png',
+  square: 'rbxasset://textures/particles/SquareParticle.png', // rain streaks only
+  /** A torn, folded chip: confetti, eggshell, straw, splinters, leaves (overhaul 13). */
+  chip: 'rbxassetid://71220460372446',
   feather: 'rbxassetid://126720404699177',
   dust: 'rbxassetid://89840777116820',
   drop: 'rbxassetid://137352966072611',
@@ -378,7 +380,7 @@ const eggPool = new Pool(
       [{ texture: TEX.ring, color: CREAM, size: grow(2, 22), transparency: fade(0.2, 1), lifetime: [0.3, 0.3],
         rot: [0, 360], light: 0.3 }, 1],
       // Shell shards: bright white chips that tumble and fall.
-      [{ texture: TEX.square, color: Color3.fromRGB(255, 253, 245), size: new NumberSequence([new NumberSequenceKeypoint(0, 0.5, 0.2), new NumberSequenceKeypoint(1, 0.3, 0.1)]), transparency: fade(0, 0.2),
+      [{ texture: TEX.chip, color: Color3.fromRGB(255, 253, 245), size: new NumberSequence([new NumberSequenceKeypoint(0, 0.5, 0.2), new NumberSequenceKeypoint(1, 0.3, 0.1)]), transparency: fade(0, 0.2),
         lifetime: [0.6, 1.0], speed: [22, 45], spread: 75, accel: new Vector3(0, -GRAVITY * 0.55, 0),
         spin: [-400, 400] }, 22],
       // Yolk blobs, heavier and slower.
@@ -426,7 +428,7 @@ const METAL = new Set<Enum.Material>([
 const splinterPool = new Pool(
   (at) =>
     kit(at, [
-      [{ texture: TEX.square, color: new ColorSequence(Color3.fromRGB(196, 150, 96), Color3.fromRGB(150, 100, 60)),
+      [{ texture: TEX.chip, color: new ColorSequence(Color3.fromRGB(196, 150, 96), Color3.fromRGB(150, 100, 60)),
         size: new NumberSequence([new NumberSequenceKeypoint(0, 0.22, 0.08), new NumberSequenceKeypoint(1, 0.15, 0.05)]),
         transparency: fade(0, 0.2), lifetime: [0.5, 0.8], speed: [12, 22], spread: 50,
         accel: new Vector3(0, -GRAVITY * 0.5, 0), spin: [-600, 600] }, 5],
@@ -587,7 +589,7 @@ const blastPool = new Pool(
           transparency: fade(0, 1), lifetime: [0.18, 0.22], light: 0.8, zoff: 1 }, 2],
         [{ texture: TEX.ring, color: CREAM, size: grow(2, 22), transparency: fade(0.2, 1), lifetime: [0.3, 0.3],
           light: 0.3 }, 1],
-        [{ texture: TEX.square, color: Color3.fromRGB(255, 150, 50), size: new NumberSequence([new NumberSequenceKeypoint(0, 0.7, 0.3), new NumberSequenceKeypoint(1, 0.45, 0.15)]),
+        [{ texture: TEX.chip, color: Color3.fromRGB(255, 150, 50), size: new NumberSequence([new NumberSequenceKeypoint(0, 0.7, 0.3), new NumberSequenceKeypoint(1, 0.45, 0.15)]),
           transparency: fade(0, 0.2), lifetime: [0.6, 1.0], speed: [20, 42], spread: 75,
           accel: new Vector3(0, -GRAVITY * 0.55, 0), spin: [-400, 400] }, 20],
         [{ texture: TEX.smoke, color: Color3.fromRGB(255, 150, 50), size: grow(1.6, 0.7), transparency: new NumberSequence(0),
