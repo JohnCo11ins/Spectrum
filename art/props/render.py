@@ -18,7 +18,7 @@ data = json.load(open(os.path.join(OUT, f'{name}.json')))
 lo = Vector((1e9,) * 3); hi = Vector((-1e9,) * 3)
 
 ALIAS = {"walls": "clapboard_white", "paint": "trim_white", "team": "boards_white", "teamtrim": "trim_white", "body": "paint_metal", "hub": "paint_metal"}
-TINT = {"walls": (0.94, 0.89, 0.75), "paint": (0.31, 0.47, 0.67), "team": (0.25, 0.42, 0.85), "teamtrim": (0.25, 0.42, 0.85), "body": (0.2, 0.55, 0.25), "hub": (0.95, 0.6, 0.15)}
+TINT = {"walls": (0.94, 0.89, 0.75), "paint": (0.31, 0.47, 0.67), "team": (0.25, 0.42, 0.85), "teamtrim": (0.25, 0.42, 0.85), "body": (0.75, 0.15, 0.12), "hub": (0.95, 0.6, 0.15)}
 def material(m):
     m = m[:-2] if m.endswith("_s") else m
     tint = TINT.get(m); m = ALIAS.get(m, m)

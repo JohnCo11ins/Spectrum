@@ -198,7 +198,10 @@ export function buildProps(plan: FarmPlan): Folder {
       tractor(b, index);
       dress(model, 'tractor', b.origin, b.s, { body: tractorColor(index), hub: K.orange });
     }
-    else if (p.kind === 'combine') combine(b);
+    else if (p.kind === 'combine') {
+      combine(b);
+      dress(model, 'combine', b.origin, b.s, { body: K.combine });
+    }
     else if (p.kind === 'truck') truck(b, index);
     else if (p.kind === 'farmhouse') {
       farmhouse(new Builder(model, b.origin, 1), plan.seed);

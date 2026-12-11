@@ -892,11 +892,15 @@ export function tractor(b: Builder, seed: number): void {
 
 export function combine(b: Builder): void {
   const red = K.combine;
+  // All shell (dress.ts) but the cab glass and the work lamp.
+  b.shell = true;
   b.part(new Vector3(10, 8, 16), new CFrame(0, 7, 2), red, Enum.Material.Metal);
   b.part(new Vector3(9, 4, 10), new CFrame(0, 13, 4), red, Enum.Material.Metal);
   // Cab up front.
   b.part(new Vector3(6, 0.6, 6), new CFrame(-1, 11.3, -6), red, Enum.Material.Metal);
+  b.shell = false;
   window(b, new Vector3(5.8, 5, 5.8), new CFrame(-1, 14, -6), true, false);
+  b.shell = true;
   b.part(new Vector3(6.4, 0.6, 6.4), new CFrame(-1, 16.8, -6), red, Enum.Material.Metal);
   // The header and reel across the front, on the feeder that carries the crop up into the body.
   b.part(new Vector3(5, 3, 3.6), new CFrame(0, 4.2, -7.6), red.Lerp(C.tyre, 0.25), Enum.Material.Metal);
@@ -915,6 +919,7 @@ export function combine(b: Builder): void {
     wheel(b, x, 4, -3, 4, 2.4, C.metal);
     wheel(b, x * (5.7 / 5.8), 2.4, 8, 2.4, 1.6, C.metal);
   }
+  b.shell = false;
   lamp(b, new CFrame(-1, 17.4, -8.8), 34, new Vector3(1.2, 0.8, 0.4), new Vector3(0, 0, -1));
 }
 

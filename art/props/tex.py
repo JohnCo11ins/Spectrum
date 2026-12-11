@@ -354,8 +354,8 @@ def paint_metal(name, base, seed=171):
         t = np.linspace(0, 1, int(L))
         xs = (x0 + np.cos(a) * L * t).astype(int) % N; ys = (y0 + np.sin(a) * L * t).astype(int) % N
         scratch[ys, xs] = 1
-    chips = np.clip((noise(10, seed + 1, 5) - 0.74) * 9, 0, 1)
-    rim = np.clip((noise(10, seed + 1, 5) - 0.70) * 9, 0, 1) - chips
+    chips = np.clip((noise(6, seed + 1, 5) - 0.79) * 9, 0, 1)
+    rim = np.clip((noise(6, seed + 1, 5) - 0.76) * 9, 0, 1) - chips
     dust = noise(5, seed + 2, 3)
     c = base * (0.96 + 0.04 * (peel[..., None] - 0.5))
     c = c * (1 - 0.12 * scratch[..., None])
