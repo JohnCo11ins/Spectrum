@@ -48,6 +48,16 @@ for x in (-0.6, 0.0, 0.6):
     vcard((x + j, -3.8), (x - j, 3.8), -H / 2, H / 2 * random.uniform(0.92, 1.0), 'wheat')
 for z in (-2.9, -1.0, 1.0, 2.9):
     vcard((-0.9, z - 0.3), (0.9, z + 0.3), -H / 2, H / 2 * 0.95, 'wheat')
+# Two leaning cards along the top, like a ridge tent, so the row still reads from above.
+def tcard(x0, x1, y0, y1, mat):
+    bm = bmesh.new()
+    for flip, oy in ((False, 0), (True, 0.01)):
+        q = [(x0, y0 + oy, -3.8), (x0, y0 + oy, 3.8), (x1, y1 + oy, 3.8), (x1, y1 + oy, -3.8)]
+        vs = [bm.verts.new(rb(*c)) for c in q]
+        bm.faces.new(tuple(reversed(vs)) if flip else vs)
+    return kit._obj(bm, mat)
+tcard(-0.9, 0.15, -H / 2 + 0.3, H / 2, 'wheat')
+tcard(0.9, -0.15, -H / 2 + 0.3, H / 2, 'wheat')
 CARD_U = 3.4
 def card_uv(p, n):
     return ((p[0] + p[2]) / CARD_U, (H / 2 - p[1]) / H)
@@ -96,10 +106,10 @@ for k in range(9):
     z = -3.6 + k * 0.9 + random.uniform(-0.2, 0.2)
     side = 1 if k % 2 else -1
     base = (side * 0.2, -0.45, z)
-    tip = (side * random.uniform(0.35, 0.6), random.uniform(0.15, 0.55), z + random.uniform(-0.2, 0.2))
+    tip = (side * random.uniform(0.25, 0.45), random.uniform(0.0, 0.35), z + random.uniform(-0.2, 0.2))
     limb(base, tip, 0.04, 0.03, mat='vine', verts=4, segs=1)
     # A big lobed leaf: a ring of five overlapping ribbons cupped upward.
-    r = random.uniform(0.45, 0.6)
+    r = random.uniform(0.75, 0.95)
     for l in range(5):
         a = l / 5 * 6.28 + k
         ribbon([tip, (tip[0] + math.cos(a) * r * 0.6, tip[1] + 0.08, tip[2] + math.sin(a) * r * 0.6),
