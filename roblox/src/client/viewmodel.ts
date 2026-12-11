@@ -72,10 +72,13 @@ class ViewFeel {
 
     const flat = new Vector3(input.velocity.X, 0, input.velocity.Z).Magnitude;
     const walking = input.grounded && !moveStatus.sliding ? math.clamp(flat / 16, 0, 1.4) : 0;
-    this.phase += dt * (4 + flat * 0.45);
-    // Bob: a small figure-eight as the feet fall.
-    let target = new Vector3(math.sin(this.phase) * 0.035, -math.abs(math.cos(this.phase)) * 0.045, 0).mul(walking);
-    let tilt = new Vector3(0, 0, math.sin(this.phase) * 0.02 * walking);
+    // About one and a half bob cycles a second at full speed: slow enough to read as walking,
+    // never a buzz.
+    this.phase += dt * (3 + flat * 0.28);
+    // Bob: a small figure-eight as the feet fall, eased (no sharp dip where the curve turns).
+    const dipCurve = 0.5 - 0.5 * math.cos(this.phase * 2);
+    let target = new Vector3(math.sin(this.phase) * 0.025, -dipCurve * 0.03, 0).mul(walking);
+    let tilt = new Vector3(0, 0, math.sin(this.phase) * 0.012 * walking);
     target = target.add(new Vector3(-lookYaw * 0.012, -lookPitch * 0.012, 0));
     tilt = tilt.add(new Vector3(lookPitch * 0.01, lookYaw * 0.012, lookYaw * 0.02));
     if (moveStatus.thrusting) {
@@ -191,7 +194,18 @@ export class ViewModel {
     this.model.Parent = cam;
     if (!this.armsAdded) this.addArms();
     // Posed facing straight ahead, aiming level: the camera supplies the turn and the pitch.
-    this.rig.step({ ...input, aimYaw: 0, rootYaw: 0, aimPitch: 0, groundY: undefined, groundAt: undefined });
+    // Standing still, too: the walk cycle belongs to the body others see. The copy is drawn at a
+    // third of the size, so its legs would step three times as fast and shake the weapon; the
+    // view's own gentle bob (ViewFeel) shows the walking instead.
+    this.rig.step({
+      ...input,
+      velocity: Vector3.zero,
+      aimYaw: 0,
+      rootYaw: 0,
+      aimPitch: 0,
+      groundY: undefined,
+      groundAt: undefined,
+    });
     const weapon = this.rig.weapon;
     if (!weapon) {
       this.model.Parent = undefined;

@@ -93,6 +93,12 @@ interface Style {
    * slower strides than the legs can really cover.
    */
   slip: number;
+  /**
+   * The most steps a second the legs ever take. Short legs at full speed would otherwise patter
+   * so fast the whole body buzzes (the bounce and strut ride on each step), so past this the
+   * stride lengthens and the feet slide a little instead.
+   */
+  cadence: number;
   /** Landing: how deep the legs fold (share of leg length per unit of spring) and the spring. */
   land: number;
   landK: number;
@@ -135,6 +141,7 @@ const STYLE: Record<AnimalId, Style> = {
     flap: 0.5,
     headBob: 0.35,
     slip: 1.1,
+    cadence: 6.5,
     land: 0.6,
     landK: 260,
     landC: 18,
@@ -165,6 +172,7 @@ const STYLE: Record<AnimalId, Style> = {
     flap: 0,
     headBob: 0.08,
     slip: 1.2,
+    cadence: 5.5,
     land: 0.8,
     landK: 200,
     landC: 9,
@@ -195,6 +203,7 @@ const STYLE: Record<AnimalId, Style> = {
     flap: 0,
     headBob: 0.05,
     slip: 1.3,
+    cadence: 4.5,
     land: 1,
     landK: 120,
     landC: 13,
@@ -818,7 +827,8 @@ export class AnimalRig {
       // Each step covers what the legs' swing can really reach (feet planted, not skating),
       // allowing each animal a little slip; short steps at a walk come quicker.
       const reach = 4 * this.legLength * math.sin(s.thigh * math.max(this.gait, 0.2));
-      const strideNow = math.max(math.min(s.stride, reach * s.slip), 0.5);
+      // Never faster than the animal's cadence (two steps a cycle), however short the legs.
+      const strideNow = math.max(math.min(s.stride, reach * s.slip), (2 * speed) / s.cadence, 0.5);
       this.phase = (this.phase + (speed / strideNow) * TAU * dt) % TAU;
     } else if (shuffle > 0) {
       this.phase = (this.phase + TAU * 2.5 * shuffle * dt) % TAU;
@@ -835,7 +845,9 @@ export class AnimalRig {
     // through the stride (a straight leg at an angle reaches less far down), plus each animal's
     // own bounce on top.
     const plant = this.legLength * (1 - math.cos(s.thigh * g * math.abs(math.sin(this.phase))));
-    const bobY = -plant + s.bob * g * (math.abs(math.cos(this.phase)) - 0.5) - crouchDrop;
+    // The bounce is a smooth wave (cos squared, not a folded cosine): no sharp kink at the
+    // bottom of each step, which read as a jolt every footfall.
+    const bobY = -plant + s.bob * g * (math.cos(this.phase) ** 2 - 0.5) - crouchDrop;
 
     // ---- foot placement --------------------------------------------------------------------
     // Probe the ground under each foot. The hips drop to the lower foot and the other leg bends
