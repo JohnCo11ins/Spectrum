@@ -714,7 +714,7 @@ export function farmhouse(b: Builder, seed: number): void {
   const chimney = b.part(new Vector3(3.5, 12, 3.5), new CFrame(w / 2 - 6, h2 + 6, 3), Color3.fromRGB(150, 70, 56), Enum.Material.Brick);
   b.part(new Vector3(4.2, 0.6, 4.2), new CFrame(w / 2 - 6, h2 + 12.1, 3), K.stone, Enum.Material.Concrete);
   const smoke = new Instance('ParticleEmitter');
-  smoke.Texture = 'rbxasset://textures/particles/smoke_main.dds';
+  smoke.Texture = 'rbxassetid://95699298649893'; // painted puff (11)
   smoke.Color = new ColorSequence(Color3.fromRGB(200, 200, 200));
   smoke.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0.6), new NumberSequenceKeypoint(1, 1)]);
   smoke.Size = new NumberSequence([new NumberSequenceKeypoint(0, 1.5), new NumberSequenceKeypoint(1, 6)]);

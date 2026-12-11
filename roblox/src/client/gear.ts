@@ -84,7 +84,7 @@ export function hayPuff(at: Vector3): void {
   holder.Parent = Workspace;
 
   const dust = new Instance('ParticleEmitter');
-  dust.Texture = 'rbxasset://textures/particles/smoke_main.dds';
+  dust.Texture = 'rbxassetid://89840777116820'; // painted dust (11)
   dust.Color = new ColorSequence(Color3.fromRGB(235, 205, 130), Color3.fromRGB(200, 170, 110));
   dust.Size = new NumberSequence([new NumberSequenceKeypoint(0, 1.5), new NumberSequenceKeypoint(1, 4)]);
   dust.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0.2), new NumberSequenceKeypoint(1, 1)]);

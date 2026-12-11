@@ -44,8 +44,8 @@ const DUST_REACH = 16;
 const FAR = 120;
 
 const FIRE = 'rbxasset://textures/particles/fire_main.dds';
-const SMOKE = 'rbxasset://textures/particles/smoke_main.dds';
-const SPARK = 'rbxasset://textures/particles/sparkles_main.dds';
+const SMOKE = 'rbxassetid://95699298649893'; // painted puff (11)
+const SPARK = 'rbxassetid://107452601866554'; // painted twinkle (11)
 
 function seq(...pts: [number, number][]): NumberSequence {
   return new NumberSequence(pts.map(([t, v]) => new NumberSequenceKeypoint(t, v)));

@@ -14,12 +14,19 @@ import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
  */
 
 export const TEX = {
-  smoke: 'rbxasset://textures/particles/smoke_main.dds',
-  core: 'rbxasset://textures/particles/explosion01_core_main.dds',
-  ring: 'rbxasset://textures/particles/explosion01_shockwave_main.dds',
-  sparks: 'rbxasset://textures/particles/fire_sparks_main.dds',
-  glint: 'rbxasset://textures/particles/sparkles_main.dds',
+  // The game's own painted set (object overhaul 11, art/fx/fxtex.py), replacing Roblox's stock
+  // particles: soft lit puffs, a warm flash, a broken-up shockwave, a twinkle, and embers drawn as
+  // tiny flashes. The plain square stays for chips, straw bits and confetti.
+  smoke: 'rbxassetid://95699298649893',
+  core: 'rbxassetid://105545767452699',
+  ring: 'rbxassetid://140302127564419',
+  sparks: 'rbxassetid://105545767452699',
+  glint: 'rbxassetid://107452601866554',
   square: 'rbxasset://textures/particles/SquareParticle.png',
+  feather: 'rbxassetid://126720404699177',
+  dust: 'rbxassetid://89840777116820',
+  drop: 'rbxassetid://137352966072611',
+  flake: 'rbxassetid://76595681946452',
 };
 
 const CREAM = Color3.fromRGB(255, 249, 232);
@@ -144,7 +151,7 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
     bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 250, 225), Color3.fromRGB(255, 196, 90)), size: grow(2, 0.4),
       transparency: fade(0.1), lifetime: [0.07, 0.1], light: 1, locked: true, zoff: 0.5 }, s), 1]);
     // A couple of feathers knocked loose, fluttering down.
-    bursts.push([emitter(at, { texture: TEX.square, color: Color3.fromRGB(255, 255, 250), size: 0.1,
+    bursts.push([emitter(at, { texture: TEX.feather, color: Color3.fromRGB(255, 255, 250), size: 0.3,
       transparency: fade(0, 0.6), lifetime: [0.9, 1.4], speed: [5, 9], spread: 55, drag: 3.5,
       accel: new Vector3(0, -6, 0), spin: [-260, 260] }, s), 2]);
   } else if (id !== 'CornPopper') {

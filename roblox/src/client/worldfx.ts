@@ -754,7 +754,7 @@ function configure(e: ParticleEmitter, mode: Mode): void {
     e.Acceleration = Vector3.zero;
     e.LightEmission = 0.25;
   } else {
-    e.Texture = TEX.glint;
+    e.Texture = TEX.flake;
     e.Color = new ColorSequence(new Color3(1, 1, 1));
     e.Size = new NumberSequence([new NumberSequenceKeypoint(0, 0.3, 0.08), new NumberSequenceKeypoint(1, 0.22, 0.06)]);
     e.Transparency = SNOW_TRANSPARENCY;
@@ -842,7 +842,7 @@ export function startWorldFx(): void {
   const splash = new Pool((at) => {
     const emit = kit(at, [
       [{ texture: TEX.ring, color: FX.rain, size: grow(0.15, 1.2), transparency: fade(0.35, 1), lifetime: [0.3, 0.4], speed: [0.05, 0.05], rot: [0, 0] }, 1],
-      [{ texture: TEX.square, color: FX.rain, size: 0.1, transparency: fade(0.25, 1), lifetime: [0.18, 0.3], speed: [4, 7], spread: 55, accel: new Vector3(0, -70, 0) }, 3],
+      [{ texture: TEX.drop, color: FX.rain, size: 0.16, transparency: fade(0.15, 1), lifetime: [0.18, 0.3], speed: [4, 7], spread: 55, accel: new Vector3(0, -70, 0) }, 3],
     ]);
     for (const e of at.GetChildren())
       if (e.IsA('ParticleEmitter') && e.Texture === TEX.ring) e.Orientation = Enum.ParticleOrientation.VelocityPerpendicular;

@@ -122,7 +122,7 @@ export class MoveFx {
     // Slide spray, moved under the belly each frame.
     this.slide = new Instance('Attachment');
     this.slide.Parent = Workspace.Terrain;
-    this.dirt = emitter(this.slide, { texture: TEX.smoke, color: Color3.fromRGB(140, 115, 80), size: grow(0.6, 2.2),
+    this.dirt = emitter(this.slide, { texture: TEX.dust, color: Color3.fromRGB(140, 115, 80), size: grow(0.6, 2.2),
       transparency: fade(0.35), lifetime: [0.4, 0.8], speed: [6, 14], spread: 35, drag: 3,
       accel: new Vector3(0, -12, 0), spin: [-60, 60] });
     this.grass = emitter(this.slide, { texture: TEX.square, color: Color3.fromRGB(110, 160, 70), size: 0.18,
@@ -227,7 +227,7 @@ export class MoveFx {
     }
     const color = surfaceColor(ground);
     groundRing(at, color.Lerp(new Color3(1, 1, 1), 0.4), 7 * k, 0.45);
-    const puffs = emitter(at, { texture: TEX.smoke, color: color.Lerp(Color3.fromRGB(230, 215, 190), 0.4), size: grow(1, 3 * k),
+    const puffs = emitter(at, { texture: TEX.dust, color: color.Lerp(Color3.fromRGB(230, 215, 190), 0.4), size: grow(1, 3 * k),
       transparency: fade(0.4), lifetime: [0.5, 0.9], speed: [8 * k, 16 * k], spread: 90, drag: 4,
       accel: new Vector3(0, 2, 0), spin: [-40, 40] });
     // Spread out flat along the ground rather than up.
@@ -248,7 +248,7 @@ export class MoveFx {
       groundRing(at, Color3.fromRGB(235, 245, 255), 2.5, 0.6);
       return;
     }
-    const e = emitter(at, { texture: TEX.smoke, color: surfaceColor(hit).Lerp(Color3.fromRGB(230, 215, 190), 0.35), size: grow(0.4, 1.3),
+    const e = emitter(at, { texture: TEX.dust, color: surfaceColor(hit).Lerp(Color3.fromRGB(230, 215, 190), 0.35), size: grow(0.4, 1.3),
       transparency: fade(0.55), lifetime: [0.35, 0.6], speed: [2, 4], spread: 70, drag: 3 });
     e.Emit(budget(2, 1));
     if (SOFT.has(hit.Material)) {
@@ -262,7 +262,7 @@ export class MoveFx {
     if (this.dist > NEAR) return;
     const at = holder(this.root.Position, 3);
     if (this.animal === 'Chicken') {
-      emitter(at, { texture: TEX.square, color: Color3.fromRGB(255, 255, 250), size: new NumberSequence([new NumberSequenceKeypoint(0, 0.35, 0.1), new NumberSequenceKeypoint(1, 0.25)]),
+      emitter(at, { texture: TEX.feather, color: Color3.fromRGB(255, 255, 250), size: new NumberSequence([new NumberSequenceKeypoint(0, 0.7, 0.2), new NumberSequenceKeypoint(1, 0.5)]),
         transparency: fade(0, 0.5), lifetime: [1.2, 2], speed: [10, 22], spread: 180, drag: 2.5,
         accel: new Vector3(0, -8, 0), spin: [-300, 300] }).Emit(budget(30, 8));
       emitter(at, { texture: TEX.smoke, color: Color3.fromRGB(255, 252, 240), size: grow(2, 5), transparency: fade(0.3),
