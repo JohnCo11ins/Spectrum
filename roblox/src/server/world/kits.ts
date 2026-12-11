@@ -851,8 +851,14 @@ function wheel(b: Builder, x: number, y: number, z: number, r: number, width: nu
   ghost(b.part(new Vector3(width + 0.1, r, r), new CFrame(x, y, z), hub, Enum.Material.Metal, 'Cylinder'));
 }
 
+/** The tractor's paint, one of three by seed. */
+export function tractorColor(seed: number): Color3 {
+  return [C.tractor, Color3.fromRGB(200, 50, 40), Color3.fromRGB(70, 110, 170)][seed % 3];
+}
 export function tractor(b: Builder, seed: number): void {
-  const body = [C.tractor, Color3.fromRGB(200, 50, 40), Color3.fromRGB(70, 110, 170)][seed % 3];
+  const body = tractorColor(seed);
+  // All shell (dress.ts) but the cab glass and the lamps.
+  b.shell = true;
   b.part(new Vector3(5, 4, 9), new CFrame(0, 4.5, -2), body, Enum.Material.Metal);
   b.part(new Vector3(5.2, 1, 9.2), new CFrame(0, 6.8, -2), body.Lerp(Color3.fromRGB(0, 0, 0), 0.2), Enum.Material.Metal);
   ghost(b.part(new Vector3(4.6, 3, 0.3), new CFrame(0, 4.5, -6.6), C.metal, Enum.Material.DiamondPlate));
@@ -861,7 +867,9 @@ export function tractor(b: Builder, seed: number): void {
   const cabY1 = 11.95;
   const cabH = cabY1 - cabY0;
   for (const x of [-2.6, 2.6]) for (const z of [1, 5]) b.part(new Vector3(0.4, cabH, 0.4), new CFrame(x, cabY0 + cabH / 2, z), C.tyre, Enum.Material.Metal);
+  b.shell = false;
   window(b, new Vector3(5.2, cabH, 4.2), new CFrame(0, cabY0 + cabH / 2, 3), true, false);
+  b.shell = true;
   b.part(new Vector3(6, 0.5, 5.4), new CFrame(0, cabY1 + 0.25, 3), body, Enum.Material.Metal);
   b.part(new Vector3(5.6, 3, 5), new CFrame(0, 5, 3), body, Enum.Material.Metal);
   ghost(b.part(new Vector3(2, 0.5, 1.6), new CFrame(0, cabY0 + 0.4, 3.9), C.tyre, Enum.Material.Fabric));
@@ -878,6 +886,7 @@ export function tractor(b: Builder, seed: number): void {
     // A mudguard arched over each big wheel.
     b.part(new Vector3(2.2, 0.35, 7.4), new CFrame(x, 7.2, 3.5), body, Enum.Material.Metal);
   }
+  b.shell = false;
   for (const x of [-1.6, 1.6]) lamp(b, new CFrame(x, 5.5, -6.8), 30, new Vector3(0.9, 0.9, 0.3), new Vector3(0, 0, -1));
 }
 

@@ -342,6 +342,39 @@ def canvas(name, base, seed=95):
     rough = 0.9 + 0.05 * (stain - 0.5)
     save(name, c, normal_from_height(blur(h, 1), 2.0), rough)
 
+def paint_metal(name, base, seed=171):
+    """Painted machine steel (white, tinted in game): faint orange-peel, fine scratches, chips to
+    dark primer and bare metal at the edges of the chips, and dust settling in patches."""
+    peel = noise(90, seed, 2)
+    rng = np.random.default_rng(seed)
+    scratch = np.zeros((N, N))
+    for _ in range(260):
+        x0, y0 = rng.random() * N, rng.random() * N
+        a = rng.uniform(0, np.pi); L = rng.uniform(20, 120)
+        t = np.linspace(0, 1, int(L))
+        xs = (x0 + np.cos(a) * L * t).astype(int) % N; ys = (y0 + np.sin(a) * L * t).astype(int) % N
+        scratch[ys, xs] = 1
+    chips = np.clip((noise(10, seed + 1, 5) - 0.74) * 9, 0, 1)
+    rim = np.clip((noise(10, seed + 1, 5) - 0.70) * 9, 0, 1) - chips
+    dust = noise(5, seed + 2, 3)
+    c = base * (0.96 + 0.04 * (peel[..., None] - 0.5))
+    c = c * (1 - 0.12 * scratch[..., None])
+    c = lerp(c, rgb('9a9a96'), np.clip(rim, 0, 1) * 0.7)
+    c = lerp(c, rgb('3a3430'), chips)
+    c = lerp(c, rgb('b8a888'), np.clip(dust - 0.6, 0, 1) * 0.8)
+    h = 1 - 0.25 * chips - 0.05 * scratch + 0.01 * peel
+    rough = 0.45 + 0.35 * chips + 0.15 * np.clip(dust - 0.6, 0, 1)
+    save(name, c, normal_from_height(blur(h, 1), 5.0), rough)
+
+def rubber(name, base, seed=181):
+    """Tyre rubber: matte black with a faint moulded texture, dust and dried mud in patches."""
+    grain = noise(140, seed, 2); mud = noise(6, seed + 1, 4)
+    c = base * (0.9 + 0.2 * (grain[..., None] - 0.5))
+    c = lerp(c, rgb('6b5a44'), np.clip(mud - 0.58, 0, 1) * 1.6)
+    h = 0.5 + 0.1 * grain + 0.3 * np.clip(mud - 0.58, 0, 1)
+    rough = 0.92 + 0.0 * grain
+    save(name, c, normal_from_height(blur(h, 1), 3.0), rough)
+
 def straw(name, base, seed=151):
     """Loose hay: thousands of short fibres lying mostly one way, some crossing, gold to pale
     with darker gaps between and the odd green-brown stalk."""
@@ -426,6 +459,8 @@ LIBRARY = {
     'canvas': lambda: canvas('canvas', rgb('ddd0b0')),
     'burlap': lambda: burlap('burlap', rgb('a88a5c')),
     'straw': lambda: straw('straw', rgb('e0b85a')),
+    'paint_metal': lambda: paint_metal('paint_metal', rgb('f2f0ea')),
+    'rubber': lambda: rubber('rubber', rgb('2a2826')),
     'canvas_red': lambda: canvas('canvas_red', rgb('b8352e'), seed=99),
     'velvet': lambda: canvas('velvet', rgb('8c1c24'), seed=97),
     'brick': lambda: brick('brick', rgb('8e4636')),
