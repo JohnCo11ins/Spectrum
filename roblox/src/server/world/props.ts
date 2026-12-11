@@ -33,6 +33,9 @@ function homeBarn(b: Builder, team: number, drop: number, step: number): void {
   // Stone footing down to the ground, and the plank floor.
   b.part(new Vector3(w + 4, drop + 3, d + 4), new CFrame(0, -(drop + 3) / 2, mid), Color3.fromRGB(120, 116, 110), Enum.Material.Cobblestone);
   b.part(new Vector3(w, 0.4, d), new CFrame(0, 0.2, mid), C.wood, Enum.Material.WoodPlanks);
+  // The walls, trim, roof, windows, cupola and timber frame are the shell a ready-made barn
+  // replaces (dress.ts); the footing, floor, banner, swinging doors, ramp and inside stay.
+  b.shell = true;
   // Walls: sides and back whole, the front around the doorway.
   for (const side of [-1, 1])
     b.part(new Vector3(t, h, d), new CFrame(side * (hw + t / 2), h / 2, mid), C.barnRed, Enum.Material.WoodPlanks);
@@ -47,8 +50,10 @@ function homeBarn(b: Builder, team: number, drop: number, step: number): void {
     for (const z of [front - t, back + t]) b.part(new Vector3(1.4, h, 1.4), new CFrame(x, h / 2, z), C.trim);
   b.part(new Vector3(door + 2, 1.4, 1.4), new CFrame(0, doorHeight + 0.7, front - t - 0.3), C.trim);
   // A team banner over the doors.
+  b.shell = false;
   const banner = b.part(new Vector3(door - 4, 4, 0.4), new CFrame(0, doorHeight + 3.4, front - t - 0.4), col, Enum.Material.Fabric);
   banner.CanCollide = false;
+  b.shell = true;
   // The gambrel roof: boards over the walls, overhanging the eaves and both gables, over gable
   // walls in the wall planes built up to the same profile, with white rake boards.
   const ridge = h + 24;
@@ -92,6 +97,7 @@ function homeBarn(b: Builder, team: number, drop: number, step: number): void {
       b.part(new Vector3(0.8, 5, 0.8), new CFrame(side * (hw - 2.4), h - 3.2, z).mul(CFrame.Angles(0, 0, side * 0.7)), C.darkWood, Enum.Material.Wood).CanCollide = false;
   }
   b.part(new Vector3(1.4, 1.6, d), new CFrame(0, h - 0.8, mid), C.darkWood, Enum.Material.Wood);
+  b.shell = false;
   // The doors: two big leaves with the white X, hinged at the sides of the doorway.
   const leaf = door / 2;
   for (const side of [-1, 1]) {
@@ -261,6 +267,7 @@ function buildHomeBarn(plan: FarmPlan, p: Prop, team: number, model: Model): voi
     Enum.Material.Air,
   );
   homeBarn(new Builder(model, origin, 1), team, floor - low, step);
+  dress(model, 'homebarn', origin);
   model.WorldPivot = origin;
   model.SetAttribute('Team', team);
 }
