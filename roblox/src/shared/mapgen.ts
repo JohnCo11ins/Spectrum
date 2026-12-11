@@ -795,6 +795,8 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
       yaw: 0,
       scale: rng.range(0.9, 1.3),
     });
+    // The silo stands on its own level patch too, or a hillside swallows one side of it.
+    level(plan, b.x + math.cos(yaw) * 55, b.z + math.sin(yaw) * 55, 10);
     taken.push(b);
   }
   // The homestead: a farmhouse beside the first barn, a greenhouse in its garden, and the
@@ -824,6 +826,8 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
       const az = z - math.cos(yaw) * 55;
       if (featureGap(plan, ax, az) > 14) {
         plan.props.push({ kind: 'arch', x: ax, z: az, yaw, scale: 1 });
+        // Level under the sign, so both posts stand on the ground rather than one sunk in it.
+        level(plan, ax, az, 12);
         taken.push({ x: ax, z: az });
       }
       break;

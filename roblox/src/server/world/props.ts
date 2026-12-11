@@ -226,7 +226,7 @@ export function buildProps(plan: FarmPlan): Folder {
     }
     else if (p.kind === 'scarecrow') {
       // Scarecrows stand in the crop, on the ground where they are rather than the lowest corner.
-      const at = new CFrame(p.x, heightAt(plan, p.x, p.z) - 0.6, p.z).mul(CFrame.Angles(0, p.yaw, 0));
+      const at = new CFrame(p.x, surfaceY(plan, p.x, p.z) - 0.6, p.z).mul(CFrame.Angles(0, p.yaw, 0));
       scarecrow(new Builder(model, at, 1), v, index);
       dress(model, `scarecrow${v % 4}`, at, 1, { shirt: scarecrowShirt(index), pants: K.blue });
     } else if (p.kind === 'beehive') {
@@ -331,7 +331,7 @@ function slopeFit(plan: FarmPlan, p: Prop, halfW: number, halfL: number): CFrame
   const yaw = CFrame.Angles(0, p.yaw, 0);
   const at = (x: number, z: number) => {
     const q = new CFrame(p.x, 0, p.z).mul(yaw).mul(new Vector3(x, 0, z));
-    return heightAt(plan, q.X, q.Z);
+    return surfaceY(plan, q.X, q.Z);
   };
   const front = at(0, -halfL);
   const back = at(0, halfL);
@@ -364,17 +364,43 @@ function groundProp(model: Model, p: Prop, b: Builder, snow: boolean): void {
   contactShadow(model, flat, sx * 1.2 + 1.5, sz * 1.2 + 1.5, dark, tint);
 }
 
-/** Sit buildings on the lowest corner of their footprint so they never float on a slope. */
+const surfaceRay = new RaycastParams();
+surfaceRay.FilterType = Enum.RaycastFilterType.Include;
+surfaceRay.FilterDescendantsInstances = [Workspace.Terrain];
+surfaceRay.IgnoreWater = true;
+
+/**
+ * The height of the ground Roblox actually draws at (x, z). The terrain is written before the
+ * props, so it can be asked directly; its voxels follow the plan's height field only to within a
+ * fraction of a stud between the 4-stud columns, and small props sitting on the plan's numbers
+ * sank into it or hovered.
+ */
+function surfaceY(plan: FarmPlan, x: number, z: number): number {
+  const guess = heightAt(plan, x, z);
+  const hit = Workspace.Raycast(new Vector3(x, guess + 40, z), new Vector3(0, -80, 0), surfaceRay);
+  return hit ? hit.Position.Y : guess;
+}
+
+/** Small things that stand where they are, on the ground at their middle. */
+const SMALL = new Set<Prop['kind']>(['tree', 'fence', 'beehive', 'clutter']);
+
+/**
+ * The ground a prop stands on. Small props: the ground at their middle. Buildings: the lowest
+ * corner of their footprint, so they never float on a slope (their sites are levelled in the
+ * plan, so that is the level ground). Returned half a stud higher than the old rule's for small
+ * props, since the origin goes half a stud under it.
+ */
 function lowestGround(plan: FarmPlan, p: Prop): number {
+  if (SMALL.has(p.kind) || (p.kind === 'haystack' && p.scale <= 2)) return surfaceY(plan, p.x, p.z) + 0.3;
   const r =
-    (p.kind === 'barn' ? 28 : p.kind === 'farmhouse' ? 16 : p.kind === 'greenhouse' ? 12 : p.kind === 'tree' || p.kind === 'fence' || p.kind === 'beehive' || p.kind === 'clutter' ? 2 : 10) * p.scale;
-  let low = heightAt(plan, p.x, p.z);
+    (p.kind === 'barn' ? 28 : p.kind === 'farmhouse' ? 16 : p.kind === 'greenhouse' ? 12 : 10) * p.scale;
+  let low = surfaceY(plan, p.x, p.z);
   for (const [dx, dz] of [
     [r, r],
     [-r, r],
     [r, -r],
     [-r, -r],
   ])
-    low = math.min(low, heightAt(plan, p.x + dx, p.z + dz));
+    low = math.min(low, surfaceY(plan, p.x + dx, p.z + dz));
   return low;
 }

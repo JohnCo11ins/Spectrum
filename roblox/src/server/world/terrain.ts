@@ -11,6 +11,8 @@ import { heightAt, slopeOf, surfaceAt, waterLevel, type Biome, type FarmPlan, ty
  */
 const RES = 4;
 const CHUNK = 32; // columns per chunk side
+/** How far above a column's fill Roblox draws its surface. */
+const SURFACE_LIFT = RES / 2;
 
 type Look = Record<Surface, Enum.Material>;
 
@@ -137,7 +139,10 @@ export function buildTerrain(plan: FarmPlan): void {
           const yb = y0 + l * RES;
           for (let b = 0; b < CHUNK; b++) {
             const h = height(ci + a, cj + b);
-            const fill = math.clamp((h - yb) / RES, 0, 1);
+            // Roblox draws a column's surface half a voxel above its fill (a voxel filled to f
+            // shows its top at yb + f * RES + RES / 2: measured), so fill to half a voxel under
+            // the plan's height and the ground lands exactly where everything is placed.
+            const fill = math.clamp((h - SURFACE_LIFT - yb) / RES, 0, 1);
             const w = water[a][b];
             if (fill >= 0.5 || (fill > 0 && yb + RES * 0.5 > w)) {
               // Surface material on top, packed ground or rock beneath.
