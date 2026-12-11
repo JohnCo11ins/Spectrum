@@ -1,10 +1,10 @@
-import { CollectionService, Workspace } from '@rbxts/services';
+import { CollectionService, ReplicatedStorage, Workspace } from '@rbxts/services';
 import { breathe } from './breathe';
 import { TREE, fieldPoint, heightAt, waterLevel, type Biome, type FarmPlan, type Field, type Prop } from 'shared/mapgen';
 import { Rng } from 'shared/rng';
 import { Builder, C, UP, ovalBall } from './builder';
 import { breakable } from './kits';
-import { hideShell, placeArt } from './dress';
+import { artFit, dress, hideShell, placeArt, weldArt } from './dress';
 import { terrainExtent } from './terrain';
 
 /**
@@ -96,8 +96,46 @@ function model(parent: Instance, name: string): Model {
 
 // ---------------------------------------------------------------- trees
 
-/** A tree: apple (orchard, with fruit), oak (big, round) or willow (drooping, by water). */
+/**
+ * A tree: apple (orchard, with fruit), oak (big, round) or willow (drooping, by water). The kit's
+ * parts stay as the invisible collision under a ready-made model (dress.ts): a leafy one, or a
+ * bare one with snow on its branches in winter. Its crown (and fruit) sway as the kit's did.
+ */
 export function tree(b: Builder, variant: number, seed: number, season: Season): void {
+  b.shell = true;
+  treeParts(b, variant, seed, season);
+  b.shell = false;
+  const leaf = season.leaf[seed % season.leaf.size()];
+  const leaf2 = season.leaf[(seed + 1) % season.leaf.size()];
+  const blossom = variant === TREE.apple && season.blossom && seed % 3 !== 0 ? season.blossom : undefined;
+  const name =
+    variant === RIM ? 'rimtree' : (variant === TREE.oak ? 'oaktree' : variant === TREE.willow ? 'willowtree' : 'appletree') + (season.snow ? 'w' : '');
+  // A bare winter tree has no crown to stop shots, so neither do its hidden leaf balls.
+  if (season.snow && variant !== RIM && ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(name))
+    for (const p of b.model.GetDescendants())
+      if (p.IsA('BasePart') && CollectionService.HasTag(p, 'Leaves')) {
+        p.CanCollide = false;
+        p.CanQuery = false;
+      }
+  if (!dress(b.model, name, b.origin, b.s, { leaves: blossom ?? leaf, leafcard: leaf2 })) return;
+  const art = b.model.FindFirstChild('Art');
+  if (!art) return;
+  const ground = b.origin.Position;
+  for (const p of b.model.GetDescendants()) if (p.IsA('BasePart') && p.Transparency >= 1) CollectionService.RemoveTag(p, 'Leaves');
+  // Grass round the foot of the trunk (and toadstools under some oaks), so it doesn't just
+  // stand on the ground.
+  if (variant !== RIM && !season.snow) {
+    placeArt(b.model, 'tuft', b.origin.mul(CFrame.Angles(0, seed, 0)), { stem: season.hedge }, b.s);
+    if (variant === TREE.oak && seed % 3 === 0) placeArt(b.model, 'mushrooms', b.origin.mul(new CFrame(2.4, 0, 1.2)), undefined, b.s);
+  }
+  for (const p of art.GetChildren()) {
+    if (!p.IsA('BasePart')) continue;
+    if ((p.Name === 'snow' && !season.snow) || (p.Name === 'apple' && (season.snow || season.blossom))) p.Destroy();
+    else if (variant !== RIM && (p.Name === 'leaves' || p.Name === 'leafcard' || p.Name === 'apple')) sway(p, ground, 'Leaves');
+  }
+}
+
+function treeParts(b: Builder, variant: number, seed: number, season: Season): void {
   const leaf = season.leaf[seed % season.leaf.size()];
   const ground = b.origin.Position;
   const leaves = (size: Vector3, at: CFrame, color: Color3) => {
@@ -185,6 +223,18 @@ function buildField(parent: Instance, plan: FarmPlan, f: Field, season: Season, 
         row.Material = season.snow && !corn ? Enum.Material.Snow : corn ? Enum.Material.Grass : Enum.Material.Fabric;
         row.Anchored = true;
         plain(row);
+        // The painted wheat or corn row (crops.py) takes the plain row's place where it's uploaded.
+        const art = artFit(m, corn ? 'cornrow' : 'wheatrow', cf, new Vector3(corn ? 1.3 : 1.8, tall, seg - 0.4), {
+          wheat: season.wheat,
+          corn: season.corn,
+          tassel: season.tassel,
+          cob: season.snow ? season.corn : Color3.fromRGB(240, 205, 90),
+        });
+        if (art.size() > 0) {
+          row.Destroy();
+          for (const p of art) sway(p, root, 'Crop');
+          continue;
+        }
         row.Parent = m;
         sway(row, root, 'Crop');
         if (corn && !season.snow) {
@@ -213,6 +263,16 @@ function buildField(parent: Instance, plan: FarmPlan, f: Field, season: Season, 
         stalk.Material = Enum.Material.Grass;
         stalk.Anchored = true;
         plain(stalk);
+        const flower = placeArt(m, 'sunflower', new CFrame(root).mul(CFrame.Angles(0, index + 0.5 - math.pi / 2, 0)), {
+          sunstalk: season.leaf[0],
+          petals: season.snow ? C.darkWood : Color3.fromRGB(250, 205, 40),
+          seedhead: season.snow ? C.darkWood : Color3.fromRGB(110, 70, 35),
+        }, h / 8);
+        if (flower) {
+          stalk.Destroy();
+          for (const p of flower.GetChildren()) if (p.IsA('BasePart')) sway(p, root, 'Crop');
+          continue;
+        }
         stalk.Parent = m;
         sway(stalk, root, 'Crop');
         // Heads all face the same way: the morning sun.
@@ -240,6 +300,15 @@ function buildField(parent: Instance, plan: FarmPlan, f: Field, season: Season, 
     vine.Anchored = true;
     plain(vine);
     vine.Parent = m;
+    // Leafy vine models in short lengths along the row, in place of the plain strip.
+    const len = f.d - 2;
+    const segs = math.max(1, math.floor(len / 8 + 0.5));
+    let leafy = false;
+    for (let i = 0; i < segs; i++) {
+      const at0 = new CFrame(a).mul(yawCf).mul(new CFrame(0, 0.35, -len / 2 + (i + 0.5) * (len / segs)));
+      if (artFit(m, 'vine', at0, new Vector3(1.4, 1.2, len / segs), { vine: season.snow ? SNOW : Color3.fromRGB(80, 125, 52) }).size() > 0) leafy = true;
+    }
+    if (leafy) vine.Destroy();
     for (let lz = -f.d / 2 + 3; lz < f.d / 2 - 2; lz += 4.5) {
       if ((lx * 3 + lz * 5) % 3 < 1) continue;
       const size = 2.2 + ((lx * 7 + lz * 3) % 1.6);
@@ -252,6 +321,11 @@ function buildField(parent: Instance, plan: FarmPlan, f: Field, season: Season, 
       p.CastShadow = true;
       breakable(p, 'pumpkin');
       p.Parent = m;
+      // A ribbed pumpkin model welded to the ball, so it breaks with it.
+      if (weldArt(p, 'pumpkin', size / 2.2)) {
+        p.Transparency = 1;
+        continue;
+      }
       const stem = new Instance('Part');
       stem.Size = new Vector3(0.3, 0.6, 0.3);
       stem.CFrame = p.CFrame.mul(new CFrame(0, size * 0.45, 0));
@@ -288,7 +362,10 @@ function buildBorder(parent: Instance, plan: FarmPlan, x1: number, z1: number, x
       p.Material = Enum.Material.Grass;
       p.Anchored = true;
       p.Parent = m;
-      if (season.snow) {
+      // A leafy hedge model over the block, which stays as the (now invisible) cover.
+      const leafy = artFit(m, 'hedge', p.CFrame, p.Size, { leaves: season.hedge, leafcard: season.hedge }).size() > 0;
+      if (leafy) p.Transparency = 1;
+      if (season.snow && !leafy) {
         const cap = new Instance('Part');
         cap.Size = new Vector3(3.8, 0.6, len / n + 0.6);
         cap.CFrame = p.CFrame.mul(new CFrame(0, h / 2, 0));
@@ -306,10 +383,13 @@ function buildBorder(parent: Instance, plan: FarmPlan, x1: number, z1: number, x
         bump.Color = season.hedge;
         bump.Material = Enum.Material.Grass;
         bump.Anchored = true;
+        if (leafy) bump.Transparency = 1;
         bump.Parent = m;
       }
     } else {
-      // Dry stone: two courses of slightly jumbled stones.
+      // Dry stone: two courses of slightly jumbled stones, under a stone wall model.
+      const wallCf = new CFrame(x, g + 1.25, z).mul(CFrame.Angles(0, yaw, 0));
+      const stones = artFit(m, 'stonewall', wallCf, new Vector3(2.8, 3.1, len / n + 0.4)).size() > 0;
       for (let c = 0; c < 2; c++) {
         const p = new Instance('Part');
         p.Size = new Vector3(2.8 - c * 0.5, 1.6, len / n + 0.4 - c * 0.3);
@@ -318,6 +398,7 @@ function buildBorder(parent: Instance, plan: FarmPlan, x1: number, z1: number, x
         p.Color = Color3.fromRGB(150 - k * 6, 146 - k * 6, 138 - k * 5);
         p.Material = Enum.Material.Slate;
         p.Anchored = true;
+        if (stones) p.Transparency = 1;
         p.Parent = m;
       }
       if (season.snow) {
@@ -362,6 +443,11 @@ function buildRock(parent: Instance, plan: FarmPlan, x: number, z: number, size:
 function buildFlowers(parent: Instance, plan: FarmPlan, x: number, z: number, i: number, season: Season): void {
   if (season.flowers.size() === 0) return;
   const color = season.flowers[i % season.flowers.size()];
+  const g = heightAt(plan, x, z);
+  // Now and then a low bush or a ring of toadstools instead, for variety along the edges.
+  if (i % 6 === 0 && placeArt(parent, 'bush', new CFrame(x, g - 0.3, z).mul(CFrame.Angles(0, i, 0)), { leaves: season.hedge, leafcard: season.hedge })) return;
+  if (i % 9 === 4 && placeArt(parent, 'mushrooms', new CFrame(x, g - 0.05, z).mul(CFrame.Angles(0, i, 0)))) return;
+  if (season !== SEASONS.autumn && placeArt(parent, 'flowers', new CFrame(x, g - 0.1, z).mul(CFrame.Angles(0, i * 1.7, 0)), { petals: color, stem: season.hedge })) return;
   for (let k = 0; k < 4; k++) {
     const a = i * 1.7 + k * 1.9;
     const r = 0.8 + (k % 2) * 1.1;
@@ -400,7 +486,12 @@ function buildPond(parent: Instance, plan: FarmPlan, season: Season): void {
     for (let i = 0; i < 14; i++) {
       const a = i * 2.39996;
       const r = pond.r * (0.3 + ((i * 0.37) % 0.55));
-      const pad = flat(new Vector3(0.15, 3, 3), new CFrame(pond.x + math.cos(a) * r, level + 0.1, pond.z + math.sin(a) * r).mul(UP), Color3.fromRGB(70, 130, 50), Enum.Material.SmoothPlastic);
+      const spot = new CFrame(pond.x + math.cos(a) * r, level + 0.1, pond.z + math.sin(a) * r);
+      if (placeArt(m, 'lilypad', spot.mul(CFrame.Angles(0, a * 3, 0)), { lily: Color3.fromRGB(80, 140, 56) })) {
+        if (i % 4 === 0) placeArt(m, 'lilyflower', spot.mul(new CFrame(0.4, 0, 0.2)), { petals: Color3.fromRGB(255, 190, 215) });
+        continue;
+      }
+      const pad = flat(new Vector3(0.15, 3, 3), spot.mul(UP), Color3.fromRGB(70, 130, 50), Enum.Material.SmoothPlastic);
       pad.Shape = Enum.PartType.Cylinder;
       plain(pad);
       if (i % 4 === 0) plain(flat(new Vector3(0.8, 0.6, 0.8), pad.CFrame.mul(new CFrame(0.4, 0, 0)), Color3.fromRGB(255, 180, 210), Enum.Material.SmoothPlastic));
@@ -412,6 +503,15 @@ function buildPond(parent: Instance, plan: FarmPlan, season: Season): void {
     const x = pond.x + math.cos(a) * r;
     const z = pond.z + math.sin(a) * r;
     if (i % 5 === 0) continue;
+    const ground = new Vector3(x, heightAt(plan, x, z), z);
+    const clump = placeArt(m, 'reeds', new CFrame(ground.sub(new Vector3(0, 0.4, 0))).mul(CFrame.Angles(0, i * 2.1, 0)), {
+      reed: season.snow ? Color3.fromRGB(170, 150, 110) : Color3.fromRGB(110, 140, 60),
+      cattail: C.darkWood,
+    });
+    if (clump) {
+      for (const p of clump.GetChildren()) if (p.IsA('BasePart')) sway(p, ground, 'Crop');
+      continue;
+    }
     for (let k = 0; k < 3; k++) {
       const h = 4 + ((i + k) % 3);
       const reed = flat(new Vector3(0.3, h, 0.3), new CFrame(x + k * 0.6 - 0.6, heightAt(plan, x, z) + h / 2 - 0.5, z + ((k * 7) % 3) * 0.3).mul(CFrame.Angles(0.08 * (k - 1), 0, 0.06 * (k - 1))), season.snow ? Color3.fromRGB(170, 150, 110) : Color3.fromRGB(110, 140, 60), Enum.Material.Grass);

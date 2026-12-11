@@ -17,8 +17,8 @@ sc = bpy.context.scene
 data = json.load(open(os.path.join(OUT, f'{name}.json')))
 lo = Vector((1e9,) * 3); hi = Vector((-1e9,) * 3)
 
-ALIAS = {"walls": "clapboard_white", "paint": "trim_white", "team": "boards_white", "teamtrim": "trim_white", "body": "paint_metal", "hub": "paint_metal", "wing": "canvas", "shirt": "canvas", "pants": "canvas"}
-TINT = {"walls": (0.94, 0.89, 0.75), "paint": (0.27, 0.43, 0.59), "team": (0.25, 0.42, 0.85), "teamtrim": (0.25, 0.42, 0.85), "body": (0.98, 0.77, 0.16), "hub": (0.95, 0.6, 0.15), "wing": (0.98, 0.77, 0.16), "shirt": (0.67, 0.2, 0.16), "pants": (0.25, 0.35, 0.6)}
+ALIAS = {"walls": "clapboard_white", "paint": "trim_white", "team": "boards_white", "teamtrim": "trim_white", "body": "paint_metal", "hub": "paint_metal", "wing": "canvas", "shirt": "canvas", "pants": "canvas", "wheat": "wheatcard", "corn": "leaves", "cob": "straw", "tassel": "straw", "vine": "leaves", "sunstalk": "leaves", "petals": "canvas", "seedhead": "burlap", "moss": "leaves", "reed": "leaves", "cattail": "bark", "lily": "leaves", "stem": "leaves", "cap": "canvas_red", "wallstone": "fieldstone"}
+TINT = {"walls": (0.94, 0.89, 0.75), "paint": (0.27, 0.43, 0.59), "team": (0.25, 0.42, 0.85), "teamtrim": (0.25, 0.42, 0.85), "body": (0.98, 0.77, 0.16), "hub": (0.95, 0.6, 0.15), "wing": (0.98, 0.77, 0.16), "shirt": (0.67, 0.2, 0.16), "pants": (0.25, 0.35, 0.6), "leaves": (0.42, 0.62, 0.3), "leafcard": (0.5, 0.7, 0.32), "wheat": (0.95, 0.8, 0.4), "corn": (0.38, 0.62, 0.22), "cob": (1.0, 0.85, 0.3), "tassel": (1.0, 0.9, 0.5), "vine": (0.3, 0.5, 0.2), "sunstalk": (0.35, 0.55, 0.2), "petals": (1.0, 0.8, 0.15), "seedhead": (0.45, 0.3, 0.15), "moss": (0.35, 0.5, 0.2), "reed": (0.45, 0.58, 0.25), "cattail": (0.7, 0.45, 0.3), "lily": (0.3, 0.55, 0.22), "stem": (0.4, 0.62, 0.25), "petals": (1.0, 0.8, 0.15)}
 def material(m):
     m = m[:-2] if m.endswith("_s") else m
     tint = TINT.get(m); m = ALIAS.get(m, m)
@@ -42,7 +42,7 @@ def material(m):
         r.image.colorspace_settings.name = 'Non-Color'
         nt.links.new(r.outputs['Color'], bsdf.inputs['Roughness'])
     # No metalness: Roblox gets none from these textures either, so the preview matches the game.
-    if m in ('grime', 'rust'):
+    if m in ('grime', 'rust', 'leafcard', 'wheatcard'):
         al = nt.nodes.new('ShaderNodeTexImage'); al.image = bpy.data.images.load(os.path.join(OUT, f'{m}_alpha.png'))
         al.image.colorspace_settings.name = 'Non-Color'
         nt.links.new(al.outputs['Color'], bsdf.inputs['Alpha'])

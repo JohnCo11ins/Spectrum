@@ -63,9 +63,9 @@ export function dress(model: Model, name: string, origin: CFrame, scale = 1, tin
  * Put a ready-made model from the library at `cf` (for pieces placed outside a kit, like the
  * team bases' poles and fences). Returns false, placing nothing, when it isn't uploaded yet.
  */
-export function placeArt(parent: Instance, name: string, cf: CFrame, tints?: Record<string, Color3>, scale = 1): boolean {
+export function placeArt(parent: Instance, name: string, cf: CFrame, tints?: Record<string, Color3>, scale = 1): Model | undefined {
   const art = ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(name);
-  if (!art || !art.IsA('Model')) return false;
+  if (!art || !art.IsA('Model')) return undefined;
   const copy = art.Clone();
   copy.Name = 'Art';
   if (scale !== 1) copy.ScaleTo(scale);
@@ -77,7 +77,7 @@ export function placeArt(parent: Instance, name: string, cf: CFrame, tints?: Rec
     }
   copy.PivotTo(cf);
   copy.Parent = parent;
-  return true;
+  return copy;
 }
 
 /** Hide kit parts a placed model now shows: removed if nothing collides with them, else invisible. */
@@ -115,4 +115,43 @@ export function weldArt(to: BasePart, name: string, scale = 1): boolean {
   }
   copy.Parent = to;
   return true;
+}
+
+/**
+ * The boxes the crop models were made to fill (art/props/crops.py), centred on the box. artFit
+ * stretches a model to any box of the game's, so one wheat row model fits every field's rows.
+ */
+const FIT_BOX: Record<string, Vector3> = {
+  wheatrow: new Vector3(1.8, 3.4, 7.6),
+  cornrow: new Vector3(1.3, 9, 5.6),
+  vine: new Vector3(1.4, 1.2, 8),
+  hedge: new Vector3(3.6, 5.4, 7.6),
+  stonewall: new Vector3(2.8, 3.1, 5.4),
+};
+
+/**
+ * Put the library model `name` in `parent`, stretched from its own box (FIT_BOX) to `size` and
+ * centred on `cf`, as loose parts (fields have thousands of them, so no Model per row). Returns
+ * the parts, or an empty list when the model isn't uploaded yet.
+ */
+export function artFit(parent: Instance, name: string, cf: CFrame, size: Vector3, tints?: Record<string, Color3>): BasePart[] {
+  const art = ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(name);
+  const box = FIT_BOX[name];
+  const out: BasePart[] = [];
+  if (!art || !art.IsA('Model') || !box) return out;
+  const k = new Vector3(size.X / box.X, size.Y / box.Y, size.Z / box.Z);
+  for (const src of art.GetChildren()) {
+    if (!src.IsA('BasePart')) continue;
+    const p = src.Clone();
+    // The model's parts are only ever turned about Y by a half turn, so their axes line up
+    // with the box's and stretching each one by k keeps them in shape and in place.
+    p.Size = src.Size.mul(k);
+    p.CFrame = cf.mul(new CFrame(src.Position.mul(k))).mul(src.CFrame.Rotation);
+    const tint = tints?.[src.Name];
+    const sa = p.FindFirstChildOfClass('SurfaceAppearance');
+    if (tint && sa) sa.Color = tint;
+    p.Parent = parent;
+    out.push(p);
+  }
+  return out;
 }

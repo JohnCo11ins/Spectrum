@@ -439,6 +439,124 @@ def brick(name, base, rows=16, per_row=6, seed=101, mortar=rgb('b3aa98')):
     rough = 0.88 + 0.05 * mort
     save(name, c, normal_from_height(blur(h, 1), 6.0), rough)
 
+# ------------------------------------------------------------------ trees and plants (phase 7)
+def bark(name, base, seed=191):
+    """Stylised bark: long vertical ridges that split and rejoin, deep dark furrows between,
+    lighter worn tops, a few lichen flecks."""
+    ridge = stretched(14, 2, seed, 4)
+    fine = stretched(40, 5, seed + 1, 3)
+    h = np.clip((ridge - 0.35) * 1.8 + (fine - 0.5) * 0.5, 0, 1) ** 0.8
+    c = base * (0.45 + 0.75 * h)[..., None]
+    lichen = (noise(18, seed + 2, 3) > 0.72) * (h > 0.55)
+    c = lerp(c, rgb('8c9a6a'), lichen * 0.45)
+    save(name, c, normal_from_height(blur(h, 1), 7.0), 0.92 - 0.05 * h)
+
+def _leaf_layer(seed, count, size, alpha_edge=False):
+    """Hundreds of pointed leaves at random angles, each shaded light to dark from tip to stem
+    with a midrib, layered so the ones on top are lighter. Returns colour value, height, mask."""
+    r = np.random.default_rng(seed)
+    val = np.zeros((N, N)); h = np.zeros((N, N)); m = np.zeros((N, N))
+    S = size
+    yy, xx = np.mgrid[-S:S + 1, -S:S + 1].astype(float)
+    for k in range(count):
+        cx, cy = r.random() * N, r.random() * N
+        a = r.random() * math.pi * 2
+        L = S * (0.6 + 0.4 * r.random())
+        u = (xx * math.cos(a) + yy * math.sin(a)) / L          # along the leaf, -1..1
+        v = (-xx * math.sin(a) + yy * math.cos(a)) / L
+        width = 0.42 * np.sqrt(np.clip(1 - u * u, 0, 1)) * (1 - 0.25 * u)
+        inside = (np.abs(v) < width) & (np.abs(u) < 1)
+        depth = k / count
+        shade = 0.55 + 0.35 * depth + 0.15 * (u * 0.5) - 0.25 * (np.abs(v) < 0.03)
+        hh = 0.3 + 0.7 * depth + 0.2 * (1 - np.abs(v) / np.maximum(width, 1e-3))
+        ix = (np.arange(-S, S + 1) + int(cx)) % N
+        iy = (np.arange(-S, S + 1) + int(cy)) % N
+        sub = np.ix_(iy, ix)
+        val[sub] = np.where(inside, shade + 0.1 * (r.random() - 0.5), val[sub])
+        h[sub] = np.where(inside, hh, h[sub])
+        m[sub] = np.where(inside, 1, m[sub])
+    return val, h, m
+
+def leaves(name, seed=201):
+    """Leaf clumps for tree crowns and hedges: dense overlapping leaves, painted pale green-grey
+    so the season's colour (a tint in the game) carries the hue."""
+    val, h, m = _leaf_layer(seed, 2600, 34)
+    gaps = 1 - m
+    v = np.where(m > 0, val, 0.25)
+    tone = noise(5, seed + 3, 2)
+    c = np.stack([v * 0.9, v * 1.0, v * 0.82], -1) * (0.9 + 0.2 * tone[..., None])
+    c = lerp(c, rgb('3a4a30') * 0.6, gaps * 0.8)
+    save(name, c, normal_from_height(blur(h, 1), 5.0), 0.8 - 0.1 * m)
+
+def leafcard(name, seed=211):
+    """Loose leaf sprays for the edges of crowns: separate leaves on transparent ground."""
+    val, h, m = _leaf_layer(seed, 900, 40)
+    edge = noise(4, seed + 1, 2)
+    m = m * (edge > 0.25)
+    c = np.stack([val * 0.9, val, val * 0.82], -1)
+    os.makedirs(OUT, exist_ok=True)
+    write_png(os.path.join(OUT, f'{name}_color.png'), c)
+    write_png(os.path.join(OUT, f'{name}_alpha.png'), np.repeat(m[..., None], 3, -1))
+    write_png(os.path.join(OUT, f'{name}_normal.png'), normal_from_height(blur(h, 1), 5.0))
+    write_png(os.path.join(OUT, f'{name}_rough.png'), np.full((N, N, 3), 0.75))
+    print('wrote', name)
+
+def snow(name, seed=221):
+    """Soft packed snow: gentle lumps, blue in the hollows, a few glints."""
+    h = noise(8, seed, 4)
+    c = lerp(rgb('c9d6e6'), rgb('fafcff'), np.clip(h * 1.4 - 0.1, 0, 1))
+    glint = noise(200, seed + 1, 1) > 0.97
+    c = lerp(c, np.array([1.0, 1.0, 1.0]), glint * 0.8)
+    save(name, c, normal_from_height(blur(h, 2), 3.0), 0.85 - 0.3 * glint)
+
+def fruit(name, base, seed=231):
+    """Waxy fruit skin: soft streaks of colour, a lighter blush, small pale speckles."""
+    streak = stretched(30, 3, seed, 3)
+    c = base * (0.8 + 0.35 * streak)[..., None]
+    c = lerp(c, rgb('e8c040'), (noise(4, seed + 1, 2) > 0.7) * 0.35)
+    speck = noise(160, seed + 2, 1) > 0.93
+    c = lerp(c, rgb('f0e0b0'), speck * 0.4)
+    save(name, c, normal_from_height(streak * 0.2, 1.0), 0.45 + 0.1 * streak)
+
+def wheatcard(name, seed=251):
+    """A strip of wheat seen side on, for crossed cards: stalks of varying height with plump
+    bearded heads, thicker blades low down, on a transparent ground. Pale, for tinting."""
+    r = np.random.default_rng(seed)
+    a = np.zeros((N, N)); val = np.zeros((N, N))
+    def dot(x, y, rad, v):
+        x0, x1 = int(max(x - rad, 0)), int(min(x + rad + 1, N)); y0, y1 = int(max(y - rad, 0)), int(min(y + rad + 1, N))
+        if x1 <= x0 or y1 <= y0: return
+        yy, xx = np.mgrid[y0:y1, x0:x1]
+        m = (xx - x) ** 2 + (y - yy) ** 2 <= rad * rad
+        a[y0:y1, x0:x1] = np.maximum(a[y0:y1, x0:x1], m)
+        val[y0:y1, x0:x1] = np.where(m, v, val[y0:y1, x0:x1])
+    # Blades low down.
+    for k in range(140):
+        x = r.random() * N; h = N * r.uniform(0.15, 0.4); lean = r.uniform(-0.25, 0.25)
+        for t in np.linspace(0, 1, 60):
+            dot((x + lean * h * t * t) % N, N - 1 - h * t, 5 * (1 - t) + 1, 0.55 + 0.2 * t)
+    # Stalks and heads.
+    for k in range(42):
+        x = r.random() * N; h = N * r.uniform(0.62, 0.9); lean = r.uniform(-0.08, 0.08)
+        tone = r.uniform(0.75, 1.0)
+        for t in np.linspace(0, 1, 160):
+            dot((x + lean * h * t) % N, N - 1 - h * t, 3, 0.7 * tone)
+        hx, hy = (x + lean * h) % N, N - 1 - h
+        for g in range(9):
+            for side in (-1, 1):
+                gy = hy + 8 - g * 10
+                dot((hx + side * 5) % N, gy, 6, tone * (0.95 - 0.15 * (side > 0)))
+            if g % 2 == 0:
+                for t in np.linspace(0, 1, 18):
+                    dot((hx + 9 * t * (1 if g % 4 else -1)) % N, hy + 4 - g * 10 - 26 * t, 1, tone)
+    c = np.stack([val * 1.0, val * 0.95, val * 0.8], -1)
+    os.makedirs(OUT, exist_ok=True)
+    write_png(os.path.join(OUT, f'{name}_color.png'), c)
+    write_png(os.path.join(OUT, f'{name}_alpha.png'), np.repeat(a[..., None], 3, -1))
+    write_png(os.path.join(OUT, f'{name}_normal.png'), np.full((N, N, 3), (0.5, 0.5, 1.0)))
+    write_png(os.path.join(OUT, f'{name}_rough.png'), np.full((N, N, 3), 0.85))
+    print('wrote', name)
+
 LIBRARY = {
     'grime': lambda: grime('grime'),
     'barn_red': lambda: boards('barn_red', rgb('8a2a20'), 8, seed=1, paint_wear=0.3),
@@ -464,6 +582,13 @@ LIBRARY = {
     'canvas_red': lambda: canvas('canvas_red', rgb('b8352e'), seed=99),
     'velvet': lambda: canvas('velvet', rgb('8c1c24'), seed=97),
     'brick': lambda: brick('brick', rgb('8e4636')),
+    'bark': lambda: bark('bark', rgb('6b5a48')),
+    'leaves': lambda: leaves('leaves'),
+    'leafcard': lambda: leafcard('leafcard'),
+    'snow': lambda: snow('snow'),
+    'apple': lambda: fruit('apple', rgb('b8282a')),
+    'wheatcard': lambda: wheatcard('wheatcard'),
+    'pumpkin': lambda: fruit('pumpkin', rgb('e07a1e'), seed=241),
     'boards_white': lambda: boards('boards_white', rgb('ebe5d8'), 8, seed=4, paint_wear=0.28),
 }
 
