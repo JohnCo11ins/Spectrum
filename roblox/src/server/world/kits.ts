@@ -768,6 +768,9 @@ export function greenhouse(b: Builder): void {
   const knee = 2;
   const frame = K.white;
   const brick = Color3.fromRGB(150, 76, 60);
+  // The frame, walls and benches are the shell a ready-made greenhouse replaces; the glass
+  // (which breaks when shot), the pots and plants and the lamp stay the kit's (dress.ts).
+  b.shell = true;
   b.part(new Vector3(w + 1, 1, d + 1), new CFrame(0, 0, 0), K.stone, Enum.Material.Concrete);
   // A low brick wall all round (the front left open for the door): sides between the ends.
   for (const side of [-1, 1]) b.part(new Vector3(0.6, knee - 0.5, d - 0.6), new CFrame((side * w) / 2, 0.5 + (knee - 0.5) / 2, 0), brick, Enum.Material.Brick);
@@ -778,13 +781,19 @@ export function greenhouse(b: Builder): void {
   const gy = knee + glassH / 2;
   for (const side of [-1, 1]) {
     for (let z = -d / 2; z <= d / 2 + 0.01; z += 6) b.part(new Vector3(0.5, h - 0.5, 0.5), new CFrame((side * w) / 2, 0.5 + (h - 0.5) / 2, z), frame, Enum.Material.Metal);
-    for (let z = -d / 2 + 3; z < d / 2; z += 6) window(b, new Vector3(0.2, glassH, 5.6), new CFrame((side * w) / 2, gy, z), true, false);
+    for (let z = -d / 2 + 3; z < d / 2; z += 6) {
+      b.shell = false;
+      window(b, new Vector3(0.2, glassH, 5.6), new CFrame((side * w) / 2, gy, z), true, false);
+      b.shell = true;
+    }
   }
   for (const face of [-1, 1]) {
     for (const x of [-3, 3]) b.part(new Vector3(0.5, h - 0.5, 0.5), new CFrame(x, 0.5 + (h - 0.5) / 2, (face * d) / 2), frame, Enum.Material.Metal);
     for (const x of [-6, 0, 6]) {
       if (face < 0 && x === 0) continue; // the doorway
+      b.shell = false;
       window(b, new Vector3(5.6, glassH, 0.2), new CFrame(x, gy, (face * d) / 2), true, false);
+      b.shell = true;
     }
     b.part(new Vector3(w + 0.5, 0.5, 0.5), new CFrame(0, h + 0.25, (face * d) / 2), frame, Enum.Material.Metal);
   }
@@ -793,13 +802,18 @@ export function greenhouse(b: Builder): void {
   // gables framed in white.
   const rise = 5.2;
   const profile: P2[] = [[w / 2, h + 0.5], [0, h + 0.5 + rise], [-w / 2, h + 0.5]];
-  for (const roof of boardRoof(b, new CFrame(), profile, -d / 2, d / 2, 0.2, 0.5, 0.4, K.glass, Enum.Material.Glass)) {
+  b.shell = false;
+  const roofs = boardRoof(b, new CFrame(), profile, -d / 2, d / 2, 0.2, 0.5, 0.4, K.glass, Enum.Material.Glass);
+  b.shell = true;
+  for (const roof of roofs) {
     pane(roof);
     const onRoof = b.origin.Inverse().mul(roof.CFrame);
     for (let z = -d / 2; z <= d / 2 + 0.01; z += 6) ghost(b.part(new Vector3(roof.Size.X, 0.15, 0.3), onRoof.mul(new CFrame(0, 0.17, z)), frame, Enum.Material.Metal));
   }
   for (const face of [-1, 1]) {
+    b.shell = false;
     for (const g of gableFill(b, new CFrame(), [[w / 2, h + 0.5], [0, h + 0.5 + rise]], (face * d) / 2, 0.2, K.glass, Enum.Material.Glass)) pane(g);
+    b.shell = true;
     rakeTrim(b, new CFrame(), profile, (face * d) / 2, 0.4, 0.35, frame);
     ghost(b.part(new Vector3(0.3, rise, 0.35), new CFrame(0, h + 0.5 + rise / 2, (face * d) / 2), frame, Enum.Material.Metal));
   }
@@ -808,12 +822,15 @@ export function greenhouse(b: Builder): void {
   for (const side of [-1, 1]) {
     b.part(new Vector3(4, 0.5, d - 6), new CFrame(side * (w / 2 - 3), 3.5, 0), C.wood, Enum.Material.WoodPlanks);
     for (const z of [-(d / 2 - 5), d / 2 - 5]) ghost(b.part(new Vector3(3.6, 2.75, 0.4), new CFrame(side * (w / 2 - 3), 0.5 + 2.75 / 2, z), C.darkWood, Enum.Material.Wood));
+    b.shell = false;
     for (let z = -d / 2 + 5; z < d / 2 - 4; z += 3) {
       ghost(b.part(new Vector3(1.4, 1.2, 1.4), new CFrame(side * (w / 2 - 3), 4.3, z), Color3.fromRGB(190, 100, 60), Enum.Material.Concrete));
       ghost(b.part(new Vector3(2, 2, 2), new CFrame(side * (w / 2 - 3), 5.6, z), C.leaf2, Enum.Material.Grass, 'Ball'));
     }
+    b.shell = true;
   }
   // A lamp hung from the ridge.
+  b.shell = false;
   ghost(b.part(new Vector3(0.15, 2.9, 0.15), new CFrame(0, h + 4.3, 0), C.tyre, Enum.Material.Metal));
   lamp(b, new CFrame(0, h + 2.4, 0), 26, new Vector3(1, 1, 1));
 }

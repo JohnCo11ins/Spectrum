@@ -193,7 +193,10 @@ export function buildProps(plan: FarmPlan): Folder {
       farmhouse(new Builder(model, b.origin, 1), plan.seed);
       dress(model, 'farmhouse', b.origin, 1, { walls: farmhouseWall(plan.seed), paint: SHUTTER_BLUE });
       farLod(model);
-    } else if (p.kind === 'greenhouse') greenhouse(new Builder(model, b.origin, 1));
+    } else if (p.kind === 'greenhouse') {
+      greenhouse(new Builder(model, b.origin, 1));
+      dress(model, 'greenhouse', b.origin);
+    }
     else if (p.kind === 'scarecrow') {
       // Scarecrows stand in the crop, on the ground where they are rather than the lowest corner.
       scarecrow(new Builder(model, new CFrame(p.x, heightAt(plan, p.x, p.z) - 0.6, p.z).mul(CFrame.Angles(0, p.yaw, 0)), 1), v, index);
