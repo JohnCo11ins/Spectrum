@@ -4,6 +4,7 @@ import { TREE, fieldPoint, heightAt, waterLevel, type Biome, type FarmPlan, type
 import { Rng } from 'shared/rng';
 import { Builder, C, UP, ovalBall } from './builder';
 import { breakable } from './kits';
+import { hideShell, placeArt } from './dress';
 import { terrainExtent } from './terrain';
 
 /**
@@ -444,12 +445,16 @@ function buildPond(parent: Instance, plan: FarmPlan, season: Season): void {
   const boatAt = start.sub(dir.mul(length - 4)).add(outward.RightVector.mul(7)).sub(new Vector3(0, 1.4, 0));
   const boat = CFrame.lookAt(boatAt, boatAt.sub(dir)).mul(CFrame.Angles(0, 0.3, 0));
   const hull = Color3.fromRGB(70, 110, 150);
+  const before = new Set(m.GetChildren());
   flat(new Vector3(4.4, 0.4, 10), boat, C.wood, Enum.Material.WoodPlanks);
   for (const side of [-1, 1]) flat(new Vector3(0.4, 1.6, 10), boat.mul(new CFrame(side * 2.2, 0.8, 0)), hull, Enum.Material.WoodPlanks);
   flat(new Vector3(4.4, 1.6, 0.4), boat.mul(new CFrame(0, 0.8, 5)), hull, Enum.Material.WoodPlanks);
   flat(new Vector3(4.8, 1.6, 2.6), boat.mul(new CFrame(0, 0.8, -6.2)).mul(CFrame.Angles(0, math.pi, 0)), hull, Enum.Material.WoodPlanks);
   flat(new Vector3(4.4, 0.4, 1.4), boat.mul(new CFrame(0, 1, 0)), C.wood, Enum.Material.WoodPlanks);
   plain(flat(new Vector3(0.3, 0.3, 7), boat.mul(new CFrame(1.6, 1.4, 1)).mul(CFrame.Angles(0, 0.2, 0.1)), C.darkWood, Enum.Material.Wood));
+  // The ready-made clinker rowboat, once uploaded; the blocks stay as its unseen collision.
+  const boatParts = m.GetChildren().filter((c): c is BasePart => !before.has(c) && c.IsA('BasePart'));
+  if (placeArt(m, 'rowboat', boat.mul(new CFrame(0, -0.2, 0)), { paint: hull })) hideShell(boatParts);
 }
 
 function buildBridge(parent: Instance, plan: FarmPlan, p: Prop): void {

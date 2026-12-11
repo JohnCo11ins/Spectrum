@@ -21,7 +21,7 @@ TILE = {
     'shingle_wood': (12.0, 12.0), 'grime': (1.0, 1.0), 'fieldstone': (8.0, 8.0), 'iron': (4.0, 4.0), 'glass': (8.0, 8.0),
     'straw': (6.0, 6.0), 'brass': (4.0, 4.0),
     'galv': (8.0, 8.0), 'sheet_steel': (8.0, 8.0), 'concrete': (10.0, 10.0), 'plate': (6.0, 6.0), 'rust': (12.0, 46.0),
-    'clapboard_white': (8.0, 8.0), 'timber_dark': (6.0, 6.0), 'canvas': (8.0, 8.0), 'brick': (4.0, 4.0), 'walls': (8.0, 8.0), 'boards_white': (10.0, 10.0), 'team': (10.0, 10.0), 'teamtrim': (6.0, 6.0), 'burlap': (1.8, 1.8), 'velvet': (3.0, 3.0), 'straw': (5.0, 5.0), 'canvas_red': (8.0, 8.0), 'paint_metal': (6.0, 6.0), 'body': (6.0, 6.0), 'hub': (6.0, 6.0), 'rubber': (4.0, 4.0), 'paint': (6.0, 6.0),
+    'clapboard_white': (8.0, 8.0), 'timber_dark': (6.0, 6.0), 'canvas': (8.0, 8.0), 'brick': (4.0, 4.0), 'walls': (8.0, 8.0), 'boards_white': (10.0, 10.0), 'team': (10.0, 10.0), 'teamtrim': (6.0, 6.0), 'burlap': (1.8, 1.8), 'velvet': (3.0, 3.0), 'straw': (5.0, 5.0), 'canvas_red': (8.0, 8.0), 'paint_metal': (6.0, 6.0), 'body': (6.0, 6.0), 'hub': (6.0, 6.0), 'wing': (8.0, 8.0), 'rubber': (4.0, 4.0), 'paint': (6.0, 6.0),
 }
 
 def ring(r0, r1, y0, y1, mat, verts=48, at=(0, 0)):

@@ -1,4 +1,4 @@
-import { CollectionService, Lighting, Players, RunService, SoundService, TweenService, Workspace } from '@rbxts/services';
+import { CollectionService, Lighting, Players, ReplicatedStorage, RunService, SoundService, TweenService, Workspace } from '@rbxts/services';
 import { TIER_RGB } from 'shared/loot';
 import { fxScale } from '../fxbudget';
 import { FX } from '../fxstyle';
@@ -57,6 +57,36 @@ function buildPlane(): Plane {
   // Red stripe down the side.
   for (const x of [-2.02, 2.02]) add(new Vector3(0.1, 0.8, 16), new CFrame(x, 0.4, 0), red);
   const prop = add(new Vector3(0.4, 11, 0.9), new CFrame(0, 0, -12.3), Color3.fromRGB(60, 45, 35), Enum.Material.Wood);
+  prop.SetAttribute('Spin', true);
+  // The ready-made biplane and propeller, once uploaded: they take the place of the blocks
+  // (the root stays, unseen, as the anchor everything is placed from).
+  const lib = ReplicatedStorage.FindFirstChild('Props');
+  const art = lib?.FindFirstChild('biplane');
+  const propArt = lib?.FindFirstChild('biplaneprop');
+  if (art?.IsA('Model') && propArt?.IsA('Model')) {
+    for (const [p] of parts) p.Destroy();
+    parts.clear();
+    root.Transparency = 1;
+    const tint: Record<string, Color3> = { body: yellow, wing: yellow, hub: red };
+    const copy = (src: Model, base: CFrame, spin: boolean) => {
+      for (const d of src.GetDescendants()) {
+        if (!d.IsA('BasePart')) continue;
+        const c = d.Clone();
+        c.Anchored = true;
+        c.CanCollide = false;
+        c.CanQuery = false;
+        c.CastShadow = true;
+        const sa = c.FindFirstChildOfClass('SurfaceAppearance');
+        const t = tint[c.Name];
+        if (sa && t) sa.Color = t;
+        if (spin) c.SetAttribute('Spin', true);
+        c.Parent = model;
+        parts.push([c, base.mul(src.GetPivot().ToObjectSpace(d.CFrame))]);
+      }
+    };
+    copy(art, new CFrame(), false);
+    copy(propArt, new CFrame(0, 0, -12.3), true);
+  }
   model.PrimaryPart = root;
   root.SetAttribute('Pieces', parts.size());
   model.Parent = Workspace;
@@ -88,7 +118,10 @@ function placePlane(p: Plane, cf: CFrame, spin: number): void {
     if (!c.IsA('BasePart') || c === p.root) continue;
     const off = c.GetAttribute('Offset');
     if (!typeIs(off, 'CFrame')) continue;
-    c.CFrame = cf.mul(off).mul(c === p.prop ? CFrame.Angles(0, 0, spin) : new CFrame());
+    // Spinning pieces turn about the propeller's hub, 12.3 studs ahead of the root.
+    c.CFrame = c.GetAttribute('Spin') === true
+      ? cf.mul(new CFrame(0, 0, -12.3)).mul(CFrame.Angles(0, 0, spin)).mul(new CFrame(0, 0, 12.3)).mul(off)
+      : cf.mul(off);
   }
 }
 
