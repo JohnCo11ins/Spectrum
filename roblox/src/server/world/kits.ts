@@ -540,6 +540,9 @@ export function silo(b: Builder, seed: number): void {
 
 export function coop(b: Builder, team: number): void {
   const col = team >= 0 ? TEAM_COLORS[team] : C.barnRed;
+  // The shell a ready-made coop replaces, tinted to the team (dress.ts): all but the lamp, the
+  // swinging flag, the glowing pad and its straw.
+  b.shell = true;
   // The coop itself, raised on legs behind the pad, with a board roof over gables in its colour.
   b.part(new Vector3(22, 11, 16), new CFrame(0, 8.5, 18), col, Enum.Material.WoodPlanks);
   const profile: P2[] = [[11, 14], [0, 20.5], [-11, 14]];
@@ -561,7 +564,9 @@ export function coop(b: Builder, team: number): void {
   }
   b.part(new Vector3(15.6, 1.4, 4.8), new CFrame(13.3, 9.7, 18).mul(CFrame.Angles(0, -math.pi / 2, 0)), C.roof, Enum.Material.Slate, 'Wedge');
   framedWindow(b, new CFrame(-6, 10, 9.85), 4.4, 2.8, false);
+  b.shell = false;
   lamp(b, new CFrame(6, 12.4, 9.5), 24, new Vector3(1, 1.3, 1));
+  b.shell = true;
   // A wire run on one side, closed back to the coop at both ends.
   for (let i = 0; i <= 3; i++) b.part(new Vector3(0.5, 5, 0.5), new CFrame(-11 - 8, 2.5, 10 + i * 5.3), C.wood, Enum.Material.Wood);
   for (const y of [1.5, 4.5]) {
@@ -571,15 +576,18 @@ export function coop(b: Builder, team: number): void {
   // The team's flag on a tall pole beside the pad.
   b.part(new Vector3(0.6, 26, 0.6), new CFrame(-9, 13, 2), C.metal, Enum.Material.Metal);
   b.part(new Vector3(1.2, 1.2, 1.2), new CFrame(-9, 26.4, 2), C.gold, Enum.Material.Metal, 'Ball');
+  b.shell = false;
   const flag = ghost(b.part(new Vector3(0.2, 5, 8), new CFrame(-9, 23, 6.2), col, Enum.Material.Fabric));
   flag.Name = 'TeamFlag';
   flag.SetAttribute('Hinge', b.origin.mul(new CFrame(new Vector3(-9, 23, 2).mul(b.s))));
   CollectionService.AddTag(flag, 'Flag');
   const emblem = ghost(b.part(new Vector3(0.25, 2, 2), new CFrame(-9.05, 23, 6.2).mul(UP), C.gold, Enum.Material.SmoothPlastic, 'Ball'));
   weld(flag, emblem);
+  b.shell = true;
   // The golden egg's pad, at the plan's flag base (origin); the egg itself is the match's.
   b.part(new Vector3(0.8, 16, 16), new CFrame(0, 0.4, 0).mul(UP), K.stone, Enum.Material.Cobblestone, 'Cylinder');
   b.part(new Vector3(0.4, 15, 15), new CFrame(0, 0.85, 0).mul(UP), C.gold, Enum.Material.Metal, 'Cylinder');
+  b.shell = false;
   const pad = b.part(new Vector3(1.2, 13, 13), new CFrame(0, 0.6, 0).mul(UP), C.gold, Enum.Material.Neon, 'Cylinder');
   pad.Transparency = 0.35;
   CollectionService.AddTag(pad, 'EggBase');
@@ -588,6 +596,7 @@ export function coop(b: Builder, team: number): void {
     const a = (i / 8) * math.pi * 2;
     hay(ghost(b.part(new Vector3(3, 0.8, 1.4), new CFrame(math.cos(a) * 3.2, 1.3, math.sin(a) * 3.2).mul(CFrame.Angles(0, -a, 0.2)), C.hay, Enum.Material.Fabric)));
   }
+  b.shell = false;
 }
 
 // ---------------------------------------------------------------- windmill (6.05)

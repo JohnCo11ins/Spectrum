@@ -17,8 +17,8 @@ sc = bpy.context.scene
 data = json.load(open(os.path.join(OUT, f'{name}.json')))
 lo = Vector((1e9,) * 3); hi = Vector((-1e9,) * 3)
 
-ALIAS = {"walls": "clapboard_white", "paint": "trim_white"}
-TINT = {"walls": (0.94, 0.89, 0.75), "paint": (0.31, 0.47, 0.67)}
+ALIAS = {"walls": "clapboard_white", "paint": "trim_white", "team": "boards_white"}
+TINT = {"walls": (0.94, 0.89, 0.75), "paint": (0.31, 0.47, 0.67), "team": (0.25, 0.42, 0.85)}
 def material(m):
     m = m[:-2] if m.endswith("_s") else m
     tint = TINT.get(m); m = ALIAS.get(m, m)

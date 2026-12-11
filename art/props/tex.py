@@ -384,6 +384,7 @@ LIBRARY = {
     'timber_dark': lambda: boards('timber_dark', rgb('4d3828'), 3, gap=0.004, seed=97),
     'canvas': lambda: canvas('canvas', rgb('ddd0b0')),
     'brick': lambda: brick('brick', rgb('8e4636')),
+    'boards_white': lambda: boards('boards_white', rgb('ebe5d8'), 8, seed=4, paint_wear=0.28),
 }
 
 if __name__ == '__main__':

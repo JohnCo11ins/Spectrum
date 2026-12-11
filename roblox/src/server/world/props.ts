@@ -172,6 +172,7 @@ export function buildProps(plan: FarmPlan): Folder {
       farLod(model);
     } else if (p.kind === 'coop') {
       coop(b, coopTeam);
+      dress(model, 'coop', b.origin, b.s, { team: TEAM_COLORS[coopTeam] ?? C.barnRed });
       model.SetAttribute('Team', coopTeam);
       coopTeam++;
     } else if (p.kind === 'haystack') {
