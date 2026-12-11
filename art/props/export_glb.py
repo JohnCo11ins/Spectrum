@@ -32,7 +32,7 @@ def pbr(m):
     nt.links.new(r.outputs['Color'], sep.inputs['Color'])
     nt.links.new(sep.outputs['Red'], b.inputs['Roughness'])
     b.inputs['Metallic'].default_value = 0.0
-    if m in ('grime', 'rust', 'leafcard', 'wheatcard'):
+    if m in ('grime', 'rust', 'leafcard', 'wheatcard', 'birdwing', 'butterfly', 'beefx'):
         al = tex(f'{m}_alpha.png', False); nt.links.new(al.outputs['Color'], b.inputs['Alpha'])
         mat.blend_method = 'BLEND' if hasattr(mat, 'blend_method') else None
     return mat

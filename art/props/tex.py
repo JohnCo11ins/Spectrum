@@ -571,6 +571,134 @@ def rock(name, base, seed=261):
     c = lerp(c, rgb('a6a874'), lichen * 0.35)
     save(name, c, normal_from_height(blur(h, 1), 5.0), 0.9 - 0.05 * tone)
 
+def _alpha_save(name, c, a, h, rough=0.7):
+    os.makedirs(OUT, exist_ok=True)
+    write_png(os.path.join(OUT, f'{name}_color.png'), c)
+    write_png(os.path.join(OUT, f'{name}_alpha.png'), np.repeat(np.clip(a, 0, 1)[..., None], 3, -1))
+    write_png(os.path.join(OUT, f'{name}_normal.png'), normal_from_height(blur(h, 1), 3.0))
+    write_png(os.path.join(OUT, f'{name}_rough.png'), np.full((N, N, 3), rough))
+    print('wrote', name)
+
+def wool(name, seed=271):
+    """Fleece: packed curly locks, each a soft bump lit on top with a dark crease round it.
+    Near white, so the game tints it for black sheep."""
+    r = np.random.default_rng(seed)
+    h = np.zeros((N, N))
+    S = 26
+    yy, xx = np.mgrid[-S:S + 1, -S:S + 1].astype(float)
+    for k in range(2600):
+        cx, cy = r.random() * N, r.random() * N
+        rad = S * (0.55 + 0.45 * r.random())
+        d = np.sqrt(xx * xx + yy * yy) / rad
+        a = np.arctan2(yy, xx)
+        curl = 0.12 * np.sin(a * 3 + d * 9 + r.random() * 6)
+        bump = np.clip(1 - d + curl, 0, 1) ** 0.7
+        ix = (np.arange(-S, S + 1) + int(cx)) % N
+        iy = (np.arange(-S, S + 1) + int(cy)) % N
+        sub = np.ix_(iy, ix)
+        h[sub] = np.maximum(h[sub], bump * (0.6 + 0.4 * r.random()))
+    tone = noise(6, seed + 1, 2)
+    v = 0.62 + 0.38 * h - 0.08 * (tone - 0.5)
+    c = lerp(rgb('8a8070'), rgb('fbf8ef'), np.clip(v, 0, 1)[..., None] ** 1.3)
+    save(name, c, normal_from_height(blur(h, 1), 6.0), 0.95 - 0.05 * h)
+
+def hide(name, base, seed=281):
+    """Short animal hair: fine streaks running one way, soft patches, a little sheen."""
+    hair = stretched(300, 18, seed, 2)
+    patch = noise(5, seed + 1, 3)
+    h = 0.6 * hair + 0.4 * patch
+    c = base * (0.82 + 0.25 * (hair - 0.5) + 0.25 * (patch - 0.5))[..., None]
+    save(name, c, normal_from_height(blur(hair, 1) * 0.6, 2.5), 0.7 - 0.15 * hair)
+
+def feather(name, seed=291):
+    """Body feathers: overlapping rounded scales in offset rows, each with a pale edge, a shaft
+    and fine barbs. Near white for tinting (white farm ducks, brown hens, green heads)."""
+    rows, per = 24, 18
+    y = np.linspace(0, rows, N, endpoint=False)[:, None]
+    x = np.linspace(0, per, N, endpoint=False)[None, :]
+    row = np.floor(y)
+    xs = x + 0.5 * (row % 2)
+    fx = xs - np.floor(xs) - 0.5
+    fy = y - row
+    # Each feather's rounded lower edge; the next row overlaps its top.
+    edge = np.sqrt(fx * fx * 1.6 + (fy - 0.15) ** 2)
+    rim = np.clip((edge - 0.42) * 12, 0, 1)
+    barbs = 0.5 + 0.5 * np.sin((fx * 60) + fy * 8)
+    shaft = np.abs(fx) < 0.03
+    h = (1 - fy) * 0.7 + 0.15 * barbs - 0.3 * rim
+    v = 0.78 + 0.15 * (1 - fy) + 0.06 * barbs - 0.25 * rim + 0.08 * shaft
+    tone = noise(5, seed, 2)
+    c = lerp(rgb('9a948a'), rgb('fdfbf6'), np.clip(v + 0.08 * (tone - 0.5), 0, 1)[..., None])
+    save(name, c, normal_from_height(blur(h, 1), 4.0), np.broadcast_to(0.75 - 0.1 * (1 - fy), (N, N)).copy())
+
+def horn(name, base, seed=301):
+    """Horn, hoof and bill: growth rings across, faint streaks along, waxy."""
+    rings = stretched(4, 120, seed, 2)
+    streak = stretched(80, 4, seed + 1, 2)
+    h = 0.6 * rings + 0.4 * streak
+    c = base * (0.8 + 0.25 * (rings - 0.5) + 0.15 * (streak - 0.5))[..., None]
+    save(name, c, normal_from_height(blur(h, 1), 2.0), 0.4 + 0.15 * rings)
+
+def birdwing(name, seed=321):
+    """A spread wing seen from above on transparent ground: long primaries fanned at the tip,
+    secondaries along the trailing edge, covert rows near the shoulder. U runs shoulder (0) to
+    tip (1), V leading edge (0) to trailing edge (1). Mid grey for tinting."""
+    yy, xx = np.mgrid[0:N, 0:N] / N
+    u, v = xx, yy
+    a = np.zeros((N, N)); val = np.zeros((N, N)) + 0.5; h = np.zeros((N, N))
+    # Outline: a leading edge that sweeps back, the trailing edge scalloped by feather tips.
+    lead = 0.12 + 0.18 * u ** 2
+    nf = 11
+    k = np.floor(u * nf)
+    fu = u * nf - k
+    tip = 0.62 + 0.22 * (1 - (u - 0.55) ** 2 * 3) - 0.07 * (fu - 0.5) ** 2 * 4
+    tip = np.where(u > 0.75, tip - (u - 0.75) * 1.6 * (0.5 + 0.5 * np.cos(fu * math.pi * 2)), tip)
+    inside = (v > lead) & (v < tip) & (u < 0.98) & (u > 0.01)
+    a = inside.astype(float)
+    t = np.clip((v - lead) / np.maximum(tip - lead, 1e-3), 0, 1)
+    shaft = np.abs(fu - 0.5) < 0.04
+    covert = t < 0.35
+    val = 0.45 + 0.25 * (1 - t) - 0.18 * (np.abs(fu - 0.5) > 0.45) + 0.1 * shaft
+    val = np.where(covert, 0.62 + 0.08 * np.sin(u * 70 + t * 20), val)
+    h = (1 - t) * 0.5 + 0.2 * shaft
+    c = np.repeat(np.clip(val, 0, 1)[..., None], 3, -1)
+    _alpha_save(name, c, a, h)
+
+def butterfly(name, seed=331):
+    """One butterfly wing pair half (fore and hind wing) on transparent ground, hinge at U 0:
+    a dark rim with pale spots, a light field to take the game's tint, veins running out."""
+    yy, xx = np.mgrid[0:N, 0:N] / N
+    x, y = xx, yy - 0.5
+    fore = ((x / 0.95) ** 2 + ((y + 0.12) / 0.42) ** 2 < 1) & (y < 0.08)
+    hind = (((x - 0.02) / 0.7) ** 2 + ((y - 0.18) / 0.32) ** 2 < 1) & (y > -0.05)
+    a = (fore | hind) & (x > 0.0)
+    r = np.sqrt(x ** 2 + y ** 2)
+    ang = np.arctan2(y, x)
+    veins = np.abs(np.sin(ang * 9)) < 0.08
+    rim = ~(((x / 0.8) ** 2 + ((y + 0.1) / 0.34) ** 2 < 1) & (y < 0.06)) & ~((((x - 0.02) / 0.56) ** 2 + ((y - 0.17) / 0.24) ** 2 < 1) & (y > -0.04))
+    val = np.where(rim, 0.12, 0.92) - 0.25 * veins * (~rim)
+    spots = np.zeros((N, N), bool)
+    for t in np.linspace(-0.9, 0.9, 7):
+        sx, sy = 0.5 + 0.38 * math.cos(t), 0.5 - 0.1 + 0.33 * math.sin(t)
+        spots |= (xx - sx) ** 2 + (yy - sy) ** 2 < 0.0009
+    val = np.where(spots & rim, 0.95, val)
+    c = np.repeat(np.clip(val, 0, 1)[..., None], 3, -1)
+    _alpha_save(name, c, a.astype(float), val * 0.2, 0.5)
+
+def beefx(name, seed=341):
+    """A bee for particles, seen from above: striped yellow and black body, two pale wings."""
+    yy, xx = np.mgrid[0:N, 0:N] / N
+    x, y = xx - 0.5, yy - 0.55
+    body = (x / 0.16) ** 2 + (y / 0.3) ** 2 < 1
+    head = (x / 0.12) ** 2 + ((y + 0.33) / 0.1) ** 2 < 1
+    stripes = np.sin((y + 0.3) * 30) > 0.2
+    wings = ((np.abs(x) - 0.22) / 0.2) ** 2 + ((y + 0.12) / 0.12) ** 2 < 1
+    c = np.zeros((N, N, 3)) + rgb('d8e6f0')
+    c = np.where(body[..., None], np.where(stripes[..., None], rgb('1c1610'), rgb('f2c12e')), c)
+    c = np.where(head[..., None], rgb('1c1610'), c)
+    a = np.where(body | head, 1.0, np.where(wings, 0.55, 0.0))
+    _alpha_save(name, c, a, body * 1.0, 0.5)
+
 LIBRARY = {
     'grime': lambda: grime('grime'),
     'barn_red': lambda: boards('barn_red', rgb('8a2a20'), 8, seed=1, paint_wear=0.3),
@@ -602,6 +730,13 @@ LIBRARY = {
     'snow': lambda: snow('snow'),
     'apple': lambda: fruit('apple', rgb('b8282a')),
     'rock': lambda: rock('rock', rgb('9a968e')),
+    'wool': lambda: wool('wool'),
+    'hide': lambda: hide('hide', rgb('d8d2c8')),
+    'feather': lambda: feather('feather'),
+    'horn': lambda: horn('horn', rgb('d6c9a8')),
+    'birdwing': lambda: birdwing('birdwing'),
+    'butterfly': lambda: butterfly('butterfly'),
+    'beefx': lambda: beefx('beefx'),
     'wheatcard': lambda: wheatcard('wheatcard'),
     'pumpkin': lambda: fruit('pumpkin', rgb('e07a1e'), seed=241),
     'boards_white': lambda: boards('boards_white', rgb('ebe5d8'), 8, seed=4, paint_wear=0.28),

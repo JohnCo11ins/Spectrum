@@ -1,4 +1,4 @@
-import { CollectionService, Debris, Players, RunService, TweenService, Workspace } from '@rbxts/services';
+import { CollectionService, Debris, Players, ReplicatedStorage, RunService, TweenService, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
 import { fxScale } from './fxbudget';
 import { perf } from './perf';
@@ -549,6 +549,50 @@ function paints(kind: CritterKind, seed: number): Record<Paint, Color3> {
   return { coat, dark: coat, horn: bill, bill, eye: pupil, pupil, snout: bill, neck: seed % 3 === 0 ? Color3.fromRGB(40, 110, 60) : coat };
 }
 
+/** Which sculpted piece (art/props/animals.py, "<kind><piece>") rides on each joint. */
+const PIECES: [number, string][] = [
+  [BODY, 'body'], [NECK, 'neck'], [HEAD, 'head'], [EAR_L, 'earl'], [EAR_R, 'earr'], [TAIL, 'tail'],
+  [WING_L, 'wingl'], [WING_R, 'wingr'], [LEG0, 'leg'], [LEG0 + 1, 'leg'], [LEG0 + 2, 'leg'], [LEG0 + 3, 'leg'],
+];
+
+/** The paint a sculpted piece's material takes for this animal (black sheep, brown goats, mallards). */
+function artPaint(kind: CritterKind, piece: string, mat: string): Paint | undefined {
+  if (mat === 'rubber') return 'pupil';
+  if (mat === 'wool') return 'coat';
+  if (mat === 'horn') return kind === 'goat' ? 'horn' : kind === 'duck' ? 'bill' : 'dark';
+  if (mat === 'hide') return kind === 'sheep' || piece === 'leg' ? 'dark' : 'coat';
+  if (mat === 'feather') return piece === 'head' || piece === 'neck' ? 'neck' : 'coat';
+  return undefined;
+}
+
+/** The sculpted pieces on the joints, when uploaded; false leaves the block puppet to be built. */
+function artCritter(kind: CritterKind, rig: Rig, colors: Record<Paint, Color3>, model: Model, parts: BasePart[], offs: CFrame[], joint: number[]): boolean {
+  const lib = ReplicatedStorage.FindFirstChild('Props');
+  if (!lib || !lib.FindFirstChild(kind + 'body')) return false;
+  for (const [j, piece] of PIECES) {
+    if (j >= LEG0 && j < TAIL && j - LEG0 >= rig.hips.size()) continue;
+    const src = lib.FindFirstChild(kind + piece);
+    if (!src) continue;
+    for (const s of src.GetChildren()) {
+      if (!s.IsA('BasePart')) continue;
+      const p = s.Clone();
+      p.Anchored = true;
+      p.CanCollide = false;
+      p.CanQuery = false;
+      p.CanTouch = false;
+      p.CastShadow = piece === 'body' || piece === 'neck' || piece === 'head';
+      const paint = artPaint(kind, piece, s.Name);
+      const sa = p.FindFirstChildOfClass('SurfaceAppearance');
+      if (paint && sa) sa.Color = colors[paint];
+      p.Parent = model;
+      parts.push(p);
+      offs.push(s.CFrame);
+      joint.push(j);
+    }
+  }
+  return true;
+}
+
 function spawnCritter(kind: CritterKind, seed: number, home: Vector3, x: number, z: number): Critter {
   const rig = RIGS[kind];
   const model = new Instance('Model');
@@ -558,7 +602,8 @@ function spawnCritter(kind: CritterKind, seed: number, home: Vector3, x: number,
   const offs: CFrame[] = [];
   const joint: number[] = [];
   const fluffy = kind !== 'duck';
-  for (const [j, size, at, turn, paint, round] of rig.parts) {
+  const sculpted = artCritter(kind, rig, colors, model, parts, offs, joint);
+  if (!sculpted) for (const [j, size, at, turn, paint, round] of rig.parts) {
     const p = new Instance('Part');
     // Ball parts are always perfectly round (sized by their smallest side), so a long fleecy
     // body or an egg-shaped head is a block wearing a sphere mesh instead.

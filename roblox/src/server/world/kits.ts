@@ -1,4 +1,4 @@
-import { CollectionService } from '@rbxts/services';
+import { CollectionService, ReplicatedStorage } from '@rbxts/services';
 import { CLUTTER, FENCE } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
 import { Builder, C, UP } from './builder';
@@ -1272,13 +1272,24 @@ export function beehive(b: Builder): void {
   at.Parent = b.model.FindFirstChildWhichIsA('BasePart');
   const bees = new Instance('ParticleEmitter');
   bees.Name = 'Bees';
-  bees.Texture = 'rbxasset://textures/particles/sparkles_main.dds';
-  bees.Color = new ColorSequence(Color3.fromRGB(255, 210, 40));
-  bees.Size = new NumberSequence(0.25);
+  // A painted striped bee (art/props/tex.py beefx) once uploaded, else a yellow sparkle.
+  const beeArt = ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild('Materials')?.FindFirstChild('beefx');
+  // (Scripts can't read ColorMap, so the library build copies it onto an attribute.)
+  const beeTex = beeArt?.GetAttribute('ColorMap');
+  if (typeIs(beeTex, 'string') && beeTex !== '') {
+    bees.Texture = beeTex;
+    bees.Color = new ColorSequence(new Color3(1, 1, 1));
+    bees.Size = new NumberSequence(0.35);
+    bees.Orientation = Enum.ParticleOrientation.VelocityParallel;
+  } else {
+    bees.Texture = 'rbxasset://textures/particles/sparkles_main.dds';
+    bees.Color = new ColorSequence(Color3.fromRGB(255, 210, 40));
+    bees.Size = new NumberSequence(0.25);
+  }
   bees.Lifetime = new NumberRange(1.5, 2.5);
   bees.Speed = new NumberRange(2, 4);
   bees.SpreadAngle = new Vector2(180, 180);
-  bees.RotSpeed = new NumberRange(-200, 200);
+  if (bees.Orientation !== Enum.ParticleOrientation.VelocityParallel) bees.RotSpeed = new NumberRange(-200, 200);
   bees.Drag = 2;
   bees.Rate = 6;
   bees.Parent = at;

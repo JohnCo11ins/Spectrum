@@ -1,4 +1,4 @@
-import { Players, RunService, Workspace } from '@rbxts/services';
+import { Players, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
 import { budget, fxScale } from './fxbudget';
 import { FX } from './fxstyle';
@@ -90,6 +90,30 @@ function bit(size: Vector3, color: Color3, material: Enum.Material = Enum.Materi
   return p;
 }
 
+/**
+ * Pieces of a library model (art/props/animals.py) as loose parts with their offsets from the
+ * model's origin, tinted; undefined until it is uploaded.
+ */
+function artBits(name: string, tint?: Color3): [BasePart, CFrame][] | undefined {
+  const src = ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(name);
+  if (!src) return undefined;
+  const out: [BasePart, CFrame][] = [];
+  for (const s of src.GetChildren()) {
+    if (!s.IsA('BasePart')) continue;
+    const p = s.Clone();
+    p.Anchored = true;
+    p.CanCollide = false;
+    p.CanQuery = false;
+    p.CanTouch = false;
+    p.CastShadow = false;
+    const sa = p.FindFirstChildOfClass('SurfaceAppearance');
+    if (sa && tint && (s.Name === 'feather' || s.Name === 'birdwing' || s.Name === 'butterfly')) sa.Color = tint;
+    p.Parent = holder();
+    out.push([p, s.CFrame]);
+  }
+  return out.size() > 0 ? out : undefined;
+}
+
 function show(parts: BasePart[], alpha: number, base = 0): void {
   const tr = 1 - (1 - base) * alpha;
   for (const p of parts) p.Transparency = tr;
@@ -102,9 +126,12 @@ const FLEE = 1;
 const ARRIVE = 2;
 
 interface Bird {
-  body: Part;
-  wings: [Part, Part];
-  parts: Part[];
+  body: BasePart;
+  wings: [BasePart, BasePart];
+  parts: BasePart[];
+  /** The sculpted bird's pieces and their offsets from its body frame, and each wing's own offset. */
+  look?: [BasePart, CFrame][];
+  wingOff: [CFrame, CFrame];
   mode: number;
   home: Vector3;
   pos: Vector3;
@@ -146,10 +173,26 @@ function takeBird(at: Vector3): Bird {
   let b = spareBirds.pop();
   if (!b) {
     const dark = Color3.fromRGB(60 + math.random(0, 30), 55, 50 + math.random(0, 20));
-    const body = bit(new Vector3(0.5, 0.45, 0.9), dark);
-    const wings: [Part, Part] = [bit(new Vector3(0.9, 0.08, 0.5), dark), bit(new Vector3(0.9, 0.08, 0.5), dark)];
+    // The sculpted bird with feathered wing cards once uploaded, else blocks.
+    const look = artBits('birdbody', dark.Lerp(new Color3(1, 1, 1), 0.15));
+    const wl = look ? artBits('birdwingl', dark) : undefined;
+    const wr = look ? artBits('birdwingr', dark) : undefined;
+    let body: BasePart;
+    let wings: [BasePart, BasePart];
+    let wingOff: [CFrame, CFrame] = [new CFrame(), new CFrame()];
+    let parts: BasePart[];
+    if (look && wl && wr) {
+      body = look[0][0];
+      wings = [wl[0][0], wr[0][0]];
+      wingOff = [wl[0][1], wr[0][1]];
+      parts = [...look.map((l) => l[0]), wings[0], wings[1]];
+    } else {
+      body = bit(new Vector3(0.5, 0.45, 0.9), dark);
+      wings = [bit(new Vector3(0.9, 0.08, 0.5), dark), bit(new Vector3(0.9, 0.08, 0.5), dark)];
+      parts = [body, wings[0], wings[1]];
+    }
     b = {
-      body, wings, parts: [body, wings[0], wings[1]], mode: GROUND, home: at, pos: at, vel: Vector3.zero, yaw: 0, yawTarget: 0,
+      body, wings, parts, look: look && wl && wr ? look : undefined, wingOff, mode: GROUND, home: at, pos: at, vel: Vector3.zero, yaw: 0, yawTarget: 0,
       roll: 0, pitch: 0, flap: 0, amp: 0, t: 0, peck: 0, peckAnim: 0, hop: 0, hopFrom: at, hopTo: at, delay: 0, alpha: 0,
       seed: 0, p0: at, p1: at, p2: at, u: 0, len: 1,
     };
@@ -259,9 +302,10 @@ function bezierTangent(b: Bird, u: number): Vector3 {
 
 /** Wings hinge at the shoulders: `up` lifts them (radians), `sweep` folds them back along the body. */
 function poseBird(b: Bird, cf: CFrame, up: number, sweep: number): void {
-  b.body.CFrame = cf;
-  b.wings[0].CFrame = cf.mul(new CFrame(-0.2, 0.12, 0)).mul(CFrame.Angles(0, sweep, -up)).mul(new CFrame(-0.42, 0, 0));
-  b.wings[1].CFrame = cf.mul(new CFrame(0.2, 0.12, 0)).mul(CFrame.Angles(0, -sweep, up)).mul(new CFrame(0.42, 0, 0));
+  if (b.look) for (const [p, off] of b.look) p.CFrame = cf.mul(off);
+  else b.body.CFrame = cf;
+  b.wings[0].CFrame = cf.mul(new CFrame(-0.2, 0.12, 0)).mul(CFrame.Angles(0, sweep, -up)).mul(new CFrame(-0.42, 0, 0)).mul(b.wingOff[0]);
+  b.wings[1].CFrame = cf.mul(new CFrame(0.2, 0.12, 0)).mul(CFrame.Angles(0, -sweep, up)).mul(new CFrame(0.42, 0, 0)).mul(b.wingOff[1]);
 }
 
 /** Flapping (amp near 1) or gliding (amp near 0); the beat and the stroke ease between them. */
@@ -411,8 +455,9 @@ function stepBirds(dt: number, cam: Vector3, night: number): void {
 
 interface Fly {
   body: Part;
-  wings: [Part, Part];
-  parts: Part[];
+  wings: [BasePart, BasePart];
+  parts: BasePart[];
+  wingOff: [CFrame, CFrame];
   pos: Vector3;
   anchor: Vector3;
   yaw: number;
@@ -446,15 +491,26 @@ function takeFly(at: Vector3, floor: number): Fly {
   const c = PASTELS[math.random(0, PASTELS.size() - 1)];
   if (!f) {
     const body = bit(new Vector3(0.07, 0.07, 0.32), FLY_BODY);
-    const wings: [Part, Part] = [bit(new Vector3(0.42, 0.04, 0.36), c, Enum.Material.Neon), bit(new Vector3(0.42, 0.04, 0.36), c, Enum.Material.Neon)];
+    // Painted wing cards (dark rims, pale spots, veins) once uploaded, else glowing blocks.
+    const wl = artBits('flywingl', c);
+    const wr = wl ? artBits('flywingr', c) : undefined;
+    let wings: [BasePart, BasePart];
+    let wingOff: [CFrame, CFrame] = [new CFrame(), new CFrame()];
+    if (wl && wr) {
+      wings = [wl[0][0], wr[0][0]];
+      wingOff = [wl[0][1], wr[0][1]];
+    } else wings = [bit(new Vector3(0.42, 0.04, 0.36), c, Enum.Material.Neon), bit(new Vector3(0.42, 0.04, 0.36), c, Enum.Material.Neon)];
     f = {
-      body, wings, parts: [body, wings[0], wings[1]], pos: at, anchor: at, yaw: 0, turn: 0, roll: 0, vy: 0, seed: 0, flap: 0,
+      body, wings, wingOff, parts: [body, wings[0], wings[1]], pos: at, anchor: at, yaw: 0, turn: 0, roll: 0, vy: 0, seed: 0, flap: 0,
       amp: 1, burst: 0, floor, nextFloor: 0, height: 2.5, alpha: 0, leaving: false,
     };
   } else {
     for (const p of f.parts) p.Parent = holder();
-    f.wings[0].Color = c;
-    f.wings[1].Color = c;
+    for (const w of f.wings) {
+      w.Color = c;
+      const sa = w.FindFirstChildOfClass('SurfaceAppearance');
+      if (sa) sa.Color = c;
+    }
   }
   f.pos = at;
   f.anchor = at;
@@ -540,8 +596,8 @@ function stepButterflies(dt: number, cam: Vector3, clock: number, amount: number
     const up = (1 - f.amp) * (0.75 + 0.05 * beat) + f.amp * (-0.2 + 1.4 * beat);
     const cf = new CFrame(f.pos).mul(CFrame.Angles(0, f.yaw, 0)).mul(CFrame.Angles(f.vy * 0.08, 0, f.roll));
     f.body.CFrame = cf;
-    f.wings[0].CFrame = cf.mul(CFrame.Angles(0, 0, -up)).mul(new CFrame(-0.22, 0, 0));
-    f.wings[1].CFrame = cf.mul(CFrame.Angles(0, 0, up)).mul(new CFrame(0.22, 0, 0));
+    f.wings[0].CFrame = cf.mul(CFrame.Angles(0, 0, -up)).mul(new CFrame(-0.22, 0, 0)).mul(f.wingOff[0]);
+    f.wings[1].CFrame = cf.mul(CFrame.Angles(0, 0, up)).mul(new CFrame(0.22, 0, 0)).mul(f.wingOff[1]);
   }
   if (staying < want) {
     const a = math.random() * math.pi * 2;
