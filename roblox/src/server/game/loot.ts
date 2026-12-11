@@ -115,6 +115,9 @@ function buildChute(model: Model, top: Vector3, s: number): void {
     const len = to.sub(from).Magnitude;
     piece(chute, new Vector3(0.12, 0.12, len), CFrame.lookAt(from.add(to).div(2), to), Color3.fromRGB(230, 220, 190), Enum.Material.SmoothPlastic);
   }
+  // The ready-made canopy (cream and red gores, scalloped hem, rigging), once uploaded.
+  if (placeArt(chute, 'chute', new CFrame(top), undefined, s / 4.5))
+    for (const p of chute.GetChildren()) if (p.IsA('BasePart')) p.Destroy();
   chute.Parent = model;
 }
 

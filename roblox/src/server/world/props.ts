@@ -184,6 +184,7 @@ export function buildProps(plan: FarmPlan): Folder {
     } else if (p.kind === 'haystack') {
       if (hill) {
         hillMound(b);
+        dress(model, 'hill', b.origin, b.s);
         model.Name = 'HillSite';
         CollectionService.AddTag(model, 'HillSite');
       } else bales(b, v === BALE.square);

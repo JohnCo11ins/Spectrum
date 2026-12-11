@@ -342,6 +342,31 @@ def canvas(name, base, seed=95):
     rough = 0.9 + 0.05 * (stain - 0.5)
     save(name, c, normal_from_height(blur(h, 1), 2.0), rough)
 
+def straw(name, base, seed=151):
+    """Loose hay: thousands of short fibres lying mostly one way, some crossing, gold to pale
+    with darker gaps between and the odd green-brown stalk."""
+    rng = np.random.default_rng(seed)
+    h = np.zeros((N, N)); col = np.zeros((N, N))
+    for layer, (count, length, spread) in enumerate(((5200, 90, 0.25), (2600, 60, 0.9))):
+        for _ in range(count):
+            x0, y0 = rng.random() * N, rng.random() * N
+            a = rng.normal(0, spread)
+            L = length * (0.5 + rng.random())
+            t = np.linspace(0, 1, int(L))
+            xs = (x0 + np.cos(a) * L * t).astype(int) % N
+            ys = (y0 + np.sin(a) * L * t + np.sin(t * 3 + rng.random() * 6) * 2).astype(int) % N
+            for dy in (0, 1):
+                h[(ys + dy) % N, xs] = np.maximum(h[(ys + dy) % N, xs], 0.55 + 0.45 * rng.random())
+                col[(ys + dy) % N, xs] = rng.random()
+    h = blur(h, 1)
+    shade = 0.62 + 0.5 * h - 0.1 * (noise(6, seed + 9, 3) - 0.5)
+    tint = np.stack([1 + 0.12 * (col - 0.5), 1 + 0.06 * (col - 0.5), 1 - 0.25 * (col - 0.5)], -1)
+    c = base * shade[..., None] * tint
+    stalk = (col > 0.93) * (h > 0.5)
+    c = lerp(c, rgb('8a7a3a'), stalk * 0.6)
+    rough = 0.9 + 0.05 * (1 - h)
+    save(name, c, normal_from_height(h, 3.0), rough)
+
 def burlap(name, base, seed=131, threads=48):
     """Sackcloth: a coarse open weave (over-under threads), fuzz, and dusty stains."""
     yy, xx = np.mgrid[0:N, 0:N] / N
@@ -400,6 +425,8 @@ LIBRARY = {
     'timber_dark': lambda: boards('timber_dark', rgb('4d3828'), 3, gap=0.004, seed=97),
     'canvas': lambda: canvas('canvas', rgb('ddd0b0')),
     'burlap': lambda: burlap('burlap', rgb('a88a5c')),
+    'straw': lambda: straw('straw', rgb('e0b85a')),
+    'canvas_red': lambda: canvas('canvas_red', rgb('b8352e'), seed=99),
     'velvet': lambda: canvas('velvet', rgb('8c1c24'), seed=97),
     'brick': lambda: brick('brick', rgb('8e4636')),
     'boards_white': lambda: boards('boards_white', rgb('ebe5d8'), 8, seed=4, paint_wear=0.28),

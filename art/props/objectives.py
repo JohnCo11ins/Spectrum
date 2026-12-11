@@ -104,6 +104,36 @@ elif which == 'sack':
     ring(0.38, 0.52, 2.72, 2.92, 'barn_red', verts=16)
     kit.export('feedsack', OUT)
 
+elif which == 'chute':
+    # The supply drop's parachute (s = 4.5, origin at the crate's top like loot.ts buildChute):
+    # a domed canopy of alternating cream and red gores with a scalloped skirt, a vent at the
+    # crown, and four rigging lines down to the crate's top corners.
+    s = 4.5
+    R, Hd, cy = 1.7 * s, 0.75 * s, 2.45 * s
+    U = 32
+    for mat, keep in (('canvas', 0), ('canvas_red', 1)):
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=U, v_segments=12, radius=1.0)
+        bm.faces.ensure_lookup_table()
+        dead = []
+        for f in bm.faces:
+            c = f.calc_center_median()
+            gore = int(((math.atan2(c.y, c.x) + math.pi) / (2 * math.pi)) * 8) % 8
+            if c.z < -0.05 or gore % 2 != keep or c.z > 0.97:
+                dead.append(f)
+        bmesh.ops.delete(bm, geom=dead, context='FACES')
+        o = kit._obj(bm, mat)
+        for p in o.data.polygons: p.use_smooth = True
+        def dome(x, y, z):
+            a = math.atan2(z, x)
+            # Scalloped skirt: the hem dips between the lines.
+            hem = 0.12 * abs(math.sin(a * 4)) if y < 0.15 else 0.0
+            return (x * R, cy + y * Hd - hem * s, z * R)
+        deform([o], dome)
+    for x, z in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        plank((x * s / 2, 0, z * s / 2), (x * R * 0.64, cy - 0.15, z * R * 0.64), 0.12, 0.12, 'canvas', up=(0, 1, 0), bevel=0.0)
+    kit.export('chute', OUT)
+
 else:  # crate, 3 studs, foot at the origin
     s = 3.0; e = s * 0.12; c = s / 2
     for k in range(5):  # planks on each face (as one box each, with grooves from the boards texture)

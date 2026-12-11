@@ -1004,6 +1004,8 @@ export function bales(b: Builder, square: boolean): void {
 
 /** The King of the Haystack hill: a broad stepped mound of hay, a bale ramp, and a flagpole. */
 export function hillMound(b: Builder): void {
+  // All shell (dress.ts) but the pennant.
+  b.shell = true;
   const layers = [[19, 5], [15.5, 5], [12, 5], [8.5, 4.5]] as const;
   let y = 0;
   for (const [r, h] of layers) {
@@ -1022,8 +1024,11 @@ export function hillMound(b: Builder): void {
   }
   // The flagpole on top, with a yellow pennant.
   b.part(new Vector3(0.5, 16, 0.5), new CFrame(5, y + 8, 5), C.darkWood, Enum.Material.Wood);
+  b.shell = false;
   ghost(b.part(new Vector3(0.15, 3.5, 6), new CFrame(5, y + 14, 8), C.gold, Enum.Material.Fabric));
+  b.shell = true;
   b.part(new Vector3(0.9, 0.9, 0.9), new CFrame(5, y + 16.2, 5), C.gold, Enum.Material.Metal, 'Ball');
+  b.shell = false;
 }
 
 // ---------------------------------------------------------------- small cover (6.12)
