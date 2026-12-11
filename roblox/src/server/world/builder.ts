@@ -19,6 +19,11 @@ export const C = {
 };
 
 export class Builder {
+  /**
+   * While true, parts are marked "Shell": the outside that a ready-made model from
+   * ReplicatedStorage.Props replaces (dress.ts). They stay for collisions and shots, hidden.
+   */
+  shell = false;
   constructor(
     readonly model: Model,
     readonly origin: CFrame,
@@ -63,6 +68,7 @@ export class Builder {
     p.Material = material;
     p.TopSurface = Enum.SurfaceType.Smooth;
     p.BottomSurface = Enum.SurfaceType.Smooth;
+    if (this.shell) p.SetAttribute('Shell', true);
     p.Parent = this.model;
     return p;
   }

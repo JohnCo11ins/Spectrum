@@ -4,6 +4,7 @@ import { BALE, HOME_BARN, TREE, heightAt, homeBarnFloor, homeBarnPoint, type Far
 import { TEAM_COLORS } from 'shared/net';
 import { barnInterior } from './barnInterior';
 import { Builder, C, UP } from './builder';
+import { dress } from './dress';
 import { arch, bales, boardRoof, braced, cupola, framedWindow, gableFill, lamp, rakeTrim, snowRoofs, barn, type P2, beehive, clutter, combine, coop, farLod, farmhouse, fence, greenhouse, hillMound, scarecrow, silo, tractor, truck, windmill } from './kits';
 import { buildScenery, clearBaseplate, seasonOf, tree } from './scenery';
 
@@ -161,7 +162,9 @@ export function buildProps(plan: FarmPlan): Folder {
     const v = p.variant ?? 0;
     clearInside(p, b.origin);
     if (p.kind === 'barn') {
-      barn(new Builder(model, b.origin, 1), p.scale < 0.98 ? 0 : p.scale < 1.1 ? 1 : 2, index);
+      const size = p.scale < 0.98 ? 0 : p.scale < 1.1 ? 1 : 2;
+      barn(new Builder(model, b.origin, 1), size, index);
+      dress(model, `barn${size}`, b.origin);
       farLod(model);
     } else if (p.kind === 'silo') {
       silo(b, index);

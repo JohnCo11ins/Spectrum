@@ -19,7 +19,8 @@
       "TS": { "$path": "out/shared" },
       "Animals": { "$path": "assets/Animals.rbxm" },
       "Weapons": { "$path": "assets/Weapons.rbxm" },
-      "Arms": { "$path": "assets/Arms.rbxm" }
+      "Arms": { "$path": "assets/Arms.rbxm" },
+      "Props": { "$path": "assets/Props.rbxm" }
     },
     "ReplicatedFirst": {
       "$className": "ReplicatedFirst",

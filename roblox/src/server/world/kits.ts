@@ -181,7 +181,7 @@ export function farLod(model: Model): void {
  */
 export function snowRoofs(root: Instance): void {
   for (const p of root.GetDescendants()) {
-    if (!p.IsA('BasePart') || p.Material !== Enum.Material.Slate) continue;
+    if (!p.IsA('BasePart') || p.Material !== Enum.Material.Slate || p.Transparency >= 1) continue; // not hidden roofs
     let at: CFrame;
     let size: Vector3;
     if (p.IsA('WedgePart')) {
@@ -386,6 +386,8 @@ export function barn(b: Builder, size: number, seed: number): void {
   const ridge = h + 19;
   const half: P2[] = [[hw, h], [12, h + 12], [0, ridge]];
   const profile: P2[] = [[hw, h], [12, h + 12], [0, ridge], [-12, h + 12], [-hw, h]];
+  // The outside (and floor) is the shell a ready-made barn model replaces when there is one.
+  b.shell = true;
   b.part(new Vector3(w + 2, 2.4, d + 2), new CFrame(0, -0.2, 0), K.stone, Enum.Material.Cobblestone);
   // The floor stops inside the walls (no faces shared with them); sills fill the doorways.
   b.part(new Vector3(w - 2 * t, 0.4, d - 2 * t), new CFrame(0, 1.2, 0), C.wood, Enum.Material.WoodPlanks);
@@ -423,7 +425,9 @@ export function barn(b: Builder, size: number, seed: number): void {
     b.part(new Vector3(7, 7, 0.6), new CFrame(0, h + 6, face * (d / 2 + 0.3)), C.darkWood, Enum.Material.WoodPlanks);
     braced(b, new CFrame(0, h + 6, face * (d / 2 + 0.75)), 7, 7, 1, 0.6, 0.3);
     // A lamp over each doorway, under a little iron shade.
+    b.shell = false;
     lamp(b, new CFrame(0, y0 + doorH + 2.5, face * (d / 2 + 0.75)), 30, new Vector3(1.4, 1, 1.4), new Vector3(0, -1, 0));
+    b.shell = true;
     ghost(b.part(new Vector3(1.9, 0.3, 1.9), new CFrame(0, y0 + doorH + 3.15, face * (d / 2 + 0.8)), C.tyre, Enum.Material.Metal));
   }
   // The hay hoist beam over the front loft door, poking out past the roof, with its pulley.
@@ -442,6 +446,7 @@ export function barn(b: Builder, size: number, seed: number): void {
   }
   cupola(b, ridge, 0, 6, C.barnRed);
 
+  b.shell = false;
   // Inside: stalls along the left wall.
   const stallW = 10;
   const n = math.floor((d - 20) / stallW);
