@@ -7,8 +7,8 @@ const TweenService = game.GetService('TweenService');
 
 /**
  * The loading screen (plan 9.21), shown the moment the game starts instead of Roblox's blank
- * one: a painted farm at dawn (sky, sun, rolling hills, a red barn with a white X door and a
- * windmill), the game's name on a wood sign, the name of the farm this round is on once the
+ * one: a warm barn-red glow with slowly swaying light rays, the game's name on a wood sign, a
+ * golden egg rocking while it loads, the name of the farm this round is on once the
  * server shares it, a loading bar and rotating tips. It runs from ReplicatedFirst before
  * anything else, so it uses nothing but Roblox itself.
  */
@@ -17,7 +17,6 @@ ReplicatedFirst.RemoveDefaultLoadingScreen();
 
 const CREAM = Color3.fromRGB(255, 244, 222);
 const SHADOW = Color3.fromRGB(40, 30, 20);
-const BARN = Color3.fromRGB(150, 48, 38);
 const FONT = Enum.Font.FredokaOne;
 const TIPS = [
   'Slide down hills to build speed, then jet off the top.',
@@ -62,68 +61,75 @@ gui.DisplayOrder = 100;
 gui.ResetOnSpawn = false;
 gui.Parent = player.WaitForChild('PlayerGui');
 
-// Sky: dawn gradient.
+// Backdrop: a deep warm barn-red glow, darker at the edges, with soft light rays from the top.
 const sky = frame(gui, { Size: UDim2.fromScale(1, 1), BackgroundColor3: new Color3(1, 1, 1) });
 const grad = new Instance('UIGradient');
 grad.Rotation = 90;
 grad.Color = new ColorSequence([
-  new ColorSequenceKeypoint(0, Color3.fromRGB(120, 170, 230)),
-  new ColorSequenceKeypoint(0.55, Color3.fromRGB(255, 200, 150)),
-  new ColorSequenceKeypoint(1, Color3.fromRGB(255, 225, 170)),
+  new ColorSequenceKeypoint(0, Color3.fromRGB(120, 40, 30)),
+  new ColorSequenceKeypoint(0.55, Color3.fromRGB(70, 24, 20)),
+  new ColorSequenceKeypoint(1, Color3.fromRGB(30, 14, 12)),
 ]);
 grad.Parent = sky;
-const sun = frame(sky, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.72, 0.5), Size: UDim2.fromScale(0.16, 0.16), BackgroundColor3: Color3.fromRGB(255, 236, 170) });
-new Instance('UIAspectRatioConstraint').Parent = sun;
-round(sun, 999);
-
-// Hills: big rounded frames overlapping the bottom.
-const hill = (x: number, y: number, w: number, color: Color3) => {
-  const h = frame(sky, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(x, y), Size: UDim2.fromScale(w, w * 1.6), BackgroundColor3: color });
-  round(h, 9999);
-  return h;
-};
-hill(0.2, 0.6, 0.9, Color3.fromRGB(110, 170, 80));
-hill(0.85, 0.64, 0.8, Color3.fromRGB(95, 155, 70));
-hill(0.5, 0.74, 1.2, Color3.fromRGB(125, 185, 90));
-
-// The barn on the left hill: walls, roof, a white X door.
-const barn = frame(sky, { AnchorPoint: new Vector2(0.5, 1), Position: UDim2.fromScale(0.24, 0.66), Size: UDim2.fromScale(0.16, 0.16), BackgroundColor3: BARN });
-const ar = new Instance('UIAspectRatioConstraint');
-ar.AspectRatio = 1.2;
-ar.Parent = barn;
-const roof = frame(barn, { AnchorPoint: new Vector2(0.5, 1), Position: UDim2.fromScale(0.5, 0.02), Size: UDim2.fromScale(0.86, 0.86), Rotation: 45, BackgroundColor3: Color3.fromRGB(110, 34, 28), ZIndex: 0 });
-roof.Position = UDim2.fromScale(0.5, 0.42);
-const door = frame(barn, { AnchorPoint: new Vector2(0.5, 1), Position: UDim2.fromScale(0.5, 1), Size: UDim2.fromScale(0.42, 0.6), BackgroundColor3: Color3.fromRGB(120, 36, 30), ZIndex: 2 });
-const rim = new Instance('UIStroke');
-rim.Color = CREAM;
-rim.Thickness = 3;
-rim.Parent = door;
-for (const r of [50, -50]) frame(door, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: new UDim2(0, 4, 1.05, 0), Rotation: r * 0.66, BackgroundColor3: CREAM, ZIndex: 3 });
-door.ClipsDescendants = true;
-
-// A windmill on the right.
-const mill = frame(sky, { AnchorPoint: new Vector2(0.5, 1), Position: UDim2.fromScale(0.82, 0.68), Size: UDim2.fromScale(0.012, 0.2), BackgroundColor3: Color3.fromRGB(230, 225, 215) });
-const hub = frame(mill, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromOffset(1, 1), BackgroundTransparency: 1 });
-const blades: Frame[] = [];
-for (let i = 0; i < 4; i++) {
-  const b = frame(hub, { AnchorPoint: new Vector2(0.5, 1), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(10, 90), BackgroundColor3: Color3.fromRGB(240, 235, 225), Rotation: i * 90 });
-  blades.push(b);
+const rays: Frame[] = [];
+for (let i = 0; i < 5; i++) {
+  const r = frame(sky, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, -0.1), Size: UDim2.fromScale(0.08, 1.3), BackgroundColor3: Color3.fromRGB(255, 220, 160), BackgroundTransparency: 0.93, Rotation: -40 + i * 20 });
+  const g = new Instance('UIGradient');
+  g.Rotation = 90;
+  g.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0.2), new NumberSequenceKeypoint(1, 1)]);
+  g.Parent = r;
+  rays.push(r);
+}
+// Vignette.
+for (const [rot, size] of [[0, 0.35], [180, 0.35]] as const) {
+  const v = frame(sky, { AnchorPoint: new Vector2(rot === 0 ? 0 : 1, 0), Position: UDim2.fromScale(rot === 0 ? 0 : 1, 0), Size: UDim2.fromScale(size, 1), BackgroundColor3: Color3.fromRGB(10, 5, 4) });
+  const g = new Instance('UIGradient');
+  g.Rotation = rot;
+  g.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0.3), new NumberSequenceKeypoint(1, 1)]);
+  g.Parent = v;
 }
 
-// Title sign, farm name, bar, tips.
-const signF = frame(gui, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.1), Size: UDim2.fromScale(0.42, 0.16), BackgroundColor3: Color3.fromRGB(122, 78, 46) });
-round(signF, 14);
+// The game's sign in the middle, with its subtitle.
+const signF = frame(gui, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.4), Size: UDim2.fromScale(0.44, 0.17), BackgroundColor3: Color3.fromRGB(122, 78, 46) });
+const signAr = new Instance('UIAspectRatioConstraint');
+signAr.AspectRatio = 4.2;
+signAr.Parent = signF;
+round(signF, 16);
+const signGrad = new Instance('UIGradient');
+signGrad.Rotation = 90;
+signGrad.Color = new ColorSequence(Color3.fromRGB(150, 98, 60), Color3.fromRGB(100, 60, 34));
+signGrad.Parent = signF;
 const signRim = new Instance('UIStroke');
 signRim.Color = CREAM;
 signRim.Thickness = 4;
 signRim.Parent = signF;
-text(signF, { Text: 'CLUCKSTORM', Position: UDim2.fromScale(0.05, 0.12), Size: UDim2.fromScale(0.9, 0.76), TextColor3: Color3.fromRGB(255, 214, 90) });
-const farm = text(gui, { Text: 'Heading to the farm…', AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.28), Size: UDim2.fromScale(0.5, 0.05) });
-const barBack = frame(gui, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.86), Size: UDim2.fromScale(0.4, 0.022), BackgroundColor3: SHADOW, BackgroundTransparency: 0.3 });
+text(signF, { Text: 'CLUCKSTORM', Position: UDim2.fromScale(0.05, 0.1), Size: UDim2.fromScale(0.9, 0.62), TextColor3: Color3.fromRGB(255, 214, 90) });
+text(signF, { Text: 'JETPACK FARMYARD SHOWDOWN', Position: UDim2.fromScale(0.15, 0.72), Size: UDim2.fromScale(0.7, 0.16), TextColor3: Color3.fromRGB(226, 206, 170), Font: Enum.Font.BuilderSansBold, TextStrokeTransparency: 1 });
+const farm = text(gui, { Text: 'Heading to the farm…', AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.52), Size: UDim2.fromScale(0.5, 0.04), Font: Enum.Font.BuilderSansBold, TextStrokeTransparency: 0.6 });
+
+// A golden egg that turns while it loads, beside the bar.
+const egg = frame(gui, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.74), Size: UDim2.fromScale(0.045, 0.06), BackgroundColor3: Color3.fromRGB(255, 214, 90) });
+const eggAr = new Instance('UIAspectRatioConstraint');
+eggAr.AspectRatio = 0.78;
+eggAr.Parent = egg;
+round(egg, 999);
+const eggGrad = new Instance('UIGradient');
+eggGrad.Rotation = 35;
+eggGrad.Color = new ColorSequence(Color3.fromRGB(255, 240, 170), Color3.fromRGB(220, 150, 30));
+eggGrad.Parent = egg;
+const eggRim = new Instance('UIStroke');
+eggRim.Color = SHADOW;
+eggRim.Thickness = 2;
+eggRim.Transparency = 0.4;
+eggRim.Parent = egg;
+const blades = [egg];
+
+const barBack = frame(gui, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.82), Size: UDim2.fromScale(0.36, 0.012), BackgroundColor3: Color3.fromRGB(255, 255, 255), BackgroundTransparency: 0.85 });
 round(barBack, 10);
 const bar = frame(barBack, { Size: UDim2.fromScale(0.05, 1), BackgroundColor3: Color3.fromRGB(255, 214, 90) });
 round(bar, 10);
-const tip = text(gui, { Text: TIPS[math.random(0, TIPS.size() - 1)], AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.9), Size: UDim2.fromScale(0.6, 0.035), Font: Enum.Font.BuilderSansBold });
+text(gui, { Text: 'TIP', AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.86), Size: UDim2.fromScale(0.1, 0.025), TextColor3: Color3.fromRGB(255, 214, 90), TextStrokeTransparency: 1 });
+const tip = text(gui, { Text: TIPS[math.random(0, TIPS.size() - 1)], AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.89), Size: UDim2.fromScale(0.6, 0.03), Font: Enum.Font.BuilderSansBold, TextStrokeTransparency: 1, TextColor3: Color3.fromRGB(226, 206, 170) });
 
 const started = os.clock();
 let shown = 0.05;
@@ -141,7 +147,8 @@ task.spawn(() => {
 const queued0 = math.max(1, ContentProvider.RequestQueueSize);
 while (true) {
   const dt = task.wait();
-  for (const b of blades) b.Rotation += dt * 40;
+  for (const b of blades) b.Rotation = math.sin(os.clock() * 3) * 18;
+  for (const [i, r] of ipairs(rays)) r.Rotation = -40 + (i - 1) * 20 + math.sin(os.clock() * 0.4 + i) * 4;
   const loaded = game.IsLoaded();
   const queue = ContentProvider.RequestQueueSize;
   const want = loaded ? math.clamp(1 - queue / math.max(queued0, queue + 1), 0.6, 1) : math.clamp(1 - queue / math.max(queued0, queue + 1), 0.05, 0.6);

@@ -1,133 +1,417 @@
-import { Players, SocialService } from '@rbxts/services';
+import { Players, RunService, SocialService } from '@rbxts/services';
+import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { MODES, type ModeId } from 'shared/modes';
 import { matchState, remote } from 'shared/net';
 import { PLAYLISTS, type PlaylistId } from 'shared/playlists';
-import { modeIcon } from './icons';
-import { C, body, button, make, packet, popIn, screen, sign, slideIn, title } from './style';
+import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
+import { heroStage } from '../pickerStage';
+import { animalIcon, modeIcon, weaponIcon } from './icons';
+import { BODY, C, MOTION, body, button, corner, make, popIn, screen, sign, slideIn, stroke, title, tween } from './style';
 
 /**
- * The lobby menu (plan 9.17), first thing after the loading screen: the game's sign, the round
- * being played now, playlists to vote for (the most votes picks the next round's mode), a party
- * panel with friends in this server and a button to invite more, and a big PLAY button. It joins
- * by itself after a minute so nobody holds up a round by leaving the menu open.
+ * The lobby menu (plan 9.17), the first screen after loading. Your hero stands lit on the barn
+ * stage (pickerStage.ts) in the middle, the way premium shooters open on your character, with
+ * everything needed to get into a round around it:
+ * - left: the game's sign, then your hero card: switch animal with one click, see its stats and
+ *   your two weapons, and open the full hero and loadout picker;
+ * - right: what plays next (one row per playlist to vote for, with live vote counts), and under
+ *   it the big PLAY button with the round it joins and a bar counting down to joining by itself
+ *   (after a minute, so nobody holds up a round by leaving the menu open);
+ * - top right: your party (you and any friends in this server, by their Roblox pictures) and
+ *   an invite button; bottom left: a rotating tip.
+ * Choosing here counts as choosing before the match, so PLAY goes straight into the round.
  */
 const player = Players.LocalPlayer;
 const state = matchState();
 const AUTO_JOIN = 60;
 
-export const lobbyStatus = { open: false };
+export const lobbyStatus = {
+  open: false,
+  /** The full hero and loadout picker is up over the lobby (hud.ts runs it). */
+  loadout: false,
+  /** The hero was settled in the lobby: no need to open the picker again before the match. */
+  chose: false,
+};
+
+const TIPS = [
+  'Slide down hills to build speed, then jet off the top.',
+  'Splash weapons hit round corners: aim at their feet.',
+  'Chickens fly highest, pigs slide fastest, cows take the most.',
+  'Shoot the ground under you to egg-jump.',
+  'Hold Tab in a round to see the scoreboard.',
+  'Press K in a round for photo mode.',
+];
+
+const BANDS: Record<PlaylistId, Color3> = {
+  everything: C.barn,
+  teams: Color3.fromRGB(70, 140, 235),
+  solo: C.hayDark,
+  storm: Color3.fromRGB(150, 120, 230),
+  heist: Color3.fromRGB(225, 170, 40),
+};
+
+const STATS = [
+  ['SPEED', C.sky],
+  ['JETPACK', C.warn],
+  ['HEALTH', C.good],
+] as const;
+
+function savedLoadout(): [WeaponId, WeaponId] {
+  const saved = player.GetAttribute('Loadout');
+  if (typeIs(saved, 'string')) {
+    const [a, b] = saved.split(',');
+    if (isWeaponId(a) && isWeaponId(b) && a !== b) return [a, b];
+  }
+  return [DEFAULT_LOADOUT[0], DEFAULT_LOADOUT[1]];
+}
+
+function myHero(): AnimalId {
+  for (const v of [player.GetAttribute('HeroPick'), player.Character?.GetAttribute('Animal'), player.GetAttribute('Animal')])
+    for (const id of ANIMAL_IDS) if (id === v) return id;
+  return 'Chicken';
+}
+
+/** A soft dark edge so text reads on the lit stage: a gradient from one side. */
+function shade(parent: Instance, side: 'left' | 'right' | 'bottom' | 'top', depth: number, dark: number): void {
+  const horizontal = side === 'left' || side === 'right';
+  const f = make('Frame', {
+    BackgroundColor3: Color3.fromRGB(20, 12, 8),
+    BorderSizePixel: 0,
+    AnchorPoint: new Vector2(side === 'right' ? 1 : 0, side === 'bottom' ? 1 : 0),
+    Position: UDim2.fromScale(side === 'right' ? 1 : 0, side === 'bottom' ? 1 : 0),
+    Size: horizontal ? UDim2.fromScale(depth, 1) : UDim2.fromScale(1, depth),
+    ZIndex: 0,
+  }, parent);
+  make('UIGradient', {
+    Rotation: side === 'left' ? 0 : side === 'right' ? 180 : side === 'top' ? 90 : 270,
+    Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1 - dark), new NumberSequenceKeypoint(1, 1)]),
+  }, f);
+}
+
+/** A small caps heading with a gold rule under it. */
+function heading(parent: Instance, text: string, y: number, w: number): void {
+  title(parent, { Text: text, Position: UDim2.fromOffset(0, y), Size: UDim2.fromOffset(w, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextStrokeTransparency: 0.5 });
+  make('Frame', { BackgroundColor3: C.hay, BackgroundTransparency: 0.5, BorderSizePixel: 0, Position: UDim2.fromOffset(0, y + 24), Size: UDim2.fromOffset(w, 2) }, parent);
+}
 
 export function startLobby(): void {
-  const canvas = screen('Lobby', 30, true);
-  const root = make('Frame', { Size: UDim2.fromScale(1, 1), BackgroundColor3: C.shadow, BackgroundTransparency: 0.35, BorderSizePixel: 0 }, canvas);
+  // Under the settings, locker and photo buttons (and their panels), which stay usable from here.
+  // The panels sit in the safe area, clear of the Roblox buttons; the shading behind them runs
+  // edge to edge in a screen of its own.
+  const canvas = screen('Lobby', 16);
+  const gui = canvas.Parent as ScreenGui;
+  const shadeCanvas = screen('LobbyShade', 15, true);
+  const shadeGui = shadeCanvas.Parent as ScreenGui;
+  const stage = heroStage();
   lobbyStatus.open = true;
+  let hero = myHero();
+  stage.framing = 'lobby';
+  stage.setOpen(true);
+  stage.show(hero);
 
-  const logo = sign(root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 24), Size: UDim2.fromOffset(440, 90) }, 2);
-  title(logo, { Text: 'CLUCKSTORM', Position: UDim2.fromOffset(20, 10), Size: new UDim2(1, -40, 1, -20), TextColor3: C.hay });
-  const now = title(root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 124), Size: UDim2.fromOffset(700, 26), TextColor3: C.cream });
+  const back = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, shadeCanvas);
+  shade(back, 'left', 0.45, 0.75);
+  shade(back, 'right', 0.42, 0.75);
+  shade(back, 'bottom', 0.3, 0.6);
+  shade(back, 'top', 0.18, 0.45);
+  const root = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 0), Size: new UDim2(1, -32, 1, -16) }, canvas);
 
-  // Playlists.
-  title(root, { Text: 'VOTE FOR WHAT PLAYS NEXT', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, -130, 0, 172), Size: UDim2.fromOffset(600, 24), TextColor3: C.hay });
-  const shelf = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, -130, 0, 204), Size: UDim2.fromOffset(820, 250) }, root);
-  const cards = new Map<PlaylistId, [TextButton, TextLabel]>();
-  const bands = [C.barn, C.sky, C.hayDark, Color3.fromRGB(120, 130, 150), Color3.fromRGB(200, 150, 40)];
-  PLAYLISTS.forEach((pl, i) => {
-    const card = packet(shelf, { Position: UDim2.fromOffset(i * 164, 0), Size: UDim2.fromOffset(154, 240) }, bands[i]);
-    const holder = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 70), Size: new UDim2(1, 0, 0, 40) }, card);
-    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Center, Padding: new UDim(0, -10) }, holder);
-    for (const m of pl.modes.filter((x, j) => pl.modes.indexOf(x) === j).filter((_, j) => j < 4)) modeIcon(m as ModeId, 40, holder, C.shadow);
-    title(card, { Text: pl.name.upper(), Position: UDim2.fromOffset(8, 118), Size: new UDim2(1, -16, 0, 40), TextColor3: C.shadow, TextStrokeTransparency: 1, TextWrapped: true });
-    body(card, { Text: pl.blurb, Position: UDim2.fromOffset(10, 160), Size: new UDim2(1, -20, 0, 40), TextColor3: C.wood });
-    const votes = title(card, { Text: '', Position: UDim2.fromOffset(0, 206), Size: new UDim2(1, 0, 0, 22), TextColor3: C.barn, TextStrokeTransparency: 1 });
-    card.Activated.Connect(() => {
-      remote('Vote').FireServer(pl.id);
-      player.SetAttribute('MyVote', pl.id);
-      popIn(card);
-      refresh();
+  // ---- left: sign and hero card ---------------------------------------------------------
+  const left = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 64), Size: new UDim2(0, 340, 1, -64) }, root);
+  const logo = sign(left, { Size: UDim2.fromOffset(340, 78) }, 2);
+  title(logo, { Text: 'CLUCKSTORM', Position: UDim2.fromOffset(16, 8), Size: new UDim2(1, -32, 1, -26), TextColor3: C.hay });
+  body(logo, { Text: 'JETPACK FARMYARD SHOWDOWN', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -6), Size: new UDim2(1, -40, 0, 14), TextColor3: C.creamDark });
+
+  const card = make('Frame', { BackgroundColor3: Color3.fromRGB(28, 18, 12), BackgroundTransparency: 0.25, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 96), Size: UDim2.fromOffset(340, 352) }, left);
+  corner(card, 14);
+  stroke(card, C.cream, 2, 0.75);
+  const inner = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(18, 14), Size: new UDim2(1, -36, 1, -28) }, card);
+  heading(inner, 'YOUR HERO', 0, 304);
+  const heroName = title(inner, { Position: UDim2.fromOffset(0, 34), Size: UDim2.fromOffset(304, 40), TextColor3: C.ink, TextXAlignment: Enum.TextXAlignment.Left });
+  const heroRole = body(inner, { Position: UDim2.fromOffset(0, 76), Size: UDim2.fromOffset(304, 18), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+
+  // One badge per animal: click to switch.
+  const pick = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 104), Size: UDim2.fromOffset(304, 80) }, inner);
+  const badges = new Map<AnimalId, [TextButton, UIStroke, TextLabel]>();
+  ANIMAL_IDS.forEach((id, i) => {
+    const b = make('TextButton', { BackgroundColor3: C.cream, BackgroundTransparency: 0.88, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(i * 104, 0), Size: UDim2.fromOffset(96, 80) }, pick);
+    corner(b, 12);
+    const edge = stroke(b, C.hay, 3, 1);
+    const icon = animalIcon(id, 58, b, C.shadow);
+    icon.AnchorPoint = new Vector2(0.5, 0);
+    icon.Position = new UDim2(0.5, 0, 0, 2);
+    const name = title(b, { Text: ANIMALS[id].displayName.upper(), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -2), Size: new UDim2(1, -8, 0, 16), TextColor3: C.cream });
+    b.MouseEnter.Connect(() => tween(b, MOTION.FADE, { BackgroundTransparency: 0.75 }));
+    b.MouseLeave.Connect(() => tween(b, MOTION.FADE, { BackgroundTransparency: 0.88 }));
+    b.Activated.Connect(() => {
+      if (hero === id) return;
+      hero = id;
+      remote('ChooseAnimal').FireServer(id);
+      player.SetAttribute('HeroPick', id);
+      stage.show(id);
+      popIn(b);
+      showHero();
     });
-    cards.set(pl.id, [card, votes]);
+    badges.set(id, [b, edge, name]);
   });
 
-  // Party panel.
-  const party = sign(root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -30, 0, 172), Size: UDim2.fromOffset(250, 282) }, 4);
-  title(party, { Text: 'YOUR PARTY', Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 26), TextColor3: C.hay });
-  const friends = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 46), Size: new UDim2(1, -32, 0, 170) }, party);
-  make('UIListLayout', { Padding: new UDim(0, 4) }, friends);
-  const invite = button(party, { Text: 'INVITE FRIENDS', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -14), Size: UDim2.fromOffset(210, 44) });
+  const most = { speed: 0, jet: 0, health: 0 };
+  for (const id of ANIMAL_IDS) {
+    const d = ANIMALS[id];
+    most.speed = math.max(most.speed, d.walkSpeed);
+    most.jet = math.max(most.jet, d.jetEnergy / d.jetDrain);
+    most.health = math.max(most.health, d.health);
+  }
+  const fills: Frame[] = [];
+  STATS.forEach(([name, color], i) => {
+    const y = 196 + i * 22;
+    body(inner, { Text: name, Position: UDim2.fromOffset(0, y), Size: UDim2.fromOffset(80, 14), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left });
+    const bar = make('Frame', { BackgroundColor3: Color3.fromRGB(255, 255, 255), BackgroundTransparency: 0.88, BorderSizePixel: 0, Position: UDim2.fromOffset(84, y + 2), Size: UDim2.fromOffset(220, 10) }, inner);
+    corner(bar, 5);
+    const fill = make('Frame', { BackgroundColor3: color, BorderSizePixel: 0, Size: UDim2.fromScale(0.5, 1) }, bar);
+    corner(fill, 5);
+    fills.push(fill);
+  });
+
+  // The two weapons you carry, and the way into the full picker.
+  body(inner, { Text: 'LOADOUT', Position: UDim2.fromOffset(0, 266), Size: UDim2.fromOffset(80, 14), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left });
+  const guns = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 284), Size: UDim2.fromOffset(150, 40) }, inner);
+  make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center }, guns);
+  const change = button(inner, { Text: 'HERO & LOADOUT', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, 284), Size: UDim2.fromOffset(150, 40) }, C.cream);
+  change.Activated.Connect(() => {
+    lobbyStatus.loadout = true;
+  });
+  let shownGuns = '';
+  const showGuns = () => {
+    const [a, b] = savedLoadout();
+    const key = `${a},${b}`;
+    if (key === shownGuns) return;
+    shownGuns = key;
+    guns.ClearAllChildren();
+    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center }, guns);
+    for (const w of [a, b]) {
+      weaponIcon(w, 40, guns, C.shadow).Name = WEAPONS[w].displayName;
+    }
+  };
+
+  const showHero = () => {
+    const d = ANIMALS[hero];
+    heroName.Text = d.displayName.upper();
+    heroRole.Text = d.role.split(':')[0].upper();
+    for (const [id, [b, edge, name]] of badges) {
+      const on = id === hero;
+      edge.Transparency = on ? 0 : 1;
+      b.BackgroundColor3 = on ? C.hay : C.cream;
+      name.TextColor3 = on ? C.hay : C.cream;
+    }
+  };
+  showHero();
+
+  // ---- right: what plays next and PLAY ------------------------------------------------------
+  const right = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 64), Size: new UDim2(0, 380, 1, -64) }, root);
+  const nextCard = make('Frame', { BackgroundColor3: Color3.fromRGB(28, 18, 12), BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, 380) }, right);
+  corner(nextCard, 14);
+  stroke(nextCard, C.cream, 2, 0.75);
+  const list = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 14), Size: new UDim2(1, -32, 1, -28) }, nextCard);
+  heading(list, 'VOTE: WHAT PLAYS NEXT', 0, 348);
+  const rows = new Map<PlaylistId, { row: TextButton; edge: UIStroke; votes: TextLabel; check: TextLabel }>();
+  PLAYLISTS.forEach((pl, i) => {
+    const row = make('TextButton', { BackgroundColor3: C.cream, BackgroundTransparency: 0.9, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(0, 36 + i * 64), Size: UDim2.fromOffset(348, 58) }, list);
+    corner(row, 10);
+    const edge = stroke(row, C.hay, 3, 1);
+    const band = make('Frame', { BackgroundColor3: BANDS[pl.id], BorderSizePixel: 0, Size: new UDim2(0, 6, 1, -16), Position: UDim2.fromOffset(8, 8) }, row);
+    corner(band, 3);
+    const icons = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 9), Size: UDim2.fromOffset(90, 40) }, row);
+    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, -14), VerticalAlignment: Enum.VerticalAlignment.Center }, icons);
+    const seen = new Set<string>();
+    for (const m of pl.modes) {
+      if (seen.has(m) || seen.size() >= 3) continue;
+      seen.add(m);
+      modeIcon(m as ModeId, 36, icons, C.shadow).LayoutOrder = seen.size();
+    }
+    // Names share one size (only a name too long for the row shrinks); the lines are all one size.
+    title(row, { Text: pl.name.upper(), Position: UDim2.fromOffset(108, 6), Size: UDim2.fromOffset(178, 22), TextColor3: C.ink, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: true });
+    make('UITextSizeConstraint', { MaxTextSize: 19 }, row.FindFirstChildOfClass('TextLabel')!);
+    body(row, { Text: pl.blurb, Position: UDim2.fromOffset(108, 29), Size: UDim2.fromOffset(178, 28), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextScaled: false, TextSize: 12, TextWrapped: true });
+    const votes = title(row, { Text: '', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -12, 0.5, -8), Size: UDim2.fromOffset(52, 18), TextColor3: C.hay });
+    const check = title(row, { Text: 'YOUR VOTE', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -10, 0.5, 12), Size: UDim2.fromOffset(60, 12), TextColor3: C.hay, Visible: false, TextStrokeTransparency: 1 });
+    row.MouseEnter.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.8 }));
+    row.MouseLeave.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.9 }));
+    row.Activated.Connect(() => {
+      remote('Vote').FireServer(pl.id);
+      player.SetAttribute('MyVote', pl.id);
+      popIn(row);
+      refresh();
+    });
+    rows.set(pl.id, { row, edge, votes, check });
+  });
+
+  // PLAY, with the round it joins above and the countdown under it.
+  const playBox = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: UDim2.fromOffset(380, 150) }, right);
+  const nextLine = title(playBox, { Text: '', Position: UDim2.fromOffset(0, 0), Size: UDim2.fromOffset(380, 22), TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Right });
+  const play = button(playBox, { Text: 'PLAY', Position: UDim2.fromOffset(0, 28), Size: UDim2.fromOffset(380, 92) });
+  play.TextColor3 = C.shadow;
+  make('UIGradient', {
+    Color: new ColorSequence([
+      new ColorSequenceKeypoint(0, Color3.fromRGB(255, 232, 130)),
+      new ColorSequenceKeypoint(1, Color3.fromRGB(245, 180, 40)),
+    ]),
+    Rotation: 90,
+  }, play);
+  // A gleam that sweeps across the button now and then.
+  const gleamClip = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ClipsDescendants: true, ZIndex: play.ZIndex + 1 }, play);
+  corner(gleamClip, 12);
+  const gleam = make('Frame', { BackgroundColor3: Color3.fromRGB(255, 255, 255), BackgroundTransparency: 0.6, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(-0.2, 0, 0.5, 0), Size: new UDim2(0, 40, 2, 0), Rotation: 20 }, gleamClip);
+  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.2), new NumberSequenceKeypoint(1, 1)]) }, gleam);
+  const playScale = make('UIScale', {}, play);
+  play.MouseEnter.Connect(() => tween(playScale, MOTION.POP, { Scale: 1.04 }));
+  play.MouseLeave.Connect(() => tween(playScale, MOTION.POP, { Scale: 1 }));
+  const autoBack = make('Frame', { BackgroundColor3: Color3.fromRGB(255, 255, 255), BackgroundTransparency: 0.85, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 130), Size: UDim2.fromOffset(380, 6) }, playBox);
+  corner(autoBack, 3);
+  const autoFill = make('Frame', { BackgroundColor3: C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1) }, autoBack);
+  corner(autoFill, 3);
+  const auto = body(playBox, { Text: '', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(380, 138), Size: UDim2.fromOffset(300, 14), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Right });
+
+  // ---- top right: party ---------------------------------------------------------------
+  const party = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 12), Size: UDim2.fromOffset(380, 44) }, root);
+  const faces = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, -150, 1, 0) }, party);
+  make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6) }, faces);
+  const invite = button(party, { Text: '+ INVITE', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromScale(1, 0), Size: UDim2.fromOffset(140, 44) }, C.cream);
   invite.Activated.Connect(() => {
     const [ok, can] = pcall(() => SocialService.CanSendGameInviteAsync(player));
     if (ok && can) pcall(() => SocialService.PromptGameInvite(player));
   });
+  const pictures = new Map<number, string>();
+  const face = (p: Player, order: number) => {
+    const holder = make('Frame', { BackgroundColor3: C.woodDark, BorderSizePixel: 0, Size: UDim2.fromOffset(44, 44), LayoutOrder: order }, faces);
+    corner(holder, 22);
+    stroke(holder, p === player ? C.hay : C.cream, 2, p === player ? 0 : 0.3);
+    const img = make('ImageLabel', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Image: pictures.get(p.UserId) ?? '' }, holder);
+    corner(img, 22);
+    if (!pictures.has(p.UserId))
+      task.spawn(() => {
+        const [ok, url] = pcall(() => Players.GetUserThumbnailAsync(p.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100));
+        if (ok && typeIs(url, 'string')) {
+          pictures.set(p.UserId, url);
+          if (img.Parent) img.Image = url;
+        }
+      });
+  };
 
-  const play = button(root, { Text: 'PLAY', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -40), Size: UDim2.fromOffset(320, 84) });
-  const auto = body(root, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -14), Size: UDim2.fromOffset(400, 20), TextColor3: C.creamDark });
+  // ---- bottom left: tip ---------------------------------------------------------------
+  const tipBox = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: UDim2.fromOffset(340, 40) }, root);
+  title(tipBox, { Text: 'TIP', Size: UDim2.fromOffset(34, 18), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+  const tip = make('TextLabel', { BackgroundTransparency: 1, Font: BODY, TextColor3: C.cream, TextWrapped: true, TextSize: 15, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, Position: UDim2.fromOffset(0, 20), Size: UDim2.fromOffset(340, 40), Text: TIPS[math.random(0, TIPS.size() - 1)] }, tipBox);
 
+  // ---- live state ------------------------------------------------------------------------
   const friendCache = new Map<number, boolean>();
   const refresh = () => {
     const modeId = state.GetAttribute('mode') as ModeId | undefined;
     const farm = state.GetAttribute('farm');
-    now.Text = modeId ? `Now playing: ${MODES[modeId].name}${typeIs(farm, 'string') ? ` on ${farm}` : ''}  ·  ${Players.GetPlayers().size()} in this barn` : '';
+    const count = Players.GetPlayers().size();
+    nextLine.Text = modeId
+      ? `${MODES[modeId].name.upper()}${typeIs(farm, 'string') ? `  ·  ${farm}` : ''}  ·  ${count} PLAYING`
+      : `${count} IN THIS BARN`;
     const counts = new Map<string, number>();
     for (const part of ((state.GetAttribute('votes') as string | undefined) ?? '').split(',')) {
       const [id, n] = part.split(':');
       if (id && n) counts.set(id, tonumber(n) ?? 0);
     }
     const mine = player.GetAttribute('MyVote');
-    for (const [id, [card, votes]] of cards) {
+    for (const [id, r] of rows) {
       const n = counts.get(id) ?? 0;
-      votes.Text = n > 0 ? `${n} VOTE${n === 1 ? '' : 'S'}` : '';
-      // The card's outline may not be built yet on the first refresh.
-      const edge = card.FindFirstChild('Edge') as UIStroke | undefined;
-      if (!edge) continue;
-      edge.Color = id === mine ? C.hay : C.shadow;
-      edge.Thickness = id === mine ? 5 : 3;
-      edge.Transparency = id === mine ? 0 : 0.5;
+      r.votes.Text = n > 0 ? `${n} ▲` : '';
+      const on = id === mine;
+      r.edge.Transparency = on ? 0 : 1;
+      r.check.Visible = on;
+      r.row.BackgroundColor3 = on ? C.hay : C.cream;
     }
-    friends.GetChildren().forEach((c) => c.IsA('TextLabel') && c.Destroy());
-    let shown = 0;
+    faces.GetChildren().forEach((c) => c.IsA('Frame') && c.Destroy());
+    face(player, 0);
+    let order = 1;
     for (const p of Players.GetPlayers()) {
-      if (p === player) continue;
+      if (p === player || order > 4) continue;
       let f = friendCache.get(p.UserId);
       if (f === undefined) {
         friendCache.set(p.UserId, false);
         task.spawn(() => {
           const [ok, yes] = pcall(() => player.IsFriendsWithAsync(p.UserId as unknown as User));
           friendCache.set(p.UserId, ok && yes === true);
+          if (ok && yes === true) refresh();
         });
         f = false;
       }
-      if (!f) continue;
-      shown++;
-      body(friends, { Text: `★ ${p.DisplayName}`, Size: new UDim2(1, 0, 0, 24), TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left });
+      if (f) face(p, order++);
     }
-    if (shown === 0) body(friends, { Text: 'No friends here yet. Invite some!', Size: new UDim2(1, 0, 0, 40), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left });
   };
   refresh();
+  showGuns();
   state.GetAttributeChangedSignal('votes').Connect(refresh);
   state.GetAttributeChangedSignal('mode').Connect(refresh);
+  state.GetAttributeChangedSignal('farm').Connect(refresh);
   Players.PlayerAdded.Connect(refresh);
   Players.PlayerRemoving.Connect(() => task.defer(refresh));
-  slideIn(shelf, 'bottom');
-  slideIn(party, 'right');
+  player.GetAttributeChangedSignal('Loadout').Connect(showGuns);
+
+  slideIn(left, 'left');
+  slideIn(right, 'right');
+  slideIn(party, 'top');
   popIn(logo);
 
   let closed = false;
+  const opened = os.clock();
+  let tipAt = os.clock();
+  let gleamAt = os.clock() + 1.5;
+  const conn = RunService.RenderStepped.Connect(() => {
+    if (closed) return;
+    // The full picker opens over the lobby on the same stage; the lobby steps aside for it.
+    const covered = lobbyStatus.loadout;
+    gui.Enabled = !covered;
+    shadeGui.Enabled = !covered;
+    if (!covered) {
+      stage.setOpen(true);
+      stage.framing = 'lobby';
+      const now = myHero();
+      if (now !== hero) {
+        hero = now;
+        stage.show(hero);
+        showHero();
+      }
+    }
+    const d = ANIMALS[hero];
+    const shares = [d.walkSpeed / most.speed, d.jetEnergy / d.jetDrain / most.jet, d.health / most.health];
+    fills.forEach((f, i) => {
+      const want = math.clamp(shares[i], 0.08, 1);
+      f.Size = UDim2.fromScale(f.Size.X.Scale + (want - f.Size.X.Scale) * 0.15, 1);
+    });
+    const left_ = math.max(0, AUTO_JOIN - (os.clock() - opened));
+    autoFill.Size = UDim2.fromScale(left_ / AUTO_JOIN, 1);
+    auto.Text = `Joining by itself in ${math.ceil(left_)}s`;
+    if (left_ <= 0 && !covered) join();
+    if (os.clock() - tipAt > 7) {
+      tipAt = os.clock();
+      tip.Text = TIPS[math.random(0, TIPS.size() - 1)];
+    }
+    if (os.clock() > gleamAt) {
+      gleamAt = os.clock() + 4;
+      gleam.Position = new UDim2(-0.2, 0, 0.5, 0);
+      tween(gleam, new TweenInfo(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), { Position: new UDim2(1.2, 0, 0.5, 0) });
+    }
+  });
+
   const join = () => {
     if (closed) return;
     closed = true;
+    conn.Disconnect();
     lobbyStatus.open = false;
+    lobbyStatus.loadout = false;
+    lobbyStatus.chose = true;
+    remote('ChooseAnimal').FireServer(hero);
     remote('Ready').FireServer();
-    canvas.Parent?.Destroy();
+    stage.setOpen(false);
+    stage.framing = 'picker';
+    gui.Destroy();
+    shadeGui.Destroy();
   };
   play.Activated.Connect(join);
-  task.spawn(() => {
-    const opened = os.clock();
-    while (!closed) {
-      const left = AUTO_JOIN - (os.clock() - opened);
-      auto.Text = `Joining by itself in ${math.ceil(left)}`;
-      if (left <= 0) join();
-      task.wait(0.5);
-      if (math.floor(os.clock()) % 5 === 0) refresh();
-    }
-  });
 }

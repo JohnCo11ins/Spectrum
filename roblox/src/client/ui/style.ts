@@ -177,6 +177,26 @@ export function packet(parent: Instance, props: Props<TextButton>, band = C.barn
   return b;
 }
 
+/**
+ * A glass panel: dark, see-through, rounded, with a faint cream edge. The menus that sit over
+ * the 3D hero stage (lobby, hero picker) use it so the stage shows through.
+ */
+export function glass(className: 'Frame', parent: Instance, props: Props<Frame>): Frame;
+export function glass(className: 'TextButton', parent: Instance, props: Props<TextButton>): TextButton;
+export function glass(className: 'Frame' | 'TextButton', parent: Instance, props: Props<Frame> | Props<TextButton>): Frame | TextButton {
+  const f = className === 'Frame' ? make('Frame', props as Props<Frame>, parent) : make('TextButton', props as Props<TextButton>, parent);
+  f.BackgroundColor3 = (props as Props<Frame>).BackgroundColor3 ?? Color3.fromRGB(28, 18, 12);
+  f.BackgroundTransparency = (props as Props<Frame>).BackgroundTransparency ?? 0.25;
+  f.BorderSizePixel = 0;
+  if (f.IsA('TextButton')) {
+    f.Text = '';
+    f.AutoButtonColor = false;
+  }
+  corner(f, 14);
+  stroke(f, C.cream, 2, 0.75).Name = 'Edge';
+  return f;
+}
+
 /** A chunky button in hay gold (or another colour) with the display font. */
 export function button(parent: Instance, props: Props<TextButton>, color = C.hay): TextButton {
   const b = make('TextButton', {

@@ -66,10 +66,16 @@ export function startHud(): void {
       if (phase === 'live') pickerOpen = false;
     }
     lastPhase = phase;
-    const forced = !barnStart && (phase === 'waiting' || phase === 'countdown');
-    const wantPicker = !lobbyStatus.open && phase !== 'ended' && (pickerOpen || forced);
-    const stillOpen = picker.step(wantPicker, player.Character?.GetAttribute('Animal') as AnimalId | undefined, ctx.myTeam, ctx.alive && phase === 'live');
-    if (wantPicker && !stillOpen) pickerOpen = false;
+    // A hero settled in the lobby menu needs no second pick before this match (later rounds
+    // open the picker before they start as usual).
+    if (phase === 'live' && !lobbyStatus.open) lobbyStatus.chose = false;
+    const forced = !barnStart && !lobbyStatus.chose && (phase === 'waiting' || phase === 'countdown');
+    const wantPicker = lobbyStatus.open ? lobbyStatus.loadout : phase !== 'ended' && (pickerOpen || forced);
+    const stillOpen = picker.step(wantPicker, player.Character?.GetAttribute('Animal') as AnimalId | undefined, ctx.myTeam, ctx.alive && phase === 'live', lobbyStatus.open);
+    if (wantPicker && !stillOpen) {
+      pickerOpen = false;
+      lobbyStatus.loadout = false;
+    }
     const pickerUp = wantPicker && stillOpen;
 
     const ending = endScreen.step(ctx);

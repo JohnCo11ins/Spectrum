@@ -52,6 +52,9 @@ export class PickerStage {
   private teamColor?: Color3;
   private savedFov = 70;
   private savedLight?: { clock: number; brightness: number; ambient: Color3; outdoor: Color3; effects: Map<PostEffect, boolean> };
+  /** 'picker' frames the hero a little left (stats on the right); 'lobby' stands it in the middle. */
+  framing: 'picker' | 'lobby' = 'picker';
+  private frameX = 0.12;
 
   constructor() {
     this.model.Name = 'PickerStage';
@@ -251,8 +254,11 @@ export class PickerStage {
     this.drift += dt;
     // Framed on the hero, a little left of centre (the stats sit on the right), drifting slowly.
     const h = a ? a.height : 4;
-    const look = ORIGIN.add(new Vector3(h * 0.12, 0.8 + h * 0.45, 0));
-    const from = look.add(new Vector3(math.sin(this.drift * 0.25) * h * 0.25, h * 0.22, h * 2.9 + 3));
+    // The lobby menu has panels down both sides: the hero stands in the middle, a step further off.
+    const lobby = this.framing === 'lobby';
+    this.frameX += ((lobby ? 0 : 0.12) - this.frameX) * math.min(1, dt * 4);
+    const look = ORIGIN.add(new Vector3(h * this.frameX, 0.8 + h * 0.45, 0));
+    const from = look.add(new Vector3(math.sin(this.drift * 0.25) * h * 0.25, h * 0.22, h * (lobby ? 3.3 : 2.9) + 3));
     cam.CFrame = CFrame.lookAt(from, look);
     cam.Focus = cam.CFrame;
     cam.FieldOfView = 40;
@@ -276,4 +282,11 @@ export class PickerStage {
     const face = math.sin(a.spin) * 0.6;
     a.mesh.CFrame = a.base.add(new Vector3(0, lift, 0)).mul(CFrame.Angles(0, face + math.pi, 0)).mul(a.rig.body);
   }
+}
+
+let shared: PickerStage | undefined;
+/** The one stage, shared by the lobby menu and the hero picker. */
+export function heroStage(): PickerStage {
+  shared = shared ?? new PickerStage();
+  return shared;
 }

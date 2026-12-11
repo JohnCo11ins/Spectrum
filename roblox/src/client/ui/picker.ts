@@ -2,9 +2,9 @@ import { Players } from '@rbxts/services';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
 import { DEFAULT_LOADOUT, WEAPONS, WEAPON_IDS, isWeaponId, type WeaponId } from 'shared/weapons';
-import { PickerStage } from '../pickerStage';
+import { heroStage } from '../pickerStage';
 import { animalIcon, weaponIcon } from './icons';
-import { C, DISPLAY, body, button, corner, make, packet, popIn, screen, sign, slideIn, teamColor, title } from './style';
+import { C, DISPLAY, body, button, corner, glass, make, popIn, screen, slideIn, teamColor, title } from './style';
 
 /**
  * The hero picker (plan 9.16): a full screen over the 3D barn stage (pickerStage.ts) where the
@@ -35,7 +35,7 @@ function toughness(id: AnimalId): number {
 export class Picker {
   readonly root: Frame;
   private readonly gui: ScreenGui;
-  private readonly stage = new PickerStage();
+  private readonly stage = heroStage();
   private viewing: AnimalId = 'Chicken';
   private wasOpen = false;
   private closing = 0;
@@ -66,15 +66,15 @@ export class Picker {
       this.most.tough = math.max(this.most.tough, toughness(id));
     }
 
-    title(this.root, { Text: 'CHOOSE YOUR HERO', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 16), Size: UDim2.fromOffset(520, 46), TextColor3: C.hay });
+    title(this.root, { Text: 'HERO & LOADOUT', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 16), Size: UDim2.fromOffset(520, 46), TextColor3: C.hay });
 
     // Animals: seed packets down the left.
     ANIMAL_IDS.forEach((id, i) => {
-      const p = packet(this.root, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 30, 0.42, (i - 1) * 132), Size: UDim2.fromOffset(250, 118) }, i === 0 ? C.barn : i === 1 ? Color3.fromRGB(220, 120, 140) : Color3.fromRGB(90, 90, 100));
-      const icon = animalIcon(id, 84, p, C.shadow);
-      icon.Position = UDim2.fromOffset(10, 22);
-      title(p, { Text: ANIMALS[id].displayName.upper(), Position: UDim2.fromOffset(104, 34), Size: UDim2.fromOffset(136, 30), TextColor3: C.shadow, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
-      body(p, { Text: ANIMALS[id].role.split(':')[0], Position: UDim2.fromOffset(104, 68), Size: UDim2.fromOffset(136, 34), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.wood });
+      const p = glass('TextButton', this.root, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 30, 0.42, (i - 1) * 116), Size: UDim2.fromOffset(250, 104) });
+      const icon = animalIcon(id, 76, p, C.shadow);
+      icon.Position = UDim2.fromOffset(12, 14);
+      title(p, { Text: ANIMALS[id].displayName.upper(), Position: UDim2.fromOffset(100, 30), Size: UDim2.fromOffset(140, 28), TextColor3: C.ink, TextXAlignment: Enum.TextXAlignment.Left });
+      body(p, { Text: ANIMALS[id].role.split(':')[0].upper(), Position: UDim2.fromOffset(100, 60), Size: UDim2.fromOffset(140, 16), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
       title(p, { Name: 'Star', Text: '★ PLAYING', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -10, 0, 4), Size: UDim2.fromOffset(110, 20), TextColor3: C.hay, Visible: false });
       p.Activated.Connect(() => {
         this.viewing = id;
@@ -85,13 +85,13 @@ export class Picker {
     });
 
     // The hero's sign on the right.
-    const info = sign(this.root, { AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -30, 0.4, 0), Size: UDim2.fromOffset(340, 290) }, 4);
+    const info = glass('Frame', this.root, { AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -30, 0.4, 0), Size: UDim2.fromOffset(340, 290) });
     this.heroName = title(info, { Position: UDim2.fromOffset(0, 14), Size: new UDim2(1, 0, 0, 40), TextColor3: C.ink });
     this.heroRole = body(info, { Position: UDim2.fromOffset(20, 56), Size: new UDim2(1, -40, 0, 38), TextColor3: C.hay });
     STATS.forEach(([name, color], i) => {
       const y = 104 + i * 32;
       title(info, { Text: name, Position: UDim2.fromOffset(20, y), Size: UDim2.fromOffset(110, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream });
-      const back = make('Frame', { Position: UDim2.fromOffset(136, y + 4), Size: new UDim2(1, -156, 0, 14), BackgroundColor3: C.woodDark, BorderSizePixel: 0 }, info);
+      const back = make('Frame', { Position: UDim2.fromOffset(136, y + 4), Size: new UDim2(1, -156, 0, 14), BackgroundColor3: Color3.fromRGB(255, 255, 255), BackgroundTransparency: 0.88, BorderSizePixel: 0 }, info);
       corner(back, 7);
       const fill = make('Frame', { Size: UDim2.fromScale(0.5, 1), BackgroundColor3: color, BorderSizePixel: 0 }, back);
       corner(fill, 7);
@@ -104,6 +104,7 @@ export class Picker {
     this.play.Activated.Connect(() => {
       if (this.closing > 0) return;
       remote('ChooseAnimal').FireServer(this.viewing);
+      player.SetAttribute('HeroPick', this.viewing);
       this.stage.celebrate();
       // Let the cheer play for a moment before dropping back into the game.
       this.closing = os.clock() + 1.4;
@@ -118,7 +119,7 @@ export class Picker {
         this.chosen[1] = parts[1];
       }
     }
-    const strip = sign(this.root, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -10), Size: UDim2.fromOffset(1000, 170) }, 2);
+    const strip = glass('Frame', this.root, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -10), Size: UDim2.fromOffset(1000, 170) });
     for (let i = 0; i < 2; i++) {
       const b = make('TextButton', { BackgroundColor3: C.cream, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(16, 14 + i * 74), Size: UDim2.fromOffset(220, 66) }, strip);
       corner(b, 10);
@@ -154,17 +155,24 @@ export class Picker {
   }
 
   /** Lay out and run the picker for this frame; returns whether it is (still) open. */
-  step(open: boolean, current: AnimalId | undefined, team: number, live: boolean): boolean {
+  step(open: boolean, current: AnimalId | undefined, team: number, live: boolean, fromLobby = false): boolean {
     if (this.closing > 0 && os.clock() >= this.closing) {
       this.closing = 0;
       open = false;
     }
     this.root.Visible = open;
     this.gui.Enabled = open;
-    this.stage.setOpen(open);
+    // Only on a change: the lobby menu shares the stage and keeps it open while it is up.
+    if (open !== this.wasOpen) this.stage.setOpen(open);
+    if (open) this.stage.framing = 'picker';
     if (!open) {
       this.wasOpen = false;
       return false;
+    }
+    // From the lobby, the hero picked there (not yet on a body) is the one being played.
+    if (fromLobby) {
+      const picked = player.GetAttribute('HeroPick');
+      for (const id of ANIMAL_IDS) if (id === picked) current = id;
     }
     if (!this.wasOpen) {
       if (current) {
@@ -184,14 +192,14 @@ export class Picker {
       const want = math.clamp(shares[i], 0.08, 1);
       f.Size = UDim2.fromScale(f.Size.X.Scale + (want - f.Size.X.Scale) * 0.2, 1);
     });
-    this.play.Text = this.viewing === current ? 'KEEP PLAYING' : `PLAY AS ${d.displayName.upper()}`;
+    this.play.Text = fromLobby ? 'DONE' : this.viewing === current ? 'KEEP PLAYING' : `PLAY AS ${d.displayName.upper()}`;
     this.playNote.Visible = live && this.viewing !== current;
     for (const [id, p] of this.packets) {
       const on = id === this.viewing;
       const edge = p.FindFirstChild('Edge') as UIStroke;
-      edge.Color = on ? C.hay : C.shadow;
-      edge.Transparency = on ? 0 : 0.5;
-      edge.Thickness = on ? 5 : 3;
+      edge.Color = on ? C.hay : C.cream;
+      edge.Transparency = on ? 0 : 0.75;
+      edge.Thickness = on ? 3 : 2;
       (p.FindFirstChild('Star') as TextLabel).Visible = id === current;
     }
     this.slots.forEach((s, i) => {
