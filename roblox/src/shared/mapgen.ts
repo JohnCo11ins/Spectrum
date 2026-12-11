@@ -852,6 +852,8 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
   plan.hillSites = scatter(rng, taken, 5, inner * 0.85, 140, featureFree(30));
   for (const h of plan.hillSites) {
     plan.props.push({ kind: 'haystack', x: h.x, z: h.z, yaw: rng.range(0, math.pi * 2), scale: 2.2 });
+    // A flat site, so the round tiers and their bale steps don't sink into the uphill side.
+    level(plan, h.x, h.z, 20);
     taken.push(h);
   }
 
@@ -986,7 +988,10 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
     const kind: PropKind =
       roll < 0.3 ? 'haystack' : roll < 0.4 ? 'tractor' : roll < 0.46 ? 'combine' : roll < 0.54 ? 'truck' : roll < 0.74 ? 'fence' : 'clutter';
     const variant = kind === 'haystack' ? rng.int(0, 1) : kind === 'fence' ? rng.int(0, 2) : kind === 'clutter' ? rng.int(0, 5) : undefined;
-    plan.props.push({ kind, variant, x: s.x, z: s.z, yaw: rng.range(0, math.pi * 2), scale: kind === 'clutter' ? 1 : rng.range(0.85, 1.15) });
+    const scale = kind === 'clutter' ? 1 : rng.range(0.85, 1.15);
+    plan.props.push({ kind, variant, x: s.x, z: s.z, yaw: rng.range(0, math.pi * 2), scale });
+    // Stacked bales are flat-bottomed blocks: give them level ground instead of half-burying them.
+    if (kind === 'haystack') level(plan, s.x, s.z, 7 * scale);
     taken.push(s);
   }
   // Apple orchards, lone oaks, willows by the water.
