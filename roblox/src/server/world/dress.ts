@@ -1,6 +1,21 @@
 import { CollectionService, ReplicatedStorage } from '@rbxts/services';
 
 /**
+ * Small pieces of a placed model (pebbles, bolts, flower heads, grass tufts) cast no shadow
+ * (object overhaul 12): each shadow caster is drawn again into the sun's shadow map, and a
+ * pebble's shadow is a few pixels nobody sees. Pieces this small are also the ones the client
+ * hides at a distance (lod.ts).
+ */
+const NO_SHADOW_UNDER = 2.5;
+function trimShadows(parts: Instance[]): void {
+  for (const p of parts) {
+    if (!p.IsA('BasePart')) continue;
+    const s = p.Size;
+    if (math.max(s.X, s.Y, s.Z) < NO_SHADOW_UNDER) p.CastShadow = false;
+  }
+}
+
+/**
  * Ready-made models for the farm's props (object overhaul): sculpted, painted meshes made in
  * Blender (art/props), uploaded once and kept in ReplicatedStorage.Props. The kit still builds
  * each prop from parts for collisions and shots; dress() hides the parts marked "Shell" (the
@@ -34,6 +49,7 @@ export function dress(model: Model, name: string, origin: CFrame, scale = 1, tin
       if (tint && sa) sa.Color = tint;
     }
   copy.PivotTo(origin);
+  trimShadows(copy.GetChildren());
   for (const p of copy.GetChildren()) if (p.IsA('MeshPart') && p.GetAttribute('Mat') === 'glass') CollectionService.AddTag(p, 'Window');
   copy.Parent = model;
   // Moving parts: ready-made pieces that join one of the kit's moving models (a windmill's
@@ -76,6 +92,7 @@ export function placeArt(parent: Instance, name: string, cf: CFrame, tints?: Rec
       if (tint && sa) sa.Color = tint;
     }
   copy.PivotTo(cf);
+  trimShadows(copy.GetChildren());
   copy.Parent = parent;
   return copy;
 }
@@ -156,5 +173,6 @@ export function artFit(parent: Instance, name: string, cf: CFrame, size: Vector3
     p.Parent = parent;
     out.push(p);
   }
+  trimShadows(out);
   return out;
 }

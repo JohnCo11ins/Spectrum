@@ -21,7 +21,14 @@ interface Piece {
 export function startLod(): void {
   const pieces: Piece[] = [];
   const known = new Set<BasePart>();
+  // Contact shadows and lamp pools: drawn surfaces, switched off on low-end devices (12).
+  const shades = new Set<SurfaceGui>();
   const consider = (d: Instance) => {
+    if (d.IsA('SurfaceGui') && d.Parent && (d.Parent.Name === 'Contact' || d.Parent.Name === 'LightPool')) {
+      shades.add(d);
+      d.Enabled = perf().groundShade;
+      return;
+    }
     if (!d.IsA('BasePart') || known.has(d) || d.Transparency >= 1) return;
     const s = d.Size;
     if (math.max(s.X, s.Y, s.Z) > SMALL) return;
@@ -38,6 +45,18 @@ export function startLod(): void {
   };
   for (const c of Workspace.GetChildren()) hook(c);
   Workspace.ChildAdded.Connect(hook);
+
+  let shadeOn = perf().groundShade;
+  task.spawn(() => {
+    for (;;) {
+      task.wait(2);
+      const on = perf().groundShade;
+      for (const g of shades) if (!g.Parent) shades.delete(g);
+      if (on === shadeOn) continue;
+      shadeOn = on;
+      for (const g of shades) g.Enabled = on;
+    }
+  });
 
   let cursor = 0;
   RunService.Heartbeat.Connect(() => {

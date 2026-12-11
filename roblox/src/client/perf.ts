@@ -35,23 +35,25 @@ export interface Budget {
   lights: number;
   /** Foliage sway and grass rustle reach (foliage.ts). */
   sway: number;
+  /** Soft contact shadows under props and pools of lamplight on the ground (lod.ts, propfx; 10, 12). */
+  groundShade: boolean;
 }
 
 export const BUDGETS: Record<Tier, Budget> = {
   low: {
     frameMs: 33.3, trianglesK: 300, drawCalls: 600, memoryMb: 1200,
     animFull: 45, animHalf: 110, animUnseen: 30, animalDetail: 70, propDetail: 90,
-    stains: 14, husks: 10, lights: 6, sway: 60,
+    stains: 14, husks: 10, lights: 6, sway: 60, groundShade: false,
   },
   medium: {
     frameMs: 16.7, trianglesK: 900, drawCalls: 1500, memoryMb: 1800,
     animFull: 90, animHalf: 200, animUnseen: 60, animalDetail: 140, propDetail: 180,
-    stains: 28, husks: 24, lights: 14, sway: 110,
+    stains: 28, husks: 24, lights: 14, sway: 110, groundShade: true,
   },
   high: {
     frameMs: 16.7, trianglesK: 2500, drawCalls: 3000, memoryMb: 2500,
     animFull: 130, animHalf: 260, animUnseen: 90, animalDetail: 220, propDetail: 320,
-    stains: 48, husks: 40, lights: 30, sway: 160,
+    stains: 48, husks: 40, lights: 30, sway: 160, groundShade: true,
   },
 };
 

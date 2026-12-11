@@ -741,6 +741,21 @@ export function buildScenery(plan: FarmPlan, folder: Folder): void {
   breathe();
   if (plan.biome !== 'winter') buildPuddles(nature, plan);
   buildPathStones(nature, plan);
+  shadeLess(folder);
+}
+
+/**
+ * Shadows only where they show (object overhaul 12). Each shadow caster is drawn again into the
+ * sun's shadow map: flower clumps, ground scatter (pebbles, leaves, lily pads, shore stones) and
+ * the far backdrop cast shadows nobody can see, so they don't cast them. Trees, rocks, hedges,
+ * walls and crops still do.
+ */
+function shadeLess(folder: Instance): void {
+  for (const d of folder.GetDescendants()) {
+    if (!d.IsA('BasePart') || !d.CastShadow) continue;
+    const s = d.Size;
+    if (s.Y < 1 || d.FindFirstAncestor('Flowers') || d.FindFirstAncestor('Backdrop') || d.FindFirstAncestor('PathStones')) d.CastShadow = false;
+  }
 }
 
 /** A few pebble scatters along the edges of the dirt tracks, so their borders aren't a clean line. */
