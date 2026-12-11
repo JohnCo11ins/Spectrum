@@ -557,6 +557,20 @@ def wheatcard(name, seed=251):
     write_png(os.path.join(OUT, f'{name}_rough.png'), np.full((N, N, 3), 0.85))
     print('wrote', name)
 
+def rock(name, base, seed=261):
+    """Stylised boulder stone: broad soft tone patches, faint strata, a web of dark cracks with
+    light lips, and lichen spots. Neutral grey so the game can warm or cool it."""
+    tone = noise(4, seed, 3)
+    strata = stretched(3, 26, seed + 1, 3)
+    cells = noise(10, seed + 2, 1)
+    crack = np.clip(1 - np.abs(blur(cells, 2) - 0.5) * 22, 0, 1) * (noise(6, seed + 3, 2) > 0.45)
+    h = 0.5 + 0.25 * (tone - 0.5) + 0.12 * (strata - 0.5) - 0.5 * crack
+    c = base * (0.82 + 0.35 * (tone - 0.5) + 0.12 * (strata - 0.5))[..., None]
+    c = lerp(c, base * 0.35, crack * 0.8)
+    lichen = (noise(22, seed + 4, 3) > 0.74)
+    c = lerp(c, rgb('a6a874'), lichen * 0.35)
+    save(name, c, normal_from_height(blur(h, 1), 5.0), 0.9 - 0.05 * tone)
+
 LIBRARY = {
     'grime': lambda: grime('grime'),
     'barn_red': lambda: boards('barn_red', rgb('8a2a20'), 8, seed=1, paint_wear=0.3),
@@ -587,6 +601,7 @@ LIBRARY = {
     'leafcard': lambda: leafcard('leafcard'),
     'snow': lambda: snow('snow'),
     'apple': lambda: fruit('apple', rgb('b8282a')),
+    'rock': lambda: rock('rock', rgb('9a968e')),
     'wheatcard': lambda: wheatcard('wheatcard'),
     'pumpkin': lambda: fruit('pumpkin', rgb('e07a1e'), seed=241),
     'boards_white': lambda: boards('boards_white', rgb('ebe5d8'), 8, seed=4, paint_wear=0.28),

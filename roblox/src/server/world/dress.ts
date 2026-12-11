@@ -127,6 +127,9 @@ const FIT_BOX: Record<string, Vector3> = {
   vine: new Vector3(1.4, 1.2, 8),
   hedge: new Vector3(3.6, 5.4, 7.6),
   stonewall: new Vector3(2.8, 3.1, 5.4),
+  boulder: new Vector3(13, 8, 10),
+  boulder2: new Vector3(13, 8, 10),
+  farhill: new Vector3(420, 160, 420),
 };
 
 /**

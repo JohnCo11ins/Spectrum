@@ -127,6 +127,8 @@ export function tree(b: Builder, variant: number, seed: number, season: Season):
   if (variant !== RIM && !season.snow) {
     placeArt(b.model, 'tuft', b.origin.mul(CFrame.Angles(0, seed, 0)), { stem: season.hedge }, b.s);
     if (variant === TREE.oak && seed % 3 === 0) placeArt(b.model, 'mushrooms', b.origin.mul(new CFrame(2.4, 0, 1.2)), undefined, b.s);
+    // Fallen leaves round the trunk in autumn, in the crown's colours.
+    if (season === SEASONS.autumn) placeArt(b.model, 'leaflitter', b.origin.mul(CFrame.Angles(0, seed * 0.7, 0)), { leafcard: seed % 2 === 0 ? leaf : leaf2 }, b.s);
   }
   for (const p of art.GetChildren()) {
     if (!p.IsA('BasePart')) continue;
@@ -428,6 +430,13 @@ function buildRock(parent: Instance, plan: FarmPlan, x: number, z: number, size:
     p.Material = i % 2 === 0 ? Enum.Material.Rock : Enum.Material.Slate;
     p.Anchored = true;
     p.Parent = parent;
+    // The chiselled, mossy boulder, stretched over the block; the block stays as its collision.
+    const stone = Color3.fromRGB(205 - i * 10, 200 - i * 10, 190 - i * 8);
+    if (artFit(parent, i % 2 === 0 ? 'boulder' : 'boulder2', p.CFrame, p.Size.mul(1.08), { rock: stone, moss: season.snow ? SNOW : season.hedge }).size() > 0) {
+      p.Transparency = 1;
+      if (i === 0) placeArt(parent, 'pebbles', new CFrame(x, g, z).mul(CFrame.Angles(0, yaw * 2, 0)), { rock: stone }, base / 5);
+      continue;
+    }
     if (season.snow && i === 0) {
       const cap = new Instance('Part');
       ovalBall(cap, new Vector3(s * 1.1, s * 0.3, s * 0.9));
@@ -470,7 +479,8 @@ function buildPond(parent: Instance, plan: FarmPlan, season: Season): void {
   const pond = plan.pond;
   if (!pond) return;
   const m = model(parent, 'PondDressing');
-  const level = pond.ground - 1.5;
+  // The terrain fills water in whole 4-stud voxels, so the surface you see is the next multiple of 4 up.
+  const level = math.ceil((pond.ground - 1.5) / 4) * 4;
   const flat = (size: Vector3, cf: CFrame, color: Color3, material: Enum.Material) => {
     const p = new Instance('Part');
     p.Size = size;
@@ -520,6 +530,29 @@ function buildPond(parent: Instance, plan: FarmPlan, season: Season): void {
       if (k === 1) plain(flat(new Vector3(0.6, 1.4, 0.6), reed.CFrame.mul(new CFrame(0, h / 2, 0)), C.darkWood, Enum.Material.SmoothPlastic));
     }
   }
+  // Flat stones half sunk at the water's edge, so the bank isn't a clean cut into the water.
+  const shoreRay = new RaycastParams();
+  shoreRay.FilterType = Enum.RaycastFilterType.Include;
+  shoreRay.FilterDescendantsInstances = [Workspace.Terrain];
+  shoreRay.IgnoreWater = false;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * math.pi * 2 + 0.05;
+    // Walk out from the middle until the terrain (already written) is no longer water: the
+    // waterline, which the voxels put a few studs inside the plan's radius.
+    let r = pond.r * 0.3;
+    for (; r < pond.r + 4; r += 1) {
+      const hit = Workspace.Raycast(new Vector3(pond.x + math.cos(a) * r, level + 20, pond.z + math.sin(a) * r), new Vector3(0, -40, 0), shoreRay);
+      if (hit && hit.Material !== Enum.Material.Water && hit.Material !== Enum.Material.Glacier) break;
+    }
+    r -= 0.5;
+    const x = pond.x + math.cos(a) * r;
+    const z = pond.z + math.sin(a) * r;
+    const y = level - 0.5;
+    placeArt(m, 'shorestones', CFrame.lookAt(new Vector3(x, y, z), new Vector3(pond.x, y, pond.z)), {
+      rock: Color3.fromRGB(190, 182, 168),
+      moss: season.snow ? SNOW : season.hedge.Lerp(Color3.fromRGB(120, 120, 100), 0.45),
+    }, 1.5);
+  }
   // The dock: planks from the bank out over the water on posts, and a rowboat tied to it.
   const a = (plan.seed % 628) / 100;
   const dir = new Vector3(math.cos(a), 0, math.sin(a));
@@ -528,6 +561,7 @@ function buildPond(parent: Instance, plan: FarmPlan, season: Season): void {
   const deck = level + 1.6;
   const length = 22;
   const start = new Vector3(shore.X, deck, shore.Z);
+  const dockBefore = new Set(m.GetChildren());
   for (let i = 0; i < length / 2; i++) {
     const at = start.sub(dir.mul(i * 2 + 1));
     flat(new Vector3(7, 0.5, 1.8), CFrame.lookAt(at, at.sub(dir)), C.wood, Enum.Material.WoodPlanks);
@@ -542,6 +576,9 @@ function buildPond(parent: Instance, plan: FarmPlan, season: Season): void {
     const mid = start.sub(dir.mul(length / 2)).add(outward.RightVector.mul(side * 3.1)).sub(new Vector3(0, 0.55, 0));
     flat(new Vector3(0.6, 0.6, length), CFrame.lookAt(mid, mid.sub(dir)), C.darkWood, Enum.Material.Wood);
   }
+  // The planked jetty with lashed piles and a ladder, once uploaded; the blocks stay as collision.
+  const dockParts = m.GetChildren().filter((c): c is BasePart => !dockBefore.has(c) && c.IsA('BasePart'));
+  if (placeArt(m, 'dock', CFrame.lookAt(start, start.sub(dir)).mul(new CFrame(0, 0.14, 0)), { moss: Color3.fromRGB(70, 90, 50) })) hideShell(dockParts);
   const boatAt = start.sub(dir.mul(length - 4)).add(outward.RightVector.mul(7)).sub(new Vector3(0, 1.4, 0));
   const boat = CFrame.lookAt(boatAt, boatAt.sub(dir)).mul(CFrame.Angles(0, 0.3, 0));
   const hull = Color3.fromRGB(70, 110, 150);
@@ -571,6 +608,9 @@ function buildBridge(parent: Instance, plan: FarmPlan, p: Prop): void {
     b.part(new Vector3(0.5, 0.5, 22), new CFrame(side * 3.8, 2.6, 0), C.darkWood, Enum.Material.Wood);
     for (const z of [-10, -3.3, 3.3, 10]) b.part(new Vector3(0.6, 3, 0.6), new CFrame(side * 3.8, 1.2, z), C.darkWood, Enum.Material.Wood);
   }
+  // The planked footbridge with stone abutments, once uploaded; the blocks stay as its collision.
+  const shell = m.GetChildren().filter((c): c is BasePart => c.IsA('BasePart'));
+  if (placeArt(m, 'bridge', new CFrame(p.x, deck, p.z).mul(CFrame.Angles(0, p.yaw, 0)))) hideShell(shell);
 }
 
 // ---------------------------------------------------------------- backdrop
@@ -608,18 +648,32 @@ function buildBackdrop(parent: Instance, plan: FarmPlan, season: Season): void {
   }
   for (const d of plan.backdrop) {
     if (d.kind === 'hill') {
+      const hillTint = { hill: groundColor.Lerp(Color3.fromRGB(80, 110, 70), 0.3), farleaves: season.snow ? Color3.fromRGB(90, 96, 90) : season.hedge };
+      const big = new CFrame(d.x, level, d.z).mul(CFrame.Angles(0, d.yaw, 0));
+      const small = new CFrame(d.x + 160, level, d.z + 90).mul(CFrame.Angles(0, d.yaw + 1.3, 0));
+      if (artFit(m, 'farhill', big, new Vector3(420, 160, 420).mul(d.scale), hillTint).size() > 0) {
+        artFit(m, 'farhill', small, new Vector3(260, 120, 300).mul(d.scale), { ...hillTint, hill: groundColor });
+        continue;
+      }
       far(new Vector3(420, 160, 420).mul(d.scale), new CFrame(d.x, level, d.z).mul(CFrame.Angles(0, d.yaw, 0)), groundColor.Lerp(Color3.fromRGB(80, 110, 70), 0.3), groundMat, Enum.PartType.Ball);
       far(new Vector3(260, 120, 300).mul(d.scale), new CFrame(d.x + 160, level, d.z + 90).mul(CFrame.Angles(0, d.yaw, 0)), groundColor, groundMat, Enum.PartType.Ball);
     } else if (d.kind === 'farm') {
       const o = new CFrame(d.x, level + 2, d.z).mul(CFrame.Angles(0, d.yaw, 0));
-      far(new Vector3(40, 26, 56), o.mul(new CFrame(0, 13, 0)), C.barnRed, Enum.Material.WoodPlanks);
-      far(new Vector3(42, 10, 58), o.mul(new CFrame(0, 30, 0)), C.roof, Enum.Material.Slate);
-      far(new Vector3(48, 18, 18), o.mul(new CFrame(50, 24, 10)).mul(UP), C.metal, Enum.Material.Metal, Enum.PartType.Cylinder);
+      const farm = placeArt(m, 'farfarm', o);
+      if (farm) farm.ModelStreamingMode = Enum.ModelStreamingMode.Persistent;
+      else far(new Vector3(40, 26, 56), o.mul(new CFrame(0, 13, 0)), C.barnRed, Enum.Material.WoodPlanks);
+      if (!farm) far(new Vector3(42, 10, 58), o.mul(new CFrame(0, 30, 0)), C.roof, Enum.Material.Slate);
+      if (!farm) far(new Vector3(48, 18, 18), o.mul(new CFrame(50, 24, 10)).mul(UP), C.metal, Enum.Material.Metal, Enum.PartType.Cylinder);
       for (let i = 0; i < 4; i++)
         far(new Vector3(70, 0.5, 50), o.mul(new CFrame(-80 + (i % 2) * 80, 0.3, 70 + math.floor(i / 2) * 60)), i % 2 === 0 ? SEASONS.summer.wheat : Color3.fromRGB(92, 66, 46), Enum.Material.Fabric);
     } else {
       // The town: houses, a church with a steeple and a water tower, as silhouettes.
       const o = new CFrame(d.x, level + 2, d.z).mul(CFrame.Angles(0, d.yaw, 0));
+      const town = placeArt(m, 'fartown', o);
+      if (town) {
+        town.ModelStreamingMode = Enum.ModelStreamingMode.Persistent;
+        continue;
+      }
       for (let i = 0; i < 14; i++) {
         const w = 18 + (i % 3) * 6;
         const h = 14 + (i % 4) * 5;
@@ -684,6 +738,24 @@ export function buildScenery(plan: FarmPlan, folder: Folder): void {
   buildBackdrop(folder, plan, season);
   breathe();
   if (plan.biome !== 'winter') buildPuddles(nature, plan);
+  buildPathStones(nature, plan);
+}
+
+/** A few pebble scatters along the edges of the dirt tracks, so their borders aren't a clean line. */
+function buildPathStones(parent: Instance, plan: FarmPlan): void {
+  const m = model(parent, 'PathStones');
+  const rng = new Rng(plan.seed + 47);
+  let made = 0;
+  for (const path of plan.paths)
+    path.forEach((s, i) => {
+      if (made >= 60 || i % 5 !== 2) return;
+      const side = rng.int(0, 1) === 0 ? -1 : 1;
+      const x = s.x + side * rng.range(2.5, 3.5);
+      const z = s.z + rng.range(-2, 2);
+      if (waterLevel(plan, x, z) !== undefined) return;
+      for (const q of plan.props) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 12 * 12) return;
+      if (placeArt(m, 'pebbles', new CFrame(x, heightAt(plan, x, z) - 0.05, z).mul(CFrame.Angles(0, rng.range(0, 6.28), 0)), { rock: Color3.fromRGB(196, 186, 170) }, rng.range(0.6, 1))) made++;
+    });
 }
 
 /**
