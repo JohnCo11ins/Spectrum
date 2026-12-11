@@ -1101,7 +1101,9 @@ export class AnimalRig {
           add(`${pre}Leg` as BoneName, rx(w * 0.2));
           add(`${pre}Foot` as BoneName, rx(-w * 0.6));
           const wobble = math.sin(t * 9 + side) * 0.1 * (1 - fast);
-          add(`${pre}Arm` as BoneName, rz(side * w * lerp(0.9, 0.1, fast)).mul(rx(-w * lerp(0.2, 1.1, fast) + wobble)));
+          add(`${pre}Arm` as BoneName, rz(side * w * lerp(0.9, 0.1, fast)));
+          // Swept back as a real swing (applied after the rest turn it only twisted the arm).
+          pre_(`${pre}Arm` as BoneName, rx(-w * lerp(0.2, 1.1, fast) + wobble));
         }
       } else {
         for (const side of [-1, 1]) {

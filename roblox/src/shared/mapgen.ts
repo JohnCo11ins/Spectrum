@@ -1074,6 +1074,8 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
       const z = rng.range(-inner, inner);
       if (noise2(seed + 9, x, z, 70) < 0.55) continue;
       if (featureGap(plan, x, z) < 6 || pathGap(plan, x, z) < 5 || !far(taken, x, z, 10) || !clearOfFields(x, z, 3)) continue;
+      // Keep the whole cluster (petals reach about 2 studs out) on dry ground, off pond and creek.
+      if (waterLevel(plan, x, z) !== undefined || waterLevel(plan, x + 3, z) !== undefined || waterLevel(plan, x - 3, z) !== undefined || waterLevel(plan, x, z + 3) !== undefined || waterLevel(plan, x, z - 3) !== undefined) continue;
       plan.flowers.push({ x, z });
     }
 
