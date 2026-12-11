@@ -1,4 +1,5 @@
 import { CollectionService, Players, Workspace } from '@rbxts/services';
+import { placeArt } from '../world/dress';
 import {
   DROP_EVERY,
   DROP_FALL,
@@ -150,7 +151,18 @@ export class Loot {
   private place(roll: LootRoll, at: Vector3, land?: Vector3): Item {
     const model = new Instance('Model');
     model.Name = roll.kind === 'sack' ? 'FeedSack' : roll.kind === 'drop' ? 'SupplyDrop' : 'LootCrate';
-    const body = roll.kind === 'sack' ? buildSack(model, at) : buildCrate(model, at, roll.kind === 'drop' ? 4.5 : 3, roll.tier);
+    const size = roll.kind === 'drop' ? 4.5 : 3;
+    const body = roll.kind === 'sack' ? buildSack(model, at) : buildCrate(model, at, size, roll.tier);
+    // The ready-made sack or crate over the plain pieces, once uploaded (object overhaul 4.05):
+    // the crate's glowing tier band stays, and the plain body stays as the (invisible) pivot.
+    const art = roll.kind === 'sack' ? 'feedsack' : 'lootcrate';
+    if (placeArt(model, art, new CFrame(at), undefined, roll.kind === 'sack' ? 1 : size / 3)) {
+      for (const p of model.GetChildren()) {
+        if (!p.IsA('BasePart') || p === body || p.Name === 'Band') continue;
+        p.Destroy();
+      }
+      body.Transparency = 1;
+    }
     if (roll.kind === 'drop') buildChute(model, at.add(new Vector3(0, 4.5, 0)), 4.5);
     model.PrimaryPart = body;
     // Arrive on clients whole (the farm streams in): the glow needs every piece.

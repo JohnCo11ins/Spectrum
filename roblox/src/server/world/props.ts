@@ -208,7 +208,10 @@ export function buildProps(plan: FarmPlan): Folder {
       // Scarecrows stand in the crop, on the ground where they are rather than the lowest corner.
       scarecrow(new Builder(model, new CFrame(p.x, heightAt(plan, p.x, p.z) - 0.6, p.z).mul(CFrame.Angles(0, p.yaw, 0)), 1), v, index);
     } else if (p.kind === 'beehive') beehive(new Builder(model, b.origin, 1));
-    else if (p.kind === 'arch') arch(new Builder(model, b.origin, 1), plan.name);
+    else if (p.kind === 'arch') {
+      arch(new Builder(model, b.origin, 1), plan.name);
+      dress(model, 'arch', b.origin);
+    }
     else if (p.kind === 'clutter') clutter(new Builder(model, b.origin, 1), v);
     // Pivot on the prop's own ground point and facing, not its bounding box.
     model.WorldPivot = b.origin;

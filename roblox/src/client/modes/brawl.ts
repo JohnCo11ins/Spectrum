@@ -1,4 +1,4 @@
-import { Players, RunService, Workspace } from '@rbxts/services';
+import { Players, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
 import { fxScale } from '../fxbudget';
 import { FX } from '../fxstyle';
 import { TEX, emitter, fade, grow } from '../weaponfx';
@@ -60,6 +60,23 @@ function buildCrown(): Model {
   piece(m, new Vector3(0.36, 0.36, 0.36), GOLD, metal, new CFrame(0, 0.86, 0), Enum.PartType.Ball);
   piece(m, new Vector3(0.08, 0.34, 0.08), GOLD, metal, new CFrame(0, 1.15, 0));
   piece(m, new Vector3(0.24, 0.08, 0.08), GOLD, metal, new CFrame(0, 1.18, 0));
+  // The ready-made crown (object overhaul 4.07) in place of the parts, once uploaded: each of
+  // its meshes is placed by its offset from the crown's centre, like the parts were.
+  const art = ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild('crown');
+  if (art && art.IsA('Model')) {
+    for (const p of m.GetChildren()) if (p.IsA('BasePart') && p !== band) p.Destroy();
+    for (const src of art.GetChildren()) {
+      if (!src.IsA('BasePart')) continue;
+      const p = src.Clone();
+      p.Anchored = true;
+      p.CanCollide = false;
+      p.CanQuery = false;
+      p.CanTouch = false;
+      p.CastShadow = false;
+      p.SetAttribute('Offset', art.GetPivot().ToObjectSpace(src.CFrame));
+      p.Parent = m;
+    }
+  }
   const light = new Instance('PointLight');
   light.Color = GOLD;
   light.Range = 10;

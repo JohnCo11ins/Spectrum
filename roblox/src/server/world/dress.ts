@@ -63,11 +63,12 @@ export function dress(model: Model, name: string, origin: CFrame, scale = 1, tin
  * Put a ready-made model from the library at `cf` (for pieces placed outside a kit, like the
  * team bases' poles and fences). Returns false, placing nothing, when it isn't uploaded yet.
  */
-export function placeArt(parent: Instance, name: string, cf: CFrame, tints?: Record<string, Color3>): boolean {
+export function placeArt(parent: Instance, name: string, cf: CFrame, tints?: Record<string, Color3>, scale = 1): boolean {
   const art = ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(name);
   if (!art || !art.IsA('Model')) return false;
   const copy = art.Clone();
   copy.Name = 'Art';
+  if (scale !== 1) copy.ScaleTo(scale);
   if (tints)
     for (const p of copy.GetChildren()) {
       const tint = tints[p.Name];
@@ -87,4 +88,30 @@ export function hideShell(parts: BasePart[]): void {
       p.CastShadow = false;
     } else p.Destroy();
   }
+}
+
+/**
+ * Weld a ready-made model onto a part that moves (the golden egg), so it goes wherever the part
+ * is put. Pure looks: nothing collides with, touches or aims at it. False if not uploaded yet.
+ */
+export function weldArt(to: BasePart, name: string): boolean {
+  const art = ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(name);
+  if (!art || !art.IsA('Model')) return false;
+  const copy = art.Clone();
+  copy.Name = 'Art';
+  copy.PivotTo(to.CFrame);
+  for (const p of copy.GetChildren()) {
+    if (!p.IsA('BasePart')) continue;
+    p.Anchored = false;
+    p.Massless = true;
+    p.CanCollide = false;
+    p.CanQuery = false;
+    p.CanTouch = false;
+    const w = new Instance('WeldConstraint');
+    w.Part0 = to;
+    w.Part1 = p;
+    w.Parent = p;
+  }
+  copy.Parent = to;
+  return true;
 }

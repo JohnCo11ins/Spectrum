@@ -1139,6 +1139,9 @@ function sign(part: BasePart, text: string, face: Enum.NormalId, color = Color3.
 /** The farm-name arch over the drive, with a mailbox and a signpost beside it. */
 export function arch(b: Builder, name: string): void {
   const span = 20;
+  // All shell (dress.ts) but the lamps: the name board and arrows are hidden but keep their
+  // painted words, which show over the ready-made boards.
+  b.shell = true;
   for (const x of [-span / 2, span / 2]) {
     b.part(new Vector3(1.6, 16, 1.6), new CFrame(x, 8, 0), C.darkWood, Enum.Material.Wood);
     b.part(new Vector3(2.4, 2, 2.4), new CFrame(x, 0.6, 0), K.stone, Enum.Material.Cobblestone);
@@ -1150,7 +1153,9 @@ export function arch(b: Builder, name: string): void {
   for (const x of [-6, 6]) ghost(b.part(new Vector3(0.15, 1.4, 0.15), new CFrame(x, 15.2, 0), C.metal, Enum.Material.Metal));
   sign(board, name, Enum.NormalId.Front);
   sign(board, name, Enum.NormalId.Back);
+  b.shell = false;
   for (const x of [-span / 2, span / 2]) lamp(b, new CFrame(x, 17.2, 0), 26, new Vector3(1, 1.2, 1));
+  b.shell = true;
   // Mailbox on its post.
   b.part(new Vector3(0.5, 4, 0.5), new CFrame(span / 2 + 4, 2, -2), C.wood, Enum.Material.Wood);
   // A box with the rounded top of a country mailbox.
@@ -1165,6 +1170,7 @@ export function arch(b: Builder, name: string): void {
     sign(arrow, w, Enum.NormalId.Front);
     sign(arrow, w, Enum.NormalId.Back);
   });
+  b.shell = false;
 }
 
 // ---------------------------------------------------------------- beehive (6.15)

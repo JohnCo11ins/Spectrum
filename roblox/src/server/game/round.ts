@@ -13,6 +13,7 @@ import { HOME_BARN, type Biome, heightAt, homeBarnFloor, planFarm, type FarmPlan
 import { COUNTDOWN_SECONDS, Match, NO_TEAM, type MatchEvent } from 'shared/match';
 import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS, TEAM_NAMES } from 'shared/net';
+import { weldArt } from '../world/dress';
 import { Rng } from 'shared/rng';
 import {
   outsideZone,
@@ -546,6 +547,8 @@ export class Rounds {
         tag.OutlineColor = TEAM_COLORS[t];
         tag.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop;
         tag.Parent = egg;
+        // Engraved gold bands, studs and gems set on the polished egg (object overhaul 4.02).
+        weldArt(egg, 'goldenegg');
         egg.Parent = Workspace;
         this.eggParts.push(egg);
       }

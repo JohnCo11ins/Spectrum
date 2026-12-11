@@ -342,6 +342,22 @@ def canvas(name, base, seed=95):
     rough = 0.9 + 0.05 * (stain - 0.5)
     save(name, c, normal_from_height(blur(h, 1), 2.0), rough)
 
+def burlap(name, base, seed=131, threads=48):
+    """Sackcloth: a coarse open weave (over-under threads), fuzz, and dusty stains."""
+    yy, xx = np.mgrid[0:N, 0:N] / N
+    u = xx * threads; v = yy * threads
+    fu = u % 1; fv = v % 1
+    over = ((np.floor(u) + np.floor(v)) % 2).astype(float)
+    tu = np.sin(fu * np.pi) ** 0.6; tv = np.sin(fv * np.pi) ** 0.6
+    h = np.where(over > 0.5, tv * (0.6 + 0.4 * tu), tu * (0.6 + 0.4 * tv))
+    gap = np.clip(1 - np.minimum(tu, tv) / 0.25, 0, 1) * 0.0 + np.clip(0.35 - np.maximum(tu, tv), 0, 1) * 2
+    fuzz = noise(120, seed, 2); stain = noise(4, seed + 1, 3)
+    c = base * (0.75 + 0.35 * h[..., None] + 0.1 * (fuzz[..., None] - 0.5))
+    c = lerp(c, base * 0.35, np.clip(gap, 0, 1))
+    c = c * (1 - 0.25 * np.clip(stain[..., None] - 0.55, 0, 1) * 2)
+    rough = 0.95 + 0.0 * h
+    save(name, c, normal_from_height(blur(h, 1), 4.0), rough)
+
 # ------------------------------------------------------------------ brick (chimneys, walls)
 def brick(name, base, rows=16, per_row=6, seed=101, mortar=rgb('b3aa98')):
     """Running-bond brick: each brick its own shade, soft rounded edges, recessed mortar, soot."""
@@ -383,6 +399,8 @@ LIBRARY = {
     'clapboard_white': lambda: clapboard('clapboard_white', rgb('e6dfcf')),
     'timber_dark': lambda: boards('timber_dark', rgb('4d3828'), 3, gap=0.004, seed=97),
     'canvas': lambda: canvas('canvas', rgb('ddd0b0')),
+    'burlap': lambda: burlap('burlap', rgb('a88a5c')),
+    'velvet': lambda: canvas('velvet', rgb('8c1c24'), seed=97),
     'brick': lambda: brick('brick', rgb('8e4636')),
     'boards_white': lambda: boards('boards_white', rgb('ebe5d8'), 8, seed=4, paint_wear=0.28),
 }
