@@ -226,6 +226,90 @@ def grime(name):
     write_png(os.path.join(OUT, f'{name}_rough.png'), np.full((N, N, 3), 0.95))
     print('wrote', name)
 
+# ------------------------------------------------------------------ metals and concrete (silo, sheds)
+def galv(name, base, waves=12, laps=2, seed=41):
+    """Corrugated galvanised sheet: corrugations run across (along U), sheet laps with a row of
+    bolts twice per tile, a spangled zinc mottle, darker oxidised patches and pin-points of rust."""
+    yy, xx = np.mgrid[0:N, 0:N] / N
+    wave = 0.5 + 0.5 * np.sin(yy * waves * 2 * np.pi)
+    lap_d = np.abs(((yy * laps) % 1) - 0.5) * 2         # 1 at a lap line
+    lap = np.clip((lap_d - 0.965) / 0.035, 0, 1)
+    dy = np.abs(((yy * laps) % 1) - 0.5) / laps          # tile units to the nearest lap line
+    dy = np.abs(dy - 0.5 / laps + 0.006)                   # bolts just below the lap edge
+    dx = np.abs(((xx * 16) % 1) - 0.5) / 16
+    bolts = np.clip(1 - np.hypot(dx, dy) / 0.0055, 0, 1) ** 0.7
+    spang = noise(48, seed, 2); mott = noise(6, seed + 1, 4); patch = noise(3, seed + 2, 3)
+    rust = np.clip((noise(20, seed + 3, 4) - 0.74) * 6, 0, 1)
+    streak = stretched(30, 2, seed + 4, 3)
+    h = 0.55 * wave + 0.25 * bolts - 0.15 * lap
+    c = base * (0.9 + 0.12 * (spang[..., None] - 0.5) + 0.22 * (mott[..., None] - 0.5) - 0.18 * np.clip(patch[..., None] - 0.55, 0, 1))
+    c = c * (0.86 + 0.22 * wave[..., None])             # crests catch light, troughs hold shade
+    c = lerp(c, base * 0.45, lap * 0.6)
+    c = lerp(c, rgb('5d5a55'), bolts * 0.7)
+    c = lerp(c, rgb('7a4222') * (0.7 + 0.5 * streak[..., None]), np.clip(rust + bolts * 0.35, 0, 1) * 0.8)
+    rough = 0.45 + 0.2 * mott + 0.3 * rust - 0.1 * wave
+    save(name, c, normal_from_height(blur(h, 1), 5.0), rough)
+
+def sheet(name, base, seed=51):
+    """Smooth pressed steel panels (roofs, doors, stiffeners): mottled zinc, oxidised patches."""
+    mott = noise(6, seed, 4); spang = noise(40, seed + 1, 2); patch = noise(3, seed + 2, 3)
+    rust = np.clip((noise(16, seed + 3, 4) - 0.78) * 6, 0, 1)
+    c = base * (0.92 + 0.1 * (spang[..., None] - 0.5) + 0.25 * (mott[..., None] - 0.5) - 0.2 * np.clip(patch[..., None] - 0.55, 0, 1))
+    c = lerp(c, rgb('7a4222'), rust * 0.75)
+    h = 0.5 + 0.03 * (mott - 0.5) - 0.05 * rust
+    rough = 0.4 + 0.2 * mott + 0.35 * rust
+    save(name, c, normal_from_height(blur(h, 1), 3.0), rough)
+
+def concrete(name, base, seed=61):
+    big = noise(4, seed, 4); fine = noise(64, seed + 1, 2)
+    pits = np.clip((noise(90, seed + 2, 1) - 0.8) * 8, 0, 1)
+    stain = stretched(10, 2, seed + 3, 3)
+    c = base * (0.9 + 0.18 * (big[..., None] - 0.5) + 0.1 * (fine[..., None] - 0.5))
+    c = c * (1 - 0.25 * np.clip(stain[..., None] - 0.6, 0, 1) * 2)
+    c = c * (1 - 0.35 * pits[..., None])
+    h = 0.5 + 0.05 * (fine - 0.5) - 0.25 * pits
+    rough = 0.92 - 0.05 * big
+    save(name, c, normal_from_height(blur(h, 1), 4.0), rough)
+
+def plate(name, base, cells=10, seed=71):
+    """Diamond (tread) plate: raised lozenges in alternating directions, worn bright on top."""
+    yy, xx = np.mgrid[0:N, 0:N] / N
+    cx = xx * cells; cy = yy * cells
+    ix = np.floor(cx).astype(int); iy = np.floor(cy).astype(int)
+    fx = cx - ix - 0.5; fy = cy - iy - 0.5
+    flip = (ix + iy) % 2 == 0
+    u = np.where(flip, (fx + fy), (fx - fy)) / 1.414; v = np.where(flip, (fx - fy), (fx + fy)) / 1.414
+    loz = np.clip(1 - (np.abs(u) / 0.32) ** 2 - (np.abs(v) / 0.07) ** 2, 0, 1)
+    mott = noise(5, seed, 4); rust = np.clip((noise(12, seed + 1, 4) - 0.75) * 5, 0, 1)
+    h = 0.4 + 0.6 * np.sqrt(loz)
+    c = base * (0.85 + 0.25 * (mott[..., None] - 0.5)) * (0.9 + 0.35 * loz[..., None])
+    c = lerp(c, rgb('6e3f22'), rust * 0.6)
+    rough = 0.5 - 0.15 * loz + 0.3 * rust
+    save(name, c, normal_from_height(blur(h, 1), 6.0), rough)
+
+def rust(name, seed=81):
+    """Rust run-off for an overlay: streaks hanging from the top (V 0) and from a ring every
+    1/6 of the way down, of every length, fading out; dirt splashed up from the ground (V 1)."""
+    yy, xx = np.mgrid[0:N, 0:N] / N
+    cols = stretched(70, 1, seed, 3)
+    cn = (cols - cols.min()) / (cols.max() - cols.min())
+    row = np.minimum((yy * 6).astype(int), 5)
+    lengths = np.stack([noise(28, seed + 10 + k, 2)[0] for k in range(6)])   # each ring's own runs
+    L = lengths[row, (xx * N).astype(int) % N]
+    fy = (yy * 6) % 1
+    run = np.clip(1 - fy / (0.1 + 0.9 * L ** 2), 0, 1) ** 2 * blur(np.clip((cn - 0.5) * 3, 0, 1), 2)
+    top = np.clip(1 - yy / 0.5, 0, 1) * np.clip((stretched(14, 1, seed + 2, 3) - 0.3) * 2, 0, 1)
+    splash = np.clip((yy - 0.93) / 0.07 + (noise(16, seed + 3, 3) - 0.5) * 0.6, 0, 1)
+    a = np.clip(np.maximum(run * 0.9, top * 0.6) + splash * 0.85, 0, 1)
+    c = rgb('6a3418') * (0.8 + 0.4 * cols[..., None])
+    c = lerp(c, rgb('3a2c1e'), splash)
+    os.makedirs(OUT, exist_ok=True)
+    write_png(os.path.join(OUT, f'{name}_color.png'), c)
+    write_png(os.path.join(OUT, f'{name}_alpha.png'), np.repeat(a[..., None], 3, -1))
+    write_png(os.path.join(OUT, f'{name}_normal.png'), np.full((N, N, 3), (0.5, 0.5, 1.0)))
+    write_png(os.path.join(OUT, f'{name}_rough.png'), np.full((N, N, 3), 0.8))
+    print('wrote', name)
+
 LIBRARY = {
     'grime': lambda: grime('grime'),
     'barn_red': lambda: boards('barn_red', rgb('8a2a20'), 8, seed=1, paint_wear=0.3),
@@ -236,6 +320,11 @@ LIBRARY = {
     'iron': lambda: trim('iron', rgb('3b3631'), seed=21),
     'glass': lambda: trim('glass', rgb('7f98a0'), seed=22),
     'brass': lambda: trim('brass', rgb('b08a3c'), seed=23),
+    'galv': lambda: galv('galv', rgb('a3a8aa')),
+    'sheet_steel': lambda: sheet('sheet_steel', rgb('b4b8b8')),
+    'concrete': lambda: concrete('concrete', rgb('b5afa4')),
+    'plate': lambda: plate('plate', rgb('7c8082')),
+    'rust': lambda: rust('rust'),
 }
 
 if __name__ == '__main__':

@@ -491,6 +491,9 @@ export function barn(b: Builder, size: number, seed: number): void {
 export function silo(b: Builder, seed: number): void {
   const h = 48;
   const r = 9;
+  // Everything here is the shell a ready-made silo replaces (the ladder's climbable truss is
+  // not a part from the builder, so it stays).
+  b.shell = true;
   b.part(new Vector3(2, r * 2 + 3, r * 2 + 3), new CFrame(0, 0.5, 0).mul(UP), K.stone, Enum.Material.Concrete, 'Cylinder');
   b.part(new Vector3(h, r * 2, r * 2), new CFrame(0, h / 2, 0).mul(UP), C.metal, Enum.Material.CorrodedMetal, 'Cylinder');
   for (let i = 0; i < 6; i++)
@@ -530,6 +533,7 @@ export function silo(b: Builder, seed: number): void {
     for (const side of [-1, 1]) ghost(b.part(new Vector3(0.25, 0.25, 2.3), new CFrame(side * 1.7, y, lz + 1.05), C.metal, Enum.Material.Metal));
   }
   for (const x of [-1.7, 0, 1.7]) ghost(b.part(new Vector3(0.2, cageTop - 10, 0.2), new CFrame(x, (10 + cageTop) / 2, lz + 2.1), C.metal, Enum.Material.Metal));
+  b.shell = false;
 }
 
 // ---------------------------------------------------------------- team coop (6.04)

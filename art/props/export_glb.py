@@ -1,7 +1,7 @@
 """
 Write .glb files for Studio's Import 3D (which uploads them to the owner's Roblox account).
 
-  blender -b --python art/props/export_glb.py -- swatches            -> out/glb/swatches.glb
+  blender -b --python art/props/export_glb.py -- swatches [mat ...]  -> out/glb/swatches[_<first>].glb
       one small quad per material carrying its painted textures; importing it uploads every
       texture once and gives each a SurfaceAppearance to reuse on all models.
   blender -b --python art/props/export_glb.py -- model <name> [...]  -> out/glb/<name>.glb
@@ -32,8 +32,8 @@ def pbr(m):
     nt.links.new(r.outputs['Color'], sep.inputs['Color'])
     nt.links.new(sep.outputs['Red'], b.inputs['Roughness'])
     b.inputs['Metallic'].default_value = 0.0
-    if m == 'grime':
-        al = tex('grime_alpha.png', False); nt.links.new(al.outputs['Color'], b.inputs['Alpha'])
+    if m in ('grime', 'rust'):
+        al = tex(f'{m}_alpha.png', False); nt.links.new(al.outputs['Color'], b.inputs['Alpha'])
         mat.blend_method = 'BLEND' if hasattr(mat, 'blend_method') else None
     return mat
 
@@ -57,11 +57,12 @@ def mesh(name, P, UV):
     return ob
 
 if a[0] == 'swatches':
-    for i, m in enumerate(MATS):
+    chosen = a[1:] or MATS
+    for i, m in enumerate(chosen):
         x = i * 3.0
         ob = mesh(f'mat_{m}', [x, 0, 0, x + 2, 0, 0, x + 2, 2, 0, x, 0, 0, x + 2, 2, 0, x, 2, 0], [0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0])
         ob.data.materials.append(pbr(m))
-    path = os.path.join(OUT, 'glb', 'swatches.glb')
+    path = os.path.join(OUT, 'glb', 'swatches.glb' if not a[1:] else f'swatches_{a[1]}.glb')
 else:
     for name in a[1:]:
         data = json.load(open(os.path.join(OUT, f'{name}.json')))

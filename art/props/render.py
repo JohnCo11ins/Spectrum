@@ -31,9 +31,9 @@ def material(m):
         r = nt.nodes.new('ShaderNodeTexImage'); r.image = bpy.data.images.load(os.path.join(OUT, f'{m}_rough.png'))
         r.image.colorspace_settings.name = 'Non-Color'
         nt.links.new(r.outputs['Color'], bsdf.inputs['Roughness'])
-    if m in ('iron', 'brass'): bsdf.inputs['Metallic'].default_value = 0.8
-    if m == 'grime':
-        al = nt.nodes.new('ShaderNodeTexImage'); al.image = bpy.data.images.load(os.path.join(OUT, 'grime_alpha.png'))
+    # No metalness: Roblox gets none from these textures either, so the preview matches the game.
+    if m in ('grime', 'rust'):
+        al = nt.nodes.new('ShaderNodeTexImage'); al.image = bpy.data.images.load(os.path.join(OUT, f'{m}_alpha.png'))
         al.image.colorspace_settings.name = 'Non-Color'
         nt.links.new(al.outputs['Color'], bsdf.inputs['Alpha'])
     if m == 'glass':

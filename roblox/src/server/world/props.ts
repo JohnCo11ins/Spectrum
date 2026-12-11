@@ -168,6 +168,7 @@ export function buildProps(plan: FarmPlan): Folder {
       farLod(model);
     } else if (p.kind === 'silo') {
       silo(b, index);
+      dress(model, 'silo', b.origin, b.s);
       farLod(model);
     } else if (p.kind === 'coop') {
       coop(b, coopTeam);

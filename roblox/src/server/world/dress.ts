@@ -9,7 +9,7 @@ import { CollectionService, ReplicatedStorage } from '@rbxts/services';
  *
  * The model's meshes are pure looks: nothing collides with, touches or aims at them.
  */
-export function dress(model: Model, name: string, origin: CFrame): boolean {
+export function dress(model: Model, name: string, origin: CFrame, scale = 1): boolean {
   const lib = ReplicatedStorage.FindFirstChild('Props');
   const art = lib?.FindFirstChild(name);
   if (!art || !art.IsA('Model')) return false;
@@ -25,6 +25,7 @@ export function dress(model: Model, name: string, origin: CFrame): boolean {
   }
   const copy = art.Clone();
   copy.Name = 'Art';
+  if (scale !== 1) copy.ScaleTo(scale);
   copy.PivotTo(origin);
   for (const p of copy.GetChildren()) if (p.IsA('MeshPart') && p.GetAttribute('Mat') === 'glass') CollectionService.AddTag(p, 'Window');
   copy.Parent = model;

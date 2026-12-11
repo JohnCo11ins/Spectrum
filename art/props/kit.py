@@ -20,7 +20,39 @@ TILE = {
     'barn_red': (10.0, 10.0), 'boards_raw': (10.0, 10.0), 'trim_white': (6.0, 6.0),
     'shingle_wood': (12.0, 12.0), 'grime': (1.0, 1.0), 'fieldstone': (8.0, 8.0), 'iron': (4.0, 4.0), 'glass': (8.0, 8.0),
     'straw': (6.0, 6.0), 'brass': (4.0, 4.0),
+    'galv': (8.0, 8.0), 'sheet_steel': (8.0, 8.0), 'concrete': (10.0, 10.0), 'plate': (6.0, 6.0), 'rust': (12.0, 46.0),
 }
+
+def ring(r0, r1, y0, y1, mat, verts=48, at=(0, 0)):
+    """A thick ring (annulus) round the Y axis from radius r0 to r1, y0 to y1: bands, decks."""
+    bm = bmesh.new()
+    cx, cz = at
+    rings = []
+    for (r, y) in ((r0, y0), (r1, y0), (r1, y1), (r0, y1)):
+        rings.append([bm.verts.new(rb(cx + r * math.cos(2 * math.pi * i / verts), y, cz + r * math.sin(2 * math.pi * i / verts))) for i in range(verts)])
+    for k in range(4):
+        a, b2 = rings[k], rings[(k + 1) % 4]
+        for i in range(verts):
+            j = (i + 1) % verts
+            bm.faces.new([a[i], a[j], b2[j], b2[i]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return _obj(bm, mat)
+
+def tube(r, y0, y1, mat, verts=48, ycuts=1, caps=True):
+    """An upright cylinder round the Y axis, cut `ycuts` times along its height (for dents)."""
+    bm = bmesh.new()
+    rows = []
+    for k in range(ycuts + 1):
+        y = y0 + (y1 - y0) * k / ycuts
+        rows.append([bm.verts.new(rb(r * math.cos(2 * math.pi * i / verts), y, r * math.sin(2 * math.pi * i / verts))) for i in range(verts)])
+    for k in range(ycuts):
+        for i in range(verts):
+            j = (i + 1) % verts
+            bm.faces.new([rows[k][i], rows[k][j], rows[k + 1][j], rows[k + 1][i]])
+    if caps:
+        bm.faces.new(rows[0]); bm.faces.new(list(reversed(rows[-1])))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return _obj(bm, mat)
 
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -155,6 +187,7 @@ def export(name, out_dir, roof_uv=None):
     data = {}
     for mat, obs in groups.items():
         P, Nn, UV, T = [], [], [], []
+        uvf = (roof_uv or {}).get(mat)
         for ob in obs:
             me = ob.data
             me.calc_loop_triangles()
@@ -171,6 +204,13 @@ def export(name, out_dir, roof_uv=None):
                     Nn.append(rn)
                     uvf = (roof_uv or {}).get(mat)
                     UV.append(uvf(rp, rn) if uvf else _project_uv(rp, rn, mat))
+                period = getattr(uvf, 'u_period', None) if uvf else None
+                if period:
+                    us = [UV[base + k][0] for k in range(3)]
+                    if max(us) - min(us) > period / 2:
+                        for k in range(3):
+                            if UV[base + k][0] < max(us) - period / 2:
+                                UV[base + k] = (UV[base + k][0] + period, UV[base + k][1])
                 T.append((base, base + 1, base + 2))
         data[mat] = {'p': [round(c, 3) for v in P for c in v], 'n': [round(c, 3) for v in Nn for c in v],
                      'uv': [round(c, 4) for v in UV for c in v], 't': len(T)}
