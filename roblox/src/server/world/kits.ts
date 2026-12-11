@@ -923,8 +923,14 @@ export function combine(b: Builder): void {
   lamp(b, new CFrame(-1, 17.4, -8.8), 34, new Vector3(1.2, 0.8, 0.4), new Vector3(0, 0, -1));
 }
 
+/** The pickup's paint, one of three by seed. */
+export function truckColor(seed: number): Color3 {
+  return [K.truck, Color3.fromRGB(180, 40, 40), Color3.fromRGB(230, 220, 200)][seed % 3];
+}
 export function truck(b: Builder, seed: number): void {
-  const paint = [K.truck, Color3.fromRGB(180, 40, 40), Color3.fromRGB(230, 220, 200)][seed % 3];
+  const paint = truckColor(seed);
+  // All shell (dress.ts) but the glass and the lamps.
+  b.shell = true;
   b.part(new Vector3(7, 2.6, 18), new CFrame(0, 3.2, 0), paint, Enum.Material.Metal);
   // The cab: a lower body to the hood's line, the cabin above it with a raked windscreen (a wedge
   // in front), glass all round and a roof.
@@ -932,9 +938,15 @@ export function truck(b: Builder, seed: number): void {
   b.part(new Vector3(7, 1.4, 4.8), new CFrame(0, 6.3, -0.4), paint, Enum.Material.Metal);
   b.part(new Vector3(7, 1.4, 1.2), new CFrame(0, 6.3, -3.4), paint, Enum.Material.Metal, 'Wedge');
   const slope = new Vector3(0, 1.4, 1.2).Unit;
+  b.shell = false;
   window(b, new Vector3(6.4, 1.75, 0.15), CFrame.fromMatrix(new Vector3(0, 6.3, -3.4).add(new Vector3(0, slope.Z, -slope.Y).mul(0.06)), new Vector3(1, 0, 0), slope), true, false);
+  b.shell = true;
+  b.shell = false;
   for (const s of [-1, 1]) window(b, new Vector3(0.15, 1, 3.4), new CFrame(s * 3.52, 6.35, -0.5), false, false);
+  b.shell = true;
+  b.shell = false;
   window(b, new Vector3(6, 1, 0.15), new CFrame(0, 6.35, 2.05), false, false);
+  b.shell = true;
   b.part(new Vector3(7.2, 0.5, 5), new CFrame(0, 7.25, -0.4), paint, Enum.Material.Metal);
   // Hood, grille, bumper and the bed with a few bales in it.
   b.part(new Vector3(7, 1.4, 5), new CFrame(0, 4.9, -6.6), paint, Enum.Material.Metal);
@@ -945,6 +957,7 @@ export function truck(b: Builder, seed: number): void {
   for (let i = 0; i < 2; i++) hay(b.part(new Vector3(3, 2.4, 4), new CFrame(-1.5 + i * 3, 5.7, 5), C.hay.Lerp(C.darkWood, i * 0.08), Enum.Material.Fabric));
   rustStreaks(b, 3, (i) => new CFrame(3.55, 3, -6 + i * 5), 2);
   for (const x of [-3.4, 3.4]) for (const z of [-6, 6]) wheel(b, x, 1.9, z, 1.9, 1.2, C.metal);
+  b.shell = false;
   for (const x of [-2.6, 2.6]) lamp(b, new CFrame(x, 4.4, -9.1), 30, new Vector3(1, 0.7, 0.3), new Vector3(0, 0, -1));
 }
 

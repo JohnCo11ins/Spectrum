@@ -5,7 +5,7 @@ import { TEAM_COLORS } from 'shared/net';
 import { barnInterior } from './barnInterior';
 import { Builder, C, UP } from './builder';
 import { dress } from './dress';
-import { arch, bales, boardRoof, braced, cupola, framedWindow, gableFill, lamp, rakeTrim, snowRoofs, barn, type P2, beehive, clutter, combine, coop, farLod, farmhouse, farmhouseWall, fence, greenhouse, hillMound, scarecrow, silo, SHUTTER_BLUE, K, tractor, tractorColor, truck, windmill } from './kits';
+import { arch, bales, boardRoof, braced, cupola, framedWindow, gableFill, lamp, rakeTrim, snowRoofs, barn, type P2, beehive, clutter, combine, coop, farLod, farmhouse, farmhouseWall, fence, greenhouse, hillMound, scarecrow, silo, SHUTTER_BLUE, K, tractor, tractorColor, truck, truckColor, windmill } from './kits';
 import { buildScenery, clearBaseplate, seasonOf, tree } from './scenery';
 
 /**
@@ -202,7 +202,10 @@ export function buildProps(plan: FarmPlan): Folder {
       combine(b);
       dress(model, 'combine', b.origin, b.s, { body: K.combine });
     }
-    else if (p.kind === 'truck') truck(b, index);
+    else if (p.kind === 'truck') {
+      truck(b, index);
+      dress(model, 'truck', b.origin, b.s, { body: truckColor(index) });
+    }
     else if (p.kind === 'farmhouse') {
       farmhouse(new Builder(model, b.origin, 1), plan.seed);
       dress(model, 'farmhouse', b.origin, 1, { walls: farmhouseWall(plan.seed), paint: SHUTTER_BLUE });
