@@ -15,6 +15,13 @@ describe('player settings', () => {
     expect(cleanSettings({ fov: 72.4, sensitivity: 0.01 })).toMatchObject({ fov: 72, sensitivity: 0.2 });
   });
 
+  it('keeps sound levels between silent and full, in tenths', () => {
+    expect(cleanSettings({ effectsVolume: 1.7, interfaceVolume: -2, ambienceVolume: 0.44 })).toMatchObject({
+      effectsVolume: 1, interfaceVolume: 0, ambienceVolume: 0.4,
+    });
+    expect(cleanSettings({ effectsVolume: NaN, ambienceVolume: 'loud' })).toMatchObject({ effectsVolume: 1, ambienceVolume: 0.8 });
+  });
+
   it('keeps key bindings sane', () => {
     expect(cleanSettings({ keys: { jet: 'F', reload: 'Escape' } }).keys).toMatchObject({ jet: 'F', reload: 'R' });
     // Two actions on one key in a bad save go back to their defaults.

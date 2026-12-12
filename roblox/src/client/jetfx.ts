@@ -2,6 +2,7 @@ import { Debris, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { budget, fxScale } from './fxbudget';
 import { piece } from './gear';
+import { Loop, play } from './sound';
 
 /**
  * Jetpack effects for one animal, drawn on this client and following the animated body:
@@ -89,7 +90,8 @@ export class JetFx {
   private readonly dustCloud: ParticleEmitter;
   private readonly dustStraw: ParticleEmitter;
   private readonly launch: ParticleEmitter;
-  private readonly roar: Sound;
+  private readonly roar: Loop;
+  private readonly flame: Loop;
   private readonly params = new RaycastParams();
   private heat = 0;
   /** How much flame there is (0 to 1), easing in and out so it doesn't pop. */
@@ -175,23 +177,9 @@ export class JetFx {
       Rotation: new NumberRange(0, 360),
       RotSpeed: new NumberRange(-30, 30),
     });
-    // A wind rush pitched down and driven hard makes a decent rocket roar.
-    this.roar = new Instance('Sound');
-    this.roar.SoundId = 'rbxasset://sounds/action_falling.ogg';
-    this.roar.Looped = true;
-    this.roar.Volume = 0;
-    this.roar.PlaybackSpeed = 0.55;
-    this.roar.RollOffMaxDistance = 140;
-    this.roar.RollOffMinDistance = 8;
-    const grit = new Instance('DistortionSoundEffect');
-    grit.Level = 0.55;
-    grit.Parent = this.roar;
-    const eq = new Instance('EqualizerSoundEffect');
-    eq.LowGain = 6;
-    eq.MidGain = 0;
-    eq.HighGain = -12;
-    eq.Parent = this.roar;
-    this.roar.Parent = this.nozzles[0].glow;
+    // A rocket engine's roar with burning flame over it, both rising with the heat.
+    this.roar = new Loop('jetRoar', this.nozzles[0].glow, 12);
+    this.flame = new Loop('jetFire', this.nozzles[0].glow, 12);
 
     this.params.FilterType = Enum.RaycastFilterType.Exclude;
     this.params.FilterDescendantsInstances = [character, this.folder];
@@ -471,27 +459,20 @@ export class JetFx {
     }
 
     // Engine roar rises with heat; a lift in pitch on ignition settles back.
-    if (heat > 0.01 && !this.roar.IsPlaying) this.roar.Play();
-    else if (heat <= 0.01 && this.roar.IsPlaying) this.roar.Stop();
-    this.roar.Volume = heat * 0.7 * (0.5 + 0.5 * fire);
-    this.roar.PlaybackSpeed = 0.42 + heat * 0.12 + fire * 0.08;
+    this.roar.set(heat > 0.01 ? heat * (0.5 + 0.5 * fire) : 0, dt, 0.85 + heat * 0.15 + fire * 0.1);
+    this.flame.set(heat > 0.01 ? heat * fire : 0, dt, 0.9 + fire * 0.2);
 
     if (jetting && !this.wasOn) this.ignite();
     this.wasOn = jetting;
   }
 
   private ignite(): void {
-    const s = new Instance('Sound');
-    s.SoundId = 'rbxasset://sounds/impact_explosion_03.mp3';
-    s.Volume = 0.25;
-    s.PlaybackSpeed = 1.6;
-    s.RollOffMaxDistance = 90;
-    s.Parent = this.nozzles[0].glow;
-    s.Play();
-    Debris.AddItem(s, 2);
+    play('jetIgnite', { at: this.nozzles[0].glow });
   }
 
   destroy(): void {
+    this.roar.destroy();
+    this.flame.destroy();
     this.folder.Destroy();
   }
 }

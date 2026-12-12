@@ -1,0 +1,294 @@
+import { CollectionService, ContentProvider, Players, RunService, Workspace } from '@rbxts/services';
+import { remote, matchState } from 'shared/net';
+import type { AnimalId } from 'shared/animals';
+import { Loop, allSoundIds, play, type CueName } from './sound';
+
+/**
+ * Where the game makes its sounds. Most are sounded where the thing happens (in brackets); the
+ * ones driven by the server's news are sounded here.
+ *
+ * Weapons (client/weapons.ts): each weapon's own shot as it fires, for every animal; a dry click
+ * on an empty magazine; the swap between weapons; reloading and the magazine going home; the
+ * Thresher's barrels winding up; the Turnip Seeker locking on; a whoosh on every shot in flight;
+ * the Pumpkin Lobber's bounces; a dirt or water hit where pellets, seeds and rails land; and each
+ * weapon's own burst (egg splat with a shell crack, a turnip's dirt blast, a pumpkin's crack, the
+ * Big Thump's huge boom).
+ * Combat (here): a tick when your shot lands, a stinger when it knocks an animal out, a thump when
+ * you're hit with your animal's own cry, a cry from every animal knocked out (a squawk, a squeal, a
+ * moo and its bell) with a poof, and a rush of air when you're knocked back.
+ * Movement (client/movefx.ts, client/controller.ts, client/jetfx.ts): footsteps by animal and
+ * ground (light feet, hooves, snow, water), the jump, landings and splash-downs, the slide's
+ * scrape (dirt, rock, water), wind rising with speed, the jetpack's ignition, roar and flame,
+ * and a chime as an animal spawns in.
+ * Pickups and props (here, client/propfx.ts): taking a feed sack or a weapon crate, a supply drop's
+ * chute opening and its landing, crates and fences breaking, glass cracking and shattering,
+ * pumpkins smashing, hay being hit, barn doors creaking.
+ * Objectives and the round (here, client/modes): the egg taken, an egg captured (a kazoo fanfare
+ * and cheering), the haystack moving, the final circle's gong, golden moments, announcer
+ * banners and knockout streaks, the countdown's beeps and the starting whistle, the clock
+ * ticking through the last ten seconds, the win fanfare or the losing slide whistle, fireworks,
+ * the confetti cannon, the crop-duster's drone and the twister's roar.
+ * Interface (here, client/ui): hovering and clicking any button, equipping, level ups, finished
+ * challenges, XP, opening a feed sack and its reveal.
+ * The world (here, client/sky.ts, client/worldfx.ts, client/propfx.ts): the farm by day with
+ * birdsong, crickets at night, wind (a colder howl in winter), rain that swells with the weather,
+ * thunder after each lightning strike (later the further off), the creek, hens round the coop,
+ * sheep, goats and ducks calling now and then, and wings as a flock takes off.
+ */
+
+const player = Players.LocalPlayer;
+
+function animalOf(userId: unknown): AnimalId | undefined {
+  if (!typeIs(userId, 'number')) return undefined;
+  const p = Players.GetPlayerByUserId(userId);
+  const a = p?.GetAttribute('Animal');
+  return a === 'Chicken' || a === 'Pig' || a === 'Cow' ? a : undefined;
+}
+
+function rootOf(userId: unknown): BasePart | undefined {
+  if (!typeIs(userId, 'number')) return undefined;
+  return Players.GetPlayerByUserId(userId)?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+}
+
+const HURT: Record<AnimalId, CueName> = { Chicken: 'hurtChicken', Pig: 'hurtPig', Cow: 'hurtCow' };
+const KO: Record<AnimalId, CueName> = { Chicken: 'koChicken', Pig: 'koPig', Cow: 'koCow' };
+
+/** An animal's cry as it's knocked out (client/movefx.ts calls this where the burst goes off). */
+export function knockoutCry(animal: AnimalId, at: Vector3): void {
+  play(KO[animal], { at });
+}
+
+function combat(): void {
+  remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown, damage: unknown, kind: unknown, ko: unknown) => {
+    if (!typeIs(damage, 'number') || kind === 'heal') return;
+    const me = player.UserId;
+    if (attacker === me && victim !== me) {
+      if (ko === true) play('koConfirm');
+      else play('hitConfirm', { pitch: 1 + math.clamp(damage / 120, 0, 0.25) });
+    }
+    if (victim === me) {
+      play('hurt', { vol: math.clamp(0.6 + damage / 60, 0.6, 1.3) });
+      const a = animalOf(me);
+      const root = rootOf(me);
+      if (a && root) play(HURT[a], { at: root });
+    }
+  });
+  remote('Knockback').OnClientEvent.Connect(() => play('knockback'));
+}
+
+function news(): void {
+  remote('Announce').OnClientEvent.Connect((kind: unknown, ...args: unknown[]) => {
+    if (kind === 'ko') {
+      const [attacker, , , first, streak] = args;
+      if (attacker === player.UserId && typeIs(streak, 'number') && streak >= 2) play('streak');
+      else if (first === true) play('banner');
+    } else if (kind === 'banner') {
+      const style = args[0];
+      if (style === 'egg') play('eggTaken');
+      else if (style === 'hill') play('hillMoves');
+      else if (style === 'gold') play('golden');
+      else play('banner');
+    }
+  });
+  remote('Reward').OnClientEvent.Connect((kind: unknown) => {
+    if (kind === 'level') play('levelUp');
+    else if (kind === 'challenge') play('challenge');
+    else if (kind === 'tier') play('golden');
+    else if (kind === 'round') play('xp');
+  });
+  remote('Unboxed').OnClientEvent.Connect(() => {
+    play('sackOpen');
+    task.delay(0.6, () => play('reveal'));
+  });
+}
+
+/** The round: countdown beeps, the starting whistle, the last ten seconds, the result. */
+function round(): void {
+  const state = matchState();
+  let lastPhase = state.GetAttribute('phase');
+  let lastSecond = -1;
+  state.GetAttributeChangedSignal('phase').Connect(() => {
+    const phase = state.GetAttribute('phase');
+    if (phase === lastPhase) return;
+    lastPhase = phase;
+    if (phase === 'live') play('go');
+    else if (phase === 'ended') {
+      task.delay(0.4, () => {
+        const team = player.GetAttribute('Team');
+        const wt = state.GetAttribute('winnerTeam');
+        const wp = state.GetAttribute('winnerPlayer');
+        const won = (typeIs(wt, 'number') && wt >= 0 && wt === team) || wp === player.UserId;
+        play(won ? 'win' : 'lose');
+      });
+    }
+  });
+  state.GetAttributeChangedSignal('timeLeft').Connect(() => {
+    const t = state.GetAttribute('timeLeft');
+    if (!typeIs(t, 'number')) return;
+    const s = math.ceil(t);
+    if (s === lastSecond) return;
+    lastSecond = s;
+    const phase = state.GetAttribute('phase');
+    if (phase === 'countdown' && s >= 1 && s <= 3) play('countTick', { pitch: s === 1 ? 1.25 : 1 });
+    else if (phase === 'live' && s >= 1 && s <= 10) play('clockTick', { pitch: s <= 3 ? 1.5 : 1.25 });
+  });
+  // Eggs: the capture fanfare is sounded with its confetti (client/modes/heist.ts); a dropped egg
+  // thuds where it falls.
+  for (const i of [0, 1]) {
+    let was = state.GetAttribute(`egg${i}`);
+    state.GetAttributeChangedSignal(`egg${i}`).Connect(() => {
+      const now = state.GetAttribute(`egg${i}`);
+      const at = state.GetAttribute(`egg${i}Pos`);
+      if (now === 'dropped' && was === 'carried' && typeIs(at, 'Vector3')) play('land', { at });
+      was = now;
+    });
+  }
+}
+
+/** Battle royale loot: taking it, and supply drops opening their chutes and landing. */
+function loot(): void {
+  const watch = (m: Instance) => {
+    if (!m.IsA('Model')) return;
+    const where = () => m.GetPivot().Position;
+    m.GetAttributeChangedSignal('Taken').Connect(() => {
+      if (m.GetAttribute('Taken') !== true) return;
+      play(m.GetAttribute('Kind') === 'weapon' ? 'pickWeapon' : 'pickSack', { at: where() });
+    });
+    m.GetAttributeChangedSignal('Landed').Connect(() => {
+      if (m.GetAttribute('Landed') === true) play('dropLand', { at: where() });
+    });
+    if (m.GetAttribute('Land') !== undefined && m.GetAttribute('Landed') !== true) play('chuteOpen', { at: where() });
+  };
+  CollectionService.GetInstanceAddedSignal('Loot').Connect((m) => task.defer(() => watch(m)));
+  CollectionService.GetTagged('Loot').forEach(watch);
+}
+
+/** Props breaking (the server's Prop news). */
+function props(): void {
+  remote('Prop').OnClientEvent.Connect((what: unknown, at: unknown, _size: unknown, _color: unknown, kind: unknown) => {
+    if (!typeIs(at, 'Vector3')) return;
+    if (what === 'straw') play('hayHit', { at });
+    else if (what === 'crack') play('crackGlass', { at });
+    else if (what === 'break') {
+      if (kind === 'glass') play('breakGlass', { at });
+      else if (kind === 'pumpkin') play('smashPumpkin', { at });
+      else play('breakWood', { at });
+    }
+  });
+}
+
+/** Every button in the interface: a soft tick on hover, a click when pressed. */
+function buttons(): void {
+  const gui = player.WaitForChild('PlayerGui');
+  const hook = (d: Instance) => {
+    if (!d.IsA('GuiButton')) return;
+    // The attribute may be set just after the button is made.
+    d.MouseEnter.Connect(() => d.GetAttribute('Quiet') !== true && play('hover'));
+    d.Activated.Connect(() => d.GetAttribute('Quiet') !== true && play('click'));
+  };
+  gui.DescendantAdded.Connect(hook);
+  for (const d of gui.GetDescendants()) hook(d);
+}
+
+/** The farm's own sound: day, night, wind, rain, the creek and the animals about the place. */
+function ambience(): void {
+  const state = matchState();
+  const day = new Loop('ambDay', undefined, 0.6);
+  const birds = new Loop('ambBirds', undefined, 0.6);
+  const night = new Loop('ambNight', undefined, 0.6);
+  const wind = new Loop('ambWind', undefined, 0.6);
+  const winter = new Loop('ambWinter', undefined, 0.6);
+  const rain = new Loop('ambRain', undefined, 0.8);
+  const speed = new Loop('speedWind', undefined, 4);
+  // Water (the pond and the creek under each bridge) and the hen coops: found again each time a
+  // new farm is built.
+  let water: [Attachment, Loop][] = [];
+  let coops: Model[] = [];
+  const scan = () => {
+    for (const [a, l] of water) {
+      l.destroy();
+      a.Destroy();
+    }
+    water = [];
+    coops = [];
+    const farm = Workspace.FindFirstChild('Farm');
+    if (!farm) return;
+    for (const d of farm.GetDescendants()) {
+      if (!d.IsA('Model')) continue;
+      if (d.Name === 'coop') coops.push(d);
+      else if (d.Name === 'Bridge' || d.Name === 'PondDressing') {
+        const a = new Instance('Attachment');
+        a.WorldPosition = d.GetPivot().Position;
+        a.Parent = Workspace.Terrain;
+        water.push([a, new Loop('ambCreek', a, 1)]);
+      }
+    }
+  };
+  Workspace.ChildAdded.Connect((c) => {
+    if (c.Name === 'Farm') task.delay(8, scan);
+  });
+  task.delay(5, scan);
+  let henIn = 3;
+  RunService.Heartbeat.Connect((dt) => {
+    const clock = (state.GetAttribute('clock') as number | undefined) ?? 13;
+    // 0 by day, 1 by night, easing through dawn and dusk.
+    const dark = clock < 5 || clock > 20.5 ? 1 : clock < 7 ? (7 - clock) / 2 : clock > 18.5 ? (clock - 18.5) / 2 : 0;
+    const weather = state.GetAttribute('weather');
+    const wet = weather === 'storm' ? 1 : weather === 'drizzle' ? 0.45 : weather === 'overcast' ? 0.05 : 0;
+    const cold = state.GetAttribute('biome') === 'winter';
+    const on = Workspace.FindFirstChild('Farm') ? 1 : 0;
+    day.set(on * (1 - dark) * (1 - wet * 0.7), dt);
+    birds.set(on * (1 - dark) * (1 - wet) * (cold ? 0.3 : 1), dt);
+    night.set(on * dark * (1 - wet * 0.6) * (cold ? 0 : 1), dt);
+    wind.set(on * (cold ? 0.3 : 0.6 + wet * 0.6), dt);
+    winter.set(on * (cold ? 1 : 0) + on * wet * 0.4, dt);
+    rain.set(on * (cold ? 0 : wet), dt);
+
+    // Wind past your ears as you go fast: jets, slides and long falls.
+    const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const v = root ? root.AssemblyLinearVelocity.Magnitude : 0;
+    const k = math.clamp((v - 35) / 70, 0, 1);
+    speed.set(k, dt, 0.8 + k * 0.5);
+
+    // Water runs only while near enough to hear (iced over in winter).
+    const cam = Workspace.CurrentCamera?.CFrame.Position;
+    for (const [a, l] of water) {
+      const near = cam !== undefined && a.WorldPosition.sub(cam).Magnitude < 120;
+      l.set(near ? on * (cold ? 0.25 : 1) : 0, dt);
+    }
+
+    // Hens fuss in the coops now and then.
+    henIn -= dt;
+    if (henIn <= 0 && cam) {
+      henIn = 3 + math.random() * 5;
+      for (const c of coops) {
+        const p = c.GetPivot().Position;
+        if (c.Parent && p.sub(cam).Magnitude < 100) {
+          play('hens', { at: p });
+          break;
+        }
+      }
+    }
+  });
+}
+
+export function startSfx(): void {
+  // Warm the cache so the first shot of the round isn't silent while its sound loads.
+  task.spawn(() => {
+    const list: Instance[] = [];
+    for (const id of allSoundIds()) {
+      const s = new Instance('Sound');
+      s.SoundId = id;
+      list.push(s);
+    }
+    ContentProvider.PreloadAsync(list);
+    for (const s of list) s.Destroy();
+  });
+  combat();
+  news();
+  round();
+  loot();
+  props();
+  buttons();
+  ambience();
+}

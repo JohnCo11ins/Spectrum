@@ -3,6 +3,8 @@ import type { AnimalId } from 'shared/animals';
 import { Move } from 'shared/rig';
 import { budget, fxScale } from './fxbudget';
 import { TEX, emitter, fade, grow, splashPool, sparkPool, stain, surfaceColor } from './weaponfx';
+import { Loop, play, type CueName } from './sound';
+import { knockoutCry } from './sfx';
 
 /**
  * Movement effects for one animal (plan 4.05 to 4.09, 4.11, 4.12, 4.18), drawn on this client:
@@ -30,6 +32,13 @@ const ROCK = new Set<Enum.Material>([
   Enum.Material.Limestone,
   Enum.Material.Metal,
 ]);
+
+/** Footsteps by ground and animal: light feet for chickens, hooves for the rest. */
+function stepCue(m: Enum.Material, animal: AnimalId): CueName {
+  if (m === Enum.Material.Water || m === Enum.Material.Mud) return 'stepWater';
+  if (m === Enum.Material.Snow || m === Enum.Material.Glacier) return 'stepSnow';
+  return animal === 'Chicken' ? 'stepSoft' : 'stepHoof';
+}
 
 /** Distance from the camera past which nothing here is drawn. */
 const NEAR = 140;
@@ -85,6 +94,10 @@ export class MoveFx {
   /** Slide spray strengths by kind, easing toward their targets. */
   private readonly spray = { dirt: 0, grass: 0, sparks: 0, wake: 0 };
   private dirtColor?: Color3;
+  /** The slide's scrape on ground and its rush through water. */
+  private readonly scrape: Loop;
+  private readonly swish: Loop;
+  private wasSliding = false;
 
   constructor(
     private readonly root: BasePart,
@@ -118,6 +131,9 @@ export class MoveFx {
     r.Enabled = false;
     r.Parent = root;
     this.ribbon = r;
+
+    this.scrape = new Loop('slideRock', root, 10);
+    this.swish = new Loop('slideWater', root, 10);
 
     // Slide spray, moved under the belly each frame.
     this.slide = new Instance('Attachment');
@@ -187,6 +203,13 @@ export class MoveFx {
       aim(this.slide, ground.Position.add(new Vector3(0, 0.2, 0)), flat.Unit.mul(-1).add(new Vector3(0, 0.8, 0)));
       wake = 25 * scale;
     }
+    // The scrape follows the spray: gritty on rock, softer and lower on soil, a rush on water.
+    const loud = sliding ? math.clamp(speed / 45, 0.3, 1) : 0;
+    this.scrape.set(water ? 0 : loud * (rock ? 1 : 0.7), dt, rock ? 1.05 + speed / 200 : 0.75 + speed / 300);
+    this.swish.set(sliding && water ? loud : near && water && speed > 6 ? 0.4 : 0, dt);
+    if (sliding && !this.wasSliding && !water) play('slideDirt', { at: this.root, vol: loud });
+    this.wasSliding = sliding;
+
     const sp = this.spray;
     sp.dirt = approach(sp.dirt, dirt, dirt > sp.dirt ? 18 : 12, dt);
     sp.grass = approach(sp.grass, grass, grass > sp.grass ? 18 : 12, dt);
@@ -220,6 +243,7 @@ export class MoveFx {
   private land(ground: RaycastResult, fall: number): void {
     const at = holder(ground.Position.add(new Vector3(0, 0.15, 0)), 2);
     const k = math.clamp(fall / 60, 0.5, 2.5);
+    play(ground.Material === Enum.Material.Water ? 'landWater' : 'land', { at: ground.Position, vol: math.clamp(k * 0.6, 0.4, 1.3), pitch: 1.15 - k * 0.12 });
     if (ground.Material === Enum.Material.Water) {
       splashPool.fire(new CFrame(ground.Position), k * 1.6);
       groundRing(at, Color3.fromRGB(235, 245, 255), 6 * k, 0.7);
@@ -244,6 +268,7 @@ export class MoveFx {
     params.FilterDescendantsInstances = this.root.Parent ? [this.root.Parent] : [];
     const hit = Workspace.Raycast(foot, new Vector3(0, -this.down - 2, 0), params) ?? ground;
     const at = holder(hit.Position.add(new Vector3(0, 0.1, 0)), 1.2);
+    play(stepCue(hit.Material, this.animal), { at: hit.Position, vol: this.animal === 'Cow' ? 1.2 : this.animal === 'Pig' ? 1 : 0.8 });
     if (hit.Material === Enum.Material.Water) {
       groundRing(at, Color3.fromRGB(235, 245, 255), 2.5, 0.6);
       return;
@@ -260,6 +285,7 @@ export class MoveFx {
   /** Knocked out: a burst in the animal's own style, then stars circling where its head was. */
   private knockout(): void {
     if (this.dist > NEAR) return;
+    knockoutCry(this.animal, this.root.Position);
     const at = holder(this.root.Position, 3);
     if (this.animal === 'Chicken') {
       emitter(at, { texture: TEX.feather, color: Color3.fromRGB(255, 255, 250), size: new NumberSequence([new NumberSequenceKeypoint(0, 0.7, 0.2), new NumberSequenceKeypoint(1, 0.5)]),
@@ -336,6 +362,7 @@ export class MoveFx {
 
   /** Spawning in: a column of sparkles and a soft ring. */
   private shimmer(): void {
+    play('spawn', { at: this.root.Position });
     const at = holder(this.root.Position.sub(new Vector3(0, this.down, 0)), 3);
     const e = emitter(at, { texture: TEX.glint, color: new ColorSequence(Color3.fromRGB(255, 250, 220), Color3.fromRGB(255, 210, 110)),
       size: grow(0.9, 0), transparency: fade(0, 1), lifetime: [0.7, 1.2], speed: [4, 9], spread: 15, light: 0.8,
@@ -346,6 +373,8 @@ export class MoveFx {
   }
 
   destroy(): void {
+    this.scrape.destroy();
+    this.swish.destroy();
     this.ribbon.Destroy();
     this.slide.Destroy();
   }

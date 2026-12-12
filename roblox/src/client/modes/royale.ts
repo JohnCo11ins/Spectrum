@@ -1,10 +1,11 @@
-import { CollectionService, Lighting, Players, ReplicatedStorage, RunService, SoundService, TweenService, Workspace } from '@rbxts/services';
+import { CollectionService, Lighting, Players, ReplicatedStorage, RunService, TweenService, Workspace } from '@rbxts/services';
 import { TIER_RGB } from 'shared/loot';
 import { fxScale } from '../fxbudget';
 import { FX } from '../fxstyle';
 import { moveStatus } from '../controller';
 import { TEX, emitter, fade, grow } from '../weaponfx';
 import { deco, ground, modeId, num, serverNow, state } from './kit';
+import { Loop, play } from '../sound';
 
 /**
  * Last Hen Standing (plan 10.01 to 10.05):
@@ -30,7 +31,7 @@ interface Plane {
   root: Part;
   prop: Part;
   dust: ParticleEmitter;
-  hum: Sound;
+  hum: Loop;
 }
 
 function buildPlane(): Plane {
@@ -100,14 +101,8 @@ function buildPlane(): Plane {
     lifetime: [2.5, 4], speed: [2, 6], spread: 30, accel: new Vector3(0, -2, 0), drag: 0.5,
   });
   dust.EmissionDirection = Enum.NormalId.Back;
-  const hum = new Instance('Sound');
-  hum.SoundId = 'rbxasset://sounds/action_falling.ogg';
-  hum.Looped = true;
-  hum.PlaybackSpeed = 0.35;
-  hum.Volume = 0.6;
-  hum.RollOffMaxDistance = 700;
-  hum.RollOffMinDistance = 40;
-  hum.Parent = root;
+  // The crop-duster's engine drone, heard right across the farm.
+  const hum = new Loop('planeHum', root, 2);
   void at;
   return { model, root, prop, dust, hum };
 }
@@ -179,6 +174,7 @@ interface Tornado {
   rings: Part[];
   debris: Part[];
   dust: ParticleEmitter[];
+  roar: Loop;
 }
 
 function buildTornado(): Tornado {
@@ -215,7 +211,9 @@ function buildTornado(): Tornado {
     dust.push(e);
   }
   model.Parent = Workspace;
-  return { model, rings, debris, dust };
+  // Its roar rides on the middle of the funnel.
+  const roar = new Loop('twister', rings[math.floor(rings.size() / 2)], 2);
+  return { model, rings, debris, dust, roar };
 }
 
 // ---------------------------------------------------------------- loot glow
@@ -303,17 +301,13 @@ export function startRoyale(): void {
   const loot = new Map<Model, LootFx>();
   let clock = 0;
 
-  // Final circle: a deep sting and a colder, darker grade.
+  // Final circle: a deep gong and a colder, darker grade.
   const grade = new Instance('ColorCorrectionEffect');
   grade.Name = 'CluckstormFinalCircle';
   grade.SetAttribute('Cluckstorm', true); // (the sky clears out any effect not marked as ours)
   grade.Parent = Lighting;
   let final = false;
-  const sting = new Instance('Sound');
-  sting.SoundId = 'rbxasset://sounds/impact_explosion_03.mp3';
-  sting.PlaybackSpeed = 0.42;
-  sting.Volume = 0.9;
-  sting.Parent = SoundService;
+
 
   const watchLoot = (m: Instance) => {
     if (m.IsA('Model')) task.defer(() => m.Parent && dressLoot(m, loot));
@@ -348,7 +342,7 @@ export function startRoyale(): void {
         const pos = from.add(dir.mul(d)).add(new Vector3(0, math.sin(clock * 0.8) * 3, 0));
         placePlane(plane, CFrame.lookAt(pos, pos.add(dir)).mul(CFrame.Angles(0, 0, math.sin(clock * 0.6) * 0.08)), clock * 40);
         plane.dust.Rate = 12 * fxScale();
-        if (!plane.hum.IsPlaying) plane.hum.Play();
+        plane.hum.set(1, 1 / 60);
       }
     }
     if (!flying && plane) {
@@ -417,6 +411,7 @@ export function startRoyale(): void {
         );
       });
       for (const e of tornado.dust) e.Rate = 4 * fxScale();
+      tornado.roar.set(1, 1 / 60);
     } else if (tornado) {
       tornado.model.Destroy();
       tornado = undefined;
@@ -448,7 +443,7 @@ export function startRoyale(): void {
     const nowFinal = royale && state.GetAttribute('zoneFinal') === true && state.GetAttribute('phase') === 'live';
     if (nowFinal !== final) {
       final = nowFinal;
-      if (final) sting.Play();
+      if (final) play('finalCircle');
       const info = new TweenInfo(final ? 3 : 1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut);
       TweenService.Create(grade, info, final
         ? { Brightness: -0.08, Contrast: 0.12, Saturation: -0.25, TintColor: Color3.fromRGB(205, 205, 235) }

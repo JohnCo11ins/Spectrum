@@ -14,6 +14,8 @@ const player = Players.LocalPlayer;
 
 function roundButton(parent: Instance, at: UDim2, size: number, label: string, color: Color3): ImageButton {
   const b = make('ImageButton', { AnchorPoint: new Vector2(0.5, 0.5), Position: at, Size: UDim2.fromOffset(size, size), BackgroundColor3: color, BackgroundTransparency: 0.15, AutoButtonColor: false, Image: '' }, parent);
+  // Game controls (fire, jet, slide): no menu click under every press.
+  b.SetAttribute('Quiet', true);
   corner(b, size);
   stroke(b, C.cream, 3, 0.2);
   title(b, { Text: label, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(0.8, 0.34) });

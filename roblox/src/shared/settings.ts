@@ -56,6 +56,10 @@ export interface PlayerSettings {
   effects: Effects;
   /** Key for each action, by Enum.KeyCode name. */
   keys: Record<BindAction, string>;
+  /** Sound levels, 0 to 1: weapons and the action, menus and round news, the farm and weather. */
+  effectsVolume: number;
+  interfaceVolume: number;
+  ambienceVolume: number;
 }
 
 export const DEFAULT_SETTINGS: PlayerSettings = {
@@ -67,6 +71,9 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   colorblind: 'standard',
   effects: 'full',
   keys: { ...DEFAULT_KEYS },
+  effectsVolume: 1,
+  interfaceVolume: 0.8,
+  ambienceVolume: 0.8,
 };
 
 export const FOV_RANGE: [number, number] = [60, 90];
@@ -94,6 +101,11 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   out.quality = oneOf(r.quality, ['auto', 'low', 'medium', 'high'] as Quality[]) ?? out.quality;
   out.colorblind = oneOf(r.colorblind, ['standard', 'deuteranopia', 'protanopia', 'tritanopia'] as Colorblind[]) ?? out.colorblind;
   out.effects = oneOf(r.effects, ['full', 'reduced'] as Effects[]) ?? out.effects;
+  for (const k of ['effectsVolume', 'interfaceVolume', 'ambienceVolume'] as const) {
+    const v = r[k];
+    // Whole tenths, so the menu's steps land exactly.
+    if (typeIs(v, 'number') && v === v) out[k] = math.clamp(math.floor(v * 10 + 0.5) / 10, 0, 1);
+  }
   if (typeIs(r.keys, 'table')) {
     const keys = r.keys as Record<string, unknown>;
     const used = new Set<string>();

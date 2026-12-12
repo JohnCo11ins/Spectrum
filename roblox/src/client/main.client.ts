@@ -23,6 +23,7 @@ import { startModeFx } from './modes';
 import { startBinds } from './binds';
 import { startCinema } from './cinema';
 import { startLocker } from './ui/locker';
+import { startSfx } from './sfx';
 
 // Cluckstorm client.
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Health, false);
@@ -51,6 +52,7 @@ startLod();
 startPerfHud();
 startPhoto();
 startPropFx();
+startSfx();
 
 // Windmill blades turn locally: smooth, and nothing to replicate. Each "Spin" model pivots on
 // its hub, whose X axis is the axle.

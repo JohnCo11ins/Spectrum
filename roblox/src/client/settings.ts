@@ -18,12 +18,16 @@ import {
   type Quality,
 } from 'shared/settings';
 import { setEffectsChoice } from './fxbudget';
+import { setBusVolume } from './sound';
+
+const pct = (v: number) => `${math.floor(v * 100 + 0.5)}%`;
 import { C, body, button, make, popIn, screen, sign, teamColor, setColorblind, title } from './ui/style';
 
 /**
- * Settings (plan 8.07, 8.18, 9.20), in a wood-sign menu with three tabs:
+ * Settings (plan 8.07, 8.18, 9.20), in a wood-sign menu with four tabs:
  * - Controls: mouse sensitivity, invert look, field of view and key bindings.
  * - Graphics: quality, effects and camera motion.
+ * - Sound: effects, menus and news, and the farm and weather, each 0 to 100%.
  * - Accessibility: colour-blind team colours, effects and motion again for quick reach.
  * P (or its rebound key) or the cog opens it; changes apply at once and the server saves them to
  * the player's account.
@@ -52,6 +56,9 @@ function apply(s: PlayerSettings, send: boolean): void {
   UserInputService.MouseDeltaSensitivity = s.sensitivity;
   setEffectsChoice(QUALITY_LEVEL[s.quality], s.effects === 'reduced');
   setColorblind(s.colorblind);
+  setBusVolume('sfx', s.effectsVolume);
+  setBusVolume('ui', s.interfaceVolume);
+  setBusVolume('amb', s.ambienceVolume);
   // Team colours everywhere on this screen (pennants, outlines, markers) follow the choice.
   TEAM_COLORS[0] = teamColor(0);
   TEAM_COLORS[1] = teamColor(1);
@@ -78,7 +85,7 @@ interface Row {
   step: (dir: number) => void;
 }
 
-type Tab = 'Controls' | 'Graphics' | 'Accessibility';
+type Tab = 'Controls' | 'Graphics' | 'Sound' | 'Accessibility';
 
 export function startSettings(): void {
   remote('Settings').OnClientEvent.Connect((raw: unknown) => apply(cleanSettings(raw), false));
@@ -95,8 +102,8 @@ export function startSettings(): void {
   let tab: Tab = 'Controls';
   let listening: BindAction | undefined;
   const tabButtons = new Map<Tab, TextButton>();
-  (['Controls', 'Graphics', 'Accessibility'] as Tab[]).forEach((t, i) => {
-    const b = button(panel, { Text: t.upper(), Position: UDim2.fromOffset(24 + i * 186, 58), Size: UDim2.fromOffset(176, 40) }, C.cream);
+  (['Controls', 'Graphics', 'Sound', 'Accessibility'] as Tab[]).forEach((t, i) => {
+    const b = button(panel, { Text: t.upper(), Position: UDim2.fromOffset(24 + i * 140, 58), Size: UDim2.fromOffset(132, 40) }, C.cream);
     b.Activated.Connect(() => {
       tab = t;
       listening = undefined;
@@ -118,6 +125,11 @@ export function startSettings(): void {
       { name: 'Graphics quality', value: () => NAMES[current.quality], step: (d) => set({ quality: cycle(QUALITIES, current.quality, d) }) },
       effectsRow,
       motionRow,
+    ],
+    Sound: [
+      { name: 'Effects volume', value: () => pct(current.effectsVolume), step: (d) => set({ effectsVolume: math.clamp(current.effectsVolume + d * 0.1, 0, 1) }) },
+      { name: 'Menus and news volume', value: () => pct(current.interfaceVolume), step: (d) => set({ interfaceVolume: math.clamp(current.interfaceVolume + d * 0.1, 0, 1) }) },
+      { name: 'Farm and weather volume', value: () => pct(current.ambienceVolume), step: (d) => set({ ambienceVolume: math.clamp(current.ambienceVolume + d * 0.1, 0, 1) }) },
     ],
     Accessibility: [
       { name: 'Colour-blind team colours', value: () => NAMES[current.colorblind], step: (d) => set({ colorblind: cycle(BLINDS, current.colorblind, d) }) },

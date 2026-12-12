@@ -5,6 +5,7 @@ import {
   type Item, type ProfileView, type Rarity, type Slot,
 } from 'shared/cosmetics';
 import { remote } from 'shared/net';
+import { play } from '../sound';
 import { onAction } from '../binds';
 import { cardFrame } from '../cosmetics/cards';
 import { itemIcon } from '../cosmetics/icons';
@@ -322,6 +323,7 @@ export function startLocker(): void {
       c.Activated.Connect(() => {
         if (!owned.has(it.id)) return;
         remote('Equip').FireServer(it.slot, it.id);
+        play('equip');
         if (it.slot === 'emote') remote('Emote').FireServer(it.id);
       });
     });

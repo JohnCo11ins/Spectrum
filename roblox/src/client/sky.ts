@@ -3,6 +3,7 @@ import type { Weather } from 'shared/mapgen';
 import { type Look, type RGB, WEATHER_LOOKS, resolveLook, timeAt, weatherBlend } from 'shared/looks';
 import { matchState } from 'shared/net';
 import { qualityLevel } from './fxbudget';
+import { play } from './sound';
 
 /**
  * Lights this player's view (phase 7) from the round's sky clock and weather (MatchState
@@ -424,6 +425,9 @@ export function startSky(): void {
         }
         const cam = Workspace.CurrentCamera;
         boltShown = cam !== undefined && math.random() < 0.65;
+        // Thunder follows the flash: sooner and sharper when the strike is near.
+        const away = boltShown ? 0.5 + math.random() * 1.2 : 1.5 + math.random() * 2.5;
+        task.delay(away, () => play('thunder', { vol: boltShown ? 1 : 0.65, pitch: boltShown ? 1 : 0.85 }));
         if (cam && boltShown) {
           // Near enough that the storm's haze doesn't swallow it.
           const a = math.random() * math.pi * 2;

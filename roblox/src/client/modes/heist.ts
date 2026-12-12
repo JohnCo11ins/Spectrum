@@ -1,4 +1,4 @@
-import { Players, RunService, SoundService, TweenService, Workspace } from '@rbxts/services';
+import { Players, RunService, TweenService, Workspace } from '@rbxts/services';
 import { TEAM_COLORS } from 'shared/net';
 import { shake } from '../camshake';
 import { fxScale } from '../fxbudget';
@@ -6,6 +6,7 @@ import { FX } from '../fxstyle';
 import { TEX, emitter, fade, grow } from '../weaponfx';
 import { deco, layRing, modeId, num, onEggCapture, segmentRing, state } from './kit';
 import { slowMo } from './slowmo';
+import { play } from '../sound';
 
 /**
  * Golden Egg Heist (plan 10.14 to 10.17), on top of the egg's shine and sparkle trail in
@@ -146,13 +147,8 @@ function celebrate(at: Vector3, team: number): void {
   });
   confetti.Emit(math.floor(160 * fxScale()) + 30);
   task.delay(4, () => holder.Destroy());
-  const boom = new Instance('Sound');
-  boom.SoundId = 'rbxasset://sounds/impact_explosion_03.mp3';
-  boom.PlaybackSpeed = 0.7;
-  boom.Volume = 0.8;
-  boom.Parent = SoundService;
-  boom.Play();
-  task.delay(4, () => boom.Destroy());
+  play('confettiBoom');
+  play('capture');
   shake(0.5);
   slowMo(1.1, 0.3);
 }

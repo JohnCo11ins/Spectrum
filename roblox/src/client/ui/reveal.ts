@@ -4,6 +4,7 @@ import { remote } from 'shared/net';
 import { itemIcon } from '../cosmetics/icons';
 import { TEX } from '../weaponfx';
 import { C, DISPLAY, BODY, button, corner, make, stroke, tween } from './style';
+import { play } from '../sound';
 
 /**
  * The feed sack unboxing (plan 11.14) as a proper event: the sack drops in on a straw pile and
@@ -770,6 +771,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0): void {
       }
       equip.Activated.Connect(() => {
         remote('Equip').FireServer(it.slot, it.id);
+        play('equip');
         close();
       });
       ok.Activated.Connect(() => close());

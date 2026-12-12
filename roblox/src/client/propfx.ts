@@ -4,6 +4,7 @@ import { fxScale } from './fxbudget';
 import { perf } from './perf';
 import { currentLook } from './sky';
 import { Pool, TEX, fade, grow, kit } from './weaponfx';
+import { play } from './sound';
 
 /**
  * The farm's props coming alive on this screen (plan 6.10, 6.16, 6.20, 6.21):
@@ -1062,6 +1063,7 @@ function stepCritter(c: Critter, flock: Critter[], dt: number): void {
 
 let crowdCheck = 0;
 
+let callIn = 3;
 function stepCritters(dt: number, cam: Camera): void {
   const eye = cam.CFrame.Position;
   const look = cam.CFrame.LookVector;
@@ -1119,6 +1121,18 @@ function stepCritters(dt: number, cam: Camera): void {
     }
   }
   if (moveParts.size() > 0) Workspace.BulkMoveTo(moveParts, moveFrames, Enum.BulkMoveMode.FireCFrameChanged);
+  // Now and then one of the animals near the camera calls out.
+  callIn -= dt;
+  if (callIn <= 0) {
+    callIn = 2.5 + math.random() * 5;
+    const near: Critter[] = [];
+    for (const [, flock] of flocks)
+      for (const c of flock.critters) if ((c.x - eye.X) ** 2 + (c.z - eye.Z) ** 2 < 90 * 90) near.push(c);
+    if (near.size() > 0) {
+      const c = near[math.random(1, near.size()) - 1];
+      play(c.kind, { at: new Vector3(c.x, c.y + 1.5, c.z) });
+    }
+  }
 }
 
 // ---------------------------------------------------------------- start
@@ -1240,6 +1254,7 @@ function addDoor(p: Instance): void {
     );
     doorTweens.set(p, tween);
     tween.Play();
+    play('creak', { at: p.Position, pitch: open ? 0.9 : 1.1 });
   });
 }
 

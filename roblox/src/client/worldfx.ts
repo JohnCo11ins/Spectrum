@@ -5,6 +5,7 @@ import { FX } from './fxstyle';
 import { scareCritters } from './propfx';
 import { currentLook, currentNight, currentPrecip } from './sky';
 import { Pool, TEX, emitter, fade, grow, kit } from './weaponfx';
+import { play } from './sound';
 
 /**
  * Weather and ambient life round the camera (plan 4.19, 4.20):
@@ -232,6 +233,7 @@ function flush(f: Flock, at: Vector3): void {
   const flat = new Vector3(off.X, 0, off.Z);
   f.heading = flat.Magnitude > 0.5 ? yawOf(flat) : math.random() * math.pi * 2;
   f.away = 0;
+  play('wings', { at: f.center, vol: math.clamp(f.birds.size() / 6, 0.5, 1.2) });
   for (const b of f.birds) {
     const mine = b.pos.sub(at);
     const dir = new Vector3(mine.X, 0, mine.Z).Magnitude > 0.1 ? new Vector3(mine.X, 0, mine.Z).Unit : forward(f.heading);

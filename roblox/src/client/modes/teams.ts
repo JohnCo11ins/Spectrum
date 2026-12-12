@@ -4,6 +4,7 @@ import { fxScale } from '../fxbudget';
 import { FX } from '../fxstyle';
 import { TEX, emitter, fade, grow } from '../weaponfx';
 import { deco, ground, num, state } from './kit';
+import { play } from '../sound';
 
 /**
  * Pen Fight milestones (plan 10.13): when a team reaches a quarter, half and three quarters of
@@ -20,12 +21,7 @@ function rocket(from: Vector3, height: number, color: Color3, delay: number): vo
     });
     sparks.EmissionDirection = Enum.NormalId.Bottom;
     sparks.Rate = 60;
-    const whistle = new Instance('Sound');
-    whistle.SoundId = 'rbxasset://sounds/action_falling.ogg';
-    whistle.PlaybackSpeed = 2.2;
-    whistle.Volume = 0.35;
-    whistle.Parent = shell;
-    whistle.Play();
+    play('fireworkRise', { at: shell });
     const drift = new Vector3(math.random(-12, 12), 0, math.random(-12, 12));
     const t0 = os.clock();
     const rise = 1.1;
@@ -55,13 +51,7 @@ function rocket(from: Vector3, height: number, color: Color3, delay: number): vo
       flash.Range = 60;
       flash.Brightness = 6;
       flash.Parent = burstAt;
-      const pop = new Instance('Sound');
-      pop.SoundId = 'rbxasset://sounds/impact_explosion_03.mp3';
-      pop.PlaybackSpeed = 1.5;
-      pop.Volume = 0.5;
-      pop.RollOffMaxDistance = 1500;
-      pop.Parent = shell;
-      pop.Play();
+      play('fireworkPop', { at: shell.Position });
       task.spawn(() => {
         for (let i = 0; i < 15; i++) {
           flash.Brightness = 6 * (1 - i / 15);
