@@ -29,6 +29,9 @@ import { eachFighter, playerById, playerFromCharacter } from 'shared/roster';
  */
 
 const player = Players.LocalPlayer;
+/** How near (studs) another animal must be to catch the eye, and how often eyes wander. */
+const LOOK_RANGE = 28;
+const LOOK_EVERY = 2.5;
 
 /** How fast animals animate: slowed for slow-motion moments (client/modes/slowmo.ts). */
 export const animTime = { scale: 1 };
@@ -84,6 +87,10 @@ class Tracked {
   private detailed = true;
   lastHitFrom?: Vector3;
   lastHitAt = 0;
+  /** What this animal is looking at (another animal), and when to look round again. */
+  lookTarget?: Tracked;
+  lookUntil = 0;
+  private lookNext = math.random() * 2;
   private health: number;
   private weapon?: unknown;
   private readonly gear?: Gear;
@@ -101,7 +108,7 @@ class Tracked {
 
   constructor(
     readonly character: Model,
-    private readonly root: BasePart,
+    readonly root: BasePart,
     private readonly mesh: MeshPart,
     readonly humanoid: Humanoid,
     animal: AnimalId,
@@ -161,12 +168,52 @@ class Tracked {
     humanoid.HealthChanged.Connect((h) => {
       const lost = this.health - h;
       this.health = h;
+      if (lost > 0 && h <= 0) for (const [, t] of tracked) t.noticeKnockout(this);
       if (lost <= 0 || h <= 0) return;
       const recent = os.clock() - this.lastHitAt < 0.5;
       this.rig.hit(recent ? this.lastHitFrom : undefined, lost >= 25);
       this.eyes?.hit();
       this.splats.hit(lost);
     });
+  }
+
+  /**
+   * Another animal close by and in front, now and then, for the head to turn to: animals
+   * notice each other instead of staring into space. A knocked-out one nearby (see
+   * noticeKnockout) holds the look for a moment.
+   */
+  private interest(): Vector3 | undefined {
+    const now = os.clock();
+    if (now >= this.lookNext && now >= this.lookUntil) {
+      this.lookNext = now + LOOK_EVERY * (0.6 + math.random() * 0.8);
+      this.lookTarget = undefined;
+      if (math.random() < 0.7) {
+        const at = this.root.Position;
+        const fwd = this.root.CFrame.LookVector;
+        let best = LOOK_RANGE;
+        for (const [, t] of tracked) {
+          if (t === this || !t.alive()) continue;
+          const off = t.root.Position.sub(at);
+          const d = off.Magnitude;
+          if (d < best && d > 1 && off.Unit.Dot(fwd) > -0.2) {
+            best = d;
+            this.lookTarget = t;
+          }
+        }
+      }
+    }
+    const t = this.lookTarget;
+    if (!t || !t.alive()) return undefined;
+    return t.root.Position.sub(this.root.Position);
+  }
+
+  /** `victim` was just knocked out: if it's close, turn to look at it for a moment. */
+  noticeKnockout(victim: Tracked): void {
+    if (victim === this || this.local_) return;
+    if (victim.root.Position.sub(this.root.Position).Magnitude > LOOK_RANGE * 1.5) return;
+    this.lookTarget = victim;
+    this.lookUntil = os.clock() + 1.5 + math.random();
+    this.rig.notice();
   }
 
   private probe(at: Vector3): number | undefined {
@@ -238,6 +285,7 @@ class Tracked {
       rootYaw: yawOf(this.root.CFrame.LookVector),
       dead: this.humanoid.Health <= 0,
       health: this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1),
+      lookAt: detailed && !this.local_ ? this.interest() : undefined,
       groundY: near ? ground!.Position.Y : undefined,
       groundAt: near ? (at: Vector3) => this.probe(at) : undefined,
     };

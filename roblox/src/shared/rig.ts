@@ -50,6 +50,12 @@ export interface RigInput {
   groundAt?: (at: Vector3) => number | undefined;
   /** Health as a share of the maximum (0..1); under a quarter the animal hunches and limps. */
   health?: number;
+  /**
+   * Something worth a look (the world offset from this animal to it): another animal close by,
+   * or one just knocked out.
+   * While calm the head turns toward it, as far as the neck goes, instead of glancing at random.
+   */
+  lookAt?: Vector3;
 }
 
 /**
@@ -220,6 +226,17 @@ const STYLE: Record<AnimalId, Style> = {
 };
 
 const CHEER_SECONDS = 2.4;
+/** How far below the shoulders (in arm lengths) and how far out in front the weapon is held. */
+const HOLD_DROP = { pistol: 0.32, rifle: 0.45 };
+const HOLD_OUT = { pistol: 0.3, rifle: 0.15 };
+/** How far toward the right shoulder (as a share of the shoulders' half width). */
+const HOLD_SIDE = { pistol: 0.6, rifle: 0.7 };
+/** Furthest an arm swings from its rest (straight out to the side), in radians; see holdPose. */
+const ARM_SWING = math.rad(85);
+/** How far (radians) the head turns to look at something, neck and head together. */
+const LOOK_MAX = 1.1;
+/** How long a flinch from a hard hit lasts. */
+const FLINCH_SECONDS = 0.55;
 
 const BONES = [
   'Hips',
@@ -285,9 +302,12 @@ function smooth(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
-/** A rotation whose X and Y axes are `u` and `n` (unit and at right angles). */
-function basis(u: Vector3, n: Vector3): CFrame {
-  return CFrame.fromMatrix(Vector3.zero, u, n, u.Cross(n));
+/** The shortest turn taking unit direction `a` onto unit direction `b`. */
+function arc(a: Vector3, b: Vector3): CFrame {
+  const d = math.clamp(a.Dot(b), -1, 1);
+  const axis = a.Cross(b);
+  if (axis.Magnitude < 1e-5) return d > 0 ? new CFrame() : CFrame.fromAxisAngle(across(new Vector3(0, 1, 0), a, new Vector3(1, 0, 0)), math.pi);
+  return CFrame.fromAxisAngle(axis.Unit, math.acos(d));
 }
 
 /** The part of `v` at right angles to unit `u`, as a unit vector (or `fallback`). */
@@ -417,6 +437,9 @@ export class AnimalRig {
   private glance = 0;
   private glanceTo = 0;
   private glanceT = 1;
+  /** Flinching from a hard hit: the head turns away from the side it came from. */
+  private flinchT = 0;
+  private flinchSide = 1;
   /** Set when the head snaps round a long way (the eyes blink with it); see takeSnap. */
   private snapped = false;
   /** Fades: idles and tumbling ease in and out instead of switching. */
@@ -568,14 +591,24 @@ export class AnimalRig {
   /** Took damage. `from` is the world direction the hit came from, if known. */
   hit(from: Vector3 | undefined, big: boolean): void {
     const size = big ? 9 : 4.5;
+    if (big) {
+      this.flinchT = FLINCH_SECONDS;
+      this.flinchSide = math.random() < 0.5 ? -1 : 1;
+    }
     if (from && from.Magnitude > 1e-3) {
       const rel = ry(this.yaw).VectorToObjectSpace(from.Unit);
+      if (big && math.abs(rel.X) > 0.15) this.flinchSide = rel.X > 0 ? 1 : -1;
       // A hit from the front (-Z) knocks the body back (positive pitch).
       this.hitPitch.kick(-rel.Z * size);
       this.hitRoll.kick(rel.X * size);
     } else {
       this.hitPitch.kick(size);
     }
+  }
+
+  /** Something just caught the eye (see RigInput.lookAt): look round at it now. */
+  notice(): void {
+    this.glanceT = 0;
   }
 
   /** Just spawned: drop in from above and squash on landing. */
@@ -912,8 +945,15 @@ export class AnimalRig {
     const calm = input.dead || this.viewmodel ? 0 : wWalk * (moving ? 0.3 : 1) * (1 - this.wIdle);
     this.glanceT -= dt;
     if (this.glanceT <= 0) {
-      this.glanceT = s.glanceEvery * (0.5 + math.random());
-      const to = math.random() < 0.35 ? 0 : (math.random() * 2 - 1) * s.glance;
+      // Badly hurt animals look round more often, nervously.
+      this.glanceT = s.glanceEvery * (0.5 + math.random()) * (1 - this.hurt * 0.5);
+      let to = math.random() < 0.35 ? 0 : (math.random() * 2 - 1) * s.glance;
+      // Something to look at: mostly look at it (yaw relative to the body, positive = left),
+      // with the odd glance away so the stare doesn't lock on.
+      if (input.lookAt && math.random() < 0.8) {
+        const rel = ry(this.yaw).VectorToObjectSpace(input.lookAt);
+        if (rel.Magnitude > 1) to = math.clamp(math.atan2(-rel.X, -rel.Z), -LOOK_MAX, LOOK_MAX);
+      }
       if (math.abs(to - this.glanceTo) > 0.45) this.snapped = true;
       this.glanceTo = to;
     }
@@ -1158,7 +1198,15 @@ export class AnimalRig {
     }
     // The head turns toward the aim, plus its own turn: held against body turns or leading into
     // them (stab), and the odd glance. Only turns: any up-and-down is dropped at the end.
-    const look = this.stab + this.glance;
+    // A hard hit turns the head away for a moment, then it comes back.
+    let flinch = 0;
+    if (this.flinchT > 0) {
+      this.flinchT -= dt;
+      const p = 1 - math.max(this.flinchT, 0) / FLINCH_SECONDS;
+      flinch = math.sin(math.min(p * 3, 1) * math.pi * 0.5) * (1 - smooth((p - 0.35) / 0.65)) * this.flinchSide * -0.55;
+      add('Spine02', rx(-0.12 * math.abs(flinch)));
+    }
+    const look = this.stab + this.glance + flinch;
     add('neck', ry(this.twist * 0.2 + look * 0.5));
     add('Head', ry(this.twist * 0.2 + look * 0.5));
     for (const side of [-1, 1]) {
@@ -1305,9 +1353,17 @@ export class AnimalRig {
     const half = math.abs(right.sh.X - mid.X);
     const ahead = this.front - mid.Z;
     const lift = this.viewmodel ? 0.45 : 0;
-    const startAt = rifle
-      ? new Vector3(R * half * 0.4, -reach * (0.7 - lift), ahead)
-      : new Vector3(0, -reach * (0.55 - lift), ahead - reach * 0.1);
+    // Seen from outside, the weapon sits higher, further out and toward the right shoulder, so
+    // the arms needn't swing far round the front: they are skinned straight out to the side, and
+    // swung across the chest the skin at the shoulder folds into creases. The first-person arms
+    // have no shoulders on screen and keep their own hold.
+    const startAt = this.viewmodel
+      ? rifle
+        ? new Vector3(R * half * 0.4, -reach * (0.7 - lift), ahead)
+        : new Vector3(0, -reach * (0.55 - lift), ahead - reach * 0.1)
+      : rifle
+        ? new Vector3(R * half * HOLD_SIDE.rifle, -reach * HOLD_DROP.rifle, ahead - reach * HOLD_OUT.rifle)
+        : new Vector3(R * half * HOLD_SIDE.pistol, -reach * HOLD_DROP.pistol, ahead - reach * HOLD_OUT.pistol);
     let at = mid.add(chest.Rotation.mul(startAt)).add(chest.Rotation.mul(new Vector3(0, -swap * reach * 0.3, rec * 0.03)));
     let W = new CFrame(at).mul(turn).mul(new CFrame(held.grip.mul(-1)));
     // Pull the weapon toward any shoulder that can't reach its hold.
@@ -1328,35 +1384,46 @@ export class AnimalRig {
       W = new CFrame(at).mul(turn).mul(new CFrame(held.grip.mul(-1)));
     }
 
-    // Two-bone reach for each arm. Elbows point down, out and a little back.
+    // Two-bone reach for each arm. Elbows point down, out and a little back. The right hand goes
+    // first; the weapon then sits wherever it got to, and the left hand reaches for the barrel.
     const fwd = new Vector3(0, 0, -1);
-    for (const [pre, side, target] of [
-      ['Right', 1, W.mul(held.grip)],
-      ['Left', -1, W.mul(supportAt)],
-    ] as const) {
+    for (const pre of ['Right', 'Left'] as const) {
+      const side = pre === 'Right' ? 1 : -1;
+      const target = pre === 'Right' ? W.mul(held.grip) : W.mul(supportAt);
       const limb = pre === 'Right' ? right : left;
       const up = rot.get(`${pre}Shoulder` as BoneName);
       const restSh = this.restPos.get(`${pre}Arm` as BoneName)!;
       const restEl = this.restPos.get(`${pre}ForeArm` as BoneName)!;
       const restHd = this.restPos.get(`${pre}Hand` as BoneName)!;
       if (!up) continue;
+      const u0 = restEl.sub(restSh).Unit;
       const toward = target.sub(limb.sh);
-      const dir = toward.Magnitude > 1e-4 ? toward.Unit : fwd;
+      let dir = toward.Magnitude > 1e-4 ? toward.Unit : fwd;
+      // The arms are skinned straight out to the side. Swung much past straight ahead (across
+      // the chest, or down and in) the skin at the armpit folds into creases and flaps, so the
+      // reach stops at ARM_SWING from rest: the hand rests on the weapon's near side instead.
+      const restDir = up.Rotation.mul(u0);
+      const swing = math.acos(math.clamp(dir.Dot(restDir), -1, 1));
+      if (!this.viewmodel && swing > ARM_SWING) {
+        const axis = restDir.Cross(dir);
+        if (axis.Magnitude > 1e-4) dir = CFrame.fromAxisAngle(axis.Unit, ARM_SWING).mul(restDir);
+      }
       const dist = math.clamp(toward.Magnitude, math.abs(limb.a - limb.b) + 1e-3, (limb.a + limb.b) * 0.999);
       const x = (limb.a * limb.a - limb.b * limb.b + dist * dist) / (2 * dist);
       const h = math.sqrt(math.max(0, limb.a * limb.a - x * x));
       const bend = across(new Vector3(side * R * 0.7, -1, 0.4), dir, new Vector3(0, -1, 0));
       const elbow = limb.sh.add(dir.mul(x)).add(bend.mul(h));
       const hand = limb.sh.add(dir.mul(dist));
+      // The weapon follows the right hand to wherever it could reach.
+      if (pre === 'Right') W = new CFrame(hand.sub(target)).mul(W);
       const u1 = elbow.sub(limb.sh).Unit;
       const l1 = hand.sub(elbow).Unit;
-      const n1 = bend.Cross(dir).Unit;
-      const u0 = restEl.sub(restSh).Unit;
       const l0 = restHd.sub(restEl).Unit;
-      const n0 = across(u0.Cross(fwd), u0, new Vector3(0, 1, 0));
-      const n0f = across(l0.Cross(fwd), l0, new Vector3(0, 1, 0));
-      const upperRot = basis(u1, across(n1, u1, n1)).mul(basis(u0, n0).Inverse());
-      const lowerRot = basis(l1, across(n1, l1, n1)).mul(basis(l0, n0f).Inverse());
+      // The upper arm takes the shortest turn from where its shoulder already points it: any
+      // roll about its own length wrings the skin at the armpit into creases. The forearm then
+      // turns the shortest way to the hand, so the elbow bends without a twist either.
+      const upperRot = arc(up.Rotation.mul(u0), u1).mul(up.Rotation);
+      const lowerRot = arc(upperRot.mul(l0), l1).mul(upperRot);
       const armName = `${pre}Arm` as BoneName;
       const foreName = `${pre}ForeArm` as BoneName;
       this.pose.set(armName, this.pose.get(armName)!.Lerp(up.Inverse().mul(upperRot), w));
