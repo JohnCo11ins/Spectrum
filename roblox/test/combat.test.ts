@@ -3,6 +3,7 @@ import { ANIMALS, ANIMAL_IDS } from '../src/shared/animals';
 import {
   GRAVITY,
   extraAccel,
+  spoolJet,
   plausibleMove,
   simulateSlope,
   updateJet,
@@ -21,8 +22,46 @@ describe('animals and movement', () => {
 
   it('every jetpack lifts its animal against gravity', () => {
     for (const id of ANIMAL_IDS) {
-      const a = extraAccel({ x: 0, y: 0, z: 0 }, { x: 0, z: 0 }, true, true, ANIMALS[id]);
+      const a = extraAccel({ x: 0, y: 0, z: 0 }, { x: 0, z: 0 }, 1, true, ANIMALS[id]);
       expect(a.y).toBeGreaterThan(GRAVITY);
+    }
+  });
+
+  it('the jet builds up: part thrust at first, full after holding it', () => {
+    let sp = spoolJet(0, true, 1 / 60);
+    expect(sp).toBeLessThan(0.6);
+    for (let i = 0; i < 60; i++) sp = spoolJet(sp, true, 1 / 60);
+    expect(sp).toBe(1);
+    expect(spoolJet(1, false, 1)).toBe(0);
+  });
+
+  it('one tank of jet, flat out forward, crosses well under half the map and keeps to cruise speed', () => {
+    for (const id of ANIMAL_IDS) {
+      const d = ANIMALS[id];
+      let v = { x: 0, y: 50, z: 0 };
+      let x = 0;
+      let y = 0;
+      let e = d.jetEnergy;
+      let sp = 0;
+      let top = 0;
+      let high = 0;
+      let thrusting = false;
+      const dt = 1 / 60;
+      for (let t = 0; t < 30 && y >= 0; t += dt) {
+        const j = updateJet(e, true, false, thrusting, d, dt);
+        e = j.energy;
+        thrusting = j.thrusting;
+        sp = spoolJet(sp, thrusting, dt);
+        const a = extraAccel(v, { x: 1, z: 0 }, thrusting ? sp : 0, true, d);
+        v = { x: v.x + a.x * dt, y: v.y + (a.y - GRAVITY) * dt, z: 0 };
+        x += v.x * dt;
+        y += v.y * dt;
+        top = math.max(top, v.x);
+        high = math.max(high, y);
+      }
+      expect(x).toBeLessThan(500);
+      expect(top).toBeLessThanOrEqual(d.jetCruise + 1);
+      expect(high).toBeLessThan(200);
     }
   });
 

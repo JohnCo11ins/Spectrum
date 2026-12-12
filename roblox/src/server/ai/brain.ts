@@ -6,7 +6,7 @@ import { HILL_RADIUS } from 'shared/hill';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
 import type { Phase } from 'shared/match';
 import type { ModeDef } from 'shared/modes';
-import { extraAccel, GRAVITY, updateJet } from 'shared/movement';
+import { extraAccel, GRAVITY, spoolJet, updateJet } from 'shared/movement';
 import { fighterFromPart, type AIPlayer, type Fighter } from 'shared/roster';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { EMOTES } from 'shared/emotes';
@@ -147,6 +147,8 @@ export class Brain {
 
   private energy: number;
   private thrusting = false;
+  /** Jetpack build-up, 0 to 1 (shared/movement spoolJet). */
+  private spool = 0;
   private jetHold = 0;
   private freeFor = 0;
   private free = false;
@@ -834,6 +836,7 @@ export class Brain {
     this.energy = jet.energy;
     this.thrusting = jet.thrusting && (!grounded || this.free || this.hum.GetState() === Enum.HumanoidStateType.Jumping);
     if (jet.thrusting && grounded && !this.free) this.hum.ChangeState(Enum.HumanoidStateType.Jumping);
+    this.spool = spoolJet(this.spool, this.thrusting, dt);
 
     const flatSpeed = flat(v).Magnitude;
     this.freeFor = math.max(0, this.freeFor - dt);
@@ -847,7 +850,7 @@ export class Brain {
     const input = dir ?? Vector3.zero;
     if (this.free) {
       if (yaw !== undefined) this.align.CFrame = CFrame.Angles(0, yaw, 0);
-      const a = extraAccel({ x: v.X, y: v.Y, z: v.Z }, { x: input.X, z: input.Z }, this.thrusting, true, this.def);
+      const a = extraAccel({ x: v.X, y: v.Y, z: v.Z }, { x: input.X, z: input.Z }, this.thrusting ? this.spool : 0, true, this.def);
       this.root.AssemblyLinearVelocity = v.add(new Vector3(a.x, a.y, a.z).mul(dt));
     } else {
       this.hum.Move(input, false);

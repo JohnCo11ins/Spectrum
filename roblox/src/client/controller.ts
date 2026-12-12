@@ -1,6 +1,6 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { ANIMALS, ANIMAL_IDS, type AnimalDef, type AnimalId } from 'shared/animals';
-import { extraAccel, slideAccel, updateJet } from 'shared/movement';
+import { extraAccel, slideAccel, spoolJet, updateJet } from 'shared/movement';
 import { remote } from 'shared/net';
 import { actionDown, onAction } from './binds';
 
@@ -55,6 +55,8 @@ class Controller {
   private def: AnimalDef = ANIMALS.Chicken;
   private energy = 0;
   private thrusting = false;
+  /** Jetpack build-up, 0 to 1 (shared/movement spoolJet). */
+  private spool = 0;
   private free = false;
   private freeLock = 0;
   private slideProps?: PhysicalProperties;
@@ -201,6 +203,7 @@ class Controller {
       jet.thrusting &&
       (!grounded || hum.GetState() === Enum.HumanoidStateType.Jumping || this.free);
     if (this.thrusting && grounded && !this.free) hum.ChangeState(Enum.HumanoidStateType.Jumping);
+    this.spool = spoolJet(this.spool, this.thrusting, dt);
 
     const v = root.AssemblyLinearVelocity;
     const flat = new Vector3(v.X, 0, v.Z).Magnitude;
@@ -214,6 +217,9 @@ class Controller {
       this.freeLock > 0;
     if (wantFree) this.setFree(true);
     else if (grounded && this.free) this.setFree(false);
+    // The Humanoid drops PlatformStand on its own (the jump that starts a flight turns it off), and
+    // then steers the body back to walking speed in the air. Hold it while free.
+    if (this.free && !hum.PlatformStand) hum.PlatformStand = true;
     this.setSlippery(this.free && wantSlide);
 
     const cam = Workspace.CurrentCamera;
@@ -263,7 +269,7 @@ class Controller {
         const a = extraAccel(
           { x: v.X, y: v.Y, z: v.Z },
           { x: mdir.X, z: mdir.Z },
-          this.thrusting,
+          this.thrusting ? this.spool : 0,
           true,
           this.def,
         );

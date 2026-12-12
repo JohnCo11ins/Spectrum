@@ -21,6 +21,13 @@ export interface AnimalDef {
   jetEnergy: number;
   jetDrain: number;
   jetRegen: number;
+  /**
+   * Top speed the jetpack (and steering in the air) can push you to across the ground, studs a
+   * second. Faster than this only comes from hills, blasts and falling, and drag wears it off.
+   */
+  jetCruise: number;
+  /** Fastest climb under the jetpack, studs a second: it holds you there instead of rocketing up. */
+  jetClimb: number;
   /** Sideways acceleration in the air (steering while jetting or falling). */
   airControl: number;
   /** Friction coefficient while sliding (lower slides faster). */
@@ -45,6 +52,8 @@ export const ANIMALS: Record<AnimalId, AnimalDef> = {
     jetEnergy: 100,
     jetDrain: 30,
     jetRegen: 26,
+    jetCruise: 95,
+    jetClimb: 45,
     airControl: 70,
     slideFriction: 0.03,
     drag: 0.0011,
@@ -63,6 +72,8 @@ export const ANIMALS: Record<AnimalId, AnimalDef> = {
     jetEnergy: 100,
     jetDrain: 34,
     jetRegen: 22,
+    jetCruise: 82,
+    jetClimb: 40,
     airControl: 55,
     slideFriction: 0.02,
     drag: 0.001,
@@ -81,6 +92,8 @@ export const ANIMALS: Record<AnimalId, AnimalDef> = {
     jetEnergy: 100,
     jetDrain: 38,
     jetRegen: 20,
+    jetCruise: 70,
+    jetClimb: 35,
     airControl: 40,
     slideFriction: 0.025,
     drag: 0.0009,

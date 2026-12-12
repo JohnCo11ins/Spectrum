@@ -45,6 +45,33 @@ export function updateJet(
   return { energy, thrusting: false };
 }
 
+/**
+ * The jetpack spools up: it starts at JET_SPOOL_MIN of full thrust and builds to full over
+ * JET_SPOOL_SECONDS of holding it, so speed builds as momentum instead of arriving at once. Let
+ * go and it winds down over a third of a second, so feathering it keeps most of the build-up.
+ */
+export const JET_SPOOL_MIN = 0.55;
+export const JET_SPOOL_SECONDS = 0.9;
+export const JET_SPOOL_FADE = 3;
+
+/** The spool (0 to 1) after one step; 0 while not thrusting long enough. */
+export function spoolJet(spool: number, thrusting: boolean, dt: number): number {
+  if (thrusting) return math.min(1, math.max(spool, JET_SPOOL_MIN) + dt / JET_SPOOL_SECONDS);
+  return math.max(0, spool - dt * JET_SPOOL_FADE);
+}
+
+/**
+ * A push of `accel` along `dir` (ground plane) that fades out as the speed along `dir` nears
+ * `cruise`: it builds speed up to cruise, and can always turn or brake, but never adds past it.
+ */
+function capped(v: Vec3, dir: MoveInput, accel: number, cruise: number): [number, number] {
+  const len = math.sqrt(dir.x * dir.x + dir.z * dir.z);
+  if (len < 1e-6) return [0, 0];
+  const along = (v.x * dir.x + v.z * dir.z) / len;
+  const k = math.clamp(1 - along / cruise, 0, 1) * accel;
+  return [dir.x * k, dir.z * k];
+}
+
 export interface MoveInput {
   /** Wanted direction on the ground plane, world space, length 0 to 1. */
   x: number;
@@ -53,26 +80,33 @@ export interface MoveInput {
 
 /**
  * Extra acceleration (per unit mass) on top of gravity while airborne or sliding: jet thrust (up,
- * tilted a little toward the input), air steering, and drag against the velocity.
+ * tilted a little toward the input), air steering, and drag against the velocity. `thrust` is the
+ * jet's spool (0 off, 1 full; see spoolJet). Neither the jet nor steering pushes you past
+ * `jetCruise` across the ground, and the lift eases off to a hover at `jetClimb` going up.
  */
 export function extraAccel(
   v: Vec3,
   input: MoveInput,
-  thrusting: boolean,
+  thrust: number,
   airborne: boolean,
   def: AnimalDef,
 ): Vec3 {
   let ax = 0;
   let ay = 0;
   let az = 0;
-  if (thrusting) {
-    ay += def.jetAccel;
-    ax += input.x * def.jetAccel * 0.35;
-    az += input.z * def.jetAccel * 0.35;
+  if (thrust > 0) {
+    const up = def.jetAccel * thrust;
+    // From 60% of the climb speed to all of it, the lift eases down to just holding you up.
+    const ease = math.clamp((v.y - def.jetClimb * 0.6) / (def.jetClimb * 0.4), 0, 1);
+    ay += up + (math.min(up, GRAVITY) - up) * ease;
+    const [px, pz] = capped(v, input, def.jetAccel * 0.35 * thrust, def.jetCruise);
+    ax += px;
+    az += pz;
   }
   if (airborne) {
-    ax += input.x * def.airControl;
-    az += input.z * def.airControl;
+    const [px, pz] = capped(v, input, def.airControl, def.jetCruise);
+    ax += px;
+    az += pz;
   }
   const speed = math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
   if (speed > 1e-6) {
