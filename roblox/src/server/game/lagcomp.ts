@@ -145,6 +145,16 @@ export class LagComp {
     return ai ? { ai, at: hit.Position, part: hit.Instance } : undefined;
   }
 
+  /** The copies standing in for `who` (teammates a shot should pass through). */
+  ghostsOf(who: readonly unknown[]): Instance[] {
+    const out: Instance[] = [];
+    for (const f of who) {
+      const g = this.ghosts.get(f as AIPlayer);
+      if (g) out.push(g.box);
+    }
+    return out;
+  }
+
   /** Every AI body, to leave out of a player's shot in the real world. */
   bodies(): Instance[] {
     const out: Instance[] = [];

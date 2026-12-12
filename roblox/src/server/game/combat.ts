@@ -17,7 +17,7 @@ import {
 import { Breakables } from './breakables';
 import { animalOf } from './characters';
 import { LagComp } from './lagcomp';
-import { AIRemoving, asFighter, asPlayer, fighterFromCharacter, fighterFromPart, fighters, isAI, type AIPlayer, type Fighter } from 'shared/roster';
+import { AIRemoving, asFighter, bodies, asPlayer, fighterFromCharacter, fighterFromPart, fighters, isAI, type AIPlayer, type Fighter } from 'shared/roster';
 
 /**
  * Server-side weapons. Clients ask to fire; the server checks the request (alive, rate, ammo,
@@ -39,7 +39,8 @@ interface Shot extends Flight {
 interface Arsenal {
   loadout: WeaponId[];
   mag: Map<WeaponId, number>;
-  nextFire: number;
+  /** When each weapon may fire again. Each has its own clock, as on the player's screen. */
+  nextFire: Map<WeaponId, number>;
   reloadingUntil: number;
   reloading?: WeaponId;
   /** The weapon last fired: the one in hand, near enough, for loot swaps. */
@@ -120,10 +121,14 @@ export class Combat {
   }
 
   /** What an animal carries: its two weapons, shots left in each, and the one reloading. */
-  arsenal(who: Fighter): { loadout: WeaponId[]; mag: ReadonlyMap<WeaponId, number>; reloading?: WeaponId; ready: boolean } | undefined {
+  arsenal(
+    who: Fighter,
+    weapon?: WeaponId,
+  ): { loadout: WeaponId[]; mag: ReadonlyMap<WeaponId, number>; reloading?: WeaponId; ready: boolean } | undefined {
     const a = this.arsenals.get(who);
     if (!a) return undefined;
-    return { loadout: a.loadout, mag: a.mag, reloading: a.reloading, ready: os.clock() >= a.nextFire };
+    const id = weapon ?? a.lastUsed ?? a.loadout[0];
+    return { loadout: a.loadout, mag: a.mag, reloading: a.reloading, ready: os.clock() >= (a.nextFire.get(id) ?? 0) };
   }
 
   /** The Ammo remote, to real players only. */
@@ -150,7 +155,7 @@ export class Combat {
     const loadout = loadoutOf(player);
     const mag = new Map<WeaponId, number>();
     for (const id of loadout) mag.set(id, WEAPONS[id].magazine);
-    this.arsenals.set(player, { loadout, mag, nextFire: 0, reloadingUntil: 0 });
+    this.arsenals.set(player, { loadout, mag, nextFire: new Map(), reloadingUntil: 0 });
     player.SetAttribute('Armed', loadout.join(','));
     for (const id of loadout) this.ammo(player, id, WEAPONS[id].magazine, false);
   }
@@ -205,14 +210,17 @@ export class Combat {
     if (origin.sub(root.Position).Magnitude > 14) return;
     const now = os.clock();
     // A little slack for network jitter; sustained fire still can't beat the rate.
-    if (now < a.nextFire - 0.05) return;
-    if (a.reloading !== undefined) return;
+    const ready = a.nextFire.get(id) ?? 0;
+    if (now < ready - 0.05) return;
+    // Only the weapon being reloaded is out of action: the other one in hand still fires
+    // (the player's screen lets it, so refusing here would swallow shots they saw leave).
+    if (a.reloading === id) return;
     const left = a.mag.get(id) ?? 0;
     if (left <= 0) {
       this.startReload(player, id);
       return;
     }
-    a.nextFire = math.max(now, a.nextFire) + def.fireInterval;
+    a.nextFire.set(id, math.max(now, ready) + def.fireInterval);
     a.lastUsed = id;
     const dir = direction.Unit;
     const shots = math.min(def.burst ?? 1, left);
@@ -248,6 +256,9 @@ export class Combat {
     }
     // Hitscan and beams: trace every pellet now, then deal each animal its share at once.
     const skip: Instance[] = player.Character ? [player.Character] : [];
+    // Shots pass through teammates (except healing ones, which are meant for them).
+    const friends = def.heal === undefined ? this.friendsOf(player) : [];
+    for (const f of friends) if (f.Character) skip.push(f.Character);
     // A player's shot meets AI animals where that player saw them (lagcomp.ts), so the real
     // AI bodies are left out of the line and the rewound copies are tested instead.
     const human = asPlayer(player);
@@ -271,7 +282,7 @@ export class Combat {
         // AI copies along the line, up to where it stopped (a wall, or the first animal).
         const reach = tr.stop.sub(origin).Magnitude;
         const ghostHits: { victim: Fighter; at: Vector3 }[] = [];
-        const done: Instance[] = [];
+        const done: Instance[] = this.lagComp.ghostsOf(friends);
         for (let k = 0; k < 7; k++) {
           const g = this.lagComp.cast(origin, d.mul(reach), 0, done);
           if (!g) break;
@@ -358,6 +369,9 @@ export class Combat {
     for (const s of this.shots) {
       const params = new RaycastParams();
       const skip: Instance[] = s.shooter.Character ? [s.shooter.Character] : [];
+      // Shots fly through teammates.
+      const friends = this.friendsOf(s.shooter);
+      for (const f of friends) if (f.Character) skip.push(f.Character);
       // A player's shot meets AI animals where that player saw them (lagcomp.ts).
       if (s.lag !== undefined) for (const b of aiBodies) skip.push(b);
       params.FilterDescendantsInstances = skip;
@@ -373,7 +387,7 @@ export class Combat {
         const to = (hit ? hit.Position : s.pos).sub(from);
         if (s.lag !== undefined) {
           this.lagComp.rewind(s.lag);
-          const g = this.lagComp.cast(from, to, SHOT_RADIUS);
+          const g = this.lagComp.cast(from, to, SHOT_RADIUS, this.lagComp.ghostsOf(friends));
           if (g) {
             victim = g.ai;
             at = g.at;
@@ -383,7 +397,7 @@ export class Combat {
           const near = new RaycastParams();
           near.FilterType = Enum.RaycastFilterType.Include;
           near.FilterDescendantsInstances = (s.lag !== undefined ? playerBoxes : boxes).filter(
-            (b) => b.Parent !== s.shooter.Character,
+            (b) => b.Parent !== s.shooter.Character && !friends.some((f) => f.Character === b.Parent),
           );
           const graze = Workspace.Spherecast(from, SHOT_RADIUS, to, near);
           if (graze) {
@@ -414,6 +428,13 @@ export class Combat {
     this.shots = keep;
   }
 
+  /** `shooter`'s teammates: shots fly through them instead of stopping on them. */
+  private friendsOf(shooter: Fighter): Fighter[] {
+    const out: Fighter[] = [];
+    for (const f of fighters()) if (this.rules.isAlly(shooter, f)) out.push(f);
+    return out;
+  }
+
   private playerFromPart(part: Instance): Fighter | undefined {
     return fighterFromPart(part);
   }
@@ -429,6 +450,7 @@ export class Combat {
       const offset = (seen ?? root.Position).sub(at);
       const dist = offset.Magnitude;
       if (dist >= s.def.splashRadius) continue;
+      if (dist > 1 && this.walled(at, at.add(offset))) continue;
       // A direct hit takes the direct damage and the splash, as in the browser game.
       let dmg = splashAt(s.def, dist);
       if (p === s.shooter) dmg *= SELF_DAMAGE;
@@ -441,6 +463,18 @@ export class Combat {
         this.push(p, v);
       }
     }
+  }
+
+  /** Is there solid ground or wall between a blast at `from` and a body at `to`? */
+  private walled(from: Vector3, to: Vector3): boolean {
+    const params = new RaycastParams();
+    params.FilterType = Enum.RaycastFilterType.Exclude;
+    params.FilterDescendantsInstances = bodies();
+    params.RespectCanCollide = true;
+    const way = to.sub(from);
+    // Start a touch off the surface the shot burst on, so that surface doesn't count.
+    const start = from.add(way.Unit.mul(0.4));
+    return Workspace.Raycast(start, to.sub(start), params) !== undefined;
   }
 
   /** Apply `amount` of `def`'s damage type to `victim`, credited to `attacker`. */

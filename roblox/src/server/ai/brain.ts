@@ -9,6 +9,8 @@ import type { ModeDef } from 'shared/modes';
 import { extraAccel, GRAVITY, updateJet } from 'shared/movement';
 import { fighterFromPart, type AIPlayer, type Fighter } from 'shared/roster';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
+import { EMOTES } from 'shared/emotes';
+import { slotAttr } from 'shared/cosmetics';
 import type { Combat } from '../game/combat';
 import { animalOf } from '../game/characters';
 import type { ZoneCircle, ZoneStage } from 'shared/zone';
@@ -104,6 +106,34 @@ function aliveOf(f: Fighter | undefined): boolean {
   return h !== undefined && h.Health > 0;
 }
 
+/**
+ * Each AI animal's character, set when it joins (director.ts). Bold ones fight close and stay
+ * in longer, cautious ones keep their distance and back off early, show-offs celebrate.
+ */
+interface Temper {
+  /** Back off below this share of health. */
+  flee: number;
+  /** Preferred fighting distance, as a share of the weapon's usual. */
+  range: number;
+  /** Chance of a little show after knocking someone out. */
+  cheer: number;
+}
+const TEMPERS: Record<string, Temper> = {
+  bold: { flee: 0.15, range: 0.75, cheer: 0.4 },
+  cautious: { flee: 0.45, range: 1.25, cheer: 0.15 },
+  showoff: { flee: 0.3, range: 1, cheer: 0.85 },
+  steady: { flee: 0.3, range: 1, cheer: 0.3 },
+};
+/** What an animal does to celebrate when it has no emote of its own. */
+const CHEERS: Record<string, string[]> = {
+  Chicken: ['em_strut', 'em_laugh', 'em_flex', 'em_taunt'],
+  Pig: ['em_laugh', 'em_shuffle', 'em_flex', 'em_taunt'],
+  Cow: ['em_moo', 'em_laugh', 'em_flex', 'em_taunt'],
+};
+
+/** How quickly an AI animal turns to face where it's going or aiming, on foot. */
+const WALK_TURN = 14;
+
 export class Brain {
   readonly root: BasePart;
   readonly hum: Humanoid;
@@ -120,6 +150,12 @@ export class Brain {
   private jetHold = 0;
   private freeFor = 0;
   private free = false;
+  private readonly temper: Temper;
+  /** Knockouts so far (to notice a new one), when to celebrate, and until when it's busy doing so. */
+  private kos = 0;
+  private showAt = 0;
+  private showUntil = 0;
+  private waved = false;
 
   private goal?: Vector3;
   /** How close counts as there. */
@@ -188,9 +224,15 @@ export class Brain {
     this.align.Mode = Enum.OrientationAlignmentMode.OneAttachment;
     this.align.Attachment0 = att;
     this.align.MaxTorque = 1e7;
-    this.align.Responsiveness = 40;
-    this.align.Enabled = false;
+    this.align.Responsiveness = WALK_TURN;
+    this.align.Enabled = true;
+    this.align.CFrame = CFrame.Angles(0, this.root.CFrame.ToOrientation()[1], 0);
     this.align.Parent = this.root;
+    this.hum.AutoRotate = false;
+    const t = ai.GetAttribute('Temper');
+    this.temper = TEMPERS[typeIs(t, 'string') ? t : 'steady'] ?? TEMPERS.steady;
+    const k = ai.GetAttribute('Knockouts');
+    this.kos = typeIs(k, 'number') ? k : 0;
   }
 
   alive(): boolean {
@@ -225,8 +267,44 @@ export class Brain {
         this.urgent = false;
       }
     }
+    this.mood(now, live);
+    if (now < this.showUntil) {
+      // Busy celebrating: stand and enjoy it (the emote plays on every screen).
+      this.hum.Move(Vector3.zero, false);
+      return;
+    }
     this.move(dt, now, live);
     if (live) this.shoot(dt, now);
+  }
+
+  // ---- personality -----------------------------------------------------------------------
+
+  /** A little show after a knockout, or a wave or strut while waiting for the start. */
+  private mood(now: number, live: boolean): void {
+    const k = this.ai.GetAttribute('Knockouts');
+    const kos = typeIs(k, 'number') ? k : 0;
+    if (kos > this.kos) {
+      this.kos = kos;
+      if (math.random() < this.temper.cheer) this.showAt = now + 0.4 + math.random() * 0.8;
+    }
+    if (!live && !this.waved) {
+      this.waved = true;
+      if (math.random() < 0.35) this.showAt = now + 0.5 + math.random() * 4;
+    }
+    if (this.showAt === 0 || now < this.showAt) return;
+    this.showAt = 0;
+    // Only when it's safe: on its feet, nobody shooting at it, nobody in its sights.
+    const hit = this.ai.GetAttribute('LastAttackedAt');
+    const underFire = typeIs(hit, 'number') && os.clock() - hit < 1.5;
+    const close = live && now - this.seenAt < 1 && this.lastSeen !== undefined && this.lastSeen.sub(this.root.Position).Magnitude < 30;
+    if (this.free || underFire || close) return;
+    const own = this.ai.GetAttribute(slotAttr('emote'));
+    const choices = CHEERS[animalOf(this.ai)] ?? CHEERS.Chicken;
+    const id = typeIs(own, 'string') && math.random() < 0.6 ? own : choices[math.random(0, choices.size() - 1)];
+    const em = EMOTES[id];
+    if (!em) return;
+    this.model.SetAttribute('Emote', `${id}:${math.floor(os.clock() * 10) % 100000}`);
+    this.showUntil = now + math.min(em.seconds, 3);
   }
 
   // ---- looking -------------------------------------------------------------------------
@@ -592,7 +670,7 @@ export class Brain {
     if (this.free === on) return;
     this.free = on;
     this.hum.PlatformStand = on;
-    this.align.Enabled = on;
+    this.align.Responsiveness = on ? 40 : WALK_TURN;
     if (!on) this.hum.ChangeState(Enum.HumanoidStateType.GettingUp);
   }
 
@@ -689,10 +767,11 @@ export class Brain {
         this.strafeUntil = now + 1 + math.random() * 1.4;
       }
       const [lo, hi] = BAND[this.weapon];
-      const ideal = math.clamp((lo + hi) / 2, lo + 6, math.min(hi * 0.7, 90));
+      const ideal = math.clamp((lo + hi) / 2, lo + 6, math.min(hi * 0.7, 90)) * this.temper.range;
       const hp = this.hum.Health / math.max(this.hum.MaxHealth, 1);
       let push = d > ideal * 1.35 ? 1 : d < ideal * 0.6 ? -0.8 : 0;
-      if (hp < 0.3 && this.world.mode().objective !== 'hill') push = -1; // back off when nearly out
+      // Back off when nearly out (how soon depends on its character).
+      if (hp < this.temper.flee && this.world.mode().objective !== 'hill') push = -1;
       const fight = radial.mul(push).add(side.mul(this.strafeSign * sk.strafe));
       if (dir && this.urgent) dir = dir.add(side.mul(this.strafeSign * sk.strafe * 0.4));
       else if (dir && push >= 0) dir = fight.add(dir.mul(0.35));
@@ -773,13 +852,10 @@ export class Brain {
     } else {
       this.hum.Move(input, false);
       if (yaw !== undefined) {
-        // Turn smoothly rather than snapping round.
-        const [, cur] = this.root.CFrame.ToOrientation();
-        let diff = yaw - cur;
-        while (diff > math.pi) diff -= math.pi * 2;
-        while (diff < -math.pi) diff += math.pi * 2;
-        const turn = cur + diff * math.min(1, dt * 12);
-        this.root.CFrame = new CFrame(me).mul(CFrame.Angles(0, turn, 0));
+        // Turned by the physics (the AlignOrientation), never by setting its CFrame: a CFrame
+        // set every frame reaches players as jumps, so the animal stuttered along at half the
+        // frame rate on their screens.
+        this.align.CFrame = CFrame.Angles(0, yaw, 0);
       }
     }
     // Like a player, an animal slows down to aim while it fights (harder on Hard).
@@ -840,7 +916,7 @@ export class Brain {
     if (!seen || !r || outOfReach) return;
     if (now - this.targetSince < sk.reaction / this.knack) return;
     if (now < this.pauseUntil) return;
-    const arsenal = this.world.combat.arsenal(this.ai);
+    const arsenal = this.world.combat.arsenal(this.ai, this.weapon);
     if (!arsenal || !arsenal.ready || arsenal.reloading === this.weapon) return;
     if ((arsenal.mag.get(this.weapon) ?? 0) <= 0) {
       this.world.combat.reload(this.ai, this.weapon);

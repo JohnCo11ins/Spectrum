@@ -1,5 +1,6 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS } from 'shared/animals';
+import { itemsIn, slotAttr, type Slot } from 'shared/cosmetics';
 import type { Egg } from 'shared/flag';
 import type { FarmPlan } from 'shared/mapgen';
 import type { Match } from 'shared/match';
@@ -37,6 +38,38 @@ export interface AIHooks {
   admit: (ai: AIPlayer) => void;
   /** Take an AI animal out of the current match. */
   leave: (ai: AIPlayer) => void;
+}
+
+/** Each AI animal's character: how it fights and how much it shows off (see brain.ts). */
+const TEMPERS = ['bold', 'cautious', 'showoff', 'steady'] as const;
+
+/** How likely an AI animal is to wear something in each slot. */
+const DRESS: [Slot, number][] = [
+  ['hat', 0.55],
+  ['face', 0.3],
+  ['pattern', 0.45],
+  ['jetpack', 0.4],
+  ['jetTrail', 0.35],
+  ['slideTrail', 0.25],
+  ['egg', 0.3],
+  ['weaponSkin', 0.35],
+  ['knockout', 0.4],
+  ['emote', 0.7],
+];
+
+/** Something to wear in `slot`: common things most often, legendary ones rarely. */
+function wardrobe(slot: Slot): string | undefined {
+  const all = itemsIn(slot);
+  if (all.size() === 0) return undefined;
+  const weight = [8, 4, 1.5, 0.4];
+  let total = 0;
+  for (const it of all) total += weight[it.rarity] ?? 1;
+  let roll = math.random() * total;
+  for (const it of all) {
+    roll -= weight[it.rarity] ?? 1;
+    if (roll <= 0) return it.id;
+  }
+  return all[0].id;
 }
 
 const NAMES = [
@@ -147,11 +180,19 @@ export class AIDirector {
     const id = AI_ID_BASE + this.nextId++;
     const teams = this.hooks.mode().teams > 0;
     const kit = teams && math.random() < 0.15 ? MEDIC : KITS[math.random(0, KITS.size() - 1)];
-    const ai = addAI(id, name, {
+    const attrs: Record<string, AttributeValue> = {
       AI: true,
       Animal: ANIMAL_IDS[math.random(0, ANIMAL_IDS.size() - 1)],
       Loadout: `${kit[0]},${kit[1]}`,
-    });
+      Temper: TEMPERS[math.random(0, TEMPERS.size() - 1)],
+    };
+    // Dressed up like players are: each slot filled now and then, the plainer things most often.
+    for (const [slot, chance] of DRESS) {
+      if (math.random() >= chance) continue;
+      const pick = wardrobe(slot);
+      if (pick !== undefined) attrs[slotAttr(slot)] = pick;
+    }
+    const ai = addAI(id, name, attrs);
     ai.CharacterAdded.Connect((model) => this.attach(ai, model));
     return ai;
   }
