@@ -2,6 +2,7 @@ import { Players } from '@rbxts/services';
 import { matchState } from 'shared/net';
 import { clockText, toCanvas, type HudContext } from './context';
 import { glyphIcon, modeIcon } from './icons';
+import { REQUIRE_OWN_EGG } from 'shared/flag';
 import { C, corner, make, sign, stroke, teamColor, ticket, title } from './style';
 import { everyone } from 'shared/roster';
 
@@ -161,13 +162,13 @@ export class ScoreBar {
       }
       const mine = (state.GetAttribute(`egg${ctx.myTeam}`) as string | undefined) ?? 'home';
       obj = mine !== 'home' ? 'Your egg is gone! Get it back!' : 'Steal their egg and bring it home';
-      // Carrying their egg: say plainly what scores it. It only counts on your own pad while your
-      // own egg is home there too, which was easy to miss when theirs had been taken as well.
+      // Carrying their egg: say plainly what scores it, and (if REQUIRE_OWN_EGG is on) that your
+      // own egg must be home too, which was easy to miss when it had been taken as well.
       const enemy = 1 - ctx.myTeam;
       const carrying = ctx.myTeam >= 0 && state.GetAttribute(`egg${enemy}Carrier`) === player.UserId && ctx.phase === 'live';
       this.carryTip.Visible = carrying;
       if (carrying) {
-        const away = mine !== 'home';
+        const away = REQUIRE_OWN_EGG && mine !== 'home';
         this.carryTip.Text = away
           ? 'They have your egg! It must be home before you can score'
           : 'You have their egg! Take it to the stage in your barn';

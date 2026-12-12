@@ -1,6 +1,6 @@
 /**
  * Golden Egg Heist. Each team has a golden egg at its coop. Touch the enemy egg to carry it;
- * bring it to your own coop while your egg is at home to capture. Knock a carrier out and the
+ * bring it onto your own barn's stage to capture (even while yours is away; see REQUIRE_OWN_EGG). Knock a carrier out and the
  * egg drops where they fell: the owners touch it to send it home, the thieves touch it to carry
  * on, and it returns by itself after `FLAG_RETURN_SECONDS`.
  */
@@ -12,6 +12,11 @@ export const FLAG_TOUCH_RADIUS = 7;
  */
 export const CAPTURE_RADIUS = 10;
 export const CAPTURE_HEIGHT = 8;
+/**
+ * Classic capture-the-flag needs your own egg home before you can score. Off for now: with
+ * eggs often taken at both ends it stalled matches and players couldn't tell why.
+ */
+export const REQUIRE_OWN_EGG = false;
 
 export type EggStatus = 'home' | 'carried' | 'dropped';
 
@@ -89,10 +94,10 @@ export function touchEggs(
       events.push({ kind: 'taken', team: e.team, player });
     }
   }
-  // Capture: carrying an enemy egg into our own coop while our egg is home.
+  // Capture: carrying an enemy egg onto our own stage (and, if REQUIRE_OWN_EGG, with ours home).
   let own: Egg | undefined;
   for (const e of eggs) if (e.team === team) own = e;
-  if (own && own.status === 'home' && onPad(own, x, y, z)) {
+  if (own && (own.status === 'home' || !REQUIRE_OWN_EGG) && onPad(own, x, y, z)) {
     for (const e of eggs) {
       if (e.status === 'carried' && e.carrier === player) {
         sendHome(e);

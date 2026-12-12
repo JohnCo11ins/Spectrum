@@ -16,6 +16,7 @@ import {
   newEgg,
   stepEggs,
   touchEggs,
+  REQUIRE_OWN_EGG,
 } from '../src/shared/flag';
 
 describe('twister zone', () => {
@@ -106,12 +107,15 @@ describe('golden egg', () => {
     expect(touchEggs(e, 7, 0, -112, 0, 0)).toEqual([]);
   });
 
-  it('no capture while your own egg is away', () => {
+  it('captures even while your own egg is away (REQUIRE_OWN_EGG off)', () => {
     const e = eggs();
     touchEggs(e, 7, 0, 100, 0, 0);
     touchEggs(e, 8, 1, -100, 0, 0);
     moveCarried(e, 8, 50, 0, 0);
-    expect(touchEggs(e, 7, 0, -100, 0, 0)).toEqual([]);
+    expect(REQUIRE_OWN_EGG).toBe(false);
+    expect(touchEggs(e, 7, 0, -100, 0, 0)).toEqual([{ kind: 'captured', team: 1, player: 7, scoringTeam: 0 }]);
+    // Your own egg stays with whoever has it.
+    expect(e[0].status).toBe('carried');
   });
 
   it('drops on knockout; owners return it, thieves pick it back up, or it returns by itself', () => {
