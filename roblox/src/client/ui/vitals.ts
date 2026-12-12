@@ -1,6 +1,8 @@
 import type { AnimalId } from 'shared/animals';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
+import { Players, Workspace } from '@rbxts/services';
 import { JET_COOL_SHARE } from 'shared/movement';
+import { COMBAT_AT, RECOVER_DELAY } from 'shared/recovery';
 import { moveStatus } from '../controller';
 import { play } from '../sound';
 import { weaponStatus } from '../weapons';
@@ -61,6 +63,7 @@ export class Vitals {
   private readonly jetMark: Frame;
   private readonly jetHot: TextLabel;
   private wasHot = false;
+  private readonly healMark: TextLabel;
   private shownHp = 1;
   private readonly root: Frame;
 
@@ -103,6 +106,7 @@ export class Vitals {
       stroke(seg, C.shadow, 1.5, 0.15);
       this.segs.push(seg);
     }
+    this.healMark = title(this.root, { Position: UDim2.fromOffset(102, 58), Size: UDim2.fromOffset(26, 30), Text: '+', TextColor3: C.good, Visible: false });
     this.hpText = title(this.root, { Position: UDim2.fromOffset(128, 52), Size: UDim2.fromOffset(110, 40), TextXAlignment: Enum.TextXAlignment.Left, Text: '100' });
 
     // Jet fuel: the icon on the left, the bar runs right and drains back into it.
@@ -168,6 +172,12 @@ export class Vitals {
       s.BackgroundTransparency = on > 0 ? 1 - (0.35 + on * 0.65) : 0.45;
     });
     this.hpText.Text = `${math.ceil(hp * (ctx.hum?.MaxHealth ?? 100))}`;
+    // Recovering out of combat: a green "+" beside the number that pulses gently.
+    const at = Players.LocalPlayer.GetAttribute(COMBAT_AT);
+    const idle = typeIs(at, 'number') ? Workspace.GetServerTimeNow() - at : math.huge;
+    const healing = hp > 0 && hp < 1 && idle >= RECOVER_DELAY;
+    this.healMark.Visible = healing;
+    if (healing) this.healMark.TextTransparency = 0.15 + ((math.sin(os.clock() * 5) + 1) / 2) * 0.4;
     this.hpText.TextColor3 = low ? C.bad.Lerp(C.ink, beat * 0.4) : C.ink;
 
     const fuel = math.clamp(moveStatus.energy / math.max(1, moveStatus.maxEnergy), 0, 1);

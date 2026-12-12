@@ -1,4 +1,5 @@
 import { swapInto } from 'shared/loot';
+import { COMBAT_AT, recoverAmount } from 'shared/recovery';
 import { Players, Workspace } from '@rbxts/services';
 import { ANIMALS } from 'shared/animals';
 import { bounceOff, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
@@ -77,6 +78,15 @@ export function loadoutOf(player: Fighter): WeaponId[] {
   for (const d of DEFAULT_LOADOUT) if (out.size() < LOADOUT_SIZE && !out.includes(d)) out.push(d);
   while (out.size() > LOADOUT_SIZE) out.pop();
   return out;
+}
+
+/** Mark `f` as in combat now: it took damage or fired. Recovery waits from here. */
+export function inCombat(f: Fighter): void {
+  const now = Workspace.GetServerTimeNow();
+  const was = f.GetAttribute(COMBAT_AT);
+  // Rapid fire would send this every shot; a quarter-second step is plenty.
+  if (typeIs(was, 'number') && now - was < 0.25) return;
+  f.SetAttribute(COMBAT_AT, now);
 }
 
 export class Combat {
@@ -208,6 +218,7 @@ export class Combat {
     if (!a || !root || !hum || hum.Health <= 0 || !a.loadout.includes(id)) return;
     if (direction.Magnitude < 0.5 || direction.Magnitude > 1.5) return;
     if (origin.sub(root.Position).Magnitude > 14) return;
+    inCombat(player);
     const now = os.clock();
     // A little slack for network jitter; sustained fire still can't beat the rate.
     const ready = a.nextFire.get(id) ?? 0;
@@ -344,6 +355,15 @@ export class Combat {
 
   step(dt: number): void {
     const now = os.clock();
+    // Out of combat for a while: heal (shared/recovery).
+    const serverNow = Workspace.GetServerTimeNow();
+    for (const f of fighters()) {
+      const hum = f.Character?.FindFirstChildOfClass('Humanoid');
+      if (!hum || hum.Health <= 0 || hum.Health >= hum.MaxHealth) continue;
+      const at = f.GetAttribute(COMBAT_AT);
+      const add = recoverAmount(hum.MaxHealth, typeIs(at, 'number') ? serverNow - at : math.huge, dt);
+      if (add > 0) hum.Health = math.min(hum.MaxHealth, hum.Health + add);
+    }
     for (const [player, a] of this.arsenals) {
       if (a.reloading !== undefined && now >= a.reloadingUntil) {
         const id = a.reloading;
@@ -491,6 +511,7 @@ export class Combat {
     if (!hum || hum.Health <= 0) return;
     const dmg = damageTo(ANIMALS[animalOf(victim)], def.damageType, amount);
     hum.Health = math.max(0, hum.Health - dmg);
+    if (dmg > 0) inCombat(victim);
     if (attacker !== victim) {
       this.rules.splat?.(attacker);
       victim.SetAttribute('LastWeapon', def.id);

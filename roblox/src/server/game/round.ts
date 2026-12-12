@@ -32,7 +32,7 @@ import { ANIMAL_IDS } from 'shared/animals';
 import { spawnAIAnimal, spawnAnimal } from './characters';
 import { asFighter, asPlayer, fighterById, fighters, isAI, type Fighter } from 'shared/roster';
 import { AIDirector } from '../ai/director';
-import { Combat, CREDIT_SECONDS } from './combat';
+import { Combat, CREDIT_SECONDS, inCombat } from './combat';
 import { MoveGuard } from './guard';
 import { Announcer, serverNow } from './announcer';
 import { Loot } from './loot';
@@ -661,8 +661,10 @@ export class Rounds {
             hum &&
             hum.Health > 0 &&
             outsideZone(this.zone, root.Position.X, root.Position.Z)
-          )
+          ) {
             hum.Health = math.max(0, hum.Health - this.zone.dps);
+            inCombat(p);
+          }
         }
       }
     }
