@@ -55,6 +55,7 @@ export function startHud(): void {
   let pickerOpen = false;
   let lastPhase: unknown;
   onAction('hero', () => (pickerOpen = !pickerOpen));
+  news.onLoadout = () => (pickerOpen = true);
 
   RunService.RenderStepped.Connect((dt) => {
     const ctx = readContext(dt);
@@ -102,7 +103,8 @@ export function startHud(): void {
 
     // Menus need the mouse free, and holding the free-mouse key (Alt) lets it out mid-match, so
     // the Locker and other buttons can be clicked with a mouse.
-    const freeMouse = pickerUp || settingsStatus.open || lobbyStatus.open || lockerStatus.open || actionDown('cursor');
+    // While waiting to respawn the pointer is out too, for the loadout, Locker and animal buttons.
+    const freeMouse = pickerUp || settingsStatus.open || lobbyStatus.open || lockerStatus.open || news.waiting || actionDown('cursor');
     cursorStatus.free = freeMouse;
     UserInputService.MouseBehavior = freeMouse ? Enum.MouseBehavior.Default : Enum.MouseBehavior.LockCenter;
     UserInputService.MouseIconEnabled = freeMouse;
