@@ -5,6 +5,7 @@ import { currentLook } from './sky';
 import { FX } from './fxstyle';
 import { Pool, TEX, emitter, fade, grow, kit } from './weaponfx';
 import { onEggCapture } from './modes/kit';
+import { everyone } from 'shared/roster';
 
 /**
  * Effects on the round's objectives (plan 4.14 to 4.17), all drawn on the client from the parts
@@ -357,7 +358,7 @@ export function startObjectiveFx(): void {
 
       // Dizzy swirls for anyone outside.
       const seen = new Set<Model>();
-      for (const pl of Players.GetPlayers()) {
+      for (const pl of everyone()) {
         const c = pl.Character;
         const root = c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
         if (!c || !root) continue;

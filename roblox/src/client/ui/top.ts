@@ -3,6 +3,7 @@ import { matchState } from 'shared/net';
 import { clockText, toCanvas, type HudContext } from './context';
 import { glyphIcon, modeIcon } from './icons';
 import { C, corner, make, sign, stroke, teamColor, ticket, title } from './style';
+import { everyone } from 'shared/roster';
 
 /**
  * Top of the HUD (plan 9.07, 9.09, 9.10, 9.14):
@@ -90,10 +91,11 @@ export class ScoreBar {
     this.time.TextColor3 = ctx.phase === 'live' && ctx.timeLeft < 30 ? C.bad : C.ink;
     const scores = ((state.GetAttribute('scores') as string | undefined) ?? '').split(',').map((s) => tonumber(s) ?? 0);
     const [a, b, la, lb] = this.race;
-    const showRace = mode.objective === 'knockouts' || mode.objective === 'hill';
+    const teamWar = mode.objective === 'survival' && mode.teams > 0;
+    const showRace = mode.objective === 'knockouts' || mode.objective === 'hill' || teamWar;
     for (const g of [a.Parent as Frame, la, lb]) g.Visible = showRace;
     this.eggs.Visible = mode.objective === 'flag';
-    this.left.Visible = mode.objective === 'survival';
+    this.left.Visible = mode.objective === 'survival' && mode.teams === 0;
     this.place.Visible = false;
 
     let obj = '';
@@ -112,7 +114,7 @@ export class ScoreBar {
       // Free-for-all: you on the left, the leader on the right.
       const me = (player.GetAttribute('Score') as number | undefined) ?? 0;
       let best = 0;
-      for (const p of Players.GetPlayers()) if (p !== player) best = math.max(best, (p.GetAttribute('Score') as number | undefined) ?? 0);
+      for (const p of everyone()) if (p !== player) best = math.max(best, (p.GetAttribute('Score') as number | undefined) ?? 0);
       const limit = math.max(1, mode.scoreLimit);
       a.Size = UDim2.fromScale(math.clamp(me / limit, 0, 1) * 0.5, 1);
       b.Size = UDim2.fromScale(math.clamp(best / limit, 0, 1) * 0.5, 1);
@@ -151,6 +153,23 @@ export class ScoreBar {
       }
       const mine = (state.GetAttribute(`egg${ctx.myTeam}`) as string | undefined) ?? 'home';
       obj = mine !== 'home' ? 'Your egg is gone! Get it back!' : 'Steal their egg and bring it home';
+    } else if (teamWar) {
+      // Barnyard War: how many each team still has in, out of a full side.
+      const left = ((state.GetAttribute('teamAlive') as string | undefined) ?? '').split(',').map((s) => tonumber(s) ?? 0);
+      const side = math.max(1, mode.teamSize);
+      a.Size = UDim2.fromScale(math.clamp((left[0] ?? 0) / side, 0, 1) * 0.5, 1);
+      b.Size = UDim2.fromScale(math.clamp((left[1] ?? 0) / side, 0, 1) * 0.5, 1);
+      a.BackgroundColor3 = teamColor(0);
+      b.BackgroundColor3 = teamColor(1);
+      la.Text = `${left[0] ?? 0}`;
+      lb.Text = `${left[1] ?? 0}`;
+      la.TextColor3 = teamColor(0);
+      lb.TextColor3 = teamColor(1);
+      obj = 'Last team standing wins';
+      if (ctx.root) {
+        const d = new Vector2(ctx.root.Position.X - num('zoneX'), ctx.root.Position.Z - num('zoneZ')).Magnitude - num('zoneR', 1e6);
+        if (d > 0) obj = `OUTSIDE THE TWISTER! ${math.floor(d)} studs to safety`;
+      }
     } else if (mode.objective === 'survival') {
       const alive = num('alive');
       const total = math.max(alive, num('players'));
@@ -322,7 +341,7 @@ export class Compass {
     };
     for (const t of targets(ctx)) dot(t.key, t.at, t.color, 12);
     if (ctx.mode && ctx.mode.teams > 0)
-      for (const p of Players.GetPlayers()) {
+      for (const p of everyone()) {
         if (p === player || p.GetAttribute('Team') !== ctx.myTeam) continue;
         const r = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
         if (r) dot(`p${p.UserId}`, r.Position, teamColor(ctx.myTeam).Lerp(C.ink, 0.3), 7);

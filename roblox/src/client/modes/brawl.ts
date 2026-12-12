@@ -3,6 +3,7 @@ import { fxScale } from '../fxbudget';
 import { FX } from '../fxstyle';
 import { TEX, emitter, fade, grow } from '../weaponfx';
 import { deco, modeId } from './kit';
+import { everyone } from 'shared/roster';
 
 /**
  * Barnyard Brawl and streaks (plan 10.09, 10.10):
@@ -166,7 +167,7 @@ export function startBrawl(): void {
     let leader: Player | undefined;
     if (modeId() === 'free_for_all') {
       let best = 0;
-      for (const p of Players.GetPlayers()) {
+      for (const p of everyone()) {
         const k = p.GetAttribute('Knockouts');
         if (typeIs(k, 'number') && k > best) {
           best = k;
@@ -199,7 +200,7 @@ export function startBrawl(): void {
 
     // ---- streaks
     const scale = fxScale();
-    for (const p of Players.GetPlayers()) {
+    for (const p of everyone()) {
       const c = p.Character;
       const root = c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (!c || !root) continue;

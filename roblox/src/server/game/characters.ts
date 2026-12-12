@@ -1,6 +1,7 @@
-import { AssetService, Players, ReplicatedStorage } from '@rbxts/services';
+import { AssetService, CollectionService, Players, ReplicatedStorage, Workspace } from '@rbxts/services';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { TEAM_COLORS } from 'shared/net';
+import { asFighter, asPlayer, type AIPlayer, type Fighter } from 'shared/roster';
 
 /**
  * Spawning and dressing characters as their animal. The standard R15 rig stays underneath for
@@ -8,7 +9,7 @@ import { TEAM_COLORS } from 'shared/net';
  * mesh (the Meshy Chicken, Pig and Cow, from ReplicatedStorage.Animals) is welded on top. If a
  * mesh can't load, a body made of parts stands in.
  */
-export function animalOf(player: Player): AnimalId {
+export function animalOf(player: Fighter): AnimalId {
   const a = player.GetAttribute('Animal');
   for (const id of ANIMAL_IDS) if (id === a) return id;
   return 'Chicken';
@@ -286,21 +287,27 @@ const FFA_COLORS = [
   Color3.fromRGB(240, 240, 240),
 ];
 let ffaNext = 0;
-const ffaColor = new Map<Player, Color3>();
+const ffaColor = new Map<number, Color3>();
 
 /** The colour that marks a player: their team's, or their own accent in free-for-all. */
-export function markColor(player: Player, team: number): Color3 {
+export function markColor(who: Fighter, team: number): Color3 {
   if (team >= 0) return TEAM_COLORS[team];
-  let c = ffaColor.get(player);
+  let c = ffaColor.get(who.UserId);
   if (!c) {
     c = FFA_COLORS[ffaNext % FFA_COLORS.size()];
     ffaNext++;
-    ffaColor.set(player, c);
-    player.AncestryChanged.Connect(() => {
-      if (!player.Parent) ffaColor.delete(player);
+    ffaColor.set(who.UserId, c);
+    const player = asPlayer(who);
+    player?.AncestryChanged.Connect(() => {
+      if (!player.Parent) ffaColor.delete(player.UserId);
     });
   }
   return c;
+}
+
+/** An AI animal has left: forget its colour. */
+export function forgetColor(id: number): void {
+  ffaColor.delete(id);
 }
 
 /** How tall each animal stands, in studs. */
@@ -535,7 +542,7 @@ export function spawnAnimal(player: Player, at: Vector3, team: number): Model | 
   character.FindFirstChild('Health')?.Destroy(); // no passive regeneration
   const humanoid = character.WaitForChild('Humanoid') as Humanoid;
   const root = character.WaitForChild('HumanoidRootPart') as BasePart;
-  const animal = animalOf(player);
+  const animal = animalOf(asFighter(player));
   const def = ANIMALS[animal];
   humanoid.MaxHealth = def.health;
   humanoid.Health = def.health;
@@ -547,11 +554,75 @@ export function spawnAnimal(player: Player, at: Vector3, team: number): Model | 
   humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff;
   character.SetAttribute('Animal', animal);
   character.SetAttribute('Team', team);
-  const color = markColor(player, team);
+  const color = markColor(asFighter(player), team);
   character.SetAttribute('Color', color);
   dress(character, animal, team, color);
   character.PivotTo(new CFrame(at.add(new Vector3(0, 4, 0))));
   // The client simulates its own animal (smooth movement); the server validates each step.
   root.SetNetworkOwner(player);
+  return character;
+}
+
+/** The plain R15 body every AI animal is built on, made ahead so spawning doesn't wait. */
+const spareBodies: Model[] = [];
+function blankBody(): Model | undefined {
+  const ready = spareBodies.pop();
+  if (ready) return ready;
+  const [ok, model] = pcall(() =>
+    Players.CreateHumanoidModelFromDescription(new Instance('HumanoidDescription'), Enum.HumanoidRigType.R15),
+  );
+  return ok ? model : undefined;
+}
+
+/** Keep a few blank bodies ready (the first round fills 60 places at once). */
+export function stockBodies(n: number): void {
+  task.spawn(() => {
+    while (spareBodies.size() < n) {
+      const [ok, model] = pcall(() =>
+        Players.CreateHumanoidModelFromDescription(new Instance('HumanoidDescription'), Enum.HumanoidRigType.R15),
+      );
+      if (!ok || !model) break;
+      spareBodies.push(model);
+      task.wait();
+    }
+  });
+}
+
+/**
+ * An AI animal's body: the same rig, health and dressing as a player's, run by the server
+ * (server/ai). Tagged "Bot" so every client draws and animates it like anyone else's.
+ */
+export function spawnAIAnimal(ai: AIPlayer, at: Vector3, team: number): Model | undefined {
+  const old = ai.Character;
+  const character = blankBody();
+  if (!character) return undefined;
+  old?.Destroy();
+  const humanoid = character.FindFirstChildOfClass('Humanoid')!;
+  const root = character.FindFirstChild('HumanoidRootPart') as BasePart;
+  const animal = animalOf(ai);
+  const def = ANIMALS[animal];
+  character.Name = ai.DisplayName;
+  character.FindFirstChild('Health')?.Destroy();
+  character.FindFirstChild('Animate')?.Destroy();
+  humanoid.MaxHealth = def.health;
+  humanoid.Health = def.health;
+  humanoid.WalkSpeed = def.walkSpeed;
+  humanoid.UseJumpPower = true;
+  humanoid.JumpPower = 50;
+  humanoid.BreakJointsOnDeath = false;
+  humanoid.AutoRotate = false;
+  humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None;
+  humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff;
+  character.SetAttribute('Animal', animal);
+  character.SetAttribute('Team', team);
+  character.SetAttribute('AI', true);
+  const color = markColor(ai, team);
+  character.SetAttribute('Color', color);
+  dress(character, animal, team, color);
+  character.PivotTo(new CFrame(at.add(new Vector3(0, 4, 0))));
+  CollectionService.AddTag(character, 'Bot');
+  character.Parent = Workspace;
+  root.SetNetworkOwner(undefined);
+  ai.setCharacter(character);
   return character;
 }

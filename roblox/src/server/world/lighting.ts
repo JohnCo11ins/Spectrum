@@ -23,7 +23,7 @@ export class SkyClock {
     this.rng = new Rng(plan.seed + 7919);
     let clock = plan.clock;
     // Long battle royales sometimes start at golden hour and fight on into the night.
-    const royale = modeId === 'battle_royale';
+    const royale = modeId === 'battle_royale' || modeId === 'royale_teams';
     if (royale && this.rng.range(0, 1) < 0.35) clock = this.rng.range(17, 17.6);
     const dusky = clock > 16.8 && clock < 18.4;
     // Time drifts about an hour over a round, or three when dusk is turning to night.

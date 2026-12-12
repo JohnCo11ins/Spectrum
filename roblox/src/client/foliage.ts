@@ -1,6 +1,7 @@
 import { CollectionService, Players, RunService, Workspace } from '@rbxts/services';
 import { fxScale } from './fxbudget';
 import { perf } from './perf';
+import { everyone } from 'shared/roster';
 
 /**
  * Crops and leaves that move (plan 5.07, 5.10). The server tags crop rows "Crop" and tree
@@ -128,7 +129,7 @@ export function startFoliage(): void {
     pushX.clear();
     pushY.clear();
     pushZ.clear();
-    for (const pl of Players.GetPlayers()) {
+    for (const pl of everyone()) {
       const r = pl.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (!r) continue;
       const at = r.Position;

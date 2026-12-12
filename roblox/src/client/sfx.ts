@@ -2,6 +2,7 @@ import { CollectionService, ContentProvider, Players, RunService, Workspace } fr
 import { remote, matchState } from 'shared/net';
 import type { AnimalId } from 'shared/animals';
 import { Loop, allSoundIds, play, type CueName } from './sound';
+import { playerById } from 'shared/roster';
 
 /**
  * Where the game makes its sounds. Most are sounded where the thing happens (in brackets); the
@@ -40,14 +41,14 @@ const player = Players.LocalPlayer;
 
 function animalOf(userId: unknown): AnimalId | undefined {
   if (!typeIs(userId, 'number')) return undefined;
-  const p = Players.GetPlayerByUserId(userId);
+  const p = playerById(userId);
   const a = p?.GetAttribute('Animal');
   return a === 'Chicken' || a === 'Pig' || a === 'Cow' ? a : undefined;
 }
 
 function rootOf(userId: unknown): BasePart | undefined {
   if (!typeIs(userId, 'number')) return undefined;
-  return Players.GetPlayerByUserId(userId)?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  return playerById(userId)?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
 }
 
 const HURT: Record<AnimalId, CueName> = { Chicken: 'hurtChicken', Pig: 'hurtPig', Cow: 'hurtCow' };
@@ -152,7 +153,7 @@ function loot(): void {
     const where = () => m.GetPivot().Position;
     m.GetAttributeChangedSignal('Taken').Connect(() => {
       if (m.GetAttribute('Taken') !== true) return;
-      play(m.GetAttribute('Kind') === 'weapon' ? 'pickWeapon' : 'pickSack', { at: where() });
+      play(m.GetAttribute('Kind') === 'sack' ? 'pickSack' : 'pickWeapon', { at: where() });
     });
     m.GetAttributeChangedSignal('Landed').Connect(() => {
       if (m.GetAttribute('Landed') === true) play('dropLand', { at: where() });

@@ -6,6 +6,7 @@ import { moveStatus } from '../controller';
 import { TEX, emitter, fade, grow } from '../weaponfx';
 import { deco, ground, modeId, num, serverNow, state } from './kit';
 import { Loop, play } from '../sound';
+import { eachFighter, everyone } from 'shared/roster';
 
 /**
  * Last Hen Standing (plan 10.01 to 10.05):
@@ -316,15 +317,14 @@ export function startRoyale(): void {
   CollectionService.GetTagged('Loot').forEach(watchLoot);
 
   const watchCharacter = (c: Model) => spawnedAt.set(c, os.clock());
-  for (const p of Players.GetPlayers()) {
+  eachFighter((p) => {
     if (p.Character) watchCharacter(p.Character);
     p.CharacterAdded.Connect(watchCharacter);
-  }
-  Players.PlayerAdded.Connect((p) => p.CharacterAdded.Connect(watchCharacter));
+  });
 
   RunService.RenderStepped.Connect((dt) => {
     clock += dt;
-    const royale = modeId() === 'battle_royale';
+    const royale = modeId() === 'battle_royale' || modeId() === 'royale_teams';
 
     // ---- plane
     const raw = state.GetAttribute('plane');
@@ -351,7 +351,7 @@ export function startRoyale(): void {
     }
 
     // ---- sack parachutes
-    for (const p of Players.GetPlayers()) {
+    for (const p of everyone()) {
       const c = p.Character;
       const root = c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       const hum = c?.FindFirstChildOfClass('Humanoid');

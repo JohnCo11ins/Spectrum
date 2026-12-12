@@ -1,4 +1,5 @@
-import { Players, Workspace } from '@rbxts/services';
+import { Workspace } from '@rbxts/services';
+import { fighters, type Fighter } from 'shared/roster';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
 import { remote } from 'shared/net';
 import { isWeaponId, type WeaponId } from 'shared/weapons';
@@ -27,21 +28,21 @@ export class Announcer {
   private readonly net = remote('Announce');
   private first = true;
   private streaks = new Map<number, { count: number; at: number }>();
-  private tracks = new Map<Player, Track>();
+  private tracks = new Map<Fighter, Track>();
 
   /** A new round: no knockouts yet, every stat back to zero. */
   reset(): void {
     this.first = true;
     this.streaks.clear();
     this.tracks.clear();
-    for (const p of Players.GetPlayers()) {
+    for (const p of fighters()) {
       p.SetAttribute('Splats', 0);
       p.SetAttribute('LongestSlide', 0);
       p.SetAttribute('HighestJet', 0);
     }
   }
 
-  knockout(attacker: number, victim: Player, weapon: unknown): void {
+  knockout(attacker: number, victim: Fighter, weapon: unknown): void {
     const a = attacker >= 0 && attacker !== victim.UserId ? attacker : -1;
     let streak = 0;
     let first = false;
@@ -62,13 +63,13 @@ export class Announcer {
   }
 
   /** A hit landed on another animal. */
-  splat(attacker: Player): void {
+  splat(attacker: Fighter): void {
     attacker.SetAttribute('Splats', ((attacker.GetAttribute('Splats') as number | undefined) ?? 0) + 1);
   }
 
   /** Each frame while live: measure slides and jet heights. */
   step(plan: FarmPlan): void {
-    for (const p of Players.GetPlayers()) {
+    for (const p of fighters()) {
       const c = p.Character;
       const root = c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       const hum = c?.FindFirstChildOfClass('Humanoid');

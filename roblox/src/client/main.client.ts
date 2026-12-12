@@ -24,10 +24,12 @@ import { startBinds } from './binds';
 import { startCinema } from './cinema';
 import { startLocker } from './ui/locker';
 import { startSfx } from './sfx';
+import { startRoster } from 'shared/roster';
 
 // Cluckstorm client.
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Health, false);
 StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false);
+startRoster();
 startSky();
 startSettings();
 startBinds();

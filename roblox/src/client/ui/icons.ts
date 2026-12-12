@@ -30,6 +30,7 @@ export type GlyphId =
 
 const MODE_GLYPH: Record<ModeId, GlyphId> = {
   battle_royale: 'twister',
+  royale_teams: 'twister',
   king_of_the_hill: 'haystack',
   free_for_all: 'crackedEgg',
   team_4v4: 'flag',

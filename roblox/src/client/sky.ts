@@ -4,6 +4,7 @@ import { type Look, type RGB, WEATHER_LOOKS, resolveLook, timeAt, weatherBlend }
 import { matchState } from 'shared/net';
 import { qualityLevel } from './fxbudget';
 import { play } from './sound';
+import { everyone } from 'shared/roster';
 
 /**
  * Lights this player's view (phase 7) from the round's sky clock and weather (MatchState
@@ -523,7 +524,7 @@ export function startSky(): void {
       for (const p of CollectionService.GetTagged('Puddle')) if (p.IsA('BasePart')) showPuddle(p);
     }
     // Readability: enemy outlines and every animal's back light lift as it gets dark (7.15).
-    for (const pl of Players.GetPlayers()) {
+    for (const pl of everyone()) {
       const c = pl.Character;
       if (!c) continue;
       const h = c.FindFirstChildWhichIsA('Highlight', true);

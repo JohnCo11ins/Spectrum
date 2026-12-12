@@ -29,7 +29,9 @@ import { buildTerrain } from '../world/terrain';
 import { freshBreath } from '../world/breathe';
 import { fixFlicker } from '../world/zfix';
 import { ANIMAL_IDS } from 'shared/animals';
-import { spawnAnimal } from './characters';
+import { spawnAIAnimal, spawnAnimal } from './characters';
+import { asFighter, asPlayer, fighterById, fighters, isAI, type Fighter } from 'shared/roster';
+import { AIDirector } from '../ai/director';
 import { Combat, CREDIT_SECONDS } from './combat';
 import { MoveGuard } from './guard';
 import { Announcer, serverNow } from './announcer';
@@ -82,6 +84,7 @@ export class Rounds {
 
   private readonly news = new Announcer();
   private readonly loot: Loot;
+  private readonly ai: AIDirector;
   /** The crop-duster's pass over the farm at the start of a battle royale. */
   private planeLine?: { from: Vector3; to: Vector3 };
   /** Team milestones already announced this round. */
@@ -98,7 +101,11 @@ export class Rounds {
       },
       isAlly: (a, v) => a !== v && this.mode.teams > 0 && this.teamOf(a) === this.teamOf(v),
       // The knockback a client was just sent shouldn't trip the move check.
-      knocked: (p) => this.guard.grace(p, 1.2),
+      knocked: (p) => {
+        const real = asPlayer(p);
+        if (real) this.guard.grace(real, 1.2);
+      },
+      pushAI: (ai, v) => this.ai.push(ai, v),
       // A new loadout is handed over at once before the match starts
       // (or still at base, just after a respawn); otherwise at the next spawn.
       rearmNow: (p) => {
@@ -111,6 +118,20 @@ export class Rounds {
       this.flyPlane(land, 0);
       this.news.banner('gold', 'SUPPLY DROP!');
       this.broadcast('A supply drop is coming down. Look for the smoke!');
+    });
+    this.ai = new AIDirector({
+      match: () => this.match,
+      mode: () => this.mode,
+      plan: () => (this.building ? undefined : this.plan),
+      combat: this.combat,
+      state: this.state,
+      teamOf: (f) => this.teamOf(f),
+      eggs: () => this.eggs,
+      hillTop: () => (this.hill ? this.hillTop() : undefined),
+      zone: () => this.zone,
+      zoneNext: () => (this.zone ? this.zoneStages[math.min(this.zone.stage, this.zoneStages.size() - 1)] : undefined),
+      admit: (ai) => this.admit(ai),
+      leave: (ai) => this.leaveMatch(ai),
     });
     remote('Ready').OnServerEvent.Connect((player) => this.onReady(player));
     remote('Vote').OnServerEvent.Connect((player, playlist) => {
@@ -138,7 +159,7 @@ export class Rounds {
     for (const p of Players.GetPlayers()) this.onJoin(p);
   }
 
-  private teamOf(p: Player): number {
+  private teamOf(p: Fighter): number {
     return this.match.player(p.UserId)?.team ?? NO_TEAM;
   }
 
@@ -189,6 +210,7 @@ export class Rounds {
       teams,
       spawnsPerTeam: teams === 2 ? 8 : 24,
       homeBarns: this.mode.objective === 'flag',
+      loot: this.mode.maxPlayers > 32 ? 75 : undefined,
       // Studio play-tests can pick the season with a DevBiome attribute on Workspace.
       biome: RunService.IsStudio() ? devBiome() : undefined,
     });
@@ -196,7 +218,7 @@ export class Rounds {
     // through ground being rebuilt under them, and the round loop waits for it to finish.
     this.building = true;
     const held: BasePart[] = [];
-    for (const p of Players.GetPlayers()) {
+    for (const p of fighters()) {
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (root && !root.Anchored) {
         root.Anchored = true;
@@ -231,7 +253,9 @@ export class Rounds {
     this.state.SetAttribute('winnerPlayer', -1);
     this.news.reset();
     this.publishVotes();
-    for (const p of Players.GetPlayers()) this.admit(p);
+    this.ai.newRound();
+    for (const p of Players.GetPlayers()) this.admit(asFighter(p));
+    this.ai.fill();
     this.publish();
     this.broadcast(`${this.mode.name}: ${this.mode.tagline}`);
   }
@@ -243,7 +267,11 @@ export class Rounds {
     // New arrivals start in the lobby menu (client/ui/lobby.ts) and spawn once they press play.
     player.SetAttribute('InLobby', true);
     // Joining while a farm is going up: the new round lets everyone in once it's built.
-    if (this.match && !this.building) this.admit(player);
+    if (this.match && !this.building) {
+      // A full match: an AI animal steps aside for a real one.
+      if (this.match.playerCount() >= this.mode.maxPlayers) this.ai.makeRoom();
+      this.admit(asFighter(player));
+    }
   }
 
   /** Left the lobby: spawn now if the round wants them in. */
@@ -260,10 +288,10 @@ export class Rounds {
     player.SetAttribute('InLobby', false);
     const mp = this.match.player(player.UserId);
     const hum = player.Character?.FindFirstChildOfClass('Humanoid');
-    if (mp && (this.match.phase !== 'live' || mp.alive) && (!hum || hum.Health <= 0)) this.spawn(player);
+    if (mp && (this.match.phase !== 'live' || mp.alive) && (!hum || hum.Health <= 0)) this.spawn(asFighter(player));
   }
 
-  private admit(player: Player): void {
+  private admit(player: Fighter): void {
     const mp = this.match.join(player.UserId);
     if (!mp) {
       player.SetAttribute('Team', NO_TEAM);
@@ -280,10 +308,15 @@ export class Rounds {
   }
 
   private onLeave(player: Player): void {
-    this.handleEggEvents(dropEggs(this.eggs, player.UserId));
-    this.match.leave(player.UserId);
-    this.handleMatchEvents(this.match.drain());
+    this.leaveMatch(asFighter(player));
     this.guard.forget(player);
+  }
+
+  /** Out of the match (a player leaving the server, an AI animal stepping aside). */
+  private leaveMatch(f: Fighter): void {
+    this.handleEggEvents(dropEggs(this.eggs, f.UserId));
+    this.match.leave(f.UserId);
+    this.handleMatchEvents(this.match.drain());
   }
 
   /**
@@ -301,14 +334,16 @@ export class Rounds {
     this.state.SetAttribute('plane', `${from.X},${from.Z},${to.X},${to.Z},${t0},${PLANE_SPEED},${PLANE_HEIGHT}`);
   }
 
-  private spawnSpot(player: Player): Vector3 {
+  private spawnSpot(player: Fighter): Vector3 {
     const team = this.teamOf(player);
     let spot: Spot;
     if (this.mode.objective === 'survival' && this.planeLine && this.match.phase === 'live') {
       // Leap from the crop-duster: somewhere along the stretch it has just flown, a little to one side.
       const { from, to } = this.planeLine;
-      const t = this.rng.range(0.3, 0.5);
-      const side = to.sub(from).Unit.Cross(new Vector3(0, 1, 0)).mul(this.rng.range(-12, 12));
+      // AI animals leap out all along the flight, spread wide, so a full farm doesn't land in one heap.
+      const spread = isAI(player);
+      const t = spread ? this.rng.range(0.12, 0.88) : this.rng.range(0.3, 0.5);
+      const side = to.sub(from).Unit.Cross(new Vector3(0, 1, 0)).mul(spread ? this.rng.range(-110, 110) : this.rng.range(-12, 12));
       const at = from.Lerp(to, t).add(side);
       const lim = this.plan.half * 0.85;
       const x = math.clamp(at.X, -lim, lim);
@@ -329,7 +364,7 @@ export class Rounds {
       for (let i = 0; i < 6; i++) {
         const s = this.rng.pick(this.plan.spawns[0]);
         let nearest = math.huge;
-        for (const other of Players.GetPlayers()) {
+        for (const other of fighters()) {
           const r = other.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
           if (other !== player && r)
             nearest = math.min(
@@ -377,15 +412,16 @@ export class Rounds {
     }
   }
 
-  private spawn(player: Player): void {
+  private spawn(player: Fighter): void {
     // Still in the lobby menu: they spawn when they press play (onReady).
     if (player.GetAttribute('InLobby') === true) return;
     const serial = this.roundSerial;
     player.SetAttribute('KnockedOutBy', undefined);
     task.spawn(() => {
       const at = this.spawnSpot(player);
-      this.guard.grace(player, 3);
-      const character = spawnAnimal(player, at, this.teamOf(player));
+      const real = asPlayer(player);
+      if (real) this.guard.grace(real, 3);
+      const character = real ? spawnAnimal(real, at, this.teamOf(player)) : isAI(player) ? spawnAIAnimal(player, at, this.teamOf(player)) : undefined;
       if (!character || serial !== this.roundSerial) return;
       this.combat.rearm(player);
       player.SetAttribute('SpawnedAt', os.clock());
@@ -394,7 +430,7 @@ export class Rounds {
     });
   }
 
-  private onDied(player: Player, serial: number): void {
+  private onDied(player: Fighter, serial: number): void {
     if (serial !== this.roundSerial) return;
     const by = player.GetAttribute('LastAttacker');
     const at = player.GetAttribute('LastAttackedAt');
@@ -408,7 +444,7 @@ export class Rounds {
     if (this.match.phase === 'live') {
       // Knockouts in a row without falling (plan 10.10: trails at 3, fire at 5).
       player.SetAttribute('Streak', 0);
-      const killer = attacker >= 0 && attacker !== player.UserId ? Players.GetPlayerByUserId(attacker) : undefined;
+      const killer = attacker >= 0 && attacker !== player.UserId ? fighterById(attacker) : undefined;
       if (killer) killer.SetAttribute('Streak', ((killer.GetAttribute('Streak') as number | undefined) ?? 0) + 1);
       this.news.knockout(attacker, player, credited ? player.GetAttribute('LastWeapon') : undefined);
       // For the respawn screen's countdown.
@@ -617,7 +653,7 @@ export class Rounds {
       this.zoneTick += dt;
       if (this.zoneTick >= 1) {
         this.zoneTick -= 1;
-        for (const p of Players.GetPlayers()) {
+        for (const p of fighters()) {
           const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
           const hum = p.Character?.FindFirstChildOfClass('Humanoid');
           if (
@@ -633,7 +669,7 @@ export class Rounds {
     if (this.hill && this.hillMarker) {
       const top = this.hillTop();
       const teams: number[] = [];
-      for (const p of Players.GetPlayers()) {
+      for (const p of fighters()) {
         const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
         const hum = p.Character?.FindFirstChildOfClass('Humanoid');
         if (!root || !hum || hum.Health <= 0) continue;
@@ -667,7 +703,7 @@ export class Rounds {
       this.state.SetAttribute('hillMoveIn', this.hill.rotateIn);
     }
     if (this.eggs.size() > 0) {
-      for (const p of Players.GetPlayers()) {
+      for (const p of fighters()) {
         const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
         const hum = p.Character?.FindFirstChildOfClass('Humanoid');
         if (!root || !hum || hum.Health <= 0) continue;
@@ -696,7 +732,7 @@ export class Rounds {
 
   private handleEggEvents(events: EggEvent[]): void {
     for (const e of events) {
-      const who = Players.GetPlayerByUserId(e.player);
+      const who = fighterById(e.player);
       const name = who ? who.DisplayName : 'The coop';
       if (e.kind === 'taken') {
         this.broadcast(`${name} grabbed the ${TEAM_NAMES[e.team]} golden egg!`);
@@ -734,6 +770,7 @@ export class Rounds {
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (root) this.guard.check(p, root);
     }
+    this.ai.step(dt);
     this.stateClock += dt;
     if (this.stateClock >= 1 / STATE_HZ) {
       this.stateClock = 0;
@@ -749,7 +786,7 @@ export class Rounds {
           this.swingDoors(true);
           // Battle royale: the crop-duster crosses the farm and everyone leaps out of it.
           if (this.mode.objective === 'survival') this.flyPlane(new Vector3(0, 0, 0), 0);
-          for (const p of Players.GetPlayers()) {
+          for (const p of fighters()) {
             if (!this.match.player(p.UserId)) continue;
             // In the barn start everyone is already in place: just hand over fresh weapons.
             const hum = p.Character?.FindFirstChildOfClass('Humanoid');
@@ -766,17 +803,17 @@ export class Rounds {
           );
         } else if (e.phase === 'waiting') this.swingDoors(true);
       } else if (e.kind === 'knockout') {
-        const v = Players.GetPlayerByUserId(e.victim);
-        const a = Players.GetPlayerByUserId(e.attacker);
+        const v = fighterById(e.victim);
+        const a = fighterById(e.attacker);
         // Who knocked them out, so every client can play the attacker's knockout effect.
         if (v && a && a !== v) v.Character?.SetAttribute('KnockedBy', a.UserId);
         if (v && a && a !== v) this.broadcast(`${a.DisplayName} knocked out ${v.DisplayName}`);
         else if (v) this.broadcast(`${v.DisplayName} got scrambled`);
       } else if (e.kind === 'respawn') {
-        const p = Players.GetPlayerByUserId(e.player);
+        const p = fighterById(e.player);
         if (p) this.spawn(p);
       } else if (e.kind === 'eliminated') {
-        const p = Players.GetPlayerByUserId(e.player);
+        const p = fighterById(e.player);
         if (p) {
           p.SetAttribute('Place', e.place);
           this.broadcast(`${p.DisplayName} is out. ${this.match.aliveCount()} left.`);
@@ -786,7 +823,7 @@ export class Rounds {
         let text = 'Draw!';
         if (e.winnerTeam >= 0) text = `${TEAM_NAMES[e.winnerTeam]} wins!`;
         else if (e.winnerPlayer >= 0) {
-          const w = Players.GetPlayerByUserId(e.winnerPlayer);
+          const w = fighterById(e.winnerPlayer);
           text =
             this.mode.objective === 'survival'
               ? `${w?.DisplayName ?? 'Someone'} is the Last Hen Standing!`
@@ -819,6 +856,7 @@ export class Rounds {
         }
       });
     this.state.SetAttribute('alive', m.aliveCount());
+    this.state.SetAttribute('teamAlive', this.mode.teams > 0 ? m.aliveByTeam().join(',') : '');
     this.state.SetAttribute('players', m.playerCount());
     this.state.SetAttribute('minPlayers', this.mode.minPlayers);
     for (let i = 0; i < this.eggs.size(); i++) {
@@ -827,7 +865,7 @@ export class Rounds {
       this.state.SetAttribute(`egg${i}Carrier`, e.carrier);
       this.state.SetAttribute(`egg${i}Return`, e.status === 'dropped' ? e.returnIn : 0);
     }
-    for (const p of Players.GetPlayers()) {
+    for (const p of fighters()) {
       const mp = m.player(p.UserId);
       if (!mp) continue;
       p.SetAttribute('Score', mp.score);

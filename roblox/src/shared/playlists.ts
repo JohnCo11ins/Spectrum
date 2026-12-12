@@ -5,7 +5,7 @@ import type { ModeId } from './modes';
  * playlist with the most votes among the players in the server; ties and no votes play
  * everything in turn.
  */
-export type PlaylistId = 'everything' | 'teams' | 'solo' | 'storm' | 'heist';
+export type PlaylistId = 'everything' | 'teams' | 'solo' | 'storm' | 'war' | 'heist';
 
 export interface Playlist {
   id: PlaylistId;
@@ -15,10 +15,11 @@ export interface Playlist {
 }
 
 export const PLAYLISTS: Playlist[] = [
-  { id: 'everything', name: 'Everything', blurb: 'Every mode in turn.', modes: ['battle_royale', 'king_of_the_hill', 'free_for_all', 'team_4v4', 'team_8v8', 'capture_the_flag'] },
-  { id: 'teams', name: 'Team Pens', blurb: 'Red Barn against Blue Barn.', modes: ['team_4v4', 'team_8v8', 'king_of_the_hill', 'capture_the_flag'] },
+  { id: 'everything', name: 'Everything', blurb: 'Every mode in turn.', modes: ['battle_royale', 'royale_teams', 'king_of_the_hill', 'free_for_all', 'team_4v4', 'team_8v8', 'capture_the_flag'] },
+  { id: 'teams', name: 'Team Pens', blurb: 'Red Barn against Blue Barn.', modes: ['team_4v4', 'team_8v8', 'king_of_the_hill', 'capture_the_flag', 'royale_teams'] },
   { id: 'solo', name: 'Every Bird for Itself', blurb: 'Free-for-all brawls and the last hen standing.', modes: ['free_for_all', 'battle_royale'] },
-  { id: 'storm', name: 'Twister Season', blurb: 'Battle royale, over and over.', modes: ['battle_royale'] },
+  { id: 'storm', name: 'Twister Season', blurb: 'Battle royale, over and over.', modes: ['battle_royale', 'royale_teams'] },
+  { id: 'war', name: 'Barnyard War', blurb: '32 against 32 battle royale, over and over.', modes: ['royale_teams'] },
   { id: 'heist', name: 'Egg Heists', blurb: 'Golden Egg Heist and King of the Haystack.', modes: ['capture_the_flag', 'king_of_the_hill'] },
 ];
 

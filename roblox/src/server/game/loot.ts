@@ -1,4 +1,5 @@
-import { CollectionService, Players, Workspace } from '@rbxts/services';
+import { CollectionService, Workspace } from '@rbxts/services';
+import { asPlayer, fighters, type Fighter } from 'shared/roster';
 import { placeArt } from '../world/dress';
 import {
   DROP_EVERY,
@@ -209,7 +210,7 @@ export class Loot {
         if (chute) task.delay(0.1, () => chute.Destroy());
       }
     }
-    for (const p of Players.GetPlayers()) {
+    for (const p of fighters()) {
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       const hum = p.Character?.FindFirstChildOfClass('Humanoid');
       if (!root || !hum || hum.Health <= 0) continue;
@@ -227,19 +228,20 @@ export class Loot {
     }
   }
 
-  private take(p: Player, hum: Humanoid, item: Item): void {
+  private take(p: Fighter, hum: Humanoid, item: Item): void {
+    const who = asPlayer(p);
     const r = item.roll;
     if (r.kind === 'sack') {
       hum.Health = math.min(hum.MaxHealth, hum.Health + SACK_HEAL);
       this.combat.refill(p);
-      this.feed.FireClient(p, `Feed sack: +${SACK_HEAL} health and full ammo`);
+      if (who) this.feed.FireClient(who, `Feed sack: +${SACK_HEAL} health and full ammo`);
     } else if (r.weapon) {
       this.combat.give(p, r.weapon);
       if (r.kind === 'drop') {
         hum.Health = hum.MaxHealth;
         this.combat.refill(p);
       }
-      this.feed.FireClient(p, `${TIER_NAMES[r.tier]} ${WEAPONS[r.weapon].displayName}!`);
+      if (who) this.feed.FireClient(who, `${TIER_NAMES[r.tier]} ${WEAPONS[r.weapon].displayName}!`);
     }
     // Leave the spot with a puff (the client sees the model go and bursts it).
     item.model.SetAttribute('Taken', true);

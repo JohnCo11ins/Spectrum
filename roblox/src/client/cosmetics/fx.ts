@@ -1,6 +1,7 @@
 import { Players, Workspace } from '@rbxts/services';
 import { slotAttr, type Slot } from 'shared/cosmetics';
 import { burst, bit, type BitKind } from './bits';
+import { playerById } from 'shared/roster';
 
 /**
  * Cosmetic effects in motion (plan 11.04, 11.05, 11.06, 11.09): jet trails while flying, slide
@@ -238,7 +239,7 @@ export function watchKnockouts(character: Model, root: BasePart): RBXScriptConne
   return character.GetAttributeChangedSignal('KnockedBy').Connect(() => {
     const by = character.GetAttribute('KnockedBy');
     if (!typeIs(by, 'number')) return;
-    const attacker = Players.GetPlayerByUserId(by);
+    const attacker = playerById(by);
     const id = wearing(attacker, 'knockout');
     if (id) knockoutFx(id, root.Position);
   });

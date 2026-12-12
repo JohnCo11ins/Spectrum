@@ -4,6 +4,7 @@
  */
 export type ModeId =
   | 'battle_royale'
+  | 'royale_teams'
   | 'king_of_the_hill'
   | 'free_for_all'
   | 'team_4v4'
@@ -36,6 +37,7 @@ export interface ModeDef {
 
 export const MODE_IDS: readonly ModeId[] = [
   'battle_royale',
+  'royale_teams',
   'king_of_the_hill',
   'free_for_all',
   'team_4v4',
@@ -55,6 +57,19 @@ export const MODES: Record<ModeId, ModeDef> = {
     objective: 'survival',
     scoreLimit: 0,
     timeLimit: 900,
+    respawnSeconds: -1,
+  },
+  royale_teams: {
+    id: 'royale_teams',
+    name: 'Barnyard War',
+    tagline: 'Thirty-two against thirty-two. Outlast the twister: last team standing wins.',
+    teams: 2,
+    teamSize: 32,
+    minPlayers: 2,
+    maxPlayers: 64,
+    objective: 'survival',
+    scoreLimit: 0,
+    timeLimit: 1080,
     respawnSeconds: -1,
   },
   king_of_the_hill: {

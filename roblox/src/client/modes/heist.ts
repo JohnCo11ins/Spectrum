@@ -7,6 +7,7 @@ import { TEX, emitter, fade, grow } from '../weaponfx';
 import { deco, layRing, modeId, num, onEggCapture, segmentRing, state } from './kit';
 import { slowMo } from './slowmo';
 import { play } from '../sound';
+import { everyone } from 'shared/roster';
 
 /**
  * Golden Egg Heist (plan 10.14 to 10.17), on top of the egg's shine and sparkle trail in
@@ -197,7 +198,7 @@ export function startHeist(): void {
       if (status === 'carried' && carrier >= 0) carrying.add(carrier);
     }
 
-    for (const p of Players.GetPlayers()) {
+    for (const p of everyone()) {
       const c = p.Character;
       const root = c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (!c || !root) continue;

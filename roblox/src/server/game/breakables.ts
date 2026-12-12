@@ -1,4 +1,5 @@
-import { CollectionService, Players, Workspace } from '@rbxts/services';
+import { CollectionService, Workspace } from '@rbxts/services';
+import { fighters, type Fighter } from 'shared/roster';
 import { remote } from 'shared/net';
 
 /**
@@ -14,11 +15,11 @@ const STIR_SECONDS = 8;
 const STING_RADIUS = 16;
 const STING_PER_SECOND = 6;
 
-export type Sting = (attacker: Player, victim: Player, amount: number, at: Vector3) => void;
+export type Sting = (attacker: Fighter, victim: Fighter, amount: number, at: Vector3) => void;
 
 interface Swarm {
   hive: Model;
-  attacker: Player;
+  attacker: Fighter;
   left: number;
   tick: number;
 }
@@ -30,7 +31,7 @@ export class Breakables {
   constructor(private readonly sting: Sting) {}
 
   /** A shot struck `part` at `at`. */
-  strike(part: Instance, at: Vector3, attacker: Player): void {
+  strike(part: Instance, at: Vector3, attacker: Fighter): void {
     if (!part.IsA('BasePart') || !part.IsDescendantOf(Workspace)) return;
     if (CollectionService.HasTag(part, 'Hay')) this.remote.FireAllClients('straw', at, part.Size, part.Color, 'hay');
     if (CollectionService.HasTag(part, 'Breakable')) this.damage(part, attacker);
@@ -39,7 +40,7 @@ export class Breakables {
   }
 
   /** An explosion at `at` with `radius`. */
-  blast(at: Vector3, radius: number, attacker: Player): void {
+  blast(at: Vector3, radius: number, attacker: Fighter): void {
     const params = new OverlapParams();
     params.FilterType = Enum.RaycastFilterType.Include;
     const farm = Workspace.FindFirstChild('Farm');
@@ -54,7 +55,7 @@ export class Breakables {
     for (const h of hives) this.stir(h, attacker);
   }
 
-  private damage(part: BasePart, attacker: Player, smash = false): void {
+  private damage(part: BasePart, attacker: Fighter, smash = false): void {
     const health = (part.GetAttribute('Health') as number | undefined) ?? 1;
     const kind = (part.GetAttribute('Kind') as string | undefined) ?? 'crate';
     const left = smash ? 0 : health - 1;
@@ -79,7 +80,7 @@ export class Breakables {
     return m && CollectionService.HasTag(m, 'Beehive') ? m : undefined;
   }
 
-  private stir(hive: Model, attacker: Player): void {
+  private stir(hive: Model, attacker: Fighter): void {
     const existing = this.swarms.find((s) => s.hive === hive);
     if (existing) {
       existing.left = STIR_SECONDS;
@@ -110,7 +111,7 @@ export class Breakables {
       if (s.tick >= 0.5) {
         s.tick -= 0.5;
         const centre = s.hive.GetPivot().Position;
-        for (const p of Players.GetPlayers()) {
+        for (const p of fighters()) {
           const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
           if (root && root.Position.sub(centre).Magnitude < STING_RADIUS)
             this.sting(s.attacker, p, STING_PER_SECOND * 0.5, root.Position);

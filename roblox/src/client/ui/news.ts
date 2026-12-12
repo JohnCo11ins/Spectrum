@@ -6,6 +6,7 @@ import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, weaponIcon } from './icons';
 import { C, MOTION, body, corner, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
+import { playerById } from 'shared/roster';
 
 /**
  * Round news on the HUD (plan 9.08, 9.11–9.13):
@@ -32,17 +33,17 @@ const TIPS = [
 ];
 
 function animalOfId(userId: number): AnimalId {
-  const p = Players.GetPlayerByUserId(userId);
+  const p = playerById(userId);
   const a = p?.GetAttribute('Animal');
   return a === 'Pig' || a === 'Cow' ? a : 'Chicken';
 }
 
 function nameOf(userId: number): string {
-  return Players.GetPlayerByUserId(userId)?.DisplayName ?? 'Someone';
+  return playerById(userId)?.DisplayName ?? 'Someone';
 }
 
 function colorOf(userId: number): Color3 {
-  const t = Players.GetPlayerByUserId(userId)?.GetAttribute('Team');
+  const t = playerById(userId)?.GetAttribute('Team');
   return typeIs(t, 'number') && t >= 0 ? teamColor(t) : C.shadow;
 }
 
@@ -140,7 +141,7 @@ export class News {
     const word = (text: string, color: Color3) => title(row, { Text: text, TextColor3: color, TextStrokeTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: 17, LayoutOrder: n++ });
     if (attacker >= 0) {
       // The attacker's name rides on their player card.
-      const card = Players.GetPlayerByUserId(attacker)?.GetAttribute('Cos_card');
+      const card = playerById(attacker)?.GetAttribute('Cos_card');
       const chip = make('Frame', { BackgroundTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), LayoutOrder: n++ }, row);
       const bg = cardFrame(chip, typeIs(card, 'string') ? card : undefined, { Size: UDim2.fromScale(1, 1) });
       corner(bg, 6);
@@ -205,7 +206,7 @@ export class News {
   }
 
   private hurtFrom(attacker: number, damage: number): void {
-    const a = Players.GetPlayerByUserId(attacker)?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const a = playerById(attacker)?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     const cam = Workspace.CurrentCamera;
     const me = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     if (!a || !cam || !me) return;

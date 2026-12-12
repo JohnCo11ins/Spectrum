@@ -16,6 +16,7 @@ import { playerSettings } from './settings';
 import { weaponStatus } from './weapons';
 import { freezeFrame, impulses, shake } from './camshake';
 import { inputGate, onAction } from './binds';
+import { everyone } from 'shared/roster';
 
 /**
  * The camera's feel (plan phase 8), layered on Roblox's own camera. Each frame Roblox places the
@@ -62,7 +63,7 @@ function assistTarget(cam: CFrame, cone: number, range: number, ignore: Instance
   params.FilterDescendantsInstances = ignore;
   let best: Vector3 | undefined;
   let bestAngle = cone;
-  for (const p of Players.GetPlayers()) {
+  for (const p of everyone()) {
     if (p === player) continue;
     const team = p.GetAttribute('Team');
     if (typeIs(myTeam, 'number') && myTeam >= 0 && team === myTeam) continue;
@@ -256,7 +257,7 @@ export function startCamera(): void {
     roll += (wantRoll - roll) * math.min(1, dt * 6);
 
     // Battle royale drop (8.16): high above the farm, pull the camera up and back for a map view.
-    const survival = state.GetAttribute('mode') === 'battle_royale';
+    const survival = state.GetAttribute('mode') === 'battle_royale' || state.GetAttribute('mode') === 'royale_teams';
     let wantDrop = 0;
     if (survival && !first && v.Y < -5) {
       const params = new RaycastParams();

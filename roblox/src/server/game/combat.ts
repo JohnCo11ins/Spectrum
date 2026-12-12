@@ -16,6 +16,7 @@ import {
 } from 'shared/weapons';
 import { Breakables } from './breakables';
 import { animalOf } from './characters';
+import { AIRemoving, asFighter, asPlayer, fighterFromCharacter, fighterFromPart, fighters, isAI, type AIPlayer, type Fighter } from 'shared/roster';
 
 /**
  * Server-side weapons. Clients ask to fire; the server checks the request (alive, rate, ammo,
@@ -25,11 +26,11 @@ import { animalOf } from './characters';
  * theirs at once and ignores its own echo.
  */
 interface Shot extends Flight {
-  shooter: Player;
+  shooter: Fighter;
   def: WeaponDef;
   id: WeaponId;
   /** The animal a homing shot is chasing. */
-  target?: Player;
+  target?: Fighter;
 }
 
 interface Arsenal {
@@ -44,15 +45,17 @@ interface Arsenal {
 
 export interface CombatRules {
   /** May `attacker` hurt `victim` right now (live phase, not a teammate)? Self is asked too. */
-  canHurt: (attacker: Player, victim: Player) => boolean;
+  canHurt: (attacker: Fighter, victim: Fighter) => boolean;
   /** Is `other` on `player`'s team (for healing)? Never true for oneself. */
-  isAlly: (player: Player, other: Player) => boolean;
+  isAlly: (player: Fighter, other: Fighter) => boolean;
   /** `player` was just sent knockback. */
-  knocked: (player: Player) => void;
+  knocked: (player: Fighter) => void;
   /** `player` changed their loadout: may they have it straight away (in base, before the start)? */
   rearmNow: (player: Player) => boolean;
+  /** An AI animal was knocked back (players are sent the Knockback remote instead). */
+  pushAI?: (ai: AIPlayer, velocity: Vector3) => void;
   /** `attacker` landed a hit on another animal (for the end-of-round awards). */
-  splat?: (attacker: Player) => void;
+  splat?: (attacker: Fighter) => void;
 }
 
 const SELF_DAMAGE = 0.5;
@@ -60,7 +63,7 @@ const SELF_DAMAGE = 0.5;
 export const CREDIT_SECONDS = 8;
 
 /** The weapons a player has chosen (Loadout attribute, "A,B"), checked and filled in. */
-export function loadoutOf(player: Player): WeaponId[] {
+export function loadoutOf(player: Fighter): WeaponId[] {
   const raw = player.GetAttribute('Loadout');
   const out: WeaponId[] = [];
   if (typeIs(raw, 'string'))
@@ -72,7 +75,7 @@ export function loadoutOf(player: Player): WeaponId[] {
 
 export class Combat {
   private shots: Shot[] = [];
-  private arsenals = new Map<Player, Arsenal>();
+  private arsenals = new Map<Fighter, Arsenal>();
   private readonly projectileRemote = remote('Projectile');
   private readonly tracerRemote = remote('Tracer');
   private readonly explosionRemote = remote('Explosion');
@@ -86,32 +89,68 @@ export class Combat {
 
   constructor(private readonly rules: CombatRules) {
     remote('Fire').OnServerEvent.Connect((player, weapon, origin, direction) =>
-      this.onFire(player, weapon, origin, direction),
+      this.onFire(asFighter(player), weapon, origin, direction),
     );
     remote('Reload').OnServerEvent.Connect((player, weapon) => {
-      const a = this.arsenals.get(player);
-      if (isWeaponId(weapon) && a && a.loadout.includes(weapon)) this.startReload(player, weapon);
+      if (isWeaponId(weapon)) this.reload(asFighter(player), weapon);
     });
     remote('Loadout').OnServerEvent.Connect((player, a, b) => {
       if (!isWeaponId(a) || !isWeaponId(b) || a === b) return;
       player.SetAttribute('Loadout', `${a},${b}`);
-      if (this.rules.rearmNow(player)) this.rearm(player);
+      if (this.rules.rearmNow(player)) this.rearm(asFighter(player));
     });
-    Players.PlayerRemoving.Connect((p) => this.arsenals.delete(p));
+    Players.PlayerRemoving.Connect((p) => this.arsenals.delete(asFighter(p)));
+    AIRemoving.Connect((ai) => this.arsenals.delete(ai));
+  }
+
+  /** Fire for an AI animal: the same checks and shots as a player's request. */
+  fire(who: Fighter, weapon: WeaponId, origin: Vector3, direction: Vector3): void {
+    this.onFire(who, weapon, origin, direction);
+  }
+
+  reload(who: Fighter, weapon: WeaponId): void {
+    const a = this.arsenals.get(who);
+    if (a && a.loadout.includes(weapon)) this.startReload(who, weapon);
+  }
+
+  /** What an animal carries: its two weapons, shots left in each, and the one reloading. */
+  arsenal(who: Fighter): { loadout: WeaponId[]; mag: ReadonlyMap<WeaponId, number>; reloading?: WeaponId; ready: boolean } | undefined {
+    const a = this.arsenals.get(who);
+    if (!a) return undefined;
+    return { loadout: a.loadout, mag: a.mag, reloading: a.reloading, ready: os.clock() >= a.nextFire };
+  }
+
+  /** The Ammo remote, to real players only. */
+  private ammo(who: Fighter, id: WeaponId, left: number, reloading: boolean): void {
+    const p = asPlayer(who);
+    if (p) this.ammoRemote.FireClient(p, id, left, reloading);
+  }
+
+  private tellHit(who: Fighter, ...args: unknown[]): void {
+    const p = asPlayer(who);
+    if (p) this.hitRemote.FireClient(p, ...args);
+  }
+
+  /** Knock an animal back: players move their own, the server moves AI animals. */
+  private push(who: Fighter, v: Vector3): void {
+    this.rules.knocked(who);
+    const p = asPlayer(who);
+    if (p) this.knockRemote.FireClient(p, v);
+    else if (isAI(who)) this.rules.pushAI?.(who, v);
   }
 
   /** The chosen loadout with full magazines, e.g. on spawn. */
-  rearm(player: Player): void {
+  rearm(player: Fighter): void {
     const loadout = loadoutOf(player);
     const mag = new Map<WeaponId, number>();
     for (const id of loadout) mag.set(id, WEAPONS[id].magazine);
     this.arsenals.set(player, { loadout, mag, nextFire: 0, reloadingUntil: 0 });
     player.SetAttribute('Armed', loadout.join(','));
-    for (const id of loadout) this.ammoRemote.FireClient(player, id, WEAPONS[id].magazine, false);
+    for (const id of loadout) this.ammo(player, id, WEAPONS[id].magazine, false);
   }
 
   /** Loot (battle royale): put `weapon` in the hand, full, swapping out the one held. */
-  give(player: Player, weapon: WeaponId): void {
+  give(player: Fighter, weapon: WeaponId): void {
     const a = this.arsenals.get(player);
     if (!a) return;
     a.loadout = swapInto(a.loadout, weapon, a.lastUsed);
@@ -119,17 +158,17 @@ export class Combat {
     if (a.reloading === weapon) a.reloading = undefined;
     a.lastUsed = weapon;
     player.SetAttribute('Armed', a.loadout.join(','));
-    this.ammoRemote.FireClient(player, weapon, WEAPONS[weapon].magazine, false);
+    this.ammo(player, weapon, WEAPONS[weapon].magazine, false);
   }
 
   /** Loot: fill every magazine. */
-  refill(player: Player): void {
+  refill(player: Fighter): void {
     const a = this.arsenals.get(player);
     if (!a) return;
     a.reloading = undefined;
     for (const id of a.loadout) {
       a.mag.set(id, WEAPONS[id].magazine);
-      this.ammoRemote.FireClient(player, id, WEAPONS[id].magazine, false);
+      this.ammo(player, id, WEAPONS[id].magazine, false);
     }
   }
 
@@ -138,17 +177,17 @@ export class Combat {
     this.props.clear();
   }
 
-  private startReload(player: Player, id: WeaponId): void {
+  private startReload(player: Fighter, id: WeaponId): void {
     const a = this.arsenals.get(player);
     if (!a || a.reloading !== undefined) return;
     const def = WEAPONS[id];
     if ((a.mag.get(id) ?? 0) >= def.magazine) return;
     a.reloading = id;
     a.reloadingUntil = os.clock() + def.reloadSeconds;
-    this.ammoRemote.FireClient(player, id, a.mag.get(id) ?? 0, true);
+    this.ammo(player, id, a.mag.get(id) ?? 0, true);
   }
 
-  private onFire(player: Player, weapon: unknown, origin: unknown, direction: unknown): void {
+  private onFire(player: Fighter, weapon: unknown, origin: unknown, direction: unknown): void {
     if (!isWeaponId(weapon) || !typeIs(origin, 'Vector3') || !typeIs(direction, 'Vector3')) return;
     const id = weapon;
     const def = WEAPONS[id];
@@ -184,14 +223,14 @@ export class Combat {
     }
   }
 
-  private spend(player: Player, a: Arsenal, id: WeaponId, n: number): void {
+  private spend(player: Fighter, a: Arsenal, id: WeaponId, n: number): void {
     const left = (a.mag.get(id) ?? 0) - n;
     a.mag.set(id, left);
-    this.ammoRemote.FireClient(player, id, left, false);
+    this.ammo(player, id, left, false);
     if (left <= 0) this.startReload(player, id);
   }
 
-  private shoot(player: Player, def: WeaponDef, origin: Vector3, dir: Vector3): void {
+  private shoot(player: Fighter, def: WeaponDef, origin: Vector3, dir: Vector3): void {
     if (def.mode === 'projectile') {
       const d = spreadDir(dir, def.spread);
       const target = def.homing !== undefined ? this.lockOn(player, def, origin, d) : undefined;
@@ -202,13 +241,13 @@ export class Combat {
     // Hitscan and beams: trace every pellet now, then deal each animal its share at once.
     const skip: Instance[] = player.Character ? [player.Character] : [];
     const stops: Vector3[] = [];
-    const struck = new Map<Player, { n: number; at: Vector3 }>();
+    const struck = new Map<Fighter, { n: number; at: Vector3 }>();
     for (let i = 0; i < (def.pellets ?? 1); i++) {
       const tr = traceLine(origin, spreadDir(dir, def.spread), def, skip);
       stops.push(tr.stop);
       if (tr.surface) this.props.strike(tr.surface.Instance, tr.surface.Position, player);
       for (const h of tr.hits) {
-        const victim = Players.GetPlayerFromCharacter(h.model);
+        const victim = fighterFromCharacter(h.model);
         if (!victim) continue;
         const prev = struck.get(victim);
         struck.set(victim, { n: (prev?.n ?? 0) + 1, at: prev?.at ?? h.at });
@@ -226,10 +265,10 @@ export class Combat {
   }
 
   /** The enemy a homing shot locks onto: the one nearest the aim, inside the cone and reach. */
-  private lockOn(player: Player, def: WeaponDef, origin: Vector3, dir: Vector3): Player | undefined {
-    let best: Player | undefined;
+  private lockOn(player: Fighter, def: WeaponDef, origin: Vector3, dir: Vector3): Fighter | undefined {
+    let best: Fighter | undefined;
     let bestAngle = math.rad(def.lockCone ?? 15);
-    for (const p of Players.GetPlayers()) {
+    for (const p of fighters()) {
       if (p === player || !this.rules.canHurt(player, p)) continue;
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       const hum = p.Character?.FindFirstChildOfClass('Humanoid');
@@ -245,14 +284,14 @@ export class Combat {
     return best;
   }
 
-  private healOne(healer: Player, ally: Player, amount: number, at: Vector3): void {
+  private healOne(healer: Fighter, ally: Fighter, amount: number, at: Vector3): void {
     const hum = ally.Character?.FindFirstChildOfClass('Humanoid');
     if (!hum || hum.Health <= 0 || hum.Health >= hum.MaxHealth) return;
     const gain = math.min(amount, hum.MaxHealth - hum.Health);
     hum.Health += gain;
     const args = [healer.UserId, ally.UserId, math.floor(gain + 0.5), 'heal', false, at, 'energy'] as const;
-    this.hitRemote.FireClient(healer, ...args);
-    this.hitRemote.FireClient(ally, ...args);
+    this.tellHit(healer, ...args);
+    this.tellHit(ally, ...args);
   }
 
   step(dt: number): void {
@@ -262,7 +301,7 @@ export class Combat {
         const id = a.reloading;
         a.mag.set(id, WEAPONS[id].magazine);
         a.reloading = undefined;
-        this.ammoRemote.FireClient(player, id, WEAPONS[id].magazine, false);
+        this.ammo(player, id, WEAPONS[id].magazine, false);
       }
     }
 
@@ -296,22 +335,14 @@ export class Combat {
     this.shots = keep;
   }
 
-  private playerFromPart(part: Instance): Player | undefined {
-    let node: Instance | undefined = part;
-    while (node && node !== Workspace) {
-      if (node.IsA('Model')) {
-        const p = Players.GetPlayerFromCharacter(node);
-        if (p) return p;
-      }
-      node = node.Parent;
-    }
-    return undefined;
+  private playerFromPart(part: Instance): Fighter | undefined {
+    return fighterFromPart(part);
   }
 
   private explode(at: Vector3, s: Shot): void {
     this.explosionRemote.FireAllClients(at, s.id);
     this.props.blast(at, s.def.splashRadius * 0.8, s.shooter);
-    for (const p of Players.GetPlayers()) {
+    for (const p of fighters()) {
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (!root) continue;
       const offset = root.Position.sub(at);
@@ -326,16 +357,15 @@ export class Combat {
         const away = dist > 0.1 ? offset.Unit : new Vector3(0, 1, 0);
         // Lift a little so knockback launches rather than shoves into the ground.
         const v = away.add(new Vector3(0, 0.45, 0)).Unit.mul(push);
-        this.rules.knocked(p);
-        this.knockRemote.FireClient(p, v);
+        this.push(p, v);
       }
     }
   }
 
   /** Apply `amount` of `def`'s damage type to `victim`, credited to `attacker`. */
   hurt(
-    attacker: Player,
-    victim: Player,
+    attacker: Fighter,
+    victim: Fighter,
     amount: number,
     def: WeaponDef,
     dir: Vector3 | undefined,
@@ -353,8 +383,7 @@ export class Combat {
       victim.SetAttribute('LastAttackedAt', os.clock());
       if (dir && def.knockback > 0 && def.splashRadius <= 0) {
         const push = knockbackAt(def, ANIMALS[animalOf(victim)], 0);
-        this.rules.knocked(victim);
-        this.knockRemote.FireClient(victim, dir.mul(push));
+        this.push(victim, dir.mul(push));
       }
     }
     const rounded = math.floor(dmg + 0.5);
@@ -364,7 +393,7 @@ export class Combat {
     const ko = hum.Health <= 0;
     const where = at ?? (victim.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position;
     const args = [attacker.UserId, victim.UserId, rounded, kind, ko, where, def.damageType] as const;
-    this.hitRemote.FireClient(attacker, ...args);
-    if (attacker !== victim) this.hitRemote.FireClient(victim, ...args);
+    this.tellHit(attacker, ...args);
+    if (attacker !== victim) this.tellHit(victim, ...args);
   }
 }

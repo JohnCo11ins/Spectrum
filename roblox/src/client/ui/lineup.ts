@@ -3,6 +3,7 @@ import type { AnimalId } from 'shared/animals';
 import { matchState, TEAM_NAMES } from 'shared/net';
 import { animalIcon } from './icons';
 import { C, body, make, screen, sign, teamColor, title, tween } from './style';
+import { everyone } from 'shared/roster';
 
 /**
  * The team lineup (plan 10.12): as a team round starts, both teams slide in from the sides,
@@ -19,9 +20,17 @@ function team(parent: Frame, t: number, left: boolean): Frame {
   title(panel, { Text: TEAM_NAMES[t].upper(), Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 40), TextColor3: color.Lerp(C.cream, 0.35) });
   const grid = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 76), Size: new UDim2(1, -32, 1, -90) }, panel);
   make('UIGridLayout', { CellSize: UDim2.fromOffset(88, 104), CellPadding: UDim2.fromOffset(6, 6), HorizontalAlignment: left ? Enum.HorizontalAlignment.Right : Enum.HorizontalAlignment.Left }, grid);
-  const people = Players.GetPlayers().filter((p) => p.GetAttribute('Team') === t && p.GetAttribute('Spectating') !== true);
+  const people = everyone().filter((p) => p.GetAttribute('Team') === t && p.GetAttribute('Spectating') !== true);
+  // Real players first; a big team (Barnyard War) shows seven and how many more.
+  people.sort((a, b) => (a.GetAttribute('AI') === true ? 1 : 0) < (b.GetAttribute('AI') === true ? 1 : 0));
+  const more = people.size() > 8 ? people.size() - 7 : 0;
+  if (more > 0) {
+    const cell = make('Frame', { BackgroundTransparency: 1, LayoutOrder: 99 }, grid);
+    title(cell, { Text: `+${more}`, Size: new UDim2(1, 0, 0, 70), TextColor3: color.Lerp(C.cream, 0.35) });
+    body(cell, { Text: 'more', Position: UDim2.fromOffset(0, 78), Size: new UDim2(1, 0, 0, 22), TextColor3: C.creamDark });
+  }
   people.forEach((p, i) => {
-    if (i >= 8) return;
+    if (i >= (more > 0 ? 7 : 8)) return;
     const cell = make('Frame', { BackgroundTransparency: 1, LayoutOrder: i }, grid);
     const a = p.GetAttribute('Animal');
     const icon = animalIcon((a === 'Pig' || a === 'Cow' ? a : 'Chicken') as AnimalId, 70, cell, color);
@@ -39,7 +48,7 @@ export function startLineup(): void {
   RunService.RenderStepped.Connect(() => {
     const phase = state.GetAttribute('phase');
     const mode = state.GetAttribute('mode');
-    const teams = mode === 'team_4v4' || mode === 'team_8v8' || mode === 'king_of_the_hill' || mode === 'capture_the_flag';
+    const teams = mode === 'team_4v4' || mode === 'team_8v8' || mode === 'king_of_the_hill' || mode === 'capture_the_flag' || mode === 'royale_teams';
     if (phase === lastPhase) return;
     const starting = phase === 'live' && lastPhase === 'countdown';
     lastPhase = phase;

@@ -6,7 +6,7 @@ import { PLAYLISTS, type PlaylistId } from 'shared/playlists';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
 import { animalIcon, modeIcon, weaponIcon } from './icons';
-import { BODY, C, MOTION, body, button, corner, make, popIn, screen, sign, slideIn, stroke, title, tween } from './style';
+import { BODY, C, DISPLAY, MOTION, body, button, corner, make, popIn, screen, sign, slideIn, stroke, title, tween } from './style';
 
 /**
  * The lobby menu (plan 9.17), the first screen after loading. Your hero stands lit on the barn
@@ -47,6 +47,7 @@ const BANDS: Record<PlaylistId, Color3> = {
   teams: Color3.fromRGB(70, 140, 235),
   solo: C.hayDark,
   storm: Color3.fromRGB(150, 120, 230),
+  war: Color3.fromRGB(235, 92, 64),
   heist: Color3.fromRGB(225, 170, 40),
 };
 
@@ -209,19 +210,19 @@ export function startLobby(): void {
 
   // ---- right: what plays next and PLAY ------------------------------------------------------
   const right = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 64), Size: new UDim2(0, 380, 1, -64) }, root);
-  const nextCard = make('Frame', { BackgroundColor3: Color3.fromRGB(28, 18, 12), BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, 380) }, right);
+  const nextCard = make('Frame', { BackgroundColor3: Color3.fromRGB(28, 18, 12), BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, 472) }, right);
   corner(nextCard, 14);
   stroke(nextCard, C.cream, 2, 0.75);
   const list = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 14), Size: new UDim2(1, -32, 1, -28) }, nextCard);
   heading(list, 'VOTE: WHAT PLAYS NEXT', 0, 348);
   const rows = new Map<PlaylistId, { row: TextButton; edge: UIStroke; votes: TextLabel; check: TextLabel }>();
   PLAYLISTS.forEach((pl, i) => {
-    const row = make('TextButton', { BackgroundColor3: C.cream, BackgroundTransparency: 0.9, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(0, 36 + i * 64), Size: UDim2.fromOffset(348, 58) }, list);
+    const row = make('TextButton', { BackgroundColor3: C.cream, BackgroundTransparency: 0.9, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(0, 36 + i * 60), Size: UDim2.fromOffset(348, 54) }, list);
     corner(row, 10);
     const edge = stroke(row, C.hay, 3, 1);
     const band = make('Frame', { BackgroundColor3: BANDS[pl.id], BorderSizePixel: 0, Size: new UDim2(0, 6, 1, -16), Position: UDim2.fromOffset(8, 8) }, row);
     corner(band, 3);
-    const icons = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 9), Size: UDim2.fromOffset(90, 40) }, row);
+    const icons = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 7), Size: UDim2.fromOffset(90, 40) }, row);
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, -14), VerticalAlignment: Enum.VerticalAlignment.Center }, icons);
     const seen = new Set<string>();
     for (const m of pl.modes) {
@@ -230,9 +231,9 @@ export function startLobby(): void {
       modeIcon(m as ModeId, 36, icons, C.shadow).LayoutOrder = seen.size();
     }
     // Names share one size (only a name too long for the row shrinks); the lines are all one size.
-    title(row, { Text: pl.name.upper(), Position: UDim2.fromOffset(108, 6), Size: UDim2.fromOffset(178, 22), TextColor3: C.ink, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: true });
+    title(row, { Text: pl.name.upper(), Position: UDim2.fromOffset(108, 4), Size: UDim2.fromOffset(178, 22), TextColor3: C.ink, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: true });
     make('UITextSizeConstraint', { MaxTextSize: 19 }, row.FindFirstChildOfClass('TextLabel')!);
-    body(row, { Text: pl.blurb, Position: UDim2.fromOffset(108, 29), Size: UDim2.fromOffset(178, 28), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextScaled: false, TextSize: 12, TextWrapped: true });
+    body(row, { Text: pl.blurb, Position: UDim2.fromOffset(108, 26), Size: UDim2.fromOffset(178, 26), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextScaled: false, TextSize: 12, TextWrapped: true });
     const votes = title(row, { Text: '', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -12, 0.5, -8), Size: UDim2.fromOffset(52, 18), TextColor3: C.hay });
     const check = title(row, { Text: 'YOUR VOTE', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -10, 0.5, 12), Size: UDim2.fromOffset(60, 12), TextColor3: C.hay, Visible: false, TextStrokeTransparency: 1 });
     row.MouseEnter.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.8 }));
@@ -245,6 +246,39 @@ export function startLobby(): void {
     });
     rows.set(pl.id, { row, edge, votes, check });
   });
+
+  // How good the AI animals that fill empty places are: the server plays the level most pick.
+  const skillY = 36 + PLAYLISTS.size() * 60 + 6;
+  body(list, { Text: 'AI ANIMALS', Position: UDim2.fromOffset(0, skillY + 10), Size: UDim2.fromOffset(90, 16), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left });
+  const skills = new Map<string, [TextButton, UIStroke]>();
+  const showSkill = () => {
+    const mine = (player.GetAttribute('MyAISkill') as string | undefined) ?? 'normal';
+    const playing = state.GetAttribute('aiSkill');
+    for (const [id, [b, edge]] of skills) {
+      const on = id === mine;
+      edge.Transparency = on ? 0 : 1;
+      b.BackgroundColor3 = on ? C.hay : C.cream;
+      b.BackgroundTransparency = on ? 0.15 : 0.88;
+      b.TextColor3 = on ? C.shadow : C.cream;
+      b.Text = id === playing && id !== mine ? `${id.upper()} ▲` : id.upper();
+    }
+  };
+  (['easy', 'normal', 'hard'] as const).forEach((id, i) => {
+    const b = make('TextButton', { BackgroundColor3: C.cream, BackgroundTransparency: 0.88, AutoButtonColor: false, Font: DISPLAY, TextSize: 16, TextColor3: C.cream, Text: id.upper(), Position: UDim2.fromOffset(96 + i * 86, skillY), Size: UDim2.fromOffset(80, 36) }, list);
+    corner(b, 10);
+    const edge = stroke(b, C.hay, 3, 1);
+    b.Activated.Connect(() => {
+      remote('AISkill').FireServer(id);
+      player.SetAttribute('MyAISkill', id);
+      popIn(b);
+      showSkill();
+    });
+    skills.set(id, [b, edge]);
+  });
+  // Tell the server this player's pick (Normal until they choose), so the vote counts them.
+  remote('AISkill').FireServer((player.GetAttribute('MyAISkill') as string | undefined) ?? 'normal');
+  state.GetAttributeChangedSignal('aiSkill').Connect(showSkill);
+  showSkill();
 
   // PLAY, with the round it joins above and the countdown under it.
   const playBox = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: UDim2.fromOffset(380, 150) }, right);

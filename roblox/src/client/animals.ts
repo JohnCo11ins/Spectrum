@@ -16,6 +16,7 @@ import { HeldProp } from './held';
 import { Splats } from './splats';
 import { weaponStatus } from './weapons';
 import { perf } from './perf';
+import { eachFighter, playerById, playerFromCharacter } from 'shared/roster';
 
 /**
  * Animates every animal on this client, the local player's and everyone else's, with the
@@ -129,8 +130,8 @@ class Tracked {
     const head = mesh.FindFirstChild('Head', true);
     if (head && head.IsA('Bone')) this.eyes = new EyeLids(mesh, head, animal);
     this.splats = new Splats(mesh, animal);
-    this.wear = Wear.forPlayer(mesh, animal, Players.GetPlayerFromCharacter(character));
-    this.trails = new TrailFx(root, Players.GetPlayerFromCharacter(character), math.abs(rest.Position.Y) + mesh.Size.Y / 2);
+    this.wear = Wear.forPlayer(mesh, animal, playerFromCharacter(character));
+    this.trails = new TrailFx(root, playerFromCharacter(character), math.abs(rest.Position.Y) + mesh.Size.Y / 2);
     this.koWatch = watchKnockouts(character, root);
     // Emotes: the server stamps `id:n` on the character so everyone sees it. In Studio a
     // DevPose attribute also holds a victory pose, to look at them without a round.
@@ -328,7 +329,7 @@ export function cheer(character: Model): void {
 
 function trackedFor(userId: unknown): Tracked | undefined {
   if (!typeIs(userId, 'number')) return undefined;
-  const c = Players.GetPlayerByUserId(userId)?.Character;
+  const c = playerById(userId)?.Character;
   return c ? tracked.get(c) : undefined;
 }
 
@@ -338,8 +339,7 @@ export function startAnimals(): void {
     p.CharacterAdded.Connect(track);
     if (p.Character) track(p.Character);
   };
-  for (const p of Players.GetPlayers()) watch(p);
-  Players.PlayerAdded.Connect(watch);
+  eachFighter(watch);
   // Benchmark bots (Studio, server/game/bots.ts) are drawn like anyone else.
   for (const b of CollectionService.GetTagged('Bot')) if (b.IsA('Model')) track(b);
   CollectionService.GetInstanceAddedSignal('Bot').Connect((b) => b.IsA('Model') && track(b));

@@ -1,6 +1,7 @@
 import { Players, ReplicatedStorage } from '@rbxts/services';
 import type { AnimalRig, HeldWeapon } from 'shared/rig';
 import { WEAPON_ART, WEAPON_HOLD, WEAPON_SKINS, WEAPON_TINT, type WeaponId, type WeaponSkinId } from 'shared/weapons';
+import { playerFromCharacter } from 'shared/roster';
 
 /**
  * The weapon an animal carries, drawn on this client from the painted models in
@@ -23,7 +24,7 @@ export class HeldProp {
 
   /** Tint the model with the owner's chosen skin (their Cos_weaponSkin attribute), if it changed. */
   private applySkin(force = false): void {
-    const owner = this.owner ?? Players.GetPlayerFromCharacter(this.character);
+    const owner = this.owner ?? playerFromCharacter(this.character);
     const want = owner?.GetAttribute('Cos_weaponSkin');
     const id = typeIs(want, 'string') && WEAPON_SKINS[want as WeaponSkinId] ? want : 'ws_classic';
     if (!this.part || (!force && id === this.skin)) return;

@@ -12,8 +12,8 @@ function live(mode: (typeof MODE_IDS)[number], players: number): Match {
 }
 
 describe('modes', () => {
-  it('has all six modes with sane limits', () => {
-    expect(MODE_IDS.length).toBe(6);
+  it('has all seven modes with sane limits', () => {
+    expect(MODE_IDS.length).toBe(7);
     for (const id of MODE_IDS) {
       const d = MODES[id];
       expect(d.id).toBe(id);
@@ -22,6 +22,40 @@ describe('modes', () => {
     }
     expect(MODES.team_4v4.teamSize).toBe(4);
     expect(MODES.team_8v8.teamSize).toBe(8);
+  });
+});
+
+describe('Barnyard War (32 against 32)', () => {
+  it('splits 64 animals into two even teams', () => {
+    const m = live('royale_teams', 64);
+    expect(m.teamCount(0)).toBe(32);
+    expect(m.teamCount(1)).toBe(32);
+    expect(m.join(65)).toBeUndefined();
+  });
+
+  it('ends when one team has nobody left, and that team wins', () => {
+    const m = live('royale_teams', 6);
+    const blue = m.list().filter((p) => p.team === 1);
+    const red = m.list().filter((p) => p.team === 0);
+    m.knockout(red[0].id, blue[0].id);
+    m.knockout(red[0].id, blue[1].id);
+    expect(m.phase).toBe('live');
+    expect(m.aliveByTeam()).toEqual([3, 1]);
+    const events = m.knockout(red[1].id, blue[2].id);
+    expect(m.phase).toBe('ended');
+    expect(m.winnerTeam).toBe(0);
+    expect(events.some((e) => e.kind === 'end' && e.winnerTeam === 0)).toBe(true);
+    // Everyone left on the winning team shares first place.
+    for (const p of red) expect(m.player(p.id)?.place).toBe(1);
+  });
+
+  it('on time, the team with more animals left wins', () => {
+    const m = live('royale_teams', 6);
+    const blue = m.list().filter((p) => p.team === 1);
+    m.knockout(-1, blue[0].id);
+    m.tick(MODES.royale_teams.timeLimit + 1);
+    expect(m.phase).toBe('ended');
+    expect(m.winnerTeam).toBe(0);
   });
 });
 

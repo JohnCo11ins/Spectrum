@@ -1,8 +1,9 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
+import { eachFighter, everyone } from 'shared/roster';
 
 /**
- * Name tags over other players' animals: small, in the player's colour, fading out with
- * distance and hidden when a wall or hill is in the way.
+ * Name tags over other players' animals (and the AI animals'): small, in the player's colour,
+ * fading out with distance and hidden when a wall or hill is in the way.
  */
 
 const FADE_START = 60;
@@ -38,7 +39,9 @@ function add(p: Player, character: Model): void {
     label.BackgroundTransparency = 1;
     label.Font = FONT;
     label.TextSize = 16;
-    label.Text = p.DisplayName;
+    // AI animals carry a small "AI" after their name, so everyone can tell.
+    label.RichText = true;
+    label.Text = p.GetAttribute('AI') === true ? `${p.DisplayName} <font size="11" transparency="0.25">AI</font>` : p.DisplayName;
     label.TextStrokeTransparency = 0.5;
     const color = character.GetAttribute('Color');
     label.TextColor3 = typeIs(color, 'Color3') ? color : new Color3(1, 1, 1);
@@ -54,8 +57,7 @@ function watch(p: Player): void {
 }
 
 export function startTags(): void {
-  for (const p of Players.GetPlayers()) watch(p);
-  Players.PlayerAdded.Connect(watch);
+  eachFighter(watch);
 
   const params = new RaycastParams();
   params.FilterType = Enum.RaycastFilterType.Exclude;
@@ -68,7 +70,7 @@ export function startTags(): void {
     if (recheck) {
       check = 0.25;
       const ignore: Instance[] = [];
-      for (const p of Players.GetPlayers()) if (p.Character) ignore.push(p.Character);
+      for (const p of everyone()) if (p.Character) ignore.push(p.Character);
       params.FilterDescendantsInstances = ignore;
     }
     for (const [character, tag] of tags) {

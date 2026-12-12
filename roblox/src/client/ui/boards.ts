@@ -5,6 +5,7 @@ import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon } from './icons';
 import { C, body, corner, make, popIn, screen, sign, slideIn, teamColor, ticket, title } from './style';
+import { everyone, isAIId } from 'shared/roster';
 
 /**
  * Boards (plan 9.18, 9.19):
@@ -18,6 +19,7 @@ const state = matchState();
 const avatars = new Map<number, string>();
 
 function avatar(userId: number): string {
+  if (isAIId(userId)) return '';
   const got = avatars.get(userId);
   if (got !== undefined) return got;
   avatars.set(userId, '');
@@ -39,7 +41,7 @@ function animalOf(p: Player): AnimalId {
 }
 
 function ranked(): Player[] {
-  const list = Players.GetPlayers().filter((p) => p.GetAttribute('Spectating') !== true);
+  const list = everyone().filter((p) => p.GetAttribute('Spectating') !== true);
   list.sort((a, b) => {
     const pa = numAttr(a, 'Place');
     const pb = numAttr(b, 'Place');
@@ -106,6 +108,8 @@ export class Scoreboard {
         make('Frame', { BackgroundColor3: teams ? teamColor(team) : C.wood, BorderSizePixel: 0, Size: new UDim2(0, 6, 1, -8), Position: UDim2.fromOffset(4, 4) }, row);
         const pic = make('ImageLabel', { Name: 'Avatar', BackgroundColor3: C.creamDark, Position: UDim2.fromOffset(14, 4), Size: UDim2.fromOffset(32, 32) }, row);
         corner(pic, 16);
+        // AI animals have no Roblox avatar: a tag in its place.
+        if (p.GetAttribute('AI') === true) title(pic, { Text: 'AI', Size: UDim2.fromScale(1, 1), TextColor3: C.shadow, TextStrokeTransparency: 1, TextSize: 14, TextScaled: false });
         const icon = animalIcon(animalOf(p), 32, row, C.shadow);
         icon.Position = UDim2.fromOffset(50, 4);
         // The player's card as a banner behind their name.
@@ -176,7 +180,7 @@ export class EndScreen {
     const best = (key: string): [Player | undefined, number] => {
       let who: Player | undefined;
       let n = 0;
-      for (const p of Players.GetPlayers()) if (numAttr(p, key) > n) [who, n] = [p, numAttr(p, key)];
+      for (const p of everyone()) if (numAttr(p, key) > n) [who, n] = [p, numAttr(p, key)];
       return [who, n];
     };
     const AWARDS: [string, string, string, 'crackedEgg' | 'boot' | 'jetpack'][] = [

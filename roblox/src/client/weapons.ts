@@ -10,6 +10,7 @@ import { shake } from './camshake';
 import { inputGate, onAction } from './binds';
 import { SHAKE } from 'shared/camerafeel';
 import { Loop, play, type CueName } from './sound';
+import { playerById } from 'shared/roster';
 
 /** Each weapon's shot, and the burst of the ones that explode. */
 const FIRE: Record<WeaponId, CueName> = {
@@ -323,8 +324,8 @@ export function startWeapons(): void {
       if (!typeIs(origin, 'Vector3') || !typeIs(dir, 'Vector3') || !isWeaponId(id)) return;
       const homing = WEAPONS[id].homing !== undefined;
       if (shooter === player.UserId && !homing) return;
-      const who = typeIs(shooter, 'number') ? Players.GetPlayerByUserId(shooter) : undefined;
-      const chasing = typeIs(target, 'number') && target !== 0 ? Players.GetPlayerByUserId(target) : undefined;
+      const who = typeIs(shooter, 'number') ? playerById(shooter) : undefined;
+      const chasing = typeIs(target, 'number') && target !== 0 ? playerById(target) : undefined;
       if (shooter === player.UserId) {
         // Our own flash already went off when we pulled the trigger.
         const def = WEAPONS[id];
@@ -340,7 +341,7 @@ export function startWeapons(): void {
     if (shooter === player.UserId || !isWeaponId(id) || !typeIs(origin, 'Vector3') || !typeIs(stops, 'table')) return;
     const ends: Vector3[] = [];
     for (const s of stops as unknown[]) if (typeIs(s, 'Vector3')) ends.push(s);
-    const who = typeIs(shooter, 'number') ? Players.GetPlayerByUserId(shooter) : undefined;
+    const who = typeIs(shooter, 'number') ? playerById(shooter) : undefined;
     drawTrace(id, origin, ends, who);
     if (ends.size() > 0) impactAt(ends[0], undefined, 0.7);
   });

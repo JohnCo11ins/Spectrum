@@ -220,6 +220,8 @@ export interface FarmOptions {
   homeBarns?: boolean;
   /** Force a season (tests, the Studio seed browser). */
   biome?: Biome;
+  /** Loot spots scattered in the open (more for the 64-animal Barnyard War). */
+  loot?: number;
 }
 
 // ---------------------------------------------------------------- noise and geometry
@@ -1181,7 +1183,7 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
   for (const p of plan.props)
     if (p.kind === 'barn' || p.kind === 'silo' || p.kind === 'windmill' || p.kind === 'coop' || p.kind === 'farmhouse' || p.kind === 'greenhouse')
       plan.loot.push({ x: p.x + rng.range(-20, 20), z: p.z + rng.range(-20, 20) });
-  for (const s of scatter(rng, plan.loot, 40, inner, 30, (x, z) => waterLevel(plan, x, z) === undefined)) plan.loot.push(s);
+  for (const s of scatter(rng, plan.loot, opts.loot ?? 40, inner, 30, (x, z) => waterLevel(plan, x, z) === undefined)) plan.loot.push(s);
 
   return plan;
 }

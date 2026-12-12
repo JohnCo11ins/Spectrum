@@ -5,6 +5,7 @@ import { perf } from './perf';
 import { currentLook } from './sky';
 import { Pool, TEX, fade, grow, kit } from './weaponfx';
 import { play } from './sound';
+import { everyone } from 'shared/roster';
 
 /**
  * The farm's props coming alive on this screen (plan 6.10, 6.16, 6.20, 6.21):
@@ -1086,7 +1087,7 @@ function stepCritters(dt: number, cam: Camera): void {
     nearX.clear();
     nearZ.clear();
     const chars: Instance[] = [holder];
-    for (const pl of Players.GetPlayers()) {
+    for (const pl of everyone()) {
       const ch = pl.Character;
       if (!ch) continue;
       chars.push(ch);

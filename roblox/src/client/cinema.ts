@@ -3,6 +3,7 @@ import { matchState } from 'shared/net';
 import { victoryPose } from './animals';
 import { pickerStatus } from './pickerStage';
 import { currentWeather, setCinematic } from './sky';
+import { everyone } from 'shared/roster';
 
 /**
  * The round's camera moments (plan 8.14, 8.15):
@@ -139,7 +140,7 @@ export function startCinema(): void {
   const winners = (): Player[] => {
     const team = state.GetAttribute('winnerTeam');
     const who = state.GetAttribute('winnerPlayer');
-    return Players.GetPlayers().filter((p) => {
+    return everyone().filter((p) => {
       const c = p.Character;
       const hum = c?.FindFirstChildOfClass('Humanoid');
       if (!hum || hum.Health <= 0) return false;

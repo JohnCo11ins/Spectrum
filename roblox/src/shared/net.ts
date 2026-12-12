@@ -27,6 +27,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Equip(slot, id) / OpenSack() / Emote(id) (from a client)
  *   Unboxed(id) (to a player: what their feed sack held)
  *   Reward(kind, ...) (to a player: XP after a round, level ups, finished challenges, season rewards)
+ *   AISkill(skill: 'easy' | 'normal' | 'hard') (from a client: how good they want the AI animals, see server/ai)
  */
 export const REMOTES = [
   'ChooseAnimal',
@@ -52,6 +53,7 @@ export const REMOTES = [
   'Unboxed',
   'Reward',
   'Emote',
+  'AISkill',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

@@ -2,6 +2,7 @@ import { Players, RunService, UserInputService, Workspace } from '@rbxts/service
 import { TEAM_COLORS } from 'shared/net';
 import { cheer } from './animals';
 import { setCinematic } from './sky';
+import { everyone, playerById } from 'shared/roster';
 
 /**
  * Kill cam and spectating.
@@ -53,7 +54,7 @@ const history = new Map<Player, Sample[]>();
 
 function record(): void {
   const now = os.clock();
-  for (const p of Players.GetPlayers()) {
+  for (const p of everyone()) {
     const c = p.Character;
     const root = c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     if (!c || !root || !alive(c)) continue;
@@ -215,7 +216,7 @@ export function startKillCam(): void {
     player.CameraMode = Enum.CameraMode.Classic;
   };
 
-  const others = () => Players.GetPlayers().filter((p) => p !== player && alive(p.Character));
+  const others = () => everyone().filter((p) => p !== player && alive(p.Character));
 
   const spectate = (advance: boolean) => {
     const list = others();
@@ -366,7 +367,7 @@ export function startKillCam(): void {
         return;
       }
       const by = player.GetAttribute('KnockedOutBy');
-      const killer = typeIs(by, 'number') ? Players.GetPlayerByUserId(by) : undefined;
+      const killer = typeIs(by, 'number') ? playerById(by) : undefined;
       if (killer && killer !== player) {
         ghost = copy;
         if (ghost) ghost.Parent = Workspace.CurrentCamera;

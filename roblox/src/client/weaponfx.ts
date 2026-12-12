@@ -2,6 +2,7 @@ import { Debris, Players, RunService, TweenService, Workspace } from '@rbxts/ser
 import { perf } from './perf';
 import { GRAVITY } from 'shared/movement';
 import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
+import { everyone } from 'shared/roster';
 
 /**
  * Weapon effects, in the farmyard style of the guns: the Egg Launcher goes off with a soft
@@ -294,7 +295,7 @@ RunService.RenderStepped.Connect((dt) => {
       params = new RaycastParams();
       params.FilterType = Enum.RaycastFilterType.Exclude;
       const skip: Instance[] = [];
-      for (const p of Players.GetPlayers()) if (p.Character) skip.push(p.Character);
+      for (const p of everyone()) if (p.Character) skip.push(p.Character);
       const cam = Workspace.CurrentCamera;
       if (cam) skip.push(cam);
       params.FilterDescendantsInstances = skip;
@@ -483,7 +484,7 @@ function surfaceNear(at: Vector3, reach: number): RaycastResult | undefined {
   const params = new RaycastParams();
   params.FilterType = Enum.RaycastFilterType.Exclude;
   const skip: Instance[] = [];
-  for (const p of Players.GetPlayers()) if (p.Character) skip.push(p.Character);
+  for (const p of everyone()) if (p.Character) skip.push(p.Character);
   const cam = Workspace.CurrentCamera;
   if (cam) skip.push(cam);
   params.FilterDescendantsInstances = skip;

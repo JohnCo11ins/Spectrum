@@ -212,16 +212,46 @@ export class Match {
     this.setPhase('live', this.mode.timeLimit);
   }
 
+  /** Animals still in on each team. */
+  aliveByTeam(): number[] {
+    const out: number[] = [];
+    for (let t = 0; t < this.mode.teams; t++) out.push(0);
+    for (const [, p] of this.players) if (p.alive && p.team >= 0 && p.team < out.size()) out[p.team]++;
+    return out;
+  }
+
+  /** Teams with an animal still in (survival with teams). */
+  aliveTeams(): number {
+    let n = 0;
+    for (const left of this.aliveByTeam()) if (left > 0) n++;
+    return n;
+  }
+
   private checkLastStanding(): void {
     if (this.phase !== 'live') return;
-    if (this.aliveCount() <= 1) this.finish();
+    if (this.mode.teams > 0 ? this.aliveTeams() <= 1 : this.aliveCount() <= 1) this.finish();
   }
 
   private finish(): void {
     if (this.phase !== 'live') return;
     this.winnerTeam = NO_TEAM;
     this.winnerPlayer = -1;
-    if (this.mode.objective === 'survival') {
+    if (this.mode.objective === 'survival' && this.mode.teams > 0) {
+      // Last team standing; on time, the team with more animals still in.
+      const alive: number[] = [];
+      for (let t = 0; t < this.mode.teams; t++) alive.push(0);
+      for (const [, p] of this.players) if (p.alive && p.team >= 0) alive[p.team]++;
+      let best = 0;
+      let tie = false;
+      for (let t = 1; t < alive.size(); t++) {
+        if (alive[t] > alive[best]) {
+          best = t;
+          tie = false;
+        } else if (alive[t] === alive[best]) tie = true;
+      }
+      this.winnerTeam = tie || alive[best] === 0 ? NO_TEAM : best;
+      for (const [, p] of this.players) if (p.alive && p.team === this.winnerTeam) p.place = 1;
+    } else if (this.mode.objective === 'survival') {
       for (const [, p] of this.players)
         if (p.alive) {
           this.winnerPlayer = p.id;
