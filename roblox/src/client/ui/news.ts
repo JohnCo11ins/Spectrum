@@ -283,7 +283,7 @@ export class News {
 
   /** Warn that a homing shot is chasing you: a pulsing line under the crosshair and a red pointer at the shooter. */
   private lockedOn(shooter: number, seconds: number): void {
-    play('lockOn');
+    play('seekerWarn');
     if (!this.lock) {
       const holder = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(240, 240) }, this.centre);
       const arrow = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 4), Size: UDim2.fromOffset(18, 18), Rotation: 45, BackgroundColor3: C.bad, BorderSizePixel: 0 }, holder);

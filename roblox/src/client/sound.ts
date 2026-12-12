@@ -51,6 +51,8 @@ export const CUES = C({
   fireRail: { ids: [9116236630, 9116235979, 9116233551], vol: 0.85, pitch: [0.95, 1.05], range: 320 },
   fireTurnip: { ids: [9120006280, 9120007971, 9120009750], vol: 0.8, pitch: [0.95, 1.1], range: 260 },
   lockOn: { ids: [9117060347], vol: 0.45, pitch: [1.2, 1.2], bus: 'ui' },
+  // A Turnip Seeker chasing you: a soft, low rocket whoosh rather than a beep.
+  seekerWarn: { ids: [9120006280, 9120007971, 9120009750], vol: 0.22, pitch: [0.7, 0.78], bus: 'ui', gap: 0.6 },
   fireLob: { ids: [9114659666], vol: 0.85, pitch: [0.78, 0.86], range: 240 },
   bounceLob: { ids: [9118729926, 9118730532, 9118730507], vol: 0.6, pitch: [0.55, 0.7], range: 120 },
   fireThump: { ids: [9125698534], vol: 1, pitch: [0.92, 1.02], range: 360 },

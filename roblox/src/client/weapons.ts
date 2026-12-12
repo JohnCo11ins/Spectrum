@@ -329,7 +329,6 @@ export function startWeapons(): void {
       if (shooter === player.UserId) {
         // Our own flash already went off when we pulled the trigger.
         const def = WEAPONS[id];
-        if (chasing) play('lockOn');
         const part = shotPart(def, player);
         flying(part, def);
         visuals.push({ part, def, pos: origin, vel: dir.mul(def.projectileSpeed), t: 0,

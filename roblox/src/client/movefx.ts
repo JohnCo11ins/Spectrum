@@ -8,7 +8,6 @@ import { knockoutCry } from './sfx';
 
 /**
  * Movement effects for one animal (plan 4.05 to 4.09, 4.11, 4.12, 4.18), drawn on this client:
- * - a ribbon trailing behind at very high speed, in the team's colour,
  * - dirt and grass sprayed from the belly while sliding, sparks on rock, a wake on water,
  * - a dust ring on landing, bigger the harder the fall, and a splash landing in water,
  * - a puff at each footstep, and prints left in mud, sand, snow and bare ground,
@@ -16,7 +15,7 @@ import { knockoutCry } from './sfx';
  *   clang) with stars circling where the head was,
  * - a shimmer of sparkles when it spawns in.
  *
- * The ribbon fades in and out with speed and the slide spray swells and dies away over a few
+ * The slide spray swells and dies away over a few
  * frames instead of switching on and off; everything follows the device's effects budget.
  */
 
@@ -42,9 +41,6 @@ function stepCue(m: Enum.Material, animal: AnimalId): CueName {
 
 /** Distance from the camera past which nothing here is drawn. */
 const NEAR = 140;
-/** Speeds (studs per second) over which the speed ribbon fades in. */
-const RIBBON_FROM = 50;
-const RIBBON_FULL = 70;
 
 /** Frame-rate independent ease of `current` toward `target`. */
 function approach(current: number, target: number, rate: number, dt: number): number {
@@ -76,7 +72,6 @@ function holder(pos: Vector3, life: number): Attachment {
 }
 
 export class MoveFx {
-  private readonly ribbon: Trail;
   private readonly slide: Attachment;
   private readonly dirt: ParticleEmitter;
   private readonly grass: ParticleEmitter;
@@ -89,8 +84,6 @@ export class MoveFx {
   private dead = false;
   private dist = 0;
   /** Ribbon strength (0..1) and the strength its transparency was last drawn at. */
-  private streak = 0;
-  private streakShown = -1;
   /** Slide spray strengths by kind, easing toward their targets. */
   private readonly spray = { dirt: 0, grass: 0, sparks: 0, wake: 0 };
   private dirtColor?: Color3;
@@ -108,29 +101,6 @@ export class MoveFx {
     team: Color3 | undefined,
     fresh: boolean,
   ) {
-    // Speed ribbon: two points either side of the body, a soft tapering band behind.
-    const w = down * 0.9;
-    const a0 = new Instance('Attachment');
-    a0.Name = 'RibbonL';
-    a0.Position = new Vector3(-w, 0, 0.5);
-    a0.Parent = root;
-    const a1 = new Instance('Attachment');
-    a1.Name = 'RibbonR';
-    a1.Position = new Vector3(w, 0, 0.5);
-    a1.Parent = root;
-    const r = new Instance('Trail');
-    r.Attachment0 = a0;
-    r.Attachment1 = a1;
-    r.Lifetime = 0.45;
-    r.MinLength = 0.2;
-    const c = team ?? Color3.fromRGB(255, 244, 222);
-    r.Color = new ColorSequence(c.Lerp(new Color3(1, 1, 1), 0.45), c);
-    r.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0.45), new NumberSequenceKeypoint(1, 1)]);
-    r.WidthScale = new NumberSequence([new NumberSequenceKeypoint(0, 0.7), new NumberSequenceKeypoint(1, 0.05)]);
-    r.LightEmission = 0.35;
-    r.Enabled = false;
-    r.Parent = root;
-    this.ribbon = r;
 
     this.scrape = new Loop('slideRock', root, 10);
     this.swish = new Loop('slideWater', root, 10);
@@ -161,20 +131,6 @@ export class MoveFx {
     const speed = flat.Magnitude;
     const near = dist < NEAR && !dead;
     const scale = fxScale();
-
-    // Speed ribbon: eases in over a band of speeds and fades with the trail's own lifetime when
-    // it stops, rather than popping on at one speed.
-    const want = near && scale >= 0.5 ? math.clamp((speed - RIBBON_FROM) / (RIBBON_FULL - RIBBON_FROM), 0, 1) : 0;
-    this.streak = approach(this.streak, want, want > this.streak ? 6 : 10, dt);
-    this.ribbon.Enabled = this.streak > 0.03;
-    const shown = math.floor(this.streak * 10 + 0.5) / 10;
-    if (this.ribbon.Enabled && shown !== this.streakShown) {
-      this.streakShown = shown;
-      this.ribbon.Transparency = new NumberSequence([
-        new NumberSequenceKeypoint(0, 1 - 0.55 * shown),
-        new NumberSequenceKeypoint(1, 1),
-      ]);
-    }
 
     // Slide spray, by surface: dirt and grass on soil, sparks on rock, a wake on water. Each
     // swells in quickly and dies away over a few frames.
@@ -375,7 +331,6 @@ export class MoveFx {
   destroy(): void {
     this.scrape.destroy();
     this.swish.destroy();
-    this.ribbon.Destroy();
     this.slide.Destroy();
   }
 }
