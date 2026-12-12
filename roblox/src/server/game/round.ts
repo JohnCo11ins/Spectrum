@@ -1,4 +1,4 @@
-import { CollectionService, Players, RunService, Workspace } from '@rbxts/services';
+import { AnalyticsService, CollectionService, Players, RunService, Workspace } from '@rbxts/services';
 import {
   dropEggs,
   moveCarried,
@@ -160,8 +160,12 @@ export class Rounds {
     });
     remote('Vote').OnServerEvent.Connect((player, playlist) => {
       if (!isPlaylistId(playlist) || !allow(player, 'Vote', 2, 4)) return;
+      const changed = player.GetAttribute('Playlist') !== playlist;
       player.SetAttribute('Playlist', playlist);
       this.publishVotes();
+      // Which modes players vote for (launch item 186).
+      if (changed && !RunService.IsStudio())
+        pcall(() => AnalyticsService.LogCustomEvent(player, 'ModeVote', 1, { [Enum.AnalyticsCustomFieldKeys.CustomField01.Name]: playlist }));
     });
     remote('ChooseAnimal').OnServerEvent.Connect((player, animal) => {
       if (!allow(player, 'ChooseAnimal', 4, 6)) return;
