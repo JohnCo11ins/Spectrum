@@ -60,6 +60,9 @@ export const REMOTES = [
   'Feedback',
   'QuickChat',
   'Ping',
+  'Report',
+  'ClientError',
+  'ModNote',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

@@ -16,6 +16,16 @@ export function knockedOut(attackerId: number, weapon: string): void {
   for (const fn of knockoutFns) task.spawn(fn, attackerId, weapon);
 }
 
+type CaptureFn = (playerId: number) => void;
+const captureFns: CaptureFn[] = [];
+/** A golden egg was brought home (for the Egg Thief badge). */
+export function onCapture(fn: CaptureFn): void {
+  captureFns.push(fn);
+}
+export function captured(playerId: number): void {
+  for (const fn of captureFns) task.spawn(fn, playerId);
+}
+
 /** What server/game/profile.ts hands the store and the social code. */
 export interface ProfileApi {
   onFinished: (fn: (p: Player, prof: Profile) => void) => void;

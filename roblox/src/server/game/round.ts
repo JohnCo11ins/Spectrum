@@ -44,6 +44,7 @@ import { allow } from './limits';
 import { BIG_MODES, avoidBigModes } from 'shared/onboarding';
 import { funnelStep } from './funnel';
 import { friendTeam } from './social';
+import { captured } from './events';
 import { PLAYLISTS, isPlaylistId, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
@@ -826,6 +827,7 @@ export class Rounds {
         this.broadcast(`The ${TEAM_NAMES[e.team]} golden egg is back home.`);
       else if (e.kind === 'captured') {
         this.broadcast(`${name} captured the ${TEAM_NAMES[e.team]} golden egg!`);
+        if (typeIs(e.player, 'number')) captured(e.player);
         this.news.banner('gold', `${name.upper()} SCORES!`, e.scoringTeam);
         this.match.addTeamScore(e.scoringTeam, 1, e.player);
       }

@@ -6,6 +6,7 @@ import type { HudContext } from './context';
 import { animalIcon, glyphIcon } from './icons';
 import { C, body, button, corner, isPhone, make, popIn, screen, sign, slideIn, teamColor, ticket, title } from './style';
 import { everyone, isAIId } from 'shared/roster';
+import { openReport } from '../ops';
 
 /**
  * Boards (plan 9.18, 9.19):
@@ -130,6 +131,11 @@ export class Scoreboard {
         body(row, { Name: 'Down', Text: 'down', Position: UDim2.fromOffset(328, 12), Size: UDim2.fromOffset(60, 16), TextColor3: C.bad });
         for (const [name, x] of [['KO', 392], ['Assists', 434], ['Falls', 500], ['Score', 556], ['Ping', 616]] as const)
           title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(54, 24), TextColor3: C.shadow, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
+        // Report or block another real player (launch phase 9, item 179).
+        if (!me && p.GetAttribute('AI') !== true) {
+          const flag = button(row, { Text: '⚑', Position: UDim2.fromOffset(634, 8), Size: UDim2.fromOffset(24, 24), TextSize: 14, ZIndex: 4 }, C.creamDark);
+          flag.Activated.Connect(() => openReport(p));
+        }
         this.rows.set(key, row);
       }
       row.LayoutOrder = i;

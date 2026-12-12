@@ -1,4 +1,4 @@
-import { Players, RunService, Workspace } from '@rbxts/services';
+import { AnalyticsService, Players, RunService, Workspace } from '@rbxts/services';
 import {
   ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, SEASON, SEASON_ENDS, SEASON_ID, SLOTS, challengesFor, cleanProfile, item, levelOf, rollSack, roundXp,
   slotAttr, tierAt, weekOf, weeklyFor, type ChallengeDef, type Profile, type ProfileView,
@@ -6,6 +6,7 @@ import {
 import { onKnockout } from './events';
 import { startStore } from './store';
 import { startSocial } from './social';
+import { startOps } from './ops';
 import { matchState, remote } from 'shared/net';
 import { Rng } from 'shared/rng';
 import { allow } from './limits';
@@ -186,6 +187,13 @@ export function startProfiles(): void {
     // the Workspace attribute DevNewPlayer brings it back for testing.
     if (studio && Workspace.GetAttribute('DevNewPlayer') !== true && prof.matches === 0) prof.matches = 10;
     if (studio) for (const it of ITEMS) if (!prof.owned.includes(it.id)) prof.owned.push(it.id);
+    // Coming back (launch phase 9, item 185): the day of their last challenges is the last day
+    // they played, so a gap of one day is a next-day return.
+    if (prof.day > 0 && prof.matches > 0 && !studio) {
+      const gap = today() - prof.day;
+      if (gap === 1) pcall(() => AnalyticsService.LogCustomEvent(p, 'ReturnedNextDay', 1));
+      else if (gap > 1 && gap <= 7) pcall(() => AnalyticsService.LogCustomEvent(p, 'ReturnedThisWeek', gap));
+    }
     roll(prof);
     if (p.Parent !== Players) return;
     profiles.set(p, prof);
@@ -214,6 +222,7 @@ export function startProfiles(): void {
   };
   startStore(api);
   startSocial(api);
+  startOps(api);
 
   // Lifetime knockouts by weapon (item 25).
   onKnockout((id, weapon) => {
@@ -362,9 +371,9 @@ export function startProfiles(): void {
       count(p, 'objective', score);
       if (won) count(p, 'wins', 1);
       funnelStep(p, 'finished');
-      for (const fn of finishedFns) task.spawn(fn, p, prof);
       prof.matches++;
       p.SetAttribute('Matches', prof.matches);
+      for (const fn of finishedFns) task.spawn(fn, p, prof);
       touch(p);
       push(p);
     }
