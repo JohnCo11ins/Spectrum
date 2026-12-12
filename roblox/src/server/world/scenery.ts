@@ -741,6 +741,7 @@ export function buildScenery(plan: FarmPlan, folder: Folder): void {
   breathe();
   if (plan.biome !== 'winter') buildPuddles(nature, plan);
   buildPathStones(nature, plan);
+  buildFlagstones(nature, plan);
   shadeLess(folder);
 }
 
@@ -755,6 +756,77 @@ function shadeLess(folder: Instance): void {
     if (!d.IsA('BasePart') || !d.CastShadow) continue;
     const s = d.Size;
     if (s.Y < 1 || d.FindFirstAncestor('Flowers') || d.FindFirstAncestor('Backdrop') || d.FindFirstAncestor('PathStones')) d.CastShadow = false;
+  }
+}
+
+/** Flagstone tints: grey, a warm sandstone and a cool blue-grey, so neighbouring stones differ. */
+const FLAG_TINTS = {
+  rock: Color3.fromRGB(255, 252, 246),
+  stonea: Color3.fromRGB(255, 232, 196),
+  stoneb: Color3.fromRGB(226, 234, 242),
+};
+
+/**
+ * Laid stone down the middle of every dirt track, so the farm's paths look built on purpose: clusters
+ * of fitted flagstones (art/props/paths.py, flags1..6) one after another along the track, each turned,
+ * sized up to big slabs and nudged a little, tilted to the slope, with the dirt showing at the joints and the edges.
+ * Pure looks: nothing collides with or aims at them, and the walking surface is still the terrain.
+ */
+function buildFlagstones(parent: Instance, plan: FarmPlan): void {
+  const m = model(parent, 'Flagstones');
+  const rng = new Rng(plan.seed + 53);
+  const STEP = 5.4;
+  const wet = (x: number, z: number) =>
+    waterLevel(plan, x, z) !== undefined || waterLevel(plan, x + 5, z) !== undefined || waterLevel(plan, x - 5, z) !== undefined ||
+    waterLevel(plan, x, z + 5) !== undefined || waterLevel(plan, x, z - 5) !== undefined;
+  let made = 0;
+  for (const path of plan.paths) {
+    let carry = rng.range(0, STEP);
+    for (let i = 1; i < path.size(); i++) {
+      const a = path[i - 1];
+      const b = path[i];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = math.sqrt(dx * dx + dz * dz);
+      if (len < 1e-3) continue;
+      const ux = dx / len;
+      const uz = dz / len;
+      let d = carry;
+      for (; d < len; d += STEP) {
+        if (made >= 600) return;
+        const side = rng.range(-0.5, 0.5);
+        const x = a.x + ux * d - uz * side;
+        const z = a.z + uz * d + ux * side;
+        if (wet(x, z)) continue;
+        let clear = true;
+        for (const q of plan.props) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 8 * 8) clear = false;
+        for (const q of plan.bridges) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 10 * 10) clear = false;
+        for (const q of plan.flagBases) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 9 * 9) clear = false;
+        // The King of the Haystack stacks stand where tracks end.
+        for (const q of plan.hillSites) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 14 * 14) clear = false;
+        if (!clear) continue;
+        // Tilt to the ground: the slope across two studs either way.
+        const h = heightAt(plan, x, z);
+        const sx = (heightAt(plan, x + 2, z) - heightAt(plan, x - 2, z)) / 4;
+        const sz = (heightAt(plan, x, z + 2) - heightAt(plan, x, z - 2)) / 4;
+        const up = new Vector3(-sx, 1, -sz).Unit;
+        const flat = new CFrame(x, h, z).mul(CFrame.Angles(0, rng.range(0, math.pi * 2), 0));
+        const axis = new Vector3(0, 1, 0).Cross(up);
+        const tilt = axis.Magnitude > 1e-4 ? CFrame.fromAxisAngle(axis.Unit, math.acos(math.clamp(up.Y, -1, 1))) : new CFrame();
+        const cf = new CFrame(flat.Position).mul(tilt).mul(flat.Rotation);
+        const art = placeArt(m, `flags${rng.int(1, 6)}`, cf, FLAG_TINTS, rng.range(1.25, 1.42));
+        if (!art) return; // not in the library yet
+        for (const p of art.GetDescendants())
+          if (p.IsA('BasePart')) {
+            p.CanCollide = false;
+            p.CanQuery = false;
+            p.CanTouch = false;
+            p.CastShadow = false;
+          }
+        made++;
+      }
+      carry = d - len;
+    }
   }
 }
 
