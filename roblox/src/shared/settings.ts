@@ -94,6 +94,8 @@ export interface PlayerSettings {
   effectsVolume: number;
   interfaceVolume: number;
   ambienceVolume: number;
+  /** Music: the lobby tune, the match-start sting and the last minute (launch phase 7, item 140). */
+  musicVolume: number;
   /** Look speed while aiming down the sights, against the normal speed: 0.2 to 1.5. */
   aimSensitivity: number;
   /** The jetpack key toggles thrust instead of being held (launch phase 3, item 88). */
@@ -124,6 +126,7 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   effectsVolume: 1,
   interfaceVolume: 0.8,
   ambienceVolume: 0.8,
+  musicVolume: 0.5,
   aimSensitivity: 0.7,
   jetToggle: false,
   autoFire: false,
@@ -161,7 +164,7 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   out.quality = oneOf(r.quality, ['auto', 'low', 'medium', 'high'] as Quality[]) ?? out.quality;
   out.colorblind = oneOf(r.colorblind, ['standard', 'deuteranopia', 'protanopia', 'tritanopia'] as Colorblind[]) ?? out.colorblind;
   out.effects = oneOf(r.effects, ['full', 'reduced'] as Effects[]) ?? out.effects;
-  for (const k of ['effectsVolume', 'interfaceVolume', 'ambienceVolume'] as const) {
+  for (const k of ['effectsVolume', 'interfaceVolume', 'ambienceVolume', 'musicVolume'] as const) {
     const v = r[k];
     // Whole tenths, so the menu's steps land exactly.
     if (typeIs(v, 'number') && v === v) out[k] = math.clamp(math.floor(v * 10 + 0.5) / 10, 0, 1);

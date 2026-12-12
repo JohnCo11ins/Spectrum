@@ -67,12 +67,11 @@ function combat(): void {
       if (ko === true) play('koConfirm');
       else play('hitConfirm', { pitch: 1 + math.clamp(damage / 120, 0, 0.25) });
     }
-    if (victim === me) {
-      play('hurt', { vol: math.clamp(0.6 + damage / 60, 0.6, 1.3) });
-      const a = animalOf(me);
-      const root = rootOf(me);
-      if (a && root) play(HURT[a], { at: root });
-    }
+    if (victim === me) play('hurt', { vol: math.clamp(0.6 + damage / 60, 0.6, 1.3) });
+    // Every animal cries out where it's hit (launch phase 7, item 143), placed in 3D.
+    const a = animalOf(victim);
+    const root = rootOf(victim);
+    if (a && root && ko !== true) play(HURT[a], { at: root });
   });
   remote('Knockback').OnClientEvent.Connect(() => play('knockback'));
 }

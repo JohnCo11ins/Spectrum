@@ -16,7 +16,7 @@ import { Debris, SoundService, TweenService, Workspace } from '@rbxts/services';
  * end far away, the way a far bang sounds dull; ones too far to hear aren't played at all.
  */
 
-export type Bus = 'sfx' | 'ui' | 'amb';
+export type Bus = 'sfx' | 'ui' | 'amb' | 'music';
 
 export interface Cue {
   /** Takes: audio asset ids. */
@@ -138,6 +138,11 @@ export const CUES = C({
   countTick: { ids: [9117060347, 9117060349], vol: 0.5, bus: 'ui' },
   go: { ids: [9118113825], vol: 0.6, bus: 'ui', with: ['sweep'] },
   clockTick: { ids: [15675032796], vol: 0.4, pitch: [1.25, 1.25], bus: 'ui' },
+  // Music (launch phase 7, item 138): a short country flourish as a match starts. Roblox's
+  // licensed music library (APMOfficial on the Creator Store), like the tracks in client/music.ts.
+  matchSting: { ids: [9045132691], vol: 0.6, bus: 'music' },
+  // The jetpack nearly empty while thrusting (item 142): a quick high beep.
+  fuelLow: { ids: [9117060347], vol: 0.35, pitch: [1.7, 1.7], bus: 'ui', gap: 0.45 },
   win: { ids: [9114898444, 9114898328], vol: 0.75, bus: 'ui', with: ['cheer'] },
   lose: { ids: [9119198150, 9119197913], vol: 0.6, bus: 'ui' },
   planeHum: { ids: [9116930239], vol: 0.6, range: 900 },
@@ -213,11 +218,12 @@ const GAIN: Record<number, number> = {
 
 
 const groups = new Map<Bus, SoundGroup>();
-function group(bus: Bus): SoundGroup {
+/** The sound group for a bus (client/music.ts plays its own looped tracks through 'music'). */
+export function group(bus: Bus): SoundGroup {
   let g = groups.get(bus);
   if (g) return g;
   g = new Instance('SoundGroup');
-  g.Name = bus === 'sfx' ? 'CluckEffects' : bus === 'ui' ? 'CluckInterface' : 'CluckAmbience';
+  g.Name = bus === 'sfx' ? 'CluckEffects' : bus === 'ui' ? 'CluckInterface' : bus === 'music' ? 'CluckMusic' : 'CluckAmbience';
   g.Volume = 1;
   if (bus === 'sfx') {
     // Glue: big bangs press the rest down a touch instead of clipping over it.

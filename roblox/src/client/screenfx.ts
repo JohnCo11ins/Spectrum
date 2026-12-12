@@ -2,18 +2,22 @@ import { Players, RunService } from '@rbxts/services';
 import { moveStatus } from './controller';
 import { fxScale } from './fxbudget';
 import { pickerStatus } from './pickerStage';
+import { matchState } from 'shared/net';
 
 /**
  * Effects drawn on the screen itself (plan 4.07, 4.21, 4.22):
  * - wind streaks round the edges when moving very fast,
  * - a soft warm vignette and yolk drips running down from the top when hurt (instead of a
  *   flat red flash),
- * - a red heartbeat pulse at the edges when health is low.
+ * - a red heartbeat pulse at the edges when health is low,
+ * - a slow storm-purple throb at the edges while outside the twister's circle (launch phase 7,
+ *   item 131), so nobody misses that they're taking damage out there.
  */
 const player = Players.LocalPlayer;
 const STREAKS = 18;
 const HURT = Color3.fromRGB(255, 120, 40);
 const PULSE = Color3.fromRGB(220, 30, 30);
+const STORM = Color3.fromRGB(190, 50, 170);
 
 function edge(parent: Instance, side: 'top' | 'bottom' | 'left' | 'right'): Frame {
   const f = new Instance('Frame');
@@ -130,9 +134,20 @@ export function startScreenFx(): void {
       pulse = (lub(0.08, 10) + lub(0.3, 12) * 0.7) * (0.55 + (0.3 - health) * 1.5) * come;
     }
     const h = hurt * 0.75;
-    const strength = math.clamp(math.max(h, pulse), 0, 0.85);
-    // Blend the two colours by their share instead of flipping between them.
-    const color = h + pulse > 0 ? PULSE.Lerp(HURT, h / (h + pulse)) : HURT;
+    // Outside the twister (battle royales): the zone attributes on the match state.
+    let storm = 0;
+    const state = matchState();
+    const zr = state.GetAttribute('zoneR');
+    const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    if (typeIs(zr, 'number') && root && health > 0 && state.GetAttribute('phase') === 'live') {
+      const zx = (state.GetAttribute('zoneX') as number | undefined) ?? 0;
+      const zz = (state.GetAttribute('zoneZ') as number | undefined) ?? 0;
+      if (new Vector2(root.Position.X - zx, root.Position.Z - zz).Magnitude > zr) storm = 0.4 + (math.sin(os.clock() * 3) + 1) * 0.12;
+    }
+    const strength = math.clamp(math.max(h, pulse, storm), 0, 0.85);
+    // Blend the colours by their share instead of flipping between them.
+    let color = h + pulse > 0 ? PULSE.Lerp(HURT, h / (h + pulse)) : HURT;
+    if (storm > math.max(h, pulse)) color = STORM;
     for (const e of edges) {
       e.Visible = strength > 0.005;
       e.BackgroundColor3 = color;

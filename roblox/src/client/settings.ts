@@ -119,6 +119,7 @@ function apply(s: PlayerSettings, send: boolean): void {
   setBusVolume('sfx', s.effectsVolume);
   setBusVolume('ui', s.interfaceVolume);
   setBusVolume('amb', s.ambienceVolume);
+  setBusVolume('music', s.musicVolume);
   // Team colours everywhere on this screen (pennants, outlines, markers) follow the choice.
   TEAM_COLORS[0] = teamColor(0);
   TEAM_COLORS[1] = teamColor(1);
@@ -270,6 +271,7 @@ export function startSettings(): void {
       { name: 'Effects volume', value: () => pct(current.effectsVolume), step: (d) => set({ effectsVolume: math.clamp(current.effectsVolume + d * 0.1, 0, 1) }) },
       { name: 'Menus and news volume', value: () => pct(current.interfaceVolume), step: (d) => set({ interfaceVolume: math.clamp(current.interfaceVolume + d * 0.1, 0, 1) }) },
       { name: 'Farm and weather volume', value: () => pct(current.ambienceVolume), step: (d) => set({ ambienceVolume: math.clamp(current.ambienceVolume + d * 0.1, 0, 1) }) },
+      { name: 'Music volume', value: () => pct(current.musicVolume), step: (d) => set({ musicVolume: math.clamp(current.musicVolume + d * 0.1, 0, 1) }) },
     ],
     Accessibility: [
       { name: 'Colour-blind team colours', value: () => NAMES[current.colorblind], step: (d) => set({ colorblind: cycle(BLINDS, current.colorblind, d) }) },

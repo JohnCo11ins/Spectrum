@@ -163,7 +163,10 @@ export function startCinema(): void {
     for (const p of list) {
       const c = p.Character;
       const id = p.GetAttribute('Cos_pose');
-      if (c) victoryPose(c, typeIs(id, 'string') ? id : 'po_cheer');
+      // No pose chosen: each animal has its own (launch phase 7, item 129).
+      const animal = p.GetAttribute('Animal');
+      const fallback = animal === 'Cow' ? 'po_flex' : animal === 'Pig' ? 'po_hips' : 'po_cheer';
+      if (c) victoryPose(c, typeIs(id, 'string') ? id : fallback);
       if (c) posed.push(c);
     }
     const from = cam.CFrame;

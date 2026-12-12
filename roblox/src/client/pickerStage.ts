@@ -18,6 +18,12 @@ const ORIGIN = new Vector3(0, 2600, 0);
 const WOOD = Color3.fromRGB(150, 62, 44);
 const TRIM = Color3.fromRGB(235, 225, 205);
 const BIND = 'PickerStage';
+/** What each animal gets up to while waiting in the lobby. */
+const IDLE: Record<AnimalId, string[]> = {
+  Chicken: ['em_strut', 'em_wave', 'em_spin', 'em_laugh'],
+  Pig: ['em_shuffle', 'em_wave', 'em_laugh', 'em_disco'],
+  Cow: ['em_moo', 'em_wave', 'em_flex', 'em_salute'],
+};
 
 interface Actor {
   id: AnimalId;
@@ -57,6 +63,8 @@ export class PickerStage {
   /** 'picker' frames the hero a little left (stats on the right); 'lobby' stands it in the middle. */
   framing: 'picker' | 'lobby' = 'picker';
   private frameX = 0.12;
+  /** In the lobby the hero plays a little emote now and then (launch phase 7, item 137). */
+  private idleAt = 0;
 
   constructor() {
     this.model.Name = 'PickerStage';
@@ -306,6 +314,13 @@ export class PickerStage {
     const k = this.hop;
     const lift = k < 0.6 ? (1 - k / 0.6) ** 2 * h * 0.9 : math.sin(((k - 0.6) / 0.4) * math.pi) * h * 0.05;
     a.spin += dt * 0.35;
+    if (lobby && k >= 1 && os.clock() > this.idleAt) {
+      if (this.idleAt > 0) {
+        const own = IDLE[a.id];
+        a.rig.emote(own[math.random(0, own.size() - 1)]);
+      }
+      this.idleAt = os.clock() + 7 + math.random() * 6;
+    }
     a.rig.step({
       dt,
       velocity: Vector3.zero,
