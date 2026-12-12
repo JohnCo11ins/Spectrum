@@ -16,6 +16,7 @@ import {
 } from 'shared/weapons';
 import { Breakables } from './breakables';
 import { animalOf } from './characters';
+import { LagComp } from './lagcomp';
 import { AIRemoving, asFighter, asPlayer, fighterFromCharacter, fighterFromPart, fighters, isAI, type AIPlayer, type Fighter } from 'shared/roster';
 
 /**
@@ -31,6 +32,8 @@ interface Shot extends Flight {
   id: WeaponId;
   /** The animal a homing shot is chasing. */
   target?: Fighter;
+  /** A player's shot: how far in the past that player sees AI animals (see lagcomp.ts). */
+  lag?: number;
 }
 
 interface Arsenal {
@@ -59,6 +62,8 @@ export interface CombatRules {
 }
 
 const SELF_DAMAGE = 0.5;
+/** How close (studs) a thrown shot must pass to an animal's hit box to hit it. */
+const SHOT_RADIUS = 1.1;
 /** Seconds after a hit during which a knockout still credits the attacker. */
 export const CREDIT_SECONDS = 8;
 
@@ -75,6 +80,7 @@ export function loadoutOf(player: Fighter): WeaponId[] {
 
 export class Combat {
   private shots: Shot[] = [];
+  private readonly lagComp = new LagComp();
   private arsenals = new Map<Fighter, Arsenal>();
   private readonly projectileRemote = remote('Projectile');
   private readonly tracerRemote = remote('Tracer');
@@ -234,24 +240,55 @@ export class Combat {
     if (def.mode === 'projectile') {
       const d = spreadDir(dir, def.spread);
       const target = def.homing !== undefined ? this.lockOn(player, def, origin, d) : undefined;
-      this.shots.push({ shooter: player, def, id: def.id, pos: origin, vel: d.mul(def.projectileSpeed), t: 0, target });
+      const human = asPlayer(player);
+      const lag = human ? this.lagComp.lagOf(human) : undefined;
+      this.shots.push({ shooter: player, def, id: def.id, pos: origin, vel: d.mul(def.projectileSpeed), t: 0, target, lag });
       this.projectileRemote.FireAllClients(player.UserId, def.id, origin, d, target?.UserId ?? 0);
       return;
     }
     // Hitscan and beams: trace every pellet now, then deal each animal its share at once.
     const skip: Instance[] = player.Character ? [player.Character] : [];
+    // A player's shot meets AI animals where that player saw them (lagcomp.ts), so the real
+    // AI bodies are left out of the line and the rewound copies are tested instead.
+    const human = asPlayer(player);
+    if (human) {
+      for (const b of this.lagComp.bodies()) skip.push(b);
+      this.lagComp.rewind(this.lagComp.lagOf(human));
+    }
     const stops: Vector3[] = [];
     const struck = new Map<Fighter, { n: number; at: Vector3 }>();
+    const count = (victim: Fighter, at: Vector3) => {
+      const prev = struck.get(victim);
+      struck.set(victim, { n: (prev?.n ?? 0) + 1, at: prev?.at ?? at });
+    };
     for (let i = 0; i < (def.pellets ?? 1); i++) {
-      const tr = traceLine(origin, spreadDir(dir, def.spread), def, skip);
-      stops.push(tr.stop);
-      if (tr.surface) this.props.strike(tr.surface.Instance, tr.surface.Position, player);
-      for (const h of tr.hits) {
-        const victim = fighterFromCharacter(h.model);
-        if (!victim) continue;
-        const prev = struck.get(victim);
-        struck.set(victim, { n: (prev?.n ?? 0) + 1, at: prev?.at ?? h.at });
+      const d = spreadDir(dir, def.spread);
+      const tr = traceLine(origin, d, def, skip);
+      let stop = tr.stop;
+      let surface = tr.surface;
+      let hits = tr.hits.map((h) => ({ victim: fighterFromCharacter(h.model), at: h.at }));
+      if (human) {
+        // AI copies along the line, up to where it stopped (a wall, or the first animal).
+        const reach = tr.stop.sub(origin).Magnitude;
+        const ghostHits: { victim: Fighter; at: Vector3 }[] = [];
+        const done: Instance[] = [];
+        for (let k = 0; k < 7; k++) {
+          const g = this.lagComp.cast(origin, d.mul(reach), 0, done);
+          if (!g) break;
+          ghostHits.push({ victim: g.ai, at: g.at });
+          done.push(g.part);
+          if (!def.pierce) break;
+        }
+        if (ghostHits.size() > 0 && !def.pierce) {
+          // The AI was nearer than the wall or animal the line stopped at: it takes the shot.
+          hits = ghostHits;
+          stop = ghostHits[0].at;
+          surface = undefined;
+        } else for (const g of ghostHits) hits.push(g);
       }
+      stops.push(stop);
+      if (surface) this.props.strike(surface.Instance, surface.Position, player);
+      for (const h of hits) if (h.victim) count(h.victim, h.at);
     }
     this.tracerRemote.FireAllClients(player.UserId, def.id, origin, stops);
     for (const [victim, s] of struck) {
@@ -307,23 +344,65 @@ export class Combat {
 
     this.props.step(dt);
     const keep: Shot[] = [];
+    // Every animal's hit box, for the near-miss check below.
+    this.lagComp.record();
+    const boxes: BasePart[] = [];
+    const playerBoxes: BasePart[] = [];
+    for (const f of fighters()) {
+      const b = f.Character?.FindFirstChild('Hitbox');
+      if (!b || !b.IsA('BasePart')) continue;
+      boxes.push(b);
+      if (!isAI(f)) playerBoxes.push(b);
+    }
+    const aiBodies = this.lagComp.bodies();
     for (const s of this.shots) {
       const params = new RaycastParams();
-      params.FilterDescendantsInstances = s.shooter.Character ? [s.shooter.Character] : [];
+      const skip: Instance[] = s.shooter.Character ? [s.shooter.Character] : [];
+      // A player's shot meets AI animals where that player saw them (lagcomp.ts).
+      if (s.lag !== undefined) for (const b of aiBodies) skip.push(b);
+      params.FilterDescendantsInstances = skip;
       params.FilterType = Enum.RaycastFilterType.Exclude;
       const chase = s.target?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-      const hit = flyStep(s, s.def, dt, params, chase?.Position);
-      if (hit) {
-        const victim = this.playerFromPart(hit.Instance);
-        if (!victim && s.def.bounce !== undefined && s.t < s.def.lifetime) {
+      const from = s.pos;
+      let hit: RaycastResult | undefined = flyStep(s, s.def, dt, params, chase?.Position);
+      let victim = hit ? this.playerFromPart(hit.Instance) : undefined;
+      let at = hit?.Position;
+      // Eggs, pumpkins and turnips are big and round, not thin lines: one that passes within
+      // SHOT_RADIUS of an animal's hit box hits it, as it looks like it did on screen.
+      if (!victim) {
+        const to = (hit ? hit.Position : s.pos).sub(from);
+        if (s.lag !== undefined) {
+          this.lagComp.rewind(s.lag);
+          const g = this.lagComp.cast(from, to, SHOT_RADIUS);
+          if (g) {
+            victim = g.ai;
+            at = g.at;
+          }
+        }
+        if (!victim && to.Magnitude > 0.01) {
+          const near = new RaycastParams();
+          near.FilterType = Enum.RaycastFilterType.Include;
+          near.FilterDescendantsInstances = (s.lag !== undefined ? playerBoxes : boxes).filter(
+            (b) => b.Parent !== s.shooter.Character,
+          );
+          const graze = Workspace.Spherecast(from, SHOT_RADIUS, to, near);
+          if (graze) {
+            victim = this.playerFromPart(graze.Instance);
+            at = graze.Position;
+          }
+        }
+      }
+      if (hit || victim) {
+        const where = at ?? s.pos;
+        if (!victim && hit && s.def.bounce !== undefined && s.t < s.def.lifetime) {
           bounceOff(s, hit, s.def);
           keep.push(s);
           continue;
         }
-        if (!victim) this.props.strike(hit.Instance, hit.Position, s.shooter);
+        if (!victim && hit) this.props.strike(hit.Instance, hit.Position, s.shooter);
         if (victim && s.def.directDamage > 0)
-          this.hurt(s.shooter, victim, s.def.directDamage, s.def, s.vel.Unit, hit.Position);
-        if (s.def.splashRadius > 0) this.explode(hit.Position, s);
+          this.hurt(s.shooter, victim, s.def.directDamage, s.def, s.vel.Unit, where);
+        if (s.def.splashRadius > 0) this.explode(where, s);
         continue;
       }
       if (s.t >= s.def.lifetime) {
@@ -345,7 +424,9 @@ export class Combat {
     for (const p of fighters()) {
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (!root) continue;
-      const offset = root.Position.sub(at);
+      // A player's blast meets an AI animal where that player saw it.
+      const seen = s.lag !== undefined && isAI(p) ? this.lagComp.pastPosition(p as AIPlayer, s.lag) : undefined;
+      const offset = (seen ?? root.Position).sub(at);
       const dist = offset.Magnitude;
       if (dist >= s.def.splashRadius) continue;
       // A direct hit takes the direct damage and the splash, as in the browser game.

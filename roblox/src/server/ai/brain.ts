@@ -37,6 +37,8 @@ interface SkillDef {
   track: number;
   /** How hard it weaves while fighting, 0 to 1. */
   strafe: number;
+  /** Walking speed while fighting, as a share of full speed (people slow down to aim). */
+  aimSlow: number;
   /** Chance per look-around of a jet hop to dodge. */
   dodge: number;
   /** Chance after each shot of a short pause (lets the aim settle, like a person). */
@@ -46,9 +48,9 @@ interface SkillDef {
 }
 
 export const SKILLS: Record<Skill, SkillDef> = {
-  easy: { reaction: 0.9, aimError: 10, lead: 0.25, sight: 150, track: 2.5, strafe: 0.35, dodge: 0.03, pause: 0.5, reach: 65 },
-  normal: { reaction: 0.55, aimError: 6, lead: 0.6, sight: 170, track: 4.5, strafe: 0.7, dodge: 0.1, pause: 0.3, reach: 100 },
-  hard: { reaction: 0.3, aimError: 3, lead: 0.9, sight: 330, track: 8, strafe: 1, dodge: 0.22, pause: 0.12, reach: 180 },
+  easy: { reaction: 0.9, aimError: 10, lead: 0.25, sight: 150, track: 2.5, strafe: 0.35, aimSlow: 0.55, dodge: 0.03, pause: 0.5, reach: 65 },
+  normal: { reaction: 0.55, aimError: 6, lead: 0.6, sight: 170, track: 4.5, strafe: 0.7, aimSlow: 0.7, dodge: 0.06, pause: 0.3, reach: 100 },
+  hard: { reaction: 0.3, aimError: 3, lead: 0.9, sight: 330, track: 8, strafe: 1, aimSlow: 0.85, dodge: 0.18, pause: 0.12, reach: 180 },
 };
 
 /** The distances each weapon is good at, studs: [closest, farthest]. */
@@ -681,9 +683,10 @@ export class Brain {
       const d = to.Magnitude;
       const radial = d > 0.1 ? to.Unit : Vector3.zero;
       const side = radial.Cross(UP);
+      // Change sides now and then, not every moment, so a player can track them.
       if (now > this.strafeUntil) {
         this.strafeSign = math.random() < 0.5 ? -1 : 1;
-        this.strafeUntil = now + 0.5 + math.random() * 1.1;
+        this.strafeUntil = now + 1 + math.random() * 1.4;
       }
       const [lo, hi] = BAND[this.weapon];
       const ideal = math.clamp((lo + hi) / 2, lo + 6, math.min(hi * 0.7, 90));
@@ -779,7 +782,9 @@ export class Brain {
         this.root.CFrame = new CFrame(me).mul(CFrame.Angles(0, turn, 0));
       }
     }
-    this.hum.WalkSpeed = this.def.walkSpeed * (this.hum.FloorMaterial === Enum.Material.Mud ? 0.6 : 1);
+    // Like a player, an animal slows down to aim while it fights (harder on Hard).
+    const aiming = fighting && !this.healing && !this.urgent ? this.skill().aimSlow : 1;
+    this.hum.WalkSpeed = this.def.walkSpeed * aiming * (this.hum.FloorMaterial === Enum.Material.Mud ? 0.6 : 1);
     const move = this.thrusting ? 1 : grounded ? 0 : 3;
     if (this.model.GetAttribute('Move') !== move) this.model.SetAttribute('Move', move);
   }
