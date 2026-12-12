@@ -11,6 +11,7 @@ import type { WeaponId } from 'shared/weapons';
 import type { ZoneCircle, ZoneStage } from 'shared/zone';
 import { forgetColor, stockBodies } from '../game/characters';
 import type { Combat } from '../game/combat';
+import { allow } from '../game/limits';
 import { Brain, SKILL_IDS, type AIWorld, type Skill } from './brain';
 
 /**
@@ -126,7 +127,7 @@ export class AIDirector {
     };
     stockBodies(24);
     remote('AISkill').OnServerEvent.Connect((player, skill) => {
-      if (!SKILL_IDS.includes(skill as Skill)) return;
+      if (!SKILL_IDS.includes(skill as Skill) || !allow(player, 'AISkill', 1, 3)) return;
       player.SetAttribute('AISkill', skill as string);
       this.tallySkill();
     });

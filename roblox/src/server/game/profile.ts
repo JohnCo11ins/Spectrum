@@ -1,45 +1,42 @@
-import { DataStoreService, Players, RunService } from '@rbxts/services';
+import { Players, RunService } from '@rbxts/services';
 import {
   ITEMS, SEASON, SLOTS, challengesFor, cleanProfile, item, levelOf, rollSack, roundXp, slotAttr, tierAt, type Profile, type ProfileView,
 } from 'shared/cosmetics';
 import { matchState, remote } from 'shared/net';
 import { Rng } from 'shared/rng';
+import { allow } from './limits';
+import { SaveStore } from './saves';
 
 /**
  * Each player's cosmetics and progress (plan phase 11): what they own and wear, their XP and
- * level, season rewards, feed sacks and today's challenges. Saved in a data store (in Studio
- * without data store access it lasts the session). What a player wears is published as player
+ * level, season rewards, feed sacks and today's challenges. Saved through SaveStore (./saves.ts):
+ * locked to one server, retried, autosaved and backed up; in Studio it lasts the session. What a player wears is published as player
  * attributes (Cos_hat and so on) so every client can draw it.
  *
  * In Studio every item is unlocked, so the whole catalogue can be tried on while building.
  */
 
-const KEY = (p: Player) => `u${p.UserId}`;
 const today = () => math.floor(os.time() / 86400);
 
 export function startProfiles(): void {
-  const [ok, store] = pcall(() => DataStoreService.GetDataStore('CluckProfile-v1'));
   const profiles = new Map<Player, Profile>();
-  const dirty = new Set<Player>();
   const net = remote('Profile');
+  const saveNote = remote('SaveStatus');
   const reward = remote('Reward');
   const unboxed = remote('Unboxed');
   const rng = new Rng(os.time() % 100000);
   const studio = RunService.IsStudio();
   const state = matchState();
 
-  const save = (p: Player) => {
-    const prof = profiles.get(p);
-    if (!ok || !prof || !dirty.has(p)) return;
-    dirty.delete(p);
-    const [saved, err] = pcall(() => store.SetAsync(KEY(p), prof));
-    if (!saved) warn(`[profile] couldn't save for ${p.Name}: ${err}`);
-  };
-  const touch = (p: Player) => {
-    if (dirty.has(p)) return;
-    dirty.add(p);
-    task.delay(20, () => save(p));
-  };
+  // Same data store as before, so existing progress carries over (old saves are upgraded).
+  const saves = new SaveStore<Profile>({
+    name: 'CluckProfile-v1',
+    label: 'profile',
+    clean: cleanProfile,
+    current: (p) => profiles.get(p),
+    status: (p, s) => saveNote.FireClient(p, s),
+  });
+  const touch = (p: Player) => saves.touch(p);
 
   const view = (p: Player, prof: Profile): ProfileView => {
     const lv = levelOf(prof.xp);
@@ -123,12 +120,7 @@ export function startProfiles(): void {
   };
 
   const load = (p: Player) => {
-    let raw: unknown;
-    if (ok) {
-      const [got, value] = pcall(() => store.GetAsync(KEY(p))[0]);
-      if (got) raw = value;
-    }
-    const prof = cleanProfile(raw);
+    const prof = saves.load(p);
     if (studio) for (const it of ITEMS) if (!prof.owned.includes(it.id)) prof.owned.push(it.id);
     roll(prof);
     if (p.Parent !== Players) return;
@@ -141,17 +133,13 @@ export function startProfiles(): void {
   Players.PlayerAdded.Connect((p) => load(p));
   for (const p of Players.GetPlayers()) task.spawn(load, p);
   Players.PlayerRemoving.Connect((p) => {
-    save(p);
+    saves.leave(p);
     profiles.delete(p);
-    dirty.delete(p);
-  });
-  game.BindToClose(() => {
-    for (const p of Players.GetPlayers()) save(p);
   });
 
   remote('Equip').OnServerEvent.Connect((p, slot, id) => {
     const prof = profiles.get(p);
-    if (!prof || !typeIs(slot, 'string') || !typeIs(id, 'string')) return;
+    if (!prof || !typeIs(slot, 'string') || !typeIs(id, 'string') || !allow(p, 'Equip', 4, 8)) return;
     const it = item(id);
     if (!it || it.slot !== slot || !prof.owned.includes(id)) return;
     prof.equipped[it.slot] = id;
@@ -162,7 +150,7 @@ export function startProfiles(): void {
 
   remote('OpenSack').OnServerEvent.Connect((p) => {
     const prof = profiles.get(p);
-    if (!prof || prof.sacks <= 0) return;
+    if (!prof || prof.sacks <= 0 || !allow(p, 'OpenSack', 1, 2)) return;
     // In Studio everything is owned, so pretend only starters are, to show a real draw.
     const owned = new Set(studio ? ITEMS.filter((i) => i.starter).map((i) => i.id) : prof.owned);
     const got = rollSack(rng, owned);
@@ -179,7 +167,7 @@ export function startProfiles(): void {
   remote('Emote').OnServerEvent.Connect((p, id) => {
     const prof = profiles.get(p);
     const c = p.Character;
-    if (!prof || !c || !typeIs(id, 'string')) return;
+    if (!prof || !c || !typeIs(id, 'string') || !allow(p, 'Emote', 2, 3)) return;
     const it = item(id);
     if (!it || it.slot !== 'emote' || !prof.owned.includes(id)) return;
     const now = os.clock();

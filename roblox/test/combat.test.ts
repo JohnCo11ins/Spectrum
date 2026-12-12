@@ -7,6 +7,7 @@ import {
   newJetHeat,
   JET_REFUEL_DELAY,
   JET_COOL_SHARE,
+  MAX_SPEED,
   plausibleMove,
   simulateSlope,
   updateJet,
@@ -170,6 +171,15 @@ describe('rng', () => {
     const t = WEAPONS.TurnipSeeker;
     for (const id of ANIMAL_IDS) {
       expect(damageTo(ANIMALS[id], t.damageType, t.directDamage + t.splashDamage)).toBeLessThan(ANIMALS[id].health);
+    }
+  });
+});
+
+describe('movement guard and jetpack', () => {
+  it('no jetpack cruise or climb comes near the server speed limit', () => {
+    for (const id of ANIMAL_IDS) {
+      const d = ANIMALS[id];
+      expect(Math.hypot(d.jetCruise, d.jetClimb) * 1.5).toBeLessThan(MAX_SPEED);
     }
   });
 });

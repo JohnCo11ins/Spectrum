@@ -10,6 +10,7 @@ import { EndScreen, Scoreboard } from './ui/boards';
 import { readContext } from './ui/context';
 import { lobbyStatus, startLobby } from './ui/lobby';
 import { News } from './ui/news';
+import { startSaveNote } from './ui/savenote';
 import { Picker } from './ui/picker';
 import { C, guiOf, screen, title } from './ui/style';
 import { Compass, Markers, ScoreBar } from './ui/top';
@@ -48,6 +49,7 @@ export function startHud(): void {
   const picker = new Picker();
   startTouch();
   startLobby();
+  startSaveNote();
 
   const big = title(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0.36, 0), Size: UDim2.fromOffset(700, 50), Text: '' });
   const hint = title(canvas, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -150), Size: UDim2.fromOffset(500, 24), Visible: false, TextColor3: C.cream });

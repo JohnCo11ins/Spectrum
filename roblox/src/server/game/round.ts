@@ -39,6 +39,7 @@ import { MoveGuard } from './guard';
 import { Announcer, serverNow } from './announcer';
 import { Loot } from './loot';
 import { clearBases, dressBases } from '../world/bases';
+import { allow } from './limits';
 import { PLAYLISTS, isPlaylistId, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
@@ -141,13 +142,16 @@ export class Rounds {
       admit: (ai) => this.admit(ai),
       leave: (ai) => this.leaveMatch(ai),
     });
-    remote('Ready').OnServerEvent.Connect((player) => this.onReady(player));
+    remote('Ready').OnServerEvent.Connect((player) => {
+      if (allow(player, 'Ready', 2)) this.onReady(player);
+    });
     remote('Vote').OnServerEvent.Connect((player, playlist) => {
-      if (!isPlaylistId(playlist)) return;
+      if (!isPlaylistId(playlist) || !allow(player, 'Vote', 2, 4)) return;
       player.SetAttribute('Playlist', playlist);
       this.publishVotes();
     });
     remote('ChooseAnimal').OnServerEvent.Connect((player, animal) => {
+      if (!allow(player, 'ChooseAnimal', 4, 6)) return;
       for (const id of ANIMAL_IDS) if (id === animal) player.SetAttribute('Animal', id);
     });
     Players.PlayerAdded.Connect((p) => this.onJoin(p));

@@ -19,6 +19,7 @@ import {
 import { Breakables } from './breakables';
 import { animalOf } from './characters';
 import { LagComp } from './lagcomp';
+import { allow, finiteVector } from './limits';
 import { AIRemoving, asFighter, bodies, asPlayer, fighterFromCharacter, fighterFromPart, fighters, isAI, type AIPlayer, type Fighter } from 'shared/roster';
 
 /**
@@ -106,14 +107,17 @@ export class Combat {
   );
 
   constructor(private readonly rules: CombatRules) {
-    remote('Fire').OnServerEvent.Connect((player, weapon, origin, direction) =>
-      this.onFire(asFighter(player), weapon, origin, direction),
-    );
+    remote('Fire').OnServerEvent.Connect((player, weapon, origin, direction) => {
+      // The fastest weapon fires about 12 times a second; anything far past that is junk.
+      if (allow(player, 'Fire', 30, 40)) this.onFire(asFighter(player), weapon, origin, direction);
+    });
     remote('Reload').OnServerEvent.Connect((player, weapon) => {
-      if (isWeaponId(weapon)) this.reload(asFighter(player), weapon);
+      if (isWeaponId(weapon) && allow(player, 'Reload', 4)) this.reload(asFighter(player), weapon);
     });
     remote('Loadout').OnServerEvent.Connect((player, a, b) => {
-      if (!isWeaponId(a) || !isWeaponId(b) || a === b) return;
+      if (!isWeaponId(a) || !isWeaponId(b) || a === b || !allow(player, 'Loadout', 1, 3)) return;
+      // Sending the same loadout again must not refill ammo.
+      if (player.GetAttribute('Loadout') === `${a},${b}`) return;
       player.SetAttribute('Loadout', `${a},${b}`);
       if (this.rules.rearmNow(player)) this.rearm(asFighter(player));
     });
@@ -211,6 +215,7 @@ export class Combat {
 
   private onFire(player: Fighter, weapon: unknown, origin: unknown, direction: unknown): void {
     if (!isWeaponId(weapon) || !typeIs(origin, 'Vector3') || !typeIs(direction, 'Vector3')) return;
+    if (!finiteVector(origin) || !finiteVector(direction)) return;
     const id = weapon;
     const def = WEAPONS[id];
     const a = this.arsenals.get(player);

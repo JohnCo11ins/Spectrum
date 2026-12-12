@@ -54,6 +54,7 @@ export const REMOTES = [
   'Reward',
   'Emote',
   'AISkill',
+  'SaveStatus',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 
