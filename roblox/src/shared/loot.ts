@@ -30,6 +30,9 @@ export const PICKUP_RADIUS = 6;
 /** Seconds into the round of the first supply drop, then between drops. */
 export const DROP_FIRST = 60;
 export const DROP_EVERY = 75;
+/** Once the twister is down to its last circles (stage 3 on), drops come this often (item 52). */
+export const DROP_LATE = 35;
+export const DROP_LATE_STAGE = 3;
 /** How fast a supply drop floats down under its parachute, studs a second. */
 export const DROP_FALL = 14;
 

@@ -1,17 +1,19 @@
-import type { ModeId } from './modes';
+import type { ModeDef, ModeId } from './modes';
 
 /**
  * Playlists players vote for in the lobby menu (plan 9.17). The next round's mode comes from the
  * playlist with the most votes among the players in the server; ties and no votes play
  * everything in turn.
  */
-export type PlaylistId = 'everything' | 'teams' | 'solo' | 'storm' | 'war' | 'heist';
+export type PlaylistId = 'everything' | 'teams' | 'solo' | 'storm' | 'war' | 'heist' | 'quick';
 
 export interface Playlist {
   id: PlaylistId;
   name: string;
   blurb: string;
   modes: ModeId[];
+  /** Quick matches: half the score to win and five minutes on the clock (see `shortened`). */
+  short?: boolean;
 }
 
 export const PLAYLISTS: Playlist[] = [
@@ -21,7 +23,21 @@ export const PLAYLISTS: Playlist[] = [
   { id: 'storm', name: 'Twister Season', blurb: 'Battle royale, over and over.', modes: ['battle_royale', 'royale_teams'] },
   { id: 'war', name: 'Barnyard War', blurb: '32 against 32 battle royale, over and over.', modes: ['royale_teams'] },
   { id: 'heist', name: 'Egg Heists', blurb: 'Golden Egg Heist and King of the Haystack.', modes: ['capture_the_flag', 'king_of_the_hill'] },
+  // Launch phase 5, item 56: for players with only a few minutes.
+  { id: 'quick', name: 'Quick Matches', blurb: 'Five-minute pen fights, brawls and haystacks.', modes: ['team_4v4', 'free_for_all', 'king_of_the_hill'], short: true },
 ];
+
+/** Seconds on the clock in a quick match. */
+export const SHORT_TIME = 300;
+
+/** A mode cut down for the Quick Matches playlist: half the score to win, five minutes long. */
+export function shortened(mode: ModeDef): ModeDef {
+  const limit = math.max(1, math.ceil(mode.scoreLimit / 2));
+  let tagline = mode.tagline;
+  if (mode.objective === 'knockouts') tagline = mode.teams > 0 ? `Quick match. First team to ${limit} knockouts.` : `Quick match. First to ${limit} knockouts.`;
+  else if (mode.objective === 'hill') tagline = `Quick match. Hold the haystack alone: first to ${limit} points.`;
+  return { ...mode, scoreLimit: mode.scoreLimit > 0 ? limit : 0, timeLimit: math.min(mode.timeLimit, SHORT_TIME), tagline };
+}
 
 export function isPlaylistId(v: unknown): v is PlaylistId {
   return PLAYLISTS.some((p) => p.id === v);

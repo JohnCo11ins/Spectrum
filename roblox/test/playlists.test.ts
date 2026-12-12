@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODES } from '../src/shared/modes';
-import { PLAYLISTS, tally, winningPlaylist } from '../src/shared/playlists';
+import { PLAYLISTS, SHORT_TIME, shortened, tally, winningPlaylist } from '../src/shared/playlists';
 
 describe('playlists', () => {
   it('only name real modes', () => {
@@ -14,6 +14,16 @@ describe('playlists', () => {
     expect(winningPlaylist([])).toBe('everything');
     expect(winningPlaylist(['storm', 'storm', 'teams'])).toBe('storm');
     expect(winningPlaylist(['storm', 'teams'])).toBe('everything');
+  });
+
+  it('quick matches halve the score to win and run five minutes', () => {
+    const q = shortened(MODES.team_4v4);
+    expect(q.scoreLimit).toBe(25);
+    expect(q.timeLimit).toBe(SHORT_TIME);
+    expect(q.tagline).toContain('25');
+    expect(shortened(MODES.free_for_all).scoreLimit).toBe(13);
+    expect(MODES.team_4v4.scoreLimit).toBe(50);
+    expect(PLAYLISTS.find((p) => p.id === 'quick')!.short).toBe(true);
   });
 
   it('tallies votes for the lobby', () => {

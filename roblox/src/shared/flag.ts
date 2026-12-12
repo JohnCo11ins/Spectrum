@@ -10,9 +10,15 @@ export const FLAG_RETURN_SECONDS = 20;
  * they take EGG_GUARD_SHARE of the damage (QA, Dec 2026: carriers fell within 0 to 6 seconds,
  * nearly always beside the egg, and no match scored). Attribute on the carrier: server clock.
  */
-export const EGG_GUARD_SECONDS = 3;
+export const EGG_GUARD_SECONDS = 4;
 export const EGG_GUARD_SHARE = 0.5;
 export const EGG_GUARD_ATTR = 'EggGuardUntil';
+/**
+ * Carrying an egg makes an animal a little quicker on foot (launch phase 5, item 5: in QA no
+ * carrier made it home). Attribute on the carrier while they hold it.
+ */
+export const CARRIER_SPEED = 1.15;
+export const CARRYING_ATTR = 'CarryingEgg';
 export const FLAG_TOUCH_RADIUS = 7;
 /**
  * Scoring counts anywhere on your egg's stage (its top is about 9 studs across from the middle),

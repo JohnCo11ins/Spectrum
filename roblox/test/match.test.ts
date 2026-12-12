@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COUNTDOWN_SECONDS, Match, NO_TEAM } from '../src/shared/match';
+import { COUNTDOWN_SECONDS, Match, NO_TEAM, OVERTIME_SECONDS } from '../src/shared/match';
 import { MODE_IDS, MODES } from '../src/shared/modes';
 
 function live(mode: (typeof MODE_IDS)[number], players: number): Match {
@@ -126,8 +126,35 @@ describe('match', () => {
     expect(m.winnerPlayer).toBe(1);
     const d = live('free_for_all', 2);
     d.tick(MODES.free_for_all.timeLimit);
+    // Tied at time: sudden death first, then a draw if nobody scores.
+    expect(d.phase).toBe('live');
+    expect(d.overtime).toBe(true);
+    d.tick(OVERTIME_SECONDS);
+    expect(d.phase).toBe('ended');
     expect(d.winnerPlayer).toBe(-1);
     expect(d.winnerTeam).toBe(NO_TEAM);
+  });
+
+  it('a tie at time goes to sudden death, and the next point wins', () => {
+    const m = live('capture_the_flag', 4);
+    m.addTeamScore(0, 1, 1);
+    m.addTeamScore(1, 1, 2);
+    const ev = m.tick(MODES.capture_the_flag.timeLimit);
+    expect(ev).toContainEqual({ kind: 'overtime' });
+    expect(m.phase).toBe('live');
+    expect(m.timeLeft).toBe(OVERTIME_SECONDS);
+    m.addTeamScore(1, 1, 2);
+    expect(m.phase).toBe('ended');
+    expect(m.winnerTeam).toBe(1);
+    // Not tied at time: no sudden death.
+    const n = live('team_4v4', 8);
+    n.addTeamScore(0, 1);
+    n.tick(MODES.team_4v4.timeLimit);
+    expect(n.phase).toBe('ended');
+    // Survival modes never go to sudden death.
+    const r = live('battle_royale', 3);
+    r.tick(MODES.battle_royale.timeLimit);
+    expect(r.phase).toBe('ended');
   });
 
   it('battle royale eliminates, places, and crowns the last animal standing', () => {

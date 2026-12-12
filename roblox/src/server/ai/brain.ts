@@ -1,7 +1,7 @@
 import { CollectionService, PathfindingService, RunService, Workspace } from '@rbxts/services';
 import { arcDirection, leadPoint } from 'shared/aim';
 import { ANIMALS, type AnimalDef } from 'shared/animals';
-import { type Egg } from 'shared/flag';
+import { CARRIER_SPEED, CARRYING_ATTR, type Egg } from 'shared/flag';
 import { HILL_RADIUS } from 'shared/hill';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
 import type { Phase } from 'shared/match';
@@ -50,7 +50,9 @@ interface SkillDef {
 }
 
 export const SKILLS: Record<Skill, SkillDef> = {
-  easy: { reaction: 0.9, aimError: 10, lead: 0.25, sight: 150, track: 2.5, strafe: 0.35, aimSlow: 0.55, dodge: 0.03, pause: 0.5, reach: 65 },
+  // Slower to react, wider of the mark and less far-sighted than it was (launch phase 5, item 66):
+  // new players on Easy should win most fights.
+  easy: { reaction: 1.15, aimError: 14, lead: 0.15, sight: 130, track: 2, strafe: 0.3, aimSlow: 0.5, dodge: 0, pause: 0.6, reach: 55 },
   normal: { reaction: 0.55, aimError: 6, lead: 0.6, sight: 170, track: 4.5, strafe: 0.7, aimSlow: 0.7, dodge: 0.06, pause: 0.3, reach: 100 },
   hard: { reaction: 0.3, aimError: 3, lead: 0.9, sight: 330, track: 8, strafe: 1, aimSlow: 0.85, dodge: 0.18, pause: 0.12, reach: 180 },
 };
@@ -66,7 +68,7 @@ const BAND: Record<WeaponId, [number, number]> = {
   BigThump: [26, 100],
   ChiliSizzler: [0, 140],
   SunflowerPip: [0, 260],
-  BeeZapper: [0, 20],
+  BeeZapper: [0, 28],
   PatchCan: [0, 30],
   Haybaler: [0, 45],
 };
@@ -79,7 +81,7 @@ const BAND: Record<WeaponId, [number, number]> = {
 const SWEET: Partial<Record<WeaponId, [number, number]>> = {
   PeaRailgun: [110, 700],
   PumpkinLobber: [22, 62],
-  BeeZapper: [0, 18],
+  BeeZapper: [0, 26],
 };
 
 /** What the round tells every AI animal. */
@@ -96,6 +98,12 @@ export interface AIWorld {
   zone: () => ZoneCircle | undefined;
   zoneNext: () => ZoneStage | undefined;
   skill: () => Skill;
+  /**
+   * How well the people are doing against the AI this match, as a factor on every AI animal's
+   * knack (director.ts, launch phase 5, item 67): under 1 when people are being beaten, over 1
+   * when they are winning easily.
+   */
+  ease: () => number;
 }
 
 /** Pathfinding runs off the main thread; at most this many at once across all AI animals. */
@@ -188,6 +196,15 @@ export class Brain {
   private checkAt = 0;
   private checkPos: Vector3;
   private stuck = 0;
+  /** Seconds in a row it has hardly moved while trying to; logged once at 10 (item 72). */
+  private stuckFor = 0;
+  /** Carrying the enemy's golden egg home (it jets when it can, item 63). */
+  private carrying = false;
+  /** Low on health: where it is taking cover, and until when (item 69). */
+  private cover?: Vector3;
+  private hideUntil = 0;
+  /** The last hit it noticed, to react to one from behind (item 70). */
+  private hitAt = 0;
 
   target?: Fighter;
   private healing = false;
@@ -266,6 +283,11 @@ export class Brain {
     return SKILLS[this.world.skill()];
   }
 
+  /** This animal's knack, eased to how the people in the match are doing. */
+  private k(): number {
+    return this.knack * this.world.ease();
+  }
+
   step(dt: number, now: number): void {
     if (!this.alive()) return;
     const live = this.world.phase() === 'live';
@@ -338,7 +360,7 @@ export class Brain {
   private look(now: number): void {
     const me = this.root.Position;
     const sk = this.skill();
-    const sight = sk.sight * this.knack;
+    const sight = sk.sight * this.k();
     const myTeam = this.world.teamOf(this.ai);
     const attackerId = this.ai.GetAttribute('LastAttacker');
     const attackedAt = this.ai.GetAttribute('LastAttackedAt');
@@ -407,6 +429,23 @@ export class Brain {
       }
     }
     if (!this.target) this.healing = false;
+
+    // Shot from behind (launch phase 5, item 70): a new hit from an enemy it wasn't facing makes
+    // it hop aside and turn at once, rather than finish what it was doing first.
+    if (recentlyHit && typeIs(attackedAt, 'number') && attackedAt !== this.hitAt) {
+      this.hitAt = attackedAt;
+      const by = best?.f.UserId === attackerId ? best : undefined;
+      if (by) {
+        const to = flat(by.at.sub(me));
+        const facing = flat(this.root.CFrame.LookVector);
+        if (to.Magnitude > 0.1 && facing.Magnitude > 0.1 && to.Unit.Dot(facing.Unit) < 0.2) {
+          if (this.energy > this.def.jetEnergy * 0.3) this.jetHold = math.max(this.jetHold, 0.3);
+          this.strafeSign = -this.strafeSign;
+          this.strafeUntil = now + 1;
+          this.targetSince = math.min(this.targetSince, now - sk.reaction * 0.4);
+        }
+      }
+    }
 
     this.pickWeapon();
     // A quick jet hop now and then mid-fight, harder to hit.
@@ -506,6 +545,7 @@ export class Brain {
     const me = this.root.Position;
     const hp = this.hum.Health / math.max(this.hum.MaxHealth, 1);
     const myTeam = this.world.teamOf(this.ai);
+    this.carrying = false;
 
     // The twister comes first: get inside the circle it is closing to.
     const zone = this.world.zone();
@@ -526,6 +566,7 @@ export class Brain {
       if (mine && theirs) {
         // Carrying their egg: run it home.
         if (theirs.status === 'carried' && theirs.carrier === this.ai.UserId) {
+          this.carrying = true;
           this.setGoal(new Vector3(mine.homeX, mine.homeY, mine.homeZ), 3, true);
           return;
         }
@@ -548,10 +589,17 @@ export class Brain {
         if (this.role === 'attack' || this.ai.UserId % 2 === 0) {
           if (theirs.status !== 'carried') this.setGoal(new Vector3(theirs.x, theirs.y, theirs.z), 3, hp > 0.4);
           else {
-            // A teammate has it: escort them home.
+            // A teammate has it: escort them home as a group, a little ahead and to either side,
+            // between the carrier and whatever is waiting on the way (launch phase 5, item 64).
             const carrier = this.world.others().find((f) => f.UserId === theirs.carrier);
             const r = rootOf(carrier);
-            this.setGoal(r ? r.Position : new Vector3(mine.homeX, mine.homeY, mine.homeZ), 12);
+            const home = new Vector3(mine.homeX, mine.homeY, mine.homeZ);
+            if (r) {
+              const way = flat(home.sub(r.Position));
+              const ahead = way.Magnitude > 1 ? way.Unit : Vector3.zero;
+              const side = ahead.Cross(UP).mul(((this.ai.UserId % 3) - 1) * 11);
+              this.setGoal(r.Position.add(ahead.mul(way.Magnitude > 30 ? 14 : 4)).add(side), 6);
+            } else this.setGoal(home, 12);
           }
           return;
         }
@@ -584,6 +632,11 @@ export class Brain {
       }
     }
 
+    // Nearly out with someone shooting: break off and get behind something until health comes
+    // back (launch phase 5, item 69), rather than trading shots to the end. Not on the haystack,
+    // which only counts while you stand on it.
+    if (mode.objective !== 'hill' && this.takeCover(now, hp)) return;
+
     // Hurt, nobody in sight: a feed sack if one is near.
     if (hp < 0.6 && !this.target) {
       const sack = this.nearestLoot(me, 140, (kind) => kind === 'sack');
@@ -612,7 +665,12 @@ export class Brain {
     // Battle royale is about outlasting: they fight what they meet rather than hunt it down.
     const hunt = this.nearestEnemy(me, looting ? 0 : mode.objective === 'survival' ? 90 : 900);
     if (hunt && this.safe(hunt.X, hunt.Z, 0.95)) {
-      this.setGoal(hunt, 20);
+      // Each comes at it from its own side (launch phase 5, item 68): a pack heading for one
+      // enemy fans out to flank instead of all piling onto the same spot.
+      const to = flat(hunt.sub(me));
+      const lane = ((this.ai.UserId % 5) - 2) * 14;
+      const flank = to.Magnitude > 40 && lane !== 0 ? to.Unit.Cross(UP).mul(lane) : Vector3.zero;
+      this.setGoal(hunt.add(flank), 20);
       return;
     }
     // Battle royale: on reaching a spot, hold it a while and watch (others come to them).
@@ -631,6 +689,41 @@ export class Brain {
       this.wanderUntil = now + 14 + math.random() * 12;
     }
     this.setGoal(this.wander, 8);
+  }
+
+  /**
+   * Low on health with an enemy about: pick a spot the enemy can't see (a raycast from them to
+   * it hits something that isn't an animal) and stay there until health is back to 75% or a few
+   * seconds pass with nobody about. Returns whether it is hiding.
+   */
+  private takeCover(now: number, hp: number): boolean {
+    if (this.carrying) return false;
+    const threat = this.lastSeen !== undefined && now - this.seenAt < 4 ? this.lastSeen : undefined;
+    if (this.cover && now < this.hideUntil && hp < 0.75) {
+      this.setGoal(this.cover, 3);
+      return true;
+    }
+    this.cover = undefined;
+    if (!threat || hp >= math.max(this.temper.flee, 0.3)) return false;
+    const me = this.root.Position;
+    const away = flat(me.sub(threat));
+    const back = away.Magnitude > 0.1 ? away.Unit : flat(this.root.CFrame.LookVector).mul(-1);
+    const eye = threat.add(new Vector3(0, 2, 0));
+    let pick: Vector3 | undefined;
+    for (let i = 0; i < 8 && !pick; i++) {
+      // Fan out behind it, away from the threat, 15 to 35 studs off.
+      const a = (i - 3.5) * 0.35;
+      const dir = new CFrame(Vector3.zero, back).mul(CFrame.Angles(0, a, 0)).LookVector;
+      const at = me.add(dir.mul(15 + math.random() * 20));
+      if (!this.safe(at.X, at.Z, 0.9)) continue;
+      const spot = this.spot(at.X, at.Z);
+      const hit = Workspace.Raycast(eye, spot.add(new Vector3(0, 0.5, 0)).sub(eye), this.params);
+      if (hit && fighterFromPart(hit.Instance) === undefined && hit.Position.sub(spot).Magnitude > 4) pick = spot;
+    }
+    this.cover = pick ?? this.spot(me.X + back.X * 30, me.Z + back.Z * 30);
+    this.hideUntil = now + 6 + math.random() * 3;
+    this.setGoal(this.cover, 3);
+    return true;
   }
 
   /** The middle of the nearest few teammates (within 200 studs), if any. */
@@ -794,7 +887,8 @@ export class Brain {
       // Back off when nearly out (how soon depends on its character).
       if (hp < this.temper.flee && this.world.mode().objective !== 'hill') push = -1;
       const fight = radial.mul(push).add(side.mul(this.strafeSign * sk.strafe));
-      if (dir && this.urgent) dir = dir.add(side.mul(this.strafeSign * sk.strafe * 0.4));
+      const hiding = this.cover !== undefined && now < this.hideUntil;
+      if (dir && (this.urgent || hiding)) dir = dir.add(side.mul(this.strafeSign * sk.strafe * 0.4));
       else if (dir && push >= 0) dir = fight.add(dir.mul(0.35));
       else dir = fight;
     } else if (!dir && this.goal && this.world.mode().objective === 'hill' && live) {
@@ -813,6 +907,13 @@ export class Brain {
       if (now - this.checkAt > 1) {
         const moved = flat(me.sub(this.checkPos)).Magnitude;
         this.stuck = moved < 2.5 ? this.stuck + 1 : 0;
+        // Pinned for 10 seconds despite every trick: say where, so the spot on the map can be
+        // fixed (launch phase 5, item 72). Once per pinning.
+        this.stuckFor = moved < 2.5 ? this.stuckFor + 1 : 0;
+        if (this.stuckFor === 10) {
+          const plan = this.world.plan();
+          warn(`[ai-stuck] ${this.ai.DisplayName} stuck 10s at ${math.floor(me.X)}, ${math.floor(me.Y)}, ${math.floor(me.Z)} on ${plan?.name ?? '?'} (seed ${plan?.seed ?? '?'}), heading for ${this.goal ? `${math.floor(this.goal.X)}, ${math.floor(this.goal.Z)}` : '-'}`);
+        }
         this.checkAt = now;
         this.checkPos = me;
         if (this.stuck === 1) this.hum.Jump = true;
@@ -842,6 +943,7 @@ export class Brain {
       this.checkAt = now;
       this.checkPos = me;
       this.stuck = 0;
+      this.stuckFor = 0;
     }
 
     // Jetpack: held hops, up to a goal well above us, and a cushion when dropping from the plane.
@@ -851,6 +953,10 @@ export class Brain {
     if (this.goal && live) {
       const rise = this.goal.Y - me.Y;
       if (rise > 10 && flat(this.goal.sub(me)).Magnitude < 50) wantJet = true;
+      // Carrying the egg: jet for home in long hops whenever the tank allows (launch phase 5,
+      // item 63), walking the last stretch into the barn.
+      if (this.carrying && flat(this.goal.sub(me)).Magnitude > 45 && !this.heat.overheated && (this.thrusting ? this.energy > this.def.jetEnergy * 0.15 : this.energy > this.def.jetEnergy * 0.6))
+        wantJet = true;
     }
     if (!grounded && v.Y < -70) {
       const below = Workspace.Raycast(me, new Vector3(0, -(math.abs(v.Y) * 0.45 + 10), 0), this.params);
@@ -887,7 +993,8 @@ export class Brain {
     }
     // Like a player, an animal slows down to aim while it fights (harder on Hard).
     const aiming = fighting && !this.healing && !this.urgent ? this.skill().aimSlow : 1;
-    this.hum.WalkSpeed = this.def.walkSpeed * aiming * (this.hum.FloorMaterial === Enum.Material.Mud ? 0.6 : 1);
+    const carrier = this.ai.GetAttribute(CARRYING_ATTR) === true ? CARRIER_SPEED : 1;
+    this.hum.WalkSpeed = this.def.walkSpeed * aiming * carrier * (this.hum.FloorMaterial === Enum.Material.Mud ? 0.6 : 1);
     const move = this.thrusting ? 1 : grounded ? 0 : 3;
     if (this.model.GetAttribute('Move') !== move) this.model.SetAttribute('Move', move);
   }
@@ -912,7 +1019,7 @@ export class Brain {
         { x: at.X, y: at.Y, z: at.Z },
         { x: vel.X, y: vel.Y * 0.5, z: vel.Z },
         speed,
-        sk.lead * math.min(this.knack, 1),
+        sk.lead * math.min(this.k(), 1),
       );
       const aimAt = new Vector3(lead.x, lead.y, lead.z);
       const g = def.mode === 'projectile' ? GRAVITY * def.gravityScale : 0;
@@ -923,7 +1030,7 @@ export class Brain {
       if (now > this.errAt) {
         this.errAt = now + 0.25 + math.random() * 0.35;
         const moving = math.clamp(flat(vel).Magnitude / 40, 0, 1.5) + math.clamp(flat(this.root.AssemblyLinearVelocity).Magnitude / 60, 0, 0.6);
-        const spread = math.rad(sk.aimError / this.knack) * (1 + moving);
+        const spread = math.rad(sk.aimError / this.k()) * (1 + moving);
         this.errYaw = (math.random() + math.random() - 1) * spread;
         this.errPitch = (math.random() + math.random() - 1) * spread * 0.6;
       }
@@ -933,7 +1040,7 @@ export class Brain {
       want = ahead.Magnitude > 0.1 ? ahead.Unit : this.aim;
     }
     // Swing the aim toward where it wants to point, not instantly.
-    const k = 1 - math.exp(-sk.track * this.knack * dt);
+    const k = 1 - math.exp(-sk.track * this.k() * dt);
     const turned = this.aim.Lerp(want, k);
     this.aim = turned.Magnitude > 0.01 ? turned.Unit : want;
     const pitch = math.asin(math.clamp(this.aim.Y, -1, 1));
@@ -941,7 +1048,7 @@ export class Brain {
     if (!typeIs(last, 'number') || math.abs(last - pitch) > 0.03) this.model.SetAttribute('AimPitch', math.floor(pitch * 100) / 100);
 
     if (!seen || !r || outOfReach) return;
-    if (now - this.targetSince < sk.reaction / this.knack) return;
+    if (now - this.targetSince < sk.reaction / this.k()) return;
     if (now < this.pauseUntil) return;
     const arsenal = this.world.combat.arsenal(this.ai, this.weapon);
     if (!arsenal || !arsenal.ready || arsenal.reloading === this.weapon) return;
@@ -955,7 +1062,7 @@ export class Brain {
     if (d > hi * 1.4) return;
     // Like a person: no long-range sniping on lower levels (the rail gun excepted), and while
     // still dropping from the crop-duster, eyes on the landing, not on fighting.
-    if (d > sk.reach * this.knack && this.weapon !== 'PeaRailgun') return;
+    if (d > sk.reach * this.k() && this.weapon !== 'PeaRailgun') return;
     if (this.root.AssemblyLinearVelocity.Y < -40 && !this.grounded()) return;
     // Battle royale's first minute is for looting: only fight back or up close.
     const attacked = this.ai.GetAttribute('LastAttacker') === target!.UserId;

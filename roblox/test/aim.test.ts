@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arcDirection, interceptTime, leadPoint } from '../src/shared/aim';
+import { aiEase, arcDirection, EASE_MAX, EASE_MIN, interceptTime, leadPoint } from '../src/shared/aim';
 
 describe('AI aiming', () => {
   it('meets a target running across the line of fire', () => {
@@ -31,5 +31,16 @@ describe('AI aiming', () => {
     const y = speed * d.y * t - 0.5 * g * t * t;
     expect(y).toBeCloseTo(to.y, 3);
     expect(arcDirection({ x: 0, y: 0, z: 0 }, { x: 5000, y: 0, z: 0 }, speed, g)).toBeUndefined();
+  });
+});
+
+describe('AI difficulty that follows the players', () => {
+  it('stays put early, eases off when people lose, and sharpens when they win easily', () => {
+    expect(aiEase(1, 3)).toBe(1);
+    expect(aiEase(5, 5)).toBeCloseTo(1);
+    expect(aiEase(2, 10)).toBeLessThan(1);
+    expect(aiEase(0, 40)).toBe(EASE_MIN);
+    expect(aiEase(12, 3)).toBeGreaterThan(1);
+    expect(aiEase(40, 0)).toBe(EASE_MAX);
   });
 });

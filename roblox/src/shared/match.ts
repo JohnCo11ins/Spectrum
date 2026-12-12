@@ -9,6 +9,19 @@ export type Phase = 'waiting' | 'countdown' | 'live' | 'ended';
 
 export const COUNTDOWN_SECONDS = 10;
 
+/**
+ * Sudden death (launch phase 5, item 51): a scoring match tied for the lead when time runs out
+ * goes on for up to this long, and the next point wins it. Still tied after that: a draw.
+ */
+export const OVERTIME_SECONDS = 120;
+
+/**
+ * Spawn protection (item 60): for this long after spawning an animal takes no damage, or until
+ * it fires. Attribute on the character: the server time (GetServerTimeNow) it lasts until.
+ */
+export const SPAWN_SHIELD_SECONDS = 2.5;
+export const SHIELD_ATTR = 'ShieldUntil';
+
 /** Team index for every-animal-for-itself modes. */
 export const NO_TEAM = -1;
 
@@ -32,6 +45,7 @@ export type MatchEvent =
   | { kind: 'respawn'; player: number }
   | { kind: 'eliminated'; player: number; place: number }
   | { kind: 'score'; team: number; player: number; total: number }
+  | { kind: 'overtime' }
   | { kind: 'end'; winnerTeam: number; winnerPlayer: number };
 
 export class Match {
@@ -43,6 +57,8 @@ export class Match {
   private events: MatchEvent[] = [];
   winnerTeam = NO_TEAM;
   winnerPlayer = -1;
+  /** In sudden death: the next point wins. */
+  overtime = false;
 
   constructor(readonly mode: ModeDef) {
     for (let t = 0; t < mode.teams; t++) this.teamScores.push(0);
@@ -138,7 +154,13 @@ export class Match {
           }
         }
       }
-      if (this.timeLeft <= 0) this.finish();
+      if (this.timeLeft <= 0) {
+        if (!this.overtime && this.tiedForTheLead()) {
+          this.overtime = true;
+          this.timeLeft = OVERTIME_SECONDS;
+          this.events.push({ kind: 'overtime' });
+        } else this.finish();
+      }
     }
     return this.drain();
   }
@@ -168,6 +190,17 @@ export class Match {
     return this.drain();
   }
 
+  /** A scoring mode whose top two (teams, or players) are level. */
+  tiedForTheLead(): boolean {
+    if (this.mode.objective === 'survival') return false;
+    const scores: number[] = [];
+    if (this.mode.teams > 0) for (const s of this.teamScores) scores.push(s);
+    else for (const [, p] of this.players) scores.push(p.score);
+    if (scores.size() < 2) return false;
+    scores.sort((a, b) => a > b);
+    return scores[0] === scores[1];
+  }
+
   /** Objective points for a team (hill time, captures). `by` is the scoring player, or -1. */
   addTeamScore(team: number, points: number, by = -1): void {
     if (this.phase !== 'live' || team < 0 || team >= this.mode.teams) return;
@@ -176,6 +209,7 @@ export class Match {
     if (p) p.score += points;
     this.events.push({ kind: 'score', team, player: by, total: this.teamScores[team] });
     if (this.mode.scoreLimit > 0 && this.teamScores[team] >= this.mode.scoreLimit) this.finish();
+    else if (this.overtime && !this.tiedForTheLead()) this.finish();
   }
 
   /** Objective points for one player (every-animal-for-itself modes). */
@@ -184,6 +218,7 @@ export class Match {
     p.score += points;
     this.events.push({ kind: 'score', team: NO_TEAM, player: p.id, total: p.score });
     if (this.mode.scoreLimit > 0 && p.score >= this.mode.scoreLimit) this.finish();
+    else if (this.overtime && !this.tiedForTheLead()) this.finish();
   }
 
   /** Take the pending events. */
@@ -209,6 +244,7 @@ export class Match {
       p.place = 0;
     }
     for (let t = 0; t < this.teamScores.size(); t++) this.teamScores[t] = 0;
+    this.overtime = false;
     this.setPhase('live', this.mode.timeLimit);
   }
 

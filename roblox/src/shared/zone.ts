@@ -69,9 +69,25 @@ export function startZone(half: number, stages: ZoneStage[]): ZoneCircle {
   };
 }
 
+/**
+ * After the last circle has held FINAL_HOLD seconds, a match still running is hurried along
+ * (launch phase 5, item 53): the circle keeps shrinking to nothing and the twister hits harder
+ * every second.
+ */
+export const FINAL_HOLD = 45;
+export const OVERTIME_SHRINK = 0.5;
+export const OVERTIME_DPS_GROWTH = 1;
+
 /** Move the circle on by `dt` seconds. */
 export function stepZone(c: ZoneCircle, stages: ZoneStage[], dt: number, half: number): ZoneCircle {
-  if (c.stage >= stages.size()) return c;
+  if (c.stage >= stages.size()) {
+    // Fully closed: `timer` counts the seconds since, below zero.
+    const timer = c.timer - dt;
+    const over = math.max(0, -timer - FINAL_HOLD);
+    if (over <= 0) return { ...c, timer };
+    const step = math.min(dt, over);
+    return { ...c, timer, radius: math.max(0, c.radius - OVERTIME_SHRINK * step), dps: c.dps + OVERTIME_DPS_GROWTH * step };
+  }
   const timer = c.timer - dt;
   const target = stages[c.stage];
   if (!c.closing) {

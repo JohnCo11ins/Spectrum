@@ -25,6 +25,7 @@ import { startBinds } from './binds';
 import { startCinema } from './cinema';
 import { startLocker } from './ui/locker';
 import { startSfx } from './sfx';
+import { startShield } from './shield';
 import { startRoster } from 'shared/roster';
 
 // Cluckstorm client.
@@ -59,6 +60,7 @@ startPerfHud();
 startPhoto();
 startPropFx();
 startSfx();
+startShield();
 
 // Windmill blades turn locally: smooth, and nothing to replicate. Each "Spin" model pivots on
 // its hub, whose X axis is the axle.

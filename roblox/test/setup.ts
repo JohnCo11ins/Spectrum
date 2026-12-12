@@ -39,6 +39,7 @@ const luauMath = {
   cos: Math.cos,
   atan: Math.atan,
   atan2: Math.atan2,
+  log: Math.log,
   min: Math.min,
   max: Math.max,
   deg: (r: number) => (r * 180) / Math.PI,

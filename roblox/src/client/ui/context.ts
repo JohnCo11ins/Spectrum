@@ -2,6 +2,7 @@ import { GuiService, Players, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { MODES, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState } from 'shared/net';
+import { shortened } from 'shared/playlists';
 
 /** What every HUD piece needs to know each frame, read once. */
 export interface HudContext {
@@ -23,13 +24,15 @@ const state = matchState();
 
 export function readContext(dt: number): HudContext {
   const modeId = state.GetAttribute('mode') as ModeId | undefined;
+  // A quick match plays its mode cut short (shared/playlists.ts).
+  const def = modeId !== undefined ? MODES[modeId] : undefined;
   const character = player.Character;
   const hum = character?.FindFirstChildOfClass('Humanoid');
   const root = character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
   const a = player.GetAttribute('Animal');
   return {
     dt,
-    mode: modeId !== undefined ? MODES[modeId] : undefined,
+    mode: def && state.GetAttribute('short') === true ? shortened(def) : def,
     phase: (state.GetAttribute('phase') as string | undefined) ?? 'waiting',
     timeLeft: (state.GetAttribute('timeLeft') as number | undefined) ?? 0,
     myTeam: (player.GetAttribute('Team') as number | undefined) ?? -1,

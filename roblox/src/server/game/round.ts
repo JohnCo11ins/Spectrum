@@ -7,12 +7,13 @@ import {
   touchEggs,
   type Egg,
   type EggEvent,
+  CARRYING_ATTR,
   EGG_GUARD_ATTR,
   EGG_GUARD_SECONDS,
 } from 'shared/flag';
 import { HILL_CONTESTED, HILL_RADIUS, hillRate, startHill, stepHill, type HillState } from 'shared/hill';
 import { HOME_BARN, type Biome, heightAt, homeBarnFloor, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
-import { COUNTDOWN_SECONDS, Match, NO_TEAM, type MatchEvent } from 'shared/match';
+import { COUNTDOWN_SECONDS, Match, NO_TEAM, SHIELD_ATTR, SPAWN_SHIELD_SECONDS, type MatchEvent } from 'shared/match';
 import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS, TEAM_NAMES } from 'shared/net';
 import { weldArt } from '../world/dress';
@@ -42,7 +43,7 @@ import { clearBases, dressBases } from '../world/bases';
 import { allow } from './limits';
 import { BIG_MODES, avoidBigModes } from 'shared/onboarding';
 import { funnelStep } from './funnel';
-import { PLAYLISTS, isPlaylistId, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
+import { PLAYLISTS, isPlaylistId, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
  * One round after another: pick a mode, grow a new farm from a fresh seed, run the match with
@@ -237,7 +238,13 @@ export class Rounds {
     this.roundSerial++;
     this.again.clear();
     this.state.SetAttribute('again', undefined);
+    this.state.SetAttribute('overtime', undefined);
+    for (const f of fighters()) f.SetAttribute(CARRYING_ATTR, undefined);
     this.mode = MODES[this.chooseMode()];
+    // Quick Matches (launch phase 5, item 56): half the score, five minutes.
+    const short = PLAYLISTS.find((p) => p.id === winningPlaylist(this.votes()))?.short === true;
+    if (short) this.mode = shortened(this.mode);
+    this.state.SetAttribute('short', short);
     // Play-testing alone in Studio: let a match start with one animal.
     if (RunService.IsStudio()) this.mode = { ...this.mode, minPlayers: 1 };
     const fixed = RunService.IsStudio() ? Workspace.GetAttribute('DevSeed') : undefined;
@@ -411,22 +418,21 @@ export class Rounds {
       const x = this.rng.range(-this.plan.half * 0.7, this.plan.half * 0.7);
       const z = this.rng.range(-this.plan.half * 0.7, this.plan.half * 0.7);
       return new Vector3(x, heightAt(this.plan, x, z) + BR_DROP_HEIGHT, z);
-    } else if (team >= 0) {
-      spot = this.rng.pick(this.plan.spawns[team]);
     } else {
-      // Free-for-all: the spawn farthest from every other living animal.
-      let best = this.plan.spawns[0][0];
+      // The spawn farthest from any living enemy, of a few tried: in team modes too, so a team
+      // pushed up to the other's base can't camp the spot their foes come back at (launch
+      // phase 5, item 59). Every other animal counts as an enemy in free-for-all.
+      const list = this.plan.spawns[team >= 0 ? team : 0];
+      let best = list[0];
       let bestD = -1;
       for (let i = 0; i < 6; i++) {
-        const s = this.rng.pick(this.plan.spawns[0]);
+        const s = this.rng.pick(list);
         let nearest = math.huge;
         for (const other of fighters()) {
+          if (other === player || (team >= 0 && this.teamOf(other) === team)) continue;
           const r = other.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-          if (other !== player && r)
-            nearest = math.min(
-              nearest,
-              new Vector2(r.Position.X - s.x, r.Position.Z - s.z).Magnitude,
-            );
+          const h = other.Character?.FindFirstChildOfClass('Humanoid');
+          if (r && h && h.Health > 0) nearest = math.min(nearest, new Vector2(r.Position.X - s.x, r.Position.Z - s.z).Magnitude);
         }
         if (nearest > bestD) {
           best = s;
@@ -482,6 +488,10 @@ export class Rounds {
       if (real) funnelStep(real, 'spawned');
       this.combat.rearm(player);
       player.SetAttribute('SpawnedAt', os.clock());
+      // Spawn protection (item 60): no damage for a moment, shown with a glow; firing ends it.
+      // Not in the battle royales, where everyone drops in at once from the crop-duster.
+      if (this.match.phase === 'live' && this.mode.respawnSeconds >= 0)
+        character.SetAttribute(SHIELD_ATTR, Workspace.GetServerTimeNow() + SPAWN_SHIELD_SECONDS);
       const hum = character.FindFirstChildOfClass('Humanoid');
       hum?.Died.Connect(() => this.onDied(player, serial));
     });
@@ -793,9 +803,12 @@ export class Rounds {
   private handleEggEvents(events: EggEvent[]): void {
     for (const e of events) {
       const who = fighterById(e.player);
+      // Quicker while carrying (item 5): only until the egg is dropped or scored.
+      if (e.kind === 'dropped' || e.kind === 'captured') who?.SetAttribute(CARRYING_ATTR, undefined);
       const name = who ? who.DisplayName : 'The coop';
       if (e.kind === 'taken') {
         who?.SetAttribute(EGG_GUARD_ATTR, os.clock() + EGG_GUARD_SECONDS);
+        who?.SetAttribute(CARRYING_ATTR, true);
         this.broadcast(`${name} grabbed the ${TEAM_NAMES[e.team]} golden egg!`);
         this.news.banner('egg', `${TEAM_NAMES[e.team].upper()} EGG TAKEN!`, e.team);
       }
@@ -908,7 +921,14 @@ export class Rounds {
           p.SetAttribute('Place', e.place);
           this.broadcast(`${p.DisplayName} is out. ${this.match.aliveCount()} left.`);
         }
+      } else if (e.kind === 'overtime') {
+        // Tied at time (launch phase 5, item 51).
+        const what = this.mode.objective === 'flag' ? 'capture' : this.mode.objective === 'hill' ? 'point' : 'knockout';
+        this.state.SetAttribute('overtime', true);
+        this.news.banner('gold', 'SUDDEN DEATH!');
+        this.broadcast(`Tied! Sudden death: the next ${what} wins.`);
       } else if (e.kind === 'end') {
+        this.combat.balance.finish(this.mode.id);
         this.endTimer = END_SCREEN_SECONDS;
         let text = 'Draw!';
         if (e.winnerTeam >= 0) text = `${TEAM_NAMES[e.winnerTeam]} wins!`;

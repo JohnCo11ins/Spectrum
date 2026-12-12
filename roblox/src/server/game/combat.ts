@@ -1,4 +1,7 @@
 import { EGG_GUARD_ATTR, EGG_GUARD_SHARE } from 'shared/flag';
+import { SHIELD_ATTR } from 'shared/match';
+import { tallyDamage, tallyKnockout, tallyShot } from 'shared/balance';
+import { BalanceLog } from './balance';
 import { swapInto } from 'shared/loot';
 import { COMBAT_AT, recoverAmount } from 'shared/recovery';
 import { Players, Workspace } from '@rbxts/services';
@@ -100,6 +103,8 @@ function bump(f: Fighter, key: string, n: number): void {
 }
 
 export class Combat {
+  /** This match's weapon and animal numbers (launch phase 5, item 62). */
+  readonly balance = new BalanceLog();
   private shots: Shot[] = [];
   private readonly lagComp = new LagComp();
   /** Who has hurt each animal lately, by UserId, and when: for assists (launch phase 4, item 79). */
@@ -285,7 +290,12 @@ export class Combat {
 
   private shoot(player: Fighter, def: WeaponDef, origin: Vector3, dir: Vector3): void {
     // Accuracy counts shots meant to hurt (healing ones aren't misses).
-    if (def.heal === undefined) bump(player, 'Shots', 1);
+    if (def.heal === undefined) {
+      bump(player, 'Shots', 1);
+      tallyShot(this.balance.tally, def.id, isAI(player));
+      // Firing ends spawn protection (item 60).
+      if (player.Character?.GetAttribute(SHIELD_ATTR) !== undefined) player.Character.SetAttribute(SHIELD_ATTR, undefined);
+    }
     if (def.mode === 'projectile') {
       const d = spreadDir(dir, def.spread);
       const target = def.homing !== undefined ? this.lockOn(player, def, origin, d) : undefined;
@@ -557,6 +567,9 @@ export class Combat {
     if (!this.rules.canHurt(attacker, victim)) return 0;
     const hum = victim.Character?.FindFirstChildOfClass('Humanoid');
     if (!hum || hum.Health <= 0) return 0;
+    // Just spawned (item 60): nothing gets through until the shield runs out or they fire.
+    const shield = victim.Character?.GetAttribute(SHIELD_ATTR);
+    if (attacker !== victim && typeIs(shield, 'number') && Workspace.GetServerTimeNow() < shield) return 0;
     const before = hum.Health;
     let dmg = damageTo(ANIMALS[animalOf(victim)], def.damageType, amount);
     const guard = victim.GetAttribute(EGG_GUARD_ATTR);
@@ -568,6 +581,8 @@ export class Combat {
       this.rules.splat?.(attacker);
       // For the match result screen (launch phase 4, item 147).
       if (dealt > 0) bump(attacker, 'Damage', dealt);
+      tallyDamage(this.balance.tally, def.id, isAI(attacker), dealt);
+      if (before > 0 && hum.Health <= 0) tallyKnockout(this.balance.tally, def.id, animalOf(attacker), isAI(attacker), animalOf(victim), isAI(victim));
       victim.SetAttribute('LastWeapon', def.id);
       victim.SetAttribute('LastAttacker', attacker.UserId);
       victim.SetAttribute('LastAttackedAt', os.clock());

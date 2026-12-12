@@ -61,6 +61,11 @@ const TIPS = {
       ? 'Downhill! Hold SLIDE to slide and build speed, then jet off the top of the next hill.'
       : `Downhill! Hold ${keyLabel('slide')} to slide and build speed, then jet off the top of the next hill.`,
   cursor: () => `Hold ${keyLabel('cursor')} for the mouse pointer, to click the buttons at the top left mid-match.`,
+  // Leaping from the crop-duster for the first time (launch phase 5, item 54).
+  skydive: () =>
+    inputKind() === 'touch'
+      ? 'You leapt from the plane! Steer with the stick, and hold the jump button just before landing to touch down softly.'
+      : `You leapt from the plane! Steer as you fall, and hold ${keyLabel('jet')} just before landing to touch down softly.`,
 } as const;
 
 export class Coach {
@@ -187,6 +192,8 @@ export class Coach {
       // Steeper than about 14 degrees, and walking down it.
       if (hit && hit.Normal.Y < 0.97 && hit.Normal.Y > 0.5 && ctx.hum.MoveDirection.Dot(new Vector3(hit.Normal.X, 0, hit.Normal.Z).Unit) > 0.5) this.tip('slide');
     }
+    // Falling from the crop-duster (battle royales).
+    if (live && ctx.root && ctx.mode?.objective === 'survival' && ctx.root.AssemblyLinearVelocity.Y < -30 && ctx.hum?.FloorMaterial === Enum.Material.Air) this.tip('skydive');
     // The mouse pointer key, on a keyboard player's second life or later (item 97).
     if (live && kind === 'keys' && this.spawns >= 2) this.tip('cursor');
 

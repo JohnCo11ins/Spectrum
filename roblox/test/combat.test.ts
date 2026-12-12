@@ -1,3 +1,4 @@
+import { mergeTally, newTally, tallyDamage, tallyKnockout, tallyShot } from '../src/shared/balance';
 import { describe, expect, it } from 'vitest';
 import { ANIMALS, ANIMAL_IDS } from '../src/shared/animals';
 import {
@@ -195,5 +196,25 @@ describe('weapon stats card', () => {
       expect(s.rate).toBeGreaterThan(0);
       expect(weaponStatsLine(WEAPONS[id]).length).toBeLessThan(90);
     }
+  });
+});
+
+describe('balance log', () => {
+  it('counts people and AI apart, and adds matches into a day', () => {
+    const t = newTally();
+    tallyShot(t, 'TurnipSeeker', true);
+    tallyShot(t, 'TurnipSeeker', false);
+    tallyDamage(t, 'TurnipSeeker', false, 40.4);
+    tallyKnockout(t, 'TurnipSeeker', 'Cow', false, 'Chicken', true);
+    expect(t.weapons['TurnipSeeker'].shots).toBe(1);
+    expect(t.weapons['TurnipSeeker.ai'].shots).toBe(1);
+    expect(t.weapons['TurnipSeeker'].knockouts).toBe(1);
+    expect(t.animals['Cow'].knockouts).toBe(1);
+    expect(t.animals['Chicken.ai'].knockedOut).toBe(1);
+    t.matches = 1;
+    const day = mergeTally(mergeTally(newTally(), t), t);
+    expect(day.matches).toBe(2);
+    expect(day.weapons['TurnipSeeker'].damage).toBe(80);
+    expect(day.animals['Chicken.ai'].knockedOut).toBe(2);
   });
 });

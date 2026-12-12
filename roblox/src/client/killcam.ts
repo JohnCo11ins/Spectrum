@@ -228,7 +228,14 @@ export function startKillCam(): void {
     player.CameraMode = Enum.CameraMode.Classic;
   };
 
-  const others = () => everyone().filter((p) => p !== player && alive(p.Character));
+  // Teammates first (launch phase 5, item 55): a side wiped out early watches its own still in.
+  const others = () => {
+    const mine = player.GetAttribute('Team');
+    const list = everyone().filter((p) => p !== player && alive(p.Character));
+    if (!typeIs(mine, 'number') || mine < 0) return list;
+    const mates = list.filter((p) => p.GetAttribute('Team') === mine);
+    return mates.size() > 0 ? mates : list;
+  };
 
   const spectate = (advance: boolean) => {
     const list = others();

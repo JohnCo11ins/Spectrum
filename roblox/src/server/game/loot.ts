@@ -3,6 +3,8 @@ import { asPlayer, fighters, type Fighter } from 'shared/roster';
 import { placeArt } from '../world/dress';
 import {
   DROP_EVERY,
+  DROP_LATE,
+  DROP_LATE_STAGE,
   DROP_FALL,
   DROP_FIRST,
   PICKUP_RADIUS,
@@ -185,10 +187,13 @@ export class Loot {
   /** Each server tick while a battle royale is live. */
   step(dt: number, plan: FarmPlan, rng: Rng, zone: ZoneCircle | undefined): void {
     if (!this.folder) return;
-    // Supply drops: somewhere inside the twister, on a timer.
+    // Supply drops: somewhere inside the twister, on a timer; more often in the last circles,
+    // when the few still in need something to fight over (launch phase 5, item 52).
+    const late = zone !== undefined && zone.stage >= DROP_LATE_STAGE;
+    if (late) this.dropTimer = math.min(this.dropTimer, DROP_LATE);
     this.dropTimer -= dt;
     if (this.dropTimer <= 0 && zone) {
-      this.dropTimer = DROP_EVERY;
+      this.dropTimer = late ? DROP_LATE : DROP_EVERY;
       const a = rng.range(0, math.pi * 2);
       const r = math.sqrt(rng.next()) * zone.radius * 0.6;
       const x = zone.x + math.cos(a) * r;

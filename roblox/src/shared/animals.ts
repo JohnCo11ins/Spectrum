@@ -45,7 +45,8 @@ export const ANIMALS: Record<AnimalId, AnimalDef> = {
     id: 'Chicken',
     displayName: 'Eggbert',
     role: 'Fast flanker: quickest on foot, best jetpack, fragile.',
-    health: 75,
+    // 75 until launch phase 5 (item 44): chickens made up 90 of 219 knockouts in QA.
+    health: 85,
     walkSpeed: 22,
     mass: 0.8,
     jetAccel: 238,

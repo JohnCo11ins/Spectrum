@@ -13,6 +13,7 @@ import { forgetColor, stockBodies } from '../game/characters';
 import type { Combat } from '../game/combat';
 import { allow } from '../game/limits';
 import { skillVote } from 'shared/onboarding';
+import { aiEase } from 'shared/aim';
 import { Brain, SKILL_IDS, type AIWorld, type Skill } from './brain';
 
 /**
@@ -104,6 +105,8 @@ export class AIDirector {
   private fillClock = 0;
   private skillNow: Skill = 'normal';
   private readonly deadSince = new Map<AIPlayer, number>();
+  /** How sharp the AI plays this match, from how the people are doing (shared/aim.ts aiEase). */
+  private ease = 1;
 
   private readonly world: AIWorld;
 
@@ -125,6 +128,7 @@ export class AIDirector {
       zone: () => this.hooks.zone(),
       zoneNext: () => this.hooks.zoneNext(),
       skill: () => this.skillNow,
+      ease: () => this.ease,
     };
     stockBodies(24);
     remote('AISkill').OnServerEvent.Connect((player, skill, chose) => {
@@ -221,8 +225,24 @@ export class AIDirector {
   /** Everyone in the match, refreshed each frame (the brains read it many times). */
   private roster: Fighter[] = [];
 
+  /** Follow how the people in the match are doing, a step at a time so it never lurches. */
+  private updateEase(): void {
+    const m = this.hooks.match();
+    let kos = 0;
+    let outs = 0;
+    for (const p of Players.GetPlayers()) {
+      const mp = m?.player(p.UserId);
+      if (!mp) continue;
+      kos += mp.knockouts;
+      outs += mp.deaths;
+    }
+    const goal = aiEase(kos, outs);
+    this.ease += math.clamp(goal - this.ease, -0.05, 0.05);
+  }
+
   /** A new round: every AI animal stays, and is put in the new match by fill(). */
   newRound(): void {
+    this.ease = 1;
     for (const [, b] of this.brains) b.destroy();
     this.brains.clear();
     this.deadSince.clear();
@@ -311,6 +331,7 @@ export class AIDirector {
     if (this.fillClock >= 2) {
       this.fillClock = 0;
       this.fill();
+      this.updateEase();
     }
   }
 }

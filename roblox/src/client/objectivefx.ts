@@ -110,7 +110,9 @@ function dressEgg(part: BasePart): EggFx {
 const WALL_PANELS = 64;
 const wall = { on: false, x: 0, z: 0, r: 0, parts: [] as Part[] };
 
-function placeWall(x: number, z: number, r: number): void {
+function placeWall(x: number, z: number, radius: number): void {
+  // The overtime closes the last circle right down (shared/zone.ts): keep the panels apart.
+  const r = math.max(radius, 1);
   if (wall.parts.size() === 0) {
     for (let i = 0; i < WALL_PANELS; i++) {
       const p = new Instance('Part');

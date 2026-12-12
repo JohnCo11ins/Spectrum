@@ -134,7 +134,8 @@ export const MODES: Record<ModeId, ModeDef> = {
     maxPlayers: 16,
     objective: 'flag',
     scoreLimit: 3,
-    timeLimit: 900,
+    // 15 minutes until launch phase 5 (item 58): a match with no captures dragged on to the end.
+    timeLimit: 600,
     respawnSeconds: 5,
     // Time in the barn to pick a hero and loadout before the doors open.
     countdown: 15,

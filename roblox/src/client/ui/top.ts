@@ -146,6 +146,10 @@ export class ScoreBar {
       lb.TextColor3 = teamColor(1);
       const h = num('hillHolder', -1);
       obj = h >= 0 ? (h === ctx.myTeam ? 'Your team holds the haystack' : 'They hold the haystack!') : h === -2 ? 'Haystack contested!' : 'The haystack is free. Take it!';
+      // The last 10 seconds before it moves (launch phase 5, item 47); the marker for where it
+      // goes shows at the same time (targets(), item 48).
+      const moveIn = num('hillMoveIn', 99);
+      if (moveIn <= 10 && ctx.phase === 'live') obj = `Haystack moves in ${math.max(1, math.ceil(moveIn))}!`;
       // Pulse the holder's side.
       const beat = (math.sin(os.clock() * 6) + 1) / 2;
       if (h === 0) a.BackgroundColor3 = teamColor(0).Lerp(C.ink, beat * 0.35);
@@ -206,6 +210,11 @@ export class ScoreBar {
         if (d > 0) obj = `OUTSIDE THE TWISTER! ${math.floor(d)} studs to safety`;
       }
     }
+    // Tied at time (item 51): the next point wins.
+    if (ctx.phase === 'live' && state.GetAttribute('overtime') === true) {
+      obj = `SUDDEN DEATH! The next ${mode.objective === 'flag' ? 'capture' : mode.objective === 'hill' ? 'point' : 'knockout'} wins`;
+      this.time.TextColor3 = C.bad;
+    }
     if (ctx.phase === 'countdown') obj = mode.tagline;
     this.objective.Text = obj;
     this.objective.TextColor3 = obj.find('!')[0] !== undefined && ctx.phase === 'live' ? C.hay : C.cream;
@@ -236,6 +245,9 @@ function targets(ctx: HudContext): Target[] {
   if (typeIs(hx, 'number')) {
     const h = num('hillHolder', -1);
     out.push({ key: 'hill', at: new Vector3(hx, num('hillY', 50), num('hillZ')), glyph: 'haystack', color: h >= 0 ? teamColor(h) : C.hay, marker: true });
+    // Where it goes next, for its last 10 seconds here (launch phase 5, item 48).
+    if (num('hillMoveIn', 99) <= 10)
+      out.push({ key: 'hillNext', at: new Vector3(num('hillNextX'), num('hillY', 50), num('hillNextZ')), glyph: 'haystack', color: C.creamDark, marker: true });
   }
   for (let i = 0; i < 2; i++) {
     const pos = state.GetAttribute(`egg${i}Pos`);

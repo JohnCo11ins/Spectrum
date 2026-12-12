@@ -2,6 +2,7 @@ import { Players, RunService, UserInputService, Workspace } from '@rbxts/service
 import { ANIMALS, ANIMAL_IDS, type AnimalDef, type AnimalId } from 'shared/animals';
 import { extraAccel, newJetHeat, slideAccel, spoolJet, updateJet } from 'shared/movement';
 import { remote } from 'shared/net';
+import { CARRIER_SPEED, CARRYING_ATTR } from 'shared/flag';
 import { actionDown, onAction } from './binds';
 import { playerSettings } from './settings';
 
@@ -322,8 +323,9 @@ class Controller {
 
     if (this.firstPerson && this.character) for (const d of this.bodyParts) d.LocalTransparencyModifier = 1;
 
-    // Mud is heavy going on foot.
-    if (!this.free) hum.WalkSpeed = this.def.walkSpeed * (hum.FloorMaterial === Enum.Material.Mud ? 0.6 : 1);
+    // Mud is heavy going on foot; carrying a golden egg, a little quicker (launch phase 5, item 5).
+    const carrying = Players.LocalPlayer.GetAttribute(CARRYING_ATTR) === true ? CARRIER_SPEED : 1;
+    if (!this.free) hum.WalkSpeed = this.def.walkSpeed * carrying * (hum.FloorMaterial === Enum.Material.Mud ? 0.6 : 1);
 
     if (this.jetFx) this.jetFx.Enabled = this.thrusting;
     moveStatus.energy = this.energy;

@@ -64,3 +64,17 @@ export function arcDirection(from: V3, to: V3, speed: number, gravity: number): 
   const c = math.cos(angle);
   return { x: (dx / flat) * c, y: math.sin(angle), z: (dz / flat) * c };
 }
+
+/**
+ * How hard the AI should play, from how the people in a match are doing against everyone
+ * (launch phase 5, item 67): their knockouts and times knocked out, added up. Even, or too few
+ * to tell, is 1. People losing badly eases the AI down to 0.75 of its usual sharpness; people
+ * winning easily sharpens it up to 1.15. A factor on each AI animal's knack (brain.ts).
+ */
+export const EASE_MIN = 0.75;
+export const EASE_MAX = 1.15;
+export function aiEase(knockouts: number, knockedOut: number): number {
+  if (knockouts + knockedOut < 6) return 1;
+  const ratio = (knockouts + 1) / (knockedOut + 1);
+  return math.clamp(1 + 0.2 * (math.log(ratio) / math.log(2)), EASE_MIN, EASE_MAX);
+}

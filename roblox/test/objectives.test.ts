@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/shared/rng';
-import { outsideZone, planZone, startZone, stepZone } from '../src/shared/zone';
+import { FINAL_HOLD, OVERTIME_DPS_GROWTH, OVERTIME_SHRINK, outsideZone, planZone, startZone, stepZone } from '../src/shared/zone';
 import {
   HILL_CONTESTED,
   HILL_EMPTY,
@@ -46,11 +46,27 @@ describe('twister zone', () => {
     expect(c.closing).toBe(true);
     expect(c.radius).toBeLessThan(r0);
     expect(c.radius).toBeGreaterThan(s[0].radius);
-    for (let i = 0; i < 2000; i++) c = stepZone(c, s, 0.5, half);
+    for (let i = 0; i < 2000 && c.stage < s.length; i++) c = stepZone(c, s, 0.5, half);
     expect(c.stage).toBe(s.length);
     expect(c.radius).toBeCloseTo(s[s.length - 1].radius);
     expect(outsideZone(c, c.x, c.z)).toBe(false);
     expect(outsideZone(c, c.x + c.radius + 1, c.z)).toBe(true);
+  });
+
+  it('holds the last circle a while, then closes it to nothing and hits harder', () => {
+    const half = 600;
+    const s = planZone(3, half);
+    let c = startZone(half, s);
+    for (let i = 0; i < 4000 && c.stage < s.length; i++) c = stepZone(c, s, 0.25, half);
+    const last = s[s.length - 1];
+    c = stepZone(c, s, FINAL_HOLD - 1, half);
+    expect(c.radius).toBeCloseTo(last.radius);
+    expect(c.dps).toBe(last.dps);
+    c = stepZone(c, s, 11, half);
+    expect(c.radius).toBeCloseTo(last.radius - OVERTIME_SHRINK * 10);
+    expect(c.dps).toBeCloseTo(last.dps + OVERTIME_DPS_GROWTH * 10);
+    for (let i = 0; i < 400; i++) c = stepZone(c, s, 0.5, half);
+    expect(c.radius).toBe(0);
   });
 });
 

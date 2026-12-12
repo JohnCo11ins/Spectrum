@@ -51,6 +51,7 @@ const BANDS: Record<PlaylistId, Color3> = {
   storm: Color3.fromRGB(150, 120, 230),
   war: Color3.fromRGB(235, 92, 64),
   heist: Color3.fromRGB(225, 170, 40),
+  quick: Color3.fromRGB(90, 190, 120),
 };
 
 const STATS = [
@@ -212,7 +213,7 @@ export function startLobby(): void {
 
   // ---- right: what plays next and PLAY ------------------------------------------------------
   const right = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 64), Size: new UDim2(0, 380, 1, -64) }, root);
-  const nextCard = make('Frame', { BackgroundColor3: Color3.fromRGB(28, 18, 12), BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, 472) }, right);
+  const nextCard = make('Frame', { BackgroundColor3: Color3.fromRGB(28, 18, 12), BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, 532) }, right);
   corner(nextCard, 14);
   stroke(nextCard, C.cream, 2, 0.75);
   const list = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 14), Size: new UDim2(1, -32, 1, -28) }, nextCard);
@@ -223,7 +224,7 @@ export function startLobby(): void {
     const fit = canvas.FindFirstChild('Fit') as UIScale | undefined;
     const k = fit?.Scale ?? 1;
     const tall = right.AbsoluteSize.Y / math.max(0.01, k);
-    cardFit.Scale = math.clamp((tall - 158) / 472, 0.6, 1);
+    cardFit.Scale = math.clamp((tall - 158) / 532, 0.6, 1);
   };
   right.GetPropertyChangedSignal('AbsoluteSize').Connect(fitCard);
   task.defer(fitCard);
