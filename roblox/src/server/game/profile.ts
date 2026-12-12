@@ -1,10 +1,12 @@
-import { Players, RunService } from '@rbxts/services';
+import { Players, RunService, Workspace } from '@rbxts/services';
 import {
   ITEMS, SEASON, SLOTS, challengesFor, cleanProfile, item, levelOf, rollSack, roundXp, slotAttr, tierAt, type Profile, type ProfileView,
 } from 'shared/cosmetics';
 import { matchState, remote } from 'shared/net';
 import { Rng } from 'shared/rng';
 import { allow } from './limits';
+import { isTipId } from 'shared/onboarding';
+import { forgetFunnel, funnelStep } from './funnel';
 import { SaveStore } from './saves';
 
 /**
@@ -65,6 +67,7 @@ export function startProfiles(): void {
       p.SetAttribute(slotAttr(slot), id ?? undefined);
     }
     p.SetAttribute('Level', levelOf(prof.xp).level);
+    p.SetAttribute('Matches', prof.matches);
   };
 
   /** New day: fresh challenges. */
@@ -121,6 +124,9 @@ export function startProfiles(): void {
 
   const load = (p: Player) => {
     const prof = saves.load(p);
+    // Studio: a fresh profile each session, so the first-match help would show every time;
+    // the Workspace attribute DevNewPlayer brings it back for testing.
+    if (studio && Workspace.GetAttribute('DevNewPlayer') !== true && prof.matches === 0) prof.matches = 10;
     if (studio) for (const it of ITEMS) if (!prof.owned.includes(it.id)) prof.owned.push(it.id);
     roll(prof);
     if (p.Parent !== Players) return;
@@ -128,13 +134,26 @@ export function startProfiles(): void {
     claimTiers(p, prof);
     wear(p, prof);
     push(p);
+    funnelStep(p, 'lobby');
   };
 
-  Players.PlayerAdded.Connect((p) => load(p));
+  Players.PlayerAdded.Connect((p) => {
+    funnelStep(p, 'joined');
+    load(p);
+  });
   for (const p of Players.GetPlayers()) task.spawn(load, p);
   Players.PlayerRemoving.Connect((p) => {
     saves.leave(p);
     profiles.delete(p);
+    forgetFunnel(p);
+  });
+
+  // A one-time tip was shown (shared/onboarding.ts): remember it.
+  remote('TipSeen').OnServerEvent.Connect((p, id) => {
+    const prof = profiles.get(p);
+    if (!prof || !isTipId(id) || prof.tips.includes(id) || !allow(p, 'TipSeen', 2, 4)) return;
+    prof.tips.push(id);
+    touch(p);
   });
 
   remote('Equip').OnServerEvent.Connect((p, slot, id) => {
@@ -227,6 +246,9 @@ export function startProfiles(): void {
       count(p, 'knockouts', knockouts);
       count(p, 'objective', score);
       if (won) count(p, 'wins', 1);
+      funnelStep(p, 'finished');
+      prof.matches++;
+      p.SetAttribute('Matches', prof.matches);
       touch(p);
       push(p);
     }

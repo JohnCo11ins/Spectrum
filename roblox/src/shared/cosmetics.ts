@@ -1,3 +1,4 @@
+import { isTipId } from './onboarding';
 import type { Rng } from './rng';
 
 /**
@@ -371,6 +372,10 @@ export interface Profile {
   day: number;
   progress: Record<string, number>;
   done: string[];
+  /** Matches finished, for the first-time player help (shared/onboarding.ts). */
+  matches: number;
+  /** One-time tips already shown (TipId). */
+  tips: string[];
 }
 
 export function newProfile(): Profile {
@@ -383,6 +388,8 @@ export function newProfile(): Profile {
     day: 0,
     progress: {},
     done: [],
+    matches: 0,
+    tips: [],
   };
 }
 
@@ -406,6 +413,11 @@ export function cleanProfile(raw: unknown): Profile {
   if (typeIs(r.progress, 'table'))
     for (const [id, n] of pairs(r.progress as Record<string, unknown>)) if (typeIs(id, 'string') && typeIs(n, 'number')) p.progress[id] = n;
   if (typeIs(r.done, 'table')) for (const id of r.done as unknown[]) if (typeIs(id, 'string')) p.done.push(id);
+  if (typeIs(r.matches, 'number')) p.matches = math.clamp(math.floor(r.matches), 0, 1e7);
+  // Profiles from before the count: anyone with XP has played, so isn't shown the first-match help.
+  else if (p.xp > 0) p.matches = 10;
+  if (typeIs(r.tips, 'table'))
+    for (const id of r.tips as unknown[]) if (isTipId(id) && !p.tips.includes(id)) p.tips.push(id);
   return p;
 }
 

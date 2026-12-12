@@ -12,6 +12,7 @@ import type { ZoneCircle, ZoneStage } from 'shared/zone';
 import { forgetColor, stockBodies } from '../game/characters';
 import type { Combat } from '../game/combat';
 import { allow } from '../game/limits';
+import { skillVote } from 'shared/onboarding';
 import { Brain, SKILL_IDS, type AIWorld, type Skill } from './brain';
 
 /**
@@ -126,11 +127,17 @@ export class AIDirector {
       skill: () => this.skillNow,
     };
     stockBodies(24);
-    remote('AISkill').OnServerEvent.Connect((player, skill) => {
+    remote('AISkill').OnServerEvent.Connect((player, skill, chose) => {
       if (!SKILL_IDS.includes(skill as Skill) || !allow(player, 'AISkill', 1, 3)) return;
       player.SetAttribute('AISkill', skill as string);
+      // Picked on the buttons, rather than the menu's default (new players count as Easy then).
+      if (chose === true) player.SetAttribute('AISkillChosen', true);
       this.tallySkill();
     });
+    // A profile arriving tells us whether a player is new.
+    const watch = (p: Player) => p.GetAttributeChangedSignal('Matches').Connect(() => this.tallySkill());
+    Players.PlayerAdded.Connect(watch);
+    for (const p of Players.GetPlayers()) watch(p);
     Players.PlayerRemoving.Connect(() => task.defer(() => this.tallySkill()));
     this.tallySkill();
   }
@@ -138,8 +145,12 @@ export class AIDirector {
   private tallySkill(): void {
     const count = new Map<Skill, number>();
     for (const p of Players.GetPlayers()) {
-      const s = p.GetAttribute('AISkill');
-      if (SKILL_IDS.includes(s as Skill)) count.set(s as Skill, (count.get(s as Skill) ?? 0) + 1);
+      const raw = p.GetAttribute('AISkill');
+      const m = p.GetAttribute('Matches');
+      const picked = SKILL_IDS.includes(raw as Skill) ? (raw as Skill) : undefined;
+      // A new player who hasn't picked counts for Easy (launch phase 2, item 29).
+      const s = skillVote<Skill>(picked, p.GetAttribute('AISkillChosen') === true, typeIs(m, 'number') ? m : 0, 'easy', 'normal');
+      count.set(s, (count.get(s) ?? 0) + 1);
     }
     let best: Skill = 'normal';
     let bestN = 0;

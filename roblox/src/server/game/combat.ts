@@ -20,6 +20,7 @@ import { Breakables } from './breakables';
 import { animalOf } from './characters';
 import { LagComp } from './lagcomp';
 import { allow, finiteVector } from './limits';
+import { funnelStep } from './funnel';
 import { AIRemoving, asFighter, bodies, asPlayer, fighterFromCharacter, fighterFromPart, fighters, isAI, type AIPlayer, type Fighter } from 'shared/roster';
 
 /**
@@ -216,6 +217,8 @@ export class Combat {
   private onFire(player: Fighter, weapon: unknown, origin: unknown, direction: unknown): void {
     if (!isWeaponId(weapon) || !typeIs(origin, 'Vector3') || !typeIs(direction, 'Vector3')) return;
     if (!finiteVector(origin) || !finiteVector(direction)) return;
+    const real = asPlayer(player);
+    if (real) funnelStep(real, 'fired');
     const id = weapon;
     const def = WEAPONS[id];
     const a = this.arsenals.get(player);

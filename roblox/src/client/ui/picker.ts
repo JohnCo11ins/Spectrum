@@ -149,6 +149,8 @@ export class Picker {
         remote('Loadout').FireServer(this.chosen[0], this.chosen[1]);
         this.editing = other;
         popIn(chip);
+        // Show it in action on the stage behind.
+        this.stage.demo(id);
       });
       this.chips.set(id, chip);
     });

@@ -5,6 +5,8 @@ import { matchState, remote } from 'shared/net';
 import { PLAYLISTS, type PlaylistId } from 'shared/playlists';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
+import { onboard } from '../onboarding';
+import { NEW_AUTO_JOIN, isNewPlayer } from 'shared/onboarding';
 import { animalIcon, modeIcon, weaponIcon } from './icons';
 import { BODY, C, DISPLAY, MOTION, body, button, corner, make, popIn, screen, sign, slideIn, stroke, title, tween } from './style';
 
@@ -268,7 +270,7 @@ export function startLobby(): void {
     corner(b, 10);
     const edge = stroke(b, C.hay, 3, 1);
     b.Activated.Connect(() => {
-      remote('AISkill').FireServer(id);
+      remote('AISkill').FireServer(id, true);
       player.SetAttribute('MyAISkill', id);
       popIn(b);
       showSkill();
@@ -276,7 +278,8 @@ export function startLobby(): void {
     skills.set(id, [b, edge]);
   });
   // Tell the server this player's pick (Normal until they choose), so the vote counts them.
-  remote('AISkill').FireServer((player.GetAttribute('MyAISkill') as string | undefined) ?? 'normal');
+  // Not a choice of theirs: a new player who never picks is counted as Easy by the server.
+  remote('AISkill').FireServer((player.GetAttribute('MyAISkill') as string | undefined) ?? 'normal', player.GetAttribute('MyAISkill') !== undefined);
   state.GetAttributeChangedSignal('aiSkill').Connect(showSkill);
   showSkill();
 
@@ -418,8 +421,10 @@ export function startLobby(): void {
       const want = math.clamp(shares[i], 0.08, 1);
       f.Size = UDim2.fromScale(f.Size.X.Scale + (want - f.Size.X.Scale) * 0.15, 1);
     });
-    const left_ = math.max(0, AUTO_JOIN - (os.clock() - opened));
-    autoFill.Size = UDim2.fromScale(left_ / AUTO_JOIN, 1);
+    // A new player's first match starts sooner (launch phase 2, item 38).
+    const wait = onboard.known && isNewPlayer(onboard.matches) ? NEW_AUTO_JOIN : AUTO_JOIN;
+    const left_ = math.max(0, wait - (os.clock() - opened));
+    autoFill.Size = UDim2.fromScale(left_ / wait, 1);
     auto.Text = `Joining by itself in ${math.ceil(left_)}s`;
     if (left_ <= 0 && !covered) join();
     if (os.clock() - tipAt > 7) {

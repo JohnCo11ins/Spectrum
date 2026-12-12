@@ -11,6 +11,7 @@ import { readContext } from './ui/context';
 import { lobbyStatus, startLobby } from './ui/lobby';
 import { News } from './ui/news';
 import { startSaveNote } from './ui/savenote';
+import { Coach } from './ui/coach';
 import { Picker } from './ui/picker';
 import { C, guiOf, screen, title } from './ui/style';
 import { Compass, Markers, ScoreBar } from './ui/top';
@@ -38,12 +39,17 @@ export function startHud(): void {
   const canvas = screen('CluckstormHud');
   const gui = guiOf(canvas);
   const feedback = new CombatFeedback(gui);
-  weaponStatus.onFire = (id) => feedback.fired(id);
+
   const vitals = new Vitals(canvas);
   const scoreBar = new ScoreBar(canvas);
   const compass = new Compass(canvas);
   const markers = new Markers(canvas);
   const news = new News(canvas);
+  const coach = new Coach(canvas);
+  weaponStatus.onFire = (id) => {
+    feedback.fired(id);
+    coach.fired();
+  };
   const scoreboard = new Scoreboard();
   const endScreen = new EndScreen();
   const picker = new Picker();
@@ -91,6 +97,7 @@ export function startHud(): void {
       compass.step(ctx);
       markers.step(ctx);
       news.step(ctx);
+      coach.update(ctx);
       feedback.step(dt, weaponStatus.current, ctx.alive);
     }
     scoreboard.step(ctx);

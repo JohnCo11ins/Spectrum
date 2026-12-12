@@ -1,6 +1,8 @@
 import { Lighting, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
 import { pauseSky } from './sky';
 import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
+import { WEAPONS, type WeaponId } from 'shared/weapons';
+import { blast, releaseShot, shotPart, tracer } from './arsenalfx';
 import { AnimalRig, Move } from 'shared/rig';
 
 /**
@@ -170,6 +172,42 @@ export class PickerStage {
       a.body.Parent = a.id === id ? this.model : undefined;
       if (a.id === id) a.spin = -0.5;
     }
+  }
+
+  /**
+   * Fire `id` across the stage from the hero, so a weapon can be seen before taking it into a
+   * match (launch phase 2, item 36): its shot flies (or its tracer flashes) to a spot in front
+   * of the hero, and explosive ones go off there. Only an effect: nothing on the stage is hit.
+   */
+  demo(id: WeaponId): void {
+    const hero = this.actors.find((a) => a.id === this.hero && a.body.Parent !== undefined);
+    const cam = Workspace.CurrentCamera;
+    if (!hero || !cam) return;
+    const def = WEAPONS[id];
+    const from = hero.mesh.Position.add(new Vector3(0, hero.height * 0.2, 0));
+    // Out to the hero's right and a little towards the camera, onto the plank floor.
+    const right = cam.CFrame.RightVector;
+    const flat = new Vector3(right.X, 0, right.Z).Unit;
+    const toCam = new Vector3(-cam.CFrame.LookVector.X, 0, -cam.CFrame.LookVector.Z).Unit;
+    const to = new Vector3(from.X, ORIGIN.Y + 0.3, from.Z).add(flat.mul(5)).add(toCam.mul(4));
+    if (def.mode !== 'projectile') {
+      tracer(id, from, [to]);
+      return;
+    }
+    const shot = shotPart(def);
+    const flight = 0.6;
+    const t0 = os.clock();
+    const conn = RunService.RenderStepped.Connect(() => {
+      const k = math.min((os.clock() - t0) / flight, 1);
+      // A little arc on the way.
+      const pos = from.Lerp(to, k).add(new Vector3(0, math.sin(k * math.pi) * 3, 0));
+      shot.CFrame = CFrame.lookAt(pos, to);
+      if (k >= 1) {
+        conn.Disconnect();
+        releaseShot(shot);
+        if (def.splashRadius > 0) blast(to, id, math.min(def.splashRadius, 6));
+      }
+    });
   }
 
   /** The hero cheers (when it's chosen). */

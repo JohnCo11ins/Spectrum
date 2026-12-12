@@ -4,6 +4,7 @@ import { matchState, TEAM_NAMES } from 'shared/net';
 import { animalIcon } from './icons';
 import { C, body, make, screen, sign, teamColor, title, tween } from './style';
 import { everyone } from 'shared/roster';
+import { lobbyStatus } from './lobby';
 
 /**
  * The team lineup (plan 10.12): as a team round starts, both teams slide in from the sides,
@@ -55,7 +56,8 @@ export function startLineup(): void {
     if (phase === lastPhase) return;
     const starting = phase === 'live' && lastPhase === 'countdown';
     lastPhase = phase;
-    if (!starting || !teams) return;
+    // Not over the lobby menu: someone still choosing there isn't in the match yet.
+    if (!starting || !teams || lobbyStatus.open) return;
     canvas.ClearAllChildren();
     lineupStatus.until = os.clock() + SHOW + 0.4;
     lineupStatus.onShow?.();

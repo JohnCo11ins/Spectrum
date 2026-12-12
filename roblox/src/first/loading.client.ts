@@ -25,6 +25,10 @@ const TIPS = [
   'Hold Tab to see the scoreboard.',
   'Press H to change your hero and loadout.',
   'Your settings are in the cog at the top left.',
+  'Run your jetpack dry and it overheats: land to cool it down.',
+  'Stay out of a fight for 5 seconds and you heal by yourself.',
+  'Hold Alt to free the mouse pointer mid-match.',
+  'Pick a weapon in the loadout to see it fire.',
 ];
 
 function frame(parent: Instance, props: Partial<WritableInstanceProperties<Frame>>): Frame {
@@ -160,7 +164,9 @@ while (true) {
   }
   // At least a short look at the art, then go once the game and the HUD are ready.
   const hudReady = player.FindFirstChild('PlayerGui')?.FindFirstChild('CluckstormHud') !== undefined;
-  if (os.clock() - started > 2.5 && loaded && (hudReady || os.clock() - started > 20) && (queue < 8 || os.clock() - started > 12)) break;
+  // At most 12 seconds once the game has loaded (launch phase 2, item 37), 20 in all.
+  const waited = os.clock() - started;
+  if (waited > 20 || (waited > 12 && loaded) || (waited > 2.5 && loaded && hudReady && queue < 8)) break;
 }
 bar.Size = UDim2.fromScale(1, 1);
 task.wait(0.3);

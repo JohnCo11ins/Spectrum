@@ -40,6 +40,8 @@ import { Announcer, serverNow } from './announcer';
 import { Loot } from './loot';
 import { clearBases, dressBases } from '../world/bases';
 import { allow } from './limits';
+import { BIG_MODES, avoidBigModes } from 'shared/onboarding';
+import { funnelStep } from './funnel';
 import { PLAYLISTS, isPlaylistId, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
@@ -186,6 +188,20 @@ export class Rounds {
     const chosen = winningPlaylist(this.votes());
     const list = PLAYLISTS.find((p) => p.id === chosen)?.modes ?? MODE_IDS;
     this.state.SetAttribute('playlist', chosen);
+    // A server of mostly new players starts somewhere smaller than a 64-animal royale
+    // (launch phase 2, item 39), if the playlist has anything else.
+    const matches = Players.GetPlayers().map((p) => {
+      const m = p.GetAttribute('Matches');
+      return typeIs(m, 'number') ? m : 0;
+    });
+    if (avoidBigModes(matches))
+      for (let i = 0; i < MODE_IDS.size(); i++) {
+        const id = MODE_IDS[(this.modeIndex + i) % MODE_IDS.size()];
+        if (list.includes(id) && !BIG_MODES.includes(id) && MODES[id].maxPlayers >= count) {
+          this.modeIndex = (this.modeIndex + i + 1) % MODE_IDS.size();
+          return id;
+        }
+      }
     for (let i = 0; i < MODE_IDS.size(); i++) {
       const id = MODE_IDS[(this.modeIndex + i) % MODE_IDS.size()];
       if (list.includes(id) && MODES[id].maxPlayers >= count) {
@@ -298,6 +314,7 @@ export class Rounds {
       return;
     }
     player.SetAttribute('InLobby', false);
+    funnelStep(player, 'play');
     const mp = this.match.player(player.UserId);
     const hum = player.Character?.FindFirstChildOfClass('Humanoid');
     if (mp && (this.match.phase !== 'live' || mp.alive) && (!hum || hum.Health <= 0)) this.spawn(asFighter(player));
@@ -435,6 +452,7 @@ export class Rounds {
       if (real) this.guard.grace(real, 3);
       const character = real ? spawnAnimal(real, at, this.teamOf(player)) : isAI(player) ? spawnAIAnimal(player, at, this.teamOf(player)) : undefined;
       if (!character || serial !== this.roundSerial) return;
+      if (real) funnelStep(real, 'spawned');
       this.combat.rearm(player);
       player.SetAttribute('SpawnedAt', os.clock());
       const hum = character.FindFirstChildOfClass('Humanoid');
@@ -814,6 +832,8 @@ export class Rounds {
         // Who knocked them out, so every client can play the attacker's knockout effect.
         if (v && a && a !== v) v.Character?.SetAttribute('KnockedBy', a.UserId);
         if (v && a && a !== v) this.broadcast(`${a.DisplayName} knocked out ${v.DisplayName}`);
+        const ap = a ? asPlayer(a) : undefined;
+        if (ap && a !== v) funnelStep(ap, 'knockout');
         else if (v) this.broadcast(`${v.DisplayName} got scrambled`);
       } else if (e.kind === 'respawn') {
         const p = fighterById(e.player);

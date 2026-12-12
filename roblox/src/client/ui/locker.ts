@@ -1,3 +1,4 @@
+import { onProfile } from '../onboarding';
 import { Players, ReplicatedStorage, RunService, UserInputService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import {
@@ -365,6 +366,7 @@ export function startLocker(): void {
 
   remote('Profile').OnClientEvent.Connect((v: unknown) => {
     view = v as ProfileView;
+    onProfile(view);
     header();
     if (lockerStatus.open) build();
     listeners.forEach((f) => f());

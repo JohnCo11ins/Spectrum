@@ -21,7 +21,9 @@ import { setEffectsChoice } from './fxbudget';
 import { setBusVolume } from './sound';
 
 const pct = (v: number) => `${math.floor(v * 100 + 0.5)}%`;
-import { C, body, button, make, popIn, screen, sign, teamColor, setColorblind, title } from './ui/style';
+import { BODY, C, DISPLAY, body, button, make, popIn, screen, sign, teamColor, setColorblind, title } from './ui/style';
+import { ANIMALS, ANIMAL_IDS } from 'shared/animals';
+import { MODES, MODE_IDS } from 'shared/modes';
 
 /**
  * Settings (plan 8.07, 8.18, 9.20), in a wood-sign menu with four tabs:
@@ -33,6 +35,46 @@ import { C, body, button, make, popIn, screen, sign, teamColor, setColorblind, t
  * the player's account.
  */
 const player = Players.LocalPlayer;
+
+/** The "How to play" tab (launch phase 2, item 41): controls, animals, survival and each mode's goal. */
+function howToPlay(parent: Instance): void {
+  const scroll = make('ScrollingFrame', {
+    BackgroundTransparency: 1,
+    BorderSizePixel: 0,
+    Size: UDim2.fromScale(1, 1),
+    CanvasSize: UDim2.fromOffset(0, 0),
+    AutomaticCanvasSize: Enum.AutomaticSize.Y,
+    ScrollBarThickness: 6,
+  }, parent);
+  make('UIListLayout', { Padding: new UDim(0, 6), SortOrder: Enum.SortOrder.LayoutOrder }, scroll);
+  let order = 0;
+  const line = (text: string, head = false) =>
+    make('TextLabel', {
+      BackgroundTransparency: 1,
+      Font: head ? DISPLAY : BODY,
+      TextSize: head ? 18 : 15,
+      TextColor3: head ? C.hay : C.ink,
+      TextWrapped: true,
+      TextXAlignment: Enum.TextXAlignment.Left,
+      AutomaticSize: Enum.AutomaticSize.Y,
+      Size: new UDim2(1, -12, 0, 0),
+      Text: text,
+      LayoutOrder: order++,
+    }, scroll);
+  const raw = playerSettings().keys;
+  const k = {} as Record<BindAction, string>;
+  for (const a of BIND_ACTIONS) k[a] = raw[a].gsub('^Left', '')[0].gsub('^Right', '')[0];
+  line('CONTROLS', true);
+  line(`Move with W A S D. Space jumps; hold ${k.jet} in the air to fly with the jetpack. Click to shoot, 1 and 2 (or ${k.cycle}) switch weapons, ${k.reload} reloads, ${k.slide} slides downhill. Hold ${k.cursor} for the mouse pointer. Controllers: left stick, A, right trigger, Y and X.`);
+  line('THE JETPACK', true);
+  line('It refills once you have been on the ground for a moment. Run it dry and it overheats: it only works again once it is half full.');
+  line('HEALTH', true);
+  line('Go 5 seconds without taking damage or firing and you heal by yourself, a little faster as it goes on.');
+  line('ANIMALS', true);
+  for (const id of ANIMAL_IDS) line(`${ANIMALS[id].displayName}: ${ANIMALS[id].role}`);
+  line('GAME MODES', true);
+  for (const id of MODE_IDS) line(`${MODES[id].name}: ${MODES[id].tagline}`);
+}
 
 export const settingsStatus = { open: false };
 let current: PlayerSettings = { ...DEFAULT_SETTINGS, keys: { ...DEFAULT_KEYS } };
@@ -85,7 +127,7 @@ interface Row {
   step: (dir: number) => void;
 }
 
-type Tab = 'Controls' | 'Graphics' | 'Sound' | 'Accessibility';
+type Tab = 'Controls' | 'Graphics' | 'Sound' | 'Accessibility' | 'How to play';
 
 export function startSettings(): void {
   remote('Settings').OnClientEvent.Connect((raw: unknown) => apply(cleanSettings(raw), false));
@@ -102,8 +144,8 @@ export function startSettings(): void {
   let tab: Tab = 'Controls';
   let listening: BindAction | undefined;
   const tabButtons = new Map<Tab, TextButton>();
-  (['Controls', 'Graphics', 'Sound', 'Accessibility'] as Tab[]).forEach((t, i) => {
-    const b = button(panel, { Text: t.upper(), Position: UDim2.fromOffset(24 + i * 140, 58), Size: UDim2.fromOffset(132, 40) }, C.cream);
+  (['Controls', 'Graphics', 'Sound', 'Accessibility', 'How to play'] as Tab[]).forEach((t, i) => {
+    const b = button(panel, { Text: t.upper(), Position: UDim2.fromOffset(24 + i * 112, 58), Size: UDim2.fromOffset(106, 40) }, C.cream);
     b.Activated.Connect(() => {
       tab = t;
       listening = undefined;
@@ -136,6 +178,7 @@ export function startSettings(): void {
       effectsRow,
       motionRow,
     ],
+    'How to play': [],
   };
 
   const refreshers: (() => void)[] = [];
@@ -143,6 +186,10 @@ export function startSettings(): void {
     body0.ClearAllChildren();
     refreshers.clear();
     for (const [t, b] of tabButtons) b.BackgroundColor3 = t === tab ? C.hay : C.cream;
+    if (tab === 'How to play') {
+      howToPlay(body0);
+      return;
+    }
     let y = 0;
     for (const r of rows[tab]) {
       title(body0, { Text: r.name, TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(280, 26), Position: UDim2.fromOffset(0, y + 6), TextColor3: C.ink });
