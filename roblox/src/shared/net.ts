@@ -58,6 +58,8 @@ export const REMOTES = [
   'SaveStatus',
   'TipSeen',
   'Feedback',
+  'QuickChat',
+  'Ping',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

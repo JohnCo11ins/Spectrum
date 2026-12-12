@@ -248,12 +248,30 @@ export function levelOf(totalXp: number): { level: number; into: number; need: n
 }
 
 /** What a round is worth. */
-export function roundXp(r: { knockouts: number; score: number; won: boolean; seconds: number }): { total: number; parts: [string, number][] } {
+/** XP for finishing a match, win or lose (launch phase 8, item 20). */
+export const FINISH_XP = 75;
+/** XP for the first win of each day (item 24). */
+export const FIRST_WIN_XP = 300;
+/** The VIP pass's extra XP on every match, as a share (item 170). */
+export const VIP_XP = 0.1;
+
+/**
+ * A match's XP. `finished` is false for a player who left early (item 19): they keep what they
+ * earned so far, without the finishing bonus.
+ */
+export function roundXp(r: { knockouts: number; score: number; won: boolean; seconds: number; finished?: boolean; firstWin?: boolean; vip?: boolean }): { total: number; parts: [string, number][] } {
   const parts: [string, number][] = [];
   parts.push(['Played', 60 + math.floor(math.min(r.seconds, 900) / 15) * 4]);
   if (r.knockouts > 0) parts.push(['Knockouts', math.min(r.knockouts, 40) * 15]);
   if (r.score > 0) parts.push(['Objective', math.min(math.floor(r.score), 300)]);
+  if (r.finished !== false) parts.push(['Finished', FINISH_XP]);
   if (r.won) parts.push(['Victory', 150]);
+  if (r.won && r.firstWin) parts.push(['First win today', FIRST_WIN_XP]);
+  if (r.vip) {
+    let base = 0;
+    for (const [, n] of parts) base += n;
+    parts.push(['VIP', math.floor(base * VIP_XP)]);
+  }
   let total = 0;
   for (const [, n] of parts) total += n;
   return { total, parts };
@@ -263,6 +281,26 @@ export function roundXp(r: { knockouts: number; score: number; won: boolean; sec
 
 export const SEASON_NAME = 'Season 1: Harvest Moon';
 export const SEASON_TIERS = 40;
+/** Which season this is, and when it ends (os.time; 1 March 2027, 00:00 UTC). Item 26. */
+export const SEASON_ID = 1;
+export const SEASON_ENDS = 1803859200;
+
+/**
+ * The Golden Road (launch phase 8, item 168): owners of the season pass also get these, one on
+ * every fifth tier, on top of the free road. Cosmetic only, like everything for sale.
+ */
+export const PREMIUM_ROAD: TierReward[] = [
+  { tier: 5, item: 'hat_viking' },
+  { tier: 10, item: 'pack_pumpkin' },
+  { tier: 15, item: 'jt_petals' },
+  { tier: 20, item: 'ws_frost' },
+  { tier: 25, item: 'face_stars' },
+  { tier: 30, item: 'pack_radio' },
+  { tier: 35, item: 'pat_mint' },
+  { tier: 40, item: 'pack_golden' },
+];
+/** Members of the game's Roblox group get this name card (item 165). */
+export const GROUP_ITEM = 'card_pumpkin';
 
 /** A step on the season road: an item, or a feed sack to open. */
 export interface TierReward {
@@ -347,6 +385,34 @@ export const CHALLENGES: ChallengeDef[] = [
   { id: 'slide20', stat: 'slides', goal: 20, text: 'Slide 20 times', xp: 250 },
 ];
 
+/** Weekly challenges (item 23): bigger goals, a week to finish them, for anyone who can't play daily. */
+export const WEEKLY: ChallengeDef[] = [
+  { id: 'w_ko75', stat: 'knockouts', goal: 75, text: 'Knock out 75 animals this week', xp: 1500 },
+  { id: 'w_win8', stat: 'wins', goal: 8, text: 'Win 8 rounds this week', xp: 1500 },
+  { id: 'w_play12', stat: 'rounds', goal: 12, text: 'Play 12 rounds this week', xp: 1200 },
+  { id: 'w_obj500', stat: 'objective', goal: 500, text: 'Score 500 objective points this week', xp: 1500 },
+  { id: 'w_jet300', stat: 'jetTime', goal: 300, text: 'Fly for 5 minutes this week', xp: 1000 },
+  { id: 'w_slide80', stat: 'slides', goal: 80, text: 'Slide 80 times this week', xp: 1000 },
+];
+
+/** The week number (weeks start on Monday, 00:00 UTC). Day 0 (1 Jan 1970) was a Thursday. */
+export function weekOf(day: number): number {
+  return math.floor((day + 3) / 7);
+}
+
+/** Two weekly challenges for a week, the same for everyone. */
+export function weeklyFor(week: number): ChallengeDef[] {
+  const a = WEEKLY[week % WEEKLY.size()];
+  const b = WEEKLY[(week + 2) % WEEKLY.size()];
+  return [a, b];
+}
+
+/** When today's challenges and this week's challenges are replaced (os.time). Item 22. */
+export function resetTimes(now: number): { daily: number; weekly: number } {
+  const day = math.floor(now / 86400);
+  return { daily: (day + 1) * 86400, weekly: ((weekOf(day) + 1) * 7 - 3) * 86400 };
+}
+
 /** Three challenges for a day, the same for everyone on that day. */
 export function challengesFor(day: number): ChallengeDef[] {
   const out: ChallengeDef[] = [];
@@ -376,6 +442,54 @@ export interface Profile {
   matches: number;
   /** One-time tips already shown (TipId). */
   tips: string[];
+  /** This week's challenges (item 23): the week, progress by id, and finished ids. */
+  week: number;
+  wprogress: Record<string, number>;
+  wdone: string[];
+  /** The last day a first-win bonus was paid (item 24). */
+  firstWinDay: number;
+  /** Lifetime numbers for the Locker (item 25). */
+  stats: LifetimeStats;
+  /** Golden Road tiers already given (item 168). */
+  premiumClaimed: number;
+  /** The last season whose end screen was shown (item 26). */
+  seasonSeen: number;
+  /** Robux purchases already granted, by receipt id, newest last (item 174). */
+  receipts: string[];
+  /** Friends this player brought in who finished a match (item 162). */
+  referrals: number;
+}
+
+export interface LifetimeStats {
+  knockouts: number;
+  assists: number;
+  wins: number;
+  matches: number;
+  /** Knockouts by weapon id. */
+  weapons: Record<string, number>;
+  /** Matches by animal. */
+  animals: Record<string, number>;
+}
+
+/** How many receipts a profile remembers; Roblox retries a receipt within days, not hundreds of purchases. */
+export const RECEIPTS_KEPT = 100;
+
+function cleanCounts(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (typeIs(raw, 'table'))
+    for (const [k, v] of pairs(raw as Record<string, unknown>)) if (typeIs(k, 'string') && typeIs(v, 'number') && v === v) out[k] = math.clamp(math.floor(v), 0, 1e9);
+  return out;
+}
+
+/** The biggest entry of a count table (favourite weapon or animal), or undefined. */
+export function favourite(counts: Record<string, number>): string | undefined {
+  let best: string | undefined;
+  let n = 0;
+  for (const [k, v] of pairs(counts)) if (v > n || (v === n && best !== undefined && k < best)) {
+    best = k;
+    n = v;
+  }
+  return best;
 }
 
 export function newProfile(): Profile {
@@ -390,6 +504,15 @@ export function newProfile(): Profile {
     done: [],
     matches: 0,
     tips: [],
+    week: 0,
+    wprogress: {},
+    wdone: [],
+    firstWinDay: 0,
+    stats: { knockouts: 0, assists: 0, wins: 0, matches: 0, weapons: {}, animals: {} },
+    premiumClaimed: 0,
+    seasonSeen: 0,
+    receipts: [],
+    referrals: 0,
   };
 }
 
@@ -418,6 +541,24 @@ export function cleanProfile(raw: unknown): Profile {
   else if (p.xp > 0) p.matches = 10;
   if (typeIs(r.tips, 'table'))
     for (const id of r.tips as unknown[]) if (isTipId(id) && !p.tips.includes(id)) p.tips.push(id);
+  if (typeIs(r.week, 'number')) p.week = math.floor(r.week);
+  p.wprogress = cleanCounts(r.wprogress);
+  if (typeIs(r.wdone, 'table')) for (const id of r.wdone as unknown[]) if (typeIs(id, 'string')) p.wdone.push(id);
+  if (typeIs(r.firstWinDay, 'number')) p.firstWinDay = math.floor(r.firstWinDay);
+  if (typeIs(r.stats, 'table')) {
+    const s = r.stats as unknown as Record<string, unknown>;
+    for (const k of ['knockouts', 'assists', 'wins', 'matches'] as const) {
+      const v = s[k];
+      if (typeIs(v, 'number') && v === v) p.stats[k] = math.clamp(math.floor(v), 0, 1e9);
+    }
+    p.stats.weapons = cleanCounts(s.weapons);
+    p.stats.animals = cleanCounts(s.animals);
+  }
+  if (typeIs(r.premiumClaimed, 'number')) p.premiumClaimed = math.clamp(math.floor(r.premiumClaimed), 0, SEASON_TIERS);
+  if (typeIs(r.seasonSeen, 'number')) p.seasonSeen = math.floor(r.seasonSeen);
+  if (typeIs(r.receipts, 'table')) for (const id of r.receipts as unknown[]) if (typeIs(id, 'string')) p.receipts.push(id);
+  while (p.receipts.size() > RECEIPTS_KEPT) p.receipts.remove(0);
+  if (typeIs(r.referrals, 'number')) p.referrals = math.clamp(math.floor(r.referrals), 0, 1e6);
   return p;
 }
 
@@ -433,4 +574,9 @@ export interface ProfileView {
   into: number;
   need: number;
   challenges: { id: string; text: string; goal: number; xp: number; progress: number; done: boolean }[];
+  /** This week's challenges (item 23). */
+  weekly: { id: string; text: string; goal: number; xp: number; progress: number; done: boolean }[];
+  /** Season pass and VIP pass owned (items 168, 170). */
+  seasonPass: boolean;
+  vip: boolean;
 }

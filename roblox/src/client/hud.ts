@@ -5,6 +5,7 @@ import { actionDown, cursorStatus, inputGate, keyLabel, onAction } from './binds
 import { cinemaStatus } from './cinema';
 import { CombatFeedback } from './feedback';
 import { settingsStatus } from './settings';
+import { chatStatus } from './social';
 import { lockerStatus } from './ui/locker';
 import { EndScreen, Scoreboard } from './ui/boards';
 import { readContext } from './ui/context';
@@ -133,7 +134,7 @@ export function startHud(): void {
     // Menus need the mouse free, and holding the free-mouse key (Alt) lets it out mid-match, so
     // the Locker and other buttons can be clicked with a mouse.
     // While waiting to respawn the pointer is out too, for the loadout, Locker and animal buttons.
-    const freeMouse = pickerUp || settingsStatus.open || lobbyStatus.open || lockerStatus.open || news.waiting || actionDown('cursor');
+    const freeMouse = pickerUp || chatStatus.open || settingsStatus.open || lobbyStatus.open || lockerStatus.open || news.waiting || actionDown('cursor');
     cursorStatus.free = freeMouse;
     UserInputService.MouseBehavior = freeMouse ? Enum.MouseBehavior.Default : Enum.MouseBehavior.LockCenter;
     UserInputService.MouseIconEnabled = freeMouse;

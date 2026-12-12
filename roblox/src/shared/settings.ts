@@ -11,8 +11,8 @@ export type Effects = 'full' | 'reduced';
 export type KillFeed = 'all' | 'team' | 'mine';
 
 /** Things a key can be bound to. Weapon slots stay on 1 and 2. */
-export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor';
-export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor'];
+export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat';
+export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat'];
 export const BIND_NAMES: Record<BindAction, string> = {
   jet: 'Jetpack',
   slide: 'Slide',
@@ -26,6 +26,8 @@ export const BIND_NAMES: Record<BindAction, string> = {
   photo: 'Photo mode',
   locker: 'Locker',
   cursor: 'Mouse pointer (hold)',
+  ping: 'Ping a spot for your team',
+  chat: 'Quick chat',
 };
 /** Default keys, by Enum.KeyCode name. */
 export const DEFAULT_KEYS: Record<BindAction, string> = {
@@ -41,12 +43,14 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
   photo: 'K',
   locker: 'L',
   cursor: 'LeftAlt',
+  ping: 'Z',
+  chat: 'X',
 };
 /**
  * Default controller buttons, by Enum.KeyCode name (launch phase 3, item 86). Actions with no
  * button here (settings, photo, locker, mouse pointer) are reached from the menus instead.
  */
-export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote'];
+export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote', 'ping', 'chat'];
 export const DEFAULT_PAD: Record<string, string> = {
   jet: 'ButtonA',
   slide: 'ButtonL2',
@@ -56,6 +60,8 @@ export const DEFAULT_PAD: Record<string, string> = {
   shoulder: 'ButtonL3',
   hero: 'DPadUp',
   emote: 'DPadDown',
+  ping: 'DPadLeft',
+  chat: 'DPadRight',
 };
 /** Buttons a controller action can move to. Right trigger fires, left bumper aims, B and Start belong to menus. */
 export const PAD_BUTTONS = ['ButtonA', 'ButtonX', 'ButtonY', 'ButtonL2', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
@@ -69,6 +75,9 @@ export interface TouchPlace {
   y: number;
   size: number;
 }
+
+/** Keys a newly added action takes when its default is already bound by the player. */
+const SPARE_KEYS = ['G', 'N', 'M', 'J', 'U', 'Y', 'I', 'O', 'T', 'F'];
 
 /** Keys that can't be bound: the game, Roblox and the weapon slots use them. */
 export const RESERVED_KEYS = ['Escape', 'Tab', 'One', 'Two', 'Three', 'W', 'A', 'S', 'D', 'Slash', 'Backquote', 'F9', 'F11', 'Unknown'];
@@ -182,6 +191,9 @@ export function cleanSettings(raw: unknown): PlayerSettings {
     for (const a of PAD_ACTIONS) {
       const b = pad[a];
       if (typeIs(b, 'string') && PAD_BUTTONS.includes(b) && !used.has(b)) out.pad[a] = b;
+      // An action added since this was saved, whose default the player gave to something else:
+      // it takes a free button instead (ping and quick chat, launch phase 8).
+      else if (b === undefined && used.has(out.pad[a])) out.pad[a] = PAD_BUTTONS.find((x) => !used.has(x)) ?? out.pad[a];
       used.add(out.pad[a]);
     }
     // Two actions left on one button: both back to their defaults.
@@ -213,6 +225,7 @@ export function cleanSettings(raw: unknown): PlayerSettings {
       const k = keys[a];
       // A valid key name, not reserved, and not already taken by another action.
       if (typeIs(k, 'string') && k.size() > 0 && k.size() < 24 && !RESERVED_KEYS.includes(k) && !used.has(k)) out.keys[a] = k;
+      else if (k === undefined && used.has(out.keys[a])) out.keys[a] = SPARE_KEYS.find((x) => !used.has(x)) ?? out.keys[a];
       used.add(out.keys[a]);
     }
     // Two actions left on the same key (a bad save): put both back to their defaults.

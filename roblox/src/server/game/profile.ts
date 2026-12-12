@@ -1,7 +1,11 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import {
-  ITEMS, SEASON, SLOTS, challengesFor, cleanProfile, item, levelOf, rollSack, roundXp, slotAttr, tierAt, type Profile, type ProfileView,
+  ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, SEASON, SEASON_ENDS, SEASON_ID, SLOTS, challengesFor, cleanProfile, item, levelOf, rollSack, roundXp,
+  slotAttr, tierAt, weekOf, weeklyFor, type ChallengeDef, type Profile, type ProfileView,
 } from 'shared/cosmetics';
+import { onKnockout } from './events';
+import { startStore } from './store';
+import { startSocial } from './social';
 import { matchState, remote } from 'shared/net';
 import { Rng } from 'shared/rng';
 import { allow } from './limits';
@@ -40,6 +44,15 @@ export function startProfiles(): void {
   });
   const touch = (p: Player) => saves.touch(p);
 
+  const shown = (list: ChallengeDef[], progress: Record<string, number>, done: string[]) =>
+    list.map((c) => ({
+      id: c.id,
+      text: c.text,
+      goal: c.goal,
+      xp: c.xp,
+      progress: math.min(progress[c.id] ?? 0, c.goal),
+      done: done.includes(c.id),
+    }));
   const view = (p: Player, prof: Profile): ProfileView => {
     const lv = levelOf(prof.xp);
     return {
@@ -47,14 +60,10 @@ export function startProfiles(): void {
       level: lv.level,
       into: lv.into,
       need: lv.need,
-      challenges: challengesFor(prof.day).map((c) => ({
-        id: c.id,
-        text: c.text,
-        goal: c.goal,
-        xp: c.xp,
-        progress: math.min(prof.progress[c.id] ?? 0, c.goal),
-        done: prof.done.includes(c.id),
-      })),
+      challenges: shown(challengesFor(prof.day), prof.progress, prof.done),
+      weekly: shown(weeklyFor(prof.week), prof.wprogress, prof.wdone),
+      seasonPass: p.GetAttribute('SeasonPass') === true,
+      vip: p.GetAttribute('VIP') === true,
     };
   };
   const push = (p: Player) => {
@@ -70,13 +79,41 @@ export function startProfiles(): void {
     p.SetAttribute('Matches', prof.matches);
   };
 
-  /** New day: fresh challenges. */
+  /** New day: fresh challenges. New week: fresh weekly ones. */
   const roll = (prof: Profile) => {
     const d = today();
-    if (prof.day === d) return;
-    prof.day = d;
-    prof.progress = {};
-    prof.done = [];
+    if (prof.day !== d) {
+      prof.day = d;
+      prof.progress = {};
+      prof.done = [];
+    }
+    const w = weekOf(d);
+    if (prof.week !== w) {
+      prof.week = w;
+      prof.wprogress = {};
+      prof.wdone = [];
+    }
+  };
+
+  /** Give items (packs, the group card, the Golden Road); returns the ones that were new. */
+  const give = (p: Player, prof: Profile, ids: string[]): string[] => {
+    const added: string[] = [];
+    for (const id of ids) if (item(id) && !prof.owned.includes(id)) {
+      prof.owned.push(id);
+      added.push(id);
+    }
+    return added;
+  };
+
+  /** Golden Road rewards for every tier reached, for season pass owners (item 168). */
+  const claimPremium = (p: Player, prof: Profile) => {
+    if (p.GetAttribute('SeasonPass') !== true) return;
+    const reached = tierAt(levelOf(prof.xp).level);
+    for (const r of PREMIUM_ROAD) {
+      if (r.tier <= prof.premiumClaimed || r.tier > reached) continue;
+      prof.premiumClaimed = r.tier;
+      if (r.item && give(p, prof, [r.item]).size() > 0) reward.FireClient(p, 'tier', r.tier, r.item, 0);
+    }
   };
 
   /** Give the season rewards for every tier reached and not yet given. */
@@ -97,29 +134,50 @@ export function startProfiles(): void {
     const after = levelOf(prof.xp).level;
     if (after > before) {
       p.SetAttribute('Level', after);
-      reward.FireClient(p, 'level', after);
+      // The tier reached at this level, so the level-up card can say what it unlocked (item 21).
+      const r = SEASON[tierAt(after) - 1];
+      reward.FireClient(p, 'level', after, r?.item ?? '', r?.sacks ?? 0);
       claimTiers(p, prof);
+      claimPremium(p, prof);
     }
   };
 
-  /** Count towards today's challenges; finishing one pays its XP. */
+  /** Count towards today's and this week's challenges; finishing one pays its XP. */
   const count = (p: Player, stat: string, n: number) => {
     const prof = profiles.get(p);
     if (!prof || n <= 0) return;
     roll(prof);
     let changed = false;
-    for (const c of challengesFor(prof.day)) {
-      if (c.stat !== stat || prof.done.includes(c.id)) continue;
-      const now = math.min((prof.progress[c.id] ?? 0) + n, c.goal);
-      prof.progress[c.id] = now;
-      changed = true;
-      if (now >= c.goal) {
-        prof.done.push(c.id);
-        reward.FireClient(p, 'challenge', c.text, c.xp);
-        addXp(p, prof, c.xp);
+    const tick = (list: ChallengeDef[], progress: Record<string, number>, done: string[]) => {
+      for (const c of list) {
+        if (c.stat !== stat || done.includes(c.id)) continue;
+        const now = math.min((progress[c.id] ?? 0) + n, c.goal);
+        progress[c.id] = now;
+        changed = true;
+        if (now >= c.goal) {
+          done.push(c.id);
+          reward.FireClient(p, 'challenge', c.text, c.xp);
+          addXp(p, prof, c.xp);
+        }
       }
-    }
+    };
+    tick(challengesFor(prof.day), prof.progress, prof.done);
+    tick(weeklyFor(prof.week), prof.wprogress, prof.wdone);
     if (changed) touch(p);
+  };
+
+  /** The season has ended: show once what this player earned in it (item 26). */
+  const seasonEnd = (p: Player, prof: Profile) => {
+    if (os.time() < SEASON_ENDS || prof.seasonSeen >= SEASON_ID) return;
+    prof.seasonSeen = SEASON_ID;
+    const earned: string[] = [];
+    for (let t = 1; t <= prof.claimed; t++) {
+      const id = SEASON[t - 1].item;
+      if (id) earned.push(id);
+    }
+    for (const r of PREMIUM_ROAD) if (r.tier <= prof.premiumClaimed && r.item) earned.push(r.item);
+    reward.FireClient(p, 'seasonEnd', levelOf(prof.xp).level, prof.claimed, earned);
+    touch(p);
   };
 
   const load = (p: Player) => {
@@ -135,7 +193,36 @@ export function startProfiles(): void {
     wear(p, prof);
     push(p);
     funnelStep(p, 'lobby');
+    task.delay(8, () => {
+      if (profiles.get(p) === prof) seasonEnd(p, prof);
+    });
   };
+
+  // The shop, friends and the group: they need the profiles, so they get these hooks.
+  const finishedFns: ((p: Player, prof: Profile) => void)[] = [];
+  const api = {
+    onFinished: (fn: (p: Player, prof: Profile) => void) => finishedFns.push(fn),
+    get: (p: Player) => profiles.get(p),
+    loaded: (p: Player) => saves.loaded(p),
+    touch,
+    push,
+    save: (p: Player) => saves.save(p),
+    give,
+    claimPremium,
+    reward: (p: Player, ...args: unknown[]) => reward.FireClient(p, ...args),
+    receiptsKept: RECEIPTS_KEPT,
+  };
+  startStore(api);
+  startSocial(api);
+
+  // Lifetime knockouts by weapon (item 25).
+  onKnockout((id, weapon) => {
+    const p = Players.GetPlayerByUserId(id);
+    const prof = p && profiles.get(p);
+    if (!prof) return;
+    prof.stats.knockouts++;
+    prof.stats.weapons[weapon] = (prof.stats.weapons[weapon] ?? 0) + 1;
+  });
 
   Players.PlayerAdded.Connect((p) => {
     funnelStep(p, 'joined');
@@ -143,6 +230,7 @@ export function startProfiles(): void {
   });
   for (const p of Players.GetPlayers()) task.spawn(load, p);
   Players.PlayerRemoving.Connect((p) => {
+    paidEarly(p);
     saves.leave(p);
     profiles.delete(p);
     forgetFunnel(p);
@@ -225,6 +313,25 @@ export function startProfiles(): void {
 
   // The end of a round: XP for everyone who played, and the round's challenge counts.
   let liveSince = os.clock();
+  /**
+   * Leaving mid-match (item 19): keep the XP earned so far (time played, knockouts and points,
+   * no finishing bonus), so leaving early still earns something. Only after a real minute.
+   */
+  function paidEarly(p: Player): void {
+    const prof = profiles.get(p);
+    if (!prof || state.GetAttribute('phase') !== 'live' || p.GetAttribute('InLobby') === true) return;
+    const seconds = os.clock() - liveSince;
+    if (seconds < 60) return;
+    const xp = roundXp({
+      knockouts: (p.GetAttribute('Knockouts') as number | undefined) ?? 0,
+      score: (p.GetAttribute('Score') as number | undefined) ?? 0,
+      won: false,
+      seconds,
+      finished: false,
+      vip: p.GetAttribute('VIP') === true,
+    });
+    addXp(p, prof, xp.total);
+  }
   state.GetAttributeChangedSignal('phase').Connect(() => {
     const phase = state.GetAttribute('phase');
     if (phase === 'live') liveSince = os.clock();
@@ -239,7 +346,15 @@ export function startProfiles(): void {
       const score = (p.GetAttribute('Score') as number | undefined) ?? 0;
       const team = p.GetAttribute('Team');
       const won = (typeIs(winnerTeam, 'number') && winnerTeam >= 0 && team === winnerTeam) || winnerPlayer === p.UserId;
-      const xp = roundXp({ knockouts, score, won, seconds });
+      const firstWin = won && prof.firstWinDay !== today();
+      if (firstWin) prof.firstWinDay = today();
+      const xp = roundXp({ knockouts, score, won, seconds, firstWin, vip: p.GetAttribute('VIP') === true });
+      // Lifetime numbers (item 25); knockouts are counted as they happen.
+      prof.stats.matches++;
+      if (won) prof.stats.wins++;
+      prof.stats.assists += (p.GetAttribute('Assists') as number | undefined) ?? 0;
+      const animal = p.GetAttribute('Animal');
+      if (typeIs(animal, 'string')) prof.stats.animals[animal] = (prof.stats.animals[animal] ?? 0) + 1;
       reward.FireClient(p, 'round', xp.parts, levelOf(prof.xp).level, levelOf(prof.xp).into, levelOf(prof.xp).need);
       addXp(p, prof, xp.total);
       count(p, 'rounds', 1);
@@ -247,6 +362,7 @@ export function startProfiles(): void {
       count(p, 'objective', score);
       if (won) count(p, 'wins', 1);
       funnelStep(p, 'finished');
+      for (const fn of finishedFns) task.spawn(fn, p, prof);
       prof.matches++;
       p.SetAttribute('Matches', prof.matches);
       touch(p);

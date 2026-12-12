@@ -189,3 +189,17 @@ describe('match', () => {
     expect(m.winnerTeam).toBe(1);
   });
 });
+
+describe('friends together (launch phase 8)', () => {
+  it('joins the preferred team only when it is not the bigger one', () => {
+    const m = new Match(MODES.team_4v4);
+    m.join(1);
+    m.join(2);
+    expect(m.player(1)!.team).not.toBe(m.player(2)!.team);
+    const friendTeam = m.player(1)!.team;
+    // Even teams: the friend's team is fine.
+    expect(m.join(3, friendTeam)!.team).toBe(friendTeam);
+    // Now that team is bigger: the newcomer evens things out instead.
+    expect(m.join(4, friendTeam)!.team).not.toBe(friendTeam);
+  });
+});

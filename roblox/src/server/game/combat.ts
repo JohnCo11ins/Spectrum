@@ -1,6 +1,7 @@
 import { EGG_GUARD_ATTR, EGG_GUARD_SHARE } from 'shared/flag';
 import { SHIELD_ATTR } from 'shared/match';
 import { tallyDamage, tallyKnockout, tallyShot } from 'shared/balance';
+import { knockedOut } from './events';
 import { BalanceLog } from './balance';
 import { swapInto } from 'shared/loot';
 import { COMBAT_AT, recoverAmount } from 'shared/recovery';
@@ -582,7 +583,10 @@ export class Combat {
       // For the match result screen (launch phase 4, item 147).
       if (dealt > 0) bump(attacker, 'Damage', dealt);
       tallyDamage(this.balance.tally, def.id, isAI(attacker), dealt);
-      if (before > 0 && hum.Health <= 0) tallyKnockout(this.balance.tally, def.id, animalOf(attacker), isAI(attacker), animalOf(victim), isAI(victim));
+      if (before > 0 && hum.Health <= 0) {
+        tallyKnockout(this.balance.tally, def.id, animalOf(attacker), isAI(attacker), animalOf(victim), isAI(victim));
+        if (!isAI(attacker)) knockedOut(attacker.UserId, def.id);
+      }
       victim.SetAttribute('LastWeapon', def.id);
       victim.SetAttribute('LastAttacker', attacker.UserId);
       victim.SetAttribute('LastAttackedAt', os.clock());

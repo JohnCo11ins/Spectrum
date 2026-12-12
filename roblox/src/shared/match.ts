@@ -95,10 +95,11 @@ export class Match {
   }
 
   /**
-   * Add a player, on the smallest team. Returns undefined when the match is full, or when a
-   * survival match has already started (no joining mid-match without respawns).
+   * Add a player, on the smallest team, or on `prefer` (their friends' team) when that is no
+   * bigger than the smallest. Returns undefined when the match is full, or when a survival
+   * match has already started (no joining mid-match without respawns).
    */
-  join(id: number): MatchPlayer | undefined {
+  join(id: number, prefer?: number): MatchPlayer | undefined {
     const existing = this.players.get(id);
     if (existing) return existing;
     if (this.playerCount() >= this.mode.maxPlayers) return undefined;
@@ -109,6 +110,7 @@ export class Match {
       team = 0;
       for (let t = 1; t < this.mode.teams; t++)
         if (this.teamCount(t) < this.teamCount(team)) team = t;
+      if (prefer !== undefined && prefer >= 0 && prefer < this.mode.teams && this.teamCount(prefer) <= this.teamCount(team)) team = prefer;
     }
     const p: MatchPlayer = {
       id,

@@ -2,10 +2,12 @@ import { onProfile } from '../onboarding';
 import { Players, ReplicatedStorage, RunService, UserInputService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import {
-  RARITY_NAMES, RARITY_RGB, SLOTS, SLOT_NAMES, defaultItem, item, itemsIn,
+  RARITY_NAMES, RARITY_ODDS, RARITY_RGB, SLOTS, SLOT_NAMES, defaultItem, item, itemsIn, resetTimes,
   type Item, type ProfileView, type Rarity, type Slot,
 } from 'shared/cosmetics';
-import { remote } from 'shared/net';
+import { matchState, remote } from 'shared/net';
+import { statsTab } from './stats';
+import { storeTab } from './store';
 import { play } from '../sound';
 import { isAction, onAction } from '../binds';
 import { cardFrame } from '../cosmetics/cards';
@@ -172,20 +174,77 @@ function popups(canvas: Frame): void {
     });
   };
 
-  // The big level-up sign in the middle of the screen.
-  const levelUp = (level: number) => {
-    const s = sign(canvas, { Size: UDim2.fromOffset(360, 130), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.3), ZIndex: 30 }, 2);
+  // The big level-up sign in the middle of the screen, with what the new level unlocked
+  // (launch phase 8, item 21). Mid-match it waits for the match to end, so it never covers play.
+  const showLevel = (level: number, unlocked: string, sacks: number) => {
+    const it = unlocked !== '' ? item(unlocked) : undefined;
+    const tall = it !== undefined || sacks > 0;
+    const s = sign(canvas, { Size: UDim2.fromOffset(380, tall ? 196 : 130), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.3), ZIndex: 30 }, 2);
     title(s, { Text: 'LEVEL UP!', TextColor3: C.hay, Size: new UDim2(1, -20, 0, 48), Position: UDim2.fromOffset(10, 12), ZIndex: 31 });
     title(s, { Text: `${level}`, Size: new UDim2(1, -20, 0, 54), Position: UDim2.fromOffset(10, 62), ZIndex: 31 });
+    if (tall) {
+      if (it) {
+        const pic = make('Frame', { BackgroundColor3: Color3.fromRGB(236, 222, 196), Size: UDim2.fromOffset(52, 52), Position: UDim2.fromOffset(24, 126), ZIndex: 31 }, s);
+        corner(pic, 8);
+        rarityFrame(pic, it.rarity);
+        itemIcon(pic, it, 52);
+      }
+      body(s, {
+        Text: it ? `Unlocked: ${it.name}` : `Unlocked: ${sacks} feed sack${sacks === 1 ? '' : 's'}`,
+        TextXAlignment: it ? Enum.TextXAlignment.Left : Enum.TextXAlignment.Center, Size: new UDim2(1, it ? -100 : -20, 0, 30),
+        Position: UDim2.fromOffset(it ? 88 : 10, 138), ZIndex: 31,
+      });
+    }
     popIn(s);
-    task.delay(2.6, () => {
+    task.delay(tall ? 3.6 : 2.6, () => {
       tween(s, MOTION.FADE, { Position: UDim2.fromScale(0.5, 0.24) });
       task.delay(0.2, () => s.Destroy());
     });
   };
+  const state = matchState();
+  const waiting: [number, string, number][] = [];
+  const inMatch = () => state.GetAttribute('phase') === 'live' && player.GetAttribute('InLobby') !== true;
+  const levelUp = (level: number, unlocked: string, sacks: number) => {
+    if (inMatch()) waiting.push([level, unlocked, sacks]);
+    else showLevel(level, unlocked, sacks);
+  };
+  state.GetAttributeChangedSignal('phase').Connect(() => {
+    if (inMatch()) return;
+    // Only the highest level reached shows the big sign; every unlock is in the toasts.
+    const last = waiting[waiting.size() - 1];
+    waiting.clear();
+    if (last) task.delay(1.5, () => showLevel(last[0], last[1], last[2]));
+  });
+
+  // The season's end (item 26): what this player earned in it.
+  const seasonEnd = (level: number, tiers: number, earned: string[]) => {
+    const s = sign(canvas, { Size: UDim2.fromOffset(560, 300), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.45), ZIndex: 30 }, 3);
+    title(s, { Text: 'SEASON OVER!', TextColor3: C.hay, Size: new UDim2(1, -20, 0, 44), Position: UDim2.fromOffset(10, 14), ZIndex: 31 });
+    body(s, { Text: `You reached level ${level} and tier ${tiers} of the season road.`, Size: new UDim2(1, -40, 0, 24), Position: UDim2.fromOffset(20, 64), ZIndex: 31 });
+    const row = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, -40, 0, 140), Position: UDim2.fromOffset(20, 100), ZIndex: 31 }, s);
+    make('UIGridLayout', { CellSize: UDim2.fromOffset(52, 52), CellPadding: UDim2.fromOffset(8, 8) }, row);
+    for (const id of earned) {
+      const it = item(id);
+      if (!it) continue;
+      const pic = make('Frame', { BackgroundColor3: Color3.fromRGB(236, 222, 196), ZIndex: 31 }, row);
+      corner(pic, 8);
+      rarityFrame(pic, it.rarity);
+      itemIcon(pic, it, 52);
+    }
+    body(s, { Text: `${earned.size()} rewards earned, all yours to keep.`, Size: new UDim2(1, -40, 0, 24), Position: UDim2.fromOffset(20, 252), ZIndex: 31 });
+    const ok = button(s, { Text: 'NICE!', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -16, 1, -14), Size: UDim2.fromOffset(110, 40), ZIndex: 32 }, C.good);
+    ok.Activated.Connect(() => s.Destroy());
+    popIn(s);
+  };
 
   remote('Reward').OnClientEvent.Connect((kind: unknown, a: unknown, b: unknown, c: unknown) => {
-    if (kind === 'level' && typeIs(a, 'number')) levelUp(a);
+    if (kind === 'level' && typeIs(a, 'number')) levelUp(a, typeIs(b, 'string') ? b : '', typeIs(c, 'number') ? c : 0);
+    else if (kind === 'seasonEnd' && typeIs(a, 'number') && typeIs(b, 'number') && typeIs(c, 'table')) seasonEnd(a, b, c as string[]);
+    else if (kind === 'pack' && typeIs(a, 'string')) {
+      const got = typeIs(b, 'table') ? (b as string[]) : [];
+      toast('THANK YOU!', got.size() > 0 ? `${a}: ${got.size()} new item${got.size() === 1 ? '' : 's'} in your locker` : `${a}: you had everything already`, C.good, got[0] !== undefined ? item(got[0]) : undefined);
+    } else if (kind === 'group' && typeIs(a, 'string')) toast('GROUP MEMBER', `${item(a)?.name ?? 'A name card'} unlocked. Thanks for joining!`, C.hayDark, item(a));
+    else if (kind === 'invite' && typeIs(a, 'number')) toast('FRIEND BROUGHT!', `A friend you invited played a match: +${a} feed sack${a === 1 ? '' : 's'}`, C.good);
     else if (kind === 'challenge' && typeIs(a, 'string')) toast('CHALLENGE DONE', `${a}  +${b} XP`, C.good);
     else if (kind === 'tier' && typeIs(a, 'number')) {
       const it = typeIs(b, 'string') && b !== '' ? item(b) : undefined;
@@ -207,24 +266,51 @@ function popups(canvas: Frame): void {
 
 // ---------------------------------------------------------------- challenges
 
+/** "in 5h 12m" / "in 3 days" until an os.time. */
+function timeTo(t: number): string {
+  const s = math.max(0, t - os.time());
+  if (s >= 86400 * 2) return `in ${math.floor(s / 86400)} days`;
+  const h = math.floor(s / 3600);
+  return h > 0 ? `in ${h}h ${math.floor((s % 3600) / 60)}m` : `in ${math.max(1, math.floor(s / 60))}m`;
+}
+
+/** The reset as this player's own clock shows it (launch phase 8, item 22). */
+function localTime(t: number, withDay: boolean): string {
+  const d = DateTime.fromUnixTimestamp(t);
+  return withDay ? d.FormatLocalTime('dddd LT', 'en-us') : d.FormatLocalTime('LT', 'en-us');
+}
+
 function challengeList(parent: Frame, v: ProfileView): void {
+  const resets = resetTimes(os.time());
   title(parent, { Text: "TODAY'S CHALLENGES", TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
-  body(parent, { Text: 'New ones every day. Each gives XP towards your level and the season road.', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(700, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.cream });
-  v.challenges.forEach((c, i) => {
-    const t = ticket(parent, { Size: new UDim2(1, -20, 0, 76), Position: UDim2.fromOffset(10, 76 + i * 90) }, c.done ? C.good : C.barn);
-    title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.shadow, TextStrokeTransparency: 1, Size: new UDim2(1, -200, 0, 28), Position: UDim2.fromOffset(28, 8) });
-    const bar = make('Frame', { BackgroundColor3: C.creamDark, BorderSizePixel: 0, Size: new UDim2(1, -200, 0, 18), Position: UDim2.fromOffset(28, 46) }, t);
+  body(parent, {
+    Text: `New ones at ${localTime(resets.daily, false)} your time (${timeTo(resets.daily)}). Each gives XP towards your level and the season road.`,
+    TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(900, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.cream,
+  });
+  const row = (c: ProfileView['challenges'][number], y: number) => {
+    const t = ticket(parent, { Size: new UDim2(1, -20, 0, 70), Position: UDim2.fromOffset(10, y) }, c.done ? C.good : C.barn);
+    title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.shadow, TextStrokeTransparency: 1, Size: new UDim2(1, -200, 0, 28), Position: UDim2.fromOffset(28, 6) });
+    const bar = make('Frame', { BackgroundColor3: C.creamDark, BorderSizePixel: 0, Size: new UDim2(1, -200, 0, 18), Position: UDim2.fromOffset(28, 42) }, t);
     corner(bar, 9);
     const fill = make('Frame', { BackgroundColor3: c.done ? C.good : C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(math.clamp(c.progress / math.max(c.goal, 1), 0, 1), 1) }, bar);
     corner(fill, 9);
-    body(t, { Text: c.done ? 'Done!' : `${math.floor(c.progress)} / ${c.goal}`, Size: UDim2.fromOffset(120, 22), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 44) });
-    title(t, { Text: `+${c.xp} XP`, Size: UDim2.fromOffset(120, 28), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 8), TextColor3: C.barn, TextStrokeTransparency: 1 });
+    body(t, { Text: c.done ? 'Done!' : `${math.floor(c.progress)} / ${c.goal}`, Size: UDim2.fromOffset(120, 22), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 40) });
+    title(t, { Text: `+${c.xp} XP`, Size: UDim2.fromOffset(120, 28), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 6), TextColor3: C.barn, TextStrokeTransparency: 1 });
+  };
+  v.challenges.forEach((c, i) => row(c, 64 + i * 78));
+  // This week's (item 23): bigger goals for anyone who can't play every day.
+  const wy = 64 + v.challenges.size() * 78 + 6;
+  title(parent, { Text: "THIS WEEK'S CHALLENGES", TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(400, 28), Position: UDim2.fromOffset(4, wy), TextColor3: C.hay });
+  body(parent, {
+    Text: `New ones ${localTime(resets.weekly, true)} (${timeTo(resets.weekly)})`,
+    TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 20), Position: UDim2.fromOffset(410, wy + 6), TextColor3: C.cream,
   });
+  (v.weekly ?? []).forEach((c, i) => row(c, wy + 36 + i * 78));
 }
 
 // ---------------------------------------------------------------- the locker
 
-type Tab = 'LOCKER' | 'SEASON' | 'CHALLENGES';
+type Tab = 'LOCKER' | 'SEASON' | 'CHALLENGES' | 'STATS' | 'STORE';
 
 export function startLocker(): void {
   const canvas = screen('Locker', 18);
@@ -242,8 +328,11 @@ export function startLocker(): void {
   // Header: tabs, level and XP, feed sacks.
   let tab: Tab = 'LOCKER';
   const tabs = new Map<Tab, TextButton>();
-  (['LOCKER', 'SEASON', 'CHALLENGES'] as Tab[]).forEach((t, i) => {
-    const b = button(panel, { Text: t, Position: UDim2.fromOffset(20 + i * 160, 14), Size: UDim2.fromOffset(150, 40) }, C.cream);
+  (['LOCKER', 'SEASON', 'CHALLENGES', 'STATS', 'STORE'] as Tab[]).forEach((t, i) => {
+    // Five tabs to the left of the level: widths to fit each word.
+    const xs = [20, 110, 200, 314, 394];
+    const ws = [84, 84, 108, 74, 74];
+    const b = button(panel, { Text: t, Position: UDim2.fromOffset(xs[i], 14), Size: UDim2.fromOffset(ws[i], 40), TextSize: 15 }, C.cream);
     b.Activated.Connect(() => {
       tab = t;
       build();
@@ -262,7 +351,13 @@ export function startLocker(): void {
     if (view && view.profile.sacks > 0) remote('OpenSack').FireServer();
   });
 
-  const content = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 68), Size: new UDim2(1, -40, 1, -88) }, panel);
+  // Feed sack odds, always on show (item 173): sacks are only earned, never sold, but the odds
+  // are still printed.
+  body(panel, {
+    Text: `Sack odds: ${RARITY_NAMES.map((n, i) => `${n} ${RARITY_ODDS[i]}%`).join(' · ')}`,
+    Size: UDim2.fromOffset(300, 14), Position: UDim2.fromOffset(738, 54), TextSize: 12, TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Right,
+  });
+  const content = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 72), Size: new UDim2(1, -40, 1, -92) }, panel);
 
   // Locker tab parts that live between rebuilds.
   let slot: Slot = 'hat';
@@ -290,6 +385,8 @@ export function startLocker(): void {
     }
     if (tab === 'SEASON') return seasonRoad(content, view);
     if (tab === 'CHALLENGES') return challengeList(content, view);
+    if (tab === 'STATS') return statsTab(content, view);
+    if (tab === 'STORE') return storeTab(content, view);
 
     // Preview and your card on the left.
     preview = new Preview(content, UDim2.fromOffset(300, 420), UDim2.fromOffset(0, 0));

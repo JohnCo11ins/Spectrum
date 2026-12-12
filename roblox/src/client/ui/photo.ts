@@ -59,11 +59,29 @@ export function startPhoto(): void {
     BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 10,
   }, canvas);
 
+  // The shareable frame (launch phase 8, item 166): a cream border with the game's name, on by
+  // default, drawn into every picture. G (or the FRAME button) turns it off and on.
+  const frame = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 2 }, canvas);
+  const border = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, -28, 1, -28), Position: UDim2.fromOffset(14, 14), ZIndex: 2 }, frame);
+  corner(border, 18);
+  stroke(border, C.cream, 10, 0);
+  const plate = make('Frame', { BackgroundColor3: C.cream, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -26, 1, -26), Size: UDim2.fromOffset(250, 54), ZIndex: 3 }, frame);
+  corner(plate, 12);
+  make('TextLabel', {
+    BackgroundTransparency: 1, Font: DISPLAY, TextSize: 34, TextColor3: C.barn, Text: 'CLUCKSTORM', ZIndex: 4,
+    Size: UDim2.fromScale(1, 1), TextStrokeColor3: C.shadow, TextStrokeTransparency: 0.6,
+  }, plate);
+  const frameBtn = button(hint, { Text: 'FRAME', Size: UDim2.fromOffset(104, 30), Position: new UDim2(1, -452, 0, 4), TextSize: 15 }, C.cream);
+  const toggleFrame = () => {
+    frame.Visible = !frame.Visible;
+  };
+  frameBtn.Activated.Connect(toggleFrame);
+
   const touch = UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled;
   const setHelp = (frozen: boolean) => {
     help.Text = touch
       ? 'Drag to look around · pinch to zoom'
-      : `WASD move · Q/E down/up · right mouse look · wheel zoom · Shift slow · F freeze · H hide this · Enter picture · ${keyLabel('photo')} leave`;
+      : `WASD move · Q/E down/up · right mouse look · wheel zoom · Shift slow · F freeze · G frame · H hide this · Enter picture · ${keyLabel('photo')} leave`;
     freezeBtn.Text = frozen ? 'UNFREEZE' : 'FREEZE';
   };
 
@@ -188,6 +206,7 @@ export function startPhoto(): void {
     if (k === Enum.KeyCode.Escape || k === Enum.KeyCode.ButtonB) return leave();
     if (used) return;
     if (k === Enum.KeyCode.F) toggleFreeze();
+    else if (k === Enum.KeyCode.G) toggleFrame();
     else if (k === Enum.KeyCode.H) hint.Visible = !hint.Visible;
     else if (k === Enum.KeyCode.Return) task.spawn(snap);
   });

@@ -51,6 +51,13 @@ describe('player settings', () => {
 
   it('keeps controller buttons sane and swaps on rebinding', () => {
     expect(cleanSettings({ pad: { jet: 'ButtonR2', reload: 'DPadLeft' } }).pad).toMatchObject({ jet: 'ButtonA', reload: 'DPadLeft' });
+    // A save from before ping existed, with DPadLeft on reload: ping moves to a free button.
+    const older = cleanSettings({ pad: { reload: 'DPadLeft' } }).pad;
+    expect(older.ping).not.toBe('DPadLeft');
+    expect(new Set(Object.values(older)).size).toBe(Object.values(older).length);
+    const keys = cleanSettings({ keys: { reload: 'Z' } }).keys;
+    expect(keys.reload).toBe('Z');
+    expect(keys.ping).not.toBe('Z');
     const both = cleanSettings({ pad: { jet: 'ButtonX', reload: 'ButtonX' } }).pad;
     expect(both.jet).not.toBe(both.reload);
     const swapped = rebindPad({ ...DEFAULT_PAD }, 'jet', 'ButtonX');

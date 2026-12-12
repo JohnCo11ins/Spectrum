@@ -41,7 +41,9 @@ function add(p: Player, character: Model): void {
     label.TextSize = 16;
     // AI animals carry a small "AI" after their name, so everyone can tell.
     label.RichText = true;
-    label.Text = p.GetAttribute('AI') === true ? `${p.DisplayName} <font size="11" transparency="0.25">AI</font>` : p.DisplayName;
+    // VIP pass holders carry a gold star (launch phase 8, item 170).
+    const star = p.GetAttribute('VIP') === true ? '<font color="#FFD65A">★</font> ' : '';
+    label.Text = p.GetAttribute('AI') === true ? `${p.DisplayName} <font size="11" transparency="0.25">AI</font>` : `${star}${p.DisplayName}`;
     label.TextStrokeTransparency = 0.5;
     const color = character.GetAttribute('Color');
     label.TextColor3 = typeIs(color, 'Color3') ? color : new Color3(1, 1, 1);

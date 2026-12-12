@@ -43,6 +43,7 @@ import { clearBases, dressBases } from '../world/bases';
 import { allow } from './limits';
 import { BIG_MODES, avoidBigModes } from 'shared/onboarding';
 import { funnelStep } from './funnel';
+import { friendTeam } from './social';
 import { PLAYLISTS, isPlaylistId, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
@@ -351,7 +352,14 @@ export class Rounds {
   }
 
   private admit(player: Fighter): void {
-    const mp = this.match.join(player.UserId);
+    // Friends together (launch phase 8, item 158).
+    const prefer = friendTeam(
+      player.UserId,
+      (id) => this.match.player(id)?.team,
+      (t) => this.match.teamCount(t),
+      this.match.mode.teams,
+    );
+    const mp = this.match.join(player.UserId, prefer);
     if (!mp) {
       player.SetAttribute('Team', NO_TEAM);
       player.SetAttribute('Spectating', true);

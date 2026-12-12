@@ -1,5 +1,5 @@
 import { Players, RunService } from '@rbxts/services';
-import { RARITY_NAMES, RARITY_RGB, SEASON, SEASON_NAME, SEASON_TIERS, item, tierAt, type Item, type ProfileView } from 'shared/cosmetics';
+import { RARITY_NAMES, RARITY_RGB, SEASON, SEASON_ENDS, SEASON_NAME, SEASON_TIERS, item, tierAt, type Item, type ProfileView } from 'shared/cosmetics';
 import { itemIcon } from '../cosmetics/icons';
 import { C, DISPLAY, body, corner, make, stroke, title, tween } from './style';
 
@@ -411,6 +411,12 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
   const dev = RunService.IsStudio() ? Players.LocalPlayer.GetAttribute('DevTier') : undefined;
   const tier = typeIs(dev, 'number') ? dev : tierAt(v.level);
   title(parent, { Text: SEASON_NAME.upper(), TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
+  // When it ends, and the Golden Road (launch phase 8, items 26 and 168).
+  const left = math.max(0, math.ceil((SEASON_ENDS - os.time()) / 86400));
+  body(parent, {
+    Text: `${left > 0 ? `Ends in ${left} day${left === 1 ? '' : 's'}` : 'Season over'}${v.seasonPass ? '  ·  Golden Road: on' : ''}`,
+    TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(400, 22), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -8, 0, 6), TextColor3: C.hay,
+  });
   body(parent, { Text: 'Every level moves your tractor one step down the road. Scroll to see what is ahead.', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.cream });
   // Progress along the season, top right.
   title(parent, { Text: `STEP ${tier} / ${SEASON_TIERS}`, TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(200, 26), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -4, 0, 2), TextColor3: C.hay });
