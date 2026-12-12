@@ -6,6 +6,12 @@
  */
 export const FLAG_RETURN_SECONDS = 20;
 export const FLAG_TOUCH_RADIUS = 7;
+/**
+ * Scoring counts anywhere on your egg's stage (its top is about 9 studs across from the middle),
+ * not only right by the egg: carriers who ran up onto the stage used to stop short and not score.
+ */
+export const CAPTURE_RADIUS = 10;
+export const CAPTURE_HEIGHT = 8;
 
 export type EggStatus = 'home' | 'carried' | 'dropped';
 
@@ -38,6 +44,13 @@ function near(e: Egg, x: number, y: number, z: number): boolean {
   const dy = e.y - y;
   const dz = e.z - z;
   return dx * dx + dy * dy + dz * dz <= FLAG_TOUCH_RADIUS * FLAG_TOUCH_RADIUS;
+}
+
+/** On the egg's home stage: within CAPTURE_RADIUS across and CAPTURE_HEIGHT up or down. */
+function onPad(e: Egg, x: number, y: number, z: number): boolean {
+  const dx = e.homeX - x;
+  const dz = e.homeZ - z;
+  return dx * dx + dz * dz <= CAPTURE_RADIUS * CAPTURE_RADIUS && math.abs(e.homeY - y) <= CAPTURE_HEIGHT;
 }
 
 function sendHome(e: Egg): void {
@@ -79,7 +92,7 @@ export function touchEggs(
   // Capture: carrying an enemy egg into our own coop while our egg is home.
   let own: Egg | undefined;
   for (const e of eggs) if (e.team === team) own = e;
-  if (own && own.status === 'home' && near(own, x, y, z)) {
+  if (own && own.status === 'home' && onPad(own, x, y, z)) {
     for (const e of eggs) {
       if (e.status === 'carried' && e.carrier === player) {
         sendHome(e);

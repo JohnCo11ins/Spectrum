@@ -51,6 +51,8 @@ export class ScoreBar {
   private readonly left: Frame;
   private readonly leftText: TextLabel;
   private readonly place: TextLabel;
+  /** Golden Egg Heist: what to do with the egg you're carrying. */
+  private readonly carryTip: TextLabel;
 
   constructor(canvas: Frame) {
     this.board = sign(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 8), Size: UDim2.fromOffset(440, 86) }, 2);
@@ -74,6 +76,11 @@ export class ScoreBar {
     crack.AnchorPoint = new Vector2(1, 0);
     crack.Position = new UDim2(0.5, -6, 0, 0);
     this.leftText = title(this.left, { Position: new UDim2(0.5, 4, 0, 3), Size: UDim2.fromOffset(180, 24), TextXAlignment: Enum.TextXAlignment.Left });
+    this.carryTip = title(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 150), Size: UDim2.fromOffset(620, 30), TextColor3: C.hay, Visible: false });
+    // On a dark pill, so it reads against bright barn walls and sky.
+    this.carryTip.BackgroundColor3 = C.ink;
+    this.carryTip.BackgroundTransparency = 0.25;
+    corner(this.carryTip, 10);
     this.place = title(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 200), Size: UDim2.fromOffset(500, 56), TextColor3: C.hay, Visible: false });
   }
 
@@ -97,6 +104,7 @@ export class ScoreBar {
     this.eggs.Visible = mode.objective === 'flag';
     this.left.Visible = mode.objective === 'survival' && mode.teams === 0;
     this.place.Visible = false;
+    if (mode.objective !== 'flag') this.carryTip.Visible = false;
 
     let obj = '';
     if (mode.objective === 'knockouts' && mode.teams > 0) {
@@ -153,6 +161,18 @@ export class ScoreBar {
       }
       const mine = (state.GetAttribute(`egg${ctx.myTeam}`) as string | undefined) ?? 'home';
       obj = mine !== 'home' ? 'Your egg is gone! Get it back!' : 'Steal their egg and bring it home';
+      // Carrying their egg: say plainly what scores it. It only counts on your own pad while your
+      // own egg is home there too, which was easy to miss when theirs had been taken as well.
+      const enemy = 1 - ctx.myTeam;
+      const carrying = ctx.myTeam >= 0 && state.GetAttribute(`egg${enemy}Carrier`) === player.UserId && ctx.phase === 'live';
+      this.carryTip.Visible = carrying;
+      if (carrying) {
+        const away = mine !== 'home';
+        this.carryTip.Text = away
+          ? 'They have your egg! It must be home before you can score'
+          : 'You have their egg! Take it to the stage in your barn';
+        this.carryTip.TextColor3 = away ? C.bad.Lerp(C.cream, 0.35 + (math.sin(os.clock() * 6) + 1) / 6) : C.hay;
+      }
     } else if (teamWar) {
       // Barnyard War: how many each team still has in, out of a full side.
       const left = ((state.GetAttribute('teamAlive') as string | undefined) ?? '').split(',').map((s) => tonumber(s) ?? 0);

@@ -96,6 +96,16 @@ describe('golden egg', () => {
     expect(e[1].x).toBe(100);
   });
 
+  it('captures anywhere on your own stage, not only beside the egg', () => {
+    const e = eggs();
+    touchEggs(e, 7, 0, 100, 0, 0);
+    // Nine studs from the egg across the stage, and a little below it: still scores.
+    expect(touchEggs(e, 7, 0, -109, -2, 0)).toEqual([{ kind: 'captured', team: 1, player: 7, scoringTeam: 0 }]);
+    // Off the stage does not.
+    touchEggs(e, 7, 0, 100, 0, 0);
+    expect(touchEggs(e, 7, 0, -112, 0, 0)).toEqual([]);
+  });
+
   it('no capture while your own egg is away', () => {
     const e = eggs();
     touchEggs(e, 7, 0, 100, 0, 0);
