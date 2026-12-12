@@ -10,6 +10,20 @@ export const HILL_ROTATE_SECONDS = 60;
 export const HILL_RADIUS = 22;
 /** Points per second for sole occupancy. */
 export const HILL_RATE = 1;
+/**
+ * Comeback: a team behind the leader by at least HILL_CATCHUP_GAP of the score limit scores
+ * HILL_CATCHUP_RATE a second while it holds the haystack (QA, Dec 2026: one match ran 101 to 19).
+ */
+export const HILL_CATCHUP_GAP = 0.15;
+export const HILL_CATCHUP_RATE = 2;
+
+/** Points per second for `team` holding the hill alone, given every team's score. */
+export function hillRate(team: number, scores: number[], limit: number): number {
+  let best = 0;
+  for (const s of scores) best = math.max(best, s);
+  const mine = scores[team] ?? 0;
+  return limit > 0 && best - mine >= limit * HILL_CATCHUP_GAP ? HILL_CATCHUP_RATE : HILL_RATE;
+}
 
 export interface HillState {
   /** Index into the map's hill sites. */
@@ -64,13 +78,15 @@ export function stepHill(
   sites: number,
   teamsOnHill: number[],
   dt: number,
+  rateFor: (team: number) => number = () => HILL_RATE,
 ): HillStep {
   const holder = hillHolder(teamsOnHill);
+  const rate = holder >= 0 ? rateFor(holder) : 0;
   let carry =
     holder >= 0 && holder === s.holder
-      ? s.carry + dt * HILL_RATE
+      ? s.carry + dt * rate
       : holder >= 0
-        ? dt * HILL_RATE
+        ? dt * rate
         : 0;
   const points = math.floor(carry);
   carry -= points;

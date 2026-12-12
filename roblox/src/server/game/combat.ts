@@ -1,3 +1,4 @@
+import { EGG_GUARD_ATTR, EGG_GUARD_SHARE } from 'shared/flag';
 import { swapInto } from 'shared/loot';
 import { COMBAT_AT, recoverAmount } from 'shared/recovery';
 import { Players, Workspace } from '@rbxts/services';
@@ -509,7 +510,9 @@ export class Combat {
     if (!this.rules.canHurt(attacker, victim)) return;
     const hum = victim.Character?.FindFirstChildOfClass('Humanoid');
     if (!hum || hum.Health <= 0) return;
-    const dmg = damageTo(ANIMALS[animalOf(victim)], def.damageType, amount);
+    let dmg = damageTo(ANIMALS[animalOf(victim)], def.damageType, amount);
+    const guard = victim.GetAttribute(EGG_GUARD_ATTR);
+    if (typeIs(guard, 'number') && os.clock() < guard) dmg *= EGG_GUARD_SHARE;
     hum.Health = math.max(0, hum.Health - dmg);
     if (dmg > 0) inCombat(victim);
     if (attacker !== victim) {

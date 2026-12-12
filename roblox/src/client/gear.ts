@@ -38,6 +38,7 @@ export class Gear {
     private readonly mesh: BasePart,
     animal: AnimalId,
     color: Color3 | undefined,
+    own = false,
   ) {
     this.back = BACK[animal];
     const spine = mesh.FindFirstChild('Spine', true);
@@ -47,6 +48,12 @@ export class Gear {
     if (color) {
       this.pole = piece(new Vector3(0.12, POLE, 0.12), Color3.fromRGB(70, 70, 75), Enum.Material.Metal, this.folder);
       this.flag = piece(new Vector3(0.06, 0.85, 1.25), color, Enum.Material.Fabric, this.folder);
+      // Your own pennant sits right beside the crosshair from behind: show it faintly
+      // (QA, Dec 2026). Others see it in full.
+      if (own) {
+        this.pole.Transparency = 0.75;
+        this.flag.Transparency = 0.75;
+      }
     }
     this.folder.Parent = mesh.Parent;
   }

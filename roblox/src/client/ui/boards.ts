@@ -170,7 +170,7 @@ export class EndScreen {
       icon.AnchorPoint = new Vector2(0.5, 1);
       icon.Position = new UDim2(0, x + 80, 1, -h - 30);
       title(podium, { Text: p.DisplayName, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x + 80, 1, -h - 4), Size: UDim2.fromOffset(150, 24) });
-      body(block, { Text: `${numAttr(p, 'Knockouts')} KO · ${numAttr(p, 'Score')} pts`, Position: UDim2.fromOffset(8, 10), Size: new UDim2(1, -16, 0, 20), TextColor3: C.cream });
+      body(block, { Text: numAttr(p, 'Score') > 0 ? `${numAttr(p, 'Knockouts')} KO · ${numAttr(p, 'Score')} pts` : `${numAttr(p, 'Knockouts')} KO`, Position: UDim2.fromOffset(8, 10), Size: new UDim2(1, -16, 0, 20), TextColor3: C.cream });
       slideIn(block, 'bottom');
     });
 

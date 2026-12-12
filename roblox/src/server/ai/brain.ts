@@ -71,6 +71,17 @@ const BAND: Record<WeaponId, [number, number]> = {
   Haybaler: [0, 45],
 };
 
+/**
+ * Where a weapon beats its kit partner: inside this band it scores a bonus. Without it, a tie
+ * went to the first weapon in the kit, so the Pea Railgun, Pumpkin Lobber and Bee Zapper were
+ * hardly ever drawn (QA, Dec 2026: 3, 1 and 0 knockouts of 219).
+ */
+const SWEET: Partial<Record<WeaponId, [number, number]>> = {
+  PeaRailgun: [110, 700],
+  PumpkinLobber: [22, 62],
+  BeeZapper: [0, 18],
+};
+
 /** What the round tells every AI animal. */
 export interface AIWorld {
   phase: () => Phase;
@@ -423,6 +434,8 @@ export class Brain {
       const def = WEAPONS[id];
       const [lo, hi] = BAND[id];
       let score = d < lo ? 10 - (lo - d) / 6 : d > hi ? 10 - (d - hi) / 12 : 10;
+      const sweet = SWEET[id];
+      if (sweet && d >= sweet[0] && d <= sweet[1]) score += 3;
       if (id === 'PatchCan') score -= 30;
       if (def.splashRadius > 0 && d < def.splashRadius * 0.9) score -= 40;
       const left = arsenal.mag.get(id) ?? 0;
@@ -530,7 +543,9 @@ export class Brain {
             return;
           }
         }
-        if (this.role === 'attack') {
+        // Most go after their egg: with half the team at home, matches stalled (QA, Dec 2026:
+        // one capture in six minutes). About a quarter stay back to guard.
+        if (this.role === 'attack' || this.ai.UserId % 2 === 0) {
           if (theirs.status !== 'carried') this.setGoal(new Vector3(theirs.x, theirs.y, theirs.z), 3, hp > 0.4);
           else {
             // A teammate has it: escort them home.
@@ -602,6 +617,8 @@ export class Brain {
     }
     // Battle royale: on reaching a spot, hold it a while and watch (others come to them).
     if (mode.objective === 'survival' && this.wander && this.wander.sub(me).Magnitude < 10 && now < this.wanderUntil) {
+      // Not for long: in QA whole groups stood still for 20 seconds and more.
+      this.wanderUntil = math.min(this.wanderUntil, now + 8);
       this.setGoal(undefined);
       return;
     }
@@ -805,7 +822,12 @@ export class Brain {
           this.detour = me.add(side.mul(14)).add(dir.mul(-4));
           this.detourUntil = now + 1.6;
           this.pathFor = undefined; // fresh path afterwards
-          if (this.stuck >= 6) this.stuck = 0;
+          if (this.stuck >= 6) {
+            // Still pinned after every trick: give up on this spot and pick a new one
+            // (QA, Dec 2026: two egg guards stood against their own barn for minutes).
+            this.stuck = 0;
+            this.wander = undefined;
+          }
         }
       }
       // Something knee-high just ahead: hop it. Taller: jet over.

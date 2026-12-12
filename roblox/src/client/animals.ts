@@ -130,7 +130,7 @@ class Tracked {
     this.reach = math.abs(rest.Position.Y) + mesh.Size.Y / 2 + 1.5;
 
     const color = character.GetAttribute('Color');
-    this.gear = new Gear(mesh, animal, typeIs(color, 'Color3') ? color : undefined);
+    this.gear = new Gear(mesh, animal, typeIs(color, 'Color3') ? color : undefined, local_);
     teamLook(character, mesh, local_, typeIs(color, 'Color3') ? color : undefined);
     const spine = mesh.FindFirstChild('Spine', true);
     if (spine && spine.IsA('Bone')) this.jet = new JetFx(mesh, spine, animal, character);
@@ -297,7 +297,7 @@ class Tracked {
     this.held.step(this.root.CFrame.mul(this.rig.body));
     this.gear?.step(frameDt, this.root.AssemblyLinearVelocity.Magnitude);
     const dead = this.humanoid.Health <= 0;
-    this.splats.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1));
+    this.splats.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dist < 120);
     this.wear.step(frameDt);
     this.trails.step(frameDt, move === Move.Jet && !dead, move === Move.Slide && !dead, dist < 150);
     if (this.eyes) {

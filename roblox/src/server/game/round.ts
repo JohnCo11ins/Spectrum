@@ -7,8 +7,10 @@ import {
   touchEggs,
   type Egg,
   type EggEvent,
+  EGG_GUARD_ATTR,
+  EGG_GUARD_SECONDS,
 } from 'shared/flag';
-import { HILL_CONTESTED, HILL_RADIUS, startHill, stepHill, type HillState } from 'shared/hill';
+import { HILL_CONTESTED, HILL_RADIUS, hillRate, startHill, stepHill, type HillState } from 'shared/hill';
 import { HOME_BARN, type Biome, heightAt, homeBarnFloor, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
 import { COUNTDOWN_SECONDS, Match, NO_TEAM, type MatchEvent } from 'shared/match';
 import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
@@ -81,6 +83,8 @@ export class Rounds {
   private zone?: ZoneCircle;
   /** When the zone attributes were last sent (os.clock), or -1 to send at once. */
   private zoneSent = -1;
+  /** Team last told it scores double on the haystack (-1 none). */
+  private hillBoost = -1;
   private hill?: HillState;
   private hillMarker?: BasePart;
   private eggs: Egg[] = [];
@@ -467,6 +471,7 @@ export class Rounds {
     this.milestones.clear();
     this.zone = undefined;
     this.hill = undefined;
+    this.hillBoost = -1;
     this.hillMarker?.Destroy();
     this.hillMarker = undefined;
     for (const p of this.eggParts) p.Destroy();
@@ -665,10 +670,17 @@ export class Rounds {
         const flat = new Vector2(root.Position.X - top.X, root.Position.Z - top.Z).Magnitude;
         if (flat <= HILL_RADIUS && root.Position.Y - top.Y < 40) teams.push(this.teamOf(p));
       }
-      const step = stepHill(this.hill, this.rng, this.plan.hillSites.size(), teams, dt);
+      const scores = this.match.teamScores;
+      const limit = this.mode.scoreLimit;
+      const step = stepHill(this.hill, this.rng, this.plan.hillSites.size(), teams, dt, (t) => hillRate(t, scores, limit));
       const wasHolder = this.hill.holder;
       this.hill = step.state;
       if (step.points > 0) this.match.addTeamScore(this.hill.holder, step.points);
+      // Say so once when a trailing team starts scoring double on the haystack.
+      const h0 = this.hill.holder;
+      const boosted = h0 >= 0 && hillRate(h0, scores, limit) > 1 ? h0 : -1;
+      if (boosted >= 0 && this.hillBoost !== boosted) this.broadcast(`${TEAM_NAMES[boosted]} is catching up: double points on the haystack!`);
+      if (boosted >= 0 || (h0 >= 0 && hillRate(h0, scores, limit) === 1)) this.hillBoost = boosted;
       if (step.moved) {
         this.placeHill();
         this.broadcast('The haystack has moved!');
@@ -724,6 +736,7 @@ export class Rounds {
       const who = fighterById(e.player);
       const name = who ? who.DisplayName : 'The coop';
       if (e.kind === 'taken') {
+        who?.SetAttribute(EGG_GUARD_ATTR, os.clock() + EGG_GUARD_SECONDS);
         this.broadcast(`${name} grabbed the ${TEAM_NAMES[e.team]} golden egg!`);
         this.news.banner('egg', `${TEAM_NAMES[e.team].upper()} EGG TAKEN!`, e.team);
       }

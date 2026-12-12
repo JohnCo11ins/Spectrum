@@ -5,6 +5,14 @@
  * on, and it returns by itself after `FLAG_RETURN_SECONDS`.
  */
 export const FLAG_RETURN_SECONDS = 20;
+/**
+ * Grabbing an egg from home gives the carrier a moment to break away: for EGG_GUARD_SECONDS
+ * they take EGG_GUARD_SHARE of the damage (QA, Dec 2026: carriers fell within 0 to 6 seconds,
+ * nearly always beside the egg, and no match scored). Attribute on the carrier: server clock.
+ */
+export const EGG_GUARD_SECONDS = 3;
+export const EGG_GUARD_SHARE = 0.5;
+export const EGG_GUARD_ATTR = 'EggGuardUntil';
 export const FLAG_TOUCH_RADIUS = 7;
 /**
  * Scoring counts anywhere on your egg's stage (its top is about 9 studs across from the middle),

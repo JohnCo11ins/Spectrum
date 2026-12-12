@@ -208,7 +208,15 @@ export class Splats {
   }
 
   /** @param health 0..1; splats wash off once the animal heals back near full. */
-  step(dt: number, health: number): void {
+  step(dt: number, health: number, near = true): void {
+    // Far animals: follow the body 8 times a second, not every frame (QA, Dec 2026: splats
+    // were the most-moved parts in a 64-animal match). Too small to see the lag from there.
+    if (!near) {
+      this.wait += dt;
+      if (this.wait < 0.125) return;
+      dt = this.wait;
+    }
+    this.wait = 0;
     const washing = health > 0.97;
     for (const s of this.spots) {
       if (!s.used) continue;
@@ -234,6 +242,8 @@ export class Splats {
       });
     }
   }
+
+  private wait = 0;
 
   destroy(): void {
     for (const s of this.spots) for (const p of s.parts) p.Destroy();

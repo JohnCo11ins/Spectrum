@@ -13,6 +13,9 @@ import { everyone } from 'shared/roster';
 const state = matchState();
 const SHOW = 3.6;
 
+/** os.clock() until which the team intro covers the screen; announcer banners wait for it. */
+export const lineupStatus = { until: 0, onShow: undefined as (() => void) | undefined };
+
 function team(parent: Frame, t: number, left: boolean): Frame {
   const color = teamColor(t);
   const panel = sign(parent, { AnchorPoint: new Vector2(left ? 1 : 0, 0.5), Position: new UDim2(0.5, left ? -44 : 44, 0.5, 0), Size: UDim2.fromOffset(400, 290) }, 3);
@@ -54,6 +57,8 @@ export function startLineup(): void {
     lastPhase = phase;
     if (!starting || !teams) return;
     canvas.ClearAllChildren();
+    lineupStatus.until = os.clock() + SHOW + 0.4;
+    lineupStatus.onShow?.();
     const root = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, canvas);
     const red = team(root, 0, true);
     const blue = team(root, 1, false);
