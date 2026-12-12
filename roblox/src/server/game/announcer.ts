@@ -12,7 +12,8 @@ import { isWeaponId, type WeaponId } from 'shared/weapons';
  * HighestJet), cleared each round.
  *
  * Announce(kind, ...):
- *   'ko', attacker UserId (-1 none), victim UserId, weapon id ('' none), first (bool), streak (number)
+ *   'ko', attacker UserId (-1 none), victim UserId, weapon id ('' none), first (bool), streak (number),
+ *   assists (UserIds of others who hurt the victim lately)
  *   'banner', style ('egg' | 'hill' | 'circle' | 'gold'), text, team (-1 none)
  */
 const STREAK_GAP = 4.5;
@@ -42,7 +43,7 @@ export class Announcer {
     }
   }
 
-  knockout(attacker: number, victim: Fighter, weapon: unknown): void {
+  knockout(attacker: number, victim: Fighter, weapon: unknown, assists: number[] = []): void {
     const a = attacker >= 0 && attacker !== victim.UserId ? attacker : -1;
     let streak = 0;
     let first = false;
@@ -55,7 +56,7 @@ export class Announcer {
       this.first = false;
     }
     const w: WeaponId | '' = isWeaponId(weapon) ? weapon : '';
-    this.net.FireAllClients('ko', a, victim.UserId, w, first, streak);
+    this.net.FireAllClients('ko', a, victim.UserId, w, first, streak, assists);
   }
 
   banner(style: 'egg' | 'hill' | 'circle' | 'gold', text: string, team = -1): void {

@@ -13,6 +13,8 @@ import { JetFx } from './jetfx';
 import { MoveFx } from './movefx';
 import { EyeLids } from './eyes';
 import { HeldProp } from './held';
+
+const HELD_SCALE = 1.25;
 import { Splats } from './splats';
 import { weaponStatus } from './weapons';
 import { perf } from './perf';
@@ -145,6 +147,11 @@ class Tracked {
     this.emoteWatch = character.AttributeChanged.Connect((name) => {
       const v = character.GetAttribute(name);
       if (name === 'Emote' && typeIs(v, 'string')) this.rig.emote(v.split(':')[0]);
+      // Other animals' reloads (our own starts from the Ammo message, a moment sooner).
+      else if (name === 'Reload' && !local_ && typeIs(v, 'string')) {
+        const w = v.split(':')[0];
+        if (isWeapon(w)) this.rig.reload(WEAPONS[w].reloadSeconds);
+      }
       else if (name === 'DevPose' && RunService.IsStudio()) this.rig.victoryPose(typeIs(v, 'string') ? v : undefined);
     });
     this.moveFx = new MoveFx(
@@ -155,6 +162,10 @@ class Tracked {
       typeIs(color, 'Color3') ? color : undefined,
       fresh,
     );
+    // In matches weapons are drawn a quarter bigger than life, and held out toward the right
+    // shoulder (shared/rig.ts HOLD_SIDE), so what an animal carries reads across the field (launch
+    // phase 4, item 73).
+    this.rig.propScale = HELD_SCALE;
     this.held = new HeldProp(character, this.rig);
     if (local_) this.view = new ViewModel(mesh, animal);
     if (fresh) {

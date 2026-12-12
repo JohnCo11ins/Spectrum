@@ -6,6 +6,7 @@ import { Rounds } from './game/round';
 import { prepareWeaponArt } from './game/weaponArt';
 import { startSettingsStore } from './game/settingsStore';
 import { startProfiles } from './game/profile';
+import { startFeedback } from './game/feedback';
 
 // Cluckstorm server: characters spawn only when the round says so.
 startRoster();
@@ -14,6 +15,7 @@ Players.RespawnTime = 0;
 startPoseRelay();
 startSettingsStore();
 startProfiles();
+startFeedback();
 task.spawn(publishBodies);
 task.spawn(prepareWeaponArt);
 const rounds = new Rounds();

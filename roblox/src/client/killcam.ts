@@ -3,6 +3,7 @@ import { matchState, TEAM_COLORS } from 'shared/net';
 import { cheer } from './animals';
 import { setCinematic } from './sky';
 import { everyone, playerById } from 'shared/roster';
+import { isWeaponId, WEAPONS } from 'shared/weapons';
 
 /**
  * Kill cam and spectating.
@@ -179,6 +180,16 @@ export function startKillCam(): void {
     record();
   });
 
+  /** What got you and how much health the attacker had left (launch phase 4, item 77). */
+  const how = () => {
+    const w = player.GetAttribute('KnockedOutWeapon');
+    const hp = player.GetAttribute('KnockedOutHealth');
+    const bits: string[] = [];
+    if (isWeaponId(w)) bits.push(`with the ${WEAPONS[w].displayName}`);
+    if (typeIs(hp, 'number')) bits.push(hp > 0 ? `they had ${hp} health left` : 'they went down too');
+    return bits.join('  ·  ');
+  };
+
   const show = (heading: string, who: Player, sub: string) => {
     top.Text = heading;
     name.Text = who.DisplayName;
@@ -302,7 +313,7 @@ export function startKillCam(): void {
     takeCamera();
     mode = 'replay';
     setCinematic(true);
-    show('REPLAY  ·  KNOCKED OUT BY', killer, '');
+    show('REPLAY  ·  KNOCKED OUT BY', killer, how());
     cam.CameraType = Enum.CameraType.Scriptable;
     const start = died - REPLAY_SECONDS;
     let t = 0;
@@ -332,7 +343,7 @@ export function startKillCam(): void {
     takeCamera();
     mode = 'kill';
     setCinematic(true);
-    show('KNOCKED OUT BY', killer, '');
+    show('KNOCKED OUT BY', killer, how());
     cheer(target);
     // Frame the animal's body (the whole model also holds tall things like the pennant).
     const body = target.FindFirstChild('AnimalPart', true);

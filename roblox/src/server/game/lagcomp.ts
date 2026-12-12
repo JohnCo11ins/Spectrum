@@ -1,14 +1,16 @@
 import { ServerStorage } from '@rbxts/services';
-import { aiPlayers, type AIPlayer } from 'shared/roster';
+import { fighters, type Fighter } from 'shared/roster';
 
 /**
- * Lag compensation for shots at AI animals.
+ * Lag compensation for players' shots, at AI animals and (launch phase 3, item 83) at other
+ * players' animals too.
  *
  * AI animals live on the server, and each player sees them a little in the past: Roblox
  * smooths their movement over about a tenth of a second, plus the trip across the network.
  * A player who aims dead on an AI they see is aiming where it was, so without this, shots
- * that look like hits pass just behind it. (Players' own animals don't need this: the server
- * sees them late too, by about the same amount.)
+ * that look like hits pass just behind it. Other players' animals reach the shooter's screen
+ * through the server the same way, so they are put back by the same amount: the shot lands
+ * where the shooter saw it, up to MAX_REWIND.
  *
  * So the server keeps the last second of where each AI's hit box was, and tests a player's
  * shot against copies of the hit boxes ("ghosts") put back to where that player saw them.
@@ -28,15 +30,15 @@ interface Sample {
 }
 
 interface Ghost {
-  ai: AIPlayer;
+  ai: Fighter;
   box: Part;
   samples: Sample[];
 }
 
 export class LagComp {
   private readonly world = new Instance('WorldModel');
-  private readonly ghosts = new Map<AIPlayer, Ghost>();
-  private readonly owners = new Map<Instance, AIPlayer>();
+  private readonly ghosts = new Map<Fighter, Ghost>();
+  private readonly owners = new Map<Instance, Fighter>();
   private rewoundTo = -1;
 
   constructor() {
@@ -47,8 +49,8 @@ export class LagComp {
   /** Note where every living AI's hit box is now. Call once a frame. */
   record(): void {
     const now = os.clock();
-    const alive = new Map<AIPlayer, boolean>();
-    for (const ai of aiPlayers()) {
+    const alive = new Map<Fighter, boolean>();
+    for (const ai of fighters()) {
       const box = ai.Character?.FindFirstChild('Hitbox');
       const hum = ai.Character?.FindFirstChildOfClass('Humanoid');
       if (!box || !box.IsA('BasePart') || !hum || hum.Health <= 0) continue;
@@ -120,7 +122,7 @@ export class LagComp {
   }
 
   /** Where `ai`'s body was `ago` seconds back (its hit box centre), for splash damage. */
-  pastPosition(ai: AIPlayer, ago: number): Vector3 | undefined {
+  pastPosition(ai: Fighter, ago: number): Vector3 | undefined {
     const g = this.ghosts.get(ai);
     return g ? this.past(g, ago)?.Position : undefined;
   }
@@ -134,7 +136,7 @@ export class LagComp {
     path: Vector3,
     radius = 0,
     skip: Instance[] = [],
-  ): { ai: AIPlayer; at: Vector3; part: Instance } | undefined {
+  ): { ai: Fighter; at: Vector3; part: Instance } | undefined {
     if (path.Magnitude < 1e-3) return undefined;
     const params = new RaycastParams();
     params.FilterType = Enum.RaycastFilterType.Exclude;
@@ -149,16 +151,16 @@ export class LagComp {
   ghostsOf(who: readonly unknown[]): Instance[] {
     const out: Instance[] = [];
     for (const f of who) {
-      const g = this.ghosts.get(f as AIPlayer);
+      const g = this.ghosts.get(f as Fighter);
       if (g) out.push(g.box);
     }
     return out;
   }
 
-  /** Every AI body, to leave out of a player's shot in the real world. */
+  /** Every animal's body, to leave out of a player's shot in the real world (the copies stand in). */
   bodies(): Instance[] {
     const out: Instance[] = [];
-    for (const ai of aiPlayers()) if (ai.Character) out.push(ai.Character);
+    for (const f of fighters()) if (f.Character) out.push(f.Character);
     return out;
   }
 }

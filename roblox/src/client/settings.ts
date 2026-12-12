@@ -16,6 +16,7 @@ import {
   rebind,
   rebindPad,
   type BindAction,
+  type KillFeed,
   type Colorblind,
   type Effects,
   type Motion,
@@ -23,6 +24,7 @@ import {
   type Quality,
 } from 'shared/settings';
 import { setEffectsChoice } from './fxbudget';
+import { FEEDBACK_MAX, type FeedbackKind } from 'shared/feedback';
 import { setBusVolume } from './sound';
 import { padName } from './padnames';
 
@@ -32,8 +34,10 @@ import { ANIMALS, ANIMAL_IDS } from 'shared/animals';
 import { MODES, MODE_IDS } from 'shared/modes';
 
 /**
- * Settings (plan 8.07, 8.18, 9.20), in a wood-sign menu with four tabs:
+ * Settings (plan 8.07, 8.18, 9.20), in a wood-sign menu with tabs:
  * - Controls: mouse sensitivity, invert look, field of view and key bindings.
+ * - Gameplay: damage numbers, which knockouts the feed shows, and a box to report a bug or
+ *   share an idea (launch phase 4, items 75, 149, 151 and 156).
  * - Graphics: quality, effects and camera motion.
  * - Sound: effects, menus and news, and the farm and weather, each 0 to 100%.
  * - Accessibility: colour-blind team colours, effects and motion again for quick reach.
@@ -141,15 +145,76 @@ interface Row {
   step: (dir: number) => void;
 }
 
-type Tab = 'Controls' | 'Graphics' | 'Sound' | 'Accessibility' | 'How to play';
+/** Sending a note: the reply from the server lands here. */
+let feedbackReply: ((ok: boolean, message: string) => void) | undefined;
+
+/** Report a bug or share an idea (launch phase 4, item 156): pick which, write, send. */
+function feedbackBox(parent: GuiObject, y: number): void {
+  title(parent, { Text: 'TELL US', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(540, 20), Position: UDim2.fromOffset(0, y), TextColor3: C.hay });
+  let kind: FeedbackKind = 'bug';
+  const bug = button(parent, { Text: 'SOMETHING BROKE', Size: UDim2.fromOffset(200, 36), Position: UDim2.fromOffset(0, y + 28) }, C.hay);
+  const idea = button(parent, { Text: 'AN IDEA', Size: UDim2.fromOffset(150, 36), Position: UDim2.fromOffset(210, y + 28) }, C.cream);
+  const box = make('TextBox', {
+    BackgroundColor3: C.cream, BorderSizePixel: 0, ClearTextOnFocus: false, MultiLine: true, TextWrapped: true,
+    TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, Font: BODY, TextSize: 16,
+    TextColor3: C.ink, PlaceholderColor3: C.creamDark, PlaceholderText: 'What happened, and where? (a few words is fine)', Text: '',
+    Position: UDim2.fromOffset(0, y + 74), Size: UDim2.fromOffset(522, 90),
+  }, parent);
+  make('UICorner', { CornerRadius: new UDim(0, 8) }, box);
+  make('UIPadding', { PaddingLeft: new UDim(0, 8), PaddingRight: new UDim(0, 8), PaddingTop: new UDim(0, 6) }, box);
+  const send = button(parent, { Text: 'SEND', Size: UDim2.fromOffset(120, 36), Position: UDim2.fromOffset(402, y + 172) }, C.hay);
+  const note = body(parent, { Text: 'Only the people making the game see this.', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(390, 22), Position: UDim2.fromOffset(0, y + 179), TextColor3: C.creamDark });
+  const pick = (k: FeedbackKind) => {
+    kind = k;
+    bug.BackgroundColor3 = k === 'bug' ? C.hay : C.cream;
+    idea.BackgroundColor3 = k === 'idea' ? C.hay : C.cream;
+    box.PlaceholderText = k === 'bug' ? 'What happened, and where? (a few words is fine)' : 'What would make the game more fun?';
+  };
+  bug.Activated.Connect(() => pick('bug'));
+  idea.Activated.Connect(() => pick('idea'));
+  box.GetPropertyChangedSignal('Text').Connect(() => {
+    if (box.Text.size() > FEEDBACK_MAX) box.Text = box.Text.sub(1, FEEDBACK_MAX);
+  });
+  let busy = false;
+  send.Activated.Connect(() => {
+    if (busy) return;
+    busy = true;
+    note.Text = 'Sending...';
+    feedbackReply = (ok, message) => {
+      busy = false;
+      if (!note.Parent) return;
+      note.Text = message;
+      note.TextColor3 = ok ? C.good : C.bad;
+      if (ok) box.Text = '';
+    };
+    remote('Feedback').FireServer(kind, box.Text, deviceName());
+    // No answer (a dropped message): let them try again.
+    task.delay(10, () => {
+      if (busy) feedbackReply?.(false, 'No answer. Please try again.');
+    });
+  });
+}
+
+type Tab = 'Controls' | 'Gameplay' | 'Graphics' | 'Sound' | 'Accessibility' | 'How to play';
+
+const FEED_NAMES: Record<KillFeed, string> = { all: 'Everyone', team: 'My team', mine: 'Only mine' };
+const FEEDS: KillFeed[] = ['all', 'team', 'mine'];
+
+/** What kind of device the note came from, for bug reports. */
+function deviceName(): string {
+  if (UserInputService.GamepadEnabled && !UserInputService.KeyboardEnabled) return 'controller';
+  if (UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled) return 'touch';
+  return UserInputService.TouchEnabled ? 'keyboard+touch' : 'keyboard';
+}
 
 export function startSettings(): void {
   remote('Settings').OnClientEvent.Connect((raw: unknown) => apply(cleanSettings(raw), false));
+  remote('Feedback').OnClientEvent.Connect((ok: unknown, message: unknown) => feedbackReply?.(ok === true, typeIs(message, 'string') ? message : ''));
   apply(current, false);
 
   const canvas = screen('Settings', 20);
   const cog = button(canvas, { Text: '⚙', Size: UDim2.fromOffset(40, 40), Position: UDim2.fromOffset(10, 10), TextColor3: C.ink }, C.barn);
-  const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(600, 560), Visible: false }, 6);
+  const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(680, 560), Visible: false }, 6);
   title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 36), TextColor3: C.hay });
   const close = button(panel, { Text: 'X', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -12, 0, 12), Size: UDim2.fromOffset(36, 36) }, C.cream);
   // Scrolls when a tab holds more than fits (Controls does).
@@ -164,8 +229,10 @@ export function startSettings(): void {
   /** Waiting for a controller button for this action (item 86). */
   let listeningPad: BindAction | undefined;
   const tabButtons = new Map<Tab, TextButton>();
-  (['Controls', 'Graphics', 'Sound', 'Accessibility', 'How to play'] as Tab[]).forEach((t, i) => {
-    const b = button(panel, { Text: t.upper(), Position: UDim2.fromOffset(24 + i * 112, 58), Size: UDim2.fromOffset(106, 40) }, C.cream);
+  (['Controls', 'Gameplay', 'Graphics', 'Sound', 'Accessibility', 'How to play'] as Tab[]).forEach((t, i) => {
+    const b = button(panel, { Text: t.upper(), Position: UDim2.fromOffset(24 + i * 106, 58), Size: UDim2.fromOffset(100, 40) }, C.cream);
+    // One text size for every tab, so the long names don't shrink alone.
+    make('UITextSizeConstraint', { MaxTextSize: 12 }, b);
     b.Activated.Connect(() => {
       tab = t;
       listening = undefined;
@@ -189,6 +256,10 @@ export function startSettings(): void {
       ...(UserInputService.TouchEnabled || isPhone()
         ? [{ name: 'Touch auto-fire', value: () => (current.autoFire ? 'On' : 'Off'), step: () => set({ autoFire: !current.autoFire }) }]
         : []),
+    ],
+    Gameplay: [
+      { name: 'Damage numbers', value: () => (current.damageNumbers ? 'On' : 'Off'), step: () => set({ damageNumbers: !current.damageNumbers }) },
+      { name: 'Knockouts in the feed', value: () => FEED_NAMES[current.killFeed], step: (d) => set({ killFeed: cycle(FEEDS, current.killFeed, d) }) },
     ],
     Graphics: [
       { name: 'Graphics quality', value: () => NAMES[current.quality], step: (d) => set({ quality: cycle(QUALITIES, current.quality, d) }) },
@@ -228,6 +299,7 @@ export function startSettings(): void {
       refreshers.push(() => (shown.Text = r.value()));
       y += 48;
     }
+    if (tab === 'Gameplay') feedbackBox(body0, y + 10);
     if (tab === 'Controls') {
       if (UserInputService.TouchEnabled || isPhone()) {
         const move = button(body0, { Text: 'MOVE TOUCH BUTTONS', Size: UDim2.fromOffset(260, 40), Position: UDim2.fromOffset(0, y) }, C.hay);
@@ -305,8 +377,9 @@ export function startSettings(): void {
       refreshers.forEach((f) => f());
       return;
     }
+    // Escape or B closes it even when Roblox (or the note box) has also seen the key (item 155).
+    if (settingsStatus.open && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) return toggle();
     if (processed) return;
     if (input.KeyCode.Name === current.keys.settings) toggle();
-    else if (settingsStatus.open && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) toggle();
   });
 }

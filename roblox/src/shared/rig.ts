@@ -230,7 +230,7 @@ const CHEER_SECONDS = 2.4;
 const HOLD_DROP = { pistol: 0.32, rifle: 0.45 };
 const HOLD_OUT = { pistol: 0.3, rifle: 0.15 };
 /** How far toward the right shoulder (as a share of the shoulders' half width). */
-const HOLD_SIDE = { pistol: 0.6, rifle: 0.7 };
+const HOLD_SIDE = { pistol: 0.9, rifle: 1.05 };
 /** Furthest an arm swings from its rest (straight out to the side), in radians; see holdPose. */
 const ARM_SWING = math.rad(85);
 /** How far (radians) the head turns to look at something, neck and head together. */

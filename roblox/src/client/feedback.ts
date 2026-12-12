@@ -3,6 +3,7 @@ import { remote } from 'shared/net';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
 import { bodyHit } from './weaponfx';
+import { playerSettings } from './settings';
 
 /**
  * Combat feedback on screen: the crosshair, the hitmarker and floating damage numbers.
@@ -175,6 +176,8 @@ export class CombatFeedback {
 
   /** A damage number popping up where the hit landed. */
   private float(at: Vector3, damage: number, direct: boolean, ko: boolean, egg: boolean, heal = false): void {
+    // Settings can turn them off (launch phase 4, item 75); the hitmarker and its sound stay.
+    if (!playerSettings().damageNumbers) return;
     let n = this.pool.pop();
     if (!n) {
       // Drawn on the screen layer at the hit's projected spot, so it stays crisp at any range.

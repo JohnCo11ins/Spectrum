@@ -183,10 +183,11 @@ export function startPhoto(): void {
   if (RunService.IsStudio())
     Players.LocalPlayer.GetAttributeChangedSignal('DevPhoto').Connect(() => (photoStatus.open ? leave() : enter()));
   UserInputService.InputBegan.Connect((input, used) => {
-    if (!photoStatus.open || used) return;
+    if (!photoStatus.open) return;
     const k = input.KeyCode;
-    if (k === Enum.KeyCode.Escape) leave();
-    else if (k === Enum.KeyCode.F) toggleFreeze();
+    if (k === Enum.KeyCode.Escape || k === Enum.KeyCode.ButtonB) return leave();
+    if (used) return;
+    if (k === Enum.KeyCode.F) toggleFreeze();
     else if (k === Enum.KeyCode.H) hint.Visible = !hint.Visible;
     else if (k === Enum.KeyCode.Return) task.spawn(snap);
   });

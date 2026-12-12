@@ -49,6 +49,9 @@ import { PLAYLISTS, isPlaylistId, tally, winningPlaylist, type PlaylistId } from
  * its objective, show the winner, repeat. All the rules live in shared/; this file connects them
  * to Roblox: characters, parts, attributes and remotes.
  */
+
+/** How far under the ground surface an animal must be before it is put back on top. */
+const UNDERGROUND = 20;
 const END_SCREEN_SECONDS = 9;
 const STATE_HZ = 10;
 const BR_DROP_HEIGHT = 260;
@@ -77,6 +80,9 @@ export class Rounds {
   private stateClock = 0;
   private zoneTick = 0;
   private endTimer = 0;
+  private rescueClock = 0;
+  /** Players who pressed PLAY AGAIN on this result screen. */
+  private readonly again = new Set<number>();
   private roundSerial = 0;
   /** True while a new farm is being built over several frames. */
   private building = false;
@@ -145,7 +151,9 @@ export class Rounds {
       leave: (ai) => this.leaveMatch(ai),
     });
     remote('Ready').OnServerEvent.Connect((player) => {
-      if (allow(player, 'Ready', 2)) this.onReady(player);
+      if (!allow(player, 'Ready', 2)) return;
+      if (this.match?.phase === 'ended' && player.GetAttribute('InLobby') !== true) this.playAgain(player);
+      else this.onReady(player);
     });
     remote('Vote').OnServerEvent.Connect((player, playlist) => {
       if (!isPlaylistId(playlist) || !allow(player, 'Vote', 2, 4)) return;
@@ -227,6 +235,8 @@ export class Rounds {
 
   private newRound(): void {
     this.roundSerial++;
+    this.again.clear();
+    this.state.SetAttribute('again', undefined);
     this.mode = MODES[this.chooseMode()];
     // Play-testing alone in Studio: let a match start with one animal.
     if (RunService.IsStudio()) this.mode = { ...this.mode, minPlayers: 1 };
@@ -302,6 +312,19 @@ export class Rounds {
     }
   }
 
+  /**
+   * PLAY AGAIN on the result screen (launch phase 4, item 148). Everyone on the server plays the
+   * next match together anyway; once every player still here has pressed it, the wait is cut
+   * short. The count shows on the result screen.
+   */
+  private playAgain(player: Player): void {
+    this.again.add(player.UserId);
+    const waiting = Players.GetPlayers().filter((p) => p.GetAttribute('InLobby') !== true);
+    const ready = waiting.filter((p) => this.again.has(p.UserId)).size();
+    this.state.SetAttribute('again', `${ready}/${waiting.size()}`);
+    if (ready >= waiting.size()) this.endTimer = math.min(this.endTimer, 1.5);
+  }
+
   /** Left the lobby: spawn now if the round wants them in. */
   private onReady(player: Player): void {
     if (player.GetAttribute('InLobby') !== true) return;
@@ -331,6 +354,10 @@ export class Rounds {
     player.SetAttribute('Team', mp.team);
     player.SetAttribute('Score', 0);
     player.SetAttribute('Knockouts', 0);
+    player.SetAttribute('Assists', 0);
+    player.SetAttribute('Damage', 0);
+    player.SetAttribute('Shots', 0);
+    player.SetAttribute('ShotsHit', 0);
     player.SetAttribute('Place', 0);
     player.SetAttribute('Streak', 0);
     if (this.match.phase !== 'live' || mp.alive) this.spawn(player);
@@ -476,7 +503,17 @@ export class Rounds {
       player.SetAttribute('Streak', 0);
       const killer = attacker >= 0 && attacker !== player.UserId ? fighterById(attacker) : undefined;
       if (killer) killer.SetAttribute('Streak', ((killer.GetAttribute('Streak') as number | undefined) ?? 0) + 1);
-      this.news.knockout(attacker, player, credited ? player.GetAttribute('LastWeapon') : undefined);
+      // Assists: others who hurt it lately (launch phase 4, item 79).
+      const assists = this.combat.assistsOn(player, attacker);
+      for (const id of assists) {
+        const f = fighterById(id);
+        if (f && f !== player) f.SetAttribute('Assists', ((f.GetAttribute('Assists') as number | undefined) ?? 0) + 1);
+      }
+      // For the victim's card: what got them, and how much health the attacker had left.
+      const killerHum = killer?.Character?.FindFirstChildOfClass('Humanoid');
+      player.SetAttribute('KnockedOutWeapon', credited ? player.GetAttribute('LastWeapon') : undefined);
+      player.SetAttribute('KnockedOutHealth', killerHum ? math.ceil(killerHum.Health) : undefined);
+      this.news.knockout(attacker, player, credited ? player.GetAttribute('LastWeapon') : undefined, assists);
       // For the respawn screen's countdown.
       if (this.mode.respawnSeconds >= 0) player.SetAttribute('RespawnAt', serverNow() + this.mode.respawnSeconds);
       this.handleMatchEvents(this.match.knockout(attacker, player.UserId));
@@ -778,6 +815,28 @@ export class Rounds {
 
   // ---- match flow ----------------------------------------------------------
 
+  /**
+   * A safety net (launch phase 4, item 82): an animal that ends up well under the ground (a hard
+   * knock through a thin spot, or a physics hiccup) is put back on the surface where it is, still
+   * moving sideways but not down, rather than falling forever or being stuck in the earth.
+   */
+  private rescueUnderground(): void {
+    for (const f of fighters()) {
+      const root = f.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      const hum = f.Character?.FindFirstChildOfClass('Humanoid');
+      if (!root || !hum || hum.Health <= 0 || f.GetAttribute('InLobby') === true) continue;
+      const pos = root.Position;
+      const ground = heightAt(this.plan, pos.X, pos.Z);
+      if (pos.Y > ground - UNDERGROUND) continue;
+      const v = root.AssemblyLinearVelocity;
+      const real = asPlayer(f);
+      if (real) this.guard.grace(real, 1);
+      root.AssemblyLinearVelocity = new Vector3(v.X * 0.3, 0, v.Z * 0.3);
+      root.CFrame = new CFrame(new Vector3(pos.X, ground + 4, pos.Z)).mul(root.CFrame.Rotation);
+      warn(`[rescue] ${f.Name} was ${math.floor(ground - pos.Y)} studs under the ground at ${math.floor(pos.X)}, ${math.floor(pos.Z)}`);
+    }
+  }
+
   private heartbeat(dt: number): void {
     if (!this.match || this.building) return;
     if (this.match.phase === 'ended') {
@@ -793,6 +852,11 @@ export class Rounds {
     for (const p of Players.GetPlayers()) {
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (root) this.guard.check(p, root);
+    }
+    this.rescueClock += dt;
+    if (this.rescueClock >= 0.25) {
+      this.rescueClock = 0;
+      this.rescueUnderground();
     }
     this.ai.step(dt);
     this.stateClock += dt;
@@ -897,6 +961,13 @@ export class Rounds {
       p.SetAttribute('Score', mp.score);
       p.SetAttribute('Knockouts', mp.knockouts);
       p.SetAttribute('Deaths', mp.deaths);
+      // Ping for the scoreboard (launch phase 4, item 146), in milliseconds, round trip.
+      const real = asPlayer(p);
+      if (real) {
+        const ms = math.floor(real.GetNetworkPing() * 2000 + 0.5);
+        const was = p.GetAttribute('Ping');
+        if (!typeIs(was, 'number') || math.abs(was - ms) >= 5) p.SetAttribute('Ping', ms);
+      }
     }
   }
 

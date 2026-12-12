@@ -1,13 +1,15 @@
 import { Players, UserInputService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
-import { isWeaponId } from 'shared/weapons';
+import { isWeaponId, WEAPONS } from 'shared/weapons';
+import { play } from '../sound';
 import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, weaponIcon } from './icons';
 import { C, MOTION, body, button, corner, guiOf, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
 import { playerById } from 'shared/roster';
 import { usingPad, keyLabel } from '../binds';
+import { playerSettings } from '../settings';
 import { lineupStatus } from './lineup';
 
 /**
@@ -57,6 +59,8 @@ export class News {
   private bannerBusy = false;
   private readonly wedges: { f: Frame; life: number }[] = [];
   private readonly centre: Frame;
+  /** A homing shot chasing you (launch phase 4, item 80): who fired it and until when to warn. */
+  private lock?: { shooter: number; until: number; holder: Frame; label: TextLabel };
 
   // Respawn.
   private readonly respawn: Frame;
@@ -110,7 +114,10 @@ export class News {
     });
 
     remote('Announce').OnClientEvent.Connect((kind: unknown, ...args: unknown[]) => {
-      if (kind === 'ko') this.knockout(args[0] as number, args[1] as number, args[2], args[3] === true, (args[4] as number) ?? 0);
+      if (kind === 'ko') {
+        const assists = typeIs(args[5], 'table') ? (args[5] as defined[]).filter((v): v is number => typeIs(v, 'number')) : [];
+        this.knockout(args[0] as number, args[1] as number, args[2], args[3] === true, (args[4] as number) ?? 0, assists);
+      }
       else if (kind === 'banner') {
         const [style, text, team] = args as [string, string, number];
         const glyph = style === 'egg' || style === 'gold' ? 'egg' : style === 'hill' ? 'haystack' : 'twister';
@@ -120,6 +127,16 @@ export class News {
     remote('Feed').OnClientEvent.Connect((text: unknown) => {
       // Knockouts arrive as their own tickets; the rest is match news.
       if (typeIs(text, 'string') && text.find('knocked out')[0] === undefined && text.find('got scrambled')[0] === undefined) this.newsLine(text);
+    });
+    remote('Projectile').OnClientEvent.Connect((shooter: unknown, id: unknown, _o: unknown, _d: unknown, target: unknown) => {
+      if (target !== player.UserId || shooter === player.UserId || !typeIs(shooter, 'number') || !isWeaponId(id)) return;
+      this.lockedOn(shooter, WEAPONS[id].lifetime);
+    });
+    remote('Explosion').OnClientEvent.Connect((at: unknown, id: unknown) => {
+      // The chasing shot burst: the warning goes once it is near (or it was the only one).
+      const me = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      if (this.lock && isWeaponId(id) && WEAPONS[id].homing !== undefined && typeIs(at, 'Vector3') && me && at.sub(me.Position).Magnitude < 40)
+        this.lock.until = 0;
     });
     remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown, damage: unknown, kind: unknown) => {
       if (victim === player.UserId && attacker !== player.UserId && typeIs(attacker, 'number') && kind !== 'heal' && typeIs(damage, 'number'))
@@ -152,9 +169,19 @@ export class News {
     });
   }
 
-  private knockout(attacker: number, victim: number, weapon: unknown, first: boolean, streak: number): void {
+  private knockout(attacker: number, victim: number, weapon: unknown, first: boolean, streak: number, assists: number[] = []): void {
+    const helped = assists.includes(player.UserId);
+    if (helped) this.banner('ASSIST', C.cream, 'crackedEgg', true);
+    // The feed filter (Settings): only knockouts you were part of, or none at all.
+    const filter = playerSettings().killFeed;
+    const mine = attacker === player.UserId || victim === player.UserId || helped;
+    if (filter === 'mine' && !mine) return;
+    if (filter === 'team' && !mine) {
+      const team = player.GetAttribute('Team');
+      const ours = (id: number) => playerById(id)?.GetAttribute('Team') === team;
+      if (!typeIs(team, 'number') || team < 0 || !(ours(attacker) || ours(victim))) return;
+    }
     this.order++;
-    const mine = attacker === player.UserId || victim === player.UserId;
     const t = ticket(this.feed, { Size: UDim2.fromOffset(320, 30), LayoutOrder: this.order, BackgroundColor3: mine ? Color3.fromRGB(255, 226, 140) : C.cream }, attacker >= 0 ? colorOf(attacker) : C.shadow);
     const row = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 2), Size: new UDim2(1, -28, 1, -4) }, t);
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, VerticalAlignment: Enum.VerticalAlignment.Center, HorizontalAlignment: Enum.HorizontalAlignment.Right, Padding: new UDim(0, 5), SortOrder: Enum.SortOrder.LayoutOrder }, row);
@@ -178,6 +205,9 @@ export class News {
     else glyphIcon('crackedEgg', 24, row, C.shadow).LayoutOrder = n++;
     word(nameOf(victim), colorOf(victim));
     animalIcon(animalOfId(victim), 24, row, colorOf(victim)).LayoutOrder = n++;
+    // Helpers (launch phase 4, item 79): "+1", or "+ you" when you were one of them.
+    if (assists.size() > 0)
+      word(helped ? (assists.size() > 1 ? `+ you +${assists.size() - 1}` : '+ you') : `+${assists.size()}`, C.shadow);
     this.trim();
     slideIn(t, 'right');
     this.fadeOut(t, 7);
@@ -251,7 +281,43 @@ export class News {
     if (this.wedges.size() > 5) this.wedges.shift()?.f.Destroy();
   }
 
+  /** Warn that a homing shot is chasing you: a pulsing line under the crosshair and a red pointer at the shooter. */
+  private lockedOn(shooter: number, seconds: number): void {
+    play('lockOn');
+    if (!this.lock) {
+      const holder = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(240, 240) }, this.centre);
+      const arrow = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 4), Size: UDim2.fromOffset(18, 18), Rotation: 45, BackgroundColor3: C.bad, BorderSizePixel: 0 }, holder);
+      corner(arrow, 3);
+      const label = title(this.centre, {
+        Text: 'LOCKED ON: DODGE!', AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromOffset(0, 70), Size: UDim2.fromOffset(260, 26),
+        TextColor3: C.bad, TextScaled: false, TextSize: 22,
+      });
+      this.lock = { shooter, until: 0, holder, label };
+    }
+    this.lock.shooter = shooter;
+    this.lock.until = os.clock() + math.min(seconds, 4);
+  }
+
+  private stepLock(ctx: HudContext): void {
+    const l = this.lock;
+    if (!l) return;
+    const on = os.clock() < l.until && ctx.alive;
+    l.holder.Visible = on;
+    l.label.Visible = on;
+    if (!on) return;
+    l.label.TextTransparency = 0.5 - math.cos(os.clock() * 14) * 0.5 * 0.8;
+    const a = playerById(l.shooter)?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const look = ctx.cam?.CFrame.LookVector;
+    if (!a || !ctx.root || !look) {
+      l.holder.Visible = false;
+      return;
+    }
+    const d = a.Position.sub(ctx.root.Position);
+    l.holder.Rotation = math.deg(math.atan2(d.X, -d.Z) - math.atan2(look.X, -look.Z));
+  }
+
   step(ctx: HudContext): void {
+    this.stepLock(ctx);
     for (let i = this.wedges.size() - 1; i >= 0; i--) {
       const w = this.wedges[i];
       w.life -= ctx.dt;

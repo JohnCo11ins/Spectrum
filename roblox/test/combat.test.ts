@@ -12,7 +12,7 @@ import {
   simulateSlope,
   updateJet,
 } from '../src/shared/movement';
-import { WEAPONS, damageTo, knockbackAt, projectileAt, splashAt } from '../src/shared/weapons';
+import { WEAPONS, WEAPON_IDS, damageTo, knockbackAt, projectileAt, splashAt, weaponStats, weaponStatsLine } from '../src/shared/weapons';
 import { Rng } from '../src/shared/rng';
 
 describe('animals and movement', () => {
@@ -180,6 +180,20 @@ describe('movement guard and jetpack', () => {
     for (const id of ANIMAL_IDS) {
       const d = ANIMALS[id];
       expect(Math.hypot(d.jetCruise, d.jetClimb) * 1.5).toBeLessThan(MAX_SPEED);
+    }
+  });
+});
+
+describe('weapon stats card', () => {
+  it('sums a whole trigger pull and sorts weapons by reach', () => {
+    const egg = weaponStats(WEAPONS.EggLauncher);
+    expect(egg.damage).toBe(WEAPONS.EggLauncher.directDamage + WEAPONS.EggLauncher.splashDamage);
+    expect(weaponStats(WEAPONS.PeaRailgun).range).toBe('Long');
+    expect(weaponStats(WEAPONS.Haybaler).range).not.toBe('Long');
+    for (const id of WEAPON_IDS) {
+      const s = weaponStats(WEAPONS[id]);
+      expect(s.rate).toBeGreaterThan(0);
+      expect(weaponStatsLine(WEAPONS[id]).length).toBeLessThan(90);
     }
   });
 });

@@ -7,6 +7,8 @@ export type Motion = 'full' | 'reduced' | 'off';
 export type Quality = 'auto' | 'low' | 'medium' | 'high';
 export type Colorblind = 'standard' | 'deuteranopia' | 'protanopia' | 'tritanopia';
 export type Effects = 'full' | 'reduced';
+/** Which knockouts the feed shows: all of them, your team's, or only ones you were part of. */
+export type KillFeed = 'all' | 'team' | 'mine';
 
 /** Things a key can be bound to. Weapon slots stay on 1 and 2. */
 export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor';
@@ -100,6 +102,10 @@ export interface PlayerSettings {
   autoFire: boolean;
   /** Controller and phone vibration on hits and knockouts (item 110). */
   vibration: boolean;
+  /** Numbers that float up from animals you hit (launch phase 4, item 75). */
+  damageNumbers: boolean;
+  /** Which knockouts the feed shows (item 151). */
+  killFeed: KillFeed;
   /** Controller button for each action that has one, by Enum.KeyCode name. */
   pad: Record<string, string>;
   /** Touch buttons the player moved; missing ones stay where the game puts them. */
@@ -122,6 +128,8 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   jetToggle: false,
   autoFire: false,
   vibration: true,
+  damageNumbers: true,
+  killFeed: 'all',
   pad: { ...DEFAULT_PAD },
   touch: {},
 };
@@ -160,7 +168,8 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   }
   if (typeIs(r.aimSensitivity, 'number') && r.aimSensitivity === r.aimSensitivity)
     out.aimSensitivity = math.clamp(math.floor(r.aimSensitivity * 10 + 0.5) / 10, AIM_SENSITIVITY_RANGE[0], AIM_SENSITIVITY_RANGE[1]);
-  for (const k of ['jetToggle', 'autoFire', 'vibration'] as const) {
+  out.killFeed = oneOf(r.killFeed, ['all', 'team', 'mine'] as KillFeed[]) ?? out.killFeed;
+  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers'] as const) {
     const v = r[k];
     if (typeIs(v, 'boolean')) out[k] = v;
   }

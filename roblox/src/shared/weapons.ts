@@ -525,3 +525,32 @@ export function projectileAt(
     z: oz + dz * s * t,
   };
 }
+
+/** The numbers on the loadout picker's stats line (launch phase 4, item 84). */
+export interface WeaponStats {
+  /** Damage of one pull of the trigger landing fully: every pellet, every round of a burst, direct plus splash. */
+  damage: number;
+  /** Pulls of the trigger a second. */
+  rate: number;
+  range: 'Close' | 'Mid' | 'Long';
+  magazine: number;
+  reload: number;
+}
+
+export function weaponStats(def: WeaponDef): WeaponStats {
+  const perShot = def.directDamage * (def.once ? 1 : (def.pellets ?? 1)) + def.splashDamage;
+  const damage = math.floor(perShot * (def.burst ?? 1) + 0.5);
+  const rate = math.floor((1 / def.fireInterval) * 10 + 0.5) / 10;
+  // How far it reaches: a hitscan's range, or how far a shot flies before it pops.
+  const reach = def.mode === 'projectile' ? def.projectileSpeed * def.lifetime : (def.range ?? 0);
+  const range = reach < 60 ? 'Close' : reach < 250 ? 'Mid' : 'Long';
+  return { damage, rate, range, magazine: def.magazine, reload: def.reloadSeconds };
+}
+
+const RANGE_WORD = { Close: 'CLOSE', Mid: 'MID', Long: 'LONG' } as const;
+
+export function weaponStatsLine(def: WeaponDef): string {
+  const s = weaponStats(def);
+  if (def.heal !== undefined) return `HEALS ${def.heal * (def.pellets ?? 1)} A HIT  ·  ${RANGE_WORD[s.range]} RANGE  ·  ${s.rate} A SECOND  ·  ${s.magazine} A LOAD`;
+  return `DAMAGE ${s.damage}  ·  ${RANGE_WORD[s.range]} RANGE  ·  ${s.rate} A SECOND  ·  ${s.magazine} A LOAD  ·  RELOAD ${s.reload}s`;
+}

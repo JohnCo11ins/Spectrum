@@ -1,7 +1,7 @@
 import { Players } from '@rbxts/services';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
-import { DEFAULT_LOADOUT, WEAPONS, WEAPON_IDS, isWeaponId, type WeaponId } from 'shared/weapons';
+import { DEFAULT_LOADOUT, WEAPONS, WEAPON_IDS, isWeaponId, weaponStatsLine, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
 import { animalIcon, weaponIcon } from './icons';
 import { C, DISPLAY, body, button, corner, glass, make, popIn, screen, slideIn, teamColor, title } from './style';
@@ -53,6 +53,7 @@ export class Picker {
   private readonly slots: { button: TextButton; icon?: Frame; name: TextLabel; shown?: WeaponId }[] = [];
   private readonly chips = new Map<WeaponId, TextButton>();
   private readonly weaponTip: TextLabel;
+  private readonly weaponStats: TextLabel;
 
   constructor() {
     const canvas = screen('CluckstormPicker', 5);
@@ -129,15 +130,17 @@ export class Picker {
       b.Activated.Connect(() => (this.editing = i));
       this.slots.push({ button: b, name });
     }
-    this.weaponTip = body(strip, { Position: UDim2.fromOffset(250, 128), Size: UDim2.fromOffset(734, 32), TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left });
+    this.weaponTip = body(strip, { Position: UDim2.fromOffset(250, 114), Size: UDim2.fromOffset(734, 24), TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left });
+    // The numbers (launch phase 4, item 84): damage, reach, rate, magazine and reload.
+    this.weaponStats = title(strip, { Position: UDim2.fromOffset(250, 140), Size: UDim2.fromOffset(734, 22), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
     WEAPON_IDS.forEach((id, i) => {
       const col = i % 6;
       const row = math.floor(i / 6);
-      const chip = make('TextButton', { BackgroundColor3: C.cream, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(250 + col * 123, 14 + row * 56), Size: UDim2.fromOffset(117, 50) }, strip);
+      const chip = make('TextButton', { BackgroundColor3: C.cream, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(250 + col * 123, 10 + row * 52), Size: UDim2.fromOffset(117, 48) }, strip);
       corner(chip, 8);
       make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.shadow, Transparency: 0.6, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, chip);
       const icon = weaponIcon(id, 40, chip);
-      icon.Position = UDim2.fromOffset(4, 5);
+      icon.Position = UDim2.fromOffset(4, 4);
       title(chip, { Text: WEAPONS[id].displayName, Position: UDim2.fromOffset(46, 8), Size: UDim2.fromOffset(66, 34), TextColor3: C.shadow, TextStrokeTransparency: 1, TextWrapped: true, Font: DISPLAY });
       chip.MouseEnter.Connect(() => (this.hovered = id));
       chip.MouseLeave.Connect(() => this.hovered === id && (this.hovered = undefined));
@@ -217,6 +220,7 @@ export class Picker {
     });
     const show = WEAPONS[this.hovered ?? this.chosen[this.editing]];
     this.weaponTip.Text = `${show.displayName}: ${show.role}. ${show.description}`;
+    this.weaponStats.Text = weaponStatsLine(show);
     for (const [id, chip] of this.chips) {
       const slot = this.chosen.indexOf(id);
       chip.BackgroundColor3 = slot >= 0 ? Color3.fromRGB(255, 226, 140) : C.cream;

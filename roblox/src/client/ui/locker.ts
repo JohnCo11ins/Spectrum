@@ -341,9 +341,10 @@ export function startLocker(): void {
   open.Activated.Connect(toggle);
   close.Activated.Connect(toggle);
   UserInputService.InputBegan.Connect((input, processed) => {
+    // Escape or B closes it even when Roblox has also seen the key (launch phase 4, item 155).
+    if (lockerStatus.open && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) return toggle();
     if (processed) return;
     if (isAction(input, 'locker')) toggle();
-    else if (lockerStatus.open && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) toggle();
   });
 
   // In Studio, DevLocker ("TAB" or "LOCKER:slot") opens the locker and DevUnbox plays a reveal,

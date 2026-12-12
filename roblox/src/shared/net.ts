@@ -28,6 +28,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Unboxed(id) (to a player: what their feed sack held)
  *   Reward(kind, ...) (to a player: XP after a round, level ups, finished challenges, season rewards)
  *   AISkill(skill: 'easy' | 'normal' | 'hard') (from a client: how good they want the AI animals, see server/ai)
+ *   Feedback(kind, note, device) (from a client: a bug report or idea); Feedback(ok, message) back
  */
 export const REMOTES = [
   'ChooseAnimal',
@@ -56,6 +57,7 @@ export const REMOTES = [
   'AISkill',
   'SaveStatus',
   'TipSeen',
+  'Feedback',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

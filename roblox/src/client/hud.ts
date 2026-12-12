@@ -66,6 +66,18 @@ export function startHud(): void {
   let lastPhase: unknown;
   onAction('hero', () => (pickerOpen = !pickerOpen));
   news.onLoadout = () => (pickerOpen = true);
+  let pickerShown = false;
+  // Escape or B backs out of the hero and loadout picker (launch phase 4, item 155). Before a
+  // match it keeps the hero you have, as if you'd pressed play.
+  UserInputService.InputBegan.Connect((input) => {
+    if (input.KeyCode !== Enum.KeyCode.Escape && input.KeyCode !== Enum.KeyCode.ButtonB) return;
+    if (!pickerShown || settingsStatus.open || lockerStatus.open) return;
+    if (lobbyStatus.open) lobbyStatus.loadout = false;
+    else {
+      pickerOpen = false;
+      lobbyStatus.chose = true;
+    }
+  });
 
   RunService.RenderStepped.Connect((dt) => {
     const ctx = readContext(dt);
@@ -89,6 +101,7 @@ export function startHud(): void {
       lobbyStatus.loadout = false;
     }
     const pickerUp = wantPicker && stillOpen;
+    pickerShown = pickerUp;
 
     const ending = endScreen.step(ctx);
     // Photo mode (ui/photo.ts) sets the input gate and wants a clear screen.
@@ -106,7 +119,12 @@ export function startHud(): void {
 
     let msg = '';
     if (phase === 'waiting')
-      msg = `Waiting for animals… ${state.GetAttribute('players') ?? 0}/${state.GetAttribute('minPlayers') ?? 2}`;
+    {
+      // Item 154: say how many more are needed, not just a count.
+      const have = (state.GetAttribute('players') as number | undefined) ?? 0;
+      const need = math.max(1, ((state.GetAttribute('minPlayers') as number | undefined) ?? 2) - have);
+      msg = `Waiting for ${need} more animal${need === 1 ? '' : 's'} to join (${have} here)`;
+    }
     else if (phase === 'countdown') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
     big.Text = msg;
     hint.Visible = barnStart && phase === 'countdown' && !pickerUp;

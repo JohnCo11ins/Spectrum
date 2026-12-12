@@ -65,4 +65,10 @@ describe('player settings', () => {
     expect(t.jet).toBeUndefined();
     expect((t as Record<string, unknown>).bogus).toBeUndefined();
   });
+
+  it('keeps the gameplay choices to known values', () => {
+    expect(cleanSettings(undefined)).toMatchObject({ damageNumbers: true, killFeed: 'all' });
+    expect(cleanSettings({ damageNumbers: false, killFeed: 'mine' })).toMatchObject({ damageNumbers: false, killFeed: 'mine' });
+    expect(cleanSettings({ damageNumbers: 'no', killFeed: 'nobody' })).toMatchObject({ damageNumbers: true, killFeed: 'all' });
+  });
 });

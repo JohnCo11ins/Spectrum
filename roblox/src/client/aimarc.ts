@@ -19,8 +19,11 @@ export const aimZoom = { amount: 0, fov: ZOOM_FOV };
 
 const player = Players.LocalPlayer;
 
-/** Lobbed exploding weapons get the arc; they and the railgun get the zoom. */
-const lobbed = (def: WeaponDef) => def.gravityScale > 0 && def.splashRadius > 0;
+/**
+ * Exploding weapons get the path and the splash ring (a straight line for ones that don't drop:
+ * launch phase 4, item 81); they and the railgun get the zoom.
+ */
+const lobbed = (def: WeaponDef) => def.splashRadius > 0;
 const zooms = (def: WeaponDef) => lobbed(def) || def.id === 'PeaRailgun';
 
 function dot(): Part {

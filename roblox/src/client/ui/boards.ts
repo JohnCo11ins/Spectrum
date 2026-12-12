@@ -1,10 +1,10 @@
 import { Players, UserInputService } from '@rbxts/services';
-import { matchState } from 'shared/net';
+import { matchState, remote } from 'shared/net';
 import type { AnimalId } from 'shared/animals';
 import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon } from './icons';
-import { C, body, corner, make, popIn, screen, sign, slideIn, teamColor, ticket, title } from './style';
+import { C, body, button, corner, isPhone, make, popIn, screen, sign, slideIn, teamColor, ticket, title } from './style';
 import { everyone, isAIId } from 'shared/roster';
 
 /**
@@ -59,30 +59,41 @@ export class Scoreboard {
   private holding = false;
   private readonly rows = new Map<string, Frame>();
   private refresh = 0;
+  private phoneButton?: TextButton;
 
   constructor() {
     const canvas = screen('Scoreboard', 8);
     this.panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(720, 520), Visible: false }, 8);
     this.heading = title(this.panel, { Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 34), TextColor3: C.hay });
     const cols = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(24, 54), Size: new UDim2(1, -48, 0, 20) }, this.panel);
-    for (const [text, x] of [['PLAYER', 60], ['KO', 430], ['FALLS', 500], ['SCORE', 590]] as const)
-      title(cols, { Text: text, Position: UDim2.fromOffset(x, 0), Size: UDim2.fromOffset(80, 18), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left });
+    for (const [text, x, w] of [['PLAYER', 60, 80], ['KO', 392, 34], ['ASSIST', 434, 56], ['FALLS', 500, 48], ['SCORE', 556, 50], ['PING', 616, 44]] as const)
+      title(cols, { Text: text, Position: UDim2.fromOffset(x, 0), Size: UDim2.fromOffset(w, 18), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left });
     this.list = make('ScrollingFrame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(24, 78), Size: new UDim2(1, -48, 1, -96), CanvasSize: UDim2.fromScale(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y, ScrollBarThickness: 6, BorderSizePixel: 0 }, this.panel);
     make('UIListLayout', { Padding: new UDim(0, 4), SortOrder: Enum.SortOrder.LayoutOrder }, this.list);
+    const open = () => {
+      this.holding = true;
+      this.refresh = 0;
+      this.panel.Visible = true;
+      popIn(this.panel);
+    };
     UserInputService.InputBegan.Connect((input) => {
-      if (input.KeyCode === Enum.KeyCode.Tab || input.KeyCode === Enum.KeyCode.ButtonSelect) {
-        this.holding = true;
-        this.refresh = 0;
-        this.panel.Visible = true;
-        popIn(this.panel);
-      }
+      if (input.KeyCode === Enum.KeyCode.Tab || input.KeyCode === Enum.KeyCode.ButtonSelect) open();
     });
+    // Phones have no Tab: a button by the locker opens it, and a tap anywhere on it closes it
+    // (launch phase 4, item 146).
+    if (UserInputService.TouchEnabled || isPhone()) {
+      this.phoneButton = button(canvas, { Text: 'SCORES', Size: UDim2.fromOffset(96, 40), Position: UDim2.fromOffset(232, 10), TextSize: 16 }, C.wood);
+      this.phoneButton.Activated.Connect(() => (this.holding ? (this.holding = false) : open()));
+      const shut = make('TextButton', { Text: '', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 20 }, this.panel);
+      shut.Activated.Connect(() => (this.holding = false));
+    }
     UserInputService.InputEnded.Connect((input) => {
       if (input.KeyCode === Enum.KeyCode.Tab || input.KeyCode === Enum.KeyCode.ButtonSelect) this.holding = false;
     });
   }
 
   step(ctx: HudContext): void {
+    if (this.phoneButton) this.phoneButton.Visible = ctx.phase !== 'ended' && player.GetAttribute('InLobby') !== true;
     this.panel.Visible = this.holding;
     if (!this.holding) return;
     this.refresh -= ctx.dt;
@@ -116,9 +127,9 @@ export class Scoreboard {
         const card = cardFrame(row, typeIs(cardId, 'string') ? cardId : undefined, { Position: UDim2.fromOffset(86, 4), Size: UDim2.fromOffset(236, 32) });
         corner(card, 6);
         title(row, { Text: p.DisplayName, Position: UDim2.fromOffset(94, 9), Size: UDim2.fromOffset(222, 22), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
-        body(row, { Name: 'Down', Text: 'down', Position: UDim2.fromOffset(330, 12), Size: UDim2.fromOffset(60, 16), TextColor3: C.bad });
-        for (const [name, x] of [['KO', 430], ['Falls', 500], ['Score', 590]] as const)
-          title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(60, 24), TextColor3: C.shadow, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
+        body(row, { Name: 'Down', Text: 'down', Position: UDim2.fromOffset(328, 12), Size: UDim2.fromOffset(60, 16), TextColor3: C.bad });
+        for (const [name, x] of [['KO', 392], ['Assists', 434], ['Falls', 500], ['Score', 556], ['Ping', 616]] as const)
+          title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(54, 24), TextColor3: C.shadow, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
         this.rows.set(key, row);
       }
       row.LayoutOrder = i;
@@ -127,6 +138,11 @@ export class Scoreboard {
       (row.FindFirstChild('KO') as TextLabel).Text = `${numAttr(p, 'Knockouts')}`;
       (row.FindFirstChild('Falls') as TextLabel).Text = `${numAttr(p, 'Deaths')}`;
       (row.FindFirstChild('Score') as TextLabel).Text = `${numAttr(p, 'Score')}`;
+      (row.FindFirstChild('Assists') as TextLabel).Text = `${numAttr(p, 'Assists')}`;
+      const ping = p.GetAttribute('Ping');
+      const pingLabel = row.FindFirstChild('Ping') as TextLabel;
+      pingLabel.Text = p.GetAttribute('AI') === true ? '-' : typeIs(ping, 'number') ? `${ping}` : '...';
+      pingLabel.TextColor3 = typeIs(ping, 'number') && ping > 200 ? C.bad : C.shadow;
     });
     for (const [key, row] of this.rows) {
       if (keep.has(key)) continue;
@@ -139,14 +155,66 @@ export class Scoreboard {
 export class EndScreen {
   private readonly root: Frame;
   private shown = false;
+  /** XP from this match, once the server has sent it. */
+  private xp?: number;
+  private xpLabel?: TextLabel;
+  private nextLabel?: TextLabel;
+  private againButton?: TextButton;
 
   constructor() {
     const canvas = screen('EndScreen', 6);
     this.root = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Visible: false }, canvas);
+    remote('Reward').OnClientEvent.Connect((kind: unknown, parts: unknown) => {
+      if (kind !== 'round' || !typeIs(parts, 'table')) return;
+      let total = 0;
+      for (const [, n] of parts as [string, number][]) total += n;
+      this.xp = total;
+      if (this.xpLabel) this.xpLabel.Text = `+${total}`;
+    });
+  }
+
+  /** Your own match (launch phase 4, item 147): knockouts, assists, damage, accuracy and XP. */
+  private yourMatch(): void {
+    const t = ticket(this.root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 104), Size: UDim2.fromOffset(330, 190) }, C.hay);
+    title(t, { Text: 'YOUR MATCH', Position: UDim2.fromOffset(24, 8), Size: UDim2.fromOffset(280, 24), TextColor3: C.barn, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
+    const shots = numAttr(player, 'Shots');
+    const accuracy = shots > 0 ? `${math.floor((numAttr(player, 'ShotsHit') / shots) * 100 + 0.5)}%` : '-';
+    const cells: [string, string][] = [
+      ['KNOCKOUTS', `${numAttr(player, 'Knockouts')}`],
+      ['ASSISTS', `${numAttr(player, 'Assists')}`],
+      ['DAMAGE', `${math.floor(numAttr(player, 'Damage') + 0.5)}`],
+      ['ACCURACY', accuracy],
+      ['FALLS', `${numAttr(player, 'Deaths')}`],
+      ['XP', this.xp !== undefined ? `+${this.xp}` : '...'],
+    ];
+    cells.forEach(([name, value], i) => {
+      const x = 24 + (i % 3) * 98;
+      const y = 40 + math.floor(i / 3) * 72;
+      const v = title(t, { Text: value, Position: UDim2.fromOffset(x, y), Size: UDim2.fromOffset(92, 36), TextColor3: C.shadow, TextStrokeTransparency: 1 });
+      body(t, { Text: name, Position: UDim2.fromOffset(x, y + 36), Size: UDim2.fromOffset(92, 18), TextColor3: C.barn });
+      if (name === 'XP') this.xpLabel = v;
+    });
+    task.delay(0.2, () => t.Parent && slideIn(t, 'right'));
+
+    // Play again (item 148): everyone here plays the next match together; when they've all
+    // pressed it, it starts sooner.
+    const again = button(this.root, { Text: 'PLAY AGAIN', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 304), Size: UDim2.fromOffset(330, 54) }, C.hay);
+    again.Activated.Connect(() => {
+      remote('Ready').FireServer();
+      again.Text = 'READY!';
+      again.BackgroundColor3 = C.good;
+      popIn(again);
+    });
+    this.againButton = again;
+    this.nextLabel = body(this.root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 362), Size: UDim2.fromOffset(330, 20), TextColor3: C.cream });
   }
 
   private build(): void {
     this.root.ClearAllChildren();
+    this.xpLabel = undefined;
+    this.nextLabel = undefined;
+    this.againButton = undefined;
+    if (player.GetAttribute('InLobby') !== true && player.GetAttribute('Spectating') !== true) this.yourMatch();
     const winner = (state.GetAttribute('winner') as string | undefined) ?? '';
     const banner = ticket(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 20), Size: UDim2.fromOffset(620, 70) }, C.hay);
     const crown = glyphIcon('crown', 56, banner, C.shadow);
@@ -203,6 +271,13 @@ export class EndScreen {
   step(ctx: HudContext): boolean {
     const on = ctx.phase === 'ended' && ((state.GetAttribute('winner') as string | undefined) ?? '') !== '';
     if (on && !this.shown) task.delay(2.2, () => this.shown && this.build());
+    // The next match's XP is its own (it arrives as that match ends).
+    if (!on && this.shown) this.xp = undefined;
+    if (this.nextLabel) {
+      const again = state.GetAttribute('again');
+      const left = math.max(0, math.ceil(ctx.timeLeft));
+      this.nextLabel.Text = `Next match in ${left}${typeIs(again, 'string') ? `  ·  ${again} ready` : ''}`;
+    }
     this.shown = on;
     this.root.Visible = on;
     return on;
