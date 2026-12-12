@@ -4,6 +4,9 @@ import {
   GRAVITY,
   extraAccel,
   spoolJet,
+  newJetHeat,
+  JET_REFUEL_DELAY,
+  JET_COOL_SHARE,
   plausibleMove,
   simulateSlope,
   updateJet,
@@ -63,6 +66,30 @@ describe('animals and movement', () => {
       expect(top).toBeLessThanOrEqual(d.jetCruise + 1);
       expect(high).toBeLessThan(200);
     }
+  });
+
+  it('the tank refills only after a moment on the ground', () => {
+    const d = ANIMALS.Pig;
+    const heat = newJetHeat();
+    updateJet(50, false, false, false, d, 0.1, heat);
+    let s = updateJet(50, false, true, false, d, 0.5, heat);
+    expect(s.energy).toBe(50);
+    s = updateJet(50, false, true, false, d, JET_REFUEL_DELAY, heat);
+    expect(s.energy).toBeGreaterThan(50);
+  });
+
+  it('running the tank dry overheats it until half refilled', () => {
+    const d = ANIMALS.Chicken;
+    const heat = newJetHeat();
+    let s = updateJet(1, true, false, true, d, 0.1, heat);
+    expect(s.energy).toBe(0);
+    expect(heat.overheated).toBe(true);
+    // Plenty of reserve, but still locked.
+    s = updateJet(d.jetEnergy * 0.4, true, false, false, d, 0.1, heat);
+    expect(s.thrusting).toBe(false);
+    s = updateJet(d.jetEnergy * JET_COOL_SHARE, true, false, false, d, 0.1, heat);
+    expect(heat.overheated).toBe(false);
+    expect(s.thrusting).toBe(true);
   });
 
   it('jet drains in the air, refills on the ground, and needs a reserve to restart', () => {

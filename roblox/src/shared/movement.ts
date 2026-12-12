@@ -23,9 +23,28 @@ export interface JetState {
   thrusting: boolean;
 }
 
+/** Seconds on the ground before the tank starts to refill: hops can't top it up mid-fight. */
+export const JET_REFUEL_DELAY = 0.9;
+/** Run the tank dry and the jet overheats: it won't start again until refilled to this share. */
+export const JET_COOL_SHARE = 0.5;
+
+/** What the jetpack remembers between steps (updated in place by updateJet). */
+export interface JetHeat {
+  /** Seconds on the ground since the last landing (0 while airborne). */
+  landed: number;
+  /** Ran dry: locked until refilled to JET_COOL_SHARE. */
+  overheated: boolean;
+}
+
+export function newJetHeat(): JetHeat {
+  return { landed: JET_REFUEL_DELAY, overheated: false };
+}
+
 /**
- * The jetpack's energy for one step: it drains while thrusting in the air and refills on the
- * ground. Starting to thrust needs a little energy in reserve, so the jet doesn't stutter.
+ * The jetpack's energy for one step: it drains while thrusting in the air and refills once you've
+ * been on the ground for JET_REFUEL_DELAY. Starting to thrust needs a little energy in reserve,
+ * so the jet doesn't stutter. Running it dry overheats it (with `heat`): no thrust until the tank
+ * is back to JET_COOL_SHARE.
  */
 export function updateJet(
   energy: number,
@@ -34,13 +53,25 @@ export function updateJet(
   wasThrusting: boolean,
   def: AnimalDef,
   dt: number,
+  heat?: JetHeat,
 ): JetState {
+  if (heat) {
+    heat.landed = grounded ? heat.landed + dt : 0;
+    if (heat.overheated && energy >= def.jetEnergy * JET_COOL_SHARE) heat.overheated = false;
+  }
   if (grounded && !wantJet) {
+    if (heat && heat.landed < JET_REFUEL_DELAY) return { energy, thrusting: false };
     return { energy: math.min(def.jetEnergy, energy + def.jetRegen * dt), thrusting: false };
   }
   const reserve = wasThrusting ? 0 : def.jetEnergy * 0.08;
-  if (wantJet && energy > reserve) {
-    return { energy: math.max(0, energy - def.jetDrain * dt), thrusting: true };
+  if (wantJet && energy > reserve && !heat?.overheated) {
+    const left = math.max(0, energy - def.jetDrain * dt);
+    if (heat && left <= 0) heat.overheated = true;
+    return { energy: left, thrusting: true };
+  }
+  if (grounded && heat && heat.landed >= JET_REFUEL_DELAY) {
+    // Holding jet on the ground while locked out still refills, so it isn't stuck forever.
+    return { energy: math.min(def.jetEnergy, energy + def.jetRegen * dt), thrusting: false };
   }
   return { energy, thrusting: false };
 }

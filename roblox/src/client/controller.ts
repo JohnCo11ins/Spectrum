@@ -1,6 +1,6 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { ANIMALS, ANIMAL_IDS, type AnimalDef, type AnimalId } from 'shared/animals';
-import { extraAccel, slideAccel, spoolJet, updateJet } from 'shared/movement';
+import { extraAccel, newJetHeat, slideAccel, spoolJet, updateJet } from 'shared/movement';
 import { remote } from 'shared/net';
 import { actionDown, onAction } from './binds';
 
@@ -18,6 +18,8 @@ export interface MoveStatus {
   energy: number;
   maxEnergy: number;
   thrusting: boolean;
+  /** The jet ran dry and is locked until half refilled (shared/movement). */
+  overheated: boolean;
   sliding: boolean;
   free: boolean;
   speed: number;
@@ -29,6 +31,7 @@ export const moveStatus: MoveStatus = {
   energy: 1,
   maxEnergy: 1,
   thrusting: false,
+  overheated: false,
   sliding: false,
   free: false,
   speed: 0,
@@ -55,6 +58,8 @@ class Controller {
   private def: AnimalDef = ANIMALS.Chicken;
   private energy = 0;
   private thrusting = false;
+  /** Refuel wait and overheat (shared/movement updateJet). */
+  private heat = newJetHeat();
   /** Jetpack build-up, 0 to 1 (shared/movement spoolJet). */
   private spool = 0;
   private free = false;
@@ -94,6 +99,7 @@ class Controller {
     for (let i = 0; i < 20 && character.GetAttribute('Animal') === undefined; i++) task.wait(0.05);
     this.def = animalOf(character);
     this.energy = this.def.jetEnergy;
+    this.heat = newJetHeat();
     this.free = false;
     this.humanoid.AutoRotate = false;
     this.setFirstPerson(this.firstPerson);
@@ -196,7 +202,7 @@ class Controller {
     const wantJet = actionDown('jet');
     const wantSlide = actionDown('slide');
     const grounded = this.grounded();
-    const jet = updateJet(this.energy, wantJet, grounded, this.thrusting, this.def, dt);
+    const jet = updateJet(this.energy, wantJet, grounded, this.thrusting, this.def, dt, this.heat);
     this.energy = jet.energy;
     // On the ground a jump starts the flight; thrust only lifts once airborne or after the jump.
     this.thrusting =
@@ -288,6 +294,7 @@ class Controller {
 
     if (this.jetFx) this.jetFx.Enabled = this.thrusting;
     moveStatus.energy = this.energy;
+    moveStatus.overheated = this.heat.overheated;
     moveStatus.thrusting = this.thrusting;
     moveStatus.sliding = this.free && wantSlide;
     moveStatus.free = this.free;

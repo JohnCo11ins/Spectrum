@@ -6,7 +6,7 @@ import { HILL_RADIUS } from 'shared/hill';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
 import type { Phase } from 'shared/match';
 import type { ModeDef } from 'shared/modes';
-import { extraAccel, GRAVITY, spoolJet, updateJet } from 'shared/movement';
+import { extraAccel, GRAVITY, newJetHeat, spoolJet, updateJet } from 'shared/movement';
 import { fighterFromPart, type AIPlayer, type Fighter } from 'shared/roster';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { EMOTES } from 'shared/emotes';
@@ -147,6 +147,7 @@ export class Brain {
 
   private energy: number;
   private thrusting = false;
+  private heat = newJetHeat();
   /** Jetpack build-up, 0 to 1 (shared/movement spoolJet). */
   private spool = 0;
   private jetHold = 0;
@@ -207,6 +208,7 @@ export class Brain {
     this.hum = model.FindFirstChildOfClass('Humanoid')!;
     this.def = ANIMALS[animalOf(ai)];
     this.energy = this.def.jetEnergy;
+    this.heat = newJetHeat();
     this.params.FilterType = Enum.RaycastFilterType.Exclude;
     this.params.FilterDescendantsInstances = [model];
     this.checkPos = this.root.Position;
@@ -832,7 +834,7 @@ export class Brain {
       const below = Workspace.Raycast(me, new Vector3(0, -(math.abs(v.Y) * 0.45 + 10), 0), this.params);
       if (below) wantJet = true;
     }
-    const jet = updateJet(this.energy, wantJet, grounded, this.thrusting, this.def, dt);
+    const jet = updateJet(this.energy, wantJet, grounded, this.thrusting, this.def, dt, this.heat);
     this.energy = jet.energy;
     this.thrusting = jet.thrusting && (!grounded || this.free || this.hum.GetState() === Enum.HumanoidStateType.Jumping);
     if (jet.thrusting && grounded && !this.free) this.hum.ChangeState(Enum.HumanoidStateType.Jumping);

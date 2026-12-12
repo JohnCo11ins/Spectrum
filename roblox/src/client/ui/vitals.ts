@@ -1,6 +1,8 @@
 import type { AnimalId } from 'shared/animals';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
+import { JET_COOL_SHARE } from 'shared/movement';
 import { moveStatus } from '../controller';
+import { play } from '../sound';
 import { weaponStatus } from '../weapons';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, weaponIcon } from './icons';
@@ -44,6 +46,9 @@ function pip(parent: Instance, shape: PipShape, color: Color3, order: number): F
   return f;
 }
 
+
+const JET_COLORS = new ColorSequence(Color3.fromRGB(255, 140, 40), Color3.fromRGB(255, 220, 110));
+const HOT_COLORS = new ColorSequence(Color3.fromRGB(200, 40, 30), Color3.fromRGB(255, 90, 60));
 export class Vitals {
   private readonly segs: Frame[] = [];
   private readonly badge: Frame;
@@ -51,6 +56,11 @@ export class Vitals {
   private readonly hpText: TextLabel;
   private readonly jetFill: Frame;
   private readonly jetIcon: Frame;
+  private readonly jetGlow: UIGradient;
+  /** Overheated: a red bar, a mark at the half where it unlocks, and a word on the bar. */
+  private readonly jetMark: Frame;
+  private readonly jetHot: TextLabel;
+  private wasHot = false;
   private shownHp = 1;
   private readonly root: Frame;
 
@@ -103,7 +113,9 @@ export class Vitals {
     stroke(back, C.cream, 2, 0.3);
     this.jetFill = make('Frame', { Size: UDim2.fromScale(1, 1), BackgroundColor3: C.warn, BorderSizePixel: 0 }, back);
     corner(this.jetFill, 8);
-    make('UIGradient', { Color: new ColorSequence(Color3.fromRGB(255, 140, 40), Color3.fromRGB(255, 220, 110)) }, this.jetFill);
+    this.jetGlow = make('UIGradient', { Color: JET_COLORS }, this.jetFill);
+    this.jetMark = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(JET_COOL_SHARE, 0.5), Size: new UDim2(0, 3, 1, 6), BackgroundColor3: C.cream, BorderSizePixel: 0, Visible: false, ZIndex: 3 }, back);
+    this.jetHot = title(back, { Text: 'OVERHEATED', Size: UDim2.fromScale(1, 1.3), AnchorPoint: new Vector2(0, 0.5), Position: UDim2.fromScale(0, 0.5), TextColor3: C.cream, Visible: false, ZIndex: 4 });
 
     // Ammo, bottom right.
     this.ammoRoot = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -18, 1, -14), Size: UDim2.fromOffset(360, 130) }, canvas);
@@ -161,6 +173,19 @@ export class Vitals {
     const fuel = math.clamp(moveStatus.energy / math.max(1, moveStatus.maxEnergy), 0, 1);
     this.jetFill.Size = UDim2.fromScale(fuel, 1);
     this.jetFill.BackgroundTransparency = moveStatus.thrusting ? 0 : 0.1;
+    const hot = moveStatus.overheated;
+    if (hot !== this.wasHot) {
+      this.jetGlow.Color = hot ? HOT_COLORS : JET_COLORS;
+      this.jetMark.Visible = hot;
+      this.jetHot.Visible = hot;
+      if (hot) {
+        popIn(this.jetHot);
+        play('dryFire');
+        play('poof');
+      }
+      this.wasHot = hot;
+    }
+    if (hot) this.jetFill.BackgroundTransparency = 0.15 + ((math.sin(os.clock() * 9) + 1) / 2) * 0.35;
 
     this.stepAmmo(ctx);
     this.stepSpeed(ctx);
