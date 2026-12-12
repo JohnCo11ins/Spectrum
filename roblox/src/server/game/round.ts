@@ -55,6 +55,9 @@ const MILESTONES = [0.25, 0.5, 0.75];
 /** Seconds after a respawn during which a loadout change takes effect at once. */
 const SWAP_AFTER_SPAWN = 10;
 
+/** Seconds between zone updates sent to clients. */
+const ZONE_SEND_EVERY = 0.25;
+
 export class Rounds {
   private mode!: ModeDef;
   private match!: Match;
@@ -76,7 +79,8 @@ export class Rounds {
   // Objectives (only the current mode's are set).
   private zoneStages: ZoneStage[] = [];
   private zone?: ZoneCircle;
-  private zoneWall: BasePart[] = [];
+  /** When the zone attributes were last sent (os.clock), or -1 to send at once. */
+  private zoneSent = -1;
   private hill?: HillState;
   private hillMarker?: BasePart;
   private eggs: Egg[] = [];
@@ -461,8 +465,6 @@ export class Rounds {
     clearBases();
     this.planeLine = undefined;
     this.milestones.clear();
-    for (const p of this.zoneWall) p.Destroy();
-    this.zoneWall = [];
     this.zone = undefined;
     this.hill = undefined;
     this.hillMarker?.Destroy();
@@ -513,21 +515,10 @@ export class Rounds {
       this.loot.setup(this.plan, this.rng);
       this.zoneStages = planZone(this.plan.seed, this.plan.half);
       this.zone = startZone(this.plan.half, this.zoneStages);
-      // The twister wall: a ring of thin panels (thin, so they show from inside and out).
-      for (let i = 0; i < 64; i++) {
-        const p = new Instance('Part');
-        p.Anchored = true;
-        p.CanCollide = false;
-        p.CanQuery = false;
-        p.CanTouch = false;
-        p.CastShadow = false;
-        p.Material = Enum.Material.ForceField;
-        p.Color = Color3.fromRGB(170, 140, 255);
-        p.Transparency = 0.15;
-        p.Name = 'Twister';
-        p.Parent = Workspace;
-        this.zoneWall.push(p);
-      }
+      // The twister wall itself is drawn by each client from the zone attributes
+      // (client/objectivefx.ts): moving 64 server panels every frame cost each player hundreds
+      // of kbps while the circle shrank (found in QA, Dec 2026).
+      this.zoneSent = -1;
       this.placeZoneWall();
     } else if (this.mode.objective === 'hill') {
       this.hill = startHill(this.rng, this.plan.hillSites.size());
@@ -594,18 +585,13 @@ export class Rounds {
     }
   }
 
+  /** Publish the zone to clients, a few times a second (they smooth the wall in between). */
   private placeZoneWall(): void {
     const z = this.zone;
     if (!z) return;
-    const n = this.zoneWall.size();
-    const width = ((math.pi * 2 * z.radius) / n) * 1.05;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * math.pi * 2;
-      const x = z.x + math.cos(a) * z.radius;
-      const zz = z.z + math.sin(a) * z.radius;
-      this.zoneWall[i].Size = new Vector3(width, 700, 0.4);
-      this.zoneWall[i].CFrame = CFrame.lookAt(new Vector3(x, 150, zz), new Vector3(z.x, 150, z.z));
-    }
+    const now = os.clock();
+    if (this.zoneSent >= 0 && now - this.zoneSent < ZONE_SEND_EVERY) return;
+    this.zoneSent = now;
     this.state.SetAttribute('zoneX', z.x);
     this.state.SetAttribute('zoneZ', z.z);
     this.state.SetAttribute('zoneR', z.radius);
@@ -647,6 +633,7 @@ export class Rounds {
       this.zone = stepZone(this.zone, this.zoneStages, dt, this.plan.half);
       if (this.zone.stage !== stageWas && this.zone.stage === this.zoneStages.size() - 1)
         this.news.banner('circle', 'FINAL CIRCLE!');
+      if (this.zone.stage !== stageWas) this.zoneSent = -1;
       this.placeZoneWall();
       this.state.SetAttribute('zoneFinal', this.zone.stage >= this.zoneStages.size() - 1);
       this.loot.step(dt, this.plan, this.rng, this.zone);

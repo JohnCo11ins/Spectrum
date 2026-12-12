@@ -165,4 +165,11 @@ describe('rng', () => {
       expect(x).toBeLessThanOrEqual(6);
     }
   });
+
+  it('no single Turnip Seeker hit knocks out any animal', () => {
+    const t = WEAPONS.TurnipSeeker;
+    for (const id of ANIMAL_IDS) {
+      expect(damageTo(ANIMALS[id], t.damageType, t.directDamage + t.splashDamage)).toBeLessThan(ANIMALS[id].health);
+    }
+  });
 });

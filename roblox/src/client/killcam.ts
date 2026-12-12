@@ -1,5 +1,5 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
-import { TEAM_COLORS } from 'shared/net';
+import { matchState, TEAM_COLORS } from 'shared/net';
 import { cheer } from './animals';
 import { setCinematic } from './sky';
 import { everyone, playerById } from 'shared/roster';
@@ -143,6 +143,7 @@ function text(parent: Instance, size: UDim2, pos: UDim2, textSize: number): Text
 }
 
 export function startKillCam(): void {
+  const state = matchState();
   const gui = new Instance('ScreenGui');
   gui.Name = 'KillCam';
   gui.ResetOnSpawn = false;
@@ -284,6 +285,8 @@ export function startKillCam(): void {
   };
 
   const startSpectating = () => {
+    // The match is over: the end screen and victory camera take over, so no spectating.
+    if (state.GetAttribute('phase') === 'ended') return;
     takeCamera();
     mode = 'spectate';
     watching = undefined;
@@ -389,6 +392,11 @@ export function startKillCam(): void {
     h?.Died.Connect(() => onDied(character));
   };
   player.CharacterAdded.Connect(watchCharacter);
+  // A match ending while you're out: drop the spectate view and its banner, so they don't show
+  // through the winners podium (found in QA, Dec 2026).
+  state.GetAttributeChangedSignal('phase').Connect(() => {
+    if (state.GetAttribute('phase') === 'ended' && mode !== 'off') stop();
+  });
   if (player.Character) task.spawn(watchCharacter, player.Character);
 
   // Survival: joining or being eliminated with no character to come back to.

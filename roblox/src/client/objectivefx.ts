@@ -103,6 +103,48 @@ function dressEgg(part: BasePart): EggFx {
 
 // ---------------------------------------------------------------- hill
 
+/**
+ * The twister wall: a ring of thin panels (thin, so they show from inside and out), built and
+ * moved here on each client from the zone attributes rather than replicated from the server.
+ */
+const WALL_PANELS = 64;
+const wall = { on: false, x: 0, z: 0, r: 0, parts: [] as Part[] };
+
+function placeWall(x: number, z: number, r: number): void {
+  if (wall.parts.size() === 0) {
+    for (let i = 0; i < WALL_PANELS; i++) {
+      const p = new Instance('Part');
+      p.Anchored = true;
+      p.CanCollide = false;
+      p.CanQuery = false;
+      p.CanTouch = false;
+      p.CastShadow = false;
+      p.Material = Enum.Material.ForceField;
+      p.Color = Color3.fromRGB(170, 140, 255);
+      // The dust carries most of the look; the panels show a little less.
+      p.Transparency = 0.15;
+      p.LocalTransparencyModifier = 0.35;
+      p.Name = 'Twister';
+      p.Parent = Workspace;
+      wall.parts.push(p);
+    }
+  }
+  const width = ((math.pi * 2 * r) / WALL_PANELS) * 1.05;
+  const centre = new Vector3(x, 150, z);
+  for (let i = 0; i < WALL_PANELS; i++) {
+    const a = (i / WALL_PANELS) * math.pi * 2;
+    const p = wall.parts[i];
+    p.Size = new Vector3(width, 700, 0.4);
+    p.CFrame = CFrame.lookAt(new Vector3(x + math.cos(a) * r, 150, z + math.sin(a) * r), centre);
+  }
+}
+
+function clearWall(): void {
+  for (const p of wall.parts) p.Destroy();
+  wall.parts = [];
+  wall.on = false;
+}
+
 let hillPart: BasePart | undefined;
 let hillBase = 0;
 let strawBox: Part | undefined;
@@ -262,7 +304,6 @@ export function startObjectiveFx(): void {
   let clock = 0;
   // The hill's breathing glow keeps its own phase, so it speeds up or slows without a jump.
   let breathe = 0;
-  let twisterLook = 0;
   const glint: number[] = [0, 0];
 
   onEggCapture((t, at) => captureBurst(at, 1 - t));
@@ -319,10 +360,23 @@ export function startObjectiveFx(): void {
       placeBeacon(hillBeacon, ring && hillPart ? top : undefined, h >= 0 ? TEAM_COLORS[h] : FX.butter, math.sin(clock * 2));
     }
     // ---- twister
-    const zr = state.GetAttribute('zoneR');
-    if (typeIs(zr, 'number')) {
-      const zx = num('zoneX');
-      const zz = num('zoneZ');
+    const zrSent = state.GetAttribute('zoneR');
+    if (typeIs(zrSent, 'number')) {
+      // The server sends the zone a few times a second; glide the wall between updates.
+      const k = 1 - math.exp(-dt * 6);
+      if (!wall.on) {
+        wall.x = num('zoneX');
+        wall.z = num('zoneZ');
+        wall.r = zrSent;
+        wall.on = true;
+      }
+      wall.x += (num('zoneX') - wall.x) * k;
+      wall.z += (num('zoneZ') - wall.z) * k;
+      wall.r += (zrSent - wall.r) * k;
+      const zr = wall.r;
+      const zx = wall.x;
+      const zz = wall.z;
+      placeWall(zx, zz, zr);
       const want = budget(FUNNEL, 8);
       while (funnels.size() < want) funnels.push(funnel());
       for (let i = 0; i < funnels.size(); i++) {
@@ -346,14 +400,6 @@ export function startObjectiveFx(): void {
         const puff = math.clamp(1 + math.noise(clock * 0.6, f.seed) * 1.6, 0.25, 1.8);
         f.dust.Rate = on ? 5 * scale * puff : 0;
         f.debris.Rate = on ? 5 * scale * puff : 0;
-      }
-      // The panels show a little less, now the dust carries the look (checked twice a second:
-      // listing the workspace every frame costs).
-      twisterLook -= dt;
-      if (twisterLook <= 0) {
-        twisterLook = 0.5;
-        for (const p of Workspace.GetChildren())
-          if (p.Name === 'Twister' && p.IsA('BasePart')) p.LocalTransparencyModifier = 0.35;
       }
 
       // Dizzy swirls for anyone outside.
@@ -385,6 +431,7 @@ export function startObjectiveFx(): void {
           dizzy.delete(c);
         }
     } else {
+      if (wall.on) clearWall();
       for (const f of funnels) {
         f.dust.Rate = 0;
         f.debris.Rate = 0;

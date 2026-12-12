@@ -350,12 +350,14 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     projectileSpeed: 95,
     lifetime: 4,
     directDamage: 25,
-    splashDamage: 50,
+    // Tuned after QA (Dec 2026): it scored 38% of knockouts from 1 in 16 AI loadout slots. Two
+    // hits now for any animal, and it turns wider, so a dodge or a jet hop can shake it.
+    splashDamage: 35,
     splashRadius: 9,
     knockback: 80,
-    homing: 140,
+    homing: 90,
     lockRange: 260,
-    lockCone: 16,
+    lockCone: 10,
   },
   PumpkinLobber: {
     ...base,
