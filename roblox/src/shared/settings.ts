@@ -40,6 +40,34 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
   locker: 'L',
   cursor: 'LeftAlt',
 };
+/**
+ * Default controller buttons, by Enum.KeyCode name (launch phase 3, item 86). Actions with no
+ * button here (settings, photo, locker, mouse pointer) are reached from the menus instead.
+ */
+export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote'];
+export const DEFAULT_PAD: Record<string, string> = {
+  jet: 'ButtonA',
+  slide: 'ButtonL2',
+  reload: 'ButtonX',
+  cycle: 'ButtonY',
+  view: 'ButtonR3',
+  shoulder: 'ButtonL3',
+  hero: 'DPadUp',
+  emote: 'DPadDown',
+};
+/** Buttons a controller action can move to. Right trigger fires, left bumper aims, B and Start belong to menus. */
+export const PAD_BUTTONS = ['ButtonA', 'ButtonX', 'ButtonY', 'ButtonL2', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
+
+/** Touch buttons a player can move and resize (launch phase 3, item 99). */
+export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero'] as const;
+export type TouchButton = (typeof TOUCH_BUTTONS)[number];
+/** A moved touch button: its centre as a share of the screen, and its size against the default. */
+export interface TouchPlace {
+  x: number;
+  y: number;
+  size: number;
+}
+
 /** Keys that can't be bound: the game, Roblox and the weapon slots use them. */
 export const RESERVED_KEYS = ['Escape', 'Tab', 'One', 'Two', 'Three', 'W', 'A', 'S', 'D', 'Slash', 'Backquote', 'F9', 'F11', 'Unknown'];
 
@@ -64,6 +92,18 @@ export interface PlayerSettings {
   effectsVolume: number;
   interfaceVolume: number;
   ambienceVolume: number;
+  /** Look speed while aiming down the sights, against the normal speed: 0.2 to 1.5. */
+  aimSensitivity: number;
+  /** The jetpack key toggles thrust instead of being held (launch phase 3, item 88). */
+  jetToggle: boolean;
+  /** Touch: fire by itself while the crosshair is on an enemy (item 100). */
+  autoFire: boolean;
+  /** Controller and phone vibration on hits and knockouts (item 110). */
+  vibration: boolean;
+  /** Controller button for each action that has one, by Enum.KeyCode name. */
+  pad: Record<string, string>;
+  /** Touch buttons the player moved; missing ones stay where the game puts them. */
+  touch: Partial<Record<TouchButton, TouchPlace>>;
 }
 
 export const DEFAULT_SETTINGS: PlayerSettings = {
@@ -78,10 +118,18 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   effectsVolume: 1,
   interfaceVolume: 0.8,
   ambienceVolume: 0.8,
+  aimSensitivity: 0.7,
+  jetToggle: false,
+  autoFire: false,
+  vibration: true,
+  pad: { ...DEFAULT_PAD },
+  touch: {},
 };
 
 export const FOV_RANGE: [number, number] = [60, 90];
 export const SENSITIVITY_RANGE: [number, number] = [0.2, 3];
+export const AIM_SENSITIVITY_RANGE: [number, number] = [0.2, 1.5];
+export const TOUCH_SIZE_RANGE: [number, number] = [0.6, 1.6];
 
 /** How much of each motion effect a setting keeps. */
 export function motionScale(m: Motion): number {
@@ -94,7 +142,7 @@ function oneOf<T extends string>(v: unknown, options: T[]): T | undefined {
 
 /** Settings from anywhere (a save, a client) made safe: unknown or bad values fall back to defaults. */
 export function cleanSettings(raw: unknown): PlayerSettings {
-  const out: PlayerSettings = { ...DEFAULT_SETTINGS, keys: { ...DEFAULT_KEYS } };
+  const out: PlayerSettings = { ...DEFAULT_SETTINGS, keys: { ...DEFAULT_KEYS }, pad: { ...DEFAULT_PAD }, touch: {} };
   if (!typeIs(raw, 'table')) return out;
   const r = raw as Record<string, unknown>;
   out.motion = oneOf(r.motion, ['full', 'reduced', 'off'] as Motion[]) ?? out.motion;
@@ -109,6 +157,42 @@ export function cleanSettings(raw: unknown): PlayerSettings {
     const v = r[k];
     // Whole tenths, so the menu's steps land exactly.
     if (typeIs(v, 'number') && v === v) out[k] = math.clamp(math.floor(v * 10 + 0.5) / 10, 0, 1);
+  }
+  if (typeIs(r.aimSensitivity, 'number') && r.aimSensitivity === r.aimSensitivity)
+    out.aimSensitivity = math.clamp(math.floor(r.aimSensitivity * 10 + 0.5) / 10, AIM_SENSITIVITY_RANGE[0], AIM_SENSITIVITY_RANGE[1]);
+  for (const k of ['jetToggle', 'autoFire', 'vibration'] as const) {
+    const v = r[k];
+    if (typeIs(v, 'boolean')) out[k] = v;
+  }
+  if (typeIs(r.pad, 'table')) {
+    const pad = r.pad as Record<string, unknown>;
+    const used = new Set<string>();
+    for (const a of PAD_ACTIONS) {
+      const b = pad[a];
+      if (typeIs(b, 'string') && PAD_BUTTONS.includes(b) && !used.has(b)) out.pad[a] = b;
+      used.add(out.pad[a]);
+    }
+    // Two actions left on one button: both back to their defaults.
+    const seen = new Map<string, string>();
+    for (const a of PAD_ACTIONS) {
+      const other = seen.get(out.pad[a]);
+      if (other !== undefined) {
+        out.pad[a] = DEFAULT_PAD[a];
+        out.pad[other] = DEFAULT_PAD[other];
+      }
+      seen.set(out.pad[a], a);
+    }
+  }
+  if (typeIs(r.touch, 'table')) {
+    const touch = r.touch as Record<string, unknown>;
+    for (const b of TOUCH_BUTTONS) {
+      const t = touch[b];
+      if (!typeIs(t, 'table')) continue;
+      const { x, y, size } = t as Record<string, unknown>;
+      if (!typeIs(x, 'number') || !typeIs(y, 'number') || !typeIs(size, 'number')) continue;
+      if (x !== x || y !== y || size !== size) continue;
+      out.touch[b] = { x: math.clamp(x, 0, 1), y: math.clamp(y, 0, 1), size: math.clamp(size, TOUCH_SIZE_RANGE[0], TOUCH_SIZE_RANGE[1]) };
+    }
   }
   if (typeIs(r.keys, 'table')) {
     const keys = r.keys as Record<string, unknown>;
@@ -139,5 +223,14 @@ export function rebind(keys: Record<BindAction, string>, action: BindAction, key
   const out = { ...keys };
   for (const a of BIND_ACTIONS) if (a !== action && out[a] === key) out[a] = keys[action];
   out[action] = key;
+  return out;
+}
+
+/** Put `action` on controller `button`; an action already there swaps to `action`'s old button. */
+export function rebindPad(pad: Record<string, string>, action: BindAction, button: string): Record<string, string> {
+  if (!PAD_BUTTONS.includes(button) || !PAD_ACTIONS.includes(action)) return pad;
+  const out = { ...pad };
+  for (const a of PAD_ACTIONS) if (a !== action && out[a] === button) out[a] = pad[action];
+  out[action] = button;
   return out;
 }

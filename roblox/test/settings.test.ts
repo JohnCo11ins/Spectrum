@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanSettings, DEFAULT_KEYS, DEFAULT_SETTINGS, motionScale, rebind } from '../src/shared/settings';
+import { cleanSettings, DEFAULT_KEYS, DEFAULT_PAD, DEFAULT_SETTINGS, motionScale, rebind, rebindPad } from '../src/shared/settings';
 
 describe('player settings', () => {
   it('falls back to defaults for missing or bad data', () => {
@@ -40,5 +40,29 @@ describe('player settings', () => {
     expect(motionScale('full')).toBe(1);
     expect(motionScale('reduced')).toBeLessThan(1);
     expect(motionScale('off')).toBe(0);
+  });
+
+  it('keeps the new control options in range (launch phase 3)', () => {
+    expect(cleanSettings({ aimSensitivity: 9, jetToggle: true, autoFire: 'yes', vibration: false })).toMatchObject({
+      aimSensitivity: 1.5, jetToggle: true, autoFire: false, vibration: false,
+    });
+    expect(cleanSettings({ aimSensitivity: 0.04 }).aimSensitivity).toBe(0.2);
+  });
+
+  it('keeps controller buttons sane and swaps on rebinding', () => {
+    expect(cleanSettings({ pad: { jet: 'ButtonR2', reload: 'DPadLeft' } }).pad).toMatchObject({ jet: 'ButtonA', reload: 'DPadLeft' });
+    const both = cleanSettings({ pad: { jet: 'ButtonX', reload: 'ButtonX' } }).pad;
+    expect(both.jet).not.toBe(both.reload);
+    const swapped = rebindPad({ ...DEFAULT_PAD }, 'jet', 'ButtonX');
+    expect(swapped).toMatchObject({ jet: 'ButtonX', reload: 'ButtonA' });
+    // The fire trigger can't be taken.
+    expect(rebindPad({ ...DEFAULT_PAD }, 'jet', 'ButtonR2')).toEqual(DEFAULT_PAD);
+  });
+
+  it('keeps moved touch buttons on screen and in size', () => {
+    const t = cleanSettings({ touch: { fire: { x: 2, y: -1, size: 9 }, jet: { x: 'a', y: 0.5, size: 1 }, bogus: { x: 0.5, y: 0.5, size: 1 } } }).touch;
+    expect(t.fire).toEqual({ x: 1, y: 0, size: 1.6 });
+    expect(t.jet).toBeUndefined();
+    expect((t as Record<string, unknown>).bogus).toBeUndefined();
   });
 });

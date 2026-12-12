@@ -1,6 +1,9 @@
 import { UserInputService } from '@rbxts/services';
 import type { BindAction } from 'shared/settings';
 import { playerSettings } from './settings';
+import { padName } from './padnames';
+
+export { padName };
 
 /**
  * One place that knows which key does what (plan 9.20): the player's own key bindings, the
@@ -8,29 +11,33 @@ import { playerSettings } from './settings';
  * actions directly. Scripts ask actionDown('jet') or listen with onAction('reload', fn) and
  * never look at keys themselves.
  */
-const PAD: Partial<Record<BindAction, Enum.KeyCode>> = {
-  jet: Enum.KeyCode.ButtonA,
-  slide: Enum.KeyCode.ButtonL2,
-  reload: Enum.KeyCode.ButtonX,
-  cycle: Enum.KeyCode.ButtonY,
-  view: Enum.KeyCode.ButtonR3,
-  shoulder: Enum.KeyCode.ButtonL3,
-  hero: Enum.KeyCode.DPadUp,
-  emote: Enum.KeyCode.DPadDown,
-};
+const KEYCODES = Enum.KeyCode.GetEnumItems();
+const byName = new Map<string, Enum.KeyCode>();
+for (const k of KEYCODES) byName.set(k.Name, k);
 
 const held = new Set<BindAction>();
 const listeners = new Map<BindAction, (() => void)[]>();
 
 export function keyFor(action: BindAction): Enum.KeyCode | undefined {
-  const name = playerSettings().keys[action];
-  return Enum.KeyCode.GetEnumItems().find((k) => k.Name === name);
+  return byName.get(playerSettings().keys[action]);
 }
+
+/** The controller button for `action`, if it has one (the player can move them: item 86). */
+export function padFor(action: BindAction): Enum.KeyCode | undefined {
+  const name = playerSettings().pad[action];
+  return name !== undefined ? byName.get(name) : undefined;
+}
+
+/** Is a controller the last thing the player used? */
+export function usingPad(): boolean {
+  return UserInputService.GetLastInputType().Name.find('Gamepad')[0] !== undefined;
+}
+
 
 /** Does this input press `action`? */
 export function isAction(input: InputObject, action: BindAction): boolean {
   if (input.KeyCode === Enum.KeyCode.Unknown) return false;
-  return input.KeyCode === keyFor(action) || input.KeyCode === PAD[action];
+  return input.KeyCode === keyFor(action) || input.KeyCode === padFor(action);
 }
 
 /** Is `action` held right now (key, controller button or touch button)? */
@@ -40,7 +47,7 @@ export function actionDown(action: BindAction): boolean {
   if (UserInputService.GetFocusedTextBox() !== undefined) return false;
   const key = keyFor(action);
   if (key && UserInputService.IsKeyDown(key)) return true;
-  const pad = PAD[action];
+  const pad = padFor(action);
   return pad !== undefined && UserInputService.IsGamepadButtonDown(Enum.UserInputType.Gamepad1, pad);
 }
 
@@ -72,8 +79,15 @@ export function setHeld(action: BindAction, on: boolean): void {
   else held.delete(action);
 }
 
-/** A display name for the key bound to an action, for hints ("R to reload"). */
+/**
+ * A display name for the key bound to an action, for hints ("R to reload"): the controller
+ * button instead while a controller is in use (item 108).
+ */
 export function keyLabel(action: BindAction): string {
+  if (usingPad()) {
+    const b = playerSettings().pad[action];
+    if (b !== undefined) return padName(b);
+  }
   const name = playerSettings().keys[action];
   const pretty: Record<string, string> = { LeftShift: 'Shift', RightShift: 'Shift', Space: 'Space', LeftControl: 'Ctrl', LeftAlt: 'Alt' };
   return pretty[name] ?? name;

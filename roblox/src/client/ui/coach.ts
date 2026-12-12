@@ -35,27 +35,32 @@ interface Step {
 
 const STEPS: Step[] = [
   { text: (i) => (i === 'touch' ? 'Drag on the left of the screen to move' : i === 'pad' ? 'Move with the left stick' : 'Move with W A S D') },
-  { text: (i) => (i === 'touch' ? 'Tap the jump button to jump' : i === 'pad' ? 'Press A to jump' : 'Press Space to jump') },
+  { text: (i) => (i === 'touch' ? 'Tap the jump button to jump' : i === 'pad' ? `Press ${keyLabel('jet')} to jump` : 'Press Space to jump') },
   {
     text: (i) =>
       i === 'touch'
         ? 'Jump, then hold the jump button to fly with your jetpack'
         : i === 'pad'
-          ? 'Jump, then hold A to fly with your jetpack'
+          ? `Jump, then hold ${keyLabel('jet')} to fly with your jetpack`
           : `Jump, then hold ${keyLabel('jet')} to fly with your jetpack`,
   },
   { text: (i) => (i === 'touch' ? 'Tap the fire button to shoot' : i === 'pad' ? 'Pull the right trigger to shoot' : 'Click to shoot') },
-  { text: (i) => (i === 'touch' ? 'Tap the weapon button to switch weapons' : i === 'pad' ? 'Press Y to switch weapons' : `Press 1 and 2, or ${keyLabel('cycle')}, to switch weapons`) },
+  { text: (i) => (i === 'touch' ? 'Tap the weapon button to switch weapons' : i === 'pad' ? `Press ${keyLabel('cycle')} to switch weapons` : `Press 1 and 2, or ${keyLabel('cycle')}, to switch weapons`) },
 ];
 
 function hintLine(i: Input): string {
-  if (i === 'pad') return 'Left stick move  ·  A jump, hold to fly  ·  RT shoot  ·  Y switch  ·  X reload';
-  return `WASD move  ·  Space jump  ·  Hold ${keyLabel('jet')} in the air to fly  ·  Click shoot  ·  1 2 switch  ·  ${keyLabel('reload')} reload  ·  Tab scores`;
+  if (i === 'pad') return `Left stick move  ·  ${keyLabel('jet')} jump, hold to fly  ·  RT shoot  ·  ${keyLabel('cycle')} switch  ·  ${keyLabel('reload')} reload  ·  LB aim`;
+  return `WASD move  ·  Space jump  ·  Hold ${keyLabel('jet')} in the air to fly  ·  Click shoot  ·  1 2 switch  ·  ${keyLabel('reload')} reload  ·  Hold ${keyLabel('cursor')} for the pointer`;
 }
 
 const TIPS = {
-  overheat: 'Jetpack overheated! It cools once you land: it works again at half a tank.',
-  recover: 'Healing: 5 seconds without taking damage or firing, and you recover by yourself.',
+  overheat: () => 'Jetpack overheated! It cools once you land: it works again at half a tank.',
+  recover: () => 'Healing: 5 seconds without taking damage or firing, and you recover by yourself.',
+  slide: () =>
+    inputKind() === 'touch'
+      ? 'Downhill! Hold SLIDE to slide and build speed, then jet off the top of the next hill.'
+      : `Downhill! Hold ${keyLabel('slide')} to slide and build speed, then jet off the top of the next hill.`,
+  cursor: () => `Hold ${keyLabel('cursor')} for the mouse pointer, to click the buttons at the top left mid-match.`,
 } as const;
 
 export class Coach {
@@ -71,6 +76,8 @@ export class Coach {
   private tipUntil = 0;
   private hintUntil = 0;
   private lastSpawn?: Model;
+  private slopeChecked = 0;
+  private spawns = 0;
 
   constructor(canvas: Instance) {
     this.card = glass('TextButton', canvas, {
@@ -123,10 +130,11 @@ export class Coach {
   }
 
   private tip(id: keyof typeof TIPS): void {
-    if (!onboard.known || onboard.tips.has(id) || this.coaching()) return;
+    // One at a time: a tip waits while the coach or another tip is up.
+    if (!onboard.known || onboard.tips.has(id) || this.coaching() || os.clock() < this.tipUntil || os.clock() < this.doneUntil) return;
     markTip(id);
     this.head.Text = 'TIP';
-    this.text.Text = TIPS[id];
+    this.text.Text = TIPS[id]();
     this.tipUntil = os.clock() + 7;
     popIn(this.card);
   }
@@ -169,6 +177,19 @@ export class Coach {
       if (typeIs(at, 'number') && Workspace.GetServerTimeNow() - at >= RECOVER_DELAY) this.tip('recover');
     }
 
+    // Downhill for the first time: how sliding works (item 94).
+    if (live && ctx.hum && ctx.root && !moveStatus.sliding && !moveStatus.free && ctx.hum.MoveDirection.Magnitude > 0.5 && now - this.slopeChecked > 0.3) {
+      this.slopeChecked = now;
+      const params = new RaycastParams();
+      params.FilterDescendantsInstances = ctx.character ? [ctx.character] : [];
+      params.FilterType = Enum.RaycastFilterType.Exclude;
+      const hit = Workspace.Raycast(ctx.root.Position, new Vector3(0, -6, 0), params);
+      // Steeper than about 14 degrees, and walking down it.
+      if (hit && hit.Normal.Y < 0.97 && hit.Normal.Y > 0.5 && ctx.hum.MoveDirection.Dot(new Vector3(hit.Normal.X, 0, hit.Normal.Z).Unit) > 0.5) this.tip('slide');
+    }
+    // The mouse pointer key, on a keyboard player's second life or later (item 97).
+    if (live && kind === 'keys' && this.spawns >= 2) this.tip('cursor');
+
     // What the card shows.
     let show = false;
     if (this.coaching() && live) {
@@ -185,7 +206,10 @@ export class Coach {
     // Control hints for the first few matches, for a few seconds after each spawn.
     if (ctx.character !== this.lastSpawn) {
       this.lastSpawn = ctx.character;
-      if (ctx.character) this.hintUntil = now + 10;
+      if (ctx.character) {
+        this.hintUntil = now + 10;
+        this.spawns++;
+      }
     }
     const hints = onboard.known && onboard.matches < HINT_MATCHES && kind !== 'touch' && !this.coaching() && !show;
     this.hint.Visible = hints && live && now < this.hintUntil;

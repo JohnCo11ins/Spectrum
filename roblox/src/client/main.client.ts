@@ -1,9 +1,10 @@
-import { CollectionService, RunService, StarterGui } from '@rbxts/services';
+import { CollectionService, Players, RunService, StarterGui } from '@rbxts/services';
 import { startAnimals } from './animals';
 import { startShowcase } from './showcase';
 import { startTags } from './tags';
 import { startController } from './controller';
 import { startHud } from './hud';
+import { startHaptics } from './haptics';
 import { startKillCam } from './killcam';
 import { startWeapons } from './weapons';
 import { startAimArc } from './aimarc';
@@ -40,7 +41,10 @@ startShowcase();
 startTags();
 startWeapons();
 startAimArc();
+// Landscape only on phones (launch phase 3, item 112): the HUD and touch buttons are laid out for it.
+(Players.LocalPlayer.WaitForChild('PlayerGui') as PlayerGui).ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor;
 startHud();
+startHaptics();
 startKillCam();
 startCinema();
 startLocker();

@@ -56,7 +56,7 @@ function wrap(a: number): number {
 }
 
 /** The nearest enemy point inside the weapon's assist cone, if any can be seen. */
-function assistTarget(cam: CFrame, cone: number, range: number, ignore: Instance[]): Vector3 | undefined {
+export function assistTarget(cam: CFrame, cone: number, range: number, ignore: Instance[]): Vector3 | undefined {
   const myTeam = player.GetAttribute('Team');
   const params = new RaycastParams();
   params.FilterType = Enum.RaycastFilterType.Exclude;
@@ -105,6 +105,7 @@ export function startCamera(): void {
   let frozen: CFrame | undefined;
   let knockouts = (player.GetAttribute('Knockouts') as number | undefined) ?? 0;
   let dropView = 0;
+  let walkY: number | undefined;
 
   onAction('shoulder', () => (shoulder = -shoulder));
 
@@ -158,6 +159,10 @@ export function startCamera(): void {
       return;
     }
 
+    // Look speed: the player's own, eased toward their aiming speed while aiming (item 87).
+    const look = settings.sensitivity * (1 + (settings.aimSensitivity - 1) * aimZoom.amount);
+    if (math.abs(UserInputService.MouseDeltaSensitivity - look) > 1e-3) UserInputService.MouseDeltaSensitivity = look;
+
     const first = moveStatus.firstPerson;
     const focus = cam.Focus.Position;
     let base = cam.CFrame;
@@ -171,8 +176,8 @@ export function startCamera(): void {
       const pad = gamepadActive();
       if (settings.invertY) dp = -dp;
       if (pad) {
-        dy *= settings.sensitivity;
-        dp *= settings.sensitivity;
+        dy *= look;
+        dp *= look;
       }
       let yaw = y0 + dy;
       let pitch = p0 + dp;
@@ -222,9 +227,16 @@ export function startCamera(): void {
       }
       // A slight lag behind fast movement, caught up within a moment.
       smoothRoot = smoothRoot ? smoothRoot.Lerp(root.Position, math.min(1, dt * 14)) : root.Position;
+      // Walking over bumps and up and down hills: the height follows a little softer, so the view
+      // doesn't bob with every step of the ground (item 93). Flying and falling stay tight.
+      if (!moveStatus.free && hum.FloorMaterial !== Enum.Material.Air) {
+        walkY = walkY === undefined ? root.Position.Y : walkY + (root.Position.Y - walkY) * math.min(1, dt * 7);
+        walkY = math.clamp(walkY, root.Position.Y - 1.5, root.Position.Y + 1.5);
+      } else walkY = undefined;
       let lag = smoothRoot.sub(root.Position).mul(0.3 * motion);
       if (lag.Magnitude > 2) lag = lag.Unit.mul(2);
       pos = pos.add(lag);
+      if (walkY !== undefined) pos = pos.add(new Vector3(0, (walkY - root.Position.Y) * 0.8 * motion, 0));
     } else smoothDist = -1;
 
     // First/third person: blend from where the camera was instead of cutting.

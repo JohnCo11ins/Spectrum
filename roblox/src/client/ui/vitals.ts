@@ -87,7 +87,25 @@ export class Vitals {
   private readonly speedText: TextLabel;
   private speedShow = 0;
 
+  private canvasRef?: Frame;
+
+  /**
+   * Phones and tablets: the weapon and ammo panel sits just above the touch buttons rather than
+   * under them (launch phase 3), wherever the player has moved the jet button.
+   */
+  private clearTouch(): void {
+    const canvas = this.canvasRef;
+    const touch = canvas?.FindFirstAncestorWhichIsA('PlayerGui')?.FindFirstChild('TouchControls') as ScreenGui | undefined;
+    const jet = touch?.FindFirstChild('jet', true) as GuiObject | undefined;
+    const fit = canvas?.FindFirstChild('Fit') as UIScale | undefined;
+    if (!canvas || !jet || !fit) return;
+    const bottom = canvas.AbsolutePosition.Y + canvas.AbsoluteSize.Y;
+    const lift = math.max(14, (bottom - jet.AbsolutePosition.Y) / math.max(0.1, fit.Scale) + 8);
+    this.ammoRoot.Position = new UDim2(1, -18, 1, -lift);
+  }
+
   constructor(canvas: Frame) {
+    this.canvasRef = canvas;
     // Health and jet, bottom left.
     this.root = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 18, 1, -14), Size: UDim2.fromOffset(330, 140) }, canvas);
     const centre = new Vector2(62, 76);
@@ -152,6 +170,7 @@ export class Vitals {
   }
 
   step(ctx: HudContext): void {
+    this.clearTouch();
     // Badge follows the animal you are.
     if (ctx.animal !== this.badgeAnimal) {
       this.badgeAnimal = ctx.animal;

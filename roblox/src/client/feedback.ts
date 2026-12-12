@@ -71,6 +71,10 @@ export class CombatFeedback {
   private readonly numbers: FloatNumber[] = [];
   private readonly pool: FloatNumber[] = [];
   private readonly layer: ScreenGui;
+  /** A small jet fuel gauge beside the crosshair (launch phase 3, item 90). */
+  private readonly fuel: Frame;
+  private readonly fuelFill: Frame;
+  private fuelShow = 0;
 
   constructor(private readonly gui: ScreenGui) {
     // The crosshair and the numbers go in a layer covering the whole view, edge to edge: its
@@ -91,6 +95,17 @@ export class CombatFeedback {
       BackgroundTransparency: 1,
     });
     this.root = root;
+    // Jet fuel: a short upright bar right of the crosshair, there only while it isn't full.
+    this.fuel = frame(root, {
+      AnchorPoint: new Vector2(0, 0.5),
+      Position: UDim2.fromOffset(34, 0),
+      Size: UDim2.fromOffset(5, 34),
+      BackgroundColor3: Color3.fromRGB(40, 30, 24),
+      BackgroundTransparency: 0.5,
+    });
+    round(this.fuel, 0.5);
+    this.fuelFill = frame(this.fuel, { AnchorPoint: new Vector2(0, 1), Position: UDim2.fromScale(0, 1), Size: UDim2.fromScale(1, 1), BackgroundColor3: Color3.fromRGB(255, 196, 64) });
+    round(this.fuelFill, 0.5);
     // Centre dot.
     this.dot = frame(root, { AnchorPoint: new Vector2(0.5, 0.5), Size: new UDim2(0, 5, 0, 5) });
     round(this.dot, 0.5);
@@ -194,6 +209,19 @@ export class CombatFeedback {
 
   step(dt: number, weapon: WeaponId, visible: boolean): void {
     this.root.Visible = visible;
+    const fuel = math.clamp(moveStatus.energy / math.max(1, moveStatus.maxEnergy), 0, 1);
+    const wantFuel = fuel < 0.98 || moveStatus.thrusting || moveStatus.overheated ? 1 : 0;
+    this.fuelShow += (wantFuel - this.fuelShow) * math.min(1, dt * (wantFuel > 0 ? 12 : 3));
+    this.fuel.Visible = this.fuelShow > 0.02;
+    this.fuel.BackgroundTransparency = 1 - 0.5 * this.fuelShow;
+    this.fuelFill.BackgroundTransparency = 1 - this.fuelShow;
+    this.fuelFill.Size = UDim2.fromScale(1, fuel);
+    // Red and pulsing while overheated, like the bar in the corner.
+    this.fuelFill.BackgroundColor3 = moveStatus.overheated
+      ? Color3.fromRGB(230, 70, 50).Lerp(Color3.fromRGB(255, 150, 120), (math.sin(os.clock() * 10) + 1) / 2)
+      : fuel < 0.25
+        ? Color3.fromRGB(240, 120, 50)
+        : Color3.fromRGB(255, 196, 64);
     this.layer.Enabled = this.gui.Enabled;
     const def = WEAPONS[weapon];
     // Lobbed and exploding shots get the ring; everything else the spread ticks.

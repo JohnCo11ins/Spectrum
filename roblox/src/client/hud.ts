@@ -16,6 +16,7 @@ import { Picker } from './ui/picker';
 import { C, guiOf, screen, title } from './ui/style';
 import { Compass, Markers, ScoreBar } from './ui/top';
 import { startTouch } from './ui/touch';
+import { startPadNav } from './ui/padnav';
 import { Vitals } from './ui/vitals';
 import { weaponStatus } from './weapons';
 
@@ -54,6 +55,7 @@ export function startHud(): void {
   const endScreen = new EndScreen();
   const picker = new Picker();
   startTouch();
+  startPadNav();
   startLobby();
   startSaveNote();
 

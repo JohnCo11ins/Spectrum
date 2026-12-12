@@ -8,8 +8,13 @@ import {
   FOV_RANGE,
   RESERVED_KEYS,
   SENSITIVITY_RANGE,
+  AIM_SENSITIVITY_RANGE,
+  DEFAULT_PAD,
+  PAD_ACTIONS,
+  PAD_BUTTONS,
   cleanSettings,
   rebind,
+  rebindPad,
   type BindAction,
   type Colorblind,
   type Effects,
@@ -19,9 +24,10 @@ import {
 } from 'shared/settings';
 import { setEffectsChoice } from './fxbudget';
 import { setBusVolume } from './sound';
+import { padName } from './padnames';
 
 const pct = (v: number) => `${math.floor(v * 100 + 0.5)}%`;
-import { BODY, C, DISPLAY, body, button, make, popIn, screen, sign, teamColor, setColorblind, title } from './ui/style';
+import { BODY, C, DISPLAY, body, button, isPhone, make, popIn, screen, sign, teamColor, setColorblind, title } from './ui/style';
 import { ANIMALS, ANIMAL_IDS } from 'shared/animals';
 import { MODES, MODE_IDS } from 'shared/modes';
 
@@ -77,12 +83,20 @@ function howToPlay(parent: Instance): void {
 }
 
 export const settingsStatus = { open: false };
-let current: PlayerSettings = { ...DEFAULT_SETTINGS, keys: { ...DEFAULT_KEYS } };
+let current: PlayerSettings = cleanSettings(undefined);
 const listeners: ((s: PlayerSettings) => void)[] = [];
 
 /** The settings in force now. */
 export function playerSettings(): PlayerSettings {
   return current;
+}
+
+/** Opens the touch layout editor (set by ui/touch.ts, which this module mustn't import). */
+export const touchEditor = { open: () => {} };
+
+/** Change some settings from elsewhere (the touch layout editor): applied at once and saved. */
+export function changeSettings(patch: Partial<PlayerSettings>): void {
+  apply(cleanSettings({ ...current, ...patch }), true);
 }
 
 /** Called now and whenever the settings change. */
@@ -138,17 +152,24 @@ export function startSettings(): void {
   const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(600, 560), Visible: false }, 6);
   title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 36), TextColor3: C.hay });
   const close = button(panel, { Text: 'X', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -12, 0, 12), Size: UDim2.fromOffset(36, 36) }, C.cream);
-  const body0 = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(24, 110), Size: new UDim2(1, -48, 1, -150) }, panel);
+  // Scrolls when a tab holds more than fits (Controls does).
+  const body0 = make('ScrollingFrame', {
+    BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(24, 110), Size: new UDim2(1, -36, 1, -150),
+    CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y, ScrollBarThickness: 6, ScrollBarImageColor3: C.hay,
+  }, panel);
   const hint = body(panel, { Text: 'Saved to your account.', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -10), Size: new UDim2(1, -40, 0, 20), TextColor3: C.creamDark });
 
   let tab: Tab = 'Controls';
   let listening: BindAction | undefined;
+  /** Waiting for a controller button for this action (item 86). */
+  let listeningPad: BindAction | undefined;
   const tabButtons = new Map<Tab, TextButton>();
   (['Controls', 'Graphics', 'Sound', 'Accessibility', 'How to play'] as Tab[]).forEach((t, i) => {
     const b = button(panel, { Text: t.upper(), Position: UDim2.fromOffset(24 + i * 112, 58), Size: UDim2.fromOffset(106, 40) }, C.cream);
     b.Activated.Connect(() => {
       tab = t;
       listening = undefined;
+      listeningPad = undefined;
       build();
     });
     tabButtons.set(t, b);
@@ -162,6 +183,12 @@ export function startSettings(): void {
       { name: 'Mouse sensitivity', value: () => string.format('%.1f', current.sensitivity), step: (d) => set({ sensitivity: math.clamp(current.sensitivity + d * 0.1, SENSITIVITY_RANGE[0], SENSITIVITY_RANGE[1]) }) },
       { name: 'Invert look', value: () => (current.invertY ? 'On' : 'Off'), step: () => set({ invertY: !current.invertY }) },
       { name: 'Field of view', value: () => `${current.fov}°`, step: (d) => set({ fov: math.clamp(current.fov + d * 5, FOV_RANGE[0], FOV_RANGE[1]) }) },
+      { name: 'Aiming look speed', value: () => `${math.floor(current.aimSensitivity * 100 + 0.5)}%`, step: (d) => set({ aimSensitivity: math.clamp(current.aimSensitivity + d * 0.1, AIM_SENSITIVITY_RANGE[0], AIM_SENSITIVITY_RANGE[1]) }) },
+      { name: 'Jetpack', value: () => (current.jetToggle ? 'Press to toggle' : 'Hold'), step: () => set({ jetToggle: !current.jetToggle }) },
+      { name: 'Vibration', value: () => (current.vibration ? 'On' : 'Off'), step: () => set({ vibration: !current.vibration }) },
+      ...(UserInputService.TouchEnabled || isPhone()
+        ? [{ name: 'Touch auto-fire', value: () => (current.autoFire ? 'On' : 'Off'), step: () => set({ autoFire: !current.autoFire }) }]
+        : []),
     ],
     Graphics: [
       { name: 'Graphics quality', value: () => NAMES[current.quality], step: (d) => set({ quality: cycle(QUALITIES, current.quality, d) }) },
@@ -202,24 +229,40 @@ export function startSettings(): void {
       y += 48;
     }
     if (tab === 'Controls') {
-      title(body0, { Text: 'KEYS  (click one, then press the new key)', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(540, 20), Position: UDim2.fromOffset(0, y + 4), TextColor3: C.hay });
+      if (UserInputService.TouchEnabled || isPhone()) {
+        const move = button(body0, { Text: 'MOVE TOUCH BUTTONS', Size: UDim2.fromOffset(260, 40), Position: UDim2.fromOffset(0, y) }, C.hay);
+        move.Activated.Connect(() => {
+          toggle();
+          touchEditor.open();
+        });
+        y += 52;
+      }
+      title(body0, { Text: 'KEYS AND CONTROLLER  (click one, then press the new key or button)', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(540, 20), Position: UDim2.fromOffset(0, y + 4), TextColor3: C.hay });
       y += 30;
       BIND_ACTIONS.forEach((a, i) => {
-        const col = i % 2;
-        const row = math.floor(i / 2);
-        const x = col * 280;
-        const yy = y + row * 34;
-        body(body0, { Text: BIND_NAMES[a], TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(150, 22), Position: UDim2.fromOffset(x, yy + 5), TextColor3: C.cream });
-        const b = button(body0, { Text: current.keys[a], Size: UDim2.fromOffset(110, 30), Position: UDim2.fromOffset(x + 156, yy) }, C.cream);
+        const yy = y + i * 36;
+        body(body0, { Text: BIND_NAMES[a], TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(190, 22), Position: UDim2.fromOffset(0, yy + 5), TextColor3: C.cream });
+        const b = button(body0, { Text: current.keys[a], Size: UDim2.fromOffset(150, 32), Position: UDim2.fromOffset(200, yy) }, C.cream);
         b.Activated.Connect(() => {
           listening = a;
-          b.Text = '…';
+          listeningPad = undefined;
+          refreshers.forEach((f) => f());
           popIn(b);
         });
         refreshers.push(() => (b.Text = listening === a ? 'press a key' : current.keys[a]));
+        if (PAD_ACTIONS.includes(a)) {
+          const pb = button(body0, { Text: padName(current.pad[a]), Size: UDim2.fromOffset(160, 32), Position: UDim2.fromOffset(362, yy) }, C.cream);
+          pb.Activated.Connect(() => {
+            listeningPad = a;
+            listening = undefined;
+            refreshers.forEach((f) => f());
+            popIn(pb);
+          });
+          refreshers.push(() => (pb.Text = listeningPad === a ? 'press a button' : padName(current.pad[a])));
+        }
       });
-      const reset = button(body0, { Text: 'RESET KEYS', Size: UDim2.fromOffset(150, 30), Position: UDim2.fromOffset(436, y + math.ceil(BIND_ACTIONS.size() / 2) * 34) }, C.cream);
-      reset.Activated.Connect(() => set({ keys: { ...DEFAULT_KEYS } }));
+      const reset = button(body0, { Text: 'RESET KEYS AND BUTTONS', Size: UDim2.fromOffset(260, 32), Position: UDim2.fromOffset(262, y + BIND_ACTIONS.size() * 36 + 6) }, C.cream);
+      reset.Activated.Connect(() => set({ keys: { ...DEFAULT_KEYS }, pad: { ...DEFAULT_PAD } }));
     }
   };
   build();
@@ -228,6 +271,7 @@ export function startSettings(): void {
   const toggle = () => {
     settingsStatus.open = !settingsStatus.open;
     listening = undefined;
+    listeningPad = undefined;
     panel.Visible = settingsStatus.open;
     if (settingsStatus.open) {
       build();
@@ -237,6 +281,18 @@ export function startSettings(): void {
   cog.Activated.Connect(toggle);
   close.Activated.Connect(toggle);
   UserInputService.InputBegan.Connect((input, processed) => {
+    if (listeningPad && input.UserInputType.Name.find('Gamepad')[0] !== undefined) {
+      const name = input.KeyCode.Name;
+      if (name === 'ButtonB') listeningPad = undefined;
+      else if (!PAD_BUTTONS.includes(name)) hint.Text = `${padName(name)} is kept for the game. Pick another button.`;
+      else {
+        set({ pad: rebindPad(current.pad, listeningPad, name) });
+        hint.Text = 'Saved to your account.';
+        listeningPad = undefined;
+      }
+      refreshers.forEach((f) => f());
+      return;
+    }
     if (listening && input.UserInputType === Enum.UserInputType.Keyboard) {
       const name = input.KeyCode.Name;
       if (name === 'Escape') listening = undefined;

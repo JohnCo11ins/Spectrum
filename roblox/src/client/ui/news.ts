@@ -7,7 +7,7 @@ import type { HudContext } from './context';
 import { animalIcon, glyphIcon, weaponIcon } from './icons';
 import { C, MOTION, body, button, corner, guiOf, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
 import { playerById } from 'shared/roster';
-import { keyLabel } from '../binds';
+import { usingPad, keyLabel } from '../binds';
 import { lineupStatus } from './lineup';
 
 /**
@@ -269,7 +269,7 @@ export class News {
     const show = !ctx.alive && ctx.phase === 'live' && left > -0.5 && ctx.mode !== undefined && ctx.mode.respawnSeconds >= 0;
     if (show && !this.wasDead) {
       this.respawnTip.Text = TIPS[math.random(0, TIPS.size() - 1)];
-      this.loadoutButton.Text = UserInputService.KeyboardEnabled ? `CHANGE LOADOUT  (${keyLabel('hero')})` : 'CHANGE LOADOUT';
+      this.loadoutButton.Text = UserInputService.KeyboardEnabled || usingPad() ? `CHANGE LOADOUT  (${keyLabel('hero')})` : 'CHANGE LOADOUT';
       this.respawnKeys.Text = UserInputService.MouseEnabled ? `${keyLabel('locker')}: Locker  ·  1, 2, 3: animal` : '';
       slideIn(this.respawn, 'top');
     }

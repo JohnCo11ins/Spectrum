@@ -216,6 +216,17 @@ export function startLobby(): void {
   corner(nextCard, 14);
   stroke(nextCard, C.cream, 2, 0.75);
   const list = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 14), Size: new UDim2(1, -32, 1, -28) }, nextCard);
+  // A short screen (phones draw everything bigger: launch phase 3): the vote card shrinks to
+  // leave room for PLAY under it, rather than running into it.
+  const cardFit = make('UIScale', {}, nextCard);
+  const fitCard = () => {
+    const fit = canvas.FindFirstChild('Fit') as UIScale | undefined;
+    const k = fit?.Scale ?? 1;
+    const tall = right.AbsoluteSize.Y / math.max(0.01, k);
+    cardFit.Scale = math.clamp((tall - 158) / 472, 0.6, 1);
+  };
+  right.GetPropertyChangedSignal('AbsoluteSize').Connect(fitCard);
+  task.defer(fitCard);
   heading(list, 'VOTE: WHAT PLAYS NEXT', 0, 348);
   const rows = new Map<PlaylistId, { row: TextButton; edge: UIStroke; votes: TextLabel; check: TextLabel }>();
   PLAYLISTS.forEach((pl, i) => {

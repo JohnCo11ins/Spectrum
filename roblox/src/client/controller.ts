@@ -3,6 +3,7 @@ import { ANIMALS, ANIMAL_IDS, type AnimalDef, type AnimalId } from 'shared/anima
 import { extraAccel, newJetHeat, slideAccel, spoolJet, updateJet } from 'shared/movement';
 import { remote } from 'shared/net';
 import { actionDown, onAction } from './binds';
+import { playerSettings } from './settings';
 
 /**
  * The local animal's movement. Walking is the standard Humanoid. Jetting, sliding and being
@@ -42,6 +43,8 @@ const player = Players.LocalPlayer;
 
 /** Friction while skidding on the ground in free movement without holding slide. */
 const SKID_FRICTION = 0.4;
+/** How long after leaving the ground a jump still counts (item 91). */
+const COYOTE_SECONDS = 0.15;
 
 function animalOf(character: Model): AnimalDef {
   const a = character.GetAttribute('Animal');
@@ -70,12 +73,19 @@ class Controller {
   /** Every part of our character, kept up to date, so first person hides them without a search each frame (12.10). */
   private bodyParts = new Set<BasePart>();
   private bodyConns: RBXScriptConnection[] = [];
+  /** Jetpack on, when the jet key toggles instead of being held (settings: item 88). */
+  private jetLatched = false;
+  private airTime = 0;
+  /** When the animal was last on the ground, and whether it has jumped since (coyote time: item 91). */
+  private groundAt = 0;
+  private jumped = false;
 
   constructor() {
     player.CharacterAdded.Connect((c) => this.attach(c));
     if (player.Character) this.attach(player.Character);
     RunService.Stepped.Connect((_, dt) => this.step(dt));
     onAction('view', () => this.setFirstPerson(!this.firstPerson));
+    onAction('jet', () => this.jetPressed());
     remote('Knockback').OnClientEvent.Connect((v: unknown) => {
       if (!typeIs(v, 'Vector3') || !this.root) return;
       this.setFree(true);
@@ -192,6 +202,21 @@ class Controller {
       part.CustomPhysicalProperties = on ? this.slideProps : props;
   }
 
+  /** The jet key went down: toggles the jetpack in toggle mode, and jumps just after a ledge. */
+  private jetPressed(): void {
+    if (playerSettings().jetToggle) this.jetLatched = !this.jetLatched;
+    const hum = this.humanoid;
+    const root = this.root;
+    if (!hum || !root || this.free || this.jumped) return;
+    // Coyote time: a jump pressed just after walking off an edge still jumps.
+    if (hum.GetState() === Enum.HumanoidStateType.Freefall && os.clock() - this.groundAt < COYOTE_SECONDS) {
+      const up = hum.UseJumpPower ? hum.JumpPower : math.sqrt(2 * Workspace.Gravity * hum.JumpHeight);
+      const v = root.AssemblyLinearVelocity;
+      root.AssemblyLinearVelocity = new Vector3(v.X, math.max(v.Y, up), v.Z);
+      this.jumped = true;
+    }
+  }
+
   private step(dt: number): void {
     const hum = this.humanoid;
     const root = this.root;
@@ -199,9 +224,17 @@ class Controller {
       if (this.jetFx) this.jetFx.Enabled = false;
       return;
     }
-    const wantJet = actionDown('jet');
     const wantSlide = actionDown('slide');
     const grounded = this.grounded();
+    if (grounded) {
+      this.groundAt = os.clock();
+      if (hum.GetState() !== Enum.HumanoidStateType.Jumping) this.jumped = false;
+    } else if (hum.GetState() === Enum.HumanoidStateType.Jumping) this.jumped = true;
+    // Toggle mode: the jetpack stays on until pressed again, landing or running dry.
+    const landed = grounded && this.airTime > 0.3;
+    this.airTime = grounded ? 0 : this.airTime + dt;
+    if (this.jetLatched && (landed || this.heat.overheated)) this.jetLatched = false;
+    const wantJet = playerSettings().jetToggle ? this.jetLatched : actionDown('jet');
     const jet = updateJet(this.energy, wantJet, grounded, this.thrusting, this.def, dt, this.heat);
     this.energy = jet.energy;
     // On the ground a jump starts the flight; thrust only lifts once airborne or after the jump.

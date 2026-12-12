@@ -236,7 +236,7 @@ export function slideIn(inst: GuiObject, from: 'left' | 'right' | 'top' | 'botto
  * Returns the canvas to build on: positions and sizes in it are design pixels, and scale
  * anchors (0.5, 1 and so on) still mean the middle and edges of the safe screen.
  */
-export function screen(name: string, order = 0, edgeToEdge = false): Frame {
+export function screen(name: string, order = 0, edgeToEdge = false, minScale = 0): Frame {
   const player = Players.LocalPlayer;
   const gui = make('ScreenGui', {
     Name: name, ResetOnSpawn: false, IgnoreGuiInset: true, DisplayOrder: order,
@@ -250,7 +250,8 @@ export function screen(name: string, order = 0, edgeToEdge = false): Frame {
   const fit = () => {
     const size = gui.AbsoluteSize;
     if (size.X < 1 || size.Y < 1) return;
-    const k = uiScale(size);
+    // Its canvas then shrinks, so a larger minimum suits only things pinned to the edges.
+    const k = math.max(uiScale(size), minScale);
     scale.Scale = k;
     canvas.Size = UDim2.fromOffset(size.X / k, size.Y / k);
   };
@@ -264,7 +265,20 @@ export function guiOf(canvas: Frame): ScreenGui {
   return canvas.Parent as ScreenGui;
 }
 
-/** UI scale for a screen size: 1 at 1280×720, smaller on phones, larger on 4K. */
+/** A phone (touch, no keyboard), or a desktop pretending to be one for testing (Workspace DevPhone). */
+export function isPhone(): boolean {
+  if (game.GetService('RunService').IsStudio() && game.Workspace.GetAttribute('DevPhone') === true) return true;
+  const uis = game.GetService('UserInputService');
+  return uis.TouchEnabled && !uis.KeyboardEnabled;
+}
+
+/**
+ * UI scale for a screen size: 1 at 1280×720, smaller on phones, larger on 4K. On phones
+ * everything is drawn about a third bigger, so buttons and text stay easy to hit and read
+ * (launch phase 3, items 101 and 102), up to the size where the lobby (laid out 640 tall) still fits.
+ */
 export function uiScale(size: Vector2): number {
-  return math.clamp(math.min(size.X / 1280, size.Y / 720), 0.5, 3);
+  const k = math.clamp(math.min(size.X / 1280, size.Y / 720), 0.5, 3);
+  if (!isPhone()) return k;
+  return math.max(k, math.min(k * 1.35, size.Y / 640));
 }
