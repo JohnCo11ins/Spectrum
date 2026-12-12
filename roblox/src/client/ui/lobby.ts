@@ -2,11 +2,9 @@ import { Players, RunService, SocialService } from '@rbxts/services';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { MODES, type ModeId } from 'shared/modes';
 import { matchState, remote } from 'shared/net';
-import { PLAYLISTS, type PlaylistId } from 'shared/playlists';
+import { PLAYLISTS, isPlaylistId, type PlaylistId } from 'shared/playlists';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
-import { onboard } from '../onboarding';
-import { NEW_AUTO_JOIN, isNewPlayer } from 'shared/onboarding';
 import { animalIcon, modeIcon, weaponIcon } from './icons';
 import { BODY, C, DISPLAY, MOTION, body, button, corner, make, popIn, screen, sign, slideIn, stroke, title, tween } from './style';
 
@@ -25,7 +23,6 @@ import { BODY, C, DISPLAY, MOTION, body, button, corner, make, popIn, screen, si
  */
 const player = Players.LocalPlayer;
 const state = matchState();
-const AUTO_JOIN = 60;
 
 export const lobbyStatus = {
   open: false,
@@ -228,7 +225,7 @@ export function startLobby(): void {
   };
   right.GetPropertyChangedSignal('AbsoluteSize').Connect(fitCard);
   task.defer(fitCard);
-  heading(list, 'VOTE: WHAT PLAYS NEXT', 0, 348);
+  heading(list, 'PICK A MODE', 0, 348);
   const rows = new Map<PlaylistId, { row: TextButton; edge: UIStroke; votes: TextLabel; check: TextLabel }>();
   PLAYLISTS.forEach((pl, i) => {
     const row = make('TextButton', { BackgroundColor3: C.cream, BackgroundTransparency: 0.9, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(0, 36 + i * 60), Size: UDim2.fromOffset(348, 54) }, list);
@@ -249,7 +246,7 @@ export function startLobby(): void {
     make('UITextSizeConstraint', { MaxTextSize: 19 }, row.FindFirstChildOfClass('TextLabel')!);
     body(row, { Text: pl.blurb, Position: UDim2.fromOffset(108, 26), Size: UDim2.fromOffset(178, 26), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextScaled: false, TextSize: 12, TextWrapped: true });
     const votes = title(row, { Text: '', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -12, 0.5, -8), Size: UDim2.fromOffset(52, 18), TextColor3: C.hay });
-    const check = title(row, { Text: 'YOUR VOTE', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -10, 0.5, 12), Size: UDim2.fromOffset(60, 12), TextColor3: C.hay, Visible: false, TextStrokeTransparency: 1 });
+    const check = title(row, { Text: 'PICKED', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -10, 0.5, 12), Size: UDim2.fromOffset(60, 12), TextColor3: C.hay, Visible: false, TextStrokeTransparency: 1 });
     row.MouseEnter.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.8 }));
     row.MouseLeave.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.9 }));
     row.Activated.Connect(() => {
@@ -315,11 +312,7 @@ export function startLobby(): void {
   const playScale = make('UIScale', {}, play);
   play.MouseEnter.Connect(() => tween(playScale, MOTION.POP, { Scale: 1.04 }));
   play.MouseLeave.Connect(() => tween(playScale, MOTION.POP, { Scale: 1 }));
-  const autoBack = make('Frame', { BackgroundColor3: Color3.fromRGB(255, 255, 255), BackgroundTransparency: 0.85, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 130), Size: UDim2.fromOffset(380, 6) }, playBox);
-  corner(autoBack, 3);
-  const autoFill = make('Frame', { BackgroundColor3: C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1) }, autoBack);
-  corner(autoFill, 3);
-  const auto = body(playBox, { Text: '', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(380, 138), Size: UDim2.fromOffset(300, 14), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Right });
+  const auto = body(playBox, { Text: '', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(380, 128), Size: UDim2.fromOffset(380, 16), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Right });
 
   // ---- top right: party ---------------------------------------------------------------
   const party = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 12), Size: UDim2.fromOffset(380, 44) }, root);
@@ -358,9 +351,19 @@ export function startLobby(): void {
     const modeId = state.GetAttribute('mode') as ModeId | undefined;
     const farm = state.GetAttribute('farm');
     const count = Players.GetPlayers().size();
-    nextLine.Text = modeId
-      ? `${MODES[modeId].name.upper()}${typeIs(farm, 'string') ? `  ·  ${farm}` : ''}  ·  ${count} PLAYING`
-      : `${count} IN THIS BARN`;
+    // A match already under way is joined as it is; otherwise the next one is built for the pick.
+    const phase = state.GetAttribute('phase');
+    const busy = (phase === 'live' || phase === 'countdown') && modeId !== undefined;
+    const picked = PLAYLISTS.find((p) => p.id === player.GetAttribute('MyVote'));
+    nextLine.Text = busy
+      ? `IN PROGRESS: ${MODES[modeId].name.upper()}${typeIs(farm, 'string') ? `  ·  ${farm}` : ''}  ·  ${count} PLAYING`
+      : picked
+        ? `NEXT: ${picked.name.upper()}  ·  ${count} IN THIS BARN`
+        : `${count} IN THIS BARN`;
+    const ready = picked !== undefined;
+    play.Text = ready ? 'PLAY' : 'PICK A MODE';
+    play.TextTransparency = ready ? 0 : 0.35;
+    auto.Text = ready ? '' : 'Choose what to play on the right, then press PLAY';
     const counts = new Map<string, number>();
     for (const part of ((state.GetAttribute('votes') as string | undefined) ?? '').split(',')) {
       const [id, n] = part.split(':');
@@ -397,6 +400,7 @@ export function startLobby(): void {
   showGuns();
   state.GetAttributeChangedSignal('votes').Connect(refresh);
   state.GetAttributeChangedSignal('mode').Connect(refresh);
+  state.GetAttributeChangedSignal('phase').Connect(refresh);
   state.GetAttributeChangedSignal('farm').Connect(refresh);
   Players.PlayerAdded.Connect(refresh);
   Players.PlayerRemoving.Connect(() => task.defer(refresh));
@@ -408,7 +412,6 @@ export function startLobby(): void {
   popIn(logo);
 
   let closed = false;
-  const opened = os.clock();
   let tipAt = os.clock();
   let gleamAt = os.clock() + 1.5;
   const conn = RunService.RenderStepped.Connect(() => {
@@ -433,12 +436,6 @@ export function startLobby(): void {
       const want = math.clamp(shares[i], 0.08, 1);
       f.Size = UDim2.fromScale(f.Size.X.Scale + (want - f.Size.X.Scale) * 0.15, 1);
     });
-    // A new player's first match starts sooner (launch phase 2, item 38).
-    const wait = onboard.known && isNewPlayer(onboard.matches) ? NEW_AUTO_JOIN : AUTO_JOIN;
-    const left_ = math.max(0, wait - (os.clock() - opened));
-    autoFill.Size = UDim2.fromScale(left_ / wait, 1);
-    auto.Text = `Joining by itself in ${math.ceil(left_)}s`;
-    if (left_ <= 0 && !covered) join();
     if (os.clock() - tipAt > 7) {
       tipAt = os.clock();
       tip.Text = TIPS[math.random(0, TIPS.size() - 1)];
@@ -451,7 +448,14 @@ export function startLobby(): void {
   });
 
   const join = () => {
-    if (closed) return;
+    // Nothing is picked for the player: PLAY waits for a mode.
+    if (closed || !isPlaylistId(player.GetAttribute('MyVote'))) {
+      if (!closed) {
+        auto.Text = 'Pick a mode first';
+        popIn(nextCard);
+      }
+      return;
+    }
     closed = true;
     conn.Disconnect();
     lobbyStatus.open = false;

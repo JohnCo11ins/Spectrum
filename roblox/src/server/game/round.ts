@@ -339,8 +339,30 @@ export class Rounds {
   }
 
   /** Left the lobby: spawn now if the round wants them in. */
+  /** A person (not an AI animal) has left the lobby and is in this match. */
+  private someoneReady(except?: Player): boolean {
+    for (const p of Players.GetPlayers())
+      if (p !== except && p.GetAttribute('InLobby') !== true && this.match.player(p.UserId)) return true;
+    return false;
+  }
+
+  /**
+   * Pressing PLAY while no match is under way: if the farm waiting was built for a mode outside
+   * the playlist the players picked, build the round again for their pick first.
+   */
+  private fitsVote(): boolean {
+    const forced = Workspace.GetAttribute('DevMode');
+    if (RunService.IsStudio() && typeIs(forced, 'string')) return true;
+    const pick = PLAYLISTS.find((p) => p.id === winningPlaylist(this.votes()));
+    if (!pick) return true;
+    const short = pick.short === true;
+    return pick.modes.includes(this.mode.id) && short === (this.state.GetAttribute('short') === true);
+  }
+
   private onReady(player: Player): void {
     if (player.GetAttribute('InLobby') !== true) return;
+    if (!this.building && this.match.phase === 'waiting' && !this.someoneReady(player) && !this.fitsVote())
+      task.spawn(() => this.newRound());
     if (this.building) {
       // Pressed play while the farm is going up: spawn once it's built.
       task.spawn(() => {
@@ -871,7 +893,8 @@ export class Rounds {
       if (this.endTimer <= 0) this.newRound();
       return;
     }
-    this.handleMatchEvents(this.match.tick(dt));
+    // Nothing starts by itself: a match waits until a person has picked a mode and pressed PLAY.
+    if (this.match.phase !== 'waiting' || this.someoneReady()) this.handleMatchEvents(this.match.tick(dt));
     this.combat.step(dt);
     this.stepObjectives(dt);
     if (this.match.phase === 'live') this.news.step(this.plan);
