@@ -1,6 +1,7 @@
 import { CollectionService, Players, RunService, Stats, UserInputService } from '@rbxts/services';
 import { BUDGETS, perf, tier } from '../perf';
 import { BODY, C, corner, make, screen, stroke, title } from './style';
+import { matchState } from 'shared/net';
 
 /**
  * A performance overlay for testing (plan 12.12), shown and hidden with F3. It shows frames a
@@ -42,14 +43,14 @@ export function frameStats(): { avg: number; worst: number; fps: number } {
 export function startPerfHud(): void {
   const canvas = screen('PerfHud', 40);
   const panel = make('Frame', {
-    BackgroundColor3: C.shadow, BackgroundTransparency: 0.15, Size: UDim2.fromOffset(300, 250),
+    BackgroundColor3: C.shadow, BackgroundTransparency: 0.15, Size: UDim2.fromOffset(300, 272),
     Position: new UDim2(1, -316, 0, 70), Visible: false,
   }, canvas);
   corner(panel, 10);
   stroke(panel, C.hay, 2);
   title(panel, { Text: 'PERFORMANCE', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(200, 22), Position: UDim2.fromOffset(12, 8), TextColor3: C.hay });
   const lines: TextLabel[] = [];
-  for (let i = 0; i < 10; i++)
+  for (let i = 0; i < 11; i++)
     lines.push(make('TextLabel', {
       BackgroundTransparency: 1, Font: BODY, TextSize: 15, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream,
       Size: new UDim2(1, -24, 0, 20), Position: UDim2.fromOffset(12, 34 + i * 21), Text: '', RichText: true,
@@ -93,6 +94,8 @@ export function startPerfHud(): void {
       `Animals ${Players.GetPlayers().size() + CollectionService.GetTagged('Bot').size()} · lights, effects and decals by tier`,
       `Network in ${show(stat('DataReceiveKbps'), ' kb/s')} · out ${show(stat('DataSendKbps'), ' kb/s')}`,
       `Heartbeat ${show(stat('HeartbeatTimeMs'), ' ms')} · physics ${show(stat('PhysicsStepTimeMs'), ' ms')}`,
+      // The server's own frame rate (server/game/health.ts), for live checks (launch phase 6, item 120).
+      `Server ${show(matchState().GetAttribute('serverHz') as number | undefined, '/s')} · ping ${show(Players.LocalPlayer.GetAttribute('Ping') as number | undefined, ' ms')}`,
     ];
     rows.forEach((r, i) => (lines[i].Text = r));
   });

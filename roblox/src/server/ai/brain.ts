@@ -223,6 +223,7 @@ export class Brain {
   private strafeUntil = 0;
   private wander?: Vector3;
   private wanderUntil = 0;
+  private pitchAt = 0;
   private nextThink: number;
   private nextPlan: number;
   private readonly born = os.clock();
@@ -1044,8 +1045,13 @@ export class Brain {
     const turned = this.aim.Lerp(want, k);
     this.aim = turned.Magnitude > 0.01 ? turned.Unit : want;
     const pitch = math.asin(math.clamp(this.aim.Y, -1, 1));
+    // Sent to every player for each AI animal: only a real change, at most 5 times a second
+    // (launch phase 6, item 113: 63 animals sending tiny tilts added up in Barnyard War).
     const last = this.model.GetAttribute('AimPitch');
-    if (!typeIs(last, 'number') || math.abs(last - pitch) > 0.03) this.model.SetAttribute('AimPitch', math.floor(pitch * 100) / 100);
+    if (now >= this.pitchAt && (!typeIs(last, 'number') || math.abs(last - pitch) > 0.06)) {
+      this.pitchAt = now + 0.2;
+      this.model.SetAttribute('AimPitch', math.floor(pitch * 50) / 50);
+    }
 
     if (!seen || !r || outOfReach) return;
     if (now - this.targetSince < sk.reaction / this.k()) return;

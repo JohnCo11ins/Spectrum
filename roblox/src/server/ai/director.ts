@@ -43,6 +43,9 @@ export interface AIHooks {
   leave: (ai: AIPlayer) => void;
 }
 
+/** Farther than this from every person, an AI animal steps every other frame. */
+const FAR_STUDS = 300;
+
 /** Each AI animal's character: how it fights and how much it shows off (see brain.ts). */
 const TEMPERS = ['bold', 'cautious', 'showoff', 'steady'] as const;
 
@@ -245,6 +248,8 @@ export class AIDirector {
     this.ease = 1;
     for (const [, b] of this.brains) b.destroy();
     this.brains.clear();
+    this.far.clear();
+    this.owed.clear();
     this.deadSince.clear();
   }
 
@@ -311,11 +316,59 @@ export class AIDirector {
     this.brains.get(ai)?.knock(v);
   }
 
+  /**
+   * AI animals no person is near (launch phase 6, item 123) think and steer every other frame,
+   * with the time saved up, so a 64-animal Barnyard War spends its server time where people can
+   * see. Who is near is checked once a second.
+   */
+  private far = new Set<Brain>();
+  private farClock = 0;
+  private frame = 0;
+  private owed = new Map<Brain, number>();
+
+  private updateFar(): void {
+    this.far.clear();
+    const people: Vector3[] = [];
+    for (const p of Players.GetPlayers()) {
+      const r = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      if (r) people.push(r.Position);
+    }
+    for (const [, b] of this.brains) {
+      if (!b.alive()) continue;
+      const at = b.root.Position;
+      let near = false;
+      for (const p of people)
+        if (p.sub(at).Magnitude < FAR_STUDS) {
+          near = true;
+          break;
+        }
+      if (!near) this.far.add(b);
+    }
+    // Brains that came near, or are gone, owe nothing.
+    for (const [b] of this.owed) if (!this.far.has(b)) this.owed.delete(b);
+  }
+
   step(dt: number): void {
     const now = os.clock();
     this.roster = fighters();
+    this.frame++;
+    this.farClock += dt;
+    if (this.farClock >= 1) {
+      this.farClock = 0;
+      this.updateFar();
+    }
     for (const [ai, b] of this.brains) {
-      if (b.alive()) b.step(dt, now);
+      if (b.alive()) {
+        if (this.far.has(b)) {
+          const owed = (this.owed.get(b) ?? 0) + dt;
+          if ((this.frame + ai.UserId) % 2 === 0) {
+            this.owed.set(b, owed);
+            continue;
+          }
+          this.owed.delete(b);
+          b.step(owed, now);
+        } else b.step(dt, now);
+      }
       else {
         // Out for good (battle royale): clear the body away after a while.
         const since = this.deadSince.get(ai);

@@ -482,6 +482,9 @@ export function dress(character: Model, animal: AnimalId, team: number, color: C
     if (d.IsA('BasePart') && d.Name !== 'HumanoidRootPart') {
       d.Transparency = 1;
       d.CanQuery = false; // shots hit the fitted hit box below instead
+      // Never drawn or touched: nothing for physics or shadows to work on (launch phase 6, item 115).
+      d.CanTouch = false;
+      d.CastShadow = false;
     }
     else if (d.IsA('Decal')) d.Destroy();
     else if (d.IsA('Accessory') || d.IsA('Shirt') || d.IsA('Pants') || d.IsA('ShirtGraphic'))
@@ -494,7 +497,14 @@ export function dress(character: Model, animal: AnimalId, team: number, color: C
   if (!torso || !head || !root || !humanoid) return;
   const mesh = meshBody(animal, root, humanoid);
   if (mesh) {
-    for (const d of mesh.GetDescendants()) if (d.IsA('BasePart')) d.CanQuery = false;
+    for (const d of mesh.GetDescendants())
+      if (d.IsA('BasePart')) {
+        d.CanQuery = false;
+        d.CanTouch = false;
+        // Small trim casts shadows nobody can see (item 115).
+        const s = d.Size;
+        if (math.max(s.X, s.Y, s.Z) < 1.2) d.CastShadow = false;
+      }
     tintGear(mesh, color);
     teamOutline(mesh, color);
     mesh.Parent = character;

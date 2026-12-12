@@ -4,10 +4,11 @@ import { everyone } from 'shared/roster';
 
 /**
  * Spawn protection's glow (launch phase 5, item 60): while an animal's shield lasts (the server
- * sets the character attribute, shared/match.ts) it shines a soft gold, so nobody wastes shots on
- * it, and the glow flickers out in its last half second.
+ * sets the character attribute, shared/match.ts) its team outline (characters.ts) fills with a
+ * soft gold, so nobody wastes shots on it, and flickers out in its last half second. The outline
+ * is reused rather than adding a Highlight: Roblox draws at most 31 at once, and every animal
+ * already has one.
  */
-const NAME = 'SpawnShield';
 const GOLD = Color3.fromRGB(255, 226, 120);
 
 export function startShield(): void {
@@ -25,27 +26,22 @@ export function startShield(): void {
         if (!c || lit.has(c)) continue;
         const endsAt = c.GetAttribute(SHIELD_ATTR);
         if (!typeIs(endsAt, 'number') || endsAt <= now) continue;
-        const h = new Instance('Highlight');
-        h.Name = NAME;
+        const h = c.FindFirstChildWhichIsA('Highlight', true);
+        if (!h) continue;
         h.FillColor = GOLD;
-        h.OutlineColor = GOLD;
-        h.DepthMode = Enum.HighlightDepthMode.Occluded;
-        h.Adornee = c;
-        h.Parent = c;
         lit.set(c, h);
       }
     }
     for (const [c, h] of lit) {
       const endsAt = c.GetAttribute(SHIELD_ATTR);
       const left = typeIs(endsAt, 'number') ? endsAt - now : 0;
-      if (!c.Parent || left <= 0) {
-        h.Destroy();
+      if (!c.Parent || !h.Parent || left <= 0) {
+        h.FillTransparency = 1;
         lit.delete(c);
         continue;
       }
       const flicker = left < 0.5 && math.floor(clock * 16) % 2 === 0;
       h.FillTransparency = flicker ? 1 : 0.55 + math.sin(clock * 8) * 0.1;
-      h.OutlineTransparency = flicker ? 1 : 0.2;
     }
   });
 }
