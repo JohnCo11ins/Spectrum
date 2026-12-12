@@ -36,6 +36,10 @@
         "CharacterJumpPower": 50
       }
     },
+    "MaterialService": {
+      "$className": "MaterialService",
+      "Cluck": { "$path": "assets/Terrain.rbxm" }
+    },
     "Lighting": {
       "$className": "Lighting",
       "$properties": {

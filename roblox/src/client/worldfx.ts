@@ -741,12 +741,12 @@ const SNOW_TRANSPARENCY = new NumberSequence([
 
 function configure(e: ParticleEmitter, mode: Mode): void {
   if (mode === 'rain') {
-    e.Texture = TEX.square;
+    e.Texture = TEX.streak;
     e.Color = new ColorSequence(FX.rain);
-    e.Size = new NumberSequence(0.18);
+    e.Size = new NumberSequence(0.45);
     e.Transparency = RAIN_TRANSPARENCY;
     e.Orientation = Enum.ParticleOrientation.VelocityParallel;
-    e.Squash = new NumberSequence(-2.8);
+    e.Squash = new NumberSequence(-3);
     e.SpreadAngle = new Vector2(1.5, 1.5);
     e.Rotation = new NumberRange(0, 0);
     e.RotSpeed = new NumberRange(0, 0);
@@ -779,7 +779,7 @@ export function startWorldFx(): void {
     const box = bit(new Vector3(CELL, 1, CELL), new Color3());
     box.Transparency = 1;
     box.Name = 'CluckstormSky';
-    const e = emitter(box, { texture: TEX.square, color: FX.rain, size: 0.2, lifetime: [0.6, 0.6] });
+    const e = emitter(box, { texture: TEX.streak, color: FX.rain, size: 0.2, lifetime: [0.6, 0.6] });
     configure(e, mode);
     cells.push({ box, e, gx: math.huge, gz: math.huge, roofs: 0, middleRoof: false, fresh: false, floor: 0, on: 0, life: 0 });
   }

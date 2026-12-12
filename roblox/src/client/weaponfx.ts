@@ -22,7 +22,7 @@ export const TEX = {
   ring: 'rbxassetid://140302127564419',
   sparks: 'rbxassetid://105545767452699',
   glint: 'rbxassetid://107452601866554',
-  square: 'rbxasset://textures/particles/SquareParticle.png', // rain streaks only
+  streak: 'rbxassetid://110516867133009', // painted rain streak (11.02)
   /** A torn, folded chip: confetti, eggshell, straw, splinters, leaves (overhaul 13). */
   chip: 'rbxassetid://71220460372446',
   feather: 'rbxassetid://126720404699177',

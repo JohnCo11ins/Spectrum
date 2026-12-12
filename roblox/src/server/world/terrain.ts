@@ -1,4 +1,4 @@
-import { Workspace } from '@rbxts/services';
+import { MaterialService, Workspace } from '@rbxts/services';
 import { breathe } from './breathe';
 import { heightAt, slopeOf, surfaceAt, waterLevel, type Biome, type FarmPlan, type Surface } from 'shared/mapgen';
 
@@ -67,6 +67,44 @@ const SHARED: [Enum.Material, Color3][] = [
   [Enum.Material.Rock, Color3.fromRGB(122, 120, 114)],
 ];
 
+/**
+ * Painted ground (overhaul 2.02, 2.03): each terrain material is drawn with the game's own
+ * hand-painted textures (MaterialService.Cluck, made by art/terrain/terraintex.py) instead of
+ * Roblox's stock ones. The grassy ones have a version painted per season, picked here. Roblox still
+ * multiplies a painted material by its SetMaterialColor tint, so a painted one is tinted near white
+ * (its colours are in the paint); the weather can still darken it when wet. A material with no
+ * variant keeps the stock look and its season tint.
+ */
+const SEASONAL = [
+  [Enum.Material.Grass, 'CluckGrass'],
+  [Enum.Material.LeafyGrass, 'CluckLush'],
+  [Enum.Material.Ground, 'CluckWorn'],
+] as const;
+const PAINTED = [
+  [Enum.Material.Asphalt, 'CluckSoil'],
+  [Enum.Material.Sand, 'CluckPath'],
+  [Enum.Material.Cobblestone, 'CluckGravel'],
+  [Enum.Material.Mud, 'CluckMud'],
+  [Enum.Material.Rock, 'CluckRock'],
+  [Enum.Material.Snow, 'CluckSnow'],
+  [Enum.Material.Glacier, 'CluckGlacier'],
+] as const;
+
+const PAINT_TINT = Color3.fromRGB(240, 240, 236);
+/** The grass paint reads a touch bright in full sun, so it is tinted a little deeper. */
+const GRASS_TINT = Color3.fromRGB(214, 218, 208);
+
+function paintGround(terrain: Terrain, biome: Biome): void {
+  const folder = MaterialService.FindFirstChild('Cluck');
+  const use = (m: Enum.Material, name: string, tint = PAINT_TINT) => {
+    const ok = folder?.FindFirstChild(name) !== undefined;
+    const [set] = pcall(() => MaterialService.SetBaseMaterialOverride(m, ok ? name : ''));
+    if (ok && set) terrain.SetMaterialColor(m, tint);
+  };
+  for (const [m, name] of SEASONAL) use(m, `${name}_${biome}`, GRASS_TINT);
+  for (const [m, name] of PAINTED) use(m, name);
+}
+
 /** How far out the ground goes: past the play area, over the hills at the edge. */
 export function terrainExtent(plan: FarmPlan): number {
   return math.ceil((plan.half * 1.3) / (RES * CHUNK)) * RES * CHUNK;
@@ -83,6 +121,7 @@ export function buildTerrain(plan: FarmPlan): void {
   pcall(() => (terrain.GrassLength = 0.35));
   for (const [m, c] of SHARED) terrain.SetMaterialColor(m, c);
   for (const [m, c] of COLORS[plan.biome]) terrain.SetMaterialColor(m, c);
+  paintGround(terrain, plan.biome);
   const look: Look = plan.biome === 'winter' ? { ...MATERIAL, ...WINTER } : MATERIAL;
   const frozen = plan.biome === 'winter';
 

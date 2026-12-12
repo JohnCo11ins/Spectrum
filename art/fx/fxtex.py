@@ -221,8 +221,30 @@ def chip(n=128):
     return np.stack([tone, tone, tone * 0.98], -1), a
 
 
+def streak(n=128):
+    """A rain streak: a thin, soft vertical line, brightest in the middle, fading at both ends."""
+    x, y = grid(n)
+    a = np.exp(-(x / 0.07) ** 2) * np.clip(1 - np.abs(y) ** 2, 0, 1)
+    return np.ones((n, n, 3)) * np.array([0.92, 0.96, 1.0]), a * 0.9
+
+
+def flame(n=256):
+    """A jetpack flame tongue: a teardrop of fire, white-hot at the root, orange at the edges,
+    licking up into ragged tips. The game tints and fades it over its short life."""
+    x, y = grid(n)
+    s = -y  # -1 root (bottom) .. 1 tip (top)
+    f = field(n, 91, ((5, 1.0), (11, 0.5)))
+    width = 0.55 * np.clip(1 - s, 0, 2) ** 0.7 * np.clip(s + 1, 0, 1) ** 0.4
+    lick = 0.18 * (f - 0.5) * (s + 1)
+    inside = 1 - np.abs(x + lick * 0.6) / np.maximum(width, 1e-3)
+    a = smoothstep(0.0, 0.35, inside) * smoothstep(-1.0, -0.8, s) * (1 - smoothstep(0.55, 1.0, s + 0.3 * (f - 0.5)))
+    heat = np.clip(inside * 1.4 - (s + 1) * 0.35, 0, 1)
+    rgb = np.stack([np.ones_like(heat), 0.55 + 0.45 * heat, 0.2 + 0.8 * heat ** 2], -1)
+    return rgb, np.clip(a, 0, 1)
+
+
 ALL = {'smoke': smoke, 'dust': dust, 'core': core, 'ring': ring, 'sparks': sparks, 'glint': glint,
-       'feather': feather, 'drop': drop, 'flake': flake, 'chip': chip}
+       'feather': feather, 'drop': drop, 'flake': flake, 'chip': chip, 'streak': streak, 'flame': flame}
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)

@@ -43,7 +43,7 @@ const DUST_REACH = 16;
 /** Past this distance from the camera: no ground dust or light, and thinner smoke. */
 const FAR = 120;
 
-const FIRE = 'rbxasset://textures/particles/fire_main.dds';
+const FIRE = 'rbxassetid://93612994219752'; // painted flame tongue (11.01)
 const SMOKE = 'rbxassetid://95699298649893'; // painted puff (11)
 const SPARK = 'rbxassetid://107452601866554'; // painted twinkle (11)
 
@@ -222,6 +222,7 @@ export class JetFx {
     exhaust.Parent = glow;
     const core = emitter(exhaust, {
       Texture: FIRE,
+      Orientation: Enum.ParticleOrientation.VelocityParallel,
       Color: new ColorSequence(WHITE_HOT, CORE),
       LightEmission: 1,
       LightInfluence: 0,
@@ -235,6 +236,7 @@ export class JetFx {
     });
     const flame = emitter(exhaust, {
       Texture: FIRE,
+      Orientation: Enum.ParticleOrientation.VelocityParallel,
       Color: new ColorSequence([
         new ColorSequenceKeypoint(0, FLAME_HOT),
         new ColorSequenceKeypoint(0.5, FLAME_COOL),
