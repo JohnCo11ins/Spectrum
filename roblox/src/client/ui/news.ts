@@ -5,7 +5,7 @@ import { isWeaponId } from 'shared/weapons';
 import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, weaponIcon } from './icons';
-import { C, MOTION, body, corner, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
+import { C, MOTION, body, corner, guiOf, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
 import { playerById } from 'shared/roster';
 
 /**
@@ -68,7 +68,9 @@ export class News {
     make('UIListLayout', { HorizontalAlignment: Enum.HorizontalAlignment.Right, Padding: new UDim(0, 4), SortOrder: Enum.SortOrder.LayoutOrder }, this.feed);
 
     this.bannerHolder = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 134), Size: UDim2.fromOffset(520, 70) }, canvas);
-    this.centre = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(1, 1) }, canvas);
+    // Round the crosshair, which sits at the middle of the whole view (see feedback.ts).
+    const whole = make('ScreenGui', { Name: 'CluckstormHurt', ResetOnSpawn: false, IgnoreGuiInset: true, ScreenInsets: Enum.ScreenInsets.None, DisplayOrder: 1 }, guiOf(canvas).Parent);
+    this.centre = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(1, 1) }, whole);
 
     this.respawn = sign(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 200), Size: UDim2.fromOffset(420, 170), Visible: false }, 3);
     title(this.respawn, { Position: UDim2.fromOffset(0, 10), Size: new UDim2(1, 0, 0, 22), Text: 'BACK IN', TextColor3: C.hay });

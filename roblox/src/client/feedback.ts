@@ -73,15 +73,18 @@ export class CombatFeedback {
   private readonly layer: ScreenGui;
 
   constructor(private readonly gui: ScreenGui) {
-    // The numbers go in a layer that ignores the top bar inset, so projected points line up.
+    // The crosshair and the numbers go in a layer covering the whole view, edge to edge: its
+    // middle is the camera's own centre, where shots go, and projected points line up. (In the
+    // HUD, which keeps clear of the top bar and any notch, the middle sat below and beside it.)
     const layer = new Instance('ScreenGui');
     layer.Name = 'CluckstormDamage';
     layer.IgnoreGuiInset = true;
+    layer.ScreenInsets = Enum.ScreenInsets.None;
     layer.ResetOnSpawn = false;
     layer.DisplayOrder = 2;
     layer.Parent = gui.Parent;
     this.layer = layer;
-    const root = frame(gui, {
+    const root = frame(layer, {
       AnchorPoint: new Vector2(0.5, 0.5),
       Position: new UDim2(0.5, 0, 0.5, 0),
       Size: new UDim2(0, 0, 0, 0),

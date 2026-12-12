@@ -1,4 +1,4 @@
-import { Players, Workspace } from '@rbxts/services';
+import { GuiService, Players, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { MODES, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState } from 'shared/net';
@@ -47,7 +47,9 @@ export function toCanvas(canvas: Frame, cam: Camera, world: Vector3): [Vector2, 
   const [p, onScreen] = cam.WorldToViewportPoint(world);
   const gui = canvas.Parent as ScreenGui;
   const k = (canvas.FindFirstChild('Fit') as UIScale | undefined)?.Scale ?? 1;
-  const at = new Vector2(p.X, p.Y).sub(gui.AbsolutePosition).div(k);
+  // Viewport points count from the very top; screen positions start under the top bar.
+  const [inset] = GuiService.GetGuiInset();
+  const at = new Vector2(p.X, p.Y).sub(inset).sub(gui.AbsolutePosition).div(k);
   return [at, onScreen && p.Z > 0];
 }
 
