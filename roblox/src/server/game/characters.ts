@@ -621,6 +621,10 @@ export function spawnAIAnimal(ai: AIPlayer, at: Vector3, team: number): Model | 
   dress(character, animal, team, color);
   character.PivotTo(new CFrame(at.add(new Vector3(0, 4, 0))));
   CollectionService.AddTag(character, 'Bot');
+  // The farm streams in to each player bit by bit, which would send far-off AI bodies without
+  // their animal mesh, and they'd never animate. Like a person's character, each AI body is
+  // sent whole to everyone, always.
+  character.ModelStreamingMode = Enum.ModelStreamingMode.Persistent;
   character.Parent = Workspace;
   root.SetNetworkOwner(undefined);
   ai.setCharacter(character);
