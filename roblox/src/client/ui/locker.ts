@@ -6,7 +6,7 @@ import {
 } from 'shared/cosmetics';
 import { remote } from 'shared/net';
 import { play } from '../sound';
-import { onAction } from '../binds';
+import { isAction, onAction } from '../binds';
 import { cardFrame } from '../cosmetics/cards';
 import { itemIcon } from '../cosmetics/icons';
 import { Wear } from '../cosmetics/wear';
@@ -341,7 +341,7 @@ export function startLocker(): void {
   close.Activated.Connect(toggle);
   UserInputService.InputBegan.Connect((input, processed) => {
     if (processed) return;
-    if (input.KeyCode === Enum.KeyCode.L) toggle();
+    if (isAction(input, 'locker')) toggle();
     else if (lockerStatus.open && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) toggle();
   });
 

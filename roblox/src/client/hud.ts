@@ -1,10 +1,11 @@
 import { Players, RunService, StarterGui, UserInputService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { matchState } from 'shared/net';
-import { inputGate, keyLabel, onAction } from './binds';
+import { actionDown, cursorStatus, inputGate, keyLabel, onAction } from './binds';
 import { cinemaStatus } from './cinema';
 import { CombatFeedback } from './feedback';
 import { settingsStatus } from './settings';
+import { lockerStatus } from './ui/locker';
 import { EndScreen, Scoreboard } from './ui/boards';
 import { readContext } from './ui/context';
 import { lobbyStatus, startLobby } from './ui/lobby';
@@ -99,8 +100,10 @@ export function startHud(): void {
     hint.Visible = barnStart && phase === 'countdown' && !pickerUp;
     hint.Text = `Doors open in ${math.ceil(math.max(0, ctx.timeLeft))}  ·  ${keyLabel('hero')} for hero and loadout`;
 
-    // Menus need the mouse free.
-    const freeMouse = pickerUp || settingsStatus.open || lobbyStatus.open;
+    // Menus need the mouse free, and holding the free-mouse key (Alt) lets it out mid-match, so
+    // the Locker and other buttons can be clicked with a mouse.
+    const freeMouse = pickerUp || settingsStatus.open || lobbyStatus.open || lockerStatus.open || actionDown('cursor');
+    cursorStatus.free = freeMouse;
     UserInputService.MouseBehavior = freeMouse ? Enum.MouseBehavior.Default : Enum.MouseBehavior.LockCenter;
     UserInputService.MouseIconEnabled = freeMouse;
   });

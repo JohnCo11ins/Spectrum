@@ -7,6 +7,7 @@ import type { HudContext } from './context';
 import { animalIcon, glyphIcon, weaponIcon } from './icons';
 import { C, MOTION, body, corner, guiOf, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
 import { playerById } from 'shared/roster';
+import { keyLabel } from '../binds';
 
 /**
  * Round news on the HUD (plan 9.08, 9.11–9.13):
@@ -60,6 +61,8 @@ export class News {
   private readonly respawn: Frame;
   private readonly respawnCount: TextLabel;
   private readonly respawnTip: TextLabel;
+  /** How to reach the menus with a mouse while waiting (the pointer is locked to aiming). */
+  private readonly respawnKeys: TextLabel;
   private readonly swaps = new Map<AnimalId, Frame>();
   private wasDead = false;
 
@@ -72,10 +75,11 @@ export class News {
     const whole = make('ScreenGui', { Name: 'CluckstormHurt', ResetOnSpawn: false, IgnoreGuiInset: true, ScreenInsets: Enum.ScreenInsets.None, DisplayOrder: 1 }, guiOf(canvas).Parent);
     this.centre = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(1, 1) }, whole);
 
-    this.respawn = sign(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 200), Size: UDim2.fromOffset(420, 170), Visible: false }, 3);
+    this.respawn = sign(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 200), Size: UDim2.fromOffset(420, 200), Visible: false }, 3);
     title(this.respawn, { Position: UDim2.fromOffset(0, 10), Size: new UDim2(1, 0, 0, 22), Text: 'BACK IN', TextColor3: C.hay });
     this.respawnCount = title(this.respawn, { Position: UDim2.fromOffset(0, 30), Size: new UDim2(1, 0, 0, 48), Text: '3' });
     this.respawnTip = body(this.respawn, { Position: UDim2.fromOffset(20, 80), Size: new UDim2(1, -40, 0, 30), TextColor3: C.cream });
+    this.respawnKeys = body(this.respawn, { Position: UDim2.fromOffset(20, 168), Size: new UDim2(1, -40, 0, 22), TextColor3: C.hay });
     ANIMAL_IDS.forEach((id, i) => {
       const slot = make('TextButton', { BackgroundTransparency: 1, Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, (i - 1) * 84, 0, 112), Size: UDim2.fromOffset(52, 52) }, this.respawn);
       const icon = animalIcon(id, 48, slot, C.shadow);
@@ -242,6 +246,7 @@ export class News {
     const show = !ctx.alive && ctx.phase === 'live' && left > -0.5 && ctx.mode !== undefined && ctx.mode.respawnSeconds >= 0;
     if (show && !this.wasDead) {
       this.respawnTip.Text = TIPS[math.random(0, TIPS.size() - 1)];
+      this.respawnKeys.Text = UserInputService.MouseEnabled ? `${keyLabel('locker')}: Locker  ·  Hold ${keyLabel('cursor')}: mouse pointer` : '';
       slideIn(this.respawn, 'top');
     }
     this.wasDead = show;

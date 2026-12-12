@@ -7,7 +7,7 @@ import { pickerStatus } from './pickerStage';
 import { muzzleFlash, muzzlePoint } from './weaponfx';
 import { startle } from './worldfx';
 import { shake } from './camshake';
-import { inputGate, onAction } from './binds';
+import { cursorStatus, inputGate, onAction } from './binds';
 import { SHAKE } from 'shared/camerafeel';
 import { Loop, play, type CueName } from './sound';
 import { playerById } from 'shared/roster';
@@ -370,7 +370,7 @@ export function startWeapons(): void {
 
   UserInputService.InputBegan.Connect((input, processed) => {
     // Clicks in the animal picker are for its buttons, not the trigger.
-    if (processed || pickerStatus.open || inputGate.blocked) return;
+    if (processed || pickerStatus.open || inputGate.blocked || cursorStatus.free) return;
     const k = input.KeyCode;
     if (input.UserInputType === Enum.UserInputType.MouseButton1 || k === Enum.KeyCode.ButtonR2) {
       triggerHeld = true;

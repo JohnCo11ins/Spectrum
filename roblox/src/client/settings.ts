@@ -93,7 +93,7 @@ export function startSettings(): void {
 
   const canvas = screen('Settings', 20);
   const cog = button(canvas, { Text: '⚙', Size: UDim2.fromOffset(40, 40), Position: UDim2.fromOffset(10, 10), TextColor3: C.ink }, C.barn);
-  const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(600, 500), Visible: false }, 6);
+  const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(600, 560), Visible: false }, 6);
   title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 36), TextColor3: C.hay });
   const close = button(panel, { Text: 'X', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -12, 0, 12), Size: UDim2.fromOffset(36, 36) }, C.cream);
   const body0 = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(24, 110), Size: new UDim2(1, -48, 1, -150) }, panel);
@@ -171,7 +171,7 @@ export function startSettings(): void {
         });
         refreshers.push(() => (b.Text = listening === a ? 'press a key' : current.keys[a]));
       });
-      const reset = button(body0, { Text: 'RESET KEYS', Size: UDim2.fromOffset(150, 30), Position: UDim2.fromOffset(436, y + 5 * 34) }, C.cream);
+      const reset = button(body0, { Text: 'RESET KEYS', Size: UDim2.fromOffset(150, 30), Position: UDim2.fromOffset(436, y + math.ceil(BIND_ACTIONS.size() / 2) * 34) }, C.cream);
       reset.Activated.Connect(() => set({ keys: { ...DEFAULT_KEYS } }));
     }
   };

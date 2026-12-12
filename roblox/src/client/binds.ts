@@ -51,6 +51,12 @@ export function onAction(action: BindAction, fn: () => void): void {
   listeners.set(action, list);
 }
 
+/**
+ * The mouse pointer is out (a menu is open, or the free-mouse key is held): clicks go to
+ * buttons, not the trigger. Set each frame by hud.ts.
+ */
+export const cursorStatus = { free: false };
+
 /** While true (photo mode), game actions and held keys are ignored; only photo mode's own key still works. */
 export const inputGate = { blocked: false };
 
