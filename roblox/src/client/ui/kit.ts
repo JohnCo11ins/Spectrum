@@ -33,6 +33,7 @@ export function tabBar<K extends string>(
     const b = button(parent, { Text: it.label, Position: at.add(UDim2.fromOffset(x, 0)), Size: UDim2.fromOffset(it.width, height) }, C.secondary);
     if (textSize !== undefined) make('UITextSizeConstraint', { MaxTextSize: textSize }, b);
     b.Activated.Connect(() => onPick(it.key));
+    b.SetAttribute('Sound', 'tab');
     buttons.set(it.key, b);
     x += it.width + gap;
   }

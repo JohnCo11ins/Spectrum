@@ -4,7 +4,7 @@ import { inputGate, keyLabel, onAction } from '../binds';
 import { animTime } from '../animals';
 import { BODY, C, DISPLAY, button, corner, make, screen, stroke, guiOf, LAYER } from './style';
 import { drawIcon } from './draw';
-import { tooltip } from './kit';
+import { keyCap, tooltip } from './kit';
 
 /**
  * Photo mode (plan 13.11). The photo key (K by default) hides every screen and button and frees
@@ -38,21 +38,33 @@ export function startPhoto(): void {
   gui.Enabled = false;
   const hint = make('Frame', {
     BackgroundColor3: C.dark, BackgroundTransparency: 0.35, AnchorPoint: new Vector2(0.5, 1),
-    Position: new UDim2(0.5, 0, 1, -24), Size: UDim2.fromOffset(860, 66),
+    Position: new UDim2(0.5, 0, 1, -24), Size: UDim2.fromOffset(860, 44),
   }, canvas);
   corner(hint, 14);
   stroke(hint, C.hay, 2, 0.4);
   make('TextLabel', {
     BackgroundTransparency: 1, Font: DISPLAY, TextSize: 22, TextColor3: C.hay, Text: 'PHOTO MODE',
-    Size: UDim2.fromOffset(200, 26), Position: UDim2.fromOffset(16, 6), TextXAlignment: Enum.TextXAlignment.Left,
+    Size: UDim2.fromOffset(200, 26), Position: UDim2.fromOffset(16, 9), TextXAlignment: Enum.TextXAlignment.Left,
   }, hint);
+  // One line for messages (touch help, "pictures not available"), under the bar.
   const help = make('TextLabel', {
-    BackgroundTransparency: 1, Font: BODY, TextSize: 16, TextColor3: C.cream,
-    Size: new UDim2(1, -20, 0, 22), Position: UDim2.fromOffset(10, 34),
+    BackgroundTransparency: 1, Font: BODY, TextSize: 16, TextColor3: C.cream, TextStrokeTransparency: 0.4,
+    Size: new UDim2(1, -20, 0, 22), Position: new UDim2(0, 10, 1, 6),
   }, hint);
+  // The keys as a short list of caps on the left, rather than one long line at the bottom; it
+  // tucks itself away after a few seconds and H brings it back (UI audit E28).
+  const keyList = make('Frame', {
+    BackgroundColor3: C.dark, BackgroundTransparency: 0.3, AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 20, 0.5, 0),
+    Size: UDim2.fromOffset(270, 0), AutomaticSize: Enum.AutomaticSize.Y, Visible: false,
+  }, canvas);
+  corner(keyList, 12);
+  stroke(keyList, C.hay, 1.5, 0.5);
+  make('UIPadding', { PaddingTop: new UDim(0, 10), PaddingBottom: new UDim(0, 10), PaddingLeft: new UDim(0, 12), PaddingRight: new UDim(0, 12) }, keyList);
+  make('UIListLayout', { Padding: new UDim(0, 6), SortOrder: Enum.SortOrder.LayoutOrder }, keyList);
+  let keyListAt = 0;
   // Buttons, for touch screens and anyone who prefers clicking.
   const btn = (text: string, x: number) => {
-    const b = button(hint, { Text: text, Size: UDim2.fromOffset(104, 30), Position: new UDim2(1, x, 0, 4), TextSize: 15 }, C.cream);
+    const b = button(hint, { Text: text, Size: UDim2.fromOffset(104, 30), Position: new UDim2(1, x, 0, 7), TextSize: 15 }, C.cream);
     return b;
   };
   const freezeBtn = btn('FREEZE', -340);
@@ -68,23 +80,47 @@ export function startPhoto(): void {
   const border = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, -28, 1, -28), Position: UDim2.fromOffset(14, 14), ZIndex: 2 }, frame);
   corner(border, 18);
   stroke(border, C.cream, 10, 0);
-  const plate = make('Frame', { BackgroundColor3: C.cream, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -26, 1, -26), Size: UDim2.fromOffset(250, 54), ZIndex: 3 }, frame);
+  // The gold logo from the loading screen, on a dark plate, so it reads on red barn walls too (UI audit E33).
+  const plate = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -26, 1, -26), Size: UDim2.fromOffset(250, 54), ZIndex: 3 }, frame);
   corner(plate, 12);
-  make('TextLabel', {
-    BackgroundTransparency: 1, Font: DISPLAY, TextSize: 34, TextColor3: C.barn, Text: 'CLUCKSTORM', ZIndex: 4,
-    Size: UDim2.fromScale(1, 1), TextStrokeColor3: C.dark, TextStrokeTransparency: 0.6,
+  stroke(plate, C.cream, 2, 0.2);
+  const mark = make('TextLabel', {
+    BackgroundTransparency: 1, Font: DISPLAY, TextSize: 36, TextColor3: new Color3(1, 1, 1), Text: 'CLUCKSTORM', ZIndex: 4,
+    Size: UDim2.fromScale(1, 1),
   }, plate);
-  const frameBtn = button(hint, { Text: 'FRAME', Size: UDim2.fromOffset(104, 30), Position: new UDim2(1, -452, 0, 4), TextSize: 15 }, C.cream);
+  make('UIGradient', { Color: new ColorSequence([new ColorSequenceKeypoint(0, Color3.fromRGB(255, 248, 200)), new ColorSequenceKeypoint(0.55, C.hay), new ColorSequenceKeypoint(1, Color3.fromRGB(230, 130, 30))]), Rotation: 90 }, mark);
+  make('UIStroke', { Color: Color3.fromRGB(46, 28, 18), Thickness: 2.5 }, mark);
+  const frameBtn = button(hint, { Text: 'FRAME', Size: UDim2.fromOffset(104, 30), Position: new UDim2(1, -452, 0, 7), TextSize: 15 }, C.cream);
   const toggleFrame = () => {
     frame.Visible = !frame.Visible;
   };
   frameBtn.Activated.Connect(toggleFrame);
 
   const touch = UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled;
+  const KEYS: [string, string][] = [
+    ['WASD', 'Move'], ['Q / E', 'Down / up'], ['Right mouse', 'Look'], ['Wheel', 'Zoom'], ['Shift', 'Slow'],
+    ['F', 'Freeze'], ['G', 'Frame'], ['Enter', 'Picture'], ['H', 'Show these keys'],
+  ];
+  const fillKeys = () => {
+    for (const c of keyList.GetChildren()) if (c.IsA('Frame')) c.Destroy();
+    [...KEYS, [keyLabel('photo'), 'Leave'] as [string, string]].forEach(([key, what], i) => {
+      const row = make('Frame', { BackgroundTransparency: 1, LayoutOrder: i, Size: new UDim2(1, 0, 0, 30) }, keyList);
+      keyCap(row, { Position: UDim2.fromOffset(0, 0) }, key);
+      make('TextLabel', {
+        BackgroundTransparency: 1, Font: BODY, TextSize: 16, TextColor3: C.cream, Text: what, TextXAlignment: Enum.TextXAlignment.Left,
+        Position: UDim2.fromOffset(134, 0), Size: new UDim2(1, -134, 1, 0),
+      }, row);
+    });
+  };
+  const showKeys = (on: boolean) => {
+    keyList.Visible = on && !touch;
+    if (on) {
+      const at = ++keyListAt;
+      task.delay(6, () => at === keyListAt && (keyList.Visible = false));
+    }
+  };
   const setHelp = (frozen: boolean) => {
-    help.Text = touch
-      ? 'Drag to look around · pinch to zoom'
-      : `WASD move · Q/E down/up · right mouse look · wheel zoom · Shift slow · F freeze · G frame · H hide this · Enter picture · ${keyLabel('photo')} leave`;
+    help.Text = touch ? 'Drag to look around · pinch to zoom' : '';
     freezeBtn.Text = frozen ? 'UNFREEZE' : 'FREEZE';
   };
 
@@ -138,6 +174,8 @@ export function startPhoto(): void {
     ContextActionService.BindActionAtPriority('PhotoMode', () => Enum.ContextActionResult.Sink, false, 3000, ...SUNK);
     hint.Visible = true;
     setHelp(false);
+    fillKeys();
+    showKeys(true);
     gui.Enabled = true;
 
     // Runs last each frame: the HUD switches itself back on every frame, so it's switched off after.
@@ -177,7 +215,9 @@ export function startPhoto(): void {
   const snap = () => {
     if (!photoStatus.open) return;
     const wasHint = hint.Visible;
+    const wasKeys = keyList.Visible;
     hint.Visible = false;
+    keyList.Visible = false;
     task.wait();
     const [ok] = pcall(() =>
       CaptureService.CaptureScreenshot((id) => {
@@ -190,6 +230,7 @@ export function startPhoto(): void {
       flash.BackgroundTransparency = 0.2 + i * 0.08;
     }
     hint.Visible = wasHint;
+    keyList.Visible = wasKeys;
     if (!ok) help.Text = 'Pictures are not available here. Use your device’s screenshot instead.';
   };
 
@@ -210,7 +251,16 @@ export function startPhoto(): void {
     if (used) return;
     if (k === Enum.KeyCode.F) toggleFreeze();
     else if (k === Enum.KeyCode.G) toggleFrame();
-    else if (k === Enum.KeyCode.H) hint.Visible = !hint.Visible;
+    else if (k === Enum.KeyCode.H) {
+      // H shows the keys; pressed while they're up, it hides the bar too.
+      if (keyList.Visible) {
+        keyList.Visible = false;
+        hint.Visible = !hint.Visible;
+      } else {
+        hint.Visible = true;
+        showKeys(true);
+      }
+    }
     else if (k === Enum.KeyCode.Return) task.spawn(snap);
   });
   UserInputService.InputChanged.Connect((input) => {

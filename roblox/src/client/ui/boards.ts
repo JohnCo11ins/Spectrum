@@ -178,7 +178,8 @@ export class Scoreboard {
           star.Position = UDim2.fromOffset(102, 20);
           star.ZIndex = 3;
         }
-        title(row, { Text: p.DisplayName, Position: UDim2.fromOffset(vip ? 114 : 94, 9), Size: UDim2.fromOffset(vip ? 202 : 222, 22), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
+        // Cut short with "..." rather than shrinking (UI audit A31).
+        title(row, { Text: p.DisplayName, Position: UDim2.fromOffset(vip ? 114 : 94, 9), Size: UDim2.fromOffset(vip ? 202 : 222, 22), TextScaled: false, TextSize: 19, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
         for (const [name, x] of [['KO', 392], ['Assists', 434], ['Falls', 500], ['Score', 556], ['Ping', 616]] as const)
           title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(54, 24), TextColor3: C.light, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
         // Report or block another real player (launch phase 9, item 179): click their name, rather
@@ -356,7 +357,7 @@ export class EndScreen {
       m.frame.Position = new UDim2(0, x, 1, -h - 44);
       m.frame.ZIndex = 5;
       m.frame.Visible = false;
-      title(podium, { Text: p.DisplayName, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), TextColor3: rank === 0 ? C.hay : C.light, ZIndex: 6 });
+      title(podium, { Text: p.DisplayName, TextScaled: false, TextSize: 22, TextTruncate: Enum.TextTruncate.AtEnd, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), TextColor3: rank === 0 ? C.hay : C.light, ZIndex: 6 });
       task.delay(rank === 2 ? 0.6 : rank === 1 ? 0.85 : 1.15, () => {
         if (!m.frame.Parent) return;
         m.frame.Visible = true;

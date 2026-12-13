@@ -19,6 +19,7 @@ import { C, guiOf, screen, title, LAYER } from './ui/style';
 import { Compass, Markers, ScoreBar } from './ui/top';
 import { startTouch } from './ui/touch';
 import { startPadNav } from './ui/padnav';
+import { startOverlapCheck } from './ui/overlapcheck';
 import { Vitals } from './ui/vitals';
 import { weaponStatus } from './weapons';
 
@@ -62,6 +63,7 @@ export function startHud(): void {
   const picker = new Picker();
   startTouch();
   startPadNav();
+  startOverlapCheck();
   startLobby();
   startSaveNote();
 

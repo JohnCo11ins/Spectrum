@@ -7,6 +7,7 @@ import { PLAYLISTS, isPlaylistId, type PlaylistId } from 'shared/playlists';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
 import { glyphIcon, weaponCard, type GlyphId } from './icons';
+import { TIPS } from 'first/tips';
 import { BODY, C, DISPLAY, MOTION, TYPE, body, button, calmUi, corner, make, plate, popIn, screen, setDisabled, setSelected, slideIn, stroke, title, tween, LAYER } from './style';
 import { bar, keyCap, tooltip } from './kit';
 import { NEWS } from 'shared/live';
@@ -36,15 +37,6 @@ export const lobbyStatus = {
   /** The hero was settled in the lobby: no need to open the picker again before the match. */
   chose: false,
 };
-
-const TIPS = [
-  'Slide down hills to build speed, then jet off the top.',
-  'Splash weapons hit round corners: aim at their feet.',
-  'Chickens fly highest, pigs slide fastest, cows take the most.',
-  'Shoot the ground under you to egg-jump.',
-  'Hold Tab in a round to see the scoreboard.',
-  'Press K in a round for photo mode.',
-];
 
 const BANDS: Record<PlaylistId, Color3> = {
   everything: C.barn,

@@ -1,7 +1,9 @@
 import { Players, ScriptContext, StarterGui } from '@rbxts/services';
 import { remote } from 'shared/net';
 import { REPORT_REASONS } from 'shared/live';
-import { C, body, button, corner, make, popIn, screen, sign, stroke, title, LAYER } from './ui/style';
+import { C, body, button, make, plate, popIn, screen, setDisabled, setSelected, title, LAYER } from './ui/style';
+import { backdrop, closeButton } from './ui/kit';
+import { drawIcon } from './ui/draw';
 
 /**
  * The live game on this screen (launch phase 9):
@@ -13,29 +15,56 @@ import { C, body, button, corner, make, popIn, screen, sign, stroke, title, LAYE
  */
 const player = Players.LocalPlayer;
 let canvas: Frame | undefined;
+let reportCanvas: Frame | undefined;
 
 export function openReport(target: Player): void {
-  if (!canvas) return;
-  canvas.FindFirstChild('Report')?.Destroy();
-  const s = sign(canvas, { Name: 'Report', Size: UDim2.fromOffset(440, 330), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 40 }, 3);
-  title(s, { Text: `REPORT ${target.DisplayName.upper()}`, Size: new UDim2(1, -30, 0, 36), Position: UDim2.fromOffset(15, 12), ZIndex: 41, TextScaled: true });
-  body(s, { Text: 'What happened? This tells the game’s team.', Size: new UDim2(1, -30, 0, 20), Position: UDim2.fromOffset(15, 52), ZIndex: 41 });
-  REPORT_REASONS.forEach((r, i) => {
-    const b = button(s, { Text: r, Size: UDim2.fromOffset(196, 38), Position: UDim2.fromOffset(15 + (i % 2) * 214, 82 + math.floor(i / 2) * 46), ZIndex: 41, TextSize: 16 }, C.cream);
-    b.Activated.Connect(() => {
-      remote('Report').FireServer(target.UserId, i);
-      done.Text = 'Thanks, the team will look at it.';
+  // Its own screen above the performance overlay, a dark plate like the other menus (UI audit E31).
+  reportCanvas ??= make('Frame', { Name: 'Holder', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, screen('Report', LAYER.report));
+  const holder = reportCanvas;
+  holder.ClearAllChildren();
+  const s = plate(holder, { Name: 'Report', Size: UDim2.fromOffset(460, 300), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5) }, C.bad);
+  backdrop(s);
+  title(s, { Text: `REPORT ${target.DisplayName.upper()}`, Size: new UDim2(1, -48, 0, 32), Position: UDim2.fromOffset(24, 14), TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd, TextColor3: C.hay });
+  body(s, { Text: 'What happened? Pick one, then SEND. This tells the game’s team.', TextWrapped: true, Size: new UDim2(1, -48, 0, 20), Position: UDim2.fromOffset(24, 50) });
+  // A picked reason stays gold with a tick until it's sent (UI audit E32).
+  let picked: number | undefined;
+  const reasons: TextButton[] = [];
+  const send = button(s, { Text: 'SEND', Size: UDim2.fromOffset(130, 40), Position: new UDim2(1, -154, 1, -56) }, C.hay);
+  setDisabled(send, true);
+  const pick = (i: number) => {
+    picked = i;
+    reasons.forEach((b, j) => {
+      setSelected(b, j === i);
+      const tick = b.FindFirstChild('Tick') as GuiObject | undefined;
+      if (tick) tick.Visible = j === i;
     });
+    setDisabled(send, false);
+  };
+  REPORT_REASONS.forEach((r, i) => {
+    const b = button(s, { Text: r, Size: UDim2.fromOffset(200, 38), Position: UDim2.fromOffset(24 + (i % 2) * 212, 82 + math.floor(i / 2) * 46), TextSize: 16 }, C.secondary);
+    const tick = drawIcon(b, 'check', 16, C.dark, C.hay);
+    tick.Name = 'Tick';
+    tick.AnchorPoint = new Vector2(0, 0.5);
+    tick.Position = new UDim2(0, 8, 0.5, 0);
+    tick.Visible = false;
+    b.Activated.Connect(() => pick(i));
+    reasons.push(b);
   });
   const done = body(s, {
-    Text: 'For Roblox’s safety team too, open the Roblox menu (Esc or ☰), pick Report, then this player.',
-    TextWrapped: true, Size: new UDim2(1, -30, 0, 44), Position: UDim2.fromOffset(15, 182), ZIndex: 41, TextSize: 14,
+    Text: 'For Roblox’s safety team too, open the Roblox menu (Esc, or the Roblox button), pick Report, then this player.',
+    TextWrapped: true, Size: new UDim2(1, -48, 0, 44), Position: UDim2.fromOffset(24, 180), TextSize: 14, TextColor3: C.muted,
   });
-  const block = button(s, { Text: 'BLOCK', Size: UDim2.fromOffset(130, 40), Position: new UDim2(0, 15, 1, -56), ZIndex: 41 }, C.bad);
+  send.Activated.Connect(() => {
+    if (picked === undefined) return;
+    remote('Report').FireServer(target.UserId, picked);
+    done.Text = 'Thanks, the team will look at it.';
+    done.TextColor3 = C.good;
+    setDisabled(send, true);
+  });
+  const block = button(s, { Text: 'BLOCK', Size: UDim2.fromOffset(110, 40), Position: new UDim2(0, 24, 1, -56) }, C.bad);
   // Roblox asks its own "are you sure?" when blocking (UI audit B9), so this goes straight to it.
   block.Activated.Connect(() => pcall(() => StarterGui.SetCore('PromptBlockPlayer', target)));
-  const close = button(s, { Text: 'CLOSE', Size: UDim2.fromOffset(130, 40), Position: new UDim2(1, -145, 1, -56), ZIndex: 41 }, C.cream);
-  close.Activated.Connect(() => s.Destroy());
+  closeButton(s, { Position: new UDim2(1, -12, 0, 12) }, () => s.Destroy());
   popIn(s);
 }
 

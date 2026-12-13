@@ -184,7 +184,12 @@ function buttons(): void {
     if (!d.IsA('GuiButton')) return;
     // The attribute may be set just after the button is made.
     d.MouseEnter.Connect(() => d.GetAttribute('Quiet') !== true && play('hover'));
-    d.Activated.Connect(() => d.GetAttribute('Quiet') !== true && play('click'));
+    // A tab sounds lighter than a button (UI audit A35): buttons that are tabs say so.
+    d.Activated.Connect(() => {
+      if (d.GetAttribute('Quiet') === true) return;
+      if (d.GetAttribute('Sound') === 'tab') play('click', { pitch: 1.35, vol: 0.8 });
+      else play('click');
+    });
   };
   gui.DescendantAdded.Connect(hook);
   for (const d of gui.GetDescendants()) hook(d);

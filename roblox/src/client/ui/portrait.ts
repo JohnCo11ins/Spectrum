@@ -2,7 +2,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { AnimalRig, Move } from 'shared/rig';
 import { UserInputService } from '@rbxts/services';
-import { corner, make, stroke } from './style';
+import { corner, make, stroke, onScreen } from './style';
 import { animalIcon, heroDisc } from './icons';
 
 /**
@@ -56,15 +56,6 @@ const MOVING_CAP = UserInputService.TouchEnabled && !UserInputService.KeyboardEn
 export const portraitCount = { moving: 0, still: 0 };
 
 /** Is this frame showing: every ancestor visible and its ScreenGui on. */
-function onScreen(f: GuiObject): boolean {
-  let o: Instance | undefined = f;
-  while (o) {
-    if (o.IsA('GuiObject') && !o.Visible) return false;
-    if (o.IsA('LayerCollector')) return o.Enabled;
-    o = o.Parent;
-  }
-  return false;
-}
 
 function step(dt: number): void {
   let moving = 0;

@@ -3,6 +3,7 @@ import { RARITY_NAMES, RARITY_RGB, SLOT_NAMES, type Item } from 'shared/cosmetic
 import { remote } from 'shared/net';
 import { itemIcon } from '../cosmetics/icons';
 import { TEX } from '../weaponfx';
+import { drawIcon } from './draw';
 import { C, DISPLAY, BODY, button, calmUi, corner, make, stroke, tween } from './style';
 import { play } from '../sound';
 
@@ -119,11 +120,14 @@ class Bits {
   }
 }
 
-function glyph(text: string, size: number, color: Color3, z: number): TextLabel {
-  return make('TextLabel', {
-    BackgroundTransparency: 1, Text: text, Font: DISPLAY, TextScaled: true, TextColor3: color,
-    Size: UDim2.fromOffset(size, size), ZIndex: z,
-  });
+/**
+ * A sparkle: a slim drawn diamond, the same on every device, where a typed "✦" came out in a
+ * different font or picture on each (UI audit A28).
+ */
+function sparkle(size: number, color: Color3, z: number): Frame {
+  const f = make('Frame', { BackgroundColor3: color, BorderSizePixel: 0, Size: UDim2.fromOffset(size * 0.5, size * 0.5), Rotation: 45, ZIndex: z });
+  make('UICorner', { CornerRadius: new UDim(0.15, 0) }, f);
+  return f;
 }
 
 function chip(w: number, h: number, color: Color3, z: number, round = 0): Frame {
@@ -311,7 +315,7 @@ interface Card {
   front: Frame;
   back: Frame;
   view?: ViewportFrame;
-  stars: TextLabel[];
+  stars: Frame[];
   shine: UIGradient;
   foil: UIGradient;
   burst: Frame;
@@ -380,14 +384,19 @@ function buildCard(parent: Instance, it: Item, col: Color3, z: number): Card {
     Size: new UDim2(1, -40, 0, 18), Position: UDim2.fromOffset(20, 10), ZIndex: z + 4,
   }, panel);
   // Rarity stars.
-  const stars: TextLabel[] = [];
+  // Drawn, not a typed "★" (UI audit A28): a gold star over a slightly bigger dark one.
+  const stars: Frame[] = [];
   const n = it.rarity + 1;
   for (let i = 0; i < n; i++) {
-    const s = make('TextLabel', {
-      BackgroundTransparency: 1, Text: '★', Font: DISPLAY, TextScaled: true, TextColor3: Color3.fromRGB(255, 214, 60), TextTransparency: 1,
+    const s = make('Frame', {
+      BackgroundTransparency: 1, Visible: false,
       Size: UDim2.fromOffset(38, 38), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, (i - (n - 1) / 2) * 42, 0.7, 0), ZIndex: z + 5,
     }, panel);
-    make('UIStroke', { Color: C.dark, Thickness: 2, Transparency: 1 }, s);
+    const back = drawIcon(s, 'star', 38, C.dark);
+    back.Size = UDim2.fromScale(1.2, 1.2);
+    const front = drawIcon(s, 'star', 38, Color3.fromRGB(255, 214, 60));
+    front.Size = UDim2.fromScale(1, 1);
+    for (const d of front.GetDescendants()) if (d.IsA('GuiObject')) d.ZIndex = z + 8;
     stars.push(s);
   }
   // Name ribbon: pointed tails tucked behind each end, with a dark fold where they turn under.
@@ -535,7 +544,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
     for (let i = 0; i < n; i++) {
       const a = -math.pi / 2 + (math.random() - 0.5) * 1.6;
       const sp = power * (0.5 + math.random() * 0.7);
-      const g = glyph('✦', 14 + math.random() * 14, col.Lerp(WHITE, math.random() * 0.6), Z + 31);
+      const g = sparkle(14 + math.random() * 14, col.Lerp(WHITE, math.random() * 0.6), Z + 31);
       bits.add(g, (math.random() - 0.5) * 50, mouthY(), math.cos(a) * sp, math.sin(a) * sp, { grav: 500, life: 0.9, spin: (math.random() - 0.5) * 400, shrink: true });
     }
   };
@@ -604,7 +613,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
       const a = math.random() * math.pi * 2;
       const sp = 350 + math.random() * 650;
       const big = math.random() < 0.4;
-      const g = big ? glyph('✦', 22 + math.random() * 22, col.Lerp(WHITE, math.random() * 0.7), Z + 31) : chip(10, 10, col.Lerp(WHITE, math.random() * 0.5), Z + 31, 2);
+      const g = big ? sparkle(22 + math.random() * 22, col.Lerp(WHITE, math.random() * 0.7), Z + 31) : chip(10, 10, col.Lerp(WHITE, math.random() * 0.5), Z + 31, 2);
       if (!big) g.Rotation = 45;
       bits.add(g, 0, -30, math.cos(a) * sp, math.sin(a) * sp, { grav: 380, drag: 2.2, life: 1.2 + math.random() * 0.8, spin: (math.random() - 0.5) * 360, shrink: !big });
     }
@@ -663,14 +672,13 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
         card.stars.forEach((s, i) => {
           task.delay(0.25 + i * 0.12, () => {
             if (!alive) return;
-            s.TextTransparency = 0;
-            s.FindFirstChildOfClass('UIStroke')!.Transparency = 0;
+            s.Visible = true;
             s.Size = UDim2.fromOffset(84, 84);
             tween(s, new TweenInfo(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size: UDim2.fromOffset(38, 38) });
             const at = fromCentre(s);
             for (let k = 0; k < 6; k++) {
               const a = math.random() * math.pi * 2;
-              bits.add(glyph('✦', 14, col.Lerp(WHITE, 0.5), Z + 31), at.X, at.Y, math.cos(a) * 160, math.sin(a) * 160, { grav: 0, drag: 3, life: 0.6, shrink: true });
+              bits.add(sparkle(14, col.Lerp(WHITE, 0.5), Z + 31), at.X, at.Y, math.cos(a) * 160, math.sin(a) * 160, { grav: 0, drag: 3, life: 0.6, shrink: true });
             }
           });
         });
@@ -713,7 +721,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
         if (sparkleClock <= 0) {
           sparkleClock = 0.09 - r * 0.015;
           const x = (math.random() - 0.5) * 520;
-          bits.add(glyph('✦', 10 + math.random() * 16, col.Lerp(WHITE, 0.5 + math.random() * 0.5), Z + 31), x, 170 + math.random() * 60, (math.random() - 0.5) * 30, -90 - math.random() * 80, { grav: 0, drag: 0.4, life: 2.2, spin: (math.random() - 0.5) * 120, shrink: true, fade: true });
+          bits.add(sparkle(10 + math.random() * 16, col.Lerp(WHITE, 0.5 + math.random() * 0.5), Z + 31), x, 170 + math.random() * 60, (math.random() - 0.5) * 30, -90 - math.random() * 80, { grav: 0, drag: 0.4, life: 2.2, spin: (math.random() - 0.5) * 120, shrink: true, fade: true });
         }
         // Legendaries rain gold coins.
         if (r === 3) {

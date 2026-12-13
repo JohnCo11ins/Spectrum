@@ -19,7 +19,7 @@ import { AnimalRig, Move } from 'shared/rig';
 import { heroStage, pickerStatus } from '../pickerStage';
 import { seasonRoad } from './season';
 import { lobbyStatus } from './lobby';
-import { C, TYPE, body, button, corner, make, plate, popIn, screen, setDisabled, setSelected, sign, stroke, ticket, title, tween, LAYER, MOTION } from './style';
+import { C, TYPE, body, button, calmUi, corner, make, onScreen, plate, popIn, screen, setDisabled, setSelected, sign, stroke, ticket, title, tween, LAYER, MOTION } from './style';
 import { backdrop, badge, bar, closeButton, emptyState, keepScroll, scrollArea, tabBar, toast, toastHome, tooltip } from './kit';
 import { PACKS } from 'shared/store';
 import { drawIcon } from './draw';
@@ -54,6 +54,8 @@ function rarityFrame(f: GuiObject, r: Rarity): void {
     }, s);
     const spin = RunService.RenderStepped.Connect((dt) => {
       if (!g.Parent) return spin.Disconnect();
+      // Nothing to turn while hidden or with calm menus (UI audit A24, A30).
+      if (calmUi() || !onScreen(f)) return;
       g.Rotation = (g.Rotation + dt * (r === 3 ? 120 : 60)) % 360;
     });
   }
@@ -573,6 +575,7 @@ export function startLocker(): void {
       // One size for every slot name, not each scaled to fit (long ones would shrink).
       b.TextScaled = false;
       b.TextSize = 15;
+      b.SetAttribute('Sound', 'tab');
       setSelected(b, s === slot);
       // Something new in it: a red dot.
       if (s !== slot && itemsIn(s).some((it) => owned.has(it.id) && !known.has(it.id))) {

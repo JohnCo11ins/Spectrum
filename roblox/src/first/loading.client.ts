@@ -19,18 +19,10 @@ ReplicatedFirst.RemoveDefaultLoadingScreen();
 const CREAM = Color3.fromRGB(255, 244, 222);
 const SHADOW = Color3.fromRGB(40, 30, 20);
 const FONT = Enum.Font.FredokaOne;
-const TIPS = [
-  'Slide down hills to build speed, then jet off the top.',
-  'Splash weapons hit round corners: aim at their feet.',
-  'Chickens fly highest, pigs slide fastest, cows take the most.',
-  'Hold Tab to see the scoreboard.',
-  'Press H to change your hero and loadout.',
-  'Your settings are in the cog at the top left.',
-  'Run your jetpack dry and it overheats: land to cool it down.',
-  'Stay out of a fight for 5 seconds and you heal by yourself.',
-  'Hold Alt to free the mouse pointer mid-match.',
-  'Pick a weapon in the loadout to see it fire.',
-];
+// The shared tip list (first/tips.ts), read straight from its module: it imports nothing, so it
+// doesn't wait for ReplicatedStorage either (UI audit A23).
+const tipsModule = (script.Parent as Instance).WaitForChild('tips') as ModuleScript;
+const { nextTip } = require(tipsModule) as { nextTip: (last?: string) => string };
 
 function frame(parent: Instance, props: Partial<WritableInstanceProperties<Frame>>): Frame {
   const f = new Instance('Frame');
@@ -176,11 +168,13 @@ const shine = frame(bar, { Size: UDim2.fromScale(0.25, 1), BackgroundColor3: new
 gradient(shine, new ColorSequence(new Color3(1, 1, 1)), 0, new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.3), new NumberSequenceKeypoint(1, 1)]));
 
 // Tips on a dark plate in the house style.
+// What is happening now, under the bar (UI audit E27), so a slow connection still shows progress.
+const stepLabel = text(gui, { Text: 'Loading the map…', AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.802), Size: UDim2.fromScale(0.36, 0.026), Font: Enum.Font.BuilderSansBold, TextStrokeTransparency: 0.4, TextStrokeColor3: INK, TextColor3: CREAM });
 const tipPlate = frame(gui, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.835), Size: UDim2.fromScale(0.56, 0.09), BackgroundColor3: Color3.fromRGB(46, 28, 18), BackgroundTransparency: 0.12 });
 round(tipPlate, 14);
 stroke(tipPlate, HAY, 1.5, 0.5);
 text(tipPlate, { Text: 'TIP', Position: UDim2.fromScale(0.03, 0.12), Size: UDim2.fromScale(0.1, 0.34), TextColor3: HAY, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
-const tip = text(tipPlate, { Text: TIPS[math.random(0, TIPS.size() - 1)], Position: UDim2.fromScale(0.03, 0.48), Size: UDim2.fromScale(0.94, 0.38), Font: Enum.Font.BuilderSansBold, TextStrokeTransparency: 1, TextColor3: CREAM, TextXAlignment: Enum.TextXAlignment.Left });
+const tip = text(tipPlate, { Text: nextTip(), Position: UDim2.fromScale(0.03, 0.48), Size: UDim2.fromScale(0.94, 0.38), Font: Enum.Font.BuilderSansBold, TextStrokeTransparency: 1, TextColor3: CREAM, TextXAlignment: Enum.TextXAlignment.Left });
 
 const started = os.clock();
 let shown = 0.05;
@@ -214,9 +208,11 @@ while (true) {
   const want = loaded ? math.clamp(1 - queue / math.max(queued0, queue + 1), 0.6, 1) : math.clamp(1 - queue / math.max(queued0, queue + 1), 0.05, 0.6);
   shown += (want - shown) * math.min(1, dt * 3);
   bar.Size = UDim2.fromScale(shown, 1);
+  const hudUp = player.FindFirstChild('PlayerGui')?.FindFirstChild('CluckstormHud') !== undefined;
+  stepLabel.Text = !loaded ? (queue > 0 ? `Loading the map… (${queue} left)` : 'Loading the map…') : !hudUp ? 'Meeting the animals…' : 'Opening the barn doors…';
   if (os.clock() - tipAt > 4) {
     tipAt = os.clock();
-    tip.Text = TIPS[math.random(0, TIPS.size() - 1)];
+    tip.Text = nextTip(tip.Text);
   }
   // At least a short look at the art, then go once the game and the HUD are ready.
   const hudReady = player.FindFirstChild('PlayerGui')?.FindFirstChild('CluckstormHud') !== undefined;

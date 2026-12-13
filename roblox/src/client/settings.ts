@@ -279,6 +279,8 @@ export function startSettings(): void {
   const hint = body(panel, { Text: HINT, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 232, 1, -12), Size: new UDim2(1, -260, 0, 22), TextScaled: false, TextSize: 15, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted });
   let hintAt = 0;
   const say = (text: string, color: Color3) => {
+    // A short "no" when something can't be done (UI audit A35).
+    if (color === C.warn || color === C.bad) play('dryFire');
     hint.Text = text;
     hint.TextColor3 = color;
     const at = ++hintAt;
@@ -306,6 +308,7 @@ export function startSettings(): void {
     ic.Position = new UDim2(0, 12, 0.5, 0);
     title(b, { Text: t.upper(), Position: UDim2.fromOffset(46, 0), Size: new UDim2(1, -52, 1, 0), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: b.ZIndex + 1 });
     b.Activated.Connect(() => pickTab(t));
+    b.SetAttribute('Sound', 'tab');
     tabMap.set(t, b);
   });
   // The picked tab is gold: its name and icon turn dark to read on it.

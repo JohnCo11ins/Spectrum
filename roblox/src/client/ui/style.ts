@@ -115,6 +115,8 @@ export const LAYER = {
   ops: 40,
   perfHud: 42,
   rewards: 45,
+  /** The report window: its own layer, above the performance overlay (UI audit E31). */
+  report: 46,
   /** "Are you sure?" questions, above every menu (UI audit B9). */
   confirm: 48,
   photo: 50,
@@ -502,6 +504,20 @@ export function setUiPrefs(size: number, calm: boolean): void {
   uiPrefs.size = size;
   uiPrefs.calm = calm;
   if (changed) for (const f of [...fits]) f();
+}
+
+/**
+ * Whether a thing is drawn at all: it and every frame above it visible, in an enabled screen.
+ * Per-frame work on hidden screens can stop here (UI audit A30).
+ */
+export function onScreen(f: GuiObject): boolean {
+  let o: Instance | undefined = f;
+  while (o) {
+    if (o.IsA('GuiObject') && !o.Visible) return false;
+    if (o.IsA('LayerCollector')) return o.Enabled;
+    o = o.Parent;
+  }
+  return false;
 }
 
 /** Menus should keep still: no bobbing, spinning, sliding or confetti. */
