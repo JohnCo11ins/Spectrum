@@ -36,6 +36,7 @@ const BIND = 'KillCam';
 type Mode = 'off' | 'replay' | 'kill' | 'spectate';
 type View = 'follow' | 'free' | 'top';
 const VIEWS: View[] = ['follow', 'free', 'top'];
+const VIEW_NAME: Record<View, string> = { follow: 'FOLLOW VIEW', free: 'FREE FLY', top: 'TOP-DOWN VIEW' };
 const VIEW_HINT: Record<View, string> = {
   follow: 'Click or tap to watch someone else  ·  F for free fly',
   free: 'WASD to fly, E up, Q down  ·  F for top-down',
@@ -156,13 +157,33 @@ export function startKillCam(): void {
   band.BackgroundColor3 = new Color3(0, 0, 0);
   band.BackgroundTransparency = 0.45;
   band.BorderSizePixel = 0;
-  band.Size = new UDim2(1, 0, 0, 120);
-  band.Position = new UDim2(0, 0, 1, -120);
+  band.Size = new UDim2(1, 0, 0, 134);
+  band.Position = new UDim2(0, 0, 1, -134);
   band.Parent = gui;
   const top = text(band, new UDim2(1, 0, 0, 28), new UDim2(0.5, 0, 0, 14), 22);
   const name = text(band, new UDim2(1, 0, 0, 44), new UDim2(0.5, 0, 0, 40), 40);
-  const hint = text(band, new UDim2(1, 0, 0, 22), new UDim2(0.5, 0, 0, 88), 18);
+  const hint = text(band, new UDim2(1, 0, 0, 22), new UDim2(0.5, 0, 0, 84), 18);
   hint.TextColor3 = Color3.fromRGB(220, 220, 220);
+  // The attacker's health left, as a small bar: the line that helps you next time (UI audit D41).
+  const hpRow = new Instance('Frame');
+  hpRow.BackgroundTransparency = 1;
+  hpRow.AnchorPoint = new Vector2(0.5, 0);
+  hpRow.Position = new UDim2(0.5, 0, 0, 110);
+  hpRow.Size = UDim2.fromOffset(340, 14);
+  hpRow.Visible = false;
+  hpRow.Parent = band;
+  const hpLabel = text(hpRow, UDim2.fromOffset(140, 14), UDim2.fromOffset(70, 0), 14);
+  const hpTrack = new Instance('Frame');
+  hpTrack.BackgroundColor3 = Color3.fromRGB(40, 30, 24);
+  hpTrack.BorderSizePixel = 0;
+  hpTrack.Position = UDim2.fromOffset(146, 2);
+  hpTrack.Size = UDim2.fromOffset(190, 10);
+  hpTrack.Parent = hpRow;
+  new Instance('UICorner', hpTrack).CornerRadius = new UDim(0, 5);
+  const hpFill = new Instance('Frame');
+  hpFill.BorderSizePixel = 0;
+  hpFill.Parent = hpTrack;
+  new Instance('UICorner', hpFill).CornerRadius = new UDim(0, 5);
 
   let mode: Mode = 'off';
   let session = 0;
@@ -186,7 +207,7 @@ export function startKillCam(): void {
     const hp = player.GetAttribute('KnockedOutHealth');
     const bits: string[] = [];
     if (isWeaponId(w)) bits.push(`with the ${WEAPONS[w].displayName}`);
-    if (typeIs(hp, 'number')) bits.push(hp > 0 ? `they had ${hp} health left` : 'they went down too');
+    if (typeIs(hp, 'number') && hp <= 0) bits.push('they went down too');
     return bits.join('  ·  ');
   };
 
@@ -199,6 +220,16 @@ export function startKillCam(): void {
       ? TEAM_COLORS[team]
       : typeIs(color, 'Color3') ? color : new Color3(1, 1, 1);
     hint.Text = sub;
+    // Their health bar, for the knockout itself (not while spectating).
+    const hp = player.GetAttribute('KnockedOutHealth');
+    const max = who.Character?.FindFirstChildOfClass('Humanoid')?.MaxHealth ?? 100;
+    hpRow.Visible = heading.find('KNOCKED OUT')[0] !== undefined && typeIs(hp, 'number') && hp > 0;
+    if (typeIs(hp, 'number')) {
+      const k = math.clamp(hp / math.max(1, max), 0, 1);
+      hpFill.Size = UDim2.fromScale(k, 1);
+      hpFill.BackgroundColor3 = k > 0.6 ? Color3.fromRGB(120, 200, 90) : k > 0.35 ? Color3.fromRGB(240, 190, 70) : Color3.fromRGB(220, 70, 50);
+      hpLabel.Text = `THEIR HEALTH  ${hp}`;
+    }
     gui.Enabled = true;
   };
 
@@ -295,11 +326,13 @@ export function startKillCam(): void {
     }
     if (view === 'free') {
       gui.Enabled = true;
-      top.Text = 'SPECTATING';
+      hpRow.Visible = false;
+      top.Text = `SPECTATING  ·  ${VIEW_NAME.free}`;
       name.Text = 'Free fly';
       name.TextColor3 = new Color3(1, 1, 1);
       hint.Text = VIEW_HINT.free;
-    } else if (watching) show('SPECTATING', watching, VIEW_HINT[view]);
+      // Which view is on, and the key that changes it, said plainly (UI audit D42).
+    } else if (watching) show(`SPECTATING  ·  ${VIEW_NAME[view]}`, watching, VIEW_HINT[view]);
   };
 
   const startSpectating = () => {

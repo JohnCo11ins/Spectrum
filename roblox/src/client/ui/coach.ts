@@ -149,6 +149,8 @@ export class Coach {
     this.head.Text = t.head;
     this.text.Text = t.line;
     this.cap.Visible = t.key !== undefined;
+    // Room for the key cap at the right.
+    this.text.Size = new UDim2(1, t.key !== undefined ? -130 : -32, 0, 30);
     const capText = this.cap.FindFirstChildWhichIsA('TextLabel');
     if (capText && t.key !== undefined) capText.Text = t.key;
     this.tipUntil = os.clock() + 7;
@@ -210,7 +212,10 @@ export class Coach {
 
     // What the card shows.
     let show = false;
-    if (this.coaching() || now < this.doneUntil) this.cap.Visible = false;
+    if (this.coaching() || now < this.doneUntil) {
+      this.cap.Visible = false;
+      this.text.Size = new UDim2(1, -32, 0, 30);
+    }
     if (this.coaching() && live) {
       show = true;
       this.head.Text = `HOW TO PLAY  ${this.step + 1}/${STEPS.size()}`;

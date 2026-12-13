@@ -2,7 +2,7 @@ import { Players, RunService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { matchState, TEAM_NAMES } from 'shared/net';
 import { animalIcon } from './icons';
-import { C, body, make, screen, sign, teamColor, title, tween, LAYER } from './style';
+import { C, body, corner, make, screen, sign, stroke, teamColor, title, tween, LAYER } from './style';
 import { emptyState } from './kit';
 import { everyone } from 'shared/roster';
 import { lobbyStatus } from './lobby';
@@ -30,9 +30,13 @@ function team(parent: Frame, t: number, left: boolean): Frame {
   people.sort((a, b) => (a.GetAttribute('AI') === true ? 1 : 0) < (b.GetAttribute('AI') === true ? 1 : 0));
   const more = people.size() > 8 ? people.size() - 7 : 0;
   if (more > 0) {
+    // The rest as a team-coloured disc the size of the faces, so the row looks finished (UI audit D50).
     const cell = make('Frame', { BackgroundTransparency: 1, LayoutOrder: 99 }, grid);
-    title(cell, { Text: `+${more}`, Size: new UDim2(1, 0, 0, 70), TextColor3: color.Lerp(C.cream, 0.35) });
-    body(cell, { Text: 'more', Position: UDim2.fromOffset(0, 78), Size: new UDim2(1, 0, 0, 22), TextColor3: C.muted });
+    const disc = make('Frame', { BackgroundColor3: color.Lerp(C.dark, 0.45), BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromOffset(70, 70) }, cell);
+    corner(disc, 35);
+    stroke(disc, color, 3);
+    title(disc, { Text: `+${more}`, Size: UDim2.fromScale(1, 1), TextScaled: false, TextSize: 28, TextColor3: C.light });
+    body(cell, { Text: 'MORE', Position: UDim2.fromOffset(0, 78), Size: new UDim2(1, 0, 0, 22), TextScaled: false, TextSize: 16, TextColor3: C.muted });
   }
   people.forEach((p, i) => {
     if (i >= (more > 0 ? 7 : 8)) return;
@@ -41,7 +45,8 @@ function team(parent: Frame, t: number, left: boolean): Frame {
     const icon = animalIcon((a === 'Pig' || a === 'Cow' ? a : 'Chicken') as AnimalId, 70, cell, color);
     icon.AnchorPoint = new Vector2(0.5, 0);
     icon.Position = UDim2.fromScale(0.5, 0);
-    body(cell, { Text: p.DisplayName, Position: UDim2.fromOffset(0, 78), Size: new UDim2(1, 0, 0, 22), TextColor3: C.cream });
+    // Every name one size, cut short with "..." when long (UI audit D49).
+    body(cell, { Text: p.DisplayName, Position: UDim2.fromOffset(0, 78), Size: new UDim2(1, 0, 0, 22), TextColor3: C.cream, TextScaled: false, TextSize: 16, TextTruncate: Enum.TextTruncate.AtEnd });
   });
   // Nobody on this side yet: say so plainly, in the middle (UI audit B29).
   if (people.size() === 0) emptyState(panel, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 110), Size: UDim2.fromOffset(360, 90) }, 'NOBODY YET', 'Animals join this side as the match fills.');

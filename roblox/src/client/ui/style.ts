@@ -333,7 +333,7 @@ export function sunburst(parent: Instance, props: Props<Frame>, color = C.hay, r
 const CONFETTI = [Color3.fromRGB(255, 214, 90), Color3.fromRGB(235, 92, 64), Color3.fromRGB(110, 180, 235), Color3.fromRGB(120, 210, 90), Color3.fromRGB(255, 150, 200), Color3.fromRGB(255, 250, 240)];
 
 /** A burst of confetti that flutters down over `parent` for `seconds`. */
-export function confetti(parent: GuiObject, count = 60, seconds = 6): void {
+export function confetti(parent: GuiObject, count = 60, seconds = 6, z = 40): void {
   for (let i = 0; i < count; i++) {
     const delay = math.random() * seconds * 0.6;
     task.delay(delay, () => {
@@ -342,7 +342,7 @@ export function confetti(parent: GuiObject, count = 60, seconds = 6): void {
       const bit = make('Frame', {
         BackgroundColor3: CONFETTI[math.random(0, CONFETTI.size() - 1)], BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5),
         Position: new UDim2(math.random(), 0, 0, -20), Size: UDim2.fromOffset(w, w * (0.4 + math.random() * 0.4)),
-        Rotation: math.random(0, 360), ZIndex: 40,
+        Rotation: math.random(0, 360), ZIndex: z,
       }, parent);
       corner(bit, 2);
       const fall = 2.5 + math.random() * 2;

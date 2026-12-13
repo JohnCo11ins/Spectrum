@@ -5,7 +5,7 @@ import { isWeaponId, WEAPONS } from 'shared/weapons';
 import { play } from '../sound';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround, weaponSilhouette } from './icons';
-import { C, MOTION, body, button, corner, guiOf, isPhone, make, popIn, sign, slideIn, stroke, teamColor, ticket, title, tween } from './style';
+import { C, MOTION, body, button, corner, guiOf, isPhone, make, plate, popIn, slideIn, stroke, teamColor, ticket, title, tween } from './style';
 import { playerById } from 'shared/roster';
 import { usingPad, keyLabel } from '../binds';
 import { playerSettings } from '../settings';
@@ -75,6 +75,8 @@ export class News {
   // Respawn.
   private readonly respawn: Frame;
   private readonly respawnCount: TextLabel;
+  private readonly respawnFill: Frame;
+  private respawnFrom = 0;
   private readonly respawnTip: TextLabel;
   /** How to reach the menus with a mouse while waiting (the pointer is locked to aiming). */
   private readonly respawnKeys: TextLabel;
@@ -100,19 +102,28 @@ export class News {
     const whole = make('ScreenGui', { Name: 'CluckstormHurt', ResetOnSpawn: false, IgnoreGuiInset: true, ScreenInsets: Enum.ScreenInsets.None, DisplayOrder: 1 }, guiOf(canvas).Parent);
     this.centre = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(1, 1) }, whole);
 
-    this.respawn = sign(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 200), Size: UDim2.fromOffset(420, 250), Visible: false }, 3);
+    // A dark plate at the left, out of the way of the kill cam in the middle and its name band at
+    // the foot (UI audit D38, D39).
+    this.respawn = plate(canvas, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 20, 0.5, -40), Size: UDim2.fromOffset(420, 272), Visible: false }, C.hay);
     title(this.respawn, { Position: UDim2.fromOffset(0, 10), Size: new UDim2(1, 0, 0, 22), Text: 'BACK IN', TextColor3: C.hay });
-    this.respawnCount = title(this.respawn, { Position: UDim2.fromOffset(0, 30), Size: new UDim2(1, 0, 0, 48), Text: '3' });
-    this.respawnTip = body(this.respawn, { Position: UDim2.fromOffset(20, 80), Size: new UDim2(1, -40, 0, 30), TextColor3: C.cream });
+    this.respawnCount = title(this.respawn, { Position: UDim2.fromOffset(0, 30), Size: new UDim2(1, 0, 0, 42), Text: '3' });
+    // Time left as a bar that empties, readable at a glance (UI audit D43).
+    const track = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.2, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 76), Size: UDim2.fromOffset(200, 8) }, this.respawn);
+    corner(track, 4);
+    this.respawnFill = make('Frame', { BackgroundColor3: C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1) }, track);
+    corner(this.respawnFill, 4);
+    this.respawnTip = body(this.respawn, { Position: UDim2.fromOffset(24, 90), Size: new UDim2(1, -40, 0, 30), TextColor3: C.cream });
     // Change loadout while waiting: opens the hero and loadout picker; the new weapons (and any
     // new animal) are yours from the next spawn.
-    this.loadoutButton = button(this.respawn, { Text: 'CHANGE LOADOUT', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 172), Size: UDim2.fromOffset(240, 36) }, C.hay);
+    this.loadoutButton = button(this.respawn, { Text: 'CHANGE LOADOUT', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 186), Size: UDim2.fromOffset(240, 36) }, C.hay);
     this.loadoutButton.Activated.Connect(() => this.onLoadout());
-    this.respawnKeys = body(this.respawn, { Position: UDim2.fromOffset(20, 216), Size: new UDim2(1, -40, 0, 22), TextColor3: C.hay });
+    this.respawnKeys = body(this.respawn, { Position: UDim2.fromOffset(24, 232), Size: new UDim2(1, -40, 0, 22), TextColor3: C.hay });
     ANIMAL_IDS.forEach((id, i) => {
-      const slot = make('TextButton', { BackgroundTransparency: 1, Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, (i - 1) * 84, 0, 112), Size: UDim2.fromOffset(52, 52) }, this.respawn);
+      const slot = make('TextButton', { BackgroundTransparency: 1, Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, (i - 1) * 84, 0, 124), Size: UDim2.fromOffset(52, 52) }, this.respawn);
       const icon = animalIcon(id, 48, slot, C.dark);
       icon.Position = UDim2.fromOffset(2, 2);
+      // Round on the plate, no square corners showing (UI audit D40).
+      setSurround(icon, PILL);
       title(slot, { AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, -6, 1, 4), Size: UDim2.fromOffset(16, 16), Text: `${i + 1}` });
       slot.Activated.Connect(() => this.choose(id));
       this.swaps.set(id, icon);
@@ -367,13 +378,15 @@ export class News {
       const phone = isPhone();
       this.loadoutButton.Text = !phone && (UserInputService.KeyboardEnabled || usingPad()) ? `CHANGE LOADOUT  (${keyLabel('hero')})` : 'CHANGE LOADOUT';
       this.respawnKeys.Text = !phone && UserInputService.MouseEnabled ? `${keyLabel('locker')}: Locker  ·  1, 2, 3: animal` : '';
-      slideIn(this.respawn, 'top');
+      this.respawnFrom = math.max(left, 0.1);
+      slideIn(this.respawn, 'left');
     }
     this.wasDead = show;
     this.waiting = show;
     this.respawn.Visible = show;
     if (show) {
       this.respawnCount.Text = left > 0 ? `${math.ceil(left)}` : 'GO!';
+      this.respawnFill.Size = UDim2.fromScale(math.clamp(left / this.respawnFrom, 0, 1), 1);
       const chosen = player.GetAttribute('Animal');
       for (const [id, icon] of this.swaps) {
         const on = id === chosen;
