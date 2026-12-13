@@ -34,8 +34,8 @@ export function startSaveNote(): void {
   };
   remote('SaveStatus').OnClientEvent.Connect((status: unknown) => {
     const s = status as SaveStatus;
-    if (s === 'saving') show('Saving…', C.creamDark, 4);
-    else if (s === 'saved') show('Progress saved', C.creamDark, 2);
+    if (s === 'saving') show('Saving…', C.muted, 4);
+    else if (s === 'saved') show('Progress saved', C.muted, 2);
     else if (s === 'failed') show("Couldn't save just now. Trying again soon.", C.hay, 8);
     else if (s === 'unloaded') show("Couldn't load your progress. Rejoin to keep what you earn.", C.hay, undefined);
   });

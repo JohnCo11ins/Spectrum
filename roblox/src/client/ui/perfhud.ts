@@ -43,7 +43,7 @@ export function frameStats(): { avg: number; worst: number; fps: number } {
 export function startPerfHud(): void {
   const canvas = screen('PerfHud', LAYER.perfHud);
   const panel = make('Frame', {
-    BackgroundColor3: C.shadow, BackgroundTransparency: 0.15, Size: UDim2.fromOffset(300, 272),
+    BackgroundColor3: C.dark, BackgroundTransparency: 0.15, Size: UDim2.fromOffset(300, 272),
     Position: new UDim2(1, -316, 0, 70), Visible: false,
   }, canvas);
   corner(panel, 10);

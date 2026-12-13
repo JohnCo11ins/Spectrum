@@ -63,7 +63,7 @@ function howToPlay(parent: Instance): void {
       BackgroundTransparency: 1,
       Font: head ? DISPLAY : BODY,
       TextSize: head ? 18 : 15,
-      TextColor3: head ? C.hay : C.ink,
+      TextColor3: head ? C.hay : C.light,
       TextWrapped: true,
       TextXAlignment: Enum.TextXAlignment.Left,
       AutomaticSize: Enum.AutomaticSize.Y,
@@ -156,15 +156,16 @@ function feedbackBox(parent: GuiObject, y: number): void {
   const bug = button(parent, { Text: 'SOMETHING BROKE', Size: UDim2.fromOffset(200, 36), Position: UDim2.fromOffset(0, y + 28) }, C.hay);
   const idea = button(parent, { Text: 'AN IDEA', Size: UDim2.fromOffset(150, 36), Position: UDim2.fromOffset(210, y + 28) }, C.cream);
   const box = make('TextBox', {
-    BackgroundColor3: C.cream, BorderSizePixel: 0, ClearTextOnFocus: false, MultiLine: true, TextWrapped: true,
+    BackgroundColor3: C.pill, BorderSizePixel: 0, ClearTextOnFocus: false, MultiLine: true, TextWrapped: true,
     TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, Font: BODY, TextSize: 16,
-    TextColor3: C.ink, PlaceholderColor3: C.creamDark, PlaceholderText: 'What happened, and where? (a few words is fine)', Text: '',
+    TextColor3: C.light, PlaceholderColor3: Color3.fromRGB(176, 156, 128), PlaceholderText: 'What happened, and where? (a few words is fine)', Text: '',
     Position: UDim2.fromOffset(0, y + 74), Size: UDim2.fromOffset(522, 90),
   }, parent);
   make('UICorner', { CornerRadius: new UDim(0, 8) }, box);
+  make('UIStroke', { Color: C.hay, Thickness: 1.5, Transparency: 0.55, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, box);
   make('UIPadding', { PaddingLeft: new UDim(0, 8), PaddingRight: new UDim(0, 8), PaddingTop: new UDim(0, 6) }, box);
   const send = button(parent, { Text: 'SEND', Size: UDim2.fromOffset(120, 36), Position: UDim2.fromOffset(402, y + 172) }, C.hay);
-  const note = body(parent, { Text: 'Only the people making the game see this.', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(390, 22), Position: UDim2.fromOffset(0, y + 179), TextColor3: C.creamDark });
+  const note = body(parent, { Text: 'Only the people making the game see this.', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(390, 22), Position: UDim2.fromOffset(0, y + 179), TextColor3: C.muted });
   const pick = (k: FeedbackKind) => {
     kind = k;
     bug.BackgroundColor3 = k === 'bug' ? C.hay : C.cream;
@@ -214,7 +215,7 @@ export function startSettings(): void {
   apply(current, false);
 
   const canvas = screen('Settings', LAYER.settings);
-  const cog = button(canvas, { Text: '⚙', Size: UDim2.fromOffset(40, 40), Position: UDim2.fromOffset(10, 10), TextColor3: C.ink }, C.barn);
+  const cog = button(canvas, { Text: '⚙', Size: UDim2.fromOffset(40, 40), Position: UDim2.fromOffset(10, 10), TextColor3: C.light }, C.barn);
   const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(680, 560), Visible: false }, 6);
   title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 36), TextColor3: C.hay });
   const close = button(panel, { Text: 'X', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -12, 0, 12), Size: UDim2.fromOffset(36, 36) }, C.cream);
@@ -223,7 +224,7 @@ export function startSettings(): void {
     BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(24, 110), Size: new UDim2(1, -36, 1, -150),
     CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y, ScrollBarThickness: 6, ScrollBarImageColor3: C.hay,
   }, panel);
-  const hint = body(panel, { Text: 'Saved to your account.', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -10), Size: new UDim2(1, -40, 0, 20), TextColor3: C.creamDark });
+  const hint = body(panel, { Text: 'Saved to your account.', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -10), Size: new UDim2(1, -40, 0, 20), TextColor3: C.muted });
 
   let tab: Tab = 'Controls';
   let listening: BindAction | undefined;
@@ -292,7 +293,7 @@ export function startSettings(): void {
     }
     let y = 0;
     for (const r of rows[tab]) {
-      title(body0, { Text: r.name, TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(280, 26), Position: UDim2.fromOffset(0, y + 6), TextColor3: C.ink });
+      title(body0, { Text: r.name, TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(280, 26), Position: UDim2.fromOffset(0, y + 6), TextColor3: C.light });
       const minus = button(body0, { Text: '‹', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(310, y) }, C.cream);
       const shown = title(body0, { Text: r.value(), Size: UDim2.fromOffset(150, 26), Position: UDim2.fromOffset(354, y + 6) });
       const plus = button(body0, { Text: '›', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(508, y) }, C.cream);

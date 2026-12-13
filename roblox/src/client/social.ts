@@ -35,7 +35,7 @@ export function startSocial(): void {
 
   // ---- quick chat ----------------------------------------------------------------------
   const menu = make('Frame', {
-    BackgroundColor3: C.shadow, BackgroundTransparency: 0.25, AnchorPoint: new Vector2(0, 0.5),
+    BackgroundColor3: C.dark, BackgroundTransparency: 0.25, AnchorPoint: new Vector2(0, 0.5),
     Position: new UDim2(0, 24, 0.5, 0), Size: UDim2.fromOffset(240, 52 + PHRASES.size() * 42), Visible: false,
   }, canvas);
   corner(menu, 14);
@@ -75,7 +75,7 @@ export function startSocial(): void {
     const f = make('Frame', { BackgroundColor3: C.cream, Size: UDim2.fromScale(1, 1) }, b);
     corner(f, 12);
     stroke(f, colorOf(who), 3, 0);
-    make('TextLabel', { BackgroundTransparency: 1, Font: DISPLAY, TextSize: 20, TextColor3: C.shadow, Text: PHRASES[i], Size: UDim2.fromScale(1, 1) }, f);
+    make('TextLabel', { BackgroundTransparency: 1, Font: DISPLAY, TextSize: 20, TextColor3: C.dark, Text: PHRASES[i], Size: UDim2.fromScale(1, 1) }, f);
     b.Parent = gui;
     play('click');
     task.delay(CHAT_SECONDS, () => b.Destroy());
@@ -113,9 +113,9 @@ export function startSocial(): void {
     b.StudsOffsetWorldSpace = new Vector3(0, 2.5, 0);
     const pin = make('Frame', { BackgroundColor3: color, AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromOffset(28, 28), Rotation: 45 }, b);
     corner(pin, 6);
-    stroke(pin, C.ink, 3, 0);
+    stroke(pin, C.light, 3, 0);
     const label = make('TextLabel', {
-      BackgroundTransparency: 1, Font: BODY, TextSize: 15, TextColor3: C.ink, TextStrokeTransparency: 0.3,
+      BackgroundTransparency: 1, Font: BODY, TextSize: 15, TextColor3: C.light, TextStrokeTransparency: 0.3,
       Position: UDim2.fromOffset(0, 36), Size: new UDim2(1, 0, 0, 36), TextYAlignment: Enum.TextYAlignment.Top,
     }, b);
     b.Parent = gui;
@@ -145,13 +145,13 @@ export function startSocial(): void {
 
   // ---- friends in other servers (lobby) -------------------------------------------------
   const friendsBox = make('Frame', {
-    BackgroundColor3: C.shadow, BackgroundTransparency: 0.3, AnchorPoint: new Vector2(1, 0),
+    BackgroundColor3: C.dark, BackgroundTransparency: 0.3, AnchorPoint: new Vector2(1, 0),
     Position: new UDim2(1, -12, 0, 66), Size: UDim2.fromOffset(300, 40), Visible: false,
   }, canvas);
   corner(friendsBox, 12);
   title(friendsBox, { Text: 'FRIENDS PLAYING', Size: new UDim2(1, -20, 0, 26), Position: UDim2.fromOffset(10, 6), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextSize: 18 });
   const rows = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 36), Size: new UDim2(1, 0, 1, -36) }, friendsBox);
-  const note = body(friendsBox, { Text: '', Size: new UDim2(1, -20, 0, 18), Position: new UDim2(0, 10, 1, -22), TextColor3: C.creamDark, TextSize: 13, TextXAlignment: Enum.TextXAlignment.Left });
+  const note = body(friendsBox, { Text: '', Size: new UDim2(1, -20, 0, 18), Position: new UDim2(0, 10, 1, -22), TextColor3: C.muted, TextSize: 13, TextXAlignment: Enum.TextXAlignment.Left });
   interface Online { VisitorId?: number; DisplayName?: string; UserName?: string; PlaceId?: number; GameId?: string }
   let checked = -math.huge;
   let found = 0;
@@ -165,7 +165,7 @@ export function startSocial(): void {
     found = here.size();
     friendsBox.Size = UDim2.fromOffset(300, 64 + here.size() * 44);
     here.forEach((f, i) => {
-      body(rows, { Text: f.DisplayName ?? f.UserName ?? 'Friend', Position: UDim2.fromOffset(12, i * 44 + 8), Size: UDim2.fromOffset(170, 24), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.ink });
+      body(rows, { Text: f.DisplayName ?? f.UserName ?? 'Friend', Position: UDim2.fromOffset(12, i * 44 + 8), Size: UDim2.fromOffset(170, 24), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
       const join = button(rows, { Text: 'JOIN', Position: UDim2.fromOffset(200, i * 44), Size: UDim2.fromOffset(86, 38), TextSize: 16 }, C.good);
       join.Activated.Connect(() => {
         note.Text = 'Joining…';

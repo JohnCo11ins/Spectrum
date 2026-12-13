@@ -381,12 +381,12 @@ function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean
   vgrad(plank, C.cream, C.creamDark);
   stroke(plank, rgb(96, 62, 38), 2);
   const name = grand ? 'Golden Crown' : sack ? (r.sacks! > 1 ? `${r.sacks} Feed Sacks` : 'Feed Sack') : it ? it.name : '';
-  body(plank, { Text: name, Size: new UDim2(1, -8, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: C.shadow });
+  body(plank, { Text: name, Size: new UDim2(1, -8, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: C.dark });
   // Nails.
   for (const nx of [10, cw - 10]) blob(card, nx, 10, 6, 6, rgb(200, 190, 170), 9);
 
   if (got) {
-    const tick = blob(card, cw - 6, 4, 32, 32, C.good, 13);
+    const tick = blob(card, cw - 6, 4, 32, 32, C.reward, 13);
     stroke(tick, C.cream, 3);
     title(tick, { Text: '✓', Size: UDim2.fromScale(0.75, 0.75), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 14 });
   } else if (!nextUp) {
@@ -399,8 +399,8 @@ function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean
   if (nextUp && glow) {
     const arrow = box(layer, x, bottom - ch - 14, 90, 30, C.hay, { AnchorPoint: new Vector2(0.5, 1), ZIndex: 14 });
     corner(arrow, 15);
-    stroke(arrow, C.shadow, 2);
-    title(arrow, { Text: 'NEXT ▼', Size: new UDim2(1, -10, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 15, TextColor3: C.shadow, TextStrokeTransparency: 1 });
+    stroke(arrow, C.dark, 2);
+    title(arrow, { Text: 'NEXT ▼', Size: new UDim2(1, -10, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 15, TextColor3: C.dark, TextStrokeTransparency: 1 });
     live.pulse = { glow, arrow, card, base: bottom, height: ch };
   }
 }
@@ -423,11 +423,11 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
   title(parent, { Text: `STEP ${tier} / ${SEASON_TIERS}`, TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(200, 26), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -4, 0, 2), TextColor3: C.hay });
   const bar = box(parent, 0, 36, 320, 16, C.woodDark, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -4, 0, 38) });
   corner(bar, 8);
-  stroke(bar, C.shadow, 2);
+  stroke(bar, C.dark, 2);
   const fill = box(bar, 0, 0, 0, 16, C.hay, { Size: UDim2.fromScale(math.max(tier / SEASON_TIERS, 0.02), 1) });
   corner(fill, 8);
   vgrad(fill, rgb(255, 236, 140), C.hayDark);
-  for (let i = 1; i < 8; i++) box(bar, 0, 0, 2, 16, C.shadow, { Position: new UDim2(i / 8, -1, 0, 0), BackgroundTransparency: 0.6 });
+  for (let i = 1; i < 8; i++) box(bar, 0, 0, 2, 16, C.dark, { Position: new UDim2(i / 8, -1, 0, 0), BackgroundTransparency: 0.6 });
 
   // The picture: background layers that slide at their own speed, the scrolling road, and a frame on top.
   const view = box(parent, 0, 66, VW, H, rgb(40, 40, 90), { ClipsDescendants: true });
@@ -559,7 +559,7 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
     const stone = blob(scroll, x, roadY(x), d, d, got ? rgb(255, 206, 70) : rgb(170, 160, 150), 7);
     vgrad(stone, got ? rgb(255, 236, 150) : rgb(206, 198, 190), got ? rgb(220, 150, 30) : rgb(120, 112, 106));
     stroke(stone, got ? rgb(150, 90, 20) : rgb(80, 74, 70), 3);
-    title(stone, { Text: `${t}`, Size: UDim2.fromScale(0.7, 0.6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 8, TextColor3: got ? C.shadow : C.cream, TextStrokeTransparency: got ? 1 : 0.4 });
+    title(stone, { Text: `${t}`, Size: UDim2.fromScale(0.7, 0.6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 8, TextColor3: got ? C.dark : C.cream, TextStrokeTransparency: got ? 1 : 0.4 });
     rewardCard(scroll, t, got, t === tier + 1, live);
   }
   // The start gate and the finish barn arch.
@@ -567,8 +567,8 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
     for (const side of [-1, 1]) box(scroll, gx + side * 34, roadY(gx) + 34, 10, 120, rgb(110, 70, 44), { AnchorPoint: new Vector2(0.5, 1), ZIndex: 8 });
     const sign = box(scroll, gx, roadY(gx) - 86, 90, 28, txt === 'FINISH' ? C.hay : C.barn, { AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 9 });
     corner(sign, 6);
-    stroke(sign, C.shadow, 2);
-    title(sign, { Text: txt, Size: new UDim2(1, -8, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: txt === 'FINISH' ? C.shadow : C.cream, TextStrokeTransparency: 1 });
+    stroke(sign, C.dark, 2);
+    title(sign, { Text: txt, Size: new UDim2(1, -8, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: txt === 'FINISH' ? C.dark : C.cream, TextStrokeTransparency: 1 });
   }
 
   // The tractor: it drives in from the left edge of the window and pulls up just short of your step.
@@ -615,11 +615,11 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
   let glide: Tween | undefined;
   const arrow = (side: number) => {
     const b = make('TextButton', {
-      Text: side < 0 ? '◀' : '▶', Font: DISPLAY, TextScaled: true, TextColor3: C.shadow, BackgroundColor3: C.hay, AutoButtonColor: true,
+      Text: side < 0 ? '◀' : '▶', Font: DISPLAY, TextScaled: true, TextColor3: C.dark, BackgroundColor3: C.hay, AutoButtonColor: true,
       Size: UDim2.fromOffset(44, 44), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(side < 0 ? 0 : 1, side * -34, 0, 66 + 150), ZIndex: 31,
     }, parent);
     corner(b, 22);
-    stroke(b, C.shadow, 3);
+    stroke(b, C.dark, 3);
     make('UIPadding', { PaddingTop: new UDim(0, 8), PaddingBottom: new UDim(0, 8), PaddingLeft: new UDim(0, 8), PaddingRight: new UDim(0, 8) }, b);
     b.Activated.Connect(() => {
       aim = math.clamp((aim ?? camX()) + side * STEP * 5, 0, W - VW);

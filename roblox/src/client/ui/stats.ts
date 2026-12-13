@@ -25,7 +25,7 @@ export function statsTab(parent: Frame, v: ProfileView): void {
       Position: UDim2.fromOffset(4 + (i % 4) * 266, 76 + math.floor(i / 4) * 126),
     }, parent);
     corner(f, 12);
-    body(f, { Text: name, Size: new UDim2(1, -20, 0, 20), Position: UDim2.fromOffset(10, 12), TextColor3: C.creamDark, TextSize: 15 });
+    body(f, { Text: name, Size: new UDim2(1, -20, 0, 20), Position: UDim2.fromOffset(10, 12), TextColor3: C.muted, TextSize: 15 });
     title(f, { Text: value, Size: new UDim2(1, -20, 0, 48), Position: UDim2.fromOffset(10, 44), TextColor3: C.hay, TextScaled: true });
   });
 }

@@ -122,14 +122,14 @@ export function startLobby(): void {
   const left = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 64), Size: new UDim2(0, 340, 1, -64) }, root);
   const logo = sign(left, { Size: UDim2.fromOffset(340, 78) }, 2);
   title(logo, { Text: 'CLUCKSTORM', Position: UDim2.fromOffset(16, 8), Size: new UDim2(1, -32, 1, -26), TextColor3: C.hay });
-  body(logo, { Text: 'JETPACK FARMYARD SHOWDOWN', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -6), Size: new UDim2(1, -40, 0, 14), TextColor3: C.creamDark });
+  body(logo, { Text: 'JETPACK FARMYARD SHOWDOWN', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -6), Size: new UDim2(1, -40, 0, 14), TextColor3: C.muted });
 
-  const card = make('Frame', { BackgroundColor3: Color3.fromRGB(28, 18, 12), BackgroundTransparency: 0.25, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 96), Size: UDim2.fromOffset(340, 352) }, left);
+  const card = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 96), Size: UDim2.fromOffset(340, 352) }, left);
   corner(card, 14);
   stroke(card, C.cream, 2, 0.75);
   const inner = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(18, 14), Size: new UDim2(1, -36, 1, -28) }, card);
   heading(inner, 'YOUR HERO', 0, 304);
-  const heroName = title(inner, { Position: UDim2.fromOffset(0, 34), Size: UDim2.fromOffset(304, 40), TextColor3: C.ink, TextXAlignment: Enum.TextXAlignment.Left });
+  const heroName = title(inner, { Position: UDim2.fromOffset(0, 34), Size: UDim2.fromOffset(304, 40), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
   const heroRole = body(inner, { Position: UDim2.fromOffset(0, 76), Size: UDim2.fromOffset(304, 18), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
 
   // One badge per animal: click to switch.
@@ -140,7 +140,7 @@ export function startLobby(): void {
     const b = make('TextButton', { BackgroundColor3: C.cream, BackgroundTransparency: 0.88, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(i * 104, 0), Size: UDim2.fromOffset(96, 80) }, pick);
     corner(b, 12);
     const edge = stroke(b, C.hay, 3, 1);
-    const icon = heroPortrait(id, 58, b, C.shadow);
+    const icon = heroPortrait(id, 58, b, C.dark);
     icon.frame.AnchorPoint = new Vector2(0.5, 0);
     icon.frame.Position = new UDim2(0.5, 0, 0, 2);
     portraits.set(id, icon);
@@ -169,7 +169,7 @@ export function startLobby(): void {
   const fills: Frame[] = [];
   STATS.forEach(([name, color], i) => {
     const y = 196 + i * 22;
-    body(inner, { Text: name, Position: UDim2.fromOffset(0, y), Size: UDim2.fromOffset(80, 14), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left });
+    body(inner, { Text: name, Position: UDim2.fromOffset(0, y), Size: UDim2.fromOffset(80, 14), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
     const bar = make('Frame', { BackgroundColor3: Color3.fromRGB(255, 255, 255), BackgroundTransparency: 0.88, BorderSizePixel: 0, Position: UDim2.fromOffset(84, y + 2), Size: UDim2.fromOffset(220, 10) }, inner);
     corner(bar, 5);
     const fill = make('Frame', { BackgroundColor3: color, BorderSizePixel: 0, Size: UDim2.fromScale(0.5, 1) }, bar);
@@ -178,7 +178,7 @@ export function startLobby(): void {
   });
 
   // The two weapons you carry, and the way into the full picker.
-  body(inner, { Text: 'LOADOUT', Position: UDim2.fromOffset(0, 266), Size: UDim2.fromOffset(80, 14), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left });
+  body(inner, { Text: 'LOADOUT', Position: UDim2.fromOffset(0, 266), Size: UDim2.fromOffset(80, 14), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
   const guns = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 284), Size: UDim2.fromOffset(150, 40) }, inner);
   make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center }, guns);
   const change = button(inner, { Text: 'HERO & LOADOUT', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, 284), Size: UDim2.fromOffset(150, 40) }, C.cream);
@@ -194,7 +194,7 @@ export function startLobby(): void {
     guns.ClearAllChildren();
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center }, guns);
     for (const w of [a, b]) {
-      weaponIcon(w, 40, guns, C.shadow).Name = WEAPONS[w].displayName;
+      weaponIcon(w, 40, guns, C.dark).Name = WEAPONS[w].displayName;
     }
   };
 
@@ -214,7 +214,7 @@ export function startLobby(): void {
 
   // ---- right: what plays next and PLAY ------------------------------------------------------
   const right = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 64), Size: new UDim2(0, 380, 1, -64) }, root);
-  const nextCard = make('Frame', { BackgroundColor3: Color3.fromRGB(28, 18, 12), BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, 532) }, right);
+  const nextCard = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, 532) }, right);
   corner(nextCard, 14);
   stroke(nextCard, C.cream, 2, 0.75);
   const list = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 14), Size: new UDim2(1, -32, 1, -28) }, nextCard);
@@ -243,12 +243,12 @@ export function startLobby(): void {
     for (const m of pl.modes) {
       if (seen.has(m) || seen.size() >= 3) continue;
       seen.add(m);
-      modeIcon(m as ModeId, 36, icons, C.shadow).LayoutOrder = seen.size();
+      modeIcon(m as ModeId, 36, icons, C.dark).LayoutOrder = seen.size();
     }
     // Names share one size (only a name too long for the row shrinks); the lines are all one size.
-    title(row, { Text: pl.name.upper(), Position: UDim2.fromOffset(108, 4), Size: UDim2.fromOffset(178, 22), TextColor3: C.ink, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: true });
+    title(row, { Text: pl.name.upper(), Position: UDim2.fromOffset(108, 4), Size: UDim2.fromOffset(178, 22), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: true });
     make('UITextSizeConstraint', { MaxTextSize: 19 }, row.FindFirstChildOfClass('TextLabel')!);
-    body(row, { Text: pl.blurb, Position: UDim2.fromOffset(108, 26), Size: UDim2.fromOffset(178, 26), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextScaled: false, TextSize: 12, TextWrapped: true });
+    body(row, { Text: pl.blurb, Position: UDim2.fromOffset(108, 26), Size: UDim2.fromOffset(178, 26), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextScaled: false, TextSize: 12, TextWrapped: true });
     const votes = title(row, { Text: '', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -12, 0.5, -8), Size: UDim2.fromOffset(52, 18), TextColor3: C.hay });
     const check = title(row, { Text: 'PICKED', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -10, 0.5, 12), Size: UDim2.fromOffset(60, 12), TextColor3: C.hay, Visible: false, TextStrokeTransparency: 1 });
     row.MouseEnter.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.8 }));
@@ -264,7 +264,7 @@ export function startLobby(): void {
 
   // How good the AI animals that fill empty places are: the server plays the level most pick.
   const skillY = 36 + PLAYLISTS.size() * 60 + 6;
-  body(list, { Text: 'AI ANIMALS', Position: UDim2.fromOffset(0, skillY + 10), Size: UDim2.fromOffset(90, 16), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left });
+  body(list, { Text: 'AI ANIMALS', Position: UDim2.fromOffset(0, skillY + 10), Size: UDim2.fromOffset(90, 16), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
   const skills = new Map<string, [TextButton, UIStroke]>();
   const showSkill = () => {
     const mine = (player.GetAttribute('MyAISkill') as string | undefined) ?? 'normal';
@@ -274,7 +274,7 @@ export function startLobby(): void {
       edge.Transparency = on ? 0 : 1;
       b.BackgroundColor3 = on ? C.hay : C.cream;
       b.BackgroundTransparency = on ? 0.15 : 0.88;
-      b.TextColor3 = on ? C.shadow : C.cream;
+      b.TextColor3 = on ? C.dark : C.cream;
       b.Text = id === playing && id !== mine ? `${id.upper()} ▲` : id.upper();
     }
   };
@@ -300,7 +300,7 @@ export function startLobby(): void {
   const playBox = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: UDim2.fromOffset(380, 150) }, right);
   const nextLine = title(playBox, { Text: '', Position: UDim2.fromOffset(0, 0), Size: UDim2.fromOffset(380, 22), TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Right });
   const play = button(playBox, { Text: 'PLAY', Position: UDim2.fromOffset(0, 28), Size: UDim2.fromOffset(380, 92) });
-  play.TextColor3 = C.shadow;
+  play.TextColor3 = C.dark;
   make('UIGradient', {
     Color: new ColorSequence([
       new ColorSequenceKeypoint(0, Color3.fromRGB(255, 232, 130)),
@@ -316,7 +316,7 @@ export function startLobby(): void {
   const playScale = make('UIScale', {}, play);
   play.MouseEnter.Connect(() => tween(playScale, MOTION.POP, { Scale: 1.04 }));
   play.MouseLeave.Connect(() => tween(playScale, MOTION.POP, { Scale: 1 }));
-  const auto = body(playBox, { Text: '', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(380, 128), Size: UDim2.fromOffset(380, 16), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Right });
+  const auto = body(playBox, { Text: '', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(380, 128), Size: UDim2.fromOffset(380, 16), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Right });
 
   // ---- top right: party ---------------------------------------------------------------
   const party = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 12), Size: UDim2.fromOffset(380, 44) }, root);

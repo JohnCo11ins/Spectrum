@@ -89,7 +89,7 @@ function itemCard(parent: Instance, it: Item, w: number, h: number, owned: boole
   const band = make('Frame', { BackgroundColor3: Color3.fromRGB(36, 22, 14), BackgroundTransparency: 0.1, BorderSizePixel: 0, AnchorPoint: new Vector2(0, 1), Position: UDim2.fromScale(0, 1), Size: new UDim2(1, 0, 0, 28), ZIndex: 4 }, b);
   corner(band, 12);
   make('Frame', { BackgroundColor3: band.BackgroundColor3, BackgroundTransparency: band.BackgroundTransparency, BorderSizePixel: 0, Size: new UDim2(1, 0, 0, 12), ZIndex: 4 }, band);
-  body(band, { Text: it.name, Size: new UDim2(1, -10, 1, -6), Position: UDim2.fromOffset(5, 3), TextColor3: C.ink, ZIndex: 5 });
+  body(band, { Text: it.name, Size: new UDim2(1, -10, 1, -6), Position: UDim2.fromOffset(5, 3), TextColor3: C.light, ZIndex: 5 });
   if (!owned) {
     const lock = make('Frame', { BackgroundColor3: Color3.fromRGB(20, 12, 8), BackgroundTransparency: 0.45, Size: UDim2.fromScale(1, 1), ZIndex: 6 }, b);
     corner(lock, 12);
@@ -280,7 +280,7 @@ function popups(canvas: Frame): void {
       itemIcon(pic, it, 52);
     }
     body(s, { Text: `${earned.size()} rewards earned, all yours to keep.`, Size: new UDim2(1, -40, 0, 24), Position: UDim2.fromOffset(20, 252), ZIndex: 31 });
-    const ok = button(s, { Text: 'NICE!', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -16, 1, -14), Size: UDim2.fromOffset(110, 40), ZIndex: 32 }, C.good);
+    const ok = button(s, { Text: 'NICE!', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -16, 1, -14), Size: UDim2.fromOffset(110, 40), ZIndex: 32 }, C.reward);
     ok.Activated.Connect(() => s.Destroy());
     popIn(s);
   };
@@ -290,10 +290,10 @@ function popups(canvas: Frame): void {
     else if (kind === 'seasonEnd' && typeIs(a, 'number') && typeIs(b, 'number') && typeIs(c, 'table')) seasonEnd(a, b, c as string[]);
     else if (kind === 'pack' && typeIs(a, 'string')) {
       const got = typeIs(b, 'table') ? (b as string[]) : [];
-      toast('THANK YOU!', got.size() > 0 ? `${a}: ${got.size()} new item${got.size() === 1 ? '' : 's'} in your locker` : `${a}: you had everything already`, C.good, got[0] !== undefined ? item(got[0]) : undefined);
+      toast('THANK YOU!', got.size() > 0 ? `${a}: ${got.size()} new item${got.size() === 1 ? '' : 's'} in your locker` : `${a}: you had everything already`, C.reward, got[0] !== undefined ? item(got[0]) : undefined);
     } else if (kind === 'group' && typeIs(a, 'string')) toast('GROUP MEMBER', `${item(a)?.name ?? 'A name card'} unlocked. Thanks for joining!`, C.hayDark, item(a));
-    else if (kind === 'invite' && typeIs(a, 'number')) toast('FRIEND BROUGHT!', `A friend you invited played a match: +${a} feed sack${a === 1 ? '' : 's'}`, C.good);
-    else if (kind === 'challenge' && typeIs(a, 'string')) toast('CHALLENGE DONE', `${a}  +${b} XP`, C.good);
+    else if (kind === 'invite' && typeIs(a, 'number')) toast('FRIEND BROUGHT!', `A friend you invited played a match: +${a} feed sack${a === 1 ? '' : 's'}`, C.reward);
+    else if (kind === 'challenge' && typeIs(a, 'string')) toast('CHALLENGE DONE', `${a}  +${b} XP`, C.reward);
     else if (kind === 'tier' && typeIs(a, 'number')) {
       const it = typeIs(b, 'string') && b !== '' ? item(b) : undefined;
       const sacks = typeIs(c, 'number') ? c : 0;
@@ -336,11 +336,11 @@ function challengeList(parent: Frame, v: ProfileView): void {
     TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(900, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.cream,
   });
   const row = (c: ProfileView['challenges'][number], y: number) => {
-    const t = ticket(parent, { Size: new UDim2(1, -20, 0, 70), Position: UDim2.fromOffset(10, y) }, c.done ? C.good : C.barn);
-    title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.ink, TextStrokeTransparency: 1, Size: new UDim2(1, -200, 0, 28), Position: UDim2.fromOffset(28, 6) });
+    const t = ticket(parent, { Size: new UDim2(1, -20, 0, 70), Position: UDim2.fromOffset(10, y) }, c.done ? C.reward : C.hay);
+    title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light, TextStrokeTransparency: 1, Size: new UDim2(1, -200, 0, 28), Position: UDim2.fromOffset(28, 6) });
     const bar = make('Frame', { BackgroundColor3: Color3.fromRGB(16, 10, 6), BackgroundTransparency: 0.2, BorderSizePixel: 0, Size: new UDim2(1, -200, 0, 18), Position: UDim2.fromOffset(28, 42) }, t);
     corner(bar, 9);
-    const fill = make('Frame', { BackgroundColor3: c.done ? C.good : C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(math.clamp(c.progress / math.max(c.goal, 1), 0, 1), 1) }, bar);
+    const fill = make('Frame', { BackgroundColor3: c.done ? C.reward : C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(math.clamp(c.progress / math.max(c.goal, 1), 0, 1), 1) }, bar);
     corner(fill, 9);
     body(t, { Text: c.done ? 'Done!' : `${math.floor(c.progress)} / ${c.goal}`, Size: UDim2.fromOffset(120, 22), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 40), TextColor3: C.cream });
     title(t, { Text: `+${c.xp} XP`, Size: UDim2.fromOffset(120, 28), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 6), TextColor3: C.hay, TextStrokeTransparency: 1 });
@@ -366,12 +366,12 @@ export function startLocker(): void {
   const rewards = screen('Rewards', LAYER.rewards);
   popups(rewards);
 
-  const open = button(canvas, { Text: 'LOCKER', Size: UDim2.fromOffset(100, 40), Position: UDim2.fromOffset(56, 10), TextColor3: C.ink }, C.wood);
+  const open = button(canvas, { Text: 'LOCKER', Size: UDim2.fromOffset(100, 40), Position: UDim2.fromOffset(56, 10), TextColor3: C.light }, C.wood);
   // Your level, on the button's corner and clear of its lettering (UI audit C14); the button's
   // padding shifts children in, hence the offsets.
   const lvlBadge = make('Frame', { BackgroundColor3: C.hay, Size: UDim2.fromOffset(28, 28), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(1, 16, 0, -8), ZIndex: 3 }, open);
   corner(lvlBadge, 14);
-  stroke(lvlBadge, C.shadow, 2, 0.2);
+  stroke(lvlBadge, C.dark, 2, 0.2);
   const lvlText = title(lvlBadge, { Text: '1', Size: UDim2.fromScale(0.8, 0.8), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 4 });
 
   const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(1120, 640), Visible: false }, 7);
@@ -397,8 +397,8 @@ export function startLocker(): void {
   const xpFill = make('Frame', { BackgroundColor3: C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(0, 1) }, xpBar);
   corner(xpFill, 7);
   const xpText = body(panel, { Text: '', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(100, 16), Position: UDim2.fromOffset(650, 18), TextColor3: C.cream });
-  const sacks = title(panel, { Text: '🌾 × 0', Size: UDim2.fromOffset(110, 30), Position: UDim2.fromOffset(770, 16), TextColor3: C.ink });
-  const openSack = button(panel, { Text: 'OPEN SACK', Size: UDim2.fromOffset(150, 40), Position: UDim2.fromOffset(888, 12) }, C.good);
+  const sacks = title(panel, { Text: '🌾 × 0', Size: UDim2.fromOffset(110, 30), Position: UDim2.fromOffset(770, 16), TextColor3: C.light });
+  const openSack = button(panel, { Text: 'OPEN SACK', Size: UDim2.fromOffset(150, 40), Position: UDim2.fromOffset(888, 12) }, C.reward);
   openSack.Activated.Connect(() => {
     if (view && view.profile.sacks > 0) remote('OpenSack').FireServer();
   });
@@ -407,7 +407,7 @@ export function startLocker(): void {
   // are still printed.
   body(panel, {
     Text: `Sack odds: ${RARITY_NAMES.map((n, i) => `${n} ${RARITY_ODDS[i]}%`).join(' · ')}`,
-    Size: UDim2.fromOffset(300, 14), Position: UDim2.fromOffset(738, 54), TextSize: 12, TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Right,
+    Size: UDim2.fromOffset(300, 14), Position: UDim2.fromOffset(738, 54), TextSize: 12, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Right,
   });
   const content = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 72), Size: new UDim2(1, -40, 1, -92) }, panel);
 
@@ -455,7 +455,7 @@ export function startLocker(): void {
     xpText.Text = `${view.into} / ${view.need} XP`;
     sacks.Text = `🌾 × ${view.profile.sacks}`;
     openSack.AutoButtonColor = view.profile.sacks > 0;
-    openSack.BackgroundColor3 = view.profile.sacks > 0 ? C.good : C.creamDark;
+    openSack.BackgroundColor3 = view.profile.sacks > 0 ? C.reward : C.secondary;
     for (const [t, b] of tabs) b.BackgroundColor3 = t === tab ? C.hay : C.cream;
   };
 

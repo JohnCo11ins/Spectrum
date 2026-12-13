@@ -31,7 +31,7 @@ function team(parent: Frame, t: number, left: boolean): Frame {
   if (more > 0) {
     const cell = make('Frame', { BackgroundTransparency: 1, LayoutOrder: 99 }, grid);
     title(cell, { Text: `+${more}`, Size: new UDim2(1, 0, 0, 70), TextColor3: color.Lerp(C.cream, 0.35) });
-    body(cell, { Text: 'more', Position: UDim2.fromOffset(0, 78), Size: new UDim2(1, 0, 0, 22), TextColor3: C.creamDark });
+    body(cell, { Text: 'more', Position: UDim2.fromOffset(0, 78), Size: new UDim2(1, 0, 0, 22), TextColor3: C.muted });
   }
   people.forEach((p, i) => {
     if (i >= (more > 0 ? 7 : 8)) return;
@@ -42,7 +42,7 @@ function team(parent: Frame, t: number, left: boolean): Frame {
     icon.Position = UDim2.fromScale(0.5, 0);
     body(cell, { Text: p.DisplayName, Position: UDim2.fromOffset(0, 78), Size: new UDim2(1, 0, 0, 22), TextColor3: C.cream });
   });
-  if (people.size() === 0) body(grid, { Text: 'Waiting for animals', Size: UDim2.fromOffset(360, 26), TextColor3: C.creamDark, TextXAlignment: left ? Enum.TextXAlignment.Right : Enum.TextXAlignment.Left });
+  if (people.size() === 0) body(grid, { Text: 'Waiting for animals', Size: UDim2.fromOffset(360, 26), TextColor3: C.muted, TextXAlignment: left ? Enum.TextXAlignment.Right : Enum.TextXAlignment.Left });
   return panel;
 }
 

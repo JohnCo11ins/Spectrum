@@ -74,10 +74,10 @@ export class Picker {
     // Animals: seed packets down the left.
     ANIMAL_IDS.forEach((id, i) => {
       const p = glass('TextButton', this.root, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 30, 0.42, (i - 1) * 116), Size: UDim2.fromOffset(250, 104) });
-      const icon = heroPortrait(id, 76, p, C.shadow);
+      const icon = heroPortrait(id, 76, p, C.dark);
       icon.frame.Position = UDim2.fromOffset(12, 14);
       this.portraits.set(id, icon);
-      title(p, { Text: ANIMALS[id].displayName.upper(), Position: UDim2.fromOffset(100, 30), Size: UDim2.fromOffset(140, 28), TextColor3: C.ink, TextXAlignment: Enum.TextXAlignment.Left });
+      title(p, { Text: ANIMALS[id].displayName.upper(), Position: UDim2.fromOffset(100, 30), Size: UDim2.fromOffset(140, 28), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
       body(p, { Text: ANIMALS[id].role.split(':')[0].upper(), Position: UDim2.fromOffset(100, 60), Size: UDim2.fromOffset(140, 16), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
       title(p, { Name: 'Star', Text: '★ PLAYING', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -10, 0, 4), Size: UDim2.fromOffset(110, 20), TextColor3: C.hay, Visible: false });
       p.Activated.Connect(() => {
@@ -90,7 +90,7 @@ export class Picker {
 
     // The hero's sign on the right.
     const info = glass('Frame', this.root, { AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -30, 0.4, 0), Size: UDim2.fromOffset(340, 290) });
-    this.heroName = title(info, { Position: UDim2.fromOffset(0, 14), Size: new UDim2(1, 0, 0, 40), TextColor3: C.ink });
+    this.heroName = title(info, { Position: UDim2.fromOffset(0, 14), Size: new UDim2(1, 0, 0, 40), TextColor3: C.light });
     this.heroRole = body(info, { Position: UDim2.fromOffset(20, 56), Size: new UDim2(1, -40, 0, 38), TextColor3: C.hay });
     STATS.forEach(([name, color], i) => {
       const y = 104 + i * 32;
@@ -127,9 +127,9 @@ export class Picker {
     for (let i = 0; i < 2; i++) {
       const b = make('TextButton', { BackgroundColor3: C.cream, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(16, 14 + i * 74), Size: UDim2.fromOffset(220, 66) }, strip);
       corner(b, 10);
-      make('UIStroke', { Thickness: 3, Color: C.shadow, Transparency: 0.4, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, b);
+      make('UIStroke', { Thickness: 3, Color: C.dark, Transparency: 0.4, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, b);
       title(b, { Text: `${i + 1}`, Position: UDim2.fromOffset(8, 6), Size: UDim2.fromOffset(18, 20), TextColor3: C.barn, TextStrokeTransparency: 1 });
-      const name = title(b, { Position: UDim2.fromOffset(84, 10), Size: UDim2.fromOffset(128, 46), TextColor3: C.shadow, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
+      const name = title(b, { Position: UDim2.fromOffset(84, 10), Size: UDim2.fromOffset(128, 46), TextColor3: C.dark, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
       b.Activated.Connect(() => (this.editing = i));
       this.slots.push({ button: b, name });
     }
@@ -140,7 +140,7 @@ export class Picker {
       const col = i % 6;
       const row = math.floor(i / 6);
       const chip = make('TextButton', { BackgroundColor3: C.cream, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(250 + col * 123, 10 + row * 52), Size: UDim2.fromOffset(117, 48) }, strip);
-      make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.shadow, Transparency: 0.6, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, chip);
+      make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.dark, Transparency: 0.6, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, chip);
       corner(chip, 14);
       // Each weapon on a little card in its own colour, the name along its foot.
       const card = weaponCard(id, 117, 48, chip, false);
@@ -231,7 +231,7 @@ export class Picker {
       chip.BackgroundColor3 = slot >= 0 ? Color3.fromRGB(255, 226, 140) : C.cream;
       const edge = chip.FindFirstChild('Edge') as UIStroke;
       // Picked: a thick gold edge. The rest: a thin dark one.
-      edge.Color = slot >= 0 ? C.hay : C.shadow;
+      edge.Color = slot >= 0 ? C.hay : C.dark;
       edge.Thickness = slot >= 0 ? 4 : 2;
       edge.Transparency = slot >= 0 ? 0 : 0.5;
     }

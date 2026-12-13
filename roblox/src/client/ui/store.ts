@@ -26,13 +26,13 @@ function buyButton(parent: Instance, id: number, kind: Enum.InfoType, owned: boo
   const b = button(parent, { Text: '…', Size: UDim2.fromOffset(170, 40), Position: at, AnchorPoint: new Vector2(1, 0), TextSize: 18 }, C.good);
   if (owned) {
     b.Text = 'OWNED';
-    b.BackgroundColor3 = C.creamDark;
+    b.BackgroundColor3 = C.secondary;
     b.AutoButtonColor = false;
     return;
   }
   if (id === 0) {
     b.Text = 'COMING SOON';
-    b.BackgroundColor3 = C.creamDark;
+    b.BackgroundColor3 = C.secondary;
     b.AutoButtonColor = false;
     return;
   }
@@ -62,7 +62,7 @@ export function storeTab(parent: Frame, v: ProfileView): void {
     const t = ticket(list, { Size: new UDim2(1, -20, 0, 96), LayoutOrder: order++ }, C.hayDark);
     title(t, { Text: name, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay, TextStrokeTransparency: 1, Size: new UDim2(1, -230, 0, 28), Position: UDim2.fromOffset(28, 6) });
     body(t, { Text: blurb, TextWrapped: true, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.cream, Size: new UDim2(1, -230, 0, 34), Position: UDim2.fromOffset(28, 34) });
-    body(t, { Text: contents, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.creamDark, TextSize: 14, Size: new UDim2(1, -230, 0, 18), Position: UDim2.fromOffset(28, 70) });
+    body(t, { Text: contents, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted, TextSize: 14, Size: new UDim2(1, -230, 0, 18), Position: UDim2.fromOffset(28, 70) });
     return t;
   };
   const names = (ids: string[]) => ids.map((id) => item(id)?.name ?? id).join(', ');

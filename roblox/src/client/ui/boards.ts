@@ -70,7 +70,7 @@ export class Scoreboard {
     this.heading = title(this.panel, { Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 34), TextColor3: C.hay });
     const cols = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(24, 54), Size: new UDim2(1, -48, 0, 20) }, this.panel);
     for (const [text, x, w] of [['PLAYER', 60, 80], ['KO', 392, 34], ['ASSIST', 434, 56], ['FALLS', 500, 48], ['SCORE', 556, 50], ['PING', 616, 44]] as const)
-      title(cols, { Text: text, Position: UDim2.fromOffset(x, 0), Size: UDim2.fromOffset(w, 18), TextColor3: C.creamDark, TextXAlignment: Enum.TextXAlignment.Left });
+      title(cols, { Text: text, Position: UDim2.fromOffset(x, 0), Size: UDim2.fromOffset(w, 18), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
     this.list = make('ScrollingFrame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(24, 78), Size: new UDim2(1, -48, 1, -96), CanvasSize: UDim2.fromScale(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y, ScrollBarThickness: 6, BorderSizePixel: 0 }, this.panel);
     make('UIListLayout', { Padding: new UDim(0, 4), SortOrder: Enum.SortOrder.LayoutOrder }, this.list);
     const open = () => {
@@ -120,7 +120,7 @@ export class Scoreboard {
       let row = this.rows.get(key);
       if (!row) {
         const me = p === player;
-        row = make('Frame', { Name: key, BackgroundColor3: me ? Color3.fromRGB(96, 66, 24) : Color3.fromRGB(46, 30, 20), BackgroundTransparency: 0.1, Size: new UDim2(1, -10, 0, 40), BorderSizePixel: 0 }, this.list);
+        row = make('Frame', { Name: key, BackgroundColor3: me ? Color3.fromRGB(96, 66, 24) : C.pill, BackgroundTransparency: 0.1, Size: new UDim2(1, -10, 0, 40), BorderSizePixel: 0 }, this.list);
         corner(row, 10);
         stroke(row, C.hay, me ? 2 : 1, me ? 0 : 0.7);
         make('Frame', { BackgroundColor3: teams ? teamColor(team) : C.wood, BorderSizePixel: 0, Size: new UDim2(0, 6, 1, -8), Position: UDim2.fromOffset(4, 4) }, row);
@@ -128,7 +128,7 @@ export class Scoreboard {
         corner(pic, 16);
         // AI animals have no Roblox avatar: a tag in its place.
         if (p.GetAttribute('AI') === true) title(pic, { Text: 'AI', Size: UDim2.fromScale(1, 1), TextColor3: C.hay, TextStrokeTransparency: 1, TextSize: 14, TextScaled: false });
-        const icon = animalIcon(animalOf(p), 32, row, C.shadow);
+        const icon = animalIcon(animalOf(p), 32, row, C.dark);
         icon.Position = UDim2.fromOffset(50, 4);
         // The player's card as a banner behind their name.
         const card = cardFrame(row, typeIs(cardId, 'string') ? cardId : undefined, { Position: UDim2.fromOffset(86, 4), Size: UDim2.fromOffset(236, 32) });
@@ -136,10 +136,10 @@ export class Scoreboard {
         title(row, { Text: `${p.GetAttribute('VIP') === true ? '★ ' : ''}${p.DisplayName}`, Position: UDim2.fromOffset(94, 9), Size: UDim2.fromOffset(222, 22), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
         body(row, { Name: 'Down', Text: 'down', Position: UDim2.fromOffset(328, 12), Size: UDim2.fromOffset(60, 16), TextColor3: C.bad });
         for (const [name, x] of [['KO', 392], ['Assists', 434], ['Falls', 500], ['Score', 556], ['Ping', 616]] as const)
-          title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(54, 24), TextColor3: C.ink, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
+          title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(54, 24), TextColor3: C.light, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
         // Report or block another real player (launch phase 9, item 179).
         if (!me && p.GetAttribute('AI') !== true) {
-          const flag = button(row, { Text: '⚑', Position: UDim2.fromOffset(634, 8), Size: UDim2.fromOffset(24, 24), TextSize: 14, ZIndex: 4 }, C.creamDark);
+          const flag = button(row, { Text: '⚑', Position: UDim2.fromOffset(634, 8), Size: UDim2.fromOffset(24, 24), TextSize: 14, ZIndex: 4 }, C.secondary);
           flag.Activated.Connect(() => openReport(p));
         }
         this.rows.set(key, row);
@@ -154,7 +154,7 @@ export class Scoreboard {
       const ping = p.GetAttribute('Ping');
       const pingLabel = row.FindFirstChild('Ping') as TextLabel;
       pingLabel.Text = p.GetAttribute('AI') === true ? '-' : typeIs(ping, 'number') ? `${ping}` : '...';
-      pingLabel.TextColor3 = typeIs(ping, 'number') && ping > 200 ? C.bad : C.ink;
+      pingLabel.TextColor3 = typeIs(ping, 'number') && ping > 200 ? C.bad : C.light;
     });
     for (const [key, row] of this.rows) {
       if (keep.has(key)) continue;
@@ -168,7 +168,7 @@ export class Scoreboard {
 const COL = 190;
 const SIDE_W = 300;
 /** The middle of a house plate's dark glass, behind round badges on it. */
-const PLATE_MID = Color3.fromRGB(46, 30, 20);
+const PLATE_MID = C.pill;
 
 export class EndScreen {
   private readonly root: Frame;
@@ -209,8 +209,8 @@ export class EndScreen {
     cells.forEach(([name, value], i) => {
       const x = 22 + (i % 3) * cw;
       const y = 40 + math.floor(i / 3) * 70;
-      const v = title(t, { Text: value, Position: UDim2.fromOffset(x, y), Size: UDim2.fromOffset(cw - 6, 36), TextColor3: name === 'XP' ? C.hay : C.ink, ZIndex: 6 });
-      body(t, { Text: name, Position: UDim2.fromOffset(x, y + 36), Size: UDim2.fromOffset(cw - 6, 16), TextColor3: C.creamDark, ZIndex: 6 });
+      const v = title(t, { Text: value, Position: UDim2.fromOffset(x, y), Size: UDim2.fromOffset(cw - 6, 36), TextColor3: name === 'XP' ? C.hay : C.light, ZIndex: 6 });
+      body(t, { Text: name, Position: UDim2.fromOffset(x, y + 36), Size: UDim2.fromOffset(cw - 6, 16), TextColor3: C.muted, ZIndex: 6 });
       if (name === 'XP') this.xpLabel = v;
     });
     task.delay(0.5, () => t.Parent && slideIn(t, 'right'));
@@ -280,13 +280,13 @@ export class EndScreen {
       stroke(block, C.cream, 3, 0.1);
       const gloss = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.7, BorderSizePixel: 0, Size: new UDim2(1, -16, 0, 10), Position: UDim2.fromOffset(8, 6), ZIndex: 5 }, block);
       corner(gloss, 5);
-      title(block, { Text: `${rank + 1}`, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -8), Size: UDim2.fromOffset(80, math.min(76, h - 44)), TextColor3: C.ink, TextStrokeColor3: lo.Lerp(new Color3(0, 0, 0), 0.5), TextStrokeTransparency: 0, ZIndex: 6 });
+      title(block, { Text: `${rank + 1}`, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -8), Size: UDim2.fromOffset(80, math.min(76, h - 44)), TextColor3: C.light, TextStrokeColor3: lo.Lerp(new Color3(0, 0, 0), 0.5), TextStrokeTransparency: 0, ZIndex: 6 });
       task.delay(rank === 2 ? 0.2 : rank === 1 ? 0.45 : 0.7, () => tween(block, new TweenInfo(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size: UDim2.fromOffset(COL - 14, h) }));
       if (!p) return;
       // The score on a dark pill at the pedestal's top.
       const score = numAttr(p, 'Score') > 0 ? `${numAttr(p, 'Knockouts')} KO · ${numAttr(p, 'Score')} pts` : `${numAttr(p, 'Knockouts')} KO`;
       const pill = plate(block, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 20), Size: UDim2.fromOffset(COL - 40, 26), ZIndex: 6 }, undefined);
-      body(pill, { Text: score, Size: new UDim2(1, -12, 1, -6), Position: UDim2.fromOffset(6, 3), TextColor3: C.ink, ZIndex: 7 });
+      body(pill, { Text: score, Size: new UDim2(1, -12, 1, -6), Position: UDim2.fromOffset(6, 3), TextColor3: C.light, ZIndex: 7 });
       // The animal as a live portrait in a medallion, its name beneath.
       const size = rank === 0 ? 124 : 96;
       const m = medallion(animalOf(p), size, podium, rank === 0 ? C.hay : hi);
@@ -295,7 +295,7 @@ export class EndScreen {
       m.frame.Position = new UDim2(0, x, 1, -h - 44);
       m.frame.ZIndex = 5;
       m.frame.Visible = false;
-      title(podium, { Text: p.DisplayName, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), TextColor3: rank === 0 ? C.hay : C.ink, ZIndex: 6 });
+      title(podium, { Text: p.DisplayName, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), TextColor3: rank === 0 ? C.hay : C.light, ZIndex: 6 });
       task.delay(rank === 2 ? 0.6 : rank === 1 ? 0.85 : 1.15, () => {
         if (!m.frame.Parent) return;
         m.frame.Visible = true;
@@ -331,7 +331,7 @@ export class EndScreen {
       ic.ZIndex = 6;
       setSurround(ic, PLATE_MID);
       title(t, { Text: name, Position: UDim2.fromOffset(76, 8), Size: UDim2.fromOffset(SIDE_W - 90, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
-      body(t, { Text: who ? `${who.DisplayName}  ·  ${n} ${unit}` : 'Nobody this time', Position: UDim2.fromOffset(76, 32), Size: UDim2.fromOffset(SIDE_W - 90, 22), TextColor3: C.ink, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
+      body(t, { Text: who ? `${who.DisplayName}  ·  ${n} ${unit}` : 'Nobody this time', Position: UDim2.fromOffset(76, 32), Size: UDim2.fromOffset(SIDE_W - 90, 22), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
       task.delay(0.5 + i * 0.2, () => t.Parent && slideIn(t, 'left'));
     });
     // Narrow screens (phones): the side panels would cover the podium, so the awards step aside.

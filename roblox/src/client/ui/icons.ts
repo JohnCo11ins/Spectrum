@@ -123,8 +123,8 @@ function glyphModel(id: GlyphId): Model {
       break;
     case 'clock':
       part(m, { Shape: Enum.PartType.Cylinder, Size: new Vector3(0.3, 2, 2), CFrame: CFrame.Angles(0, math.pi / 2, 0), Color: C.cream });
-      part(m, { Size: new Vector3(0.12, 0.75, 0.1), CFrame: new CFrame(0, 0.3, -0.2), Color: C.shadow });
-      part(m, { Size: new Vector3(0.55, 0.12, 0.1), CFrame: new CFrame(0.22, 0, -0.2), Color: C.shadow });
+      part(m, { Size: new Vector3(0.12, 0.75, 0.1), CFrame: new CFrame(0, 0.3, -0.2), Color: C.dark });
+      part(m, { Size: new Vector3(0.55, 0.12, 0.1), CFrame: new CFrame(0.22, 0, -0.2), Color: C.dark });
       break;
     case 'boot':
       part(m, { Size: new Vector3(0.8, 1.6, 0.8), CFrame: new CFrame(-0.2, 0.2, 0), Color: C.wood });

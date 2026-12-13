@@ -34,7 +34,7 @@ export function startPhoto(): void {
   const gui = guiOf(canvas);
   gui.Enabled = false;
   const hint = make('Frame', {
-    BackgroundColor3: C.shadow, BackgroundTransparency: 0.35, AnchorPoint: new Vector2(0.5, 1),
+    BackgroundColor3: C.dark, BackgroundTransparency: 0.35, AnchorPoint: new Vector2(0.5, 1),
     Position: new UDim2(0.5, 0, 1, -24), Size: UDim2.fromOffset(860, 66),
   }, canvas);
   corner(hint, 14);
@@ -69,7 +69,7 @@ export function startPhoto(): void {
   corner(plate, 12);
   make('TextLabel', {
     BackgroundTransparency: 1, Font: DISPLAY, TextSize: 34, TextColor3: C.barn, Text: 'CLUCKSTORM', ZIndex: 4,
-    Size: UDim2.fromScale(1, 1), TextStrokeColor3: C.shadow, TextStrokeTransparency: 0.6,
+    Size: UDim2.fromScale(1, 1), TextStrokeColor3: C.dark, TextStrokeTransparency: 0.6,
   }, plate);
   const frameBtn = button(hint, { Text: 'FRAME', Size: UDim2.fromOffset(104, 30), Position: new UDim2(1, -452, 0, 4), TextSize: 15 }, C.cream);
   const toggleFrame = () => {

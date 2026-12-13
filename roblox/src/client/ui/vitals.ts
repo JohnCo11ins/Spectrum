@@ -53,7 +53,7 @@ function pip(parent: Instance, shape: PipShape, color: Color3, order: number): F
   const size = shape === 'kernel' ? new Vector2(10, 12) : shape === 'long' ? new Vector2(7, 18) : shape === 'bale' ? new Vector2(16, 12) : shape === 'round' ? new Vector2(13, 13) : shape === 'drop' ? new Vector2(10, 14) : new Vector2(12, 16);
   const f = make('Frame', { Size: UDim2.fromOffset(size.X, size.Y), BackgroundColor3: color, BorderSizePixel: 0, LayoutOrder: order }, parent);
   corner(f, shape === 'bale' || shape === 'kernel' ? 3 : 99);
-  stroke(f, C.shadow, 1.5, 0.2);
+  stroke(f, C.dark, 1.5, 0.2);
   return f;
 }
 
@@ -133,10 +133,10 @@ export class Vitals {
     // gauge further right, so nothing ever covers the face.
     this.root = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 18, 1, -14), Size: UDim2.fromOffset(370, 140) }, canvas);
     const centre = new Vector2(SOCKET / 2, 140 - SOCKET / 2);
-    this.socket = make('Frame', { Size: UDim2.fromOffset(SOCKET, SOCKET), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(centre.X, centre.Y), BackgroundColor3: C.shadow, BorderSizePixel: 0 }, this.root);
+    this.socket = make('Frame', { Size: UDim2.fromOffset(SOCKET, SOCKET), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(centre.X, centre.Y), BackgroundColor3: C.dark, BorderSizePixel: 0 }, this.root);
     corner(this.socket, SOCKET);
     this.socketRim = stroke(this.socket, C.cream, 3, 0.1);
-    make('UIGradient', { Color: new ColorSequence(Color3.fromRGB(70, 52, 38), C.shadow), Rotation: 90 }, this.socket);
+    make('UIGradient', { Color: new ColorSequence(Color3.fromRGB(70, 52, 38), C.dark), Rotation: 90 }, this.socket);
     this.badge = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(FACE, FACE), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 2 }, this.socket);
     // A red flash over the face when hit.
     this.hurtFlash = make('Frame', { BackgroundColor3: C.bad, BackgroundTransparency: 1, Size: UDim2.fromOffset(FACE, FACE), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), BorderSizePixel: 0, ZIndex: 6 }, this.socket);
@@ -155,14 +155,14 @@ export class Vitals {
     }
     // The number, with a small label over it.
     const x = SOCKET + 10;
-    title(this.root, { Position: UDim2.fromOffset(x + 2, 24), Size: UDim2.fromOffset(80, 16), Text: 'HEALTH', TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.creamDark });
+    title(this.root, { Position: UDim2.fromOffset(x + 2, 24), Size: UDim2.fromOffset(80, 16), Text: 'HEALTH', TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted });
     this.hpText = title(this.root, { Position: UDim2.fromOffset(x, 38), Size: UDim2.fromOffset(96, 46), TextXAlignment: Enum.TextXAlignment.Left, Text: '100' });
     this.healMark = title(this.root, { Position: UDim2.fromOffset(x + 98, 44), Size: UDim2.fromOffset(26, 32), Text: '+', TextColor3: C.good, Visible: false });
 
     // Jet fuel: the jetpack on the left, a glossy capsule that drains back into it.
-    this.jetIcon = glyphIcon('jetpack', 34, this.root, C.shadow);
+    this.jetIcon = glyphIcon('jetpack', 34, this.root, C.dark);
     this.jetIcon.Position = UDim2.fromOffset(x - 4, 92);
-    const back = make('Frame', { Position: UDim2.fromOffset(x + 26, 100), Size: UDim2.fromOffset(176, 18), BackgroundColor3: C.shadow, BackgroundTransparency: 0.15, BorderSizePixel: 0 }, this.root);
+    const back = make('Frame', { Position: UDim2.fromOffset(x + 26, 100), Size: UDim2.fromOffset(176, 18), BackgroundColor3: C.dark, BackgroundTransparency: 0.15, BorderSizePixel: 0 }, this.root);
     corner(back, 9);
     stroke(back, C.cream, 2, 0.2);
     this.jetFill = make('Frame', { Size: UDim2.fromScale(1, 1), BackgroundColor3: C.warn, BorderSizePixel: 0 }, back);
@@ -182,10 +182,10 @@ export class Vitals {
     const frame = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 6 }, this.cardHolder);
     corner(frame, 14);
     stroke(frame, C.cream, 3, 0.05);
-    const band = make('Frame', { BackgroundColor3: C.shadow, BackgroundTransparency: 0.25, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: new UDim2(1, 0, 0, 24), BorderSizePixel: 0, ZIndex: 4 }, this.cardHolder);
+    const band = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.25, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: new UDim2(1, 0, 0, 24), BorderSizePixel: 0, ZIndex: 4 }, this.cardHolder);
     corner(band, 14);
     // Square off the band's top corners so it reads as a strip across the card's foot.
-    make('Frame', { BackgroundColor3: C.shadow, BackgroundTransparency: 0.25, Size: new UDim2(1, 0, 0, 12), BorderSizePixel: 0, ZIndex: 4 }, band);
+    make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.25, Size: new UDim2(1, 0, 0, 12), BorderSizePixel: 0, ZIndex: 4 }, band);
     this.weaponName = title(band, { Position: UDim2.fromOffset(10, 2), Size: new UDim2(1, -20, 1, -4), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 5 });
     this.reloadBar = make('Frame', { AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: new UDim2(0, 0, 0, 5), BackgroundColor3: C.hay, BorderSizePixel: 0, Visible: false, ZIndex: 6 }, band);
     corner(this.reloadBar, 3);
@@ -196,7 +196,7 @@ export class Vitals {
     this.pipRow = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, left, 0, 8), Size: UDim2.fromOffset(200, 20) }, this.ammoRoot);
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 3), SortOrder: Enum.SortOrder.LayoutOrder }, this.pipRow);
     this.count = title(this.ammoRoot, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, left - 44, 0, 30), Size: UDim2.fromOffset(110, 56), TextXAlignment: Enum.TextXAlignment.Right });
-    this.countOf = title(this.ammoRoot, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, left, 0, 50), Size: UDim2.fromOffset(42, 30), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.creamDark });
+    this.countOf = title(this.ammoRoot, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, left, 0, 50), Size: UDim2.fromOffset(42, 30), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted });
     this.hint = title(this.ammoRoot, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, left, 0, 88), Size: UDim2.fromOffset(160, 18), TextColor3: C.warn, Text: 'R to reload', Visible: false, TextXAlignment: Enum.TextXAlignment.Right });
     this.slotRow = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, 0, 1, 0), Size: UDim2.fromOffset(CARD_W, 34) }, this.ammoRoot);
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6) }, this.slotRow);
@@ -204,7 +204,7 @@ export class Vitals {
     // Speed gauge, right of the health number: it fades and slides in when you go fast. A ring of
     // segments fills from sky blue through hay to red, the number big in the middle.
     this.speedo = make('CanvasGroup', { BackgroundTransparency: 1, Position: UDim2.fromOffset(SOCKET + 118, 0), Size: UDim2.fromOffset(GAUGE, GAUGE), GroupTransparency: 1, Visible: false }, this.root);
-    const dial = make('Frame', { BackgroundColor3: C.shadow, BackgroundTransparency: 0.12, Size: UDim2.fromScale(1, 1), BorderSizePixel: 0 }, this.speedo);
+    const dial = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.12, Size: UDim2.fromScale(1, 1), BorderSizePixel: 0 }, this.speedo);
     corner(dial, GAUGE);
     stroke(dial, C.cream, 2, 0.25);
     const gr = GAUGE / 2 - 9;
@@ -219,7 +219,7 @@ export class Vitals {
       this.speedSegs.push(seg);
     }
     this.speedText = title(this.speedo, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.46), Size: UDim2.fromOffset(58, 30), Text: '0' });
-    title(this.speedo, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.64), Size: UDim2.fromOffset(44, 12), Text: 'SPEED', TextColor3: C.creamDark });
+    title(this.speedo, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.64), Size: UDim2.fromOffset(44, 12), Text: 'SPEED', TextColor3: C.muted });
   }
 
   step(ctx: HudContext): void {
@@ -246,7 +246,7 @@ export class Vitals {
     const color = hp > 0.6 ? C.good : hp > 0.35 ? C.hay : C.bad;
     this.segs.forEach((s, i) => {
       const on = math.clamp(lit - i, 0, 1);
-      s.BackgroundColor3 = on > 0 ? color.Lerp(C.ink, beat * 0.3) : Color3.fromRGB(90, 70, 55);
+      s.BackgroundColor3 = on > 0 ? color.Lerp(C.light, beat * 0.3) : Color3.fromRGB(90, 70, 55);
       s.BackgroundTransparency = on > 0 ? 1 - (0.35 + on * 0.65) : 0.2;
     });
     // Low health: the rim glows red with the heartbeat.
@@ -259,7 +259,7 @@ export class Vitals {
     const healing = hp > 0 && hp < 1 && idle >= RECOVER_DELAY;
     this.healMark.Visible = healing;
     if (healing) this.healMark.TextTransparency = 0.15 + ((math.sin(os.clock() * 5) + 1) / 2) * 0.4;
-    this.hpText.TextColor3 = low ? C.bad.Lerp(C.ink, beat * 0.4) : C.ink;
+    this.hpText.TextColor3 = low ? C.bad.Lerp(C.light, beat * 0.4) : C.light;
 
     const fuel = math.clamp(moveStatus.energy / math.max(1, moveStatus.maxEnergy), 0, 1);
     this.jetFill.Size = UDim2.fromScale(fuel, 1);
@@ -293,7 +293,7 @@ export class Vitals {
       this.slotRow.GetChildren().forEach((c) => c.IsA('Frame') && c.Destroy());
       weaponStatus.slots.forEach((id) => {
         const on = id === w.id;
-        const s = weaponIcon(id, on ? 34 : 28, this.slotRow, on ? C.hay : C.shadow);
+        const s = weaponIcon(id, on ? 34 : 28, this.slotRow, on ? C.hay : C.dark);
         if (!on) s.BackgroundTransparency = 0.25;
       });
     }
@@ -336,7 +336,7 @@ export class Vitals {
     this.count.Font = DISPLAY;
     const lowAmmo = !reloading && left <= math.max(1, math.floor(w.magazine / 4));
     const beat = lowAmmo ? (math.sin(os.clock() * (left === 0 ? 10 : 6)) + 1) / 2 : 0;
-    this.count.TextColor3 = lowAmmo ? (left === 0 ? C.bad : C.warn).Lerp(C.ink, beat * 0.35) : C.ink;
+    this.count.TextColor3 = lowAmmo ? (left === 0 ? C.bad : C.warn).Lerp(C.light, beat * 0.35) : C.light;
     this.hint.Visible = lowAmmo && ctx.alive;
   }
 
@@ -355,7 +355,7 @@ export class Vitals {
       s.BackgroundTransparency = on > 0 ? 1 - (0.3 + on * 0.7) : 0.82;
     });
     this.speedText.Text = `${math.floor(moveStatus.speed)}`;
-    this.speedText.TextColor3 = k > 0.75 ? C.bad.Lerp(C.ink, 0.3) : C.ink;
+    this.speedText.TextColor3 = k > 0.75 ? C.bad.Lerp(C.light, 0.3) : C.light;
   }
 
 }

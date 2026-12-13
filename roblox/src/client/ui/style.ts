@@ -1,34 +1,34 @@
 import { Players, TweenService } from '@rbxts/services';
 
 /**
- * Cluckstorm's UI style guide (plan 9.01, 9.03), as code so every screen follows it.
+ * Cluckstorm's UI style guide, as code so every screen follows it (rewritten for the UI audit,
+ * phase 2).
  *
- * Shapes: three farm things, each with a job.
- * - Wood sign: painted planks with a cream border and nail heads. Anything that names or
- *   frames: panels, the scoreboard, menus, the end-of-round podium.
- * - Ticket: a cream fair ticket with notched ends. Small bits of news: kill feed lines,
- *   banners, awards.
- * - Seed packet: a tall card with a coloured band on top. Things to choose: animals, weapons,
- *   modes and playlists.
+ * Panels: one house style. Every panel is warm dark glass with a thin gold rim and a faint
+ * highlight along its top: plate() for small ones (it adds a glowing accent bar down the left),
+ * sign() for big ones (menus, the scoreboard, the score sign), glass() for see-through ones over
+ * the 3D hero stage. Nothing is a white or cream box.
  *
- * Type: two fonts. DISPLAY (Fredoka One) for names, numbers and headings, always with a dark
- * outline in the world; BODY (Builder Sans) for sentences, tips and descriptions.
+ * Text: light on dark, always. C.light for main text, C.muted for secondary lines, C.hay for
+ * headings and highlights. C.dark is only for lettering on gold or other bright fills. Sizes
+ * come from TYPE; body text never drops under TYPE.min, and titles on a panel lose the dark
+ * outline they wear over the 3D world.
  *
- * Colour: barn red, cream, wood brown and hay gold make the frame; team colours (see
- * teamColor, which follows the colourblind setting) mark sides; GOOD, WARN and BAD are kept for
- * health, ammo and danger and nothing else.
+ * Fonts: DISPLAY (Fredoka One) for names, numbers and headings; Builder Sans for sentences, in
+ * medium weight (BODY_FACE) so paragraphs read lightly.
  *
- * Icons (ui/icons.ts): small 3D models in a round badge, lit the same way, so weapons and
- * animals look like the real thing. One badge size per place: 28 in feeds, 44 in the HUD, 96
- * in menus.
+ * Colour: barn red, wood brown and hay gold make the frame; team colours (teamColor, which
+ * follows the colour-blind setting) mark sides; C.good, C.warn and C.bad are kept for health,
+ * ammo and danger; C.reward is for things you earn.
  *
- * Motion: one set of timings. Panels slide in from the edge they live on (SLIDE), small things
- * pop with a little overshoot (POP), and anything leaving fades (FADE). Nothing on screen
- * moves for longer than half a second.
+ * Shape and motion: RADIUS for corners, RIM for edges, Z for layers inside a screen and LAYER
+ * for screens, MOTION for timings.
  */
 
 export const DISPLAY = Enum.Font.FredokaOne;
 export const BODY = Enum.Font.BuilderSansBold;
+/** Builder Sans in medium weight, for sentences (UI audit A8). */
+export const BODY_FACE = new Font('rbxasset://fonts/families/BuilderSans.json', Enum.FontWeight.Medium);
 
 export const C = {
   barn: Color3.fromRGB(150, 48, 38),
@@ -37,22 +37,59 @@ export const C = {
   woodDark: Color3.fromRGB(70, 44, 28),
   cream: Color3.fromRGB(255, 244, 222),
   creamDark: Color3.fromRGB(226, 206, 170),
-  ink: Color3.fromRGB(255, 250, 240),
-  shadow: Color3.fromRGB(40, 30, 20),
+  /** Main text on dark panels (was called `ink`). */
+  light: Color3.fromRGB(255, 250, 240),
+  /** Secondary text on dark panels: brighter than creamDark so it stays readable (UI audit A27). */
+  muted: Color3.fromRGB(236, 222, 196),
+  /** Lettering on gold and other bright fills, and outlines (was called `shadow`). */
+  dark: Color3.fromRGB(40, 30, 20),
   hay: Color3.fromRGB(255, 214, 90),
   hayDark: Color3.fromRGB(200, 150, 40),
   good: Color3.fromRGB(120, 210, 90),
   warn: Color3.fromRGB(255, 170, 60),
   bad: Color3.fromRGB(235, 80, 60),
   sky: Color3.fromRGB(110, 180, 235),
+  /** Things you earn: sacks, rewards, finished challenges (UI audit A5). */
+  reward: Color3.fromRGB(80, 200, 175),
+  /** The house panel's dark glass, top to bottom, and a quiet button (UI audit A32). */
+  panelTop: Color3.fromRGB(62, 40, 27),
+  panelBottom: Color3.fromRGB(30, 19, 12),
+  /** A dark pill on a panel or over the world (feed lines, tags). */
+  pill: Color3.fromRGB(46, 30, 20),
+  secondary: Color3.fromRGB(70, 46, 30),
 };
 
 /** A quiet button's warm dark glass (see button()). */
-const SECONDARY = Color3.fromRGB(70, 46, 30);
+const SECONDARY = C.secondary;
 
 /** The house panel's warm dark glass, top to bottom (see plate()). */
-const PLATE_TOP = Color3.fromRGB(62, 40, 27);
-const PLATE_BOTTOM = Color3.fromRGB(30, 19, 12);
+const PLATE_TOP = C.panelTop;
+const PLATE_BOTTOM = C.panelBottom;
+
+/** Text sizes in design pixels (UI audit A10). */
+export const TYPE = {
+  hero: 48,
+  title: 32,
+  heading: 24,
+  sub: 19,
+  body: 16,
+  small: 14,
+  /** Nothing smaller than this (UI audit A11). */
+  min: 12,
+} as const;
+
+/** Corner radii (UI audit A17). */
+export const RADIUS = { small: 6, medium: 10, large: 14, round: 9999 } as const;
+
+/** Edge strokes: colour, thickness and transparency (UI audit A18). */
+export const RIM = {
+  panel: { color: C.hay, thickness: 1.5, transparency: 0.55 },
+  quiet: { color: C.hay, thickness: 1.5, transparency: 0.5 },
+  bold: { color: C.dark, thickness: 3, transparency: 0.3 },
+} as const;
+
+/** ZIndex steps inside a screen, so badges and overlays always sit above content (UI audit A21). */
+export const Z = { base: 1, content: 2, badge: 4, overlay: 8, popup: 30 } as const;
 
 /**
  * Every screen's layer (its ScreenGui DisplayOrder), lowest first. Each screen has its own number
@@ -84,6 +121,12 @@ export const MOTION = {
   SLIDE: new TweenInfo(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
   POP: new TweenInfo(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
   FADE: new TweenInfo(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+  /** A quick press or flash. */
+  QUICK: new TweenInfo(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+  /** Something big growing into place (a podium, a card). */
+  GROW: new TweenInfo(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+  /** A shine sweeping across. */
+  GLEAM: new TweenInfo(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut),
   /** How long a banner or toast stays before fading. */
   HOLD: 2.2,
 };
@@ -123,7 +166,7 @@ export function corner(parent: Instance, px = 10): UICorner {
   return make('UICorner', { CornerRadius: new UDim(0, px) }, parent);
 }
 
-export function stroke(parent: Instance, color = C.shadow, thickness = 2, transparency = 0): UIStroke {
+export function stroke(parent: Instance, color = C.dark, thickness = 2, transparency = 0): UIStroke {
   return make('UIStroke', { Color: color, Thickness: thickness, Transparency: transparency, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, parent);
 }
 
@@ -131,45 +174,64 @@ export function pad(parent: Instance, px: number): void {
   make('UIPadding', { PaddingTop: new UDim(0, px), PaddingBottom: new UDim(0, px), PaddingLeft: new UDim(0, px), PaddingRight: new UDim(0, px) }, parent);
 }
 
-/** Display text with the world outline. */
+/** Whether `inst` sits on a house panel (a plate, sign or glass, marked with the Panel attribute). */
+function onPanel(inst: Instance | undefined): boolean {
+  let at = inst;
+  for (let i = 0; i < 12 && at; i++) {
+    if (at.GetAttribute('Panel') === true) return true;
+    at = at.Parent;
+  }
+  return false;
+}
+
+/**
+ * Display text. Over the 3D world it wears a dark outline; on a panel it doesn't, so the letters
+ * stay crisp (UI audit A12).
+ */
 export function title(parent: Instance, props: Props<TextLabel>): TextLabel {
-  return make('TextLabel', {
-    BackgroundTransparency: 1, Font: DISPLAY, TextColor3: C.ink, TextStrokeColor3: C.shadow,
+  const label = make('TextLabel', {
+    BackgroundTransparency: 1, Font: DISPLAY, TextColor3: C.light, TextStrokeColor3: C.dark,
     TextStrokeTransparency: 0.35, TextScaled: true, ...props,
   }, parent);
+  if (props.TextStrokeTransparency === undefined && onPanel(parent)) label.TextStrokeTransparency = 1;
+  return label;
 }
 
-/** Body text for sentences, on a panel (no outline). */
+/**
+ * Body text for sentences: light on the dark panels (UI audit A2), in Builder Sans medium (A8).
+ * A floor of TYPE.min for scaled text is left to each screen's own pass (A11): forced here, it
+ * cut off labels sized for smaller text.
+ */
 export function body(parent: Instance, props: Props<TextLabel>): TextLabel {
-  return make('TextLabel', {
-    BackgroundTransparency: 1, Font: BODY, TextColor3: C.shadow, TextScaled: true, TextWrapped: true, ...props,
+  const label = make('TextLabel', {
+    BackgroundTransparency: 1, Font: BODY, TextColor3: C.light, TextScaled: true, TextWrapped: true, ...props,
   }, parent);
+  if (props.Font === undefined) label.FontFace = BODY_FACE;
+  return label;
 }
 
-/** A wood sign: planks, a cream rim and four nail heads. */
+/** Mark a frame as a house panel, so titles on it drop their world outline. */
+function markPanel(f: GuiObject): void {
+  f.SetAttribute('Panel', true);
+}
+
+/**
+ * A big house panel: menus, the scoreboard, the score sign (UI audit A6). Once a wood sign, now
+ * the same warm dark glass and gold rim as plate(), without the accent bar. `planks` is kept so
+ * old calls still compile; it no longer draws seams.
+ */
 export function sign(parent: Instance, props: Props<Frame>, planks = 3): Frame {
-  const f = make('Frame', { BackgroundColor3: C.wood, BorderSizePixel: 0, ...props }, parent);
-  corner(f, 12);
-  stroke(f, C.cream, 3);
-  make('UIGradient', {
-    Color: new ColorSequence([
-      new ColorSequenceKeypoint(0, Color3.fromRGB(150, 98, 60)),
-      new ColorSequenceKeypoint(1, Color3.fromRGB(108, 66, 38)),
-    ]),
-    Rotation: 90,
+  void planks;
+  const f = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.04, BorderSizePixel: 0, ...props }, parent);
+  corner(f, RADIUS.large);
+  make('UIGradient', { Color: new ColorSequence(PLATE_TOP, PLATE_BOTTOM), Rotation: 90 }, f);
+  const rim = stroke(f, RIM.panel.color, 2, 0.35);
+  rim.Name = 'Rim';
+  make('Frame', {
+    Name: 'Gloss', BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.88, BorderSizePixel: 0,
+    Size: new UDim2(1, -24, 0, 1), Position: UDim2.fromOffset(12, 1), ZIndex: f.ZIndex + 1,
   }, f);
-  for (let i = 1; i < planks; i++)
-    make('Frame', {
-      Name: 'Seam', BackgroundColor3: C.woodDark, BackgroundTransparency: 0.55, BorderSizePixel: 0,
-      Size: new UDim2(1, -16, 0, 2), Position: new UDim2(0, 8, i / planks, -1), ZIndex: f.ZIndex,
-    }, f);
-  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
-    const n = make('Frame', {
-      Name: 'Nail', BackgroundColor3: Color3.fromRGB(205, 190, 165), BorderSizePixel: 0, Size: new UDim2(0, 6, 0, 6),
-      AnchorPoint: new Vector2(x, y), Position: new UDim2(x, x === 0 ? 7 : -7, y, y === 0 ? 7 : -7), ZIndex: f.ZIndex + 1,
-    }, f);
-    corner(n, 3);
-  }
+  markPanel(f);
   return f;
 }
 
@@ -177,13 +239,14 @@ export function sign(parent: Instance, props: Props<Frame>, planks = 3): Frame {
  * The house panel (UI overhaul): dark warm glass with a thin gold rim, a faint
  * highlight along its top edge and a glowing accent bar down its left side. Every small panel in
  * matches, menus and events is one of these, so nothing is a white box. Text on it is cream or
- * gold (`C.ink`, `C.hay`), never dark.
+ * gold (`C.light`, `C.hay`), never dark.
  */
 export function plate(parent: Instance, props: Props<Frame>, accent: Color3 | undefined = C.hay): Frame {
   const f = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.06, BorderSizePixel: 0, ...props }, parent);
   corner(f, 12);
   make('UIGradient', { Color: new ColorSequence(PLATE_TOP, PLATE_BOTTOM), Rotation: 90 }, f);
-  const rim = stroke(f, C.hay, 1.5, 0.55);
+  markPanel(f);
+  const rim = stroke(f, RIM.panel.color, RIM.panel.thickness, RIM.panel.transparency);
   rim.Name = 'Rim';
   make('Frame', {
     Name: 'Gloss', BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.88, BorderSizePixel: 0,
@@ -292,7 +355,7 @@ export function packet(parent: Instance, props: Props<TextButton>, band = C.barn
     BackgroundColor3: C.cream, BorderSizePixel: 0, AutoButtonColor: false, Text: '', ...props,
   }, parent);
   corner(b, 10);
-  const s = stroke(b, C.shadow, 3, 0.5);
+  const s = stroke(b, C.dark, 3, 0.5);
   s.Name = 'Edge';
   const top = make('Frame', {
     Name: 'Band', BackgroundColor3: band, BorderSizePixel: 0, Size: new UDim2(1, 0, 0.26, 0), ZIndex: b.ZIndex,
@@ -304,32 +367,34 @@ export function packet(parent: Instance, props: Props<TextButton>, band = C.barn
 }
 
 /**
- * A glass panel: dark, see-through, rounded, with a faint cream edge. The menus that sit over
+ * A glass panel: dark, see-through, rounded, with the house's thin gold edge. The menus that sit over
  * the 3D hero stage (lobby, hero picker) use it so the stage shows through.
  */
 export function glass(className: 'Frame', parent: Instance, props: Props<Frame>): Frame;
 export function glass(className: 'TextButton', parent: Instance, props: Props<TextButton>): TextButton;
 export function glass(className: 'Frame' | 'TextButton', parent: Instance, props: Props<Frame> | Props<TextButton>): Frame | TextButton {
   const f = className === 'Frame' ? make('Frame', props as Props<Frame>, parent) : make('TextButton', props as Props<TextButton>, parent);
-  f.BackgroundColor3 = (props as Props<Frame>).BackgroundColor3 ?? Color3.fromRGB(28, 18, 12);
+  // The plate's bottom colour, see-through, with the same gold rim, so it sits with plates (UI audit A7).
+  f.BackgroundColor3 = (props as Props<Frame>).BackgroundColor3 ?? PLATE_BOTTOM;
   f.BackgroundTransparency = (props as Props<Frame>).BackgroundTransparency ?? 0.25;
   f.BorderSizePixel = 0;
   if (f.IsA('TextButton')) {
     f.Text = '';
     f.AutoButtonColor = false;
   }
-  corner(f, 14);
-  stroke(f, C.cream, 2, 0.75).Name = 'Edge';
+  corner(f, RADIUS.large);
+  stroke(f, RIM.panel.color, RIM.panel.thickness, RIM.panel.transparency).Name = 'Edge';
+  markPanel(f);
   return f;
 }
 
 /** A chunky button in hay gold (or another colour) with the display font. */
 export function button(parent: Instance, props: Props<TextButton>, color = C.hay): TextButton {
   const b = make('TextButton', {
-    BackgroundColor3: color, AutoButtonColor: true, Font: DISPLAY, TextScaled: true, TextColor3: C.shadow, ...props,
+    BackgroundColor3: color, AutoButtonColor: true, Font: DISPLAY, TextScaled: true, TextColor3: C.dark, ...props,
   }, parent);
   corner(b, 12);
-  const rim = stroke(b, C.shadow, 3, 0.3);
+  const rim = stroke(b, C.dark, 3, 0.3);
   make('UIPadding', { PaddingTop: new UDim(0.18, 0), PaddingBottom: new UDim(0.18, 0), PaddingLeft: new UDim(0, 8), PaddingRight: new UDim(0, 8) }, b);
   // The quiet (cream) buttons are the house's dark glass with a gold rim and cream lettering
   // (UI overhaul), so no menu shows a white box; set back to cream, they turn dark again.
@@ -337,10 +402,11 @@ export function button(parent: Instance, props: Props<TextButton>, color = C.hay
   const look = () => {
     if (b.BackgroundColor3 === C.cream) b.BackgroundColor3 = SECONDARY;
     const quiet = b.BackgroundColor3 === SECONDARY;
-    b.TextColor3 = quiet ? C.ink : text;
-    rim.Color = quiet ? C.hay : C.shadow;
-    rim.Thickness = quiet ? 1.5 : 3;
-    rim.Transparency = quiet ? 0.5 : 0.3;
+    b.TextColor3 = quiet ? C.light : text;
+    const r = quiet ? RIM.quiet : RIM.bold;
+    rim.Color = r.color;
+    rim.Thickness = r.thickness;
+    rim.Transparency = r.transparency;
   };
   look();
   b.GetPropertyChangedSignal('BackgroundColor3').Connect(look);

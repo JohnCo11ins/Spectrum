@@ -5,14 +5,14 @@ import { isWeaponId, WEAPONS } from 'shared/weapons';
 import { play } from '../sound';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround, weaponIcon } from './icons';
-
-/** The middle of a house plate's warm dark glass, behind the faces in the feed. */
-const PILL = Color3.fromRGB(46, 30, 20);
 import { C, MOTION, body, button, corner, guiOf, isPhone, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
 import { playerById } from 'shared/roster';
 import { usingPad, keyLabel } from '../binds';
 import { playerSettings } from '../settings';
 import { lineupStatus } from './lineup';
+
+/** The middle of a house plate's warm dark glass, behind the faces in the feed. */
+const PILL = C.pill;
 
 /**
  * Round news on the HUD (plan 9.08, 9.11–9.13):
@@ -51,8 +51,8 @@ function nameOf(userId: number): string {
 /** A name on the dark feed: its team's colour, lightened to read, or gold for you, cream for the rest. */
 function nameColor(userId: number): Color3 {
   const t = playerById(userId)?.GetAttribute('Team');
-  if (typeIs(t, 'number') && t >= 0) return teamColor(t).Lerp(C.ink, 0.3);
-  return userId === player.UserId ? C.hay : C.ink;
+  if (typeIs(t, 'number') && t >= 0) return teamColor(t).Lerp(C.light, 0.3);
+  return userId === player.UserId ? C.hay : C.light;
 }
 
 export class News {
@@ -105,7 +105,7 @@ export class News {
     this.respawnKeys = body(this.respawn, { Position: UDim2.fromOffset(20, 216), Size: new UDim2(1, -40, 0, 22), TextColor3: C.hay });
     ANIMAL_IDS.forEach((id, i) => {
       const slot = make('TextButton', { BackgroundTransparency: 1, Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, (i - 1) * 84, 0, 112), Size: UDim2.fromOffset(52, 52) }, this.respawn);
-      const icon = animalIcon(id, 48, slot, C.shadow);
+      const icon = animalIcon(id, 48, slot, C.dark);
       icon.Position = UDim2.fromOffset(2, 2);
       title(slot, { AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, -6, 1, 4), Size: UDim2.fromOffset(16, 16), Text: `${i + 1}` });
       slot.Activated.Connect(() => this.choose(id));
@@ -208,7 +208,7 @@ export class News {
     if (isWeaponId(weapon)) weaponIcon(weapon, 26, row, C.hay).LayoutOrder = n++;
     else glyphIcon('crackedEgg', 26, row, C.hay).LayoutOrder = n++;
     face(victim);
-    word(nameOf(victim), victim === player.UserId ? C.hay : C.ink);
+    word(nameOf(victim), victim === player.UserId ? C.hay : C.light);
     // Helpers (launch phase 4, item 79): "+1", or "+ you" when you were one of them.
     if (assists.size() > 0)
       word(helped ? (assists.size() > 1 ? `+ you +${assists.size() - 1}` : '+ you') : `+${assists.size()}`, C.hay);
@@ -226,9 +226,9 @@ export class News {
 
   private newsLine(text: string): void {
     this.order++;
-    const t = make('Frame', { Size: UDim2.fromOffset(320, 22), BackgroundColor3: C.shadow, BackgroundTransparency: 0.45, BorderSizePixel: 0, LayoutOrder: this.order }, this.feed);
+    const t = make('Frame', { Size: UDim2.fromOffset(320, 22), BackgroundColor3: C.dark, BackgroundTransparency: 0.45, BorderSizePixel: 0, LayoutOrder: this.order }, this.feed);
     corner(t, 6);
-    body(t, { Text: text, Position: UDim2.fromOffset(10, 2), Size: new UDim2(1, -20, 1, -4), TextColor3: C.ink, TextXAlignment: Enum.TextXAlignment.Right });
+    body(t, { Text: text, Position: UDim2.fromOffset(10, 2), Size: new UDim2(1, -20, 1, -4), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Right });
     this.trim();
     slideIn(t, 'right');
     this.fadeOut(t, 6);
@@ -261,7 +261,7 @@ export class News {
     const icon = glyphIcon(glyph, 44, t, color);
     icon.Position = UDim2.fromOffset(22, 5);
     setSurround(icon, PILL);
-    title(t, { Text: text, Position: UDim2.fromOffset(74, 8), Size: new UDim2(1, -90, 1, -16), TextColor3: color === C.cream ? C.ink : color.Lerp(C.ink, 0.15), TextStrokeTransparency: 0.4 });
+    title(t, { Text: text, Position: UDim2.fromOffset(74, 8), Size: new UDim2(1, -90, 1, -16), TextColor3: color === C.cream ? C.light : color.Lerp(C.light, 0.15), TextStrokeTransparency: 0.4 });
     popIn(t);
     task.delay(MOTION.HOLD, () => {
       this.fadeOut(t, 0);
@@ -354,7 +354,7 @@ export class News {
       const chosen = player.GetAttribute('Animal');
       for (const [id, icon] of this.swaps) {
         const on = id === chosen;
-        (icon.FindFirstChildOfClass('UIStroke') as UIStroke).Color = on ? C.hay : C.shadow;
+        (icon.FindFirstChildOfClass('UIStroke') as UIStroke).Color = on ? C.hay : C.dark;
         (icon.FindFirstChildOfClass('UIStroke') as UIStroke).Thickness = on ? 4 : 2;
         (icon.FindFirstChildOfClass('UIScale') ?? make('UIScale', {}, icon)).Scale = on ? 1.12 : 1;
       }

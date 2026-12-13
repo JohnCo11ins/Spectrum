@@ -387,7 +387,7 @@ function buildCard(parent: Instance, it: Item, col: Color3, z: number): Card {
       BackgroundTransparency: 1, Text: '★', Font: DISPLAY, TextScaled: true, TextColor3: Color3.fromRGB(255, 214, 60), TextTransparency: 1,
       Size: UDim2.fromOffset(38, 38), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, (i - (n - 1) / 2) * 42, 0.7, 0), ZIndex: z + 5,
     }, panel);
-    make('UIStroke', { Color: C.shadow, Thickness: 2, Transparency: 1 }, s);
+    make('UIStroke', { Color: C.dark, Thickness: 2, Transparency: 1 }, s);
     stars.push(s);
   }
   // Name ribbon: pointed tails tucked behind each end, with a dark fold where they turn under.
@@ -407,11 +407,11 @@ function buildCard(parent: Instance, it: Item, col: Color3, z: number): Card {
     BackgroundTransparency: 1, Text: it.name.upper(), Font: DISPLAY, TextScaled: true, TextColor3: WHITE,
     Size: new UDim2(1, -20, 1, -10), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: z + 6,
   }, ribbon);
-  make('UIStroke', { Color: C.shadow, Thickness: 2.5 }, name);
+  make('UIStroke', { Color: C.dark, Thickness: 2.5 }, name);
   // Corner gems.
   for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
     const g = make('Frame', { BackgroundColor3: col.Lerp(WHITE, 0.2), BorderSizePixel: 0, Size: UDim2.fromOffset(16, 16), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(x, x === 0 ? 14 : -14, y, y === 0 ? 14 : -14), Rotation: 45, ZIndex: z + 6 }, front);
-    make('UIStroke', { Color: C.shadow, Thickness: 2, Transparency: 0.3 }, g);
+    make('UIStroke', { Color: C.dark, Thickness: 2, Transparency: 0.3 }, g);
   }
   // The shine: a bright band that sweeps across the card.
   const sheen = make('Frame', { BackgroundColor3: WHITE, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), ZIndex: z + 7 }, panel);
@@ -766,7 +766,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
     task.delay(0.35 + word.size() * 0.05 + 0.1, () => alive && tween(sub, new TweenInfo(0.25), { TextTransparency: 0 }));
     task.delay(0.9 + word.size() * 0.05, () => {
       if (!alive) return;
-      const equip = button(stage, { Text: 'EQUIP', Size: UDim2.fromOffset(150, 48), AnchorPoint: new Vector2(1, 0), Position: new UDim2(0.5, -8, 0.5, 280), ZIndex: Z + 22 }, C.good);
+      const equip = button(stage, { Text: 'EQUIP', Size: UDim2.fromOffset(150, 48), AnchorPoint: new Vector2(1, 0), Position: new UDim2(0.5, -8, 0.5, 280), ZIndex: Z + 22 }, C.reward);
       const ok = button(stage, { Text: 'NICE!', Size: UDim2.fromOffset(150, 48), Position: new UDim2(0.5, 8, 0.5, 280), ZIndex: Z + 22 });
       for (const b of [equip, ok]) {
         outro.push(() => (b.Visible = false));

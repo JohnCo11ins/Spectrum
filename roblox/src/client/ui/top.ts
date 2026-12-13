@@ -26,7 +26,7 @@ function num(key: string, fallback = 0): number {
 
 /** A two-sided bar: each side's fill grows from the middle toward its end. */
 function raceBar(parent: Instance, y: number): [Frame, Frame, TextLabel, TextLabel] {
-  const back = make('Frame', { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, y), Size: UDim2.fromOffset(300, 14), BackgroundColor3: C.shadow, BackgroundTransparency: 0.3, BorderSizePixel: 0 }, parent);
+  const back = make('Frame', { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, y), Size: UDim2.fromOffset(300, 14), BackgroundColor3: C.dark, BackgroundTransparency: 0.3, BorderSizePixel: 0 }, parent);
   corner(back, 7);
   const a = make('Frame', { AnchorPoint: new Vector2(1, 0), Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromScale(0, 1), BorderSizePixel: 0 }, back);
   corner(a, 7);
@@ -73,13 +73,13 @@ export class ScoreBar {
       this.eggText.push(title(holder, { Position: UDim2.fromOffset(i === 0 ? 0 : 34, 4), Size: UDim2.fromOffset(124, 22), TextXAlignment: i === 0 ? Enum.TextXAlignment.Right : Enum.TextXAlignment.Left }));
     }
     this.left = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, 0, 0, 30), Position: UDim2.fromOffset(0, 52), Visible: false }, this.board);
-    const crack = glyphIcon('crackedEgg', 28, this.left, C.shadow);
+    const crack = glyphIcon('crackedEgg', 28, this.left, C.dark);
     crack.AnchorPoint = new Vector2(1, 0);
     crack.Position = new UDim2(0.5, -6, 0, 0);
     this.leftText = title(this.left, { Position: new UDim2(0.5, 4, 0, 3), Size: UDim2.fromOffset(180, 24), TextXAlignment: Enum.TextXAlignment.Left });
     this.carryTip = title(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 150), Size: UDim2.fromOffset(620, 30), TextColor3: C.hay, Visible: false });
     // On a dark pill, so it reads against bright barn walls and sky.
-    this.carryTip.BackgroundColor3 = C.ink;
+    this.carryTip.BackgroundColor3 = C.light;
     this.carryTip.BackgroundTransparency = 0.25;
     corner(this.carryTip, 10);
     this.place = title(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 200), Size: UDim2.fromOffset(500, 56), TextColor3: C.hay, Visible: false });
@@ -96,7 +96,7 @@ export class ScoreBar {
     }
     this.modeName.Text = mode.name;
     this.time.Text = clockText(ctx.timeLeft);
-    this.time.TextColor3 = ctx.phase === 'live' && ctx.timeLeft < 30 ? C.bad : C.ink;
+    this.time.TextColor3 = ctx.phase === 'live' && ctx.timeLeft < 30 ? C.bad : C.light;
     const scores = ((state.GetAttribute('scores') as string | undefined) ?? '').split(',').map((s) => tonumber(s) ?? 0);
     const [a, b, la, lb] = this.race;
     const teamWar = mode.objective === 'survival' && mode.teams > 0;
@@ -152,8 +152,8 @@ export class ScoreBar {
       if (moveIn <= 10 && ctx.phase === 'live') obj = `Haystack moves in ${math.max(1, math.ceil(moveIn))}!`;
       // Pulse the holder's side.
       const beat = (math.sin(os.clock() * 6) + 1) / 2;
-      if (h === 0) a.BackgroundColor3 = teamColor(0).Lerp(C.ink, beat * 0.35);
-      if (h === 1) b.BackgroundColor3 = teamColor(1).Lerp(C.ink, beat * 0.35);
+      if (h === 0) a.BackgroundColor3 = teamColor(0).Lerp(C.light, beat * 0.35);
+      if (h === 1) b.BackgroundColor3 = teamColor(1).Lerp(C.light, beat * 0.35);
     } else if (mode.objective === 'flag') {
       for (let i = 0; i < 2; i++) {
         const status = (state.GetAttribute(`egg${i}`) as string | undefined) ?? 'home';
@@ -272,7 +272,7 @@ export class Markers {
     icon.Position = UDim2.fromScale(0.5, 0);
     const dist = title(holder, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 40), Size: UDim2.fromOffset(80, 18) });
     const arrow = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 19), Size: UDim2.fromOffset(12, 12), Rotation: 45, BackgroundColor3: t.color, BorderSizePixel: 0, ZIndex: 0 }, holder);
-    stroke(arrow, C.shadow, 1.5);
+    stroke(arrow, C.dark, 1.5);
     m = { icon, dist, arrow, holder };
     this.marks.set(t.key, m);
     return m;
@@ -364,7 +364,7 @@ export class Compass {
       if (!f) {
         f = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(size, size), BorderSizePixel: 0, ZIndex: 3 }, this.strip);
         corner(f, size);
-        stroke(f, C.shadow, 1.5);
+        stroke(f, C.dark, 1.5);
         this.dots.set(key, f);
       }
       f.BackgroundColor3 = color;
@@ -376,7 +376,7 @@ export class Compass {
       for (const p of everyone()) {
         if (p === player || p.GetAttribute('Team') !== ctx.myTeam) continue;
         const r = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-        if (r) dot(`p${p.UserId}`, r.Position, teamColor(ctx.myTeam).Lerp(C.ink, 0.3), 7);
+        if (r) dot(`p${p.UserId}`, r.Position, teamColor(ctx.myTeam).Lerp(C.light, 0.3), 7);
       }
     for (const [k, f] of this.dots)
       if (!seen.has(k)) {
