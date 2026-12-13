@@ -26,7 +26,7 @@ const IDLE: Record<AnimalId, string[]> = {
 };
 
 /** A three-quarter view: turned a little toward the viewer's left. */
-const TURN = math.rad(22);
+const TURN = math.rad(12);
 
 interface Live {
   frame: Frame;
@@ -73,16 +73,17 @@ function step(dt: number): void {
     }
     p.rig.step({ dt, velocity: Vector3.zero, move: Move.Walk, grounded: true, aimYaw: 0, aimPitch: 0, rootYaw: 0, dead: false });
     p.mesh.CFrame = p.base.mul(CFrame.Angles(0, math.pi + TURN, 0)).mul(p.rig.body);
-    // Head and upper body: the face in the middle of the circle, the chest at its bottom edge.
-    // The head bone sits where the head meets the neck, so the face is halfway from it to the top.
+    // A close-up of the face: the top of the head at the top of the circle, the chin a little
+    // above the bottom, and the camera level with the eyes so expressions read.
     const h = p.height;
     const top = p.base.Position.Y + h / 2;
     const neck = p.head ? p.head.TransformedWorldCFrame.Position : p.mesh.Position.add(new Vector3(0, h * 0.15, 0));
-    const face = new Vector3(neck.X, neck.Y + (top - neck.Y) * 0.58, neck.Z);
-    p.aim = p.aim ? p.aim.Lerp(face, math.min(1, dt * 6)) : face;
-    const half = math.max(top - face.Y, face.Y - (neck.Y - h * 0.25)) * 1.12;
+    const chin = neck.Y - (top - neck.Y) * 0.7;
+    const mid = new Vector3(neck.X, (top + chin) / 2, neck.Z);
+    p.aim = p.aim ? p.aim.Lerp(mid, math.min(1, dt * 6)) : mid;
+    const half = ((top - chin) / 2) * 1.06;
     const dist = half / math.tan(math.rad(p.cam.FieldOfView / 2));
-    const from = p.aim.add(new Vector3(0, half * 0.15, dist));
+    const from = p.aim.add(new Vector3(0, half * 0.08, dist));
     p.cam.CFrame = CFrame.lookAt(from, p.aim);
   }
   if (live.size() === 0 && loop) {
