@@ -14,13 +14,13 @@ import { cardFrame } from '../cosmetics/cards';
 import { itemIcon } from '../cosmetics/icons';
 import { Wear } from '../cosmetics/wear';
 import { reveal } from './reveal';
-import { HERO_BACKDROP } from './icons';
+import { HERO_BACKDROP, glyphIcon, type GlyphId } from './icons';
 import { AnimalRig, Move } from 'shared/rig';
 import { heroStage, pickerStatus } from '../pickerStage';
 import { seasonRoad } from './season';
 import { lobbyStatus } from './lobby';
-import { C, TYPE, body, button, corner, make, popIn, screen, setDisabled, setSelected, sign, stroke, ticket, title, tween, LAYER, MOTION } from './style';
-import { backdrop, badge, bar, closeButton, keepScroll, scrollArea, tabBar, toast, toastHome, tooltip } from './kit';
+import { C, TYPE, body, button, corner, make, plate, popIn, screen, setDisabled, setSelected, sign, stroke, ticket, title, tween, LAYER, MOTION } from './style';
+import { backdrop, badge, bar, closeButton, emptyState, keepScroll, scrollArea, tabBar, toast, toastHome, tooltip } from './kit';
 import { PACKS } from 'shared/store';
 import { drawIcon } from './draw';
 
@@ -87,7 +87,7 @@ function unlockShort(id: string): string {
  * colour with a soft glow behind the picture and a glossy sheen, the rarity on a small dark tag,
  * and the name on a dark band along the foot, like the weapon cards.
  */
-function itemCard(parent: Instance, it: Item, w: number, h: number, owned: boolean, equipped: boolean): TextButton {
+function itemCard(parent: Instance, it: Item, w: number, h: number, owned: boolean, equipped: boolean, fresh = false): TextButton {
   const tone = rarityColor(it.rarity);
   const b = make('TextButton', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, AutoButtonColor: false, Text: '', Size: UDim2.fromOffset(w, h), ClipsDescendants: true }, parent);
   corner(b, 12);
@@ -141,6 +141,12 @@ function itemCard(parent: Instance, it: Item, w: number, h: number, owned: boole
     corner(on, 10);
     make('UIPadding', { PaddingLeft: new UDim(0, 7), PaddingRight: new UDim(0, 7) }, on);
     title(on, { Text: 'ON', AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: TYPE.min + 1, TextColor3: C.dark, TextStrokeTransparency: 1, ZIndex: 9 });
+  } else if (fresh) {
+    // Got it since you last looked (UI audit C44).
+    const nw = make('Frame', { BackgroundColor3: C.barn, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -5, 0, 5), Size: UDim2.fromOffset(0, 20), AutomaticSize: Enum.AutomaticSize.X, ZIndex: 8 }, b);
+    corner(nw, 10);
+    make('UIPadding', { PaddingLeft: new UDim(0, 7), PaddingRight: new UDim(0, 7) }, nw);
+    title(nw, { Text: 'NEW', AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: TYPE.min + 1, TextColor3: C.light, TextStrokeTransparency: 1, ZIndex: 9 });
   }
   return b;
 }
@@ -352,27 +358,49 @@ function localTime(t: number, withDay: boolean): string {
 
 function challengeList(parent: Frame, v: ProfileView): void {
   const resets = resetTimes(os.time());
-  title(parent, { Text: "TODAY'S CHALLENGES", TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
+  // Each section's reset time on a clock chip beside its heading (UI audit C50).
+  const clockChip = (text: string, x: number, y: number) => {
+    const chip = make('Frame', { BackgroundColor3: C.pill, BorderSizePixel: 0, Position: UDim2.fromOffset(x, y), Size: UDim2.fromOffset(0, 26), AutomaticSize: Enum.AutomaticSize.X }, parent);
+    corner(chip, 13);
+    stroke(chip, C.hay, 1.5, 0.5);
+    make('UIPadding', { PaddingLeft: new UDim(0, 30), PaddingRight: new UDim(0, 12) }, chip);
+    const ic = drawIcon(chip, 'clock', 16, C.hay);
+    ic.Position = new UDim2(0, -15, 0.5, 0);
+    body(chip, { Text: text, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), TextSize: TYPE.small, TextColor3: C.light });
+  };
+  title(parent, { Text: "TODAY'S CHALLENGES", TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(330, 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
+  clockChip(`New ones at ${localTime(resets.daily, false)} (${timeTo(resets.daily)})`, 340, 2);
   body(parent, {
-    Text: `New ones at ${localTime(resets.daily, false)} your time (${timeTo(resets.daily)}). Each gives XP towards your level and the season road.`,
-    TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(900, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.cream,
+    Text: 'Each gives XP towards your level and the season road.',
+    TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(900, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.muted,
   });
+  // A picture for each kind of challenge, so the rows aren't all the same (UI audit C49).
+  const glyphFor = (text: string): GlyphId => {
+    const t = text.lower();
+    if (t.find('knock')[0] !== undefined) return 'crackedEgg';
+    if (t.find('win')[0] !== undefined) return 'crown';
+    if (t.find('fly')[0] !== undefined || t.find('jet')[0] !== undefined) return 'jetpack';
+    if (t.find('assist')[0] !== undefined || t.find('heal')[0] !== undefined) return 'heart';
+    if (t.find('objective')[0] !== undefined || t.find('flag')[0] !== undefined) return 'flag';
+    if (t.find('play')[0] !== undefined || t.find('match')[0] !== undefined) return 'clock';
+    return 'egg';
+  };
   const row = (c: ProfileView['challenges'][number], y: number) => {
+    // Gold while under way, green once done (UI audit C48).
     const t = ticket(parent, { Size: new UDim2(1, -20, 0, 70), Position: UDim2.fromOffset(10, y) }, c.done ? C.reward : C.hay);
-    title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light, TextStrokeTransparency: 1, Size: new UDim2(1, -200, 0, 28), Position: UDim2.fromOffset(28, 6) });
+    const ic = glyphIcon(glyphFor(c.text), 48, t, c.done ? C.reward : C.hay);
+    ic.Position = UDim2.fromOffset(22, 11);
+    title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light, TextStrokeTransparency: 1, Size: new UDim2(1, -260, 0, 28), Position: UDim2.fromOffset(84, 6) });
     // A track you can see even at nothing done (UI audit B5).
-    bar(t, { Size: new UDim2(1, -200, 0, 14), Position: UDim2.fromOffset(28, 44) }, c.done ? C.reward : C.hay, c.progress / math.max(c.goal, 1));
+    bar(t, { Size: new UDim2(1, -260, 0, 14), Position: UDim2.fromOffset(84, 44) }, c.done ? C.reward : C.hay, c.progress / math.max(c.goal, 1));
     body(t, { Text: c.done ? 'Done!' : `${math.floor(c.progress)} / ${c.goal}`, Size: UDim2.fromOffset(120, 22), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 40), TextColor3: C.cream });
     title(t, { Text: `+${c.xp} XP`, Size: UDim2.fromOffset(120, 28), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 6), TextColor3: C.hay, TextStrokeTransparency: 1 });
   };
   v.challenges.forEach((c, i) => row(c, 64 + i * 78));
   // This week's (item 23): bigger goals for anyone who can't play every day.
   const wy = 64 + v.challenges.size() * 78 + 6;
-  title(parent, { Text: "THIS WEEK'S CHALLENGES", TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(400, 28), Position: UDim2.fromOffset(4, wy), TextColor3: C.hay });
-  body(parent, {
-    Text: `New ones ${localTime(resets.weekly, true)} (${timeTo(resets.weekly)})`,
-    TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 20), Position: UDim2.fromOffset(410, wy + 6), TextColor3: C.cream,
-  });
+  title(parent, { Text: "THIS WEEK'S CHALLENGES", TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(330, 28), Position: UDim2.fromOffset(4, wy), TextColor3: C.hay });
+  clockChip(`New ones ${localTime(resets.weekly, true)} (${timeTo(resets.weekly)})`, 340, wy + 1);
   (v.weekly ?? []).forEach((c, i) => row(c, wy + 36 + i * 78));
 }
 
@@ -407,11 +435,15 @@ export function startLocker(): void {
     tab = t;
     build();
   });
-  const lvl = title(panel, { Text: 'LEVEL 1', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(130, 26), Position: UDim2.fromOffset(520, 12), TextColor3: C.hay });
-  const xpBar = bar(panel, { Size: UDim2.fromOffset(220, 12), Position: UDim2.fromOffset(520, 43) });
-  const xpText = body(panel, { Text: '', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(100, 16), Position: UDim2.fromOffset(650, 18), TextColor3: C.cream });
-  const sacks = title(panel, { Text: '🌾 × 0', Size: UDim2.fromOffset(110, 30), Position: UDim2.fromOffset(770, 16), TextColor3: C.light });
-  const openSack = button(panel, { Text: 'OPEN SACK', Size: UDim2.fromOffset(150, 40), Position: UDim2.fromOffset(888, 12) }, C.reward);
+  // Level and feed sacks each on a small plate of their own (UI audit C39).
+  const levelPlate = plate(panel, { Position: UDim2.fromOffset(484, 10), Size: UDim2.fromOffset(270, 52) }, undefined);
+  const lvl = title(levelPlate, { Text: 'LEVEL 1', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(110, 24), Position: UDim2.fromOffset(18, 4), TextColor3: C.hay });
+  const xpBar = bar(levelPlate, { Size: UDim2.fromOffset(236, 10), Position: UDim2.fromOffset(18, 34) });
+  const xpText = body(levelPlate, { Text: '', TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(120, 18), Position: UDim2.fromOffset(134, 8), TextSize: TYPE.small, TextColor3: C.light });
+  const sackPlate = plate(panel, { Position: UDim2.fromOffset(766, 10), Size: UDim2.fromOffset(290, 52) }, undefined);
+  const sacks = title(sackPlate, { Text: '🌾 × 0', Size: UDim2.fromOffset(100, 34), Position: UDim2.fromOffset(18, 9), TextColor3: C.light });
+  // The main action on this plate, in the main-button gold (UI audit C41).
+  const openSack = button(sackPlate, { Text: 'OPEN SACK', AnchorPoint: new Vector2(1, 0.5), Size: UDim2.fromOffset(150, 40), Position: new UDim2(1, -6, 0.5, 0) }, C.hay);
   openSack.Activated.Connect(() => {
     if (view && view.profile.sacks > 0) remote('OpenSack').FireServer();
   });
@@ -420,9 +452,9 @@ export function startLocker(): void {
   // are still printed.
   body(panel, {
     Text: `Sack odds: ${RARITY_NAMES.map((n, i) => `${n} ${RARITY_ODDS[i]}%`).join(' · ')}`,
-    Size: UDim2.fromOffset(300, 14), Position: UDim2.fromOffset(738, 54), TextSize: 12, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Right,
+    Size: UDim2.fromOffset(420, 18), Position: UDim2.fromOffset(636, 64), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Right,
   });
-  const content = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 72), Size: new UDim2(1, -40, 1, -92) }, panel);
+  const content = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 86), Size: new UDim2(1, -40, 1, -104) }, panel);
 
   // Locker tab parts that live between rebuilds.
   let slot: Slot = 'hat';
@@ -474,6 +506,11 @@ export function startLocker(): void {
 
   let grid: ScrollingFrame | undefined;
   let gridSlot: Slot | undefined;
+  // Items got since you last looked at their slot (UI audit C44); what you owned when the game
+  // started counts as seen.
+  let seen: Set<string> | undefined;
+  // Show every item, or only the ones you own (UI audit C43).
+  let ownedOnly = false;
   const build = () => {
     header();
     // Keep the item list where it was when equipping rebuilds it (UI audit B21).
@@ -501,26 +538,50 @@ export function startLocker(): void {
       stroke(win, C.hay, 2, 0.35);
       stage.window = win;
       stage.framing = 'window';
+      // Hats and faces: the window closes in on the head (UI audit C37).
+      stage.windowFocus = slot === 'hat' || slot === 'face' ? 'head' : 'body';
     } else preview = new Preview(content, UDim2.fromOffset(300, 420), UDim2.fromOffset(0, 0));
-    const card = cardFrame(content, view.profile.equipped.card ?? defaultItem('card'), { Size: UDim2.fromOffset(300, 70), Position: UDim2.fromOffset(0, 432) });
+    // Your player card, labelled so it doesn't read as an error box (UI audit C38).
+    body(content, { Text: 'YOUR CARD', Position: UDim2.fromOffset(2, 424), Size: UDim2.fromOffset(200, 18), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+    const card = cardFrame(content, view.profile.equipped.card ?? defaultItem('card'), { Size: UDim2.fromOffset(300, 70), Position: UDim2.fromOffset(0, 444) });
     corner(card, 10);
     stroke(card, C.cream, 3);
     title(card, { Text: player.DisplayName, TextXAlignment: Enum.TextXAlignment.Left, Size: new UDim2(1, -70, 0, 34), Position: UDim2.fromOffset(12, 6), ZIndex: 5 });
     title(card, { Text: `LEVEL ${view.level}`, TextXAlignment: Enum.TextXAlignment.Left, Size: new UDim2(1, -70, 0, 20), Position: UDim2.fromOffset(12, 42), TextColor3: C.hay, ZIndex: 5 });
 
-    // Slots down the middle.
+    const owned = new Set(view.profile.owned);
+    if (!seen) seen = new Set(view.profile.owned);
+    const known = seen;
+    // The slots as two rows of tabs over the items (UI audit C34), leaving the grid the width.
     SLOTS.forEach((s, i) => {
-      const b = button(content, { Text: SLOT_NAMES[s].upper(), Size: UDim2.fromOffset(160, 36), Position: UDim2.fromOffset(316, i * 42) }, C.secondary);
+      const b = button(content, { Text: SLOT_NAMES[s].upper(), Size: UDim2.fromOffset(121, 34), Position: UDim2.fromOffset(316 + (i % 6) * 127, math.floor(i / 6) * 40) }, C.secondary);
+      // One size for every slot name, not each scaled to fit (long ones would shrink).
+      b.TextScaled = false;
+      b.TextSize = 15;
       setSelected(b, s === slot);
+      // Something new in it: a red dot.
+      if (s !== slot && itemsIn(s).some((it) => owned.has(it.id) && !known.has(it.id))) {
+        const dot = make('Frame', { BackgroundColor3: C.barn, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(1, 4, 0, -2), Size: UDim2.fromOffset(12, 12), ZIndex: b.ZIndex + 3 }, b);
+        corner(dot, 6);
+        stroke(dot, C.light, 1.5);
+      }
       b.Activated.Connect(() => {
         slot = s;
         build();
       });
     });
+    const all = itemsIn(slot);
+    const mine = all.filter((it) => owned.has(it.id));
+    body(content, { Text: `${mine.size()} of ${all.size()} owned`, Position: UDim2.fromOffset(318, 84), Size: UDim2.fromOffset(300, 26), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+    const filter = tabBar<'all' | 'owned'>(content, new UDim2(1, -216, 0, 82), [{ key: 'all', label: 'ALL', width: 100 }, { key: 'owned', label: 'OWNED', width: 100 }], 30, (k) => {
+      ownedOnly = k === 'owned';
+      build();
+    }, 6, 14);
+    filter.select(ownedOnly ? 'owned' : 'all');
 
-    // The items in this slot.
+    // The items in this slot: six across, filling the width (UI audit C35).
     const list = make('ScrollingFrame', {
-      BackgroundColor3: C.pill, BackgroundTransparency: 0.4, BorderSizePixel: 0, Position: UDim2.fromOffset(492, 0), Size: new UDim2(1, -492, 1, 0),
+      BackgroundColor3: C.pill, BackgroundTransparency: 0.4, BorderSizePixel: 0, Position: UDim2.fromOffset(316, 118), Size: new UDim2(1, -316, 1, -118),
       CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y,
     }, content);
     grid = list;
@@ -531,18 +592,28 @@ export function startLocker(): void {
     make('UIPadding', { PaddingTop: new UDim(0, 12), PaddingLeft: new UDim(0, 12), PaddingRight: new UDim(0, 12), PaddingBottom: new UDim(0, 12) }, list);
     make('UIGridLayout', { CellSize: UDim2.fromOffset(110, 148), CellPadding: UDim2.fromOffset(12, 12), SortOrder: Enum.SortOrder.LayoutOrder }, list);
     const on = view.profile.equipped[slot] ?? defaultItem(slot);
-    const owned = new Set(view.profile.owned);
-    itemsIn(slot).forEach((it, i) => {
-      const c = itemCard(list, it, 110, 148, owned.has(it.id), it.id === on);
+    const shown = ownedOnly ? mine : all;
+    // Nothing to show: say why, and where to get some (UI audit C36).
+    if (shown.size() === 0)
+      // On the panel over the grid, not in it, so the grid layout doesn't make it a cell.
+      emptyState(content, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 158, 0, 200), Size: UDim2.fromOffset(520, 90), ZIndex: list.ZIndex + 2 },
+        `NO ${SLOT_NAMES[slot].upper()} YET`, 'Earn them on the season road or in feed sacks.');
+    shown.forEach((it, i) => {
+      const c = itemCard(list, it, 110, 148, owned.has(it.id), it.id === on, owned.has(it.id) && !known.has(it.id));
       tooltip(c, () => (owned.has(it.id) ? (it.id === on ? `${it.name}: wearing it` : `${it.name}: click to wear`) : `${it.name}: ${unlockHint(it.id)}`));
       c.LayoutOrder = (owned.has(it.id) ? 0 : 100) + it.rarity * 20 + i;
       c.Activated.Connect(() => {
         if (!owned.has(it.id)) return;
         remote('Equip').FireServer(it.slot, it.id);
         play('equip');
+        // Plain confirmation that it's on (UI audit C42).
+        popIn(c);
+        if (it.id !== on) toast('EQUIPPED', it.name, C.hay);
         if (it.slot === 'emote') remote('Emote').FireServer(it.id);
       });
     });
+    // Looking at a slot marks what's in it as seen (the NEW tags stay up while you look).
+    for (const it of mine) known.add(it.id);
   };
 
   const toggle = () => {

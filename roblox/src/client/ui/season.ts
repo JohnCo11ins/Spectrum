@@ -382,7 +382,8 @@ function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean
   vgrad(plank, C.cream, C.creamDark);
   stroke(plank, rgb(96, 62, 38), 2);
   const name = grand ? 'Golden Crown' : sack ? (r.sacks! > 1 ? `${r.sacks} Feed Sacks` : 'Feed Sack') : it ? it.name : '';
-  body(plank, { Text: name, Size: new UDim2(1, -8, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: C.dark });
+  // Every name one size, cut short with "..." if long (UI audit C47).
+  body(plank, { Text: name, Size: new UDim2(1, -8, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: C.dark, TextScaled: false, TextSize: 16, TextTruncate: Enum.TextTruncate.AtEnd });
   // Nails.
   for (const nx of [10, cw - 10]) blob(card, nx, 10, 6, 6, rgb(200, 190, 170), 9);
 
@@ -393,9 +394,13 @@ function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean
   } else if (!nextUp) {
     const dim = box(card, 0, 0, cw, ch, rgb(30, 20, 50), { BackgroundTransparency: 0.72, ZIndex: 12 });
     corner(dim, 14);
-    const lock = blob(card, cw - 6, 4, 30, 30, rgb(60, 46, 70), 13);
+    // Locked: a tag saying the step it unlocks at, not just a padlock (UI audit C46).
+    const lock = box(card, cw - 4, -16, 78, 26, rgb(60, 46, 70), { AnchorPoint: new Vector2(1, 0), ZIndex: 13 });
+    corner(lock, 13);
     stroke(lock, C.cream, 2);
-    drawIcon(lock, 'lock', 18, C.cream, rgb(60, 46, 70)).ZIndex = 14;
+    const pad = drawIcon(lock, 'lock', 16, C.cream, rgb(60, 46, 70));
+    pad.Position = UDim2.fromOffset(16, 13);
+    title(lock, { Text: `STEP ${tier}`, Position: UDim2.fromOffset(26, 3), Size: new UDim2(1, -32, 1, -6), TextScaled: false, TextSize: 14, TextColor3: C.cream, ZIndex: 14 });
   }
   if (nextUp && glow) {
     const arrow = box(layer, x, bottom - ch - 14, 90, 30, C.hay, { AnchorPoint: new Vector2(0.5, 1), ZIndex: 14 });

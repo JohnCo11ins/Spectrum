@@ -386,7 +386,7 @@ export function emptyState(parent: Instance, props: Partial<WritableInstanceProp
  * Make a scroll area look and behave like the rest (UI audit B20): a slim gold bar, and soft
  * fades at the top and bottom while there is more to see that way.
  */
-export function scrollArea(sf: ScrollingFrame, fadeColor = C.panelBottom): void {
+export function scrollArea(sf: ScrollingFrame, fadeColor = C.panelBottom, moreHint = false): void {
   sf.ScrollBarThickness = 6;
   sf.ScrollBarImageColor3 = C.hay;
   sf.ScrollBarImageTransparency = 0.25;
@@ -403,12 +403,25 @@ export function scrollArea(sf: ScrollingFrame, fadeColor = C.panelBottom): void 
   };
   const top = fade(true);
   const bottom = fade(false);
+  // A "MORE BELOW" pill on the fade, for lists whose last row might pass for the end (UI audit C57).
+  let more: Frame | undefined;
+  if (moreHint) {
+    more = make('Frame', { Name: 'More', BackgroundColor3: C.pill, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 1), Size: UDim2.fromOffset(0, 24), AutomaticSize: Enum.AutomaticSize.X, ZIndex: sf.ZIndex + 6, Visible: false }, parent);
+    corner(more, RADIUS.round);
+    stroke(more, C.hay, 1.5, 0.3);
+    make('UIPadding', { PaddingLeft: new UDim(0, 12), PaddingRight: new UDim(0, 12) }, more);
+    title(more, { Text: 'MORE BELOW', AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 24), TextScaled: false, TextSize: TYPE.small, TextColor3: C.hay, ZIndex: sf.ZIndex + 7 });
+  }
   const place = () => {
     top.Position = new UDim2(sf.Position.X.Scale, sf.Position.X.Offset, sf.Position.Y.Scale, sf.Position.Y.Offset);
     bottom.Position = new UDim2(sf.Position.X.Scale, sf.Position.X.Offset, sf.Position.Y.Scale + sf.Size.Y.Scale, sf.Position.Y.Offset + sf.Size.Y.Offset);
     const room = sf.AbsoluteCanvasSize.Y - sf.AbsoluteWindowSize.Y;
     top.Visible = sf.Visible && room > 2 && sf.CanvasPosition.Y > 2;
     bottom.Visible = sf.Visible && room > 2 && sf.CanvasPosition.Y < room - 2;
+    if (more) {
+      more.Position = new UDim2(sf.Position.X.Scale + sf.Size.X.Scale / 2, sf.Position.X.Offset + sf.Size.X.Offset / 2, sf.Position.Y.Scale + sf.Size.Y.Scale, sf.Position.Y.Offset + sf.Size.Y.Offset - 4);
+      more.Visible = bottom.Visible && sf.CanvasPosition.Y < 8;
+    }
   };
   place();
   sf.GetPropertyChangedSignal('CanvasPosition').Connect(place);
@@ -418,6 +431,7 @@ export function scrollArea(sf: ScrollingFrame, fadeColor = C.panelBottom): void 
   sf.Destroying.Connect(() => {
     top.Destroy();
     bottom.Destroy();
+    more?.Destroy();
   });
 }
 

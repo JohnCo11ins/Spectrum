@@ -71,6 +71,9 @@ export class PickerStage {
    */
   framing: 'picker' | 'lobby' | 'window' = 'picker';
   window?: GuiObject;
+  /** In the window: 'head' zooms in on the face, for trying on hats and faces (UI audit C37). */
+  windowFocus: 'head' | 'body' = 'body';
+  private zoom = 0;
   private frameX = 0.12;
   /** In the lobby the hero plays a little emote now and then (launch phase 7, item 137). */
   private idleAt = 0;
@@ -326,9 +329,11 @@ export class PickerStage {
       const cx = (win.AbsolutePosition.X + win.AbsoluteSize.X / 2) / view.X;
       const cy = (win.AbsolutePosition.Y + inset + win.AbsoluteSize.Y * 0.52) / view.Y;
       const share = win.AbsoluteSize.Y / view.Y;
-      const centre = ORIGIN.add(new Vector3(0, 0.8 + h * 0.5, 0));
+      this.zoom += ((this.windowFocus === 'head' ? 1 : 0) - this.zoom) * math.min(1, dt * 5);
+      const z = this.zoom;
+      const centre = ORIGIN.add(new Vector3(0, 0.8 + h * (0.5 + 0.22 * z), 0));
       const dist = CAMERA_MAX_Z;
-      const tanHalf = (h * 0.8) / dist / share;
+      const tanHalf = (h * (0.8 - 0.3 * z)) / dist / share;
       const aspect = view.X / view.Y;
       const camAt = centre.add(new Vector3(-(cx - 0.5) * 2 * dist * tanHalf * aspect, (cy - 0.5) * 2 * dist * tanHalf, dist));
       cam.CFrame = new CFrame(camAt);

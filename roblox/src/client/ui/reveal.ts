@@ -448,6 +448,8 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
   const vignette = image(TEX.core, 1400, col, Z, 1);
   vignette.Position = UDim2.fromScale(0.5, 0.5);
   vignette.Parent = root;
+  // Falling coins go on a layer behind the card, so they never cover its name or the rarity word (UI audit C61).
+  const behind = new Bits(make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: Z }, root));
   const stage = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: Z + 1 }, root);
   const bits = new Bits(make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: Z + 30 }, root));
   const conns: RBXScriptConnection[] = [];
@@ -460,6 +462,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
     for (const c of conns) c.Disconnect();
     if (now || !root.Parent) {
       bits.destroy();
+      behind.destroy();
       root.Destroy();
       return;
     }
@@ -469,6 +472,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
     for (const f of outro) f();
     task.delay(OUT, () => {
       bits.destroy();
+      behind.destroy();
       root.Destroy();
     });
   };
@@ -727,7 +731,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
             face.Parent = coin;
             make('TextLabel', { BackgroundTransparency: 1, Text: '$', Font: DISPLAY, TextScaled: true, TextColor3: Color3.fromRGB(176, 116, 16), Size: UDim2.fromScale(0.6, 0.6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: Z + 33 }, coin);
             // Starts just above the top edge so it never pops into view, and flips as it falls.
-            bits.add(coin, (math.random() - 0.5) * 1200, -halfHeight() - 30, (math.random() - 0.5) * 60, 200 + math.random() * 200, {
+            behind.add(coin, (math.random() - 0.5) * 1200, -halfHeight() - 30, (math.random() - 0.5) * 60, 200 + math.random() * 200, {
               grav: 500, drag: 0, life: 2.6, spin: (math.random() - 0.5) * 120, fade: false, flip: 0.8 + math.random() * 1.4,
             });
           }
@@ -766,8 +770,9 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
     task.delay(0.35 + word.size() * 0.05 + 0.1, () => alive && tween(sub, new TweenInfo(0.25), { TextTransparency: 0 }));
     task.delay(0.9 + word.size() * 0.05, () => {
       if (!alive) return;
-      const equip = button(stage, { Text: 'EQUIP', Size: UDim2.fromOffset(150, 48), AnchorPoint: new Vector2(1, 0), Position: new UDim2(0.5, -8, 0.5, 280), ZIndex: Z + 22 }, C.reward);
-      const ok = button(stage, { Text: 'NICE!', Size: UDim2.fromOffset(150, 48), Position: new UDim2(0.5, 8, 0.5, 280), ZIndex: Z + 22 });
+      // EQUIP is the one main button; NICE! just closes, so it's the quiet one (UI audit C62).
+      const equip = button(stage, { Text: 'EQUIP', Size: UDim2.fromOffset(170, 52), AnchorPoint: new Vector2(1, 0), Position: new UDim2(0.5, -8, 0.5, 278), ZIndex: Z + 22 }, C.hay);
+      const ok = button(stage, { Text: 'NICE!', Size: UDim2.fromOffset(130, 44), Position: new UDim2(0.5, 8, 0.5, 282), ZIndex: Z + 22 }, C.secondary);
       for (const b of [equip, ok]) {
         outro.push(() => (b.Visible = false));
         const to = b.Position;

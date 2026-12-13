@@ -10,7 +10,7 @@ import { corner, make } from './style';
  */
 export type DrawnIcon =
   | 'gear' | 'camera' | 'check' | 'cross' | 'left' | 'right' | 'lock' | 'star'
-  | 'crosshair' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero';
+  | 'crosshair' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero' | 'clock';
 
 type Box = Frame;
 
@@ -151,6 +151,11 @@ export function drawIcon(parent: Instance, kind: DrawnIcon, size: number, color:
       disc(box, 0.5, 0.5, 0.13, color);
       break;
     }
+    case 'clock':
+      ring(box, 0.5, 0.5, 0.38, 0.1, color);
+      line(box, 0.5, 0.5, 0.5, 0.26, 0.1, color);
+      line(box, 0.5, 0.5, 0.68, 0.6, 0.1, color);
+      break;
     case 'hero':
       disc(box, 0.5, 0.3, 0.19, color);
       rect(box, 0.5, 0.78, 0.7, 0.4, color, 0.45);
