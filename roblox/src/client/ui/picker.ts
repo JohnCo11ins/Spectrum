@@ -1,4 +1,5 @@
 import { Players } from '@rbxts/services';
+import { heroPortrait } from './portrait';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
 import { DEFAULT_LOADOUT, WEAPONS, WEAPON_IDS, isWeaponId, weaponStatsLine, type WeaponId } from 'shared/weapons';
@@ -41,6 +42,7 @@ export class Picker {
   private closing = 0;
   private readonly most = { health: 0, speed: 0, jet: 0, tough: 0 };
   private readonly packets = new Map<AnimalId, TextButton>();
+  private readonly portraits = new Map<AnimalId, ReturnType<typeof heroPortrait>>();
   private readonly heroName: TextLabel;
   private readonly heroRole: TextLabel;
   private readonly heroTip: TextLabel;
@@ -72,8 +74,9 @@ export class Picker {
     // Animals: seed packets down the left.
     ANIMAL_IDS.forEach((id, i) => {
       const p = glass('TextButton', this.root, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 30, 0.42, (i - 1) * 116), Size: UDim2.fromOffset(250, 104) });
-      const icon = animalIcon(id, 76, p, C.shadow);
-      icon.Position = UDim2.fromOffset(12, 14);
+      const icon = heroPortrait(id, 76, p, C.shadow);
+      icon.frame.Position = UDim2.fromOffset(12, 14);
+      this.portraits.set(id, icon);
       title(p, { Text: ANIMALS[id].displayName.upper(), Position: UDim2.fromOffset(100, 30), Size: UDim2.fromOffset(140, 28), TextColor3: C.ink, TextXAlignment: Enum.TextXAlignment.Left });
       body(p, { Text: ANIMALS[id].role.split(':')[0].upper(), Position: UDim2.fromOffset(100, 60), Size: UDim2.fromOffset(140, 16), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
       title(p, { Name: 'Star', Text: '★ PLAYING', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -10, 0, 4), Size: UDim2.fromOffset(110, 20), TextColor3: C.hay, Visible: false });
@@ -206,6 +209,7 @@ export class Picker {
       edge.Transparency = on ? 0 : 0.75;
       edge.Thickness = on ? 3 : 2;
       (p.FindFirstChild('Star') as TextLabel).Visible = id === current;
+      this.portraits.get(id)?.pick(on);
     }
     this.slots.forEach((s, i) => {
       const id = this.chosen[i];

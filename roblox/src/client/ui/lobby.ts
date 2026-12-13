@@ -1,4 +1,5 @@
 import { Players, RunService, SocialService } from '@rbxts/services';
+import { heroPortrait } from './portrait';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { MODES, type ModeId } from 'shared/modes';
 import { matchState, remote } from 'shared/net';
@@ -134,13 +135,15 @@ export function startLobby(): void {
   // One badge per animal: click to switch.
   const pick = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 104), Size: UDim2.fromOffset(304, 80) }, inner);
   const badges = new Map<AnimalId, [TextButton, UIStroke, TextLabel]>();
+  const portraits = new Map<AnimalId, ReturnType<typeof heroPortrait>>();
   ANIMAL_IDS.forEach((id, i) => {
     const b = make('TextButton', { BackgroundColor3: C.cream, BackgroundTransparency: 0.88, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(i * 104, 0), Size: UDim2.fromOffset(96, 80) }, pick);
     corner(b, 12);
     const edge = stroke(b, C.hay, 3, 1);
-    const icon = animalIcon(id, 58, b, C.shadow);
-    icon.AnchorPoint = new Vector2(0.5, 0);
-    icon.Position = new UDim2(0.5, 0, 0, 2);
+    const icon = heroPortrait(id, 58, b, C.shadow);
+    icon.frame.AnchorPoint = new Vector2(0.5, 0);
+    icon.frame.Position = new UDim2(0.5, 0, 0, 2);
+    portraits.set(id, icon);
     const name = title(b, { Text: ANIMALS[id].displayName.upper(), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -2), Size: new UDim2(1, -8, 0, 16), TextColor3: C.cream });
     b.MouseEnter.Connect(() => tween(b, MOTION.FADE, { BackgroundTransparency: 0.75 }));
     b.MouseLeave.Connect(() => tween(b, MOTION.FADE, { BackgroundTransparency: 0.88 }));
@@ -204,6 +207,7 @@ export function startLobby(): void {
       edge.Transparency = on ? 0 : 1;
       b.BackgroundColor3 = on ? C.hay : C.cream;
       name.TextColor3 = on ? C.hay : C.cream;
+      portraits.get(id)?.pick(on);
     }
   };
   showHero();
