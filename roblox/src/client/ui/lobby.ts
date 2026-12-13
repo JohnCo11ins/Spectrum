@@ -560,6 +560,49 @@ export function startLobby(): void {
     shadeGui.Destroy();
   };
   play.Activated.Connect(join);
+
+  // A friend in this server pressed PLAY: come along with them in a few seconds, or stay. The
+  // match is in this same server, so joining is just leaving the lobby menu with their pick.
+  // A holder inside the canvas, so clearing it keeps the canvas's own scale.
+  const call = make('Frame', { Name: 'Call', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, screen('PartyCall', LAYER.rewards));
+  // In its own thread: finding the message must never hold up the lobby.
+  task.spawn(() => remote('PartyGo').OnClientEvent.Connect((leaderId: unknown, playlist: unknown) => {
+    if (closed || !typeIs(leaderId, 'number')) return;
+    const leader = Players.GetPlayerByUserId(leaderId);
+    if (!leader) return;
+    call.ClearAllChildren();
+    const card = plate(call, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 90), Size: UDim2.fromOffset(460, 128) }, C.hay);
+    title(card, { Text: `${leader.DisplayName.upper()} STARTED A MATCH`, Position: UDim2.fromOffset(24, 12), Size: new UDim2(1, -48, 0, 28), TextScaled: false, TextSize: 22, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
+    const line = body(card, { Text: '', Position: UDim2.fromOffset(24, 44), Size: new UDim2(1, -48, 0, 22), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left });
+    const go = button(card, { Text: 'JOIN NOW', Position: new UDim2(0, 24, 1, -52), Size: UDim2.fromOffset(200, 40) }, C.hay);
+    go.SetAttribute('PadFirst', true);
+    const stay = button(card, { Text: 'STAY HERE', Position: new UDim2(1, -184, 1, -52), Size: UDim2.fromOffset(160, 40) }, C.secondary);
+    popIn(card);
+    let answered = false;
+    const come = () => {
+      if (answered || closed) return;
+      answered = true;
+      call.ClearAllChildren();
+      // Their playlist as your pick too, so the lobby lets you go.
+      const pick = isPlaylistId(playlist) ? playlist : isPlaylistId(player.GetAttribute('MyVote')) ? player.GetAttribute('MyVote') : PLAYLISTS[0].id;
+      remote('Vote').FireServer(pick);
+      player.SetAttribute('MyVote', pick);
+      join();
+    };
+    go.Activated.Connect(come);
+    stay.Activated.Connect(() => {
+      answered = true;
+      call.ClearAllChildren();
+    });
+    task.spawn(() => {
+      for (let left = 5; left > 0; left--) {
+        if (answered || closed) return;
+        line.Text = `Joining them in ${left}...`;
+        task.wait(1);
+      }
+      come();
+    });
+  }));
   // Studio play-tests can press PLAY from a script with the Workspace attribute DevJoin.
   if (RunService.IsStudio()) {
     const c = Workspace.GetAttributeChangedSignal('DevJoin').Connect(() => {

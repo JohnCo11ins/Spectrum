@@ -43,7 +43,7 @@ import { clearBases, dressBases } from '../world/bases';
 import { allow } from './limits';
 import { BIG_MODES, avoidBigModes } from 'shared/onboarding';
 import { funnelStep } from './funnel';
-import { friendTeam } from './social';
+import { friendTeam, friendsHere } from './social';
 import { captured } from './events';
 import { PLAYLISTS, isPlaylistId, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
@@ -153,6 +153,8 @@ export class Rounds {
       admit: (ai) => this.admit(ai),
       leave: (ai) => this.leaveMatch(ai),
     });
+    // Made now, so lobby menus can listen for a friend's call before anyone presses PLAY.
+    remote('PartyGo');
     remote('Ready').OnServerEvent.Connect((player) => {
       if (!allow(player, 'Ready', 2)) return;
       if (this.match?.phase === 'ended' && player.GetAttribute('InLobby') !== true) this.playAgain(player);
@@ -317,6 +319,13 @@ export class Rounds {
     if (player.GetAttribute('Animal') === undefined) player.SetAttribute('Animal', 'Chicken');
     // New arrivals start in the lobby menu (client/ui/lobby.ts) and spawn once they press play.
     player.SetAttribute('InLobby', true);
+    // Joined through a friend's invite while that friend is already playing: offer to go
+    // straight in with them (once friendships are looked up, which takes a moment).
+    task.delay(6, () => {
+      if (!player.Parent || player.GetAttribute('InLobby') !== true) return;
+      const playing = friendsHere(player.UserId).find((f) => f.GetAttribute('InLobby') !== true);
+      if (playing) remote('PartyGo').FireClient(player, playing.UserId, playing.GetAttribute('Playlist'));
+    });
     // Joining while a farm is going up: the new round lets everyone in once it's built.
     if (this.match && !this.building) {
       // A full match: an AI animal steps aside for a real one.
@@ -373,6 +382,9 @@ export class Rounds {
     }
     player.SetAttribute('InLobby', false);
     funnelStep(player, 'play');
+    // Friends still in the lobby menu are asked to come along: a party goes in together.
+    for (const f of friendsHere(player.UserId))
+      if (f.GetAttribute('InLobby') === true) remote('PartyGo').FireClient(f, player.UserId, player.GetAttribute('Playlist'));
     const mp = this.match.player(player.UserId);
     const hum = player.Character?.FindFirstChildOfClass('Humanoid');
     if (mp && (this.match.phase !== 'live' || mp.alive) && (!hum || hum.Health <= 0)) this.spawn(asFighter(player));

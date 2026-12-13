@@ -160,8 +160,9 @@ export function startSocial(): void {
 
   // ---- friends in other servers (lobby) -------------------------------------------------
   const friendsBox = make('Frame', {
-    BackgroundColor3: C.dark, BackgroundTransparency: 0.3, AnchorPoint: new Vector2(1, 0),
-    Position: new UDim2(1, -12, 0, 66), Size: UDim2.fromOffset(300, 40), Visible: false,
+    // Top middle, over the sky: at the top right it covered the lobby's mode list.
+    BackgroundColor3: C.dark, BackgroundTransparency: 0.3, AnchorPoint: new Vector2(0.5, 0),
+    Position: new UDim2(0.5, 0, 0, 8), Size: UDim2.fromOffset(300, 40), Visible: false,
   }, canvas);
   corner(friendsBox, 12);
   title(friendsBox, { Text: 'FRIENDS PLAYING', Size: new UDim2(1, -20, 0, 26), Position: UDim2.fromOffset(10, 6), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextSize: 18 });
