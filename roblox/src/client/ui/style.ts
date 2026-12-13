@@ -380,8 +380,11 @@ export function glass(className: 'Frame', parent: Instance, props: Props<Frame>)
 export function glass(className: 'TextButton', parent: Instance, props: Props<TextButton>): TextButton;
 export function glass(className: 'Frame' | 'TextButton', parent: Instance, props: Props<Frame> | Props<TextButton>): Frame | TextButton {
   const f = className === 'Frame' ? make('Frame', props as Props<Frame>, parent) : make('TextButton', props as Props<TextButton>, parent);
-  // The plate's bottom colour, see-through, with the same gold rim, so it sits with plates (UI audit A7).
-  f.BackgroundColor3 = (props as Props<Frame>).BackgroundColor3 ?? PLATE_BOTTOM;
+  // The plate's own gradient, a little see-through, with the same gold rim, so it sits with plates
+  // (UI audit A7, C22).
+  const own = (props as Props<Frame>).BackgroundColor3;
+  f.BackgroundColor3 = own ?? new Color3(1, 1, 1);
+  if (!own) make('UIGradient', { Color: new ColorSequence(PLATE_TOP, PLATE_BOTTOM), Rotation: 90 }, f);
   f.BackgroundTransparency = (props as Props<Frame>).BackgroundTransparency ?? 0.25;
   f.BorderSizePixel = 0;
   if (f.IsA('TextButton')) {

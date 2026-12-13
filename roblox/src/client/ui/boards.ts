@@ -9,6 +9,7 @@ import { C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon,
 import { scrollArea } from './kit';
 import { everyone, isAIId } from 'shared/roster';
 import { openReport } from '../ops';
+import { drawIcon } from './draw';
 
 /**
  * Boards (plan 9.18, 9.19):
@@ -135,7 +136,14 @@ export class Scoreboard {
         // The player's card as a banner behind their name.
         const card = cardFrame(row, typeIs(cardId, 'string') ? cardId : undefined, { Position: UDim2.fromOffset(86, 4), Size: UDim2.fromOffset(236, 32) });
         corner(card, 6);
-        title(row, { Text: `${p.GetAttribute('VIP') === true ? '★ ' : ''}${p.DisplayName}`, Position: UDim2.fromOffset(94, 9), Size: UDim2.fromOffset(222, 22), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
+        // VIP: a drawn gold star before the name (UI audit A28).
+        const vip = p.GetAttribute('VIP') === true;
+        if (vip) {
+          const star = drawIcon(row, 'star', 16, C.hay);
+          star.Position = UDim2.fromOffset(102, 20);
+          star.ZIndex = 3;
+        }
+        title(row, { Text: p.DisplayName, Position: UDim2.fromOffset(vip ? 114 : 94, 9), Size: UDim2.fromOffset(vip ? 202 : 222, 22), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
         body(row, { Name: 'Down', Text: 'down', Position: UDim2.fromOffset(328, 12), Size: UDim2.fromOffset(60, 16), TextColor3: C.bad });
         for (const [name, x] of [['KO', 392], ['Assists', 434], ['Falls', 500], ['Score', 556], ['Ping', 616]] as const)
           title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(54, 24), TextColor3: C.light, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });

@@ -4,7 +4,8 @@ import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
 import { DEFAULT_LOADOUT, WEAPONS, WEAPON_IDS, isWeaponId, weaponStatsLine, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
-import { animalIcon, weaponCard, weaponIcon } from './icons';
+import { weaponCard } from './icons';
+import { drawIcon } from './draw';
 import { C, DISPLAY, body, button, corner, glass, make, popIn, screen, slideIn, teamColor, title, LAYER } from './style';
 
 /**
@@ -79,7 +80,12 @@ export class Picker {
       this.portraits.set(id, icon);
       title(p, { Text: ANIMALS[id].displayName.upper(), Position: UDim2.fromOffset(100, 30), Size: UDim2.fromOffset(140, 28), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
       body(p, { Text: ANIMALS[id].role.split(':')[0].upper(), Position: UDim2.fromOffset(100, 60), Size: UDim2.fromOffset(140, 16), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
-      title(p, { Name: 'Star', Text: '★ PLAYING', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -10, 0, 4), Size: UDim2.fromOffset(110, 20), TextColor3: C.hay, Visible: false });
+      // Which hero you're playing now: a drawn star, not a typed one (UI audit A28).
+      const star = make('Frame', { Name: 'Star', BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -10, 0, 6), Size: UDim2.fromOffset(96, 18), Visible: false }, p);
+      title(star, { Text: 'PLAYING', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromScale(1, 0), Size: UDim2.fromOffset(74, 18), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Right });
+      const mark = drawIcon(star, 'star', 14, C.hay);
+      mark.AnchorPoint = new Vector2(0, 0.5);
+      mark.Position = new UDim2(0, 4, 0.5, 0);
       p.Activated.Connect(() => {
         this.viewing = id;
         this.stage.show(id);
@@ -125,11 +131,13 @@ export class Picker {
     }
     const strip = glass('Frame', this.root, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -10), Size: UDim2.fromOffset(1000, 170) });
     for (let i = 0; i < 2; i++) {
-      const b = make('TextButton', { BackgroundColor3: C.cream, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(16, 14 + i * 74), Size: UDim2.fromOffset(220, 66) }, strip);
+      // A dark slot holding the weapon's own card (UI audit C24), its number in the corner.
+      const b = make('TextButton', { BackgroundColor3: C.pill, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(16, 14 + i * 74), Size: UDim2.fromOffset(220, 66) }, strip);
       corner(b, 10);
-      make('UIStroke', { Thickness: 3, Color: C.dark, Transparency: 0.4, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, b);
-      title(b, { Text: `${i + 1}`, Position: UDim2.fromOffset(8, 6), Size: UDim2.fromOffset(18, 20), TextColor3: C.barn, TextStrokeTransparency: 1 });
-      const name = title(b, { Position: UDim2.fromOffset(84, 10), Size: UDim2.fromOffset(128, 46), TextColor3: C.dark, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
+      make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.cream, Transparency: 0.75, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, b);
+      title(b, { Text: `${i + 1}`, Position: UDim2.fromOffset(6, 4), Size: UDim2.fromOffset(16, 18), TextColor3: C.hay, ZIndex: 9 });
+      const name = title(b, { Position: UDim2.fromOffset(110, 10), Size: UDim2.fromOffset(102, 46), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextWrapped: true, TextScaled: true });
+      make('UITextSizeConstraint', { MaxTextSize: 18 }, name);
       b.Activated.Connect(() => (this.editing = i));
       this.slots.push({ button: b, name });
     }
@@ -209,7 +217,7 @@ export class Picker {
       edge.Color = on ? C.hay : C.cream;
       edge.Transparency = on ? 0 : 0.75;
       edge.Thickness = on ? 3 : 2;
-      (p.FindFirstChild('Star') as TextLabel).Visible = id === current;
+      (p.FindFirstChild('Star') as Frame).Visible = id === current;
       this.portraits.get(id)?.pick(on);
     }
     this.slots.forEach((s, i) => {
@@ -217,11 +225,16 @@ export class Picker {
       if (s.shown !== id) {
         s.shown = id;
         s.icon?.Destroy();
-        s.icon = weaponIcon(id, 56, s.button);
-        s.icon.Position = UDim2.fromOffset(22, 5);
+        s.icon = weaponCard(id, 96, 54, s.button, false, false);
+        s.icon.Position = UDim2.fromOffset(6, 6);
       }
       s.name.Text = WEAPONS[id].displayName.upper();
-      s.button.BackgroundColor3 = i === this.editing ? Color3.fromRGB(255, 226, 140) : C.cream;
+      // The slot being changed: a gold edge.
+      const edge = s.button.FindFirstChild('Edge') as UIStroke;
+      const on = i === this.editing;
+      edge.Color = on ? C.hay : C.cream;
+      edge.Transparency = on ? 0 : 0.75;
+      edge.Thickness = on ? 3 : 2;
     });
     const show = WEAPONS[this.hovered ?? this.chosen[this.editing]];
     this.weaponTip.Text = `${show.displayName}: ${show.role}. ${show.description}`;

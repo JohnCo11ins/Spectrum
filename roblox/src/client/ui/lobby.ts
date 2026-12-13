@@ -6,7 +6,7 @@ import { matchState, remote } from 'shared/net';
 import { PLAYLISTS, isPlaylistId, type PlaylistId } from 'shared/playlists';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
-import { animalIcon, modeIcon, weaponIcon } from './icons';
+import { glyphIcon, weaponCard, type GlyphId } from './icons';
 import { BODY, C, DISPLAY, MOTION, body, button, corner, make, popIn, screen, setSelected, sign, slideIn, stroke, title, tween, LAYER } from './style';
 import { bar, tooltip } from './kit';
 
@@ -51,6 +51,17 @@ const BANDS: Record<PlaylistId, Color3> = {
   war: Color3.fromRGB(235, 92, 64),
   heist: Color3.fromRGB(225, 170, 40),
   quick: Color3.fromRGB(90, 190, 120),
+};
+
+/** One clean picture for each playlist (UI audit B18): three overlapping badges read as a blob. */
+const PLAYLIST_GLYPH: Record<PlaylistId, GlyphId> = {
+  everything: 'crown',
+  teams: 'flags',
+  solo: 'crackedEgg',
+  storm: 'twister',
+  war: 'pitchfork',
+  heist: 'egg',
+  quick: 'clock',
 };
 
 const STATS = [
@@ -184,7 +195,7 @@ export function startLobby(): void {
 
   // The two weapons you carry, and the way into the full picker.
   body(inner, { Text: 'LOADOUT', Position: UDim2.fromOffset(0, 266), Size: UDim2.fromOffset(80, 14), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
-  const guns = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 284), Size: UDim2.fromOffset(150, 40) }, inner);
+  const guns = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 282), Size: UDim2.fromOffset(150, 44) }, inner);
   make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center }, guns);
   const change = button(inner, { Text: 'HERO & LOADOUT', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, 284), Size: UDim2.fromOffset(150, 40) }, C.cream);
   change.Activated.Connect(() => {
@@ -198,8 +209,11 @@ export function startLobby(): void {
     shownGuns = key;
     guns.ClearAllChildren();
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center }, guns);
+    // The same weapon cards as the picker and the match (UI audit B17, C8).
     for (const w of [a, b]) {
-      weaponIcon(w, 40, guns, C.dark).Name = WEAPONS[w].displayName;
+      const card = weaponCard(w, 70, 44, guns, false, false);
+      card.Name = WEAPONS[w].displayName;
+      tooltip(card, WEAPONS[w].displayName);
     }
   };
 
@@ -242,18 +256,13 @@ export function startLobby(): void {
     const edge = stroke(row, C.hay, 3, 1);
     const band = make('Frame', { BackgroundColor3: BANDS[pl.id], BorderSizePixel: 0, Size: new UDim2(0, 6, 1, -16), Position: UDim2.fromOffset(8, 8) }, row);
     corner(band, 3);
-    const icons = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 7), Size: UDim2.fromOffset(90, 40) }, row);
-    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, -14), VerticalAlignment: Enum.VerticalAlignment.Center }, icons);
-    const seen = new Set<string>();
-    for (const m of pl.modes) {
-      if (seen.has(m) || seen.size() >= 3) continue;
-      seen.add(m);
-      modeIcon(m as ModeId, 36, icons, C.dark).LayoutOrder = seen.size();
-    }
+    const icon = glyphIcon(PLAYLIST_GLYPH[pl.id], 42, row, C.hay);
+    icon.AnchorPoint = new Vector2(0, 0.5);
+    icon.Position = new UDim2(0, 30, 0.5, 0);
     // Names share one size (only a name too long for the row shrinks); the lines are all one size.
-    title(row, { Text: pl.name.upper(), Position: UDim2.fromOffset(108, 4), Size: UDim2.fromOffset(178, 22), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: true });
+    title(row, { Text: pl.name.upper(), Position: UDim2.fromOffset(86, 4), Size: UDim2.fromOffset(200, 22), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: true });
     make('UITextSizeConstraint', { MaxTextSize: 19 }, row.FindFirstChildOfClass('TextLabel')!);
-    body(row, { Text: pl.blurb, Position: UDim2.fromOffset(108, 26), Size: UDim2.fromOffset(178, 26), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextScaled: false, TextSize: 12, TextWrapped: true });
+    body(row, { Text: pl.blurb, Position: UDim2.fromOffset(86, 26), Size: UDim2.fromOffset(200, 26), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextScaled: false, TextSize: 12, TextWrapped: true });
     const votes = title(row, { Text: '', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -12, 0.5, -8), Size: UDim2.fromOffset(52, 18), TextColor3: C.hay });
     const check = title(row, { Text: 'PICKED', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -10, 0.5, 12), Size: UDim2.fromOffset(60, 12), TextColor3: C.hay, Visible: false, TextStrokeTransparency: 1 });
     row.MouseEnter.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.8 }));

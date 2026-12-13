@@ -22,6 +22,7 @@ import { lobbyStatus } from './lobby';
 import { C, TYPE, body, button, corner, make, popIn, screen, setDisabled, setSelected, sign, stroke, ticket, title, tween, LAYER, MOTION } from './style';
 import { backdrop, badge, bar, closeButton, keepScroll, scrollArea, tabBar, toast, toastHome, tooltip } from './kit';
 import { PACKS } from 'shared/store';
+import { drawIcon } from './draw';
 
 /**
  * The locker (plan 11.13 to 11.16): try on and equip cosmetics with a live preview of your
@@ -123,7 +124,8 @@ function itemCard(parent: Instance, it: Item, w: number, h: number, owned: boole
     // Locked: dimmed, a padlock in the middle and how to get it underneath (UI audit B15).
     const lock = make('Frame', { BackgroundColor3: Color3.fromRGB(20, 12, 8), BackgroundTransparency: 0.45, Size: UDim2.fromScale(1, 1), ZIndex: 6 }, b);
     corner(lock, 12);
-    title(lock, { Text: '🔒', Size: UDim2.fromOffset(30, 30), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.36), ZIndex: 7 });
+    const pad = drawIcon(lock, 'lock', 28, C.light, Color3.fromRGB(60, 44, 34));
+    pad.Position = UDim2.fromScale(0.5, 0.36);
     const how = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.05, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.36, 20), Size: UDim2.fromOffset(0, 20), AutomaticSize: Enum.AutomaticSize.X, ZIndex: 7 }, lock);
     corner(how, 10);
     make('UIPadding', { PaddingLeft: new UDim(0, 7), PaddingRight: new UDim(0, 7) }, how);

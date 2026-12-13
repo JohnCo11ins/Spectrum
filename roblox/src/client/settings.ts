@@ -33,6 +33,7 @@ import { BODY, C, DISPLAY, body, button, isPhone, make, popIn, screen, setSelect
 import { backdrop, closeButton, confirm, keepScroll, scrollArea, setBusy, slider, tabBar, toggleSwitch } from './ui/kit';
 import { ANIMALS, ANIMAL_IDS } from 'shared/animals';
 import { MODES, MODE_IDS } from 'shared/modes';
+import { drawIcon } from './ui/draw';
 
 /**
  * Settings (plan 8.07, 8.18, 9.20), in a wood-sign menu with tabs:
@@ -229,7 +230,8 @@ export function startSettings(): void {
   apply(current, false);
 
   const canvas = screen('Settings', LAYER.settings);
-  const cog = button(canvas, { Text: '⚙', Size: UDim2.fromOffset(40, 40), Position: UDim2.fromOffset(10, 10), TextColor3: C.light }, C.barn);
+  const cog = button(canvas, { Text: '', Size: UDim2.fromOffset(40, 40), Position: UDim2.fromOffset(10, 10) }, C.barn);
+  drawIcon(cog, 'gear', 22, C.light, C.barn);
   const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(680, 560), Visible: false }, 6);
   title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 36), TextColor3: C.hay });
   backdrop(panel);
@@ -325,9 +327,11 @@ export function startSettings(): void {
         y += 48;
         continue;
       }
-      const minus = button(body0, { Text: '‹', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(310, y) }, C.cream);
+      const minus = button(body0, { Text: '', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(310, y) }, C.cream);
+      drawIcon(minus, 'left', 18, C.light);
       const shown = title(body0, { Text: r.value(), Size: UDim2.fromOffset(150, 26), Position: UDim2.fromOffset(354, y + 6) });
-      const plus = button(body0, { Text: '›', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(508, y) }, C.cream);
+      const plus = button(body0, { Text: '', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(508, y) }, C.cream);
+      drawIcon(plus, 'right', 18, C.light);
       minus.Activated.Connect(() => r.step(-1));
       plus.Activated.Connect(() => r.step(1));
       refreshers.push(() => (shown.Text = r.value()));

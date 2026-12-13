@@ -2,6 +2,7 @@ import { Players, RunService } from '@rbxts/services';
 import { RARITY_NAMES, RARITY_RGB, SEASON, SEASON_ENDS, SEASON_NAME, SEASON_TIERS, item, tierAt, type Item, type ProfileView } from 'shared/cosmetics';
 import { itemIcon } from '../cosmetics/icons';
 import { C, DISPLAY, body, corner, make, stroke, title, tween } from './style';
+import { drawIcon } from './draw';
 
 /**
  * The season road (plan 11.15), drawn as a farm at harvest-moon dusk. The sky fades from
@@ -388,13 +389,13 @@ function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean
   if (got) {
     const tick = blob(card, cw - 6, 4, 32, 32, C.reward, 13);
     stroke(tick, C.cream, 3);
-    title(tick, { Text: '✓', Size: UDim2.fromScale(0.75, 0.75), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 14 });
+    drawIcon(tick, 'check', 22, C.light).ZIndex = 14;
   } else if (!nextUp) {
     const dim = box(card, 0, 0, cw, ch, rgb(30, 20, 50), { BackgroundTransparency: 0.72, ZIndex: 12 });
     corner(dim, 14);
     const lock = blob(card, cw - 6, 4, 30, 30, rgb(60, 46, 70), 13);
     stroke(lock, C.cream, 2);
-    title(lock, { Text: '🔒', Size: UDim2.fromScale(0.6, 0.6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 14, TextStrokeTransparency: 1 });
+    drawIcon(lock, 'lock', 18, C.cream, rgb(60, 46, 70)).ZIndex = 14;
   }
   if (nextUp && glow) {
     const arrow = box(layer, x, bottom - ch - 14, 90, 30, C.hay, { AnchorPoint: new Vector2(0.5, 1), ZIndex: 14 });
@@ -615,12 +616,12 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
   let glide: Tween | undefined;
   const arrow = (side: number) => {
     const b = make('TextButton', {
-      Text: side < 0 ? '◀' : '▶', Font: DISPLAY, TextScaled: true, TextColor3: C.dark, BackgroundColor3: C.hay, AutoButtonColor: true,
+      Text: '', BackgroundColor3: C.hay, AutoButtonColor: true,
       Size: UDim2.fromOffset(44, 44), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(side < 0 ? 0 : 1, side * -34, 0, 66 + 150), ZIndex: 31,
     }, parent);
     corner(b, 22);
     stroke(b, C.dark, 3);
-    make('UIPadding', { PaddingTop: new UDim(0, 8), PaddingBottom: new UDim(0, 8), PaddingLeft: new UDim(0, 8), PaddingRight: new UDim(0, 8) }, b);
+    drawIcon(b, side < 0 ? 'left' : 'right', 24, C.dark).ZIndex = 32;
     b.Activated.Connect(() => {
       aim = math.clamp((aim ?? camX()) + side * STEP * 5, 0, W - VW);
       glide?.Cancel();

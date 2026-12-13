@@ -7,7 +7,7 @@ import { moveStatus } from '../controller';
 import { play } from '../sound';
 import { weaponStatus } from '../weapons';
 import type { HudContext } from './context';
-import { glyphIcon, weaponCard, weaponIcon } from './icons';
+import { glyphIcon, weaponCard } from './icons';
 import { heroPortrait, type Portrait } from './portrait';
 import { C, DISPLAY, corner, make, popIn, stroke, title } from './style';
 
@@ -289,12 +289,18 @@ export class Vitals {
       this.weaponBadge?.Destroy();
       this.weaponBadge = weaponCard(w.id, CARD_W, CARD_H, this.cardHolder);
       popIn(this.cardHolder);
-      // The carried weapons; the one in hand ringed in gold and a little bigger.
+      // The carried weapons as little weapon cards (UI audit D16): the one in hand bigger with a
+      // gold edge, the other dimmed, so you can see what 2 or Q switches to.
       this.slotRow.GetChildren().forEach((c) => c.IsA('Frame') && c.Destroy());
-      weaponStatus.slots.forEach((id) => {
+      weaponStatus.slots.forEach((id, i) => {
         const on = id === w.id;
-        const s = weaponIcon(id, on ? 34 : 28, this.slotRow, on ? C.hay : C.dark);
-        if (!on) s.BackgroundTransparency = 0.25;
+        const s = weaponCard(id, on ? 60 : 52, on ? 34 : 30, this.slotRow, false, false);
+        s.LayoutOrder = i;
+        if (on) stroke(s, C.hay, 2);
+        else {
+          const dim = make('Frame', { Name: 'Dim', BackgroundColor3: C.dark, BackgroundTransparency: 0.45, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), ZIndex: 9 }, s);
+          corner(dim, 14);
+        }
       });
     }
     this.weaponName.Text = w.displayName.upper();

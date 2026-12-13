@@ -4,7 +4,7 @@ import { remote } from 'shared/net';
 import { isWeaponId, WEAPONS } from 'shared/weapons';
 import { play } from '../sound';
 import type { HudContext } from './context';
-import { animalIcon, glyphIcon, setSurround, weaponIcon } from './icons';
+import { animalIcon, glyphIcon, setSurround, weaponSilhouette } from './icons';
 import { C, MOTION, body, button, corner, guiOf, isPhone, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
 import { playerById } from 'shared/roster';
 import { usingPad, keyLabel } from '../binds';
@@ -205,7 +205,8 @@ export class News {
       face(attacker);
       word(nameOf(attacker), nameColor(attacker));
     }
-    if (isWeaponId(weapon)) weaponIcon(weapon, 26, row, C.hay).LayoutOrder = n++;
+    // The weapon as a flat silhouette in the attacker's colour (UI audit D22).
+    if (isWeaponId(weapon)) weaponSilhouette(weapon, 48, 22, row, attacker >= 0 ? nameColor(attacker) : C.light).LayoutOrder = n++;
     else glyphIcon('crackedEgg', 26, row, C.hay).LayoutOrder = n++;
     face(victim);
     word(nameOf(victim), victim === player.UserId ? C.hay : C.light);

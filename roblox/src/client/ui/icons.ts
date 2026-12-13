@@ -27,7 +27,9 @@ export type GlyphId =
   | 'jetpack'
   | 'heart'
   | 'clock'
-  | 'boot'; // speed
+  | 'boot' // speed
+  | 'flags' // red against blue
+  | 'pitchfork'; // the big war
 
 const MODE_GLYPH: Record<ModeId, GlyphId> = {
   battle_royale: 'twister',
@@ -126,6 +128,18 @@ function glyphModel(id: GlyphId): Model {
       part(m, { Size: new Vector3(0.12, 0.75, 0.1), CFrame: new CFrame(0, 0.3, -0.2), Color: C.dark });
       part(m, { Size: new Vector3(0.55, 0.12, 0.1), CFrame: new CFrame(0.22, 0, -0.2), Color: C.dark });
       break;
+    case 'flags':
+      part(m, { Size: new Vector3(0.14, 2.4, 0.14), CFrame: CFrame.Angles(0, 0, math.rad(-22)).mul(new CFrame(0, 0, 0)), Color: C.creamDark });
+      part(m, { Size: new Vector3(1.1, 0.7, 0.08), CFrame: CFrame.Angles(0, 0, math.rad(-22)).mul(new CFrame(0.6, 0.8, 0)), Color: Color3.fromRGB(70, 140, 235) });
+      part(m, { Size: new Vector3(0.14, 2.4, 0.14), CFrame: CFrame.Angles(0, 0, math.rad(22)).mul(new CFrame(0, 0, 0.1)), Color: C.creamDark });
+      part(m, { Size: new Vector3(1.1, 0.7, 0.08), CFrame: CFrame.Angles(0, 0, math.rad(22)).mul(new CFrame(-0.6, 0.8, 0.1)), Color: C.barn });
+      break;
+    case 'pitchfork':
+      part(m, { Size: new Vector3(0.16, 2.6, 0.16), CFrame: new CFrame(0, -0.3, 0), Color: C.wood });
+      part(m, { Size: new Vector3(1.2, 0.16, 0.16), CFrame: new CFrame(0, 0.95, 0), Color: Color3.fromRGB(190, 195, 205), Material: Enum.Material.Metal });
+      for (const x of [-0.52, 0, 0.52])
+        part(m, { Size: new Vector3(0.13, 0.9, 0.13), CFrame: new CFrame(x, 1.4, 0), Color: Color3.fromRGB(190, 195, 205), Material: Enum.Material.Metal });
+      break;
     case 'boot':
       part(m, { Size: new Vector3(0.8, 1.6, 0.8), CFrame: new CFrame(-0.2, 0.2, 0), Color: C.wood });
       part(m, { Size: new Vector3(1.6, 0.6, 0.8), CFrame: new CFrame(0.2, -0.7, 0), Color: C.wood });
@@ -136,9 +150,9 @@ function glyphModel(id: GlyphId): Model {
 
 /** Each hero's backdrop: a bright two-tone sky behind its face. */
 export const HERO_BACKDROP: Record<AnimalId, [Color3, Color3]> = {
-  Chicken: [Color3.fromRGB(255, 236, 150), Color3.fromRGB(255, 176, 64)],
-  Pig: [Color3.fromRGB(255, 212, 222), Color3.fromRGB(240, 120, 156)],
-  Cow: [Color3.fromRGB(196, 230, 255), Color3.fromRGB(84, 156, 232)],
+  Chicken: [Color3.fromRGB(255, 206, 96), Color3.fromRGB(228, 128, 36)],
+  Pig: [Color3.fromRGB(250, 168, 196), Color3.fromRGB(206, 78, 124)],
+  Cow: [Color3.fromRGB(140, 200, 250), Color3.fromRGB(48, 112, 200)],
 };
 
 /** Each weapon's card colour, from its muzzle flash or splat: light at the top, deep at the bottom. */
@@ -157,22 +171,26 @@ const WEAPON_BACKDROP: Record<WeaponId, Color3> = {
   Haybaler: Color3.fromRGB(235, 200, 120),
 };
 
-/** Glyphs (modes, pickups, objectives): a warm sunny badge. */
-const GLYPH_BACKDROP: [Color3, Color3] = [Color3.fromRGB(255, 246, 214), Color3.fromRGB(250, 200, 110)];
+/**
+ * Glyphs (modes, pickups, objectives): a dark warm disc, the colour of the panels, so the little
+ * model is the bright thing (UI audit B16, B18, D46: the old cream badges looked washed out).
+ */
+const GLYPH_BACKDROP: [Color3, Color3] = [Color3.fromRGB(96, 66, 42), Color3.fromRGB(46, 30, 20)];
 
 const tones = (c: Color3): [Color3, Color3] => [c.Lerp(new Color3(1, 1, 1), 0.45), c.Lerp(new Color3(0, 0, 0), 0.12)];
 
 /**
- * A round badge holding a ViewportFrame, ready for a model (icon overhaul, phase 1): a bright
- * two-tone backdrop, a soft sheen across the top, the model lit warmly from in front, and a ring.
+ * A round badge holding a ViewportFrame, ready for a model: a two-tone backdrop, a soft glow
+ * behind the subject, the model lit warmly from in front, and a ring. Hero faces, still or live
+ * (portrait.ts), are all drawn on this one disc, so there is one portrait style (UI audit B16).
  */
 function badge(parent: Instance | undefined, size: number, ring: Color3 | undefined, backdrop: [Color3, Color3] = GLYPH_BACKDROP): [Frame, ViewportFrame] {
   const f = make('Frame', { Size: UDim2.fromOffset(size, size), BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Name: 'Icon' });
   corner(f, size);
   make('UIGradient', { Color: new ColorSequence(backdrop[0], backdrop[1]), Rotation: 90 }, f);
   if (ring) stroke(f, ring, math.max(1.5, size / 22));
-  // A pale glow behind the subject, so it stands out from the backdrop.
-  const glow = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.45), Size: UDim2.fromScale(0.8, 0.8), BorderSizePixel: 0, ZIndex: f.ZIndex }, f);
+  // A soft glow behind the subject, so it stands out from the backdrop.
+  const glow = make('Frame', { BackgroundColor3: backdrop === GLYPH_BACKDROP ? C.hay : new Color3(1, 1, 1), BackgroundTransparency: backdrop === GLYPH_BACKDROP ? 0.8 : 0.72, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.45), Size: UDim2.fromScale(0.8, 0.8), BorderSizePixel: 0, ZIndex: f.ZIndex }, f);
   corner(glow, size);
   make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.45), new NumberSequenceKeypoint(1, 1)]), Rotation: 90 }, glow);
   const vp = make('ViewportFrame', {
@@ -180,12 +198,13 @@ function badge(parent: Instance | undefined, size: number, ring: Color3 | undefi
     LightColor: Color3.fromRGB(255, 248, 235), LightDirection: new Vector3(0.35, -0.55, -1), ZIndex: f.ZIndex,
   }, f);
   addCutout(f);
-  // Sheen: a soft white band across the top, like a glossy button.
-  const sheen = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), Size: new UDim2(0.82, 0, 0.42, 0), AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.05), BorderSizePixel: 0, ZIndex: f.ZIndex }, f);
-  corner(sheen, size);
-  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.72), new NumberSequenceKeypoint(1, 1)]), Rotation: 90 }, sheen);
   if (parent) f.Parent = parent;
   return [f, vp];
+}
+
+/** The disc every hero face is drawn on, still or live. */
+export function heroDisc(id: AnimalId, size: number, parent: Instance | undefined, ring?: Color3): [Frame, ViewportFrame] {
+  return badge(parent, size, ring, HERO_BACKDROP[id]);
 }
 
 /** Roblox's own round cut-out: white, opaque at the corners, clear in a circle that fills it. */
@@ -203,9 +222,17 @@ function surroundOf(f: Frame): Color3 | undefined {
   while (p && p.IsA('GuiObject') && left > 0.02) {
     const a = (1 - p.BackgroundTransparency) * left;
     if (a > 0 && !p.IsA('ScrollingFrame') && !p.IsA('ImageLabel') && !p.IsA('ImageButton')) {
-      r += p.BackgroundColor3.R * a;
-      g += p.BackgroundColor3.G * a;
-      b += p.BackgroundColor3.B * a;
+      // A panel drawn with a gradient (plates, signs): its colour is the gradient's middle.
+      let c = p.BackgroundColor3;
+      const grad = p.FindFirstChildOfClass('UIGradient');
+      if (grad) {
+        const ks = grad.Color.Keypoints;
+        const mid = ks[0].Value.Lerp(ks[ks.size() - 1].Value, 0.5);
+        c = new Color3(c.R * mid.R, c.G * mid.G, c.B * mid.B);
+      }
+      r += c.R * a;
+      g += c.G * a;
+      b += c.B * a;
       left -= a;
     }
     p = p.Parent;
@@ -266,7 +293,7 @@ function frameModel(vp: ViewportFrame, model: Model, yaw: number, fill = 0.82): 
 /** An icon for a glyph (modes, pickups, objectives). */
 export function glyphIcon(id: GlyphId, size: number, parent?: Instance, ring?: Color3): Frame {
   const [f, vp] = badge(parent, size, ring);
-  frameModel(vp, glyphModel(id), math.rad(-25));
+  frameModel(vp, glyphModel(id), math.rad(-25), 1.08);
   return f;
 }
 
@@ -323,11 +350,36 @@ function whenWeapons(f: Frame, fill: () => void): void {
 }
 
 /**
+ * Point a viewport's camera at a weapon side-on, the barrel to the right, turned `turn` degrees
+ * toward you and tilted `roll` degrees, fitting every corner of it into a view `aspect` wide.
+ */
+function fitSideOn(vp: ViewportFrame, m: Model, aspect: number, turn: number, roll: number): void {
+  const [cf, size] = m.GetBoundingBox();
+  const cam = make('Camera', { FieldOfView: 20 }, vp);
+  vp.CurrentCamera = cam;
+  const dir = CFrame.Angles(0, math.rad(-90 + turn), 0).mul(CFrame.Angles(math.rad(turn === 0 ? 0 : -6), 0, 0)).LookVector.mul(-1);
+  const look = CFrame.lookAt(dir, Vector3.zero);
+  const tanV = math.tan(math.rad(cam.FieldOfView / 2));
+  const tanH = tanV * aspect;
+  let dist = 0;
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      for (const sz of [-1, 1]) {
+        const o = cf.VectorToWorldSpace(new Vector3((sx * size.X) / 2, (sy * size.Y) / 2, (sz * size.Z) / 2));
+        const toward = o.Dot(dir);
+        dist = math.max(dist, math.abs(o.Dot(look.RightVector)) / tanH + toward, math.abs(o.Dot(look.UpVector)) / tanV + toward);
+      }
+  dist *= 1.02;
+  cam.CFrame = CFrame.lookAt(cf.Position.add(dir.mul(dist)), cf.Position).mul(CFrame.Angles(0, 0, math.rad(roll)));
+  lightFromCamera(vp, cam);
+}
+
+/**
  * A weapon on a wide card in its own colour (icon overhaul, phase 3): the gun big and side-on,
  * turned a little toward you, lit warmly, with a glow behind it and a gloss across the top.
  * Weapons are long, so a wide card shows them far better than a circle.
  */
-export function weaponCard(id: WeaponId, width: number, height: number, parent?: Instance, popOut = true): Frame {
+export function weaponCard(id: WeaponId, width: number, height: number, parent?: Instance, popOut = true, nameBand = true): Frame {
   const [light, deep] = tones(WEAPON_BACKDROP[id] ?? Color3.fromRGB(255, 214, 110));
   const f = make('Frame', { Name: 'WeaponCard', Size: UDim2.fromOffset(width, height), BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0 });
   corner(f, 14);
@@ -338,7 +390,8 @@ export function weaponCard(id: WeaponId, width: number, height: number, parent?:
   // The gun stands above the name band and breaks out over the card's top edge, big and bold.
   // (A small card in a grid keeps the gun inside it instead.)
   const vp = make('ViewportFrame', {
-    Size: popOut ? new UDim2(1, -12, 1, 4) : new UDim2(1, -10, 1, -18), Position: popOut ? UDim2.fromOffset(6, -24) : UDim2.fromOffset(5, 2), BackgroundTransparency: 1, ZIndex: 7,
+    // A small card with no name along its foot gives the gun the whole card.
+    Size: popOut ? new UDim2(1, -12, 1, 4) : nameBand ? new UDim2(1, -10, 1, -18) : new UDim2(1, -6, 1, -4), Position: popOut ? UDim2.fromOffset(6, -24) : nameBand ? UDim2.fromOffset(5, 2) : UDim2.fromOffset(3, 2), BackgroundTransparency: 1, ZIndex: 7,
     Ambient: Color3.fromRGB(215, 205, 195), LightColor: Color3.fromRGB(255, 248, 235),
   }, f);
   const sheen = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), Size: new UDim2(1, -12, 0.4, 0), Position: UDim2.fromOffset(6, 4), BorderSizePixel: 0 }, f);
@@ -349,51 +402,47 @@ export function weaponCard(id: WeaponId, width: number, height: number, parent?:
     const m = weaponModel(id) ?? glyphModel('crate');
     m.Parent = vp;
     redrawWhenLoaded(m);
-    const [cf, size] = m.GetBoundingBox();
-    const cam = make('Camera', { FieldOfView: 20 }, vp);
-    vp.CurrentCamera = cam;
-    // Side-on, the barrel to the right, turned 28 degrees toward you and seen from a little above.
-    const dir = CFrame.Angles(0, math.rad(-90 + 24), 0).mul(CFrame.Angles(math.rad(-6), 0, 0)).LookVector.mul(-1);
-    // Fit every corner of the model into the view exactly, with a small margin.
-    const look = CFrame.lookAt(dir, Vector3.zero);
-    const tanV = math.tan(math.rad(cam.FieldOfView / 2));
-    const tanH = tanV * (vp.AbsoluteSize.X > 0 ? vp.AbsoluteSize.X / math.max(1, vp.AbsoluteSize.Y) : (popOut ? (width - 12) / (height + 4) : (width - 10) / (height - 18)));
-    let dist = 0;
-    for (const sx of [-1, 1])
-      for (const sy of [-1, 1])
-        for (const sz of [-1, 1]) {
-          const o = cf.VectorToWorldSpace(new Vector3((sx * size.X) / 2, (sy * size.Y) / 2, (sz * size.Z) / 2));
-          const toward = o.Dot(dir);
-          dist = math.max(dist, math.abs(o.Dot(look.RightVector)) / tanH + toward, math.abs(o.Dot(look.UpVector)) / tanV + toward);
-        }
-    dist *= 1.02;
-    // Tilted barrel-up a touch, the way a hero shot holds it.
-    cam.CFrame = CFrame.lookAt(cf.Position.add(dir.mul(dist)), cf.Position).mul(CFrame.Angles(0, 0, math.rad(-9)));
-    lightFromCamera(vp, cam);
+    const aspect = vp.AbsoluteSize.X > 0 ? vp.AbsoluteSize.X / math.max(1, vp.AbsoluteSize.Y) : (popOut ? (width - 12) / (height + 4) : nameBand ? (width - 10) / (height - 18) : (width - 6) / (height - 4));
+    fitSideOn(vp, m, aspect, 24, -9);
   });
   if (parent) f.Parent = parent;
   return f;
 }
 
-/** An icon of a weapon's real model, side-on with the barrel to the right. Falls back to a crate. */
-export function weaponIcon(id: WeaponId, size: number, parent?: Instance, ring?: Color3): Frame {
-  const [f, vp] = badge(parent, size, ring, tones(WEAPON_BACKDROP[id] ?? Color3.fromRGB(255, 214, 110)));
+/**
+ * A weapon's flat silhouette, side-on with the barrel to the right, in one colour (UI audit D22):
+ * the kill feed's little weapon reads at a glance where a coloured badge was a blob.
+ */
+export function weaponSilhouette(id: WeaponId, width: number, height: number, parent: Instance | undefined, color: Color3): Frame {
+  const f = make('Frame', { Name: 'Silhouette', BackgroundTransparency: 1, Size: UDim2.fromOffset(width, height) });
+  const vp = make('ViewportFrame', {
+    Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1, ImageColor3: color,
+    Ambient: new Color3(1, 1, 1), LightColor: new Color3(0, 0, 0),
+  }, f);
   whenWeapons(f, () => {
     vp.ClearAllChildren();
-    const m = weaponModel(id);
-    // The barrel points along +Z: look from the side, a little from the front, so it points right.
-    if (m) {
-      frameModel(vp, m, math.rad(-90 + 28), 1.05);
-      redrawWhenLoaded(m);
+    const m = weaponModel(id) ?? glyphModel('crate');
+    // Flat white everywhere: no paint and no texture, lit only by the even ambient light.
+    for (const d of m.GetDescendants()) {
+      if (d.IsA('SurfaceAppearance') || d.IsA('Decal') || d.IsA('Texture')) d.Destroy();
+      else if (d.IsA('MeshPart')) d.TextureID = '';
+      if (d.IsA('BasePart')) {
+        d.Color = new Color3(1, 1, 1);
+        d.Material = Enum.Material.SmoothPlastic;
+      }
     }
-    else frameModel(vp, glyphModel('crate'), math.rad(-25));
+    m.Parent = vp;
+    fitSideOn(vp, m, width / height, 0, 0);
+    vp.LightDirection = new Vector3(0, -1, 0);
+    redrawWhenLoaded(m);
   });
+  if (parent) f.Parent = parent;
   return f;
 }
 
 /** An icon of an animal's real body, three-quarter view. Falls back to an egg. */
 export function animalIcon(id: AnimalId, size: number, parent?: Instance, ring?: Color3, tint?: Color3): Frame {
-  const [f, vp] = badge(parent, size, ring, HERO_BACKDROP[id]);
+  const [f, vp] = heroDisc(id, size, parent, ring);
   const fill = () => {
     vp.ClearAllChildren();
     const bodies = ReplicatedStorage.FindFirstChild('AnimalBodies');

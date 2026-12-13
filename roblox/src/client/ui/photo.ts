@@ -2,6 +2,7 @@ import { CaptureService, ContextActionService, Players, RunService, StarterGui, 
 import { inputGate, keyLabel, onAction } from '../binds';
 import { animTime } from '../animals';
 import { BODY, C, DISPLAY, button, corner, make, screen, stroke, guiOf, LAYER } from './style';
+import { drawIcon } from './draw';
 
 /**
  * Photo mode (plan 13.11). The photo key (K by default) hides every screen and button and frees
@@ -236,6 +237,8 @@ export function startPhoto(): void {
 
   // A camera button by the locker, to get into photo mode without a keyboard.
   const outside = screen('PhotoButton', LAYER.photoButton);
-  const open = button(outside, { Text: '\u{1F4F7}', Size: UDim2.fromOffset(44, 40), Position: UDim2.fromOffset(180, 10), TextSize: 22 }, C.wood);
+  // A drawn camera (UI audit E29): an emoji camera looked different on every device.
+  const open = button(outside, { Text: '', Size: UDim2.fromOffset(44, 40), Position: UDim2.fromOffset(180, 10) }, C.wood);
+  drawIcon(open, 'camera', 24, C.light, C.wood);
   open.Activated.Connect(enter);
 }

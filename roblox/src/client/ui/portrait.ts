@@ -1,8 +1,9 @@
 import { ReplicatedStorage, RunService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { AnimalRig, Move } from 'shared/rig';
+import { UserInputService } from '@rbxts/services';
 import { corner, make, stroke } from './style';
-import { addCutout, animalIcon, HERO_BACKDROP } from './icons';
+import { animalIcon, heroDisc } from './icons';
 
 /**
  * A hero's portrait for the hero pickers (lobby and HERO & LOADOUT): a small live stage in a
@@ -45,6 +46,15 @@ interface Live {
 const live = new Set<Live>();
 let loop: RBXScriptConnection | undefined;
 
+/**
+ * At most this many portraits move at once (UI audit B30): each moving one re-draws a 3D view
+ * every frame, which slows phones in menus. Past the cap a portrait holds still until a moving
+ * one leaves the screen; the hero you have picked always moves.
+ */
+const MOVING_CAP = UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled ? 4 : 8;
+/** How many portraits moved on the last frame (Studio checks read it). */
+export const portraitCount = { moving: 0, still: 0 };
+
 /** Is this frame showing: every ancestor visible and its ScreenGui on. */
 function onScreen(f: GuiObject): boolean {
   let o: Instance | undefined = f;
@@ -57,12 +67,23 @@ function onScreen(f: GuiObject): boolean {
 }
 
 function step(dt: number): void {
-  for (const p of live) {
+  let moving = 0;
+  let still = 0;
+  // The picked heroes first, so they're never the ones held still.
+  const order: Live[] = [];
+  for (const p of live) if (p.picked) order.push(p);
+  for (const p of live) if (!p.picked) order.push(p);
+  for (const p of order) {
     if (!p.frame.Parent) {
       live.delete(p);
       continue;
     }
     if (!onScreen(p.frame)) continue;
+    if (moving >= MOVING_CAP) {
+      still++;
+      // A held portrait is still posed and framed once, so it never shows empty.
+      if (p.aim) continue;
+    } else moving++;
     const now = os.clock();
     if (now > p.nextEmote && !p.quiet) {
       p.nextEmote = now + 6 + math.random() * 6;
@@ -84,6 +105,8 @@ function step(dt: number): void {
     const from = p.aim.add(new Vector3(0, half * 0.08, dist));
     p.cam.CFrame = CFrame.lookAt(from, p.aim);
   }
+  portraitCount.moving = moving;
+  portraitCount.still = still;
   if (live.size() === 0 && loop) {
     loop.Disconnect();
     loop = undefined;
@@ -102,21 +125,9 @@ export interface Portrait {
 }
 
 export function heroPortrait(id: AnimalId, size: number, parent: Instance, ring?: Color3, quiet = false): Portrait {
-  const f = make('Frame', { Name: 'Portrait', Size: UDim2.fromOffset(size, size), BackgroundColor3: Color3.fromRGB(255, 255, 255), BorderSizePixel: 0 }, parent);
-  corner(f, size);
-  const [top, bottom] = HERO_BACKDROP[id];
-  make('UIGradient', { Color: new ColorSequence(top, bottom), Rotation: 90 }, f);
-  if (ring) stroke(f, ring, math.max(1.5, size / 22));
-  // A soft sunburst behind the head.
-  const glow = make('Frame', { BackgroundColor3: Color3.fromRGB(255, 255, 255), BackgroundTransparency: 0.55, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.42), Size: UDim2.fromScale(0.7, 0.7), BorderSizePixel: 0 }, f);
-  corner(glow, size);
-  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.2), new NumberSequenceKeypoint(1, 1)]), Rotation: 90 }, glow);
-  const vp = make('ViewportFrame', {
-    Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1,
-    Ambient: Color3.fromRGB(215, 205, 195), LightColor: Color3.fromRGB(255, 248, 235),
-    LightDirection: new Vector3(0.35, -0.55, -1),
-  }, f);
-  addCutout(f);
+  // The same disc as every still hero face (UI audit B16): one portrait style everywhere.
+  const [f, vp] = heroDisc(id, size, parent, ring);
+  f.Name = 'Portrait';
   const cam = make('Camera', { FieldOfView: 30 }, vp);
   vp.CurrentCamera = cam;
 

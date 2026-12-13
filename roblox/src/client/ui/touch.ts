@@ -8,6 +8,7 @@ import { changeSettings, onSettings, playerSettings, touchEditor } from '../sett
 import { setTrigger, weaponStatus } from '../weapons';
 import { C, button, corner, isPhone, make, screen, stroke, title, LAYER } from './style';
 import { confirm } from './kit';
+import { drawIcon, type DrawnIcon } from './draw';
 
 /**
  * Touch controls for phones and tablets (plan 9.22), in the game's style and placed for thumbs:
@@ -44,13 +45,20 @@ const SPECS: Spec[] = [
   { id: 'hero', label: 'HERO', size: 54, color: C.wood, at: new UDim2(0, 272, 0, 80), action: 'hero' },
 ];
 
+const ICONS: Record<TouchButton, DrawnIcon> = {
+  fire: 'crosshair', jet: 'jet', slide: 'slide', reload: 'reload', cycle: 'swap', view: 'eye', hero: 'hero',
+};
+
 function roundButton(parent: Instance, spec: Spec): ImageButton {
   const b = make('ImageButton', { Name: spec.id, AnchorPoint: new Vector2(0.5, 0.5), Position: spec.at, Size: UDim2.fromOffset(spec.size, spec.size), BackgroundColor3: spec.color, BackgroundTransparency: 0.15, AutoButtonColor: false, Image: '' }, parent);
   // Game controls (fire, jet, slide): no menu click under every press.
   b.SetAttribute('Quiet', true);
   corner(b, spec.size);
   stroke(b, C.cream, 3, 0.2);
-  title(b, { Text: spec.label, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(0.8, 0.34) });
+  // A drawn icon over a small word (UI audit E16): icons read faster under a thumb.
+  const icon = drawIcon(b, ICONS[spec.id], math.floor(spec.size * 0.46), C.light, spec.color);
+  icon.Position = UDim2.fromScale(0.5, 0.42);
+  title(b, { Text: spec.label, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.78), Size: UDim2.fromScale(0.74, 0.17) });
   return b;
 }
 
