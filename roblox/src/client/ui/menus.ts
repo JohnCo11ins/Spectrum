@@ -4,3 +4,9 @@
  */
 export const lockerStatus = { open: false };
 export const settingsStatus = { open: false };
+
+/**
+ * The menu buttons in the top-left corner (settings, Locker, photo). In a match they step aside
+ * until the pointer is let out (UI audit D1): see hud.ts.
+ */
+export const cornerButtons: GuiObject[] = [];

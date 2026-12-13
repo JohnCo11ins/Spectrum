@@ -89,7 +89,7 @@ function howToPlay(parent: Instance): void {
   for (const id of MODE_IDS) line(`${MODES[id].name}: ${MODES[id].tagline}`);
 }
 
-import { settingsStatus } from './ui/menus';
+import { cornerButtons, settingsStatus } from './ui/menus';
 export { settingsStatus };
 let current: PlayerSettings = cleanSettings(undefined);
 const listeners: ((s: PlayerSettings) => void)[] = [];
@@ -234,6 +234,7 @@ export function startSettings(): void {
   // The same wood as LOCKER and the camera beside it (UI audit C13), and it says what it is (C15).
   const cog = button(canvas, { Text: '', Size: UDim2.fromOffset(40, 40), Position: UDim2.fromOffset(10, 10) }, C.wood);
   drawIcon(cog, 'gear', 22, C.light, C.wood);
+  cornerButtons.push(cog);
   tooltip(cog, () => `Settings (${current.keys.settings})`);
   const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(680, 560), Visible: false }, 6);
   title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 36), TextColor3: C.hay });

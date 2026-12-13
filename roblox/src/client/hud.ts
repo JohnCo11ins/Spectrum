@@ -7,6 +7,7 @@ import { CombatFeedback } from './feedback';
 import { settingsStatus } from './settings';
 import { chatStatus } from './social';
 import { lockerStatus } from './ui/locker';
+import { cornerButtons } from './ui/menus';
 import { EndScreen, Scoreboard } from './ui/boards';
 import { readContext } from './ui/context';
 import { lobbyStatus, startLobby } from './ui/lobby';
@@ -146,5 +147,9 @@ export function startHud(): void {
     cursorStatus.free = freeMouse;
     UserInputService.MouseBehavior = freeMouse ? Enum.MouseBehavior.Default : Enum.MouseBehavior.LockCenter;
     UserInputService.MouseIconEnabled = freeMouse;
+    // Menu buttons step aside mid-fight on a computer, and come back with the pointer (UI audit D1).
+    // Touch screens have no pointer key, so they keep them.
+    const inFight = phase === 'live' && ctx.alive && !lobbyStatus.open && !UserInputService.TouchEnabled;
+    for (const b of cornerButtons) b.Visible = !inFight || freeMouse;
   });
 }

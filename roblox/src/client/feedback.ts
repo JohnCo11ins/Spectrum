@@ -213,7 +213,8 @@ export class CombatFeedback {
   step(dt: number, weapon: WeaponId, visible: boolean): void {
     this.root.Visible = visible;
     const fuel = math.clamp(moveStatus.energy / math.max(1, moveStatus.maxEnergy), 0, 1);
-    const wantFuel = fuel < 0.98 || moveStatus.thrusting || moveStatus.overheated ? 1 : 0;
+    // Only when it matters (UI audit D10): the bar in the corner shows fuel the rest of the time.
+    const wantFuel = fuel < 0.35 || moveStatus.overheated ? 1 : 0;
     this.fuelShow += (wantFuel - this.fuelShow) * math.min(1, dt * (wantFuel > 0 ? 12 : 3));
     this.fuel.Visible = this.fuelShow > 0.02;
     this.fuel.BackgroundTransparency = 1 - 0.5 * this.fuelShow;

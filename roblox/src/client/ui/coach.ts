@@ -8,6 +8,7 @@ import { markTip, onboard } from '../onboarding';
 import { weaponStatus } from '../weapons';
 import type { HudContext } from './context';
 import { C, body, glass, popIn, title } from './style';
+import { keyCap } from './kit';
 
 /**
  * Help for first-time players (launch phase 2, items 28, 30, 31 and 32):
@@ -53,19 +54,23 @@ function hintLine(i: Input): string {
   return `WASD move  ·  Space jump  ·  Hold ${keyLabel('jet')} in the air to fly  ·  Click shoot  ·  1 2 switch  ·  ${keyLabel('reload')} reload  ·  Hold ${keyLabel('cursor')} for the pointer`;
 }
 
+/**
+ * One-time tips: a short headline, a few words, and the key to press on a key cap (UI audit D20),
+ * so they can be read mid-flight.
+ */
+interface Tip {
+  head: string;
+  line: string;
+  /** The key, shown on a cap (computers and controllers only). */
+  key?: string;
+}
 const TIPS = {
-  overheat: () => 'Jetpack overheated! It cools once you land: it works again at half a tank.',
-  recover: () => 'Healing: 5 seconds without taking damage or firing, and you recover by yourself.',
-  slide: () =>
-    inputKind() === 'touch'
-      ? 'Downhill! Hold SLIDE to slide and build speed, then jet off the top of the next hill.'
-      : `Downhill! Hold ${keyLabel('slide')} to slide and build speed, then jet off the top of the next hill.`,
-  cursor: () => `Hold ${keyLabel('cursor')} for the mouse pointer, to click the buttons at the top left mid-match.`,
+  overheat: (): Tip => ({ head: 'JETPACK OVERHEATED', line: 'Land to cool it. It works again at half a tank.' }),
+  recover: (): Tip => ({ head: 'HEALING', line: 'Stay out of the fight for 5 seconds to heal.' }),
+  slide: (): Tip => ({ head: 'DOWNHILL!', line: 'Hold to slide and build speed.', key: inputKind() === 'touch' ? undefined : keyLabel('slide') }),
+  cursor: (): Tip => ({ head: 'MOUSE POINTER', line: 'Hold for the pointer and the menu buttons.', key: keyLabel('cursor') }),
   // Leaping from the crop-duster for the first time (launch phase 5, item 54).
-  skydive: () =>
-    inputKind() === 'touch'
-      ? 'You leapt from the plane! Steer with the stick, and hold the jump button just before landing to touch down softly.'
-      : `You leapt from the plane! Steer as you fall, and hold ${keyLabel('jet')} just before landing to touch down softly.`,
+  skydive: (): Tip => ({ head: 'SKYDIVING!', line: 'Steer as you fall. Hold just before landing.', key: inputKind() === 'touch' ? undefined : keyLabel('jet') }),
 } as const;
 
 export class Coach {
@@ -73,6 +78,7 @@ export class Coach {
   private readonly head: TextLabel;
   private readonly text: TextLabel;
   private readonly hint: TextLabel;
+  private readonly cap: Frame;
   private step = -1;
   private moved = 0;
   private fires = 0;
@@ -95,6 +101,7 @@ export class Coach {
     });
     this.head = title(this.card, { Position: UDim2.fromOffset(16, 6), Size: new UDim2(1, -32, 0, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
     this.text = body(this.card, { Position: UDim2.fromOffset(16, 30), Size: new UDim2(1, -32, 0, 30), TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left, TextWrapped: true });
+    this.cap = keyCap(this.card, { AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -16, 0.5, 0), Size: UDim2.fromOffset(80, 36), Visible: false }, 'Shift');
     this.hint = body(canvas, {
       AnchorPoint: new Vector2(0.5, 1),
       Position: new UDim2(0.5, 0, 1, -24),
@@ -138,8 +145,12 @@ export class Coach {
     // One at a time: a tip waits while the coach or another tip is up.
     if (!onboard.known || onboard.tips.has(id) || this.coaching() || os.clock() < this.tipUntil || os.clock() < this.doneUntil) return;
     markTip(id);
-    this.head.Text = 'TIP';
-    this.text.Text = TIPS[id]();
+    const t = TIPS[id]();
+    this.head.Text = t.head;
+    this.text.Text = t.line;
+    this.cap.Visible = t.key !== undefined;
+    const capText = this.cap.FindFirstChildWhichIsA('TextLabel');
+    if (capText && t.key !== undefined) capText.Text = t.key;
     this.tipUntil = os.clock() + 7;
     popIn(this.card);
   }
@@ -199,6 +210,7 @@ export class Coach {
 
     // What the card shows.
     let show = false;
+    if (this.coaching() || now < this.doneUntil) this.cap.Visible = false;
     if (this.coaching() && live) {
       show = true;
       this.head.Text = `HOW TO PLAY  ${this.step + 1}/${STEPS.size()}`;

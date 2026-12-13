@@ -5,7 +5,7 @@ import { isWeaponId, WEAPONS } from 'shared/weapons';
 import { play } from '../sound';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround, weaponSilhouette } from './icons';
-import { C, MOTION, body, button, corner, guiOf, isPhone, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
+import { C, MOTION, body, button, corner, guiOf, isPhone, make, popIn, sign, slideIn, stroke, teamColor, ticket, title, tween } from './style';
 import { playerById } from 'shared/roster';
 import { usingPad, keyLabel } from '../binds';
 import { playerSettings } from '../settings';
@@ -44,14 +44,20 @@ function animalOfId(userId: number): AnimalId {
   return a === 'Pig' || a === 'Cow' ? a : 'Chicken';
 }
 
-function nameOf(userId: number): string {
-  return playerById(userId)?.DisplayName ?? 'Someone';
+/** A name for the feed, cut short with "…" so a long one can't push the line off the screen (UI audit D25). */
+function nameOf(userId: number, max = 14): string {
+  const n = playerById(userId)?.DisplayName ?? 'Someone';
+  const [count] = utf8.len(n);
+  if (!typeIs(count, 'number') || count <= max) return n;
+  const cut = utf8.offset(n, max);
+  return cut !== undefined ? `${n.sub(1, cut - 1)}…` : n;
 }
 
 /** A name on the dark feed: its team's colour, lightened to read, or gold for you, cream for the rest. */
 function nameColor(userId: number): Color3 {
   const t = playerById(userId)?.GetAttribute('Team');
-  if (typeIs(t, 'number') && t >= 0) return teamColor(t).Lerp(C.light, 0.3);
+  // Lightened well past the team colour, so blue reads on the dark pills (UI audit D21).
+  if (typeIs(t, 'number') && t >= 0) return teamColor(t).Lerp(C.light, 0.5);
   return userId === player.UserId ? C.hay : C.light;
 }
 
@@ -227,9 +233,20 @@ export class News {
 
   private newsLine(text: string): void {
     this.order++;
-    const t = make('Frame', { Size: UDim2.fromOffset(320, 22), BackgroundColor3: C.dark, BackgroundTransparency: 0.45, BorderSizePixel: 0, LayoutOrder: this.order }, this.feed);
-    corner(t, 6);
-    body(t, { Text: text, Position: UDim2.fromOffset(10, 2), Size: new UDim2(1, -20, 1, -4), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Right });
+    // The same dark pill as a knockout, with a picture of what happened, so match news isn't the
+    // weaker line in the feed (UI audit D23). It wraps to two lines rather than running off the edge.
+    const lower = text.lower();
+    const glyph = lower.find('egg')[0] !== undefined ? 'egg' : lower.find('haystack')[0] !== undefined ? 'haystack' : lower.find('twister')[0] !== undefined ? 'twister' : 'flags';
+    const t = ticket(this.feed, { Size: UDim2.fromOffset(330, 0), AutomaticSize: Enum.AutomaticSize.Y, LayoutOrder: this.order }, C.hay);
+    const ic = glyphIcon(glyph, 24, t, C.hay);
+    ic.AnchorPoint = new Vector2(0, 0.5);
+    ic.Position = new UDim2(0, 16, 0.5, 0);
+    setSurround(ic, PILL);
+    const line = title(t, {
+      Text: text, Position: UDim2.fromOffset(46, 0), Size: new UDim2(1, -56, 0, 0), AutomaticSize: Enum.AutomaticSize.Y, TextWrapped: true,
+      TextScaled: false, TextSize: 16, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3,
+    });
+    make('UIPadding', { PaddingTop: new UDim(0, 6), PaddingBottom: new UDim(0, 6) }, line);
     this.trim();
     slideIn(t, 'right');
     this.fadeOut(t, 6);
@@ -294,10 +311,14 @@ export class News {
       const holder = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(240, 240) }, this.centre);
       const arrow = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 4), Size: UDim2.fromOffset(18, 18), Rotation: 45, BackgroundColor3: C.bad, BorderSizePixel: 0 }, holder);
       corner(arrow, 3);
+      // Big and red, just under the crosshair, on a pill so it reads over any sky (UI audit D27).
+      arrow.Size = UDim2.fromOffset(26, 26);
       const label = title(this.centre, {
-        Text: 'LOCKED ON: DODGE!', AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromOffset(0, 70), Size: UDim2.fromOffset(260, 26),
-        TextColor3: C.bad, TextScaled: false, TextSize: 22,
+        Text: 'LOCKED ON: DODGE!', AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromOffset(0, 56), Size: UDim2.fromOffset(300, 40),
+        BackgroundColor3: C.bad, BackgroundTransparency: 0.1, TextColor3: C.light, TextScaled: false, TextSize: 28,
       });
+      corner(label, 12);
+      stroke(label, C.dark, 2, 0.2);
       this.lock = { shooter, until: 0, holder, label };
     }
     this.lock.shooter = shooter;
@@ -311,7 +332,8 @@ export class News {
     l.holder.Visible = on;
     l.label.Visible = on;
     if (!on) return;
-    l.label.TextTransparency = 0.5 - math.cos(os.clock() * 14) * 0.5 * 0.8;
+    const flash = (math.cos(os.clock() * 14) + 1) / 2;
+    l.label.BackgroundTransparency = 0.1 + flash * 0.35;
     const a = playerById(l.shooter)?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     const look = ctx.cam?.CFrame.LookVector;
     if (!a || !ctx.root || !look) {

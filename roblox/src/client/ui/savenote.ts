@@ -3,14 +3,14 @@ import type { SaveStatus } from 'shared/saves';
 import { C, body, screen, tween, LAYER } from './style';
 
 /**
- * A small note in the bottom-left corner saying how saving is going (launch phase 1): a brief
+ * A small note in the top-left corner saying how saving is going (launch phase 1): a brief
  * "Saving…" / "Progress saved", and a lasting warning when progress can't be saved this session.
  */
 export function startSaveNote(): void {
   const canvas = screen('SaveNote', LAYER.saveNote);
   const label = body(canvas, {
-    AnchorPoint: new Vector2(0, 1),
-    Position: new UDim2(0, 16, 1, -12),
+    // Top left, under the menu buttons, clear of the health ring (UI audit E30).
+    Position: UDim2.fromOffset(16, 58),
     Size: UDim2.fromOffset(420, 20),
     TextXAlignment: Enum.TextXAlignment.Left,
     TextColor3: C.cream,

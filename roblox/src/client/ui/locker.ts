@@ -34,7 +34,7 @@ const player = Players.LocalPlayer;
 const rgbOf = (c: readonly [number, number, number]) => Color3.fromRGB(c[0], c[1], c[2]);
 const rarityColor = (r: Rarity) => rgbOf(RARITY_RGB[r]);
 
-import { lockerStatus } from './menus';
+import { cornerButtons, lockerStatus } from './menus';
 export { lockerStatus };
 
 let view: ProfileView | undefined;
@@ -418,6 +418,7 @@ export function startLocker(): void {
   // Your level, on the button's corner and clear of its lettering (UI audit C14); the button's
   // padding shifts children in, hence the offsets.
   const lvlText = badge(open, '1');
+  cornerButtons.push(open);
   tooltip(open, () => (view ? `Level ${view.level}: your cosmetics, season road, challenges and store` : ''));
 
   const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(1120, 640), Visible: false }, 7);

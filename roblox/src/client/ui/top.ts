@@ -3,7 +3,7 @@ import { matchState } from 'shared/net';
 import { clockText, toCanvas, type HudContext } from './context';
 import { glyphIcon, modeIcon } from './icons';
 import { REQUIRE_OWN_EGG } from 'shared/flag';
-import { C, corner, make, sign, stroke, teamColor, plate, title } from './style';
+import { C, corner, make, stroke, teamColor, plate, title } from './style';
 import { everyone } from 'shared/roster';
 
 /**
@@ -28,12 +28,20 @@ function num(key: string, fallback = 0): number {
 
 /** A two-sided bar: each side's fill grows from the middle toward its end. */
 function raceBar(parent: Instance, y: number): [Frame, Frame, TextLabel, TextLabel] {
-  const back = make('Frame', { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, y), Size: UDim2.fromOffset(300, 14), BackgroundColor3: C.dark, BackgroundTransparency: 0.3, BorderSizePixel: 0 }, parent);
-  corner(back, 7);
+  // A thicker bar with an outlined track, so it reads even near zero (UI audit D4).
+  const back = make('Frame', { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, y), Size: UDim2.fromOffset(300, 20), BackgroundColor3: C.dark, BackgroundTransparency: 0.1, BorderSizePixel: 0 }, parent);
+  corner(back, 10);
+  stroke(back, C.cream, 1.5, 0.55);
   const a = make('Frame', { AnchorPoint: new Vector2(1, 0), Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromScale(0, 1), BorderSizePixel: 0 }, back);
-  corner(a, 7);
+  corner(a, 10);
   const b = make('Frame', { Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromScale(0, 1), BorderSizePixel: 0 }, back);
-  corner(b, 7);
+  corner(b, 10);
+  // Who each end is, inside the track (free-for-all: YOU and LEADER, UI audit D5).
+  for (const [side, name] of [[0, 'SideA'], [1, 'SideB']] as const)
+    title(back, {
+      Name: name, AnchorPoint: new Vector2(side, 0.5), Position: new UDim2(side, side === 0 ? 8 : -8, 0.5, 0), Size: UDim2.fromOffset(80, 16),
+      TextXAlignment: side === 0 ? Enum.TextXAlignment.Left : Enum.TextXAlignment.Right, TextColor3: C.light, ZIndex: 3, Text: '',
+    });
   make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: new UDim2(0, 3, 1, 6), BackgroundColor3: C.cream, BorderSizePixel: 0 }, back);
   const la = title(parent, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(0.5, -158, 0, y - 8), Size: UDim2.fromOffset(60, 30), TextXAlignment: Enum.TextXAlignment.Right });
   const lb = title(parent, { Position: new UDim2(0.5, 158, 0, y - 8), Size: UDim2.fromOffset(60, 30), TextXAlignment: Enum.TextXAlignment.Left });
@@ -56,14 +64,18 @@ export class ScoreBar {
   private readonly place: TextLabel;
   /** Golden Egg Heist: what to do with the egg you're carrying. */
   private readonly carryTip: TextLabel;
+  private readonly timeScale: UIScale;
 
   constructor(canvas: Frame, top = canvas) {
-    this.board = sign(top, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, TOP_Y), Size: UDim2.fromOffset(440, 86) }, 2);
-    this.icon = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(12, 10), Size: UDim2.fromOffset(42, 42) }, this.board);
-    this.modeName = title(this.board, { Position: UDim2.fromOffset(60, 8), Size: UDim2.fromOffset(200, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
-    this.time = title(this.board, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 6), Size: UDim2.fromOffset(100, 34), TextXAlignment: Enum.TextXAlignment.Right });
-    this.objective = title(this.board, { Position: UDim2.fromOffset(60, 28), Size: UDim2.fromOffset(250, 18), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream });
-    this.race = raceBar(this.board, 60);
+    // A dark plate like every other panel now, not the last wood sign in the HUD (UI audit D2).
+    this.board = plate(top, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, TOP_Y), Size: UDim2.fromOffset(440, 86) }, undefined);
+    this.icon = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 8), Size: UDim2.fromOffset(42, 42) }, this.board);
+    // The mode and the objective line big enough to read mid-fight (UI audit D3).
+    this.modeName = title(this.board, { Position: UDim2.fromOffset(64, 6), Size: UDim2.fromOffset(240, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: 18, TextTruncate: Enum.TextTruncate.AtEnd });
+    this.time = title(this.board, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 6), Size: UDim2.fromOffset(100, 38), TextXAlignment: Enum.TextXAlignment.Right });
+    this.timeScale = make('UIScale', {}, this.time);
+    this.objective = title(this.board, { Position: UDim2.fromOffset(64, 27), Size: UDim2.fromOffset(270, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream, TextScaled: false, TextSize: 18, TextTruncate: Enum.TextTruncate.AtEnd });
+    this.race = raceBar(this.board, 58);
 
     this.eggs = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, 0, 0, 30), Position: UDim2.fromOffset(0, 52), Visible: false }, this.board);
     for (let i = 0; i < 2; i++) {
@@ -79,7 +91,8 @@ export class ScoreBar {
     crack.AnchorPoint = new Vector2(1, 0);
     crack.Position = new UDim2(0.5, -6, 0, 0);
     this.leftText = title(this.left, { Position: new UDim2(0.5, 4, 0, 3), Size: UDim2.fromOffset(180, 24), TextXAlignment: Enum.TextXAlignment.Left });
-    this.carryTip = title(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 150), Size: UDim2.fromOffset(620, 30), TextColor3: C.hay, Visible: false });
+    // Just under the compass, in the top strip's own column (UI audit D9).
+    this.carryTip = title(top, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, TOP_Y + 126), Size: UDim2.fromOffset(620, 30), TextColor3: C.hay, Visible: false });
     // On a dark pill, so it reads against bright barn walls and sky.
     this.carryTip.BackgroundColor3 = C.light;
     this.carryTip.BackgroundTransparency = 0.25;
@@ -99,8 +112,17 @@ export class ScoreBar {
     this.modeName.Text = mode.name;
     this.time.Text = clockText(ctx.timeLeft);
     this.time.TextColor3 = ctx.phase === 'live' && ctx.timeLeft < 30 ? C.bad : C.light;
+    // The last 10 seconds: the clock thumps once a second, in time with the tick (UI audit D6).
+    if (ctx.phase === 'live' && ctx.timeLeft <= 10 && ctx.timeLeft > 0) {
+      const into = ctx.timeLeft % 1;
+      this.timeScale.Scale = 1 + math.max(0, into - 0.7) * 0.6;
+    } else this.timeScale.Scale = 1;
     const scores = ((state.GetAttribute('scores') as string | undefined) ?? '').split(',').map((s) => tonumber(s) ?? 0);
     const [a, b, la, lb] = this.race;
+    const sideA = a.Parent!.FindFirstChild('SideA') as TextLabel;
+    const sideB = a.Parent!.FindFirstChild('SideB') as TextLabel;
+    sideA.Text = '';
+    sideB.Text = '';
     const teamWar = mode.objective === 'survival' && mode.teams > 0;
     const showRace = mode.objective === 'knockouts' || mode.objective === 'hill' || teamWar;
     for (const g of [a.Parent as Frame, la, lb]) g.Visible = showRace;
@@ -135,6 +157,8 @@ export class ScoreBar {
       lb.Text = `${best}`;
       la.TextColor3 = C.hay;
       lb.TextColor3 = C.cream;
+      sideA.Text = 'YOU';
+      sideB.Text = 'LEADER';
       obj = me >= best ? `You lead · first to ${mode.scoreLimit}` : `Leader has ${best} · first to ${mode.scoreLimit}`;
     } else if (mode.objective === 'hill') {
       const limit = math.max(1, mode.scoreLimit);
@@ -272,7 +296,9 @@ export class Markers {
     const icon = glyphIcon(t.glyph, 38, holder, t.color);
     icon.AnchorPoint = new Vector2(0.5, 0);
     icon.Position = UDim2.fromScale(0.5, 0);
-    const dist = title(holder, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 40), Size: UDim2.fromOffset(80, 18) });
+    // The distance on a dark pill, so it reads over snow and sky (UI audit D8).
+    const dist = title(holder, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 40), Size: UDim2.fromOffset(52, 20), BackgroundColor3: C.pill, BackgroundTransparency: 0.2, TextScaled: false, TextSize: 15 });
+    corner(dist, 10);
     const arrow = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 19), Size: UDim2.fromOffset(12, 12), Rotation: 45, BackgroundColor3: t.color, BorderSizePixel: 0, ZIndex: 0 }, holder);
     stroke(arrow, C.dark, 1.5);
     m = { icon, dist, arrow, holder };
@@ -316,6 +342,7 @@ export class Markers {
       const fade = edge ? 0 : math.clamp((40 - d) / 25, 0, 0.8);
       m.icon.BackgroundTransparency = fade;
       m.dist.TextTransparency = fade;
+      m.dist.BackgroundTransparency = 0.2 + fade;
     }
     for (const [k, m] of this.marks)
       if (!seen.has(k)) {
@@ -373,7 +400,21 @@ export class Compass {
       const d = at.sub(here);
       this.place(f, (math.deg(math.atan2(d.X, -d.Z)) + 360) % 360, heading);
     };
-    for (const t of targets(ctx)) dot(t.key, t.at, t.color, 12);
+    // Objectives as their own pictures, bigger than the letters (UI audit D7).
+    for (const t of targets(ctx)) {
+      seen.add(t.key);
+      let g = this.dots.get(t.key);
+      if (!g) {
+        g = glyphIcon(t.glyph, 22, this.strip, t.color);
+        g.AnchorPoint = new Vector2(0.5, 0.5);
+        g.ZIndex = 4;
+        this.dots.set(t.key, g);
+      }
+      const ring = g.FindFirstChildOfClass('UIStroke');
+      if (ring) ring.Color = t.color;
+      const d = t.at.sub(here);
+      this.place(g, (math.deg(math.atan2(d.X, -d.Z)) + 360) % 360, heading);
+    }
     if (ctx.mode && ctx.mode.teams > 0)
       for (const p of everyone()) {
         if (p === player || p.GetAttribute('Team') !== ctx.myTeam) continue;
