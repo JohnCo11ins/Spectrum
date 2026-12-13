@@ -18,6 +18,8 @@ import { everyone } from 'shared/roster';
  */
 const player = Players.LocalPlayer;
 const state = matchState();
+/** Top of the score box in its strip, level with the top of Roblox's own buttons. */
+const TOP_Y = 10;
 
 function num(key: string, fallback = 0): number {
   const v = state.GetAttribute(key);
@@ -55,8 +57,8 @@ export class ScoreBar {
   /** Golden Egg Heist: what to do with the egg you're carrying. */
   private readonly carryTip: TextLabel;
 
-  constructor(canvas: Frame) {
-    this.board = sign(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 8), Size: UDim2.fromOffset(440, 86) }, 2);
+  constructor(canvas: Frame, top = canvas) {
+    this.board = sign(top, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, TOP_Y), Size: UDim2.fromOffset(440, 86) }, 2);
     this.icon = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(12, 10), Size: UDim2.fromOffset(42, 42) }, this.board);
     this.modeName = title(this.board, { Position: UDim2.fromOffset(60, 8), Size: UDim2.fromOffset(200, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
     this.time = title(this.board, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 6), Size: UDim2.fromOffset(100, 34), TextXAlignment: Enum.TextXAlignment.Right });
@@ -333,7 +335,7 @@ export class Compass {
   private static readonly SPAN = 160;
 
   constructor(canvas: Frame) {
-    this.strip = plate(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 100), Size: UDim2.fromOffset(Compass.WIDTH, 26), BackgroundTransparency: 0.15, ClipsDescendants: true }, undefined);
+    this.strip = plate(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, TOP_Y + 92), Size: UDim2.fromOffset(Compass.WIDTH, 26), BackgroundTransparency: 0.15, ClipsDescendants: true }, undefined);
     ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].forEach((name, i) => {
       const l = title(this.strip, { AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(28, i % 2 === 0 ? 20 : 14), TextColor3: i === 0 ? C.hay : C.cream, TextStrokeTransparency: 1, Text: name });
       l.SetAttribute('Heading', i * 45);

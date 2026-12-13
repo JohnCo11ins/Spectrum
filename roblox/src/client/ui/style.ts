@@ -1,4 +1,4 @@
-import { Players, TweenService } from '@rbxts/services';
+import { GuiService, Players, TweenService } from '@rbxts/services';
 
 /**
  * Cluckstorm's UI style guide, as code so every screen follows it (rewritten for the UI audit,
@@ -98,6 +98,8 @@ export const Z = { base: 1, content: 2, badge: 4, overlay: 8, popup: 30 } as con
  */
 export const LAYER = {
   hud: 0,
+  /** The match's score box and compass, up in the strip beside Roblox's own buttons. */
+  hudTop: 1,
   touch: 2,
   picker: 5,
   endScreen: 6,
@@ -525,12 +527,12 @@ export function slideIn(inst: GuiObject, from: 'left' | 'right' | 'top' | 'botto
  * Returns the canvas to build on: positions and sizes in it are design pixels, and scale
  * anchors (0.5, 1 and so on) still mean the middle and edges of the safe screen.
  */
-export function screen(name: string, order = 0, edgeToEdge = false, minScale = 0): Frame {
+export function screen(name: string, order = 0, edgeToEdge = false, minScale = 0, insets?: Enum.ScreenInsets): Frame {
   const player = Players.LocalPlayer;
   const gui = make('ScreenGui', {
     Name: name, ResetOnSpawn: false, IgnoreGuiInset: true, DisplayOrder: order,
     ZIndexBehavior: Enum.ZIndexBehavior.Sibling,
-    ScreenInsets: edgeToEdge ? Enum.ScreenInsets.None : Enum.ScreenInsets.CoreUISafeInsets,
+    ScreenInsets: insets ?? (edgeToEdge ? Enum.ScreenInsets.None : Enum.ScreenInsets.CoreUISafeInsets),
   }, player.WaitForChild('PlayerGui'));
   const canvas = make('Frame', {
     Name: 'Canvas', BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5),
@@ -540,7 +542,9 @@ export function screen(name: string, order = 0, edgeToEdge = false, minScale = 0
     const size = gui.AbsoluteSize;
     if (size.X < 1 || size.Y < 1) return;
     // Its canvas then shrinks, so a larger minimum suits only things pinned to the edges.
-    const k = math.max(uiScale(size), minScale);
+    // A screen that also covers Roblox's top bar scales as if it didn't, so it matches the others.
+    const bar = insets === Enum.ScreenInsets.DeviceSafeInsets ? GuiService.TopbarInset.Max.Y : 0;
+    const k = math.max(uiScale(new Vector2(size.X, size.Y - bar)), minScale);
     scale.Scale = k;
     canvas.Size = UDim2.fromOffset(size.X / k, size.Y / k);
   };

@@ -43,8 +43,12 @@ export function startHud(): void {
   const feedback = new CombatFeedback(gui);
 
   const vitals = new Vitals(canvas);
-  const scoreBar = new ScoreBar(canvas);
-  const compass = new Compass(canvas);
+  // The score box and compass sit higher, in the top strip beside Roblox's own buttons (only kept
+  // clear of notches), so they cover less of the fight below.
+  const top = screen('CluckstormHudTop', LAYER.hudTop, false, 0, Enum.ScreenInsets.DeviceSafeInsets);
+  const topGui = guiOf(top);
+  const scoreBar = new ScoreBar(canvas, top);
+  const compass = new Compass(top);
   const markers = new Markers(canvas);
   const news = new News(canvas);
   const coach = new Coach(canvas);
@@ -107,6 +111,7 @@ export function startHud(): void {
     const ending = endScreen.step(ctx);
     // Photo mode (ui/photo.ts) sets the input gate and wants a clear screen.
     gui.Enabled = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked;
+    topGui.Enabled = gui.Enabled;
     if (gui.Enabled) {
       vitals.step(ctx);
       scoreBar.step(ctx);
