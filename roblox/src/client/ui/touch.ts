@@ -7,6 +7,7 @@ import { assistTarget } from '../camera';
 import { changeSettings, onSettings, playerSettings, touchEditor } from '../settings';
 import { setTrigger, weaponStatus } from '../weapons';
 import { C, button, corner, isPhone, make, screen, stroke, title, LAYER } from './style';
+import { confirm } from './kit';
 
 /**
  * Touch controls for phones and tablets (plan 9.22), in the game's style and placed for thumbs:
@@ -154,10 +155,13 @@ export function startTouch(): void {
   };
   tool('BIGGER', C.cream, () => resize(1.15));
   tool('SMALLER', C.cream, () => resize(1 / 1.15));
-  tool('RESET', C.cream, () => {
-    draft = {};
-    layout(draft);
-  });
+  // Can't be undone, so ask first (UI audit B9).
+  tool('RESET', C.cream, () =>
+    confirm('PUT EVERY BUTTON BACK?', 'Every touch button returns to where the game put it, at its first size.', 'RESET', () => {
+      draft = {};
+      layout(draft);
+    }),
+  );
   tool('DONE', C.hay, () => {
     touchStatus.editing = false;
     bar.Visible = false;

@@ -113,7 +113,11 @@ export const LAYER = {
   ops: 40,
   perfHud: 42,
   rewards: 45,
+  /** "Are you sure?" questions, above every menu (UI audit B9). */
+  confirm: 48,
   photo: 50,
+  /** Tooltips, above everything they could explain (UI audit B10). */
+  tooltip: 55,
 } as const;
 
 /** Timings (seconds) and easing for every UI movement. */
@@ -388,19 +392,36 @@ export function glass(className: 'Frame' | 'TextButton', parent: Instance, props
   return f;
 }
 
-/** A chunky button in hay gold (or another colour) with the display font. */
+/**
+ * A frame covering a button() edge to edge, for its hover and disabled looks: button() pads its
+ * content (8 px each side, 18% top and bottom), and children are placed inside that padding.
+ */
+function cover(b: GuiObject, name: string, color: Color3, z: number): Frame {
+  const f = make('Frame', {
+    Name: name, BackgroundColor3: color, BackgroundTransparency: 1, BorderSizePixel: 0,
+    Position: new UDim2(0, -8, -0.18 / 0.64, 0), Size: new UDim2(1, 16, 1 / 0.64, 0), ZIndex: b.ZIndex + z,
+  }, b);
+  corner(f, 12);
+  return f;
+}
+
+/**
+ * A chunky button in hay gold (or another colour) with the display font. Gold and coloured
+ * buttons are "main"; cream, cream-dark or C.secondary make a "quiet" one: the house's dark
+ * glass with a gold rim and light lettering (UI audit A15). Every button brightens on hover or
+ * controller focus and presses down a little when clicked or tapped (A13, B25); setDisabled()
+ * and setSelected() give its other two states (A14, A16).
+ */
 export function button(parent: Instance, props: Props<TextButton>, color = C.hay): TextButton {
   const b = make('TextButton', {
-    BackgroundColor3: color, AutoButtonColor: true, Font: DISPLAY, TextScaled: true, TextColor3: C.dark, ...props,
+    BackgroundColor3: color, AutoButtonColor: false, Font: DISPLAY, TextScaled: true, TextColor3: C.dark, ...props,
   }, parent);
   corner(b, 12);
   const rim = stroke(b, C.dark, 3, 0.3);
   make('UIPadding', { PaddingTop: new UDim(0.18, 0), PaddingBottom: new UDim(0.18, 0), PaddingLeft: new UDim(0, 8), PaddingRight: new UDim(0, 8) }, b);
-  // The quiet (cream) buttons are the house's dark glass with a gold rim and cream lettering
-  // (UI overhaul), so no menu shows a white box; set back to cream, they turn dark again.
   const text = b.TextColor3;
   const look = () => {
-    if (b.BackgroundColor3 === C.cream) b.BackgroundColor3 = SECONDARY;
+    if (b.BackgroundColor3 === C.cream || b.BackgroundColor3 === C.creamDark) b.BackgroundColor3 = SECONDARY;
     const quiet = b.BackgroundColor3 === SECONDARY;
     b.TextColor3 = quiet ? C.light : text;
     const r = quiet ? RIM.quiet : RIM.bold;
@@ -410,7 +431,52 @@ export function button(parent: Instance, props: Props<TextButton>, color = C.hay
   };
   look();
   b.GetPropertyChangedSignal('BackgroundColor3').Connect(look);
+
+  // Hover and focus: a soft white wash. Press: a quick squeeze to 95%.
+  const wash = cover(b, 'Hover', new Color3(1, 1, 1), 1);
+  const press = make('UIScale', { Name: 'Press' }, b);
+  let over = false;
+  let focused = false;
+  const lit = () => tween(wash, MOTION.QUICK, { BackgroundTransparency: (over || focused) && b.Interactable ? 0.86 : 1 });
+  b.MouseEnter.Connect(() => { over = true; lit(); });
+  b.MouseLeave.Connect(() => {
+    over = false;
+    lit();
+    tween(press, MOTION.QUICK, { Scale: 1 });
+  });
+  b.SelectionGained.Connect(() => { focused = true; lit(); });
+  b.SelectionLost.Connect(() => { focused = false; lit(); });
+  b.InputBegan.Connect((input) => {
+    if (!b.Interactable) return;
+    const t = input.UserInputType;
+    if (t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch || input.KeyCode === Enum.KeyCode.ButtonA) tween(press, MOTION.QUICK, { Scale: 0.95 });
+  });
+  b.InputEnded.Connect(() => tween(press, MOTION.QUICK, { Scale: 1 }));
   return b;
+}
+
+/**
+ * Turn a button off or on again (UI audit A14): an off button is dimmed, can't be clicked,
+ * tapped or picked with a controller, and makes no sound.
+ */
+export function setDisabled(b: GuiButton, off: boolean): void {
+  b.Interactable = !off;
+  b.Selectable = !off;
+  b.SetAttribute('Quiet', off ? true : undefined);
+  let dim = b.FindFirstChild('Dim') as Frame | undefined;
+  if (!dim) {
+    dim = b.FindFirstChildOfClass('UIPadding') ? cover(b, 'Dim', C.panelBottom, 6) : make('Frame', { Name: 'Dim', BackgroundColor3: C.panelBottom, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), ZIndex: b.ZIndex + 6 }, b);
+    if (!dim.FindFirstChildOfClass('UICorner')) corner(dim, 12);
+  }
+  dim.BackgroundTransparency = off ? 0.45 : 1;
+  const wash = b.FindFirstChild('Hover') as Frame | undefined;
+  if (wash && off) wash.BackgroundTransparency = 1;
+}
+
+/** Mark one of a set of buttons (a tab, a slot, a choice) as the picked one (UI audit A16, B1). */
+export function setSelected(b: GuiButton, on: boolean): void {
+  b.BackgroundColor3 = on ? C.hay : SECONDARY;
+  b.SetAttribute('Selected', on);
 }
 
 /** Play a tween and return it. */
@@ -420,17 +486,35 @@ export function tween<T extends Instance>(inst: T, info: TweenInfo, goal: Partia
   return t;
 }
 
-/** Pop a thing in: scale from small with a little overshoot. */
+const pops = new Map<UIScale, Tween>();
+
+/**
+ * Pop a thing in: scale from small with a little overshoot. It has its own scale, apart from a
+ * button's press, and a new pop replaces one still running, so two never fight (UI audit B26).
+ */
 export function popIn(inst: GuiObject): void {
-  const s = (inst.FindFirstChildOfClass('UIScale') as UIScale | undefined) ?? make('UIScale', {}, inst);
-  s.Scale = 0.6;
-  tween(s, MOTION.POP, { Scale: 1 });
+  const s = (inst.FindFirstChild('Pop') as UIScale | undefined) ?? make('UIScale', { Name: 'Pop' }, inst);
+  // A button already has its press scale, and only the first UIScale counts: pop that one instead.
+  const press = inst.FindFirstChild('Press') as UIScale | undefined;
+  const target = press ?? s;
+  if (press) s.Destroy();
+  pops.get(target)?.Cancel();
+  target.Scale = 0.6;
+  const t = tween(target, MOTION.POP, { Scale: 1 });
+  pops.set(target, t);
+  t.Completed.Once(() => pops.get(target) === t && pops.delete(target));
 }
 
-/** Slide a frame in from an edge to where it is placed. */
+/**
+ * Slide a frame in from an edge to where it is placed, by its own size plus a margin, so small
+ * things and big panels travel alike (UI audit B27).
+ */
 export function slideIn(inst: GuiObject, from: 'left' | 'right' | 'top' | 'bottom'): void {
   const to = inst.Position;
-  const off = from === 'left' ? new UDim2(-0.4, 0, 0, 0) : from === 'right' ? new UDim2(0.4, 0, 0, 0) : from === 'top' ? new UDim2(0, 0, -0.3, 0) : new UDim2(0, 0, 0.3, 0);
+  // Design pixels: its size in the canvas, less any scale share.
+  const w = inst.Size.X.Offset + inst.Size.X.Scale * 1280 + 40;
+  const h = inst.Size.Y.Offset + inst.Size.Y.Scale * 720 + 40;
+  const off = from === 'left' ? UDim2.fromOffset(-w, 0) : from === 'right' ? UDim2.fromOffset(w, 0) : from === 'top' ? UDim2.fromOffset(0, -h) : UDim2.fromOffset(0, h);
   inst.Position = to.add(off);
   tween(inst, MOTION.SLIDE, { Position: to });
 }

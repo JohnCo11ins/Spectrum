@@ -3,6 +3,7 @@ import type { AnimalId } from 'shared/animals';
 import { matchState, TEAM_NAMES } from 'shared/net';
 import { animalIcon } from './icons';
 import { C, body, make, screen, sign, teamColor, title, tween, LAYER } from './style';
+import { emptyState } from './kit';
 import { everyone } from 'shared/roster';
 import { lobbyStatus } from './lobby';
 
@@ -42,7 +43,8 @@ function team(parent: Frame, t: number, left: boolean): Frame {
     icon.Position = UDim2.fromScale(0.5, 0);
     body(cell, { Text: p.DisplayName, Position: UDim2.fromOffset(0, 78), Size: new UDim2(1, 0, 0, 22), TextColor3: C.cream });
   });
-  if (people.size() === 0) body(grid, { Text: 'Waiting for animals', Size: UDim2.fromOffset(360, 26), TextColor3: C.muted, TextXAlignment: left ? Enum.TextXAlignment.Right : Enum.TextXAlignment.Left });
+  // Nobody on this side yet: say so plainly, in the middle (UI audit B29).
+  if (people.size() === 0) emptyState(panel, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 110), Size: UDim2.fromOffset(360, 90) }, 'NOBODY YET', 'Animals join this side as the match fills.');
   return panel;
 }
 

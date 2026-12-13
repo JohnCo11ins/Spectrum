@@ -2,7 +2,7 @@ import { onProfile } from '../onboarding';
 import { Players, ReplicatedStorage, RunService, UserInputService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import {
-  RARITY_NAMES, RARITY_ODDS, RARITY_RGB, SLOTS, SLOT_NAMES, defaultItem, item, itemsIn, resetTimes,
+  GROUP_ITEM, PREMIUM_ROAD, RARITY_NAMES, RARITY_ODDS, RARITY_RGB, SEASON, SLOTS, SLOT_NAMES, defaultItem, item, itemsIn, resetTimes,
   type Item, type ProfileView, type Rarity, type Slot,
 } from 'shared/cosmetics';
 import { matchState, remote } from 'shared/net';
@@ -19,7 +19,9 @@ import { AnimalRig, Move } from 'shared/rig';
 import { heroStage, pickerStatus } from '../pickerStage';
 import { seasonRoad } from './season';
 import { lobbyStatus } from './lobby';
-import { C, body, button, corner, make, popIn, screen, sign, stroke, ticket, title, tween, MOTION, LAYER } from './style';
+import { C, TYPE, body, button, corner, make, popIn, screen, setDisabled, setSelected, sign, stroke, ticket, title, tween, LAYER, MOTION } from './style';
+import { backdrop, badge, bar, closeButton, keepScroll, scrollArea, tabBar, toast, toastHome, tooltip } from './kit';
+import { PACKS } from 'shared/store';
 
 /**
  * The locker (plan 11.13 to 11.16): try on and equip cosmetics with a live preview of your
@@ -55,6 +57,29 @@ function rarityFrame(f: GuiObject, r: Rarity): void {
   }
 }
 
+/** How a locked item is got (UI audit B15): the season road step, a store pack, the group, or feed sacks. */
+function unlockHint(id: string): string {
+  const free = SEASON.find((t) => t.item === id);
+  if (free) return `season road, step ${free.tier}`;
+  const gold = PREMIUM_ROAD.find((t) => t.item === id);
+  if (gold) return `Golden Road, step ${gold.tier}`;
+  const pack = PACKS.find((p) => p.items.includes(id));
+  if (pack) return `in the ${pack.name}`;
+  if (id === GROUP_ITEM) return "join the game's Roblox group";
+  return 'found in feed sacks';
+}
+
+/** The short form for the card itself. */
+function unlockShort(id: string): string {
+  const free = SEASON.find((t) => t.item === id);
+  if (free) return `STEP ${free.tier}`;
+  const gold = PREMIUM_ROAD.find((t) => t.item === id);
+  if (gold) return `GOLDEN ${gold.tier}`;
+  if (PACKS.some((p) => p.items.includes(id))) return 'STORE PACK';
+  if (id === GROUP_ITEM) return 'GROUP';
+  return 'FEED SACK';
+}
+
 /**
  * An item card in the house art style (UI overhaul): a bright backdrop in the item's rarity
  * colour with a soft glow behind the picture and a glossy sheen, the rarity on a small dark tag,
@@ -71,6 +96,9 @@ function itemCard(parent: Instance, it: Item, w: number, h: number, owned: boole
   make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.15), new NumberSequenceKeypoint(1, 1)]) }, glow);
   const pic = make('Frame', { BackgroundTransparency: 1, BorderSizePixel: 0, Position: new UDim2(0.5, 0, 0, 20), AnchorPoint: new Vector2(0.5, 0), Size: UDim2.fromOffset(w - 14, w - 14), ZIndex: 2 }, b);
   itemIcon(pic, it, w - 14);
+  // Nothing drawn for it yet: the slot's name in big soft letters, so the card never looks broken (UI audit B12).
+  if (pic.GetDescendants().size() === 0)
+    title(pic, { Text: SLOT_NAMES[it.slot].upper(), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.45), Size: new UDim2(0.85, 0, 0, 22), TextColor3: new Color3(1, 1, 1), TextTransparency: 0.35, TextStrokeTransparency: 1, ZIndex: 2 });
   for (const d of pic.GetDescendants()) if (d.IsA('ViewportFrame')) {
     d.Ambient = Color3.fromRGB(205, 195, 185);
     d.LightColor = Color3.fromRGB(255, 244, 225);
@@ -80,26 +108,36 @@ function itemCard(parent: Instance, it: Item, w: number, h: number, owned: boole
   const sheen = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.82, BorderSizePixel: 0, Size: new UDim2(1, 0, 0.45, 0), ZIndex: 3 }, b);
   corner(sheen, 12);
   make('UIGradient', { Rotation: 90, Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.2), new NumberSequenceKeypoint(1, 1)]) }, sheen);
-  // The rarity on a small dark tag.
-  const tag = make('Frame', { BackgroundColor3: Color3.fromRGB(36, 22, 14), BackgroundTransparency: 0.15, BorderSizePixel: 0, Position: UDim2.fromOffset(6, 5), Size: UDim2.fromOffset(0, 16), AutomaticSize: Enum.AutomaticSize.X, ZIndex: 4 }, b);
-  corner(tag, 8);
-  make('UIPadding', { PaddingLeft: new UDim(0, 6), PaddingRight: new UDim(0, 6) }, tag);
-  body(tag, { Text: RARITY_NAMES[it.rarity].upper(), AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 16), TextScaled: false, TextSize: 11, TextColor3: tone.Lerp(new Color3(1, 1, 1), 0.35), ZIndex: 5 });
+  // The rarity on a dark tag, big enough to read at a glance (UI audit B13).
+  const tag = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.1, BorderSizePixel: 0, Position: UDim2.fromOffset(5, 5), Size: UDim2.fromOffset(0, 20), AutomaticSize: Enum.AutomaticSize.X, ZIndex: 4 }, b);
+  corner(tag, 10);
+  make('UIPadding', { PaddingLeft: new UDim(0, 7), PaddingRight: new UDim(0, 7) }, tag);
+  title(tag, { Text: RARITY_NAMES[it.rarity].upper(), AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: TYPE.small, TextColor3: tone.Lerp(new Color3(1, 1, 1), 0.45), ZIndex: 5 });
   // The name on a dark band along the foot.
   const band = make('Frame', { BackgroundColor3: Color3.fromRGB(36, 22, 14), BackgroundTransparency: 0.1, BorderSizePixel: 0, AnchorPoint: new Vector2(0, 1), Position: UDim2.fromScale(0, 1), Size: new UDim2(1, 0, 0, 28), ZIndex: 4 }, b);
   corner(band, 12);
   make('Frame', { BackgroundColor3: band.BackgroundColor3, BackgroundTransparency: band.BackgroundTransparency, BorderSizePixel: 0, Size: new UDim2(1, 0, 0, 12), ZIndex: 4 }, band);
-  body(band, { Text: it.name, Size: new UDim2(1, -10, 1, -6), Position: UDim2.fromOffset(5, 3), TextColor3: C.light, ZIndex: 5 });
+  // Every name the same size, cut short with "..." when long (UI audit B11).
+  body(band, { Text: it.name, Size: new UDim2(1, -10, 1, -6), Position: UDim2.fromOffset(5, 3), TextScaled: false, TextSize: 18, TextTruncate: Enum.TextTruncate.AtEnd, TextWrapped: false, TextColor3: C.light, ZIndex: 5 });
   if (!owned) {
+    // Locked: dimmed, a padlock in the middle and how to get it underneath (UI audit B15).
     const lock = make('Frame', { BackgroundColor3: Color3.fromRGB(20, 12, 8), BackgroundTransparency: 0.45, Size: UDim2.fromScale(1, 1), ZIndex: 6 }, b);
     corner(lock, 12);
-    title(lock, { Text: '🔒', Size: UDim2.fromOffset(30, 30), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.42), ZIndex: 7 });
+    title(lock, { Text: '🔒', Size: UDim2.fromOffset(30, 30), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.36), ZIndex: 7 });
+    const how = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.05, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.36, 20), Size: UDim2.fromOffset(0, 20), AutomaticSize: Enum.AutomaticSize.X, ZIndex: 7 }, lock);
+    corner(how, 10);
+    make('UIPadding', { PaddingLeft: new UDim(0, 7), PaddingRight: new UDim(0, 7) }, how);
+    title(how, { Text: unlockShort(it.id), AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: TYPE.min + 1, TextColor3: C.hay, ZIndex: 8 });
   }
   if (equipped) {
-    const tick = make('Frame', { BackgroundColor3: C.hay, Size: UDim2.fromOffset(24, 24), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -5, 0, 5), ZIndex: 7 }, b);
-    corner(tick, 12);
-    stroke(tick, Color3.fromRGB(70, 34, 14), 2, 0);
-    title(tick, { Text: '✓', Size: UDim2.fromScale(0.8, 0.8), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), TextColor3: Color3.fromRGB(70, 34, 14), TextStrokeTransparency: 1, ZIndex: 8 });
+    // Wearing it: a thick gold edge and a WEARING band over the name, plain from across the grid (UI audit B14).
+    const edge = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 7 }, b);
+    corner(edge, 12);
+    stroke(edge, C.hay, 4, 0).ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+    const on = make('Frame', { BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -5, 0, 5), Size: UDim2.fromOffset(0, 20), AutomaticSize: Enum.AutomaticSize.X, ZIndex: 8 }, b);
+    corner(on, 10);
+    make('UIPadding', { PaddingLeft: new UDim(0, 7), PaddingRight: new UDim(0, 7) }, on);
+    title(on, { Text: 'ON', AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: TYPE.min + 1, TextColor3: C.dark, TextStrokeTransparency: 1, ZIndex: 9 });
   }
   return b;
 }
@@ -195,32 +233,13 @@ function unbox(canvas: Frame, id: string, hold = 0): void {
 // ---------------------------------------------------------------- pop-ups
 
 function popups(canvas: Frame): void {
-  const stack = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(360, 400), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 120) }, canvas);
-  make('UIListLayout', { Padding: new UDim(0, 8), SortOrder: Enum.SortOrder.LayoutOrder, HorizontalAlignment: Enum.HorizontalAlignment.Right }, stack);
-  let order = 0;
-  const toast = (head: string, line: string, accent: Color3, it?: Item) => {
-    const t = ticket(stack, { Size: UDim2.fromOffset(340, 64), LayoutOrder: order++ }, accent);
-    const x = it ? 78 : 22;
-    if (it) {
-      const pic = make('Frame', { BackgroundColor3: Color3.fromRGB(84, 58, 38), Size: UDim2.fromOffset(48, 48), Position: UDim2.fromOffset(22, 8) }, t);
-      corner(pic, 8);
+  // Corner notes go through the shared queue (UI audit B7), with the item's picture when there is one.
+  toastHome(canvas);
+  const note = (head: string, line: string, accent: Color3, it?: Item) =>
+    toast(head, line, accent, it ? (pic) => {
       rarityFrame(pic, it.rarity);
       itemIcon(pic, it, 48);
-    }
-    title(t, { Text: head, TextXAlignment: Enum.TextXAlignment.Left, Size: new UDim2(1, -x - 10, 0, 26), Position: UDim2.fromOffset(x, 6), TextColor3: accent, TextStrokeTransparency: 1 });
-    body(t, { Text: line, TextXAlignment: Enum.TextXAlignment.Left, Size: new UDim2(1, -x - 10, 0, 22), Position: UDim2.fromOffset(x, 34), TextColor3: C.cream });
-    popIn(t);
-    task.delay(4.5, () => {
-      tween(t, MOTION.FADE, { BackgroundTransparency: 1 });
-      for (const d of t.GetDescendants()) {
-        if (d.IsA('TextLabel')) tween(d, MOTION.FADE, { TextTransparency: 1 });
-        else if (d.IsA('Frame')) tween(d, MOTION.FADE, { BackgroundTransparency: 1 });
-        else if (d.IsA('UIStroke')) tween(d, MOTION.FADE, { Transparency: 1 });
-        else if (d.IsA('ImageLabel') || d.IsA('ViewportFrame')) tween(d, MOTION.FADE, { ImageTransparency: 1 });
-      }
-      task.delay(0.25, () => t.Destroy());
-    });
-  };
+    } : undefined);
 
   // The big level-up sign in the middle of the screen, with what the new level unlocked
   // (launch phase 8, item 21). Mid-match it waits for the match to end, so it never covers play.
@@ -290,14 +309,14 @@ function popups(canvas: Frame): void {
     else if (kind === 'seasonEnd' && typeIs(a, 'number') && typeIs(b, 'number') && typeIs(c, 'table')) seasonEnd(a, b, c as string[]);
     else if (kind === 'pack' && typeIs(a, 'string')) {
       const got = typeIs(b, 'table') ? (b as string[]) : [];
-      toast('THANK YOU!', got.size() > 0 ? `${a}: ${got.size()} new item${got.size() === 1 ? '' : 's'} in your locker` : `${a}: you had everything already`, C.reward, got[0] !== undefined ? item(got[0]) : undefined);
-    } else if (kind === 'group' && typeIs(a, 'string')) toast('GROUP MEMBER', `${item(a)?.name ?? 'A name card'} unlocked. Thanks for joining!`, C.hayDark, item(a));
-    else if (kind === 'invite' && typeIs(a, 'number')) toast('FRIEND BROUGHT!', `A friend you invited played a match: +${a} feed sack${a === 1 ? '' : 's'}`, C.reward);
-    else if (kind === 'challenge' && typeIs(a, 'string')) toast('CHALLENGE DONE', `${a}  +${b} XP`, C.reward);
+      note('THANK YOU!', got.size() > 0 ? `${a}: ${got.size()} new item${got.size() === 1 ? '' : 's'} in your locker` : `${a}: you had everything already`, C.reward, got[0] !== undefined ? item(got[0]) : undefined);
+    } else if (kind === 'group' && typeIs(a, 'string')) note('GROUP MEMBER', `${item(a)?.name ?? 'A name card'} unlocked. Thanks for joining!`, C.hayDark, item(a));
+    else if (kind === 'invite' && typeIs(a, 'number')) note('FRIEND BROUGHT!', `A friend you invited played a match: +${a} feed sack${a === 1 ? '' : 's'}`, C.reward);
+    else if (kind === 'challenge' && typeIs(a, 'string')) note('CHALLENGE DONE', `${a}  +${b} XP`, C.reward);
     else if (kind === 'tier' && typeIs(a, 'number')) {
       const it = typeIs(b, 'string') && b !== '' ? item(b) : undefined;
       const sacks = typeIs(c, 'number') ? c : 0;
-      toast(`SEASON ROAD ${a}`, it ? `${it.name} unlocked` : `${sacks} feed sack${sacks === 1 ? '' : 's'}`, C.hayDark, it);
+      note(`SEASON ROAD ${a}`, it ? `${it.name} unlocked` : `${sacks} feed sack${sacks === 1 ? '' : 's'}`, C.hayDark, it);
     } else if (kind === 'round' && typeIs(a, 'table')) {
       let total = 0;
       const bits: string[] = [];
@@ -305,7 +324,7 @@ function popups(canvas: Frame): void {
         total += n;
         bits.push(`${name} ${n}`);
       }
-      toast(`+${total} XP`, bits.join('  ·  '), C.barn);
+      note(`+${total} XP`, bits.join('  ·  '), C.barn);
     }
   });
 }
@@ -338,10 +357,8 @@ function challengeList(parent: Frame, v: ProfileView): void {
   const row = (c: ProfileView['challenges'][number], y: number) => {
     const t = ticket(parent, { Size: new UDim2(1, -20, 0, 70), Position: UDim2.fromOffset(10, y) }, c.done ? C.reward : C.hay);
     title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light, TextStrokeTransparency: 1, Size: new UDim2(1, -200, 0, 28), Position: UDim2.fromOffset(28, 6) });
-    const bar = make('Frame', { BackgroundColor3: Color3.fromRGB(16, 10, 6), BackgroundTransparency: 0.2, BorderSizePixel: 0, Size: new UDim2(1, -200, 0, 18), Position: UDim2.fromOffset(28, 42) }, t);
-    corner(bar, 9);
-    const fill = make('Frame', { BackgroundColor3: c.done ? C.reward : C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(math.clamp(c.progress / math.max(c.goal, 1), 0, 1), 1) }, bar);
-    corner(fill, 9);
+    // A track you can see even at nothing done (UI audit B5).
+    bar(t, { Size: new UDim2(1, -200, 0, 14), Position: UDim2.fromOffset(28, 44) }, c.done ? C.reward : C.hay, c.progress / math.max(c.goal, 1));
     body(t, { Text: c.done ? 'Done!' : `${math.floor(c.progress)} / ${c.goal}`, Size: UDim2.fromOffset(120, 22), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 40), TextColor3: C.cream });
     title(t, { Text: `+${c.xp} XP`, Size: UDim2.fromOffset(120, 28), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 6), TextColor3: C.hay, TextStrokeTransparency: 1 });
   };
@@ -369,33 +386,26 @@ export function startLocker(): void {
   const open = button(canvas, { Text: 'LOCKER', Size: UDim2.fromOffset(100, 40), Position: UDim2.fromOffset(56, 10), TextColor3: C.light }, C.wood);
   // Your level, on the button's corner and clear of its lettering (UI audit C14); the button's
   // padding shifts children in, hence the offsets.
-  const lvlBadge = make('Frame', { BackgroundColor3: C.hay, Size: UDim2.fromOffset(28, 28), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(1, 16, 0, -8), ZIndex: 3 }, open);
-  corner(lvlBadge, 14);
-  stroke(lvlBadge, C.dark, 2, 0.2);
-  const lvlText = title(lvlBadge, { Text: '1', Size: UDim2.fromScale(0.8, 0.8), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 4 });
+  const lvlText = badge(open, '1');
+  tooltip(open, () => (view ? `Level ${view.level}: your cosmetics, season road, challenges and store` : ''));
 
   const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(1120, 640), Visible: false }, 7);
-  const close = button(panel, { Text: 'X', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -12, 0, 12), Size: UDim2.fromOffset(36, 36) }, C.cream);
+  backdrop(panel);
+  const close = closeButton(panel, { Position: new UDim2(1, -12, 0, 12) }, () => toggle());
 
   // Header: tabs, level and XP, feed sacks.
   let tab: Tab = 'LOCKER';
-  const tabs = new Map<Tab, TextButton>();
-  (['LOCKER', 'SEASON', 'CHALLENGES', 'STATS', 'STORE'] as Tab[]).forEach((t, i) => {
-    // Five tabs to the left of the level: widths to fit each word.
-    const xs = [20, 110, 200, 314, 394];
-    const ws = [84, 84, 108, 74, 74];
-    const b = button(panel, { Text: t, Position: UDim2.fromOffset(xs[i], 14), Size: UDim2.fromOffset(ws[i], 40), TextSize: 15 }, C.cream);
-    b.Activated.Connect(() => {
-      tab = t;
-      build();
-    });
-    tabs.set(t, b);
+  // Five tabs to the left of the level: widths to fit each word.
+  const tabs = tabBar<Tab>(panel, UDim2.fromOffset(20, 14), [
+    { key: 'LOCKER', label: 'LOCKER', width: 84 }, { key: 'SEASON', label: 'SEASON', width: 84 },
+    { key: 'CHALLENGES', label: 'CHALLENGES', width: 108 }, { key: 'STATS', label: 'STATS', width: 74 },
+    { key: 'STORE', label: 'STORE', width: 74 },
+  ], 40, (t) => {
+    tab = t;
+    build();
   });
   const lvl = title(panel, { Text: 'LEVEL 1', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(130, 26), Position: UDim2.fromOffset(520, 12), TextColor3: C.hay });
-  const xpBar = make('Frame', { BackgroundColor3: C.woodDark, BorderSizePixel: 0, Size: UDim2.fromOffset(220, 14), Position: UDim2.fromOffset(520, 42) }, panel);
-  corner(xpBar, 7);
-  const xpFill = make('Frame', { BackgroundColor3: C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(0, 1) }, xpBar);
-  corner(xpFill, 7);
+  const xpBar = bar(panel, { Size: UDim2.fromOffset(220, 12), Position: UDim2.fromOffset(520, 43) });
   const xpText = body(panel, { Text: '', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(100, 16), Position: UDim2.fromOffset(650, 18), TextColor3: C.cream });
   const sacks = title(panel, { Text: '🌾 × 0', Size: UDim2.fromOffset(110, 30), Position: UDim2.fromOffset(770, 16), TextColor3: C.light });
   const openSack = button(panel, { Text: 'OPEN SACK', Size: UDim2.fromOffset(150, 40), Position: UDim2.fromOffset(888, 12) }, C.reward);
@@ -451,16 +461,21 @@ export function startLocker(): void {
     if (!view) return;
     lvl.Text = `LEVEL ${view.level}`;
     lvlText.Text = `${view.level}`;
-    xpFill.Size = UDim2.fromScale(math.clamp(view.into / math.max(view.need, 1), 0, 1), 1);
+    xpBar.set(view.into / math.max(view.need, 1));
     xpText.Text = `${view.into} / ${view.need} XP`;
     sacks.Text = `🌾 × ${view.profile.sacks}`;
-    openSack.AutoButtonColor = view.profile.sacks > 0;
-    openSack.BackgroundColor3 = view.profile.sacks > 0 ? C.reward : C.secondary;
-    for (const [t, b] of tabs) b.BackgroundColor3 = t === tab ? C.hay : C.cream;
+    // No sacks: the button is there but plainly off (UI audit A14).
+    setDisabled(openSack, view.profile.sacks <= 0);
+    tabs.select(tab);
   };
 
+  let grid: ScrollingFrame | undefined;
+  let gridSlot: Slot | undefined;
   const build = () => {
     header();
+    // Keep the item list where it was when equipping rebuilds it (UI audit B21).
+    const restore = gridSlot === slot && tab === 'LOCKER' ? keepScroll(grid) : undefined;
+    grid = undefined;
     content.ClearAllChildren();
     preview = undefined;
     stageMode(false);
@@ -492,7 +507,8 @@ export function startLocker(): void {
 
     // Slots down the middle.
     SLOTS.forEach((s, i) => {
-      const b = button(content, { Text: SLOT_NAMES[s].upper(), Size: UDim2.fromOffset(160, 36), Position: UDim2.fromOffset(316, i * 42) }, s === slot ? C.hay : C.cream);
+      const b = button(content, { Text: SLOT_NAMES[s].upper(), Size: UDim2.fromOffset(160, 36), Position: UDim2.fromOffset(316, i * 42) }, C.secondary);
+      setSelected(b, s === slot);
       b.Activated.Connect(() => {
         slot = s;
         build();
@@ -500,17 +516,22 @@ export function startLocker(): void {
     });
 
     // The items in this slot.
-    const grid = make('ScrollingFrame', {
-      BackgroundColor3: C.woodDark, BackgroundTransparency: 0.4, BorderSizePixel: 0, Position: UDim2.fromOffset(492, 0), Size: new UDim2(1, -492, 1, 0),
-      CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y, ScrollBarThickness: 8, ScrollBarImageColor3: C.cream,
+    const list = make('ScrollingFrame', {
+      BackgroundColor3: C.pill, BackgroundTransparency: 0.4, BorderSizePixel: 0, Position: UDim2.fromOffset(492, 0), Size: new UDim2(1, -492, 1, 0),
+      CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y,
     }, content);
-    corner(grid, 10);
-    make('UIPadding', { PaddingTop: new UDim(0, 12), PaddingLeft: new UDim(0, 12), PaddingRight: new UDim(0, 12), PaddingBottom: new UDim(0, 12) }, grid);
-    make('UIGridLayout', { CellSize: UDim2.fromOffset(110, 148), CellPadding: UDim2.fromOffset(12, 12), SortOrder: Enum.SortOrder.LayoutOrder }, grid);
+    grid = list;
+    gridSlot = slot;
+    corner(list, 10);
+    scrollArea(list, C.pill);
+    restore?.(list);
+    make('UIPadding', { PaddingTop: new UDim(0, 12), PaddingLeft: new UDim(0, 12), PaddingRight: new UDim(0, 12), PaddingBottom: new UDim(0, 12) }, list);
+    make('UIGridLayout', { CellSize: UDim2.fromOffset(110, 148), CellPadding: UDim2.fromOffset(12, 12), SortOrder: Enum.SortOrder.LayoutOrder }, list);
     const on = view.profile.equipped[slot] ?? defaultItem(slot);
     const owned = new Set(view.profile.owned);
     itemsIn(slot).forEach((it, i) => {
-      const c = itemCard(grid, it, 110, 148, owned.has(it.id), it.id === on);
+      const c = itemCard(list, it, 110, 148, owned.has(it.id), it.id === on);
+      tooltip(c, () => (owned.has(it.id) ? (it.id === on ? `${it.name}: wearing it` : `${it.name}: click to wear`) : `${it.name}: ${unlockHint(it.id)}`));
       c.LayoutOrder = (owned.has(it.id) ? 0 : 100) + it.rarity * 20 + i;
       c.Activated.Connect(() => {
         if (!owned.has(it.id)) return;
@@ -530,7 +551,7 @@ export function startLocker(): void {
     } else stageMode(false);
   };
   open.Activated.Connect(toggle);
-  close.Activated.Connect(toggle);
+  void close;
   UserInputService.InputBegan.Connect((input, processed) => {
     // Escape or B closes it even when Roblox has also seen the key (launch phase 4, item 155).
     if (lockerStatus.open && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) return toggle();

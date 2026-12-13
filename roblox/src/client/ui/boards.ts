@@ -6,6 +6,7 @@ import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround } from './icons';
 import { medallion } from './portrait';
 import { C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sign, slideIn, stroke, sunburst, teamColor, title, tween, LAYER } from './style';
+import { scrollArea } from './kit';
 import { everyone, isAIId } from 'shared/roster';
 import { openReport } from '../ops';
 
@@ -72,6 +73,7 @@ export class Scoreboard {
     for (const [text, x, w] of [['PLAYER', 60, 80], ['KO', 392, 34], ['ASSIST', 434, 56], ['FALLS', 500, 48], ['SCORE', 556, 50], ['PING', 616, 44]] as const)
       title(cols, { Text: text, Position: UDim2.fromOffset(x, 0), Size: UDim2.fromOffset(w, 18), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
     this.list = make('ScrollingFrame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(24, 78), Size: new UDim2(1, -48, 1, -96), CanvasSize: UDim2.fromScale(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y, ScrollBarThickness: 6, BorderSizePixel: 0 }, this.panel);
+    scrollArea(this.list);
     make('UIListLayout', { Padding: new UDim(0, 4), SortOrder: Enum.SortOrder.LayoutOrder }, this.list);
     const open = () => {
       this.holding = true;

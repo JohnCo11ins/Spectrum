@@ -1,7 +1,8 @@
 import { MarketplaceService, Players } from '@rbxts/services';
 import { PREMIUM_ROAD, item, type ProfileView } from 'shared/cosmetics';
 import { PACKS, PASSES } from 'shared/store';
-import { C, body, button, make, ticket, title } from './style';
+import { C, body, button, make, setDisabled, ticket, title } from './style';
+import { scrollArea } from './kit';
 
 /**
  * The store tab in the Locker (launch phase 8, items 168 to 173). Every price comes from Roblox
@@ -27,13 +28,13 @@ function buyButton(parent: Instance, id: number, kind: Enum.InfoType, owned: boo
   if (owned) {
     b.Text = 'OWNED';
     b.BackgroundColor3 = C.secondary;
-    b.AutoButtonColor = false;
+    setDisabled(b, true);
     return;
   }
   if (id === 0) {
     b.Text = 'COMING SOON';
     b.BackgroundColor3 = C.secondary;
-    b.AutoButtonColor = false;
+    setDisabled(b, true);
     return;
   }
   task.spawn(() => {
@@ -54,8 +55,10 @@ export function storeTab(parent: Frame, v: ProfileView): void {
   });
   const list = make('ScrollingFrame', {
     BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 64), Size: new UDim2(1, 0, 1, -64),
-    CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y, ScrollBarThickness: 8, ScrollBarImageColor3: C.cream,
+    CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y,
   }, parent);
+  // A fade at the foot says there's more below (UI audit B20).
+  scrollArea(list);
   make('UIListLayout', { Padding: new UDim(0, 10), SortOrder: Enum.SortOrder.LayoutOrder }, list);
   let order = 0;
   const card = (name: string, blurb: string, contents: string) => {

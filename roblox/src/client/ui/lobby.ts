@@ -7,7 +7,8 @@ import { PLAYLISTS, isPlaylistId, type PlaylistId } from 'shared/playlists';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
 import { animalIcon, modeIcon, weaponIcon } from './icons';
-import { BODY, C, DISPLAY, MOTION, body, button, corner, make, popIn, screen, sign, slideIn, stroke, title, tween, LAYER } from './style';
+import { BODY, C, DISPLAY, MOTION, body, button, corner, make, popIn, screen, setSelected, sign, slideIn, stroke, title, tween, LAYER } from './style';
+import { bar, tooltip } from './kit';
 
 /**
  * The lobby menu (plan 9.17), the first screen after loading. Your hero stands lit on the barn
@@ -167,14 +168,18 @@ export function startLobby(): void {
     most.health = math.max(most.health, d.health);
   }
   const fills: Frame[] = [];
+  // Each bar says its number when you rest on it (UI audit B6).
+  const exact = [
+    () => `${ANIMALS[hero].walkSpeed} walking speed (fastest ${most.speed})`,
+    () => `${math.floor(ANIMALS[hero].jetEnergy / ANIMALS[hero].jetDrain * 10 + 0.5) / 10} seconds of jetpack (most ${math.floor(most.jet * 10 + 0.5) / 10})`,
+    () => `${ANIMALS[hero].health} health (most ${most.health})`,
+  ];
   STATS.forEach(([name, color], i) => {
     const y = 196 + i * 22;
     body(inner, { Text: name, Position: UDim2.fromOffset(0, y), Size: UDim2.fromOffset(80, 14), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
-    const bar = make('Frame', { BackgroundColor3: Color3.fromRGB(255, 255, 255), BackgroundTransparency: 0.88, BorderSizePixel: 0, Position: UDim2.fromOffset(84, y + 2), Size: UDim2.fromOffset(220, 10) }, inner);
-    corner(bar, 5);
-    const fill = make('Frame', { BackgroundColor3: color, BorderSizePixel: 0, Size: UDim2.fromScale(0.5, 1) }, bar);
-    corner(fill, 5);
-    fills.push(fill);
+    const b = bar(inner, { Position: UDim2.fromOffset(84, y + 2), Size: UDim2.fromOffset(220, 10) }, color, 0.5);
+    tooltip(b.frame, exact[i]);
+    fills.push(b.fill);
   });
 
   // The two weapons you carry, and the way into the full picker.
@@ -265,30 +270,27 @@ export function startLobby(): void {
   // How good the AI animals that fill empty places are: the server plays the level most pick.
   const skillY = 36 + PLAYLISTS.size() * 60 + 6;
   body(list, { Text: 'AI ANIMALS', Position: UDim2.fromOffset(0, skillY + 10), Size: UDim2.fromOffset(90, 16), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
-  const skills = new Map<string, [TextButton, UIStroke]>();
+  const skills = new Map<string, TextButton>();
   const showSkill = () => {
     const mine = (player.GetAttribute('MyAISkill') as string | undefined) ?? 'normal';
     const playing = state.GetAttribute('aiSkill');
-    for (const [id, [b, edge]] of skills) {
-      const on = id === mine;
-      edge.Transparency = on ? 0 : 1;
-      b.BackgroundColor3 = on ? C.hay : C.cream;
-      b.BackgroundTransparency = on ? 0.15 : 0.88;
-      b.TextColor3 = on ? C.dark : C.cream;
+    for (const [id, b] of skills) {
+      setSelected(b, id === mine);
       b.Text = id === playing && id !== mine ? `${id.upper()} ▲` : id.upper();
     }
   };
   (['easy', 'normal', 'hard'] as const).forEach((id, i) => {
-    const b = make('TextButton', { BackgroundColor3: C.cream, BackgroundTransparency: 0.88, AutoButtonColor: false, Font: DISPLAY, TextSize: 16, TextColor3: C.cream, Text: id.upper(), Position: UDim2.fromOffset(96 + i * 86, skillY), Size: UDim2.fromOffset(80, 36) }, list);
-    corner(b, 10);
-    const edge = stroke(b, C.hay, 3, 1);
+    // The same picked-in-gold choice as every tab (UI audit B1).
+    const b = button(list, { Text: id.upper(), Position: UDim2.fromOffset(96 + i * 86, skillY), Size: UDim2.fromOffset(80, 36) }, C.secondary);
+    make('UITextSizeConstraint', { MaxTextSize: 16 }, b);
+    tooltip(b, () => (id === 'easy' ? 'AI animals that miss more and react slowly' : id === 'normal' ? 'AI animals about as good as most players' : 'AI animals that aim well and use cover'));
     b.Activated.Connect(() => {
       remote('AISkill').FireServer(id, true);
       player.SetAttribute('MyAISkill', id);
       popIn(b);
       showSkill();
     });
-    skills.set(id, [b, edge]);
+    skills.set(id, b);
   });
   // Tell the server this player's pick (Normal until they choose), so the vote counts them.
   // Not a choice of theirs: a new player who never picks is counted as Easy by the server.
@@ -351,6 +353,7 @@ export function startLobby(): void {
 
   // ---- live state ------------------------------------------------------------------------
   const friendCache = new Map<number, boolean>();
+  let shownFaces = '';
   const refresh = () => {
     const modeId = state.GetAttribute('mode') as ModeId | undefined;
     const farm = state.GetAttribute('farm');
@@ -382,11 +385,10 @@ export function startLobby(): void {
       r.check.Visible = on;
       r.row.BackgroundColor3 = on ? C.hay : C.cream;
     }
-    faces.GetChildren().forEach((c) => c.IsA('Frame') && c.Destroy());
-    face(player, 0);
-    let order = 1;
+    // Only rebuild the faces when who's shown changes (UI audit B22).
+    const shownNow: Player[] = [player];
     for (const p of Players.GetPlayers()) {
-      if (p === player || order > 4) continue;
+      if (p === player || shownNow.size() >= 5) continue;
       let f = friendCache.get(p.UserId);
       if (f === undefined) {
         friendCache.set(p.UserId, false);
@@ -397,8 +399,13 @@ export function startLobby(): void {
         });
         f = false;
       }
-      if (f) face(p, order++);
+      if (f && shownNow.size() < 5) shownNow.push(p);
     }
+    const key = shownNow.map((p) => p.UserId).join(',');
+    if (key === shownFaces) return;
+    shownFaces = key;
+    faces.GetChildren().forEach((c) => c.IsA('Frame') && c.Destroy());
+    shownNow.forEach((p, i) => face(p, i));
   };
   refresh();
   showGuns();

@@ -36,6 +36,7 @@ export function openReport(target: Player): void {
     TextWrapped: true, Size: new UDim2(1, -30, 0, 44), Position: UDim2.fromOffset(15, 182), ZIndex: 41, TextSize: 14,
   });
   const block = button(s, { Text: 'BLOCK', Size: UDim2.fromOffset(130, 40), Position: new UDim2(0, 15, 1, -56), ZIndex: 41 }, C.bad);
+  // Roblox asks its own "are you sure?" when blocking (UI audit B9), so this goes straight to it.
   block.Activated.Connect(() => pcall(() => StarterGui.SetCore('PromptBlockPlayer', target)));
   const close = button(s, { Text: 'CLOSE', Size: UDim2.fromOffset(130, 40), Position: new UDim2(1, -145, 1, -56), ZIndex: 41 }, C.cream);
   close.Activated.Connect(() => s.Destroy());
