@@ -7,21 +7,30 @@ import { moveStatus } from '../controller';
 import { play } from '../sound';
 import { weaponStatus } from '../weapons';
 import type { HudContext } from './context';
-import { animalIcon, glyphIcon, weaponIcon } from './icons';
-import { C, DISPLAY, corner, make, popIn, stroke, ticket, title } from './style';
+import { glyphIcon, weaponCard, weaponIcon } from './icons';
+import { heroPortrait, type Portrait } from './portrait';
+import { C, DISPLAY, corner, make, popIn, stroke, title } from './style';
 
 /**
  * Bottom of the HUD (plan 9.04–9.06):
- * - Health: a curved bar of segments arching over a badge of your animal, green to red.
+ * - Health: your hero's live face in a dark socket, ringed by health segments, green to red; it
+ *   flinches and flashes red when hit, and the rim throbs red when low.
  * - Jetpack: a fuel bar that drains back into the jetpack icon at its left.
- * - Ammo: the weapon's own icon, its name on a ticket, and the shots left drawn as pips shaped
- *   like what it fires (eggs, kernels, peas…); big magazines show pips by tenths with the count.
- * - Speedometer: a gauge with a needle that appears only when sliding or jetting fast.
+ * - Ammo: the weapon on a wide card in its own colour with its name on a band, the shots left big
+ *   beside it and drawn as pips shaped like what it fires (eggs, kernels, peas…); big magazines
+ *   show pips by tenths. The card kicks when you fire and fills a gold bar while reloading.
+ * - Speed: a ring gauge right of the health number that fades in only when sliding or jetting fast.
  */
 
-const ARC_SEGMENTS = 22;
-const ARC_FROM = math.rad(200);
-const ARC_TO = math.rad(-20);
+const ARC_SEGMENTS = 30;
+const SPEED_SEGMENTS = 18;
+/** The socket round your hero's face, the face itself, and the speed gauge, in pixels. */
+const SOCKET = 128;
+const FACE = 88;
+const GAUGE = 84;
+/** The weapon card. */
+const CARD_W = 210;
+const CARD_H = 88;
 
 /** What each weapon's pips look like: colour and shape. */
 type PipShape = 'egg' | 'round' | 'kernel' | 'long' | 'drop' | 'bale';
@@ -74,6 +83,12 @@ export class Vitals {
   private readonly weaponName: TextLabel;
   private readonly pipRow: Frame;
   private readonly count: TextLabel;
+  private readonly countOf: TextLabel;
+  private readonly cardHolder: Frame;
+  private readonly cardScale: UIScale;
+  private readonly fireFlash: Frame;
+  private reloadFrom = 0;
+  private wasReloading = false;
   private readonly slotRow: Frame;
   private pipsFor?: string;
   private pips: Frame[] = [];
@@ -81,11 +96,18 @@ export class Vitals {
   private readonly hint: TextLabel;
   private lastAmmo = -1;
 
-  // Speedometer.
-  private readonly speedo: Frame;
-  private readonly needle: Frame;
+  // Speed gauge.
+  private readonly speedo: CanvasGroup;
+  private readonly speedSegs: Frame[] = [];
   private readonly speedText: TextLabel;
   private speedShow = 0;
+
+  // The face in its socket.
+  private readonly socket: Frame;
+  private readonly socketRim: UIStroke;
+  private readonly hurtFlash: Frame;
+  private face?: Portrait;
+  private lastHp = 1;
 
   private canvasRef?: Frame;
 
@@ -106,80 +128,117 @@ export class Vitals {
 
   constructor(canvas: Frame) {
     this.canvasRef = canvas;
-    // Health and jet, bottom left.
-    this.root = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 18, 1, -14), Size: UDim2.fromOffset(330, 140) }, canvas);
-    const centre = new Vector2(62, 76);
-    this.badge = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(84, 84), Position: UDim2.fromOffset(centre.X - 42, centre.Y - 42) }, this.root);
-    const r = 56;
+    // Health and jet, bottom left (icon overhaul, phase 2): your hero's live face in a dark
+    // socket, the health ring all round it, the number and the jet fuel beside it, and the speed
+    // gauge further right, so nothing ever covers the face.
+    this.root = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 18, 1, -14), Size: UDim2.fromOffset(370, 140) }, canvas);
+    const centre = new Vector2(SOCKET / 2, 140 - SOCKET / 2);
+    this.socket = make('Frame', { Size: UDim2.fromOffset(SOCKET, SOCKET), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(centre.X, centre.Y), BackgroundColor3: C.shadow, BorderSizePixel: 0 }, this.root);
+    corner(this.socket, SOCKET);
+    this.socketRim = stroke(this.socket, C.cream, 3, 0.1);
+    make('UIGradient', { Color: new ColorSequence(Color3.fromRGB(70, 52, 38), C.shadow), Rotation: 90 }, this.socket);
+    this.badge = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(FACE, FACE), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 2 }, this.socket);
+    // A red flash over the face when hit.
+    this.hurtFlash = make('Frame', { BackgroundColor3: C.bad, BackgroundTransparency: 1, Size: UDim2.fromOffset(FACE, FACE), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), BorderSizePixel: 0, ZIndex: 6 }, this.socket);
+    corner(this.hurtFlash, FACE);
+    // The health ring: segments all the way round, filling clockwise from the top.
+    const r = (FACE + SOCKET) / 4 + 1;
     for (let i = 0; i < ARC_SEGMENTS; i++) {
-      const a = ARC_FROM + ((ARC_TO - ARC_FROM) * (i + 0.5)) / ARC_SEGMENTS;
-      const at = centre.add(new Vector2(math.cos(a), -math.sin(a)).mul(r));
+      const a = math.rad(90 - (360 * (i + 0.5)) / ARC_SEGMENTS);
+      const at = new Vector2(SOCKET / 2, SOCKET / 2).add(new Vector2(math.cos(a), -math.sin(a)).mul(r));
       const seg = make('Frame', {
-        AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(at.X, at.Y), Size: UDim2.fromOffset(13, 8),
-        Rotation: -math.deg(a) + 90 - 90, BackgroundColor3: C.good, BorderSizePixel: 0,
-      }, this.root);
-      // Each segment runs along the arc: turn it to the tangent.
-      seg.Rotation = 90 - math.deg(a);
+        AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(at.X, at.Y), Size: UDim2.fromOffset(9, 11),
+        Rotation: 90 - math.deg(a), BackgroundColor3: C.good, BorderSizePixel: 0, ZIndex: 8,
+      }, this.socket);
       corner(seg, 3);
-      stroke(seg, C.shadow, 1.5, 0.15);
       this.segs.push(seg);
     }
-    this.healMark = title(this.root, { Position: UDim2.fromOffset(102, 58), Size: UDim2.fromOffset(26, 30), Text: '+', TextColor3: C.good, Visible: false });
-    this.hpText = title(this.root, { Position: UDim2.fromOffset(128, 52), Size: UDim2.fromOffset(110, 40), TextXAlignment: Enum.TextXAlignment.Left, Text: '100' });
+    // The number, with a small label over it.
+    const x = SOCKET + 10;
+    title(this.root, { Position: UDim2.fromOffset(x + 2, 24), Size: UDim2.fromOffset(80, 16), Text: 'HEALTH', TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.creamDark });
+    this.hpText = title(this.root, { Position: UDim2.fromOffset(x, 38), Size: UDim2.fromOffset(96, 46), TextXAlignment: Enum.TextXAlignment.Left, Text: '100' });
+    this.healMark = title(this.root, { Position: UDim2.fromOffset(x + 98, 44), Size: UDim2.fromOffset(26, 32), Text: '+', TextColor3: C.good, Visible: false });
 
-    // Jet fuel: the icon on the left, the bar runs right and drains back into it.
-    this.jetIcon = glyphIcon('jetpack', 36, this.root, C.shadow);
-    this.jetIcon.Position = UDim2.fromOffset(122, 96);
-    const back = make('Frame', { Position: UDim2.fromOffset(150, 106), Size: UDim2.fromOffset(170, 16), BackgroundColor3: C.shadow, BackgroundTransparency: 0.35, BorderSizePixel: 0 }, this.root);
-    corner(back, 8);
-    stroke(back, C.cream, 2, 0.3);
+    // Jet fuel: the jetpack on the left, a glossy capsule that drains back into it.
+    this.jetIcon = glyphIcon('jetpack', 34, this.root, C.shadow);
+    this.jetIcon.Position = UDim2.fromOffset(x - 4, 92);
+    const back = make('Frame', { Position: UDim2.fromOffset(x + 26, 100), Size: UDim2.fromOffset(176, 18), BackgroundColor3: C.shadow, BackgroundTransparency: 0.15, BorderSizePixel: 0 }, this.root);
+    corner(back, 9);
+    stroke(back, C.cream, 2, 0.2);
     this.jetFill = make('Frame', { Size: UDim2.fromScale(1, 1), BackgroundColor3: C.warn, BorderSizePixel: 0 }, back);
-    corner(this.jetFill, 8);
+    corner(this.jetFill, 9);
     this.jetGlow = make('UIGradient', { Color: JET_COLORS }, this.jetFill);
+    const gloss = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.65, Size: new UDim2(1, -8, 0.35, 0), Position: UDim2.fromOffset(4, 2), BorderSizePixel: 0, ZIndex: 2 }, this.jetFill);
+    corner(gloss, 4);
     this.jetMark = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(JET_COOL_SHARE, 0.5), Size: new UDim2(0, 3, 1, 6), BackgroundColor3: C.cream, BorderSizePixel: 0, Visible: false, ZIndex: 3 }, back);
     this.jetHot = title(back, { Text: 'OVERHEATED', Size: UDim2.fromScale(1, 1.3), AnchorPoint: new Vector2(0, 0.5), Position: UDim2.fromScale(0, 0.5), TextColor3: C.cream, Visible: false, ZIndex: 4 });
 
-    // Ammo, bottom right.
-    this.ammoRoot = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -18, 1, -14), Size: UDim2.fromOffset(360, 130) }, canvas);
-    const nameTicket = ticket(this.ammoRoot, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -76, 0, 18), Size: UDim2.fromOffset(220, 30) });
-    this.weaponName = title(nameTicket, { Position: UDim2.fromOffset(22, 3), Size: new UDim2(1, -30, 1, -6), TextColor3: C.shadow, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
-    this.pipRow = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -80, 0, 60), Size: UDim2.fromOffset(220, 22) }, this.ammoRoot);
-    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 3), SortOrder: Enum.SortOrder.LayoutOrder }, this.pipRow);
-    this.count = title(this.ammoRoot, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -80, 0, 84), Size: UDim2.fromOffset(160, 38), TextXAlignment: Enum.TextXAlignment.Right });
-    this.reloadBar = make('Frame', { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -80, 0, 84), Size: UDim2.fromOffset(0, 6), BackgroundColor3: C.hay, BorderSizePixel: 0, Visible: false }, this.ammoRoot);
+    // Weapon and ammo, bottom right (icon overhaul, phase 3): the weapon on a wide card in its own
+    // colour with its name on a dark band, the shots left big to its left with pips above, a bar
+    // along the card that fills while reloading, and the carried weapons in a row underneath.
+    this.ammoRoot = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -18, 1, -14), Size: UDim2.fromOffset(400, 132) }, canvas);
+    this.cardHolder = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 0), Size: UDim2.fromOffset(CARD_W, CARD_H) }, this.ammoRoot);
+    this.cardScale = make('UIScale', {}, this.cardHolder);
+    const frame = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 6 }, this.cardHolder);
+    corner(frame, 14);
+    stroke(frame, C.cream, 3, 0.05);
+    const band = make('Frame', { BackgroundColor3: C.shadow, BackgroundTransparency: 0.25, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: new UDim2(1, 0, 0, 24), BorderSizePixel: 0, ZIndex: 4 }, this.cardHolder);
+    corner(band, 14);
+    // Square off the band's top corners so it reads as a strip across the card's foot.
+    make('Frame', { BackgroundColor3: C.shadow, BackgroundTransparency: 0.25, Size: new UDim2(1, 0, 0, 12), BorderSizePixel: 0, ZIndex: 4 }, band);
+    this.weaponName = title(band, { Position: UDim2.fromOffset(10, 2), Size: new UDim2(1, -20, 1, -4), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 5 });
+    this.reloadBar = make('Frame', { AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: new UDim2(0, 0, 0, 5), BackgroundColor3: C.hay, BorderSizePixel: 0, Visible: false, ZIndex: 6 }, band);
     corner(this.reloadBar, 3);
-    this.hint = title(this.ammoRoot, { AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -80, 0, 16), Size: UDim2.fromOffset(200, 18), TextColor3: C.warn, Text: 'R to reload', Visible: false, TextXAlignment: Enum.TextXAlignment.Right });
-    this.slotRow = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, 0, 1, 0), Size: UDim2.fromOffset(70, 40) }, this.ammoRoot);
-    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, Padding: new UDim(0, 4) }, this.slotRow);
+    this.fireFlash = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), BorderSizePixel: 0, ZIndex: 5 }, this.cardHolder);
+    corner(this.fireFlash, 14);
+    // Shots left: the count big, the magazine small after it, the pips above.
+    const left = -CARD_W - 12;
+    this.pipRow = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, left, 0, 8), Size: UDim2.fromOffset(200, 20) }, this.ammoRoot);
+    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 3), SortOrder: Enum.SortOrder.LayoutOrder }, this.pipRow);
+    this.count = title(this.ammoRoot, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, left - 44, 0, 30), Size: UDim2.fromOffset(110, 56), TextXAlignment: Enum.TextXAlignment.Right });
+    this.countOf = title(this.ammoRoot, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, left, 0, 50), Size: UDim2.fromOffset(42, 30), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.creamDark });
+    this.hint = title(this.ammoRoot, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, left, 0, 88), Size: UDim2.fromOffset(160, 18), TextColor3: C.warn, Text: 'R to reload', Visible: false, TextXAlignment: Enum.TextXAlignment.Right });
+    this.slotRow = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, 0, 1, 0), Size: UDim2.fromOffset(CARD_W, 34) }, this.ammoRoot);
+    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6) }, this.slotRow);
 
-    // Speedometer, above the health badge.
-    this.speedo = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 24, 1, -164), Size: UDim2.fromOffset(120, 70), Visible: false }, canvas);
-    const dial = make('Frame', { BackgroundColor3: C.shadow, BackgroundTransparency: 0.35, Size: UDim2.fromOffset(120, 120), BorderSizePixel: 0 }, this.speedo);
-    corner(dial, 60);
-    stroke(dial, C.cream, 2, 0.3);
-    make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0), new NumberSequenceKeypoint(0.55, 0), new NumberSequenceKeypoint(0.56, 1), new NumberSequenceKeypoint(1, 1)]), Rotation: 90 }, dial);
-    for (let i = 0; i <= 8; i++) {
-      const a = math.rad(180 - i * 22.5);
-      const at = new Vector2(60, 60).add(new Vector2(math.cos(a), -math.sin(a)).mul(50));
-      make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(at.X, at.Y), Size: UDim2.fromOffset(i % 2 === 0 ? 10 : 6, 3), Rotation: -math.deg(a), BackgroundColor3: i >= 6 ? C.bad : C.cream, BorderSizePixel: 0 }, this.speedo);
+    // Speed gauge, right of the health number: it fades and slides in when you go fast. A ring of
+    // segments fills from sky blue through hay to red, the number big in the middle.
+    this.speedo = make('CanvasGroup', { BackgroundTransparency: 1, Position: UDim2.fromOffset(SOCKET + 118, 0), Size: UDim2.fromOffset(GAUGE, GAUGE), GroupTransparency: 1, Visible: false }, this.root);
+    const dial = make('Frame', { BackgroundColor3: C.shadow, BackgroundTransparency: 0.12, Size: UDim2.fromScale(1, 1), BorderSizePixel: 0 }, this.speedo);
+    corner(dial, GAUGE);
+    stroke(dial, C.cream, 2, 0.25);
+    const gr = GAUGE / 2 - 9;
+    for (let i = 0; i < SPEED_SEGMENTS; i++) {
+      const a = math.rad(225 - (270 * (i + 0.5)) / SPEED_SEGMENTS);
+      const at = new Vector2(GAUGE / 2, GAUGE / 2).add(new Vector2(math.cos(a), -math.sin(a)).mul(gr));
+      const seg = make('Frame', {
+        AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(at.X, at.Y), Size: UDim2.fromOffset(7, 9),
+        Rotation: 90 - math.deg(a), BackgroundColor3: C.sky, BorderSizePixel: 0,
+      }, this.speedo);
+      corner(seg, 2);
+      this.speedSegs.push(seg);
     }
-    this.needle = make('Frame', { AnchorPoint: new Vector2(1, 0.5), Position: UDim2.fromOffset(60, 60), Size: UDim2.fromOffset(44, 4), BackgroundColor3: C.warn, BorderSizePixel: 0 }, this.speedo);
-    corner(this.needle, 2);
-    this.speedText = title(this.speedo, { AnchorPoint: new Vector2(0.5, 1), Position: UDim2.fromOffset(60, 64), Size: UDim2.fromOffset(60, 22), Text: '0' });
-    make('UIScale', {}, this.speedo);
+    this.speedText = title(this.speedo, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.46), Size: UDim2.fromOffset(58, 30), Text: '0' });
+    title(this.speedo, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.64), Size: UDim2.fromOffset(44, 12), Text: 'SPEED', TextColor3: C.creamDark });
   }
 
   step(ctx: HudContext): void {
     this.clearTouch();
-    // Badge follows the animal you are.
+    // The face follows the animal you are.
     if (ctx.animal !== this.badgeAnimal) {
       this.badgeAnimal = ctx.animal;
       this.badge.ClearAllChildren();
-      const icon = animalIcon(ctx.animal, 84, this.badge, C.cream);
-      icon.BackgroundColor3 = C.wood;
-      popIn(icon);
+      this.face = heroPortrait(ctx.animal, FACE, this.badge, undefined, true);
+      popIn(this.face.frame);
     }
     const hp = ctx.hum ? math.clamp(ctx.hum.Health / math.max(1, ctx.hum.MaxHealth), 0, 1) : 0;
+    // Hit: the face flinches and flashes red; a big hit rocks it harder.
+    if (hp < this.lastHp - 0.005 && hp > 0) {
+      this.face?.hit(this.lastHp - hp > 0.15);
+      this.hurtFlash.BackgroundTransparency = 0.45;
+    }
+    this.lastHp = hp;
+    this.hurtFlash.BackgroundTransparency = math.min(1, this.hurtFlash.BackgroundTransparency + ctx.dt * 2.5);
     this.shownHp += (hp - this.shownHp) * math.min(1, ctx.dt * 10);
     const lit = this.shownHp * ARC_SEGMENTS;
     const low = hp <= 0.35;
@@ -187,9 +246,12 @@ export class Vitals {
     const color = hp > 0.6 ? C.good : hp > 0.35 ? C.hay : C.bad;
     this.segs.forEach((s, i) => {
       const on = math.clamp(lit - i, 0, 1);
-      s.BackgroundColor3 = on > 0 ? color.Lerp(C.ink, beat * 0.3) : C.shadow;
-      s.BackgroundTransparency = on > 0 ? 1 - (0.35 + on * 0.65) : 0.45;
+      s.BackgroundColor3 = on > 0 ? color.Lerp(C.ink, beat * 0.3) : Color3.fromRGB(90, 70, 55);
+      s.BackgroundTransparency = on > 0 ? 1 - (0.35 + on * 0.65) : 0.2;
     });
+    // Low health: the rim glows red with the heartbeat.
+    this.socketRim.Color = low ? C.cream.Lerp(C.bad, 0.5 + beat * 0.5) : C.cream;
+    this.socketRim.Thickness = low ? 3 + beat * 2 : 3;
     this.hpText.Text = `${math.ceil(hp * (ctx.hum?.MaxHealth ?? 100))}`;
     // Recovering out of combat: a green "+" beside the number that pulses gently.
     const at = Players.LocalPlayer.GetAttribute(COMBAT_AT);
@@ -225,22 +287,24 @@ export class Vitals {
     if (w.id !== this.badgeWeapon) {
       this.badgeWeapon = w.id;
       this.weaponBadge?.Destroy();
-      this.weaponBadge = weaponIcon(w.id, 64, this.ammoRoot, C.cream);
-      this.weaponBadge.AnchorPoint = new Vector2(1, 0);
-      this.weaponBadge.Position = new UDim2(1, -4, 0, 10);
-      this.weaponBadge.BackgroundColor3 = C.wood;
-      popIn(this.weaponBadge);
-      // The carried weapons, the current one ringed in gold.
-      this.slotRow.ClearAllChildren();
-      make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, Padding: new UDim(0, 4) }, this.slotRow);
+      this.weaponBadge = weaponCard(w.id, CARD_W, CARD_H, this.cardHolder);
+      popIn(this.cardHolder);
+      // The carried weapons; the one in hand ringed in gold and a little bigger.
+      this.slotRow.GetChildren().forEach((c) => c.IsA('Frame') && c.Destroy());
       weaponStatus.slots.forEach((id) => {
-        const s = weaponIcon(id, 30, this.slotRow, id === w.id ? C.hay : C.shadow);
-        s.BackgroundTransparency = id === w.id ? 0 : 0.4;
+        const on = id === w.id;
+        const s = weaponIcon(id, on ? 34 : 28, this.slotRow, on ? C.hay : C.shadow);
+        if (!on) s.BackgroundTransparency = 0.25;
       });
     }
     this.weaponName.Text = w.displayName.upper();
     const left = weaponStatus.ammo.get(w.id) ?? 0;
     const reloading = weaponStatus.reloading.get(w.id) === true;
+    // Reloading: a gold bar fills along the foot of the card.
+    if (reloading && !this.wasReloading) this.reloadFrom = os.clock();
+    this.wasReloading = reloading;
+    this.reloadBar.Visible = reloading;
+    if (reloading) this.reloadBar.Size = new UDim2(math.clamp((os.clock() - this.reloadFrom) / math.max(0.1, w.reloadSeconds), 0, 1), 0, 0, 5);
     const big = w.magazine > 12;
     const key = `${w.id}`;
     if (this.pipsFor !== key) {
@@ -257,13 +321,22 @@ export class Vitals {
       p.BackgroundTransparency = on > 0 ? 1 - on : 0.85;
       (p.FindFirstChildOfClass('UIStroke') as UIStroke).Transparency = on > 0 ? 0.2 : 0.7;
     });
-    if (left < this.lastAmmo && this.pips[left] && !big) popIn(this.pips[math.min(left, this.pips.size() - 1)]);
+    // A shot: the card kicks and flashes, the spent pip pops.
+    if (left < this.lastAmmo && this.lastAmmo >= 0) {
+      this.cardScale.Scale = 1.06;
+      this.fireFlash.BackgroundTransparency = 0.6;
+      if (this.pips[left] && !big) popIn(this.pips[math.min(left, this.pips.size() - 1)]);
+    }
+    this.cardScale.Scale += (1 - this.cardScale.Scale) * math.min(1, ctx.dt * 14);
+    this.fireFlash.BackgroundTransparency = math.min(1, this.fireFlash.BackgroundTransparency + ctx.dt * 4);
     this.lastAmmo = left;
-    this.count.Text = reloading ? 'RELOADING' : big ? `${left}` : `${left} / ${w.magazine}`;
+    this.count.Text = reloading ? '' : `${left}`;
+    this.countOf.Text = reloading ? '' : big ? '' : `/${w.magazine}`;
+    if (reloading) this.weaponName.Text = 'RELOADING…';
     this.count.Font = DISPLAY;
     const lowAmmo = !reloading && left <= math.max(1, math.floor(w.magazine / 4));
     const beat = lowAmmo ? (math.sin(os.clock() * (left === 0 ? 10 : 6)) + 1) / 2 : 0;
-    this.count.TextColor3 = lowAmmo ? (left === 0 ? C.bad : C.warn).Lerp(C.ink, beat * 0.35) : reloading ? C.hay : C.ink;
+    this.count.TextColor3 = lowAmmo ? (left === 0 ? C.bad : C.warn).Lerp(C.ink, beat * 0.35) : C.ink;
     this.hint.Visible = lowAmmo && ctx.alive;
   }
 
@@ -271,10 +344,18 @@ export class Vitals {
     const fast = ctx.alive && moveStatus.free && moveStatus.speed > 30;
     this.speedShow = math.clamp(this.speedShow + (fast ? ctx.dt * 4 : -ctx.dt * 2), 0, 1);
     this.speedo.Visible = this.speedShow > 0.01;
-    (this.speedo.FindFirstChildOfClass('UIScale') as UIScale).Scale = 0.7 + 0.3 * this.speedShow;
+    this.speedo.GroupTransparency = 1 - this.speedShow;
+    this.speedo.Position = UDim2.fromOffset(SOCKET + 118 - (1 - this.speedShow) * 24, 0);
     const k = math.clamp(moveStatus.speed / 160, 0, 1);
-    this.needle.Rotation = k * 180;
+    const lit = k * SPEED_SEGMENTS;
+    this.speedSegs.forEach((s, i) => {
+      const on = math.clamp(lit - i, 0, 1);
+      const t = i / (SPEED_SEGMENTS - 1);
+      s.BackgroundColor3 = t < 0.5 ? C.sky.Lerp(C.hay, t * 2) : C.hay.Lerp(C.bad, (t - 0.5) * 2);
+      s.BackgroundTransparency = on > 0 ? 1 - (0.3 + on * 0.7) : 0.82;
+    });
     this.speedText.Text = `${math.floor(moveStatus.speed)}`;
-    this.speedText.TextColor3 = k > 0.75 ? C.bad : C.ink;
+    this.speedText.TextColor3 = k > 0.75 ? C.bad.Lerp(C.ink, 0.3) : C.ink;
   }
+
 }

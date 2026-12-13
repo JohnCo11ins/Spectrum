@@ -36,6 +36,8 @@ interface Live {
   id: AnimalId;
   nextEmote: number;
   picked: boolean;
+  /** No emotes of its own (the in-match portrait only reacts to what happens). */
+  quiet: boolean;
   /** The point the camera looks at, eased so the head's bob doesn't shake the shot. */
   aim?: Vector3;
 }
@@ -62,7 +64,7 @@ function step(dt: number): void {
     }
     if (!onScreen(p.frame)) continue;
     const now = os.clock();
-    if (now > p.nextEmote) {
+    if (now > p.nextEmote && !p.quiet) {
       p.nextEmote = now + 6 + math.random() * 6;
       const own = IDLE[p.id];
       p.rig.emote(own[math.random(0, own.size() - 1)]);
@@ -93,9 +95,13 @@ export interface Portrait {
   frame: Frame;
   /** Mark this hero picked (it cheers) or not. */
   pick: (on: boolean) => void;
+  /** Flinch from a hit (a big one rocks it harder). */
+  hit: (big: boolean) => void;
+  /** Do one of its emotes now. */
+  emote: (id: string) => void;
 }
 
-export function heroPortrait(id: AnimalId, size: number, parent: Instance, ring?: Color3): Portrait {
+export function heroPortrait(id: AnimalId, size: number, parent: Instance, ring?: Color3, quiet = false): Portrait {
   const f = make('Frame', { Name: 'Portrait', Size: UDim2.fromOffset(size, size), BackgroundColor3: Color3.fromRGB(255, 255, 255), BorderSizePixel: 0 }, parent);
   corner(f, size);
   const [top, bottom] = HERO_BACKDROP[id];
@@ -114,7 +120,7 @@ export function heroPortrait(id: AnimalId, size: number, parent: Instance, ring?
   const cam = make('Camera', { FieldOfView: 30 }, vp);
   vp.CurrentCamera = cam;
 
-  const handle: Portrait = { frame: f, pick: () => undefined };
+  const handle: Portrait = { frame: f, pick: () => undefined, hit: () => undefined, emote: () => undefined };
   const fill = () => {
     const template = ReplicatedStorage.FindFirstChild('AnimalBodies')?.FindFirstChild(id);
     const src = template?.FindFirstChild('AnimalPart');
@@ -135,8 +141,10 @@ export function heroPortrait(id: AnimalId, size: number, parent: Instance, ring?
     const p: Live = {
       frame: f, vp, cam, mesh, head: head && head.IsA('Bone') ? head : undefined,
       rig: new AnimalRig(id, mesh, new CFrame(), 0), base, height, id,
-      nextEmote: os.clock() + 1 + math.random() * 4, picked: false,
+      nextEmote: os.clock() + 1 + math.random() * 4, picked: false, quiet,
     };
+    handle.hit = (big: boolean) => p.rig.hit(undefined, big);
+    handle.emote = (e: string) => p.rig.emote(e);
     handle.pick = (on: boolean) => {
       if (on && !p.picked) p.rig.cheer();
       p.picked = on;

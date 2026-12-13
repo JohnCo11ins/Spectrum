@@ -1,4 +1,4 @@
-import { Players, RunService, SocialService } from '@rbxts/services';
+import { Players, RunService, SocialService, Workspace } from '@rbxts/services';
 import { heroPortrait } from './portrait';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { MODES, type ModeId } from 'shared/modes';
@@ -473,4 +473,12 @@ export function startLobby(): void {
     shadeGui.Destroy();
   };
   play.Activated.Connect(join);
+  // Studio play-tests can press PLAY from a script with the Workspace attribute DevJoin.
+  if (RunService.IsStudio()) {
+    const c = Workspace.GetAttributeChangedSignal('DevJoin').Connect(() => {
+      if (Workspace.GetAttribute('DevJoin') !== true) return;
+      c.Disconnect();
+      join();
+    });
+  }
 }

@@ -274,36 +274,96 @@ export function modeIcon(mode: ModeId, size: number, parent?: Instance, ring?: C
   return glyphIcon(MODE_GLYPH[mode] ?? 'flag', size, parent, ring);
 }
 
-/** An icon of a weapon's real model, side-on with the barrel to the right. Falls back to a crate. */
-export function weaponIcon(id: WeaponId, size: number, parent?: Instance, ring?: Color3): Frame {
-  const [f, vp] = badge(parent, size, ring, tones(WEAPON_BACKDROP[id] ?? Color3.fromRGB(255, 214, 110)));
+/** A weapon's real painted model, ready to frame; undefined until the weapons have loaded. */
+function weaponModel(id: WeaponId): Model | undefined {
   const folder = ReplicatedStorage.FindFirstChild('Weapons');
-  const fill = () => {
-    vp.ClearAllChildren();
-    const template = folder?.FindFirstChild(WEAPON_ART[id]);
-    if (!template || !template.IsA('BasePart') || folder?.GetAttribute('Ready') !== true) {
-      frameModel(vp, glyphModel('crate'), math.rad(-25));
-      return;
-    }
-    const m = new Instance('Model');
-    const p = template.Clone();
-    p.Anchored = true;
-    p.CFrame = new CFrame();
-    p.Parent = m;
-    const [tr, tg, tb] = WEAPON_TINT[id] ?? [255, 255, 255];
-    const [r, g, b] = WEAPON_SKINS.ws_classic.tint;
-    for (const d of p.GetDescendants())
-      if (d.IsA('SurfaceAppearance')) d.Color = Color3.fromRGB((r * tr) / 255, (g * tg) / 255, (b * tb) / 255);
-    // The barrel points along +Z: look from the side, a little from the front, so it points right.
-    frameModel(vp, m, math.rad(-90 + 28), 1.05);
-  };
+  const template = folder?.FindFirstChild(WEAPON_ART[id]);
+  if (!template || !template.IsA('BasePart') || folder?.GetAttribute('Ready') !== true) return undefined;
+  const m = new Instance('Model');
+  const p = template.Clone();
+  p.Anchored = true;
+  p.CFrame = new CFrame();
+  p.Parent = m;
+  const [tr, tg, tb] = WEAPON_TINT[id] ?? [255, 255, 255];
+  const [r, g, b] = WEAPON_SKINS.ws_classic.tint;
+  for (const d of p.GetDescendants())
+    if (d.IsA('SurfaceAppearance')) d.Color = Color3.fromRGB((r * tr) / 255, (g * tg) / 255, (b * tb) / 255);
+  return m;
+}
+
+/** Run `fill` now, and again once the weapon models arrive if they haven't yet. */
+function whenWeapons(f: Frame, fill: () => void): void {
   fill();
+  const folder = ReplicatedStorage.FindFirstChild('Weapons');
   if (folder && folder.GetAttribute('Ready') !== true) {
     const c = folder.GetAttributeChangedSignal('Ready').Connect(() => {
       c.Disconnect();
       if (f.Parent) fill();
     });
   }
+}
+
+/**
+ * A weapon on a wide card in its own colour (icon overhaul, phase 3): the gun big and side-on,
+ * turned a little toward you, lit warmly, with a glow behind it and a gloss across the top.
+ * Weapons are long, so a wide card shows them far better than a circle.
+ */
+export function weaponCard(id: WeaponId, width: number, height: number, parent?: Instance): Frame {
+  const [light, deep] = tones(WEAPON_BACKDROP[id] ?? Color3.fromRGB(255, 214, 110));
+  const f = make('Frame', { Name: 'WeaponCard', Size: UDim2.fromOffset(width, height), BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0 });
+  corner(f, 14);
+  make('UIGradient', { Color: new ColorSequence(light, deep), Rotation: 90 }, f);
+  const glow = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.4), Size: UDim2.fromScale(0.75, 0.7), BorderSizePixel: 0 }, f);
+  corner(glow, height);
+  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.6), new NumberSequenceKeypoint(1, 1)]), Rotation: 90 }, glow);
+  // The gun stands above the name band and breaks out over the card's top edge, big and bold.
+  const vp = make('ViewportFrame', {
+    Size: new UDim2(1, -12, 1, 4), Position: UDim2.fromOffset(6, -24), BackgroundTransparency: 1, ZIndex: 7,
+    Ambient: Color3.fromRGB(215, 205, 195), LightColor: Color3.fromRGB(255, 248, 235),
+  }, f);
+  const sheen = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), Size: new UDim2(1, -12, 0.4, 0), Position: UDim2.fromOffset(6, 4), BorderSizePixel: 0 }, f);
+  corner(sheen, 10);
+  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.8), new NumberSequenceKeypoint(1, 1)]), Rotation: 90 }, sheen);
+  whenWeapons(f, () => {
+    vp.ClearAllChildren();
+    const m = weaponModel(id) ?? glyphModel('crate');
+    m.Parent = vp;
+    const [cf, size] = m.GetBoundingBox();
+    const cam = make('Camera', { FieldOfView: 20 }, vp);
+    vp.CurrentCamera = cam;
+    // Side-on, the barrel to the right, turned 28 degrees toward you and seen from a little above.
+    const dir = CFrame.Angles(0, math.rad(-90 + 24), 0).mul(CFrame.Angles(math.rad(-6), 0, 0)).LookVector.mul(-1);
+    // Fit every corner of the model into the view exactly, with a small margin.
+    const look = CFrame.lookAt(dir, Vector3.zero);
+    const tanV = math.tan(math.rad(cam.FieldOfView / 2));
+    const tanH = tanV * (vp.AbsoluteSize.X > 0 ? vp.AbsoluteSize.X / math.max(1, vp.AbsoluteSize.Y) : (width - 12) / (height + 4));
+    let dist = 0;
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1])
+        for (const sz of [-1, 1]) {
+          const o = cf.VectorToWorldSpace(new Vector3((sx * size.X) / 2, (sy * size.Y) / 2, (sz * size.Z) / 2));
+          const toward = o.Dot(dir);
+          dist = math.max(dist, math.abs(o.Dot(look.RightVector)) / tanH + toward, math.abs(o.Dot(look.UpVector)) / tanV + toward);
+        }
+    dist *= 1.02;
+    // Tilted barrel-up a touch, the way a hero shot holds it.
+    cam.CFrame = CFrame.lookAt(cf.Position.add(dir.mul(dist)), cf.Position).mul(CFrame.Angles(0, 0, math.rad(-9)));
+    lightFromCamera(vp, cam);
+  });
+  if (parent) f.Parent = parent;
+  return f;
+}
+
+/** An icon of a weapon's real model, side-on with the barrel to the right. Falls back to a crate. */
+export function weaponIcon(id: WeaponId, size: number, parent?: Instance, ring?: Color3): Frame {
+  const [f, vp] = badge(parent, size, ring, tones(WEAPON_BACKDROP[id] ?? Color3.fromRGB(255, 214, 110)));
+  whenWeapons(f, () => {
+    vp.ClearAllChildren();
+    const m = weaponModel(id);
+    // The barrel points along +Z: look from the side, a little from the front, so it points right.
+    if (m) frameModel(vp, m, math.rad(-90 + 28), 1.05);
+    else frameModel(vp, glyphModel('crate'), math.rad(-25));
+  });
   return f;
 }
 
