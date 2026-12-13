@@ -3,7 +3,7 @@ import { RARITY_NAMES, RARITY_RGB, SLOT_NAMES, type Item } from 'shared/cosmetic
 import { remote } from 'shared/net';
 import { itemIcon } from '../cosmetics/icons';
 import { TEX } from '../weaponfx';
-import { C, DISPLAY, BODY, button, corner, make, stroke, tween } from './style';
+import { C, DISPLAY, BODY, button, calmUi, corner, make, stroke, tween } from './style';
 import { play } from '../sound';
 
 /**
@@ -683,7 +683,9 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
     let sparkleClock = 0;
     let coinClock = 0;
     conns.push(
-      RunService.RenderStepped.Connect((dt) => {
+      RunService.RenderStepped.Connect((rawDt) => {
+        // Calm menus: the card and its rays hold still (UI audit A24).
+        const dt = calmUi() ? 0 : rawDt;
         t += dt;
         raysA.Rotation += dt * 9;
         raysB.Rotation -= dt * 14;

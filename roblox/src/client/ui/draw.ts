@@ -10,7 +10,8 @@ import { corner, make } from './style';
  */
 export type DrawnIcon =
   | 'gear' | 'camera' | 'check' | 'cross' | 'left' | 'right' | 'lock' | 'star'
-  | 'crosshair' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero' | 'clock';
+  | 'crosshair' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero' | 'clock'
+  | 'sound' | 'book' | 'access';
 
 type Box = Frame;
 
@@ -159,6 +160,32 @@ export function drawIcon(parent: Instance, kind: DrawnIcon, size: number, color:
     case 'hero':
       disc(box, 0.5, 0.3, 0.19, color);
       rect(box, 0.5, 0.78, 0.7, 0.4, color, 0.45);
+      break;
+    case 'sound':
+      // A speaker and two waves.
+      rect(box, 0.22, 0.5, 0.18, 0.3, color, 0.15);
+      line(box, 0.3, 0.4, 0.5, 0.2, w, color);
+      line(box, 0.3, 0.6, 0.5, 0.8, w, color);
+      line(box, 0.5, 0.2, 0.5, 0.8, w, color);
+      line(box, 0.66, 0.38, 0.72, 0.5, w * 0.8, color);
+      line(box, 0.72, 0.5, 0.66, 0.62, w * 0.8, color);
+      line(box, 0.8, 0.26, 0.9, 0.5, w * 0.8, color);
+      line(box, 0.9, 0.5, 0.8, 0.74, w * 0.8, color);
+      break;
+    case 'book':
+      // An open book: two pages meeting at the spine.
+      rect(box, 0.29, 0.5, 0.36, 0.62, color, 0.12, -6);
+      rect(box, 0.71, 0.5, 0.36, 0.62, color, 0.12, 6);
+      line(box, 0.5, 0.2, 0.5, 0.82, w * 0.6, cut);
+      break;
+    case 'access':
+      // A figure with open arms in a ring.
+      ring(box, 0.5, 0.5, 0.42, 0.08, color);
+      disc(box, 0.5, 0.27, 0.08, color);
+      line(box, 0.26, 0.4, 0.74, 0.4, w * 0.8, color);
+      line(box, 0.5, 0.4, 0.5, 0.58, w * 0.8, color);
+      line(box, 0.5, 0.58, 0.38, 0.76, w * 0.8, color);
+      line(box, 0.5, 0.58, 0.62, 0.76, w * 0.8, color);
       break;
   }
   return box;

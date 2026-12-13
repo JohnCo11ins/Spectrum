@@ -1,7 +1,7 @@
 import { Players, RunService } from '@rbxts/services';
 import { RARITY_NAMES, RARITY_RGB, SEASON, SEASON_ENDS, SEASON_NAME, SEASON_TIERS, item, tierAt, type Item, type ProfileView } from 'shared/cosmetics';
 import { itemIcon } from '../cosmetics/icons';
-import { C, DISPLAY, body, corner, make, stroke, title, tween } from './style';
+import { C, DISPLAY, body, calmUi, corner, make, stroke, title, tween } from './style';
 import { drawIcon } from './draw';
 
 /**
@@ -700,7 +700,8 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
   const conn = RunService.RenderStepped.Connect((rawDt) => {
     if (!scroll.Parent) return conn.Disconnect();
     if ((panel && !panel.Visible) || (gui && !gui.Enabled)) return;
-    const dt = math.min(rawDt, 0.1); // a hitch should not fling things
+    // A hitch should not fling things; calm menus keep the scene still (UI audit A24).
+    const dt = calmUi() ? 0 : math.min(rawDt, 0.1);
     t += dt;
     const cx = camX();
 

@@ -1,3 +1,4 @@
+import { padTabs } from './menus';
 import { Players } from '@rbxts/services';
 import { heroPortrait } from './portrait';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
@@ -125,6 +126,13 @@ export class Picker {
     this.heroTip = body(info, { Position: UDim2.fromOffset(20, 236), Size: new UDim2(1, -40, 0, 40), TextColor3: C.cream });
 
     this.play = button(this.root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -30, 0.4, 156), Size: UDim2.fromOffset(340, 66) });
+    // A controller starts on the main button (UI audit E22); LB and RB step through the animals (E24).
+    this.play.SetAttribute('PadFirst', true);
+    padTabs.set('CluckstormPicker', (dir) => {
+      const i = ANIMAL_IDS.indexOf(this.viewing);
+      this.viewing = ANIMAL_IDS[(i + dir + ANIMAL_IDS.size()) % ANIMAL_IDS.size()];
+      this.stage.show(this.viewing);
+    });
     this.play.Activated.Connect(() => {
       if (this.closing > 0) return;
       remote('ChooseAnimal').FireServer(this.viewing);

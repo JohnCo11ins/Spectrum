@@ -334,6 +334,7 @@ const CONFETTI = [Color3.fromRGB(255, 214, 90), Color3.fromRGB(235, 92, 64), Col
 
 /** A burst of confetti that flutters down over `parent` for `seconds`. */
 export function confetti(parent: GuiObject, count = 60, seconds = 6, z = 40): void {
+  if (uiPrefs.calm) return;
   for (let i = 0; i < count; i++) {
     const delay = math.random() * seconds * 0.6;
     task.delay(delay, () => {
@@ -491,6 +492,23 @@ export function tween<T extends Instance>(inst: T, info: TweenInfo, goal: Partia
   return t;
 }
 
+/** The player's menu choices: how big to draw, and whether menus stay still (UI audit A24, A25). */
+export const uiPrefs = { size: 1, calm: false };
+const fits: (() => void)[] = [];
+
+/** Apply the size and calm-menus settings; every screen refits at once. */
+export function setUiPrefs(size: number, calm: boolean): void {
+  const changed = size !== uiPrefs.size;
+  uiPrefs.size = size;
+  uiPrefs.calm = calm;
+  if (changed) for (const f of [...fits]) f();
+}
+
+/** Menus should keep still: no bobbing, spinning, sliding or confetti. */
+export function calmUi(): boolean {
+  return uiPrefs.calm;
+}
+
 const pops = new Map<UIScale, Tween>();
 
 /**
@@ -504,6 +522,10 @@ export function popIn(inst: GuiObject): void {
   const target = press ?? s;
   if (press) s.Destroy();
   pops.get(target)?.Cancel();
+  if (uiPrefs.calm) {
+    target.Scale = 1;
+    return;
+  }
   target.Scale = 0.6;
   const t = tween(target, MOTION.POP, { Scale: 1 });
   pops.set(target, t);
@@ -515,6 +537,7 @@ export function popIn(inst: GuiObject): void {
  * things and big panels travel alike (UI audit B27).
  */
 export function slideIn(inst: GuiObject, from: 'left' | 'right' | 'top' | 'bottom'): void {
+  if (uiPrefs.calm) return;
   const to = inst.Position;
   // Design pixels: its size in the canvas, less any scale share.
   const w = inst.Size.X.Offset + inst.Size.X.Scale * 1280 + 40;
@@ -547,12 +570,20 @@ export function screen(name: string, order = 0, edgeToEdge = false, minScale = 0
     // Its canvas then shrinks, so a larger minimum suits only things pinned to the edges.
     // A screen that also covers Roblox's top bar scales as if it didn't, so it matches the others.
     const bar = insets === Enum.ScreenInsets.DeviceSafeInsets ? GuiService.TopbarInset.Max.Y : 0;
-    const k = math.max(uiScale(new Vector2(size.X, size.Y - bar)), minScale);
+    const base = uiScale(new Vector2(size.X, size.Y - bar));
+    // The player's size choice (UI audit A25), but never so big a 1100×640 layout no longer fits.
+    const roomy = math.min(size.X / 1100, (size.Y - bar) / 640);
+    const k = math.max(base, math.min(base * uiPrefs.size, roomy), minScale);
     scale.Scale = k;
     canvas.Size = UDim2.fromOffset(size.X / k, size.Y / k);
   };
   fit();
+  fits.push(fit);
   gui.GetPropertyChangedSignal('AbsoluteSize').Connect(fit);
+  gui.Destroying.Connect(() => {
+    const i = fits.indexOf(fit);
+    if (i >= 0) fits.remove(i);
+  });
   return canvas;
 }
 

@@ -7,7 +7,7 @@ import { PLAYLISTS, isPlaylistId, type PlaylistId } from 'shared/playlists';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
 import { glyphIcon, weaponCard, type GlyphId } from './icons';
-import { BODY, C, DISPLAY, MOTION, TYPE, body, button, corner, make, plate, popIn, screen, setDisabled, setSelected, slideIn, stroke, title, tween, LAYER } from './style';
+import { BODY, C, DISPLAY, MOTION, TYPE, body, button, calmUi, corner, make, plate, popIn, screen, setDisabled, setSelected, slideIn, stroke, title, tween, LAYER } from './style';
 import { bar, keyCap, tooltip } from './kit';
 import { NEWS } from 'shared/live';
 import { lockerStatus, settingsStatus } from './menus';
@@ -357,6 +357,8 @@ export function startLobby(): void {
   const nextLine = title(infoPlate, { Text: '', Position: UDim2.fromOffset(18, 0), Size: new UDim2(1, -136, 1, 0), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
   const countLine = title(infoPlate, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -12, 0, 0), Size: UDim2.fromOffset(116, 36), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Right });
   const play = button(playBox, { Text: 'PLAY', Position: UDim2.fromOffset(0, 44), Size: UDim2.fromOffset(380, 92) });
+  // A controller starts on PLAY (UI audit E22).
+  play.SetAttribute('PadFirst', true);
   // Before a mode is picked, PLAY is switched off and says what to do (UI audit C3, C5).
   const playOff = title(play, { Text: 'PICK A MODE', Position: UDim2.fromScale(0, -0.05), Size: UDim2.fromScale(1, 0.72), TextColor3: C.dark, TextStrokeTransparency: 1, Visible: false, ZIndex: play.ZIndex + 3 });
   const playHint = title(play, { Text: 'Pick one from the list above', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, 4), Size: new UDim2(1, 0, 0, 18), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.dark, TextStrokeTransparency: 1, Visible: false, ZIndex: play.ZIndex + 3 });
@@ -540,7 +542,7 @@ export function startLobby(): void {
       tipAt = os.clock();
       showNote();
     }
-    if (os.clock() > gleamAt) {
+    if (os.clock() > gleamAt && !calmUi()) {
       gleamAt = os.clock() + 4;
       gleam.Position = new UDim2(-0.2, 0, 0.5, 0);
       tween(gleam, new TweenInfo(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), { Position: new UDim2(1.2, 0, 0.5, 0) });

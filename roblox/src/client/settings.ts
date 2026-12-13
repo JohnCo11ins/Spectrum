@@ -1,5 +1,5 @@
 import { Players, UserInputService } from '@rbxts/services';
-import { TEAM_COLORS, remote } from 'shared/net';
+import { TEAM_COLORS, matchState, remote } from 'shared/net';
 import {
   BIND_ACTIONS,
   BIND_NAMES,
@@ -22,6 +22,8 @@ import {
   type Motion,
   type PlayerSettings,
   type Quality,
+  UI_SIZES,
+  UI_SIZE_SCALE,
 } from 'shared/settings';
 import { setEffectsChoice } from './fxbudget';
 import { FEEDBACK_MAX, type FeedbackKind } from 'shared/feedback';
@@ -29,8 +31,10 @@ import { setBusVolume } from './sound';
 import { padName } from './padnames';
 
 const pct = (v: number) => `${math.floor(v * 100 + 0.5)}%`;
-import { BODY, C, DISPLAY, body, button, isPhone, make, popIn, screen, setSelected, sign, teamColor, setColorblind, title, LAYER } from './ui/style';
-import { backdrop, closeButton, confirm, keepScroll, scrollArea, setBusy, slider, tabBar, toggleSwitch, tooltip } from './ui/kit';
+import { BODY, C, body, button, corner, isPhone, make, plate, popIn, screen, setSelected, setUiPrefs, stroke, teamColor, setColorblind, title, LAYER } from './ui/style';
+import { backdrop, closeButton, confirm, keepScroll, keyCap, scrollArea, setBusy, slider, toggleSwitch, tooltip } from './ui/kit';
+import { animalIcon, glyphIcon, modeIcon } from './ui/icons';
+import { play } from './sound';
 import { ANIMALS, ANIMAL_IDS } from 'shared/animals';
 import { MODES, MODE_IDS } from 'shared/modes';
 import { drawIcon } from './ui/draw';
@@ -48,48 +52,63 @@ import { drawIcon } from './ui/draw';
  */
 const player = Players.LocalPlayer;
 
-/** The "How to play" tab (launch phase 2, item 41): controls, animals, survival and each mode's goal. */
+/**
+ * The "How to play" tab (launch phase 2, item 41), as short cards rather than a page of text
+ * (UI audit E11): one per control, then the jetpack and health, each animal and each mode, every
+ * card with a picture.
+ */
 function howToPlay(parent: Instance): void {
   const scroll = make('ScrollingFrame', {
-    BackgroundTransparency: 1,
-    BorderSizePixel: 0,
-    Size: UDim2.fromScale(1, 1),
-    CanvasSize: UDim2.fromOffset(0, 0),
-    AutomaticCanvasSize: Enum.AutomaticSize.Y,
-    ScrollBarThickness: 6,
+    BackgroundTransparency: 1, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), CanvasSize: UDim2.fromOffset(0, 0),
+    AutomaticCanvasSize: Enum.AutomaticSize.Y, ScrollBarThickness: 6,
   }, parent);
-  scrollArea(scroll);
-  make('UIListLayout', { Padding: new UDim(0, 6), SortOrder: Enum.SortOrder.LayoutOrder }, scroll);
+  scrollArea(scroll, undefined, true);
+  make('UIListLayout', { Padding: new UDim(0, 10), SortOrder: Enum.SortOrder.LayoutOrder }, scroll);
   let order = 0;
-  const line = (text: string, head = false) =>
-    make('TextLabel', {
-      BackgroundTransparency: 1,
-      Font: head ? DISPLAY : BODY,
-      TextSize: head ? 18 : 15,
-      TextColor3: head ? C.hay : C.light,
-      TextWrapped: true,
-      TextXAlignment: Enum.TextXAlignment.Left,
-      AutomaticSize: Enum.AutomaticSize.Y,
-      Size: new UDim2(1, -12, 0, 0),
-      Text: text,
-      LayoutOrder: order++,
-    }, scroll);
   const raw = playerSettings().keys;
   const k = {} as Record<BindAction, string>;
   for (const a of BIND_ACTIONS) k[a] = raw[a].gsub('^Left', '')[0].gsub('^Right', '')[0];
-  line('CONTROLS', true);
-  line(`Move with W A S D. Space jumps; hold ${k.jet} in the air to fly with the jetpack. Click to shoot, 1 and 2 (or ${k.cycle}) switch weapons, ${k.reload} reloads, ${k.slide} slides downhill. Hold ${k.cursor} for the mouse pointer. Controllers: left stick, A, right trigger, Y and X.`);
-  line('THE JETPACK', true);
-  line('It refills once you have been on the ground for a moment. Run it dry and it overheats: it only works again once it is half full.');
-  line('HEALTH', true);
-  line('Go 5 seconds without taking damage or firing and you heal by yourself, a little faster as it goes on.');
-  line('ANIMALS', true);
-  for (const id of ANIMAL_IDS) line(`${ANIMALS[id].displayName}: ${ANIMALS[id].role}`);
-  line('GAME MODES', true);
-  for (const id of MODE_IDS) line(`${MODES[id].name}: ${MODES[id].tagline}`);
+  const head = (text: string) =>
+    title(scroll, { Text: text, LayoutOrder: order++, Size: new UDim2(1, -12, 0, 24), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
+  /** A grid of cards: a picture on the left, a name and one or two lines beside it. */
+  const cards = (list: { name: string; line: string; picture: (f: Frame) => void }[]) => {
+    const grid = make('Frame', { BackgroundTransparency: 1, LayoutOrder: order++, Size: new UDim2(1, -12, 0, 0), AutomaticSize: Enum.AutomaticSize.Y }, scroll);
+    make('UIGridLayout', { CellSize: UDim2.fromOffset(290, 82), CellPadding: UDim2.fromOffset(10, 10), SortOrder: Enum.SortOrder.LayoutOrder }, grid);
+    list.forEach((c, i) => {
+      const card = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.15, BorderSizePixel: 0, LayoutOrder: i }, grid);
+      corner(card, 10);
+      stroke(card, C.hay, 1, 0.75);
+      const pic = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(10, 11), Size: UDim2.fromOffset(60, 60) }, card);
+      c.picture(pic);
+      title(card, { Text: c.name, Position: UDim2.fromOffset(80, 8), Size: UDim2.fromOffset(200, 22), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd, TextColor3: C.hay });
+      body(card, { Text: c.line, Position: UDim2.fromOffset(80, 32), Size: UDim2.fromOffset(200, 44), TextScaled: false, TextSize: 14, TextWrapped: true, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.light });
+    });
+  };
+  const cap = (label: string) => (f: Frame) => keyCap(f, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5) }, label);
+  const icon = (kind: Parameters<typeof drawIcon>[1]) => (f: Frame) => drawIcon(f, kind, 44, C.hay, C.pill);
+  head('CONTROLS');
+  cards([
+    { name: 'MOVE', line: 'W A S D to run, Space to jump. Controller: left stick and A.', picture: cap('WASD') },
+    { name: 'SHOOT', line: 'Click to fire. Controller: right trigger.', picture: icon('crosshair') },
+    { name: 'FLY', line: `Jump, then hold ${k.jet} in the air for the jetpack.`, picture: icon('jet') },
+    { name: 'SLIDE', line: `${k.slide} slides, fast downhill.`, picture: icon('slide') },
+    { name: 'SWITCH WEAPON', line: `1 and 2, or ${k.cycle}. Controller: Y.`, picture: icon('swap') },
+    { name: 'RELOAD', line: `${k.reload} reloads. Controller: X.`, picture: icon('reload') },
+    { name: 'MOUSE POINTER', line: `Hold ${k.cursor} to use the menus mid-match.`, picture: cap(k.cursor) },
+    { name: 'PING', line: `${k.ping} marks a spot for your team.`, picture: cap(k.ping) },
+  ]);
+  head('STAYING UP');
+  cards([
+    { name: 'THE JETPACK', line: 'Refills on the ground. Run it dry and it overheats until half full.', picture: (f) => glyphIcon('fuel', 56, f) },
+    { name: 'HEALTH', line: '5 seconds without damage or firing and you heal by yourself.', picture: (f) => glyphIcon('heart', 56, f) },
+  ]);
+  head('ANIMALS');
+  cards(ANIMAL_IDS.map((id) => ({ name: ANIMALS[id].displayName.upper(), line: ANIMALS[id].role, picture: (f: Frame) => animalIcon(id, 56, f, C.dark) })));
+  head('GAME MODES');
+  cards(MODE_IDS.map((id) => ({ name: MODES[id].name.upper(), line: MODES[id].tagline, picture: (f: Frame) => modeIcon(id, 56, f) })));
 }
 
-import { cornerButtons, settingsStatus } from './ui/menus';
+import { cornerButtons, padTabs, settingsStatus } from './ui/menus';
 export { settingsStatus };
 let current: PlayerSettings = cleanSettings(undefined);
 const listeners: ((s: PlayerSettings) => void)[] = [];
@@ -120,6 +139,7 @@ function apply(s: PlayerSettings, send: boolean): void {
   UserInputService.MouseDeltaSensitivity = s.sensitivity;
   setEffectsChoice(QUALITY_LEVEL[s.quality], s.effects === 'reduced');
   setColorblind(s.colorblind);
+  setUiPrefs(UI_SIZE_SCALE[s.uiSize], s.calmMenus);
   setBusVolume('sfx', s.effectsVolume);
   setBusVolume('ui', s.interfaceVolume);
   setBusVolume('amb', s.ambienceVolume);
@@ -142,10 +162,13 @@ const EFFECTS: Effects[] = ['full', 'reduced'];
 const NAMES: Record<string, string> = {
   full: 'Full', reduced: 'Reduced', off: 'Off', auto: 'Automatic', low: 'Low', medium: 'Medium', high: 'High',
   standard: 'Standard', deuteranopia: 'Deuteranopia', protanopia: 'Protanopia', tritanopia: 'Tritanopia',
+  normal: 'Normal', large: 'Large', larger: 'Larger',
 };
 
 interface Row {
   name: string;
+  /** One line on what it changes (UI audit E5). */
+  info?: string;
   value: () => string;
   step: (dir: number) => void;
   /** On or off: drawn as a switch (UI audit B3). */
@@ -236,71 +259,143 @@ export function startSettings(): void {
   drawIcon(cog, 'gear', 22, C.light, C.wood);
   cornerButtons.push(cog);
   tooltip(cog, () => `Settings (${current.keys.settings})`);
-  const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(680, 560), Visible: false }, 6);
-  title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 36), TextColor3: C.hay });
+  // A dark plate like the other menus, with the tabs down the left (UI audit E1).
+  const panel = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(880, 600), Visible: false }, C.hay);
+  title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(28, 14), Size: UDim2.fromOffset(300, 36), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
+  // The game doesn't stop behind the menu: say so mid-match (UI audit E10).
+  const still = make('Frame', { BackgroundColor3: C.bad, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 18), Size: UDim2.fromOffset(280, 30), Visible: false }, panel);
+  corner(still, 15);
+  title(still, { Text: 'THE MATCH IS STILL GOING', Size: UDim2.fromScale(1, 1), TextScaled: false, TextSize: 16, TextColor3: C.light });
   backdrop(panel);
   closeButton(panel, { Position: new UDim2(1, -12, 0, 12) }, () => toggle());
   // Scrolls when a tab holds more than fits (Controls does).
   const body0 = make('ScrollingFrame', {
-    BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(24, 110), Size: new UDim2(1, -36, 1, -150),
+    BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(232, 66), Size: new UDim2(1, -248, 1, -110),
     CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y,
   }, panel);
   scrollArea(body0);
-  const hint = body(panel, { Text: 'Saved to your account.', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -10), Size: new UDim2(1, -40, 0, 20), TextColor3: C.muted });
+  // Says "Saved" when a change is saved, and warns when something can't be done (UI audit E9).
+  const HINT = 'Changes save to your account as you make them.';
+  const hint = body(panel, { Text: HINT, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 232, 1, -12), Size: new UDim2(1, -260, 0, 22), TextScaled: false, TextSize: 15, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted });
+  let hintAt = 0;
+  const say = (text: string, color: Color3) => {
+    hint.Text = text;
+    hint.TextColor3 = color;
+    const at = ++hintAt;
+    task.delay(3, () => {
+      if (at !== hintAt) return;
+      hint.Text = HINT;
+      hint.TextColor3 = C.muted;
+    });
+  };
 
   let tab: Tab = 'Controls';
   let listening: BindAction | undefined;
   /** Waiting for a controller button for this action (item 86). */
   let listeningPad: BindAction | undefined;
-  // One text size for every tab, so the long names don't shrink alone.
-  const tabButtons = tabBar<Tab>(panel, UDim2.fromOffset(24, 58),
-    (['Controls', 'Gameplay', 'Graphics', 'Sound', 'Accessibility', 'How to play'] as Tab[]).map((t) => ({ key: t, label: t.upper(), width: 100 })),
-    40, (t) => {
-      tab = t;
-      listening = undefined;
-      listeningPad = undefined;
-      build();
-    }, 6, 12);
+  // Tabs down the left, each an icon and a full-size name (UI audit E1).
+  const TAB_ICONS: Record<Tab, Parameters<typeof drawIcon>[1]> = {
+    Controls: 'crosshair', Gameplay: 'hero', Graphics: 'eye', Sound: 'sound', Accessibility: 'access', 'How to play': 'book',
+  };
+  const TABS: Tab[] = ['Controls', 'Gameplay', 'Graphics', 'Sound', 'Accessibility', 'How to play'];
+  const tabMap = new Map<Tab, TextButton>();
+  TABS.forEach((t, i) => {
+    const b = button(panel, { Text: '', Position: UDim2.fromOffset(20, 66 + i * 54), Size: UDim2.fromOffset(196, 46) }, C.secondary);
+    const ic = drawIcon(b, TAB_ICONS[t], 24, C.light, C.secondary);
+    ic.AnchorPoint = new Vector2(0, 0.5);
+    ic.Position = new UDim2(0, 12, 0.5, 0);
+    title(b, { Text: t.upper(), Position: UDim2.fromOffset(46, 0), Size: new UDim2(1, -52, 1, 0), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: b.ZIndex + 1 });
+    b.Activated.Connect(() => pickTab(t));
+    tabMap.set(t, b);
+  });
+  // The picked tab is gold: its name and icon turn dark to read on it.
+  const tint = (b: TextButton, on: boolean) => {
+    const ink = on ? C.dark : C.light;
+    for (const d of b.GetDescendants()) {
+      if (d.IsA('TextLabel')) d.TextColor3 = ink;
+      else if (d.IsA('Frame') && d.Parent?.Name === 'Icon' && d.BackgroundTransparency < 1) d.BackgroundColor3 = ink;
+      else if (d.IsA('UIStroke') && d.Parent?.Parent?.Name === 'Icon') d.Color = ink;
+    }
+  };
+  const tabButtons = {
+    buttons: tabMap,
+    select: (key: Tab) =>
+      tabMap.forEach((b, k) => {
+        setSelected(b, k === key);
+        tint(b, k === key);
+        // A controller starts on the open tab (UI audit E22).
+        b.SetAttribute('PadFirst', k === key);
+      }),
+  };
+  const pickTab = (t: Tab) => {
+    tab = t;
+    listening = undefined;
+    listeningPad = undefined;
+    build();
+  };
+  padTabs.set('Settings', (dir) => pickTab(TABS[(TABS.indexOf(tab) + dir + TABS.size()) % TABS.size()]));
 
-  const set = (patch: Partial<PlayerSettings>) => apply(cleanSettings({ ...current, ...patch }), true);
-  const motionRow: Row = { name: 'Camera shake and motion', value: () => NAMES[current.motion], step: (d) => set({ motion: cycle(MOTIONS, current.motion, d) }) };
-  const effectsRow: Row = { name: 'Particles and screen effects', value: () => NAMES[current.effects], step: (d) => set({ effects: cycle(EFFECTS, current.effects, d) }) };
+  const set = (patch: Partial<PlayerSettings>) => {
+    apply(cleanSettings({ ...current, ...patch }), true);
+    say('Saved', C.good);
+  };
+  // Hear a volume while setting it (UI audit E4), at most a few times a second while dragging.
+  const heard = new Map<string, number>();
+  const sample = (bus: string, cue: Parameters<typeof play>[0]) => {
+    if (os.clock() - (heard.get(bus) ?? 0) < 0.35) return;
+    heard.set(bus, os.clock());
+    play(cue);
+  };
+  const volume = (name: string, info: string, key: 'effectsVolume' | 'interfaceVolume' | 'ambienceVolume' | 'musicVolume', cue: Parameters<typeof play>[0]): Row => ({
+    name, info, value: () => pct(current[key]),
+    step: (d) => set({ [key]: math.clamp(current[key] + d * 0.1, 0, 1) }),
+    range: { min: 0, max: 1, step: 0.1, get: () => current[key], set: (v) => { set({ [key]: v }); sample(key, cue); } },
+  });
+  const motionRow: Row = { name: 'Camera shake and motion', info: 'Shake on hits, tilt at speed, dips on landing.', value: () => NAMES[current.motion], step: (d) => set({ motion: cycle(MOTIONS, current.motion, d) }) };
+  const effectsRow: Row = { name: 'Particles and screen effects', info: 'Fewer flashes, sparks and smoke on screen.', value: () => NAMES[current.effects], step: (d) => set({ effects: cycle(EFFECTS, current.effects, d) }) };
   const rows: Record<Tab, Row[]> = {
     Controls: [
-      { name: 'Mouse sensitivity', value: () => string.format('%.1f', current.sensitivity), step: (d) => set({ sensitivity: math.clamp(current.sensitivity + d * 0.1, SENSITIVITY_RANGE[0], SENSITIVITY_RANGE[1]) }) },
-      { name: 'Invert look', value: () => (current.invertY ? 'On' : 'Off'), step: () => set({ invertY: !current.invertY }), on: () => current.invertY },
-      { name: 'Field of view', value: () => `${current.fov}°`, step: (d) => set({ fov: math.clamp(current.fov + d * 5, FOV_RANGE[0], FOV_RANGE[1]) }) },
-      { name: 'Aiming look speed', value: () => `${math.floor(current.aimSensitivity * 100 + 0.5)}%`, step: (d) => set({ aimSensitivity: math.clamp(current.aimSensitivity + d * 0.1, AIM_SENSITIVITY_RANGE[0], AIM_SENSITIVITY_RANGE[1]) }) },
-      { name: 'Jetpack', value: () => (current.jetToggle ? 'Press to toggle' : 'Hold'), step: () => set({ jetToggle: !current.jetToggle }) },
-      { name: 'Vibration', value: () => (current.vibration ? 'On' : 'Off'), step: () => set({ vibration: !current.vibration }), on: () => current.vibration },
+      // Sliders for anything with a range (UI audit E3).
+      { name: 'Mouse sensitivity', info: 'How far the camera turns as you move the mouse.', value: () => string.format('%.1f', current.sensitivity), step: () => {},
+        range: { min: SENSITIVITY_RANGE[0], max: SENSITIVITY_RANGE[1], step: 0.1, get: () => current.sensitivity, set: (v) => set({ sensitivity: v }) } },
+      { name: 'Invert look', info: 'Pushing up looks down, like a plane.', value: () => (current.invertY ? 'On' : 'Off'), step: () => set({ invertY: !current.invertY }), on: () => current.invertY },
+      { name: 'Field of view', info: 'How wide you see. Wider shows more.', value: () => `${current.fov}°`, step: () => {},
+        range: { min: FOV_RANGE[0], max: FOV_RANGE[1], step: 5, get: () => current.fov, set: (v) => set({ fov: v }) } },
+      { name: 'Aiming look speed', info: 'How fast you turn while aiming.', value: () => `${math.floor(current.aimSensitivity * 100 + 0.5)}%`, step: () => {},
+        range: { min: AIM_SENSITIVITY_RANGE[0], max: AIM_SENSITIVITY_RANGE[1], step: 0.1, get: () => current.aimSensitivity, set: (v) => set({ aimSensitivity: v }) } },
+      { name: 'Jetpack', info: 'Hold to fly, or tap once to start and stop.', value: () => (current.jetToggle ? 'Press to toggle' : 'Hold'), step: () => set({ jetToggle: !current.jetToggle }) },
+      { name: 'Vibration', info: 'Controller and phone buzz on hits and knockouts.', value: () => (current.vibration ? 'On' : 'Off'), step: () => set({ vibration: !current.vibration }), on: () => current.vibration },
       ...(UserInputService.TouchEnabled || isPhone()
-        ? [{ name: 'Touch auto-fire', value: () => (current.autoFire ? 'On' : 'Off'), step: () => set({ autoFire: !current.autoFire }), on: () => current.autoFire }]
+        ? [{ name: 'Touch auto-fire', info: 'Fires by itself while your crosshair is on an enemy.', value: () => (current.autoFire ? 'On' : 'Off'), step: () => set({ autoFire: !current.autoFire }), on: () => current.autoFire }]
         : []),
     ],
     Gameplay: [
-      { name: 'Damage numbers', value: () => (current.damageNumbers ? 'On' : 'Off'), step: () => set({ damageNumbers: !current.damageNumbers }), on: () => current.damageNumbers },
-      { name: 'Knockouts in the feed', value: () => FEED_NAMES[current.killFeed], step: (d) => set({ killFeed: cycle(FEEDS, current.killFeed, d) }) },
+      { name: 'Damage numbers', info: 'Numbers float up from animals you hit.', value: () => (current.damageNumbers ? 'On' : 'Off'), step: () => set({ damageNumbers: !current.damageNumbers }), on: () => current.damageNumbers },
+      { name: 'Knockouts in the feed', info: 'Which knockouts show at the top right.', value: () => FEED_NAMES[current.killFeed], step: (d) => set({ killFeed: cycle(FEEDS, current.killFeed, d) }) },
     ],
     Graphics: [
-      { name: 'Graphics quality', value: () => NAMES[current.quality], step: (d) => set({ quality: cycle(QUALITIES, current.quality, d) }) },
+      { name: 'Graphics quality', info: 'Lighting and effects detail. Automatic follows Roblox.', value: () => NAMES[current.quality], step: (d) => set({ quality: cycle(QUALITIES, current.quality, d) }) },
       effectsRow,
       motionRow,
     ],
     Sound: [
-      { name: 'Effects volume', value: () => pct(current.effectsVolume), step: (d) => set({ effectsVolume: math.clamp(current.effectsVolume + d * 0.1, 0, 1) }), range: { min: 0, max: 1, step: 0.05, get: () => current.effectsVolume, set: (v) => set({ effectsVolume: v }) } },
-      { name: 'Menus and news volume', value: () => pct(current.interfaceVolume), step: (d) => set({ interfaceVolume: math.clamp(current.interfaceVolume + d * 0.1, 0, 1) }), range: { min: 0, max: 1, step: 0.05, get: () => current.interfaceVolume, set: (v) => set({ interfaceVolume: v }) } },
-      { name: 'Farm and weather volume', value: () => pct(current.ambienceVolume), step: (d) => set({ ambienceVolume: math.clamp(current.ambienceVolume + d * 0.1, 0, 1) }), range: { min: 0, max: 1, step: 0.05, get: () => current.ambienceVolume, set: (v) => set({ ambienceVolume: v }) } },
-      { name: 'Music volume', value: () => pct(current.musicVolume), step: (d) => set({ musicVolume: math.clamp(current.musicVolume + d * 0.1, 0, 1) }), range: { min: 0, max: 1, step: 0.05, get: () => current.musicVolume, set: (v) => set({ musicVolume: v }) } },
+      volume('Effects volume', 'Weapons, hits, footsteps and the jetpack.', 'effectsVolume', 'fireEgg'),
+      volume('Menus and news volume', 'Buttons, round news and hit sounds.', 'interfaceVolume', 'hitConfirm'),
+      volume('Farm and weather volume', 'Animals, birds, wind and rain around the farm.', 'ambienceVolume', 'sheep'),
+      volume('Music volume', 'The lobby tune, the match start and the last minute.', 'musicVolume', 'matchSting'),
     ],
+    // Its own options rather than a copy of Graphics (UI audit E2).
     Accessibility: [
-      { name: 'Colour-blind team colours', value: () => NAMES[current.colorblind], step: (d) => set({ colorblind: cycle(BLINDS, current.colorblind, d) }) },
-      effectsRow,
+      { name: 'Colour-blind colours', info: 'Team colours and highlights picked to tell apart.', value: () => NAMES[current.colorblind], step: (d) => set({ colorblind: cycle(BLINDS, current.colorblind, d) }) },
+      { name: 'Menu and HUD size', info: 'Draws text, buttons and the HUD bigger.', value: () => NAMES[current.uiSize], step: (d) => set({ uiSize: cycle(UI_SIZES, current.uiSize, d) }) },
+      { name: 'Calm menus', info: 'No bobbing, spinning, sliding or confetti in menus.', value: () => (current.calmMenus ? 'On' : 'Off'), step: () => set({ calmMenus: !current.calmMenus }), on: () => current.calmMenus },
       motionRow,
     ],
     'How to play': [],
   };
 
   const refreshers: (() => void)[] = [];
+  const keyButtons = new Map<BindAction, TextButton>();
   let shownTab: Tab | undefined;
   const build = () => {
     // Changing a setting rebuilds the list; keep its scroll place (UI audit B21).
@@ -308,6 +403,7 @@ export function startSettings(): void {
     shownTab = tab;
     body0.ClearAllChildren();
     refreshers.clear();
+    keyButtons.clear();
     tabButtons.select(tab);
     if (restore) restore(body0);
     else body0.CanvasPosition = Vector2.zero;
@@ -316,30 +412,35 @@ export function startSettings(): void {
       return;
     }
     let y = 0;
+    const X = 330;
     for (const r of rows[tab]) {
-      title(body0, { Text: r.name, TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(280, 26), Position: UDim2.fromOffset(0, y + 6), TextColor3: C.light });
+      // The name, and under it one line on what it changes (UI audit E5).
+      title(body0, { Text: r.name, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: 18, Size: UDim2.fromOffset(310, 22), Position: UDim2.fromOffset(0, y + 2), TextColor3: C.light });
+      if (r.info !== undefined)
+        body(body0, { Text: r.info, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: 14, TextWrapped: true, Size: UDim2.fromOffset(316, 20), Position: UDim2.fromOffset(0, y + 26), TextColor3: C.muted });
+      const step = 60;
       if (r.on) {
-        const sw = toggleSwitch(body0, { Position: UDim2.fromOffset(310, y + 3) }, r.on(), () => r.step(1));
+        const sw = toggleSwitch(body0, { Position: UDim2.fromOffset(X, y + 8) }, r.on(), () => r.step(1));
         refreshers.push(() => sw.set(r.on!()));
-        y += 48;
+        y += step;
         continue;
       }
       if (r.range) {
         const g = r.range;
-        const sl = slider(body0, { Position: UDim2.fromOffset(310, y + 3), Size: UDim2.fromOffset(238, 32) }, g.min, g.max, g.step, g.get(), () => r.value(), g.set);
+        const sl = slider(body0, { Position: UDim2.fromOffset(X, y + 8), Size: UDim2.fromOffset(268, 32) }, g.min, g.max, g.step, g.get(), () => r.value(), g.set);
         refreshers.push(() => sl.set(g.get()));
-        y += 48;
+        y += step;
         continue;
       }
-      const minus = button(body0, { Text: '', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(310, y) }, C.cream);
+      const minus = button(body0, { Text: '', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(X, y + 5) }, C.cream);
       drawIcon(minus, 'left', 18, C.light);
-      const shown = title(body0, { Text: r.value(), Size: UDim2.fromOffset(150, 26), Position: UDim2.fromOffset(354, y + 6) });
-      const plus = button(body0, { Text: '', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(508, y) }, C.cream);
+      const shown = title(body0, { Text: r.value(), TextScaled: false, TextSize: 18, Size: UDim2.fromOffset(180, 26), Position: UDim2.fromOffset(X + 44, y + 11) });
+      const plus = button(body0, { Text: '', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(X + 228, y + 5) }, C.cream);
       drawIcon(plus, 'right', 18, C.light);
       minus.Activated.Connect(() => r.step(-1));
       plus.Activated.Connect(() => r.step(1));
       refreshers.push(() => (shown.Text = r.value()));
-      y += 48;
+      y += step;
     }
     if (tab === 'Gameplay') feedbackBox(body0, y + 10);
     if (tab === 'Controls') {
@@ -351,31 +452,34 @@ export function startSettings(): void {
         });
         y += 52;
       }
-      title(body0, { Text: 'KEYS AND CONTROLLER  (click one, then press the new key or button)', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(540, 20), Position: UDim2.fromOffset(0, y + 4), TextColor3: C.hay });
-      y += 30;
+      // A short header, and the how-to as plain text under it (UI audit E6).
+      title(body0, { Text: 'KEYS AND BUTTONS', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(540, 22), Position: UDim2.fromOffset(0, y + 4), TextColor3: C.hay });
+      body(body0, { Text: 'Click one, then press the new key or button. Taking a key from another action swaps them.', TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: 14, TextWrapped: true, Size: UDim2.fromOffset(598, 20), Position: UDim2.fromOffset(0, y + 28), TextColor3: C.muted });
+      y += 56;
       BIND_ACTIONS.forEach((a, i) => {
         const yy = y + i * 36;
         body(body0, { Text: BIND_NAMES[a], TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(190, 22), Position: UDim2.fromOffset(0, yy + 5), TextColor3: C.cream });
-        const b = button(body0, { Text: current.keys[a], Size: UDim2.fromOffset(150, 32), Position: UDim2.fromOffset(200, yy) }, C.cream);
+        const b = button(body0, { Text: current.keys[a], Size: UDim2.fromOffset(190, 32), Position: UDim2.fromOffset(200, yy) }, C.cream);
+        keyButtons.set(a, b);
         b.Activated.Connect(() => {
           listening = a;
           listeningPad = undefined;
           refreshers.forEach((f) => f());
           popIn(b);
         });
-        refreshers.push(() => (b.Text = listening === a ? 'press a key' : current.keys[a]));
+        refreshers.push(() => (b.Text = listening === a ? 'Press a key (Esc cancels)' : current.keys[a]));
         if (PAD_ACTIONS.includes(a)) {
-          const pb = button(body0, { Text: padName(current.pad[a]), Size: UDim2.fromOffset(160, 32), Position: UDim2.fromOffset(362, yy) }, C.cream);
+          const pb = button(body0, { Text: padName(current.pad[a]), Size: UDim2.fromOffset(190, 32), Position: UDim2.fromOffset(402, yy) }, C.cream);
           pb.Activated.Connect(() => {
             listeningPad = a;
             listening = undefined;
             refreshers.forEach((f) => f());
             popIn(pb);
           });
-          refreshers.push(() => (pb.Text = listeningPad === a ? 'press a button' : padName(current.pad[a])));
+          refreshers.push(() => (pb.Text = listeningPad === a ? 'Press a button (B cancels)' : padName(current.pad[a])));
         }
       });
-      const reset = button(body0, { Text: 'RESET KEYS AND BUTTONS', Size: UDim2.fromOffset(260, 32), Position: UDim2.fromOffset(262, y + BIND_ACTIONS.size() * 36 + 6) }, C.cream);
+      const reset = button(body0, { Text: 'RESET KEYS AND BUTTONS', Size: UDim2.fromOffset(260, 32), Position: UDim2.fromOffset(332, y + BIND_ACTIONS.size() * 36 + 6) }, C.cream);
       // Can't be undone, so ask first (UI audit B9).
       reset.Activated.Connect(() =>
         confirm('RESET EVERY KEY?', 'Every key and controller button goes back to how the game came. Your other settings stay.', 'RESET', () =>
@@ -393,6 +497,8 @@ export function startSettings(): void {
     listeningPad = undefined;
     panel.Visible = settingsStatus.open;
     if (settingsStatus.open) {
+      const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+      still.Visible = matchState().GetAttribute('phase') === 'live' && hum !== undefined && hum.Health > 0;
       build();
       popIn(panel);
     }
@@ -412,10 +518,12 @@ export function startSettings(): void {
     if (listeningPad && input.UserInputType.Name.find('Gamepad')[0] !== undefined) {
       const name = input.KeyCode.Name;
       if (name === 'ButtonB') listeningPad = undefined;
-      else if (!PAD_BUTTONS.includes(name)) hint.Text = `${padName(name)} is kept for the game. Pick another button.`;
+      else if (!PAD_BUTTONS.includes(name)) say(`${padName(name)} is kept for the game. Pick another button.`, C.warn);
       else {
+        const was = current.pad[listeningPad];
+        const moved = PAD_ACTIONS.find((o) => o !== listeningPad && current.pad[o] === name);
         set({ pad: rebindPad(current.pad, listeningPad, name) });
-        hint.Text = 'Saved to your account.';
+        if (moved) say(`Swapped: ${BIND_NAMES[moved]} is now on ${padName(was)}.`, C.hay);
         listeningPad = undefined;
       }
       refreshers.forEach((f) => f());
@@ -424,11 +532,20 @@ export function startSettings(): void {
     if (listening && input.UserInputType === Enum.UserInputType.Keyboard) {
       const name = input.KeyCode.Name;
       if (name === 'Escape') listening = undefined;
-      else if (RESERVED_KEYS.includes(name)) hint.Text = `${name} is kept for the game. Pick another key.`;
+      else if (RESERVED_KEYS.includes(name)) say(`${name} is kept for the game. Pick another key.`, C.warn);
       else {
+        // Taking another action's key swaps them; say so and point at it (UI audit E8).
+        const was = current.keys[listening];
+        const moved = BIND_ACTIONS.find((o) => o !== listening && current.keys[o] === name);
         set({ keys: rebind(current.keys, listening, name) });
-        hint.Text = 'Saved to your account.';
         listening = undefined;
+        if (moved) {
+          say(`Swapped: ${BIND_NAMES[moved]} is now on ${was}.`, C.hay);
+          task.defer(() => {
+            const other = keyButtons.get(moved);
+            if (other) popIn(other);
+          });
+        }
       }
       refreshers.forEach((f) => f());
       return;

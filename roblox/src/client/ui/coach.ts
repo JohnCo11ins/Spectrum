@@ -7,7 +7,8 @@ import { moveStatus } from '../controller';
 import { markTip, onboard } from '../onboarding';
 import { weaponStatus } from '../weapons';
 import type { HudContext } from './context';
-import { C, body, glass, popIn, title } from './style';
+import { C, body, corner, glass, make, popIn, stroke, title } from './style';
+import { drawIcon } from './draw';
 import { keyCap } from './kit';
 
 /**
@@ -32,26 +33,22 @@ function inputKind(): Input {
 
 interface Step {
   text: (i: Input) => string;
+  /** The key or button for it, shown on a cap (UI audit E15). */
+  key?: (i: Input) => string;
 }
 
 const STEPS: Step[] = [
   { text: (i) => (i === 'touch' ? 'Drag on the left of the screen to move' : i === 'pad' ? 'Move with the left stick' : 'Move with W A S D') },
-  { text: (i) => (i === 'touch' ? 'Tap the jump button to jump' : i === 'pad' ? `Press ${keyLabel('jet')} to jump` : 'Press Space to jump') },
-  {
-    text: (i) =>
-      i === 'touch'
-        ? 'Jump, then hold the jump button to fly with your jetpack'
-        : i === 'pad'
-          ? `Jump, then hold ${keyLabel('jet')} to fly with your jetpack`
-          : `Jump, then hold ${keyLabel('jet')} to fly with your jetpack`,
-  },
-  { text: (i) => (i === 'touch' ? 'Tap the fire button to shoot' : i === 'pad' ? 'Pull the right trigger to shoot' : 'Click to shoot') },
-  { text: (i) => (i === 'touch' ? 'Tap the weapon button to switch weapons' : i === 'pad' ? `Press ${keyLabel('cycle')} to switch weapons` : `Press 1 and 2, or ${keyLabel('cycle')}, to switch weapons`) },
+  { text: (i) => (i === 'touch' ? 'Tap the jump button to jump' : 'Press to jump'), key: (i) => (i === 'keys' ? 'Space' : keyLabel('jet')) },
+  { text: (i) => (i === 'touch' ? 'Jump, then hold the jump button to fly with your jetpack' : 'Jump, then hold to fly with your jetpack'), key: () => keyLabel('jet') },
+  { text: (i) => (i === 'touch' ? 'Tap the fire button to shoot' : i === 'pad' ? 'Pull the right trigger to shoot' : 'Click to shoot'), key: (i) => (i === 'pad' ? 'RT' : 'Click') },
+  { text: (i) => (i === 'touch' ? 'Tap the weapon button to switch weapons' : 'Press 1 or 2, or this key, to switch weapons'), key: () => keyLabel('cycle') },
 ];
 
-function hintLine(i: Input): string {
-  if (i === 'pad') return `Left stick move  ·  ${keyLabel('jet')} jump, hold to fly  ·  RT shoot  ·  ${keyLabel('cycle')} switch  ·  ${keyLabel('reload')} reload  ·  LB aim`;
-  return `WASD move  ·  Space jump  ·  Hold ${keyLabel('jet')} in the air to fly  ·  Click shoot  ·  1 2 switch  ·  ${keyLabel('reload')} reload  ·  Hold ${keyLabel('cursor')} for the pointer`;
+/** The three keys most worth knowing after a spawn, as caps (UI audit E14). */
+function hintKeys(i: Input): [string, string][] {
+  if (i === 'pad') return [[keyLabel('jet'), 'Hold to fly'], [keyLabel('cycle'), 'Switch weapon'], [keyLabel('reload'), 'Reload']];
+  return [[keyLabel('jet'), 'Hold in the air to fly'], [keyLabel('cycle'), 'Switch weapon'], [keyLabel('reload'), 'Reload']];
 }
 
 /**
@@ -77,8 +74,11 @@ export class Coach {
   private readonly card: TextButton;
   private readonly head: TextLabel;
   private readonly text: TextLabel;
-  private readonly hint: TextLabel;
+  private readonly hint: Frame;
+  private hintFor = '';
   private readonly cap: Frame;
+  private readonly pips: Frame[] = [];
+  private readonly skipNote: TextLabel;
   private step = -1;
   private moved = 0;
   private fires = 0;
@@ -102,17 +102,23 @@ export class Coach {
     this.head = title(this.card, { Position: UDim2.fromOffset(16, 6), Size: new UDim2(1, -32, 0, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
     this.text = body(this.card, { Position: UDim2.fromOffset(16, 30), Size: new UDim2(1, -32, 0, 30), TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left, TextWrapped: true });
     this.cap = keyCap(this.card, { AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -16, 0.5, 0), Size: UDim2.fromOffset(80, 36), Visible: false }, 'Shift');
-    this.hint = body(canvas, {
-      AnchorPoint: new Vector2(0.5, 1),
-      Position: new UDim2(0.5, 0, 1, -24),
-      Size: UDim2.fromOffset(900, 22),
-      TextColor3: C.cream,
-      TextStrokeTransparency: 0.4,
-      Visible: false,
-    });
+    // Progress as five dots that tick off as each step is done (UI audit E12).
+    for (let i = 0; i < STEPS.size(); i++) {
+      const pip = make('Frame', { BackgroundColor3: C.dark, BorderSizePixel: 0, Position: UDim2.fromOffset(150 + i * 22, 8), Size: UDim2.fromOffset(16, 16), Visible: false }, this.card);
+      corner(pip, 8);
+      stroke(pip, C.hay, 1.5, 0.2);
+      this.pips.push(pip);
+    }
+    // How to skip, written on the card (UI audit E13).
+    this.skipNote = body(this.card, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 6), Size: UDim2.fromOffset(180, 18), TextScaled: false, TextSize: 13, TextXAlignment: Enum.TextXAlignment.Right, TextColor3: C.muted, Visible: false });
+    this.hint = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -24), Size: UDim2.fromOffset(900, 34), Visible: false }, canvas);
+    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Center, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 26) }, this.hint);
     this.card.Activated.Connect(() => this.skip());
     UserInputService.InputBegan.Connect((input, processed) => {
-      if (!processed && input.KeyCode === Enum.KeyCode.Return && this.coaching()) this.skip();
+      if (!this.coaching()) return;
+      if (!processed && input.KeyCode === Enum.KeyCode.Return) this.skip();
+      // The view (back) button skips on a controller.
+      if (input.KeyCode === Enum.KeyCode.ButtonSelect) this.skip();
     });
   }
 
@@ -216,10 +222,27 @@ export class Coach {
       this.cap.Visible = false;
       this.text.Size = new UDim2(1, -32, 0, 30);
     }
-    if (this.coaching() && live) {
+    const coach = this.coaching() && live;
+    for (let i = 0; i < this.pips.size(); i++) {
+      const pip = this.pips[i];
+      pip.Visible = coach || (now < this.doneUntil && live);
+      const done = i < this.step;
+      pip.BackgroundColor3 = done ? C.good : i === this.step ? C.hay : C.dark;
+      pip.BackgroundTransparency = done || i === this.step ? 0 : 0.3;
+      if (done && !pip.FindFirstChild('Icon')) drawIcon(pip, 'check', 12, C.light, C.good);
+    }
+    this.skipNote.Visible = coach;
+    if (coach) {
       show = true;
-      this.head.Text = `HOW TO PLAY  ${this.step + 1}/${STEPS.size()}`;
-      this.text.Text = `${STEPS[this.step].text(kind)}${kind === 'keys' ? '   (Enter to skip)' : ''}`;
+      this.head.Text = 'HOW TO PLAY';
+      const st = STEPS[this.step];
+      this.text.Text = st.text(kind);
+      this.skipNote.Text = kind === 'touch' ? 'Tap here to skip' : kind === 'pad' ? 'View button skips' : 'Enter skips';
+      const key = kind !== 'touch' && st.key ? st.key(kind) : undefined;
+      this.cap.Visible = key !== undefined;
+      this.text.Size = new UDim2(1, key !== undefined ? -130 : -32, 0, 30);
+      const capText = this.cap.FindFirstChildWhichIsA('TextLabel');
+      if (capText && key !== undefined) capText.Text = key;
     } else if (now < this.doneUntil && live) {
       show = true;
       this.head.Text = "YOU'RE READY!";
@@ -237,6 +260,19 @@ export class Coach {
     }
     const hints = onboard.known && onboard.matches < HINT_MATCHES && kind !== 'touch' && !this.coaching() && !show;
     this.hint.Visible = hints && live && now < this.hintUntil;
-    if (this.hint.Visible) this.hint.Text = hintLine(kind);
+    if (this.hint.Visible) {
+      const keys = hintKeys(kind);
+      const sig = keys.map((k) => k[0]).join('|');
+      if (sig !== this.hintFor) {
+        this.hintFor = sig;
+        for (const c of this.hint.GetChildren()) if (c.IsA('Frame')) c.Destroy();
+        keys.forEach(([key, what], i) => {
+          const item = make('Frame', { BackgroundTransparency: 1, LayoutOrder: i, Size: UDim2.fromOffset(0, 34), AutomaticSize: Enum.AutomaticSize.X }, this.hint);
+          make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 8) }, item);
+          keyCap(item, { LayoutOrder: 0 }, key);
+          body(item, { LayoutOrder: 1, Text: what, TextScaled: false, TextSize: 17, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 24), TextColor3: C.cream, TextStrokeTransparency: 0.4 });
+        });
+      }
+    }
   }
 }

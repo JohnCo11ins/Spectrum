@@ -34,7 +34,7 @@ const player = Players.LocalPlayer;
 const rgbOf = (c: readonly [number, number, number]) => Color3.fromRGB(c[0], c[1], c[2]);
 const rarityColor = (r: Rarity) => rgbOf(RARITY_RGB[r]);
 
-import { cornerButtons, lockerStatus } from './menus';
+import { cornerButtons, lockerStatus, padTabs } from './menus';
 export { lockerStatus };
 
 let view: ProfileView | undefined;
@@ -389,6 +389,13 @@ function challengeList(parent: Frame, v: ProfileView): void {
     // Gold while under way, green once done (UI audit C48).
     const t = ticket(parent, { Size: new UDim2(1, -20, 0, 70), Position: UDim2.fromOffset(10, y) }, c.done ? C.reward : C.hay);
     const ic = glyphIcon(glyphFor(c.text), 48, t, c.done ? C.reward : C.hay);
+    // Done shows as a tick too, not by colour alone (UI audit A26).
+    if (c.done) {
+      const tick = make('Frame', { BackgroundColor3: C.good, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(1, -4, 1, -4), Size: UDim2.fromOffset(22, 22), ZIndex: ic.ZIndex + 3 }, ic);
+      corner(tick, 11);
+      stroke(tick, C.dark, 1.5);
+      drawIcon(tick, 'check', 14, C.light, C.good);
+    }
     ic.Position = UDim2.fromOffset(22, 11);
     title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light, TextStrokeTransparency: 1, Size: new UDim2(1, -260, 0, 28), Position: UDim2.fromOffset(84, 6) });
     // A track you can see even at nothing done (UI audit B5).
@@ -434,6 +441,12 @@ export function startLocker(): void {
     { key: 'STORE', label: 'STORE', width: 74 },
   ], 40, (t) => {
     tab = t;
+    build();
+  });
+  // LB and RB step through the tabs on a controller (UI audit E24), starting on the open one (E22).
+  const TABS: Tab[] = ['LOCKER', 'SEASON', 'CHALLENGES', 'STATS', 'STORE'];
+  padTabs.set('Locker', (dir) => {
+    tab = TABS[(TABS.indexOf(tab) + dir + TABS.size()) % TABS.size()];
     build();
   });
   // Level and feed sacks each on a small plate of their own (UI audit C39).
@@ -503,6 +516,7 @@ export function startLocker(): void {
     // No sacks: the button is there but plainly off (UI audit A14).
     setDisabled(openSack, view.profile.sacks <= 0);
     tabs.select(tab);
+    for (const [k, b] of tabs.buttons) b.SetAttribute('PadFirst', k === tab);
   };
 
   let grid: ScrollingFrame | undefined;

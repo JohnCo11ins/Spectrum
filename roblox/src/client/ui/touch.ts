@@ -6,6 +6,7 @@ import { setHeld } from '../binds';
 import { assistTarget } from '../camera';
 import { changeSettings, onSettings, playerSettings, touchEditor } from '../settings';
 import { setTrigger, weaponStatus } from '../weapons';
+import { moveStatus } from '../controller';
 import { C, button, corner, isPhone, make, screen, stroke, title, LAYER } from './style';
 import { confirm } from './kit';
 import { drawIcon, type DrawnIcon } from './draw';
@@ -36,9 +37,10 @@ interface Spec {
 // The old layout's 330-pixel pad sat 10 in from the bottom-right corner.
 const pad = (x: number, y: number) => new UDim2(1, -340 + x, 1, -340 + y);
 const SPECS: Spec[] = [
-  { id: 'fire', label: 'FIRE', size: 120, color: C.barn, at: pad(250, 250) },
-  { id: 'jet', label: 'JET', size: 84, color: C.warn, at: pad(250, 130), action: 'jet' },
-  { id: 'slide', label: 'SLIDE', size: 84, color: C.sky, at: pad(130, 270), action: 'slide' },
+  // Hay and wood, not the red and orange kept for danger and warnings (UI audit E17).
+  { id: 'fire', label: 'FIRE', size: 120, color: C.hay, at: pad(250, 250) },
+  { id: 'jet', label: 'JET', size: 84, color: C.secondary, at: pad(250, 130), action: 'jet' },
+  { id: 'slide', label: 'SLIDE', size: 84, color: C.secondary, at: pad(130, 270), action: 'slide' },
   { id: 'reload', label: 'RELOAD', size: 60, color: C.wood, at: pad(150, 170), action: 'reload' },
   { id: 'cycle', label: 'SWAP', size: 60, color: C.wood, at: pad(60, 230), action: 'cycle' },
   // Top left, beside CHAT and PING: at the top right they covered the knockout feed (UI audit D24).
@@ -57,9 +59,10 @@ function roundButton(parent: Instance, spec: Spec): ImageButton {
   corner(b, spec.size);
   stroke(b, C.cream, 3, 0.2);
   // A drawn icon over a small word (UI audit E16): icons read faster under a thumb.
-  const icon = drawIcon(b, ICONS[spec.id], math.floor(spec.size * 0.46), C.light, spec.color);
+  const ink = spec.color === C.hay ? C.dark : C.light;
+  const icon = drawIcon(b, ICONS[spec.id], math.floor(spec.size * 0.46), ink, spec.color);
   icon.Position = UDim2.fromScale(0.5, 0.42);
-  title(b, { Text: spec.label, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.78), Size: UDim2.fromScale(0.74, 0.17) });
+  title(b, { Text: spec.label, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.78), Size: UDim2.fromScale(0.74, 0.17), TextColor3: ink, TextStrokeTransparency: spec.color === C.hay ? 1 : 0.5 });
   return b;
 }
 
@@ -111,7 +114,9 @@ export function startTouch(): void {
           if (abs.X < 1 || abs.Y < 1) return;
           const rel = new Vector2(input.Position.X, input.Position.Y).sub(canvas.AbsolutePosition);
           const prev = draft[spec.id];
-          const at = { x: math.clamp(rel.X / abs.X, 0.03, 0.97), y: math.clamp(rel.Y / abs.Y, 0.05, 0.95), size: prev?.size ?? 1 };
+          // Snap to the grid's half cells.
+          const snap = (v: number, cells: number) => math.floor(v * cells * 2 + 0.5) / (cells * 2);
+          const at = { x: math.clamp(snap(rel.X / abs.X, 32), 0.03, 0.97), y: math.clamp(snap(rel.Y / abs.Y, 18), 0.05, 0.95), size: prev?.size ?? 1 };
           draft[spec.id] = at;
           place(spec, at);
         });
@@ -136,6 +141,30 @@ export function startTouch(): void {
   }
   onSettings((s) => {
     if (!touchStatus.editing) layout(s.touch);
+  });
+
+  // Thumb-level feedback (UI audit E20): a fuel bar under JET that turns red when it overheats,
+  // and a bar under RELOAD that fills while reloading.
+  const under = (b: ImageButton, color: Color3) => {
+    const track = make('Frame', { Name: 'Meter', BackgroundColor3: C.dark, BackgroundTransparency: 0.25, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 1, 6), Size: new UDim2(0.8, 0, 0, 7) }, b);
+    corner(track, 4);
+    const fill = make('Frame', { BackgroundColor3: color, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1) }, track);
+    corner(fill, 4);
+    return [track, fill] as const;
+  };
+  const [, fuelFill] = under(buttons.get('jet')!, C.hay);
+  const [reloadTrack, reloadFill] = under(buttons.get('reload')!, C.hay);
+  let reloadFrom = 0;
+  RunService.RenderStepped.Connect(() => {
+    const k = math.clamp(moveStatus.energy / math.max(moveStatus.maxEnergy, 0.001), 0, 1);
+    fuelFill.Size = UDim2.fromScale(k, 1);
+    fuelFill.BackgroundColor3 = moveStatus.overheated ? C.bad : k < 0.35 ? C.warn : C.hay;
+    const reloading = weaponStatus.reloading.get(weaponStatus.current) === true;
+    if (reloading && reloadFrom === 0) reloadFrom = os.clock();
+    if (!reloading) reloadFrom = 0;
+    reloadTrack.Visible = reloading;
+    const time = WEAPONS[weaponStatus.current].reloadSeconds;
+    if (reloading) reloadFill.Size = UDim2.fromScale(math.clamp((os.clock() - reloadFrom) / time, 0, 1), 1);
   });
 
 
@@ -178,7 +207,19 @@ export function startTouch(): void {
     changeSettings({ touch: draft });
   });
   const help = title(canvas, { Text: 'Drag a button to move it. Tap one, then BIGGER or SMALLER.', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 140), Size: UDim2.fromOffset(700, 28), Visible: false });
-  bar.GetPropertyChangedSignal('Visible').Connect(() => (help.Visible = bar.Visible));
+  // While editing: a faint grid that buttons snap to, and the safe area's edge, so nothing goes
+  // under the notch or off the screen (UI audit E21).
+  const grid = make('Frame', { Name: 'Grid', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Visible: false, ZIndex: 0 }, canvas);
+  const edge = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, grid);
+  make('UIStroke', { Color: C.hay, Thickness: 2, Transparency: 0.2 }, edge);
+  for (let i = 1; i < 32; i++)
+    make('Frame', { BackgroundColor3: C.light, BackgroundTransparency: 0.88, BorderSizePixel: 0, Position: new UDim2(i / 32, 0, 0, 0), Size: new UDim2(0, 1, 1, 0) }, grid);
+  for (let i = 1; i < 18; i++)
+    make('Frame', { BackgroundColor3: C.light, BackgroundTransparency: 0.88, BorderSizePixel: 0, Position: new UDim2(0, 0, i / 18, 0), Size: new UDim2(1, 0, 0, 1) }, grid);
+  bar.GetPropertyChangedSignal('Visible').Connect(() => {
+    help.Visible = bar.Visible;
+    grid.Visible = bar.Visible;
+  });
 
   touchEditor.open = () => {
     touchStatus.editing = true;

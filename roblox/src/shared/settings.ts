@@ -7,6 +7,10 @@ export type Motion = 'full' | 'reduced' | 'off';
 export type Quality = 'auto' | 'low' | 'medium' | 'high';
 export type Colorblind = 'standard' | 'deuteranopia' | 'protanopia' | 'tritanopia';
 export type Effects = 'full' | 'reduced';
+/** How big menus and the HUD are drawn, for reading on small screens or with low vision (UI audit A25). */
+export type UiSize = 'normal' | 'large' | 'larger';
+export const UI_SIZES: UiSize[] = ['normal', 'large', 'larger'];
+export const UI_SIZE_SCALE: Record<UiSize, number> = { normal: 1, large: 1.15, larger: 1.3 };
 /** Which knockouts the feed shows: all of them, your team's, or only ones you were part of. */
 export type KillFeed = 'all' | 'team' | 'mine';
 
@@ -121,6 +125,10 @@ export interface PlayerSettings {
   pad: Record<string, string>;
   /** Touch buttons the player moved; missing ones stay where the game puts them. */
   touch: Partial<Record<TouchButton, TouchPlace>>;
+  /** How big menus and the HUD are drawn (UI audit A25). */
+  uiSize: UiSize;
+  /** Menus without bobbing, spinning, sliding or confetti (UI audit A24). */
+  calmMenus: boolean;
 }
 
 export const DEFAULT_SETTINGS: PlayerSettings = {
@@ -144,6 +152,8 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   killFeed: 'all',
   pad: { ...DEFAULT_PAD },
   touch: {},
+  uiSize: 'normal',
+  calmMenus: false,
 };
 
 export const FOV_RANGE: [number, number] = [60, 90];
@@ -181,7 +191,8 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   if (typeIs(r.aimSensitivity, 'number') && r.aimSensitivity === r.aimSensitivity)
     out.aimSensitivity = math.clamp(math.floor(r.aimSensitivity * 10 + 0.5) / 10, AIM_SENSITIVITY_RANGE[0], AIM_SENSITIVITY_RANGE[1]);
   out.killFeed = oneOf(r.killFeed, ['all', 'team', 'mine'] as KillFeed[]) ?? out.killFeed;
-  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers'] as const) {
+  out.uiSize = oneOf(r.uiSize, UI_SIZES) ?? out.uiSize;
+  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'calmMenus'] as const) {
     const v = r[k];
     if (typeIs(v, 'boolean')) out[k] = v;
   }

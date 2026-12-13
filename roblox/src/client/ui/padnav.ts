@@ -1,9 +1,10 @@
-import { GuiService, Players, RunService } from '@rbxts/services';
+import { GuiService, Players, RunService, UserInputService } from '@rbxts/services';
 import { usingPad } from '../binds';
 import { pickerStatus } from '../pickerStage';
 import { settingsStatus } from '../settings';
 import { lobbyStatus } from './lobby';
 import { lockerStatus } from './locker';
+import { padTabs } from './menus';
 import { C, make } from './style';
 
 /**
@@ -34,10 +35,15 @@ function shown(g: GuiObject): boolean {
   return x === undefined || !x.IsA('ScreenGui') || x.Enabled;
 }
 
-/** The menu's main button: its biggest visible one. */
+/**
+ * The menu's main button: the one the screen names with the PadFirst attribute (UI audit E22),
+ * otherwise its biggest visible one.
+ */
 function firstButton(menu: ScreenGui): GuiButton | undefined {
   let best: GuiButton | undefined;
   let area = 0;
+  for (const d of menu.GetDescendants())
+    if (d.IsA('GuiButton') && d.Selectable && d.GetAttribute('PadFirst') === true && shown(d)) return d;
   for (const d of menu.GetDescendants()) {
     if (!d.IsA('GuiButton') || !d.Selectable || !shown(d)) continue;
     const a = d.AbsoluteSize.X * d.AbsoluteSize.Y;
@@ -55,6 +61,49 @@ export function startPadNav(): void {
   make('UIStroke', { Color: C.hay, Thickness: 4, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, ring);
   make('UICorner', { CornerRadius: new UDim(0, 8) }, ring);
   gui.SelectionImageObject = ring;
+  const ringCorner = ring.FindFirstChildOfClass('UICorner')!;
+  const ringStroke = ring.FindFirstChildOfClass('UIStroke')!;
+
+  GuiService.GetPropertyChangedSignal('SelectedObject').Connect(() => {
+    const sel = GuiService.SelectedObject;
+    if (!sel || !sel.IsDescendantOf(gui)) return;
+    // The outline takes the shape of what it marks: round for round buttons, card corners for
+    // cards, and a thinner line on small things (UI audit E23).
+    const c = sel.FindFirstChildOfClass('UICorner');
+    ringCorner.CornerRadius = c ? c.CornerRadius : new UDim(0, 4);
+    ringStroke.Thickness = math.min(sel.AbsoluteSize.X, sel.AbsoluteSize.Y) < 44 ? 3 : 4;
+    // Keep it in view inside a scrolling list (UI audit E25).
+    let x: Instance | undefined = sel.Parent;
+    while (x && !x.IsA('ScrollingFrame') && !x.IsA('ScreenGui')) x = x.Parent;
+    if (x && x.IsA('ScrollingFrame')) {
+      const sf = x;
+      const top = sel.AbsolutePosition.Y - sf.AbsolutePosition.Y;
+      const bottom = top + sel.AbsoluteSize.Y;
+      const view = sf.AbsoluteWindowSize.Y;
+      const margin = 24;
+      if (top < margin) sf.CanvasPosition = new Vector2(sf.CanvasPosition.X, math.max(0, sf.CanvasPosition.Y + top - margin));
+      else if (bottom > view - margin) sf.CanvasPosition = new Vector2(sf.CanvasPosition.X, sf.CanvasPosition.Y + bottom - view + margin);
+      const left = sel.AbsolutePosition.X - sf.AbsolutePosition.X;
+      const right = left + sel.AbsoluteSize.X;
+      const wide = sf.AbsoluteWindowSize.X;
+      if (left < 0) sf.CanvasPosition = new Vector2(math.max(0, sf.CanvasPosition.X + left - margin), sf.CanvasPosition.Y);
+      else if (right > wide) sf.CanvasPosition = new Vector2(sf.CanvasPosition.X + right - wide + margin, sf.CanvasPosition.Y);
+    }
+  });
+
+  // LB and RB: the open menu's previous and next tab (UI audit E24).
+  UserInputService.InputBegan.Connect((input) => {
+    if (input.KeyCode !== Enum.KeyCode.ButtonL1 && input.KeyCode !== Enum.KeyCode.ButtonR1) return;
+    const menu = openMenu(gui);
+    const step = menu ? padTabs.get(menu.Name) : undefined;
+    if (!step) return;
+    step(input.KeyCode === Enum.KeyCode.ButtonR1 ? 1 : -1);
+    // The selection may have gone with the old tab: start again from the new one's first button.
+    task.defer(() => {
+      const first = menu ? firstButton(menu) : undefined;
+      if (first && usingPad()) GuiService.SelectedObject = first;
+    });
+  });
 
   let last = 0;
   RunService.RenderStepped.Connect(() => {
