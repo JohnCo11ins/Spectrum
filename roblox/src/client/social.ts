@@ -141,6 +141,11 @@ export function startSocial(): void {
     chatBtn.Activated.Connect(toggle);
     const pingBtn = button(canvas, { Text: 'PING', Size: UDim2.fromOffset(76, 40), Position: UDim2.fromOffset(94, 60), TextSize: 16 }, C.cream);
     pingBtn.Activated.Connect(ping);
+    // Not in the lobby menu, where they covered the logo: there's no one to ping there.
+    RunService.Heartbeat.Connect(() => {
+      chatBtn.Visible = !lobbyStatus.open;
+      pingBtn.Visible = !lobbyStatus.open;
+    });
   }
 
   // ---- friends in other servers (lobby) -------------------------------------------------

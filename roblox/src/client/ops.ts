@@ -1,11 +1,7 @@
 import { Players, ScriptContext, StarterGui } from '@rbxts/services';
 import { remote } from 'shared/net';
-import { NEWS, REPORT_REASONS } from 'shared/live';
-import { lobbyStatus } from './ui/lobby';
-import { lockerStatus } from './ui/locker';
-import { settingsStatus } from './settings';
+import { REPORT_REASONS } from 'shared/live';
 import { C, body, button, corner, make, popIn, screen, sign, stroke, title, LAYER } from './ui/style';
-import { RunService } from '@rbxts/services';
 
 /**
  * The live game on this screen (launch phase 9):
@@ -61,22 +57,7 @@ export function startOps(): void {
     task.delay(5, () => n.Destroy());
   });
 
-  // The news board, bottom right of the lobby.
-  const latest = NEWS[0];
-  if (latest) {
-    const board = make('Frame', {
-      BackgroundColor3: C.dark, BackgroundTransparency: 0.3, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -10),
-      Size: UDim2.fromOffset(520, 42 + latest.lines.size() * 22), Visible: false,
-    }, canvas);
-    corner(board, 12);
-    stroke(board, C.hay, 2, 0.4);
-    title(board, { Text: `WHAT'S NEW · ${latest.version}`, Size: new UDim2(1, -20, 0, 24), Position: UDim2.fromOffset(12, 6), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextSize: 18 });
-    latest.lines.forEach((line, i) =>
-      body(board, { Text: `• ${line}`, TextXAlignment: Enum.TextXAlignment.Left, Size: new UDim2(1, -20, 0, 20), Position: UDim2.fromOffset(12, 34 + i * 22), TextSize: 14, TextColor3: C.light }),
-    );
-    RunService.Heartbeat.Connect(() => {
-      board.Visible = lobbyStatus.open && !lobbyStatus.loadout && !lockerStatus.open && !settingsStatus.open;
-    });
-  }
+  // The latest update's news shows in the lobby's tip plate, taking turns with the tips
+  // (UI audit C11): as a board of its own it covered the stage.
   void player;
 }

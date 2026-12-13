@@ -30,7 +30,7 @@ import { padName } from './padnames';
 
 const pct = (v: number) => `${math.floor(v * 100 + 0.5)}%`;
 import { BODY, C, DISPLAY, body, button, isPhone, make, popIn, screen, setSelected, sign, teamColor, setColorblind, title, LAYER } from './ui/style';
-import { backdrop, closeButton, confirm, keepScroll, scrollArea, setBusy, slider, tabBar, toggleSwitch } from './ui/kit';
+import { backdrop, closeButton, confirm, keepScroll, scrollArea, setBusy, slider, tabBar, toggleSwitch, tooltip } from './ui/kit';
 import { ANIMALS, ANIMAL_IDS } from 'shared/animals';
 import { MODES, MODE_IDS } from 'shared/modes';
 import { drawIcon } from './ui/draw';
@@ -89,7 +89,8 @@ function howToPlay(parent: Instance): void {
   for (const id of MODE_IDS) line(`${MODES[id].name}: ${MODES[id].tagline}`);
 }
 
-export const settingsStatus = { open: false };
+import { settingsStatus } from './ui/menus';
+export { settingsStatus };
 let current: PlayerSettings = cleanSettings(undefined);
 const listeners: ((s: PlayerSettings) => void)[] = [];
 
@@ -230,8 +231,10 @@ export function startSettings(): void {
   apply(current, false);
 
   const canvas = screen('Settings', LAYER.settings);
-  const cog = button(canvas, { Text: '', Size: UDim2.fromOffset(40, 40), Position: UDim2.fromOffset(10, 10) }, C.barn);
-  drawIcon(cog, 'gear', 22, C.light, C.barn);
+  // The same wood as LOCKER and the camera beside it (UI audit C13), and it says what it is (C15).
+  const cog = button(canvas, { Text: '', Size: UDim2.fromOffset(40, 40), Position: UDim2.fromOffset(10, 10) }, C.wood);
+  drawIcon(cog, 'gear', 22, C.light, C.wood);
+  tooltip(cog, () => `Settings (${current.keys.settings})`);
   const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(680, 560), Visible: false }, 6);
   title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 36), TextColor3: C.hay });
   backdrop(panel);

@@ -9,6 +9,7 @@ import { setTrigger, weaponStatus } from '../weapons';
 import { C, button, corner, isPhone, make, screen, stroke, title, LAYER } from './style';
 import { confirm } from './kit';
 import { drawIcon, type DrawnIcon } from './draw';
+import { lobbyStatus } from './lobby';
 
 /**
  * Touch controls for phones and tablets (plan 9.22), in the game's style and placed for thumbs:
@@ -204,6 +205,11 @@ export function startTouch(): void {
       if (!touchStatus.fireHeld) setTrigger(want);
     }
   });
+
+  // Game controls are put away in the lobby menu, where they sat over its panels (unless the
+  // layout is being edited from Settings).
+  const touchGui = canvas.Parent as ScreenGui;
+  RunService.Heartbeat.Connect(() => (touchGui.Enabled = !lobbyStatus.open || touchStatus.editing));
 
   // Hide Roblox's jump button: jet takes off from the ground too.
   task.spawn(() => {

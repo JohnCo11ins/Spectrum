@@ -2,11 +2,13 @@ import { Players } from '@rbxts/services';
 import { heroPortrait } from './portrait';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
-import { DEFAULT_LOADOUT, WEAPONS, WEAPON_IDS, isWeaponId, weaponStatsLine, type WeaponId } from 'shared/weapons';
+import { DEFAULT_LOADOUT, WEAPONS, WEAPON_IDS, isWeaponId, weaponStats, type WeaponDef, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
 import { weaponCard } from './icons';
 import { drawIcon } from './draw';
-import { C, DISPLAY, body, button, corner, glass, make, popIn, screen, slideIn, teamColor, title, LAYER } from './style';
+import { C, DISPLAY, TYPE, body, button, corner, glass, make, popIn, screen, sign, slideIn, teamColor, title, LAYER } from './style';
+import { closeButton } from './kit';
+import { lobbyStatus, toughness } from './lobby';
 
 /**
  * The hero picker (plan 9.16): a full screen over the 3D barn stage (pickerStage.ts) where the
@@ -22,16 +24,23 @@ const TIPS: Record<AnimalId, string> = {
   Cow: 'Hold the middle and soak the hits for your team.',
 };
 
+/** The same stats, order and capitals as the lobby (UI audit C6, C29). */
 const STATS = [
-  ['Health', C.good],
-  ['Speed', C.sky],
-  ['Jetpack', C.warn],
-  ['Toughness', Color3.fromRGB(205, 110, 200)],
+  ['HEALTH', C.good],
+  ['SPEED', C.sky],
+  ['JETPACK', C.warn],
+  ['TOUGHNESS', Color3.fromRGB(205, 110, 200)],
 ] as const;
 
-function toughness(id: AnimalId): number {
-  const d = ANIMALS[id];
-  return (d.mass * 2) / (d.takeBullet + d.takeExplosive);
+const RANGE_WORD = { Close: 'CLOSE', Mid: 'MID', Long: 'LONG' } as const;
+
+/** A weapon's numbers as label and value pairs, one pill each (UI audit C28). */
+function statPairs(def: WeaponDef): [string, string][] {
+  const st = weaponStats(def);
+  const first: [string, string] = def.heal !== undefined ? ['HEALS', `${def.heal * (def.pellets ?? 1)}`] : ['DAMAGE', `${st.damage}`];
+  const out: [string, string][] = [first, ['RANGE', RANGE_WORD[st.range]], ['SHOTS', `${st.rate}/s`], ['LOAD', `${st.magazine}`]];
+  if (def.heal === undefined) out.push(['RELOAD', `${st.reload}s`]);
+  return out;
 }
 
 export class Picker {
@@ -49,14 +58,16 @@ export class Picker {
   private readonly heroTip: TextLabel;
   private readonly fills: Frame[] = [];
   private readonly play: TextButton;
-  private readonly playNote: TextLabel;
   private readonly chosen: WeaponId[] = [...DEFAULT_LOADOUT];
   private editing = 0;
   private hovered?: WeaponId;
   private readonly slots: { button: TextButton; icon?: Frame; name: TextLabel; shown?: WeaponId }[] = [];
   private readonly chips = new Map<WeaponId, TextButton>();
   private readonly weaponTip: TextLabel;
-  private readonly weaponStats: TextLabel;
+  private readonly statRow: Frame;
+  private shownStats?: WeaponId;
+  private readonly choosing: TextLabel;
+
 
   constructor() {
     const canvas = screen('CluckstormPicker', LAYER.picker);
@@ -70,7 +81,10 @@ export class Picker {
       this.most.tough = math.max(this.most.tough, toughness(id));
     }
 
-    title(this.root, { Text: 'HERO & LOADOUT', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 16), Size: UDim2.fromOffset(520, 46), TextColor3: C.hay });
+    // The title on a plate of its own, so it reads on any stage (UI audit C32), with a way out (C31).
+    const head = sign(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 12), Size: UDim2.fromOffset(420, 56) }, 2);
+    title(head, { Text: 'HERO & LOADOUT', Position: UDim2.fromOffset(16, 6), Size: new UDim2(1, -32, 1, -12), TextColor3: C.hay });
+    closeButton(this.root, { Position: new UDim2(1, -30, 0, 18), Size: UDim2.fromOffset(48, 48) }, () => this.close());
 
     // Animals: seed packets down the left.
     ANIMAL_IDS.forEach((id, i) => {
@@ -80,12 +94,13 @@ export class Picker {
       this.portraits.set(id, icon);
       title(p, { Text: ANIMALS[id].displayName.upper(), Position: UDim2.fromOffset(100, 30), Size: UDim2.fromOffset(140, 28), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
       body(p, { Text: ANIMALS[id].role.split(':')[0].upper(), Position: UDim2.fromOffset(100, 60), Size: UDim2.fromOffset(140, 16), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
-      // Which hero you're playing now: a drawn star, not a typed one (UI audit A28).
-      const star = make('Frame', { Name: 'Star', BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -10, 0, 6), Size: UDim2.fromOffset(96, 18), Visible: false }, p);
-      title(star, { Text: 'PLAYING', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromScale(1, 0), Size: UDim2.fromOffset(74, 18), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Right });
-      const mark = drawIcon(star, 'star', 14, C.hay);
+      // Which hero you're playing now: a gold tag on the packet's top edge (UI audit C23).
+      const star = make('Frame', { Name: 'Star', BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -12, 0, 0), Size: UDim2.fromOffset(112, 26), Visible: false, ZIndex: 5 }, p);
+      corner(star, 999);
+      title(star, { Text: 'PLAYING', Position: UDim2.fromOffset(30, 0), Size: new UDim2(1, -38, 1, 0), TextColor3: C.dark, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
+      const mark = drawIcon(star, 'star', 18, C.dark);
       mark.AnchorPoint = new Vector2(0, 0.5);
-      mark.Position = new UDim2(0, 4, 0.5, 0);
+      mark.Position = new UDim2(0, 8, 0.5, 0);
       p.Activated.Connect(() => {
         this.viewing = id;
         this.stage.show(id);
@@ -100,7 +115,7 @@ export class Picker {
     this.heroRole = body(info, { Position: UDim2.fromOffset(20, 56), Size: new UDim2(1, -40, 0, 38), TextColor3: C.hay });
     STATS.forEach(([name, color], i) => {
       const y = 104 + i * 32;
-      title(info, { Text: name, Position: UDim2.fromOffset(20, y), Size: UDim2.fromOffset(110, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream });
+      title(info, { Text: name, Position: UDim2.fromOffset(20, y + 2), Size: UDim2.fromOffset(110, 18), TextScaled: false, TextSize: TYPE.small + 1, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
       const back = make('Frame', { Position: UDim2.fromOffset(136, y + 4), Size: new UDim2(1, -156, 0, 14), BackgroundColor3: Color3.fromRGB(255, 255, 255), BackgroundTransparency: 0.88, BorderSizePixel: 0 }, info);
       corner(back, 7);
       const fill = make('Frame', { Size: UDim2.fromScale(0.5, 1), BackgroundColor3: color, BorderSizePixel: 0 }, back);
@@ -110,7 +125,6 @@ export class Picker {
     this.heroTip = body(info, { Position: UDim2.fromOffset(20, 236), Size: new UDim2(1, -40, 0, 40), TextColor3: C.cream });
 
     this.play = button(this.root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -30, 0.4, 156), Size: UDim2.fromOffset(340, 66) });
-    this.playNote = title(this.root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -30, 0.4, 226), Size: UDim2.fromOffset(340, 20), Text: 'You switch when you next respawn', Visible: false });
     this.play.Activated.Connect(() => {
       if (this.closing > 0) return;
       remote('ChooseAnimal').FireServer(this.viewing);
@@ -141,9 +155,13 @@ export class Picker {
       b.Activated.Connect(() => (this.editing = i));
       this.slots.push({ button: b, name });
     }
-    this.weaponTip = body(strip, { Position: UDim2.fromOffset(250, 114), Size: UDim2.fromOffset(734, 24), TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left });
+    // Which slot a pick goes into, said out loud (UI audit C25).
+    this.choosing = title(strip, { Position: UDim2.fromOffset(250, 114), Size: UDim2.fromOffset(150, 22), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.dark, BackgroundColor3: C.hay, BackgroundTransparency: 0, TextStrokeTransparency: 1 });
+    corner(this.choosing, 999);
+    this.weaponTip = body(strip, { Position: UDim2.fromOffset(410, 114), Size: UDim2.fromOffset(574, 24), TextTruncate: Enum.TextTruncate.AtEnd, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left });
     // The numbers (launch phase 4, item 84): damage, reach, rate, magazine and reload.
-    this.weaponStats = title(strip, { Position: UDim2.fromOffset(250, 140), Size: UDim2.fromOffset(734, 22), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+    this.statRow = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(250, 140), Size: UDim2.fromOffset(734, 24) }, strip);
+    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center, SortOrder: Enum.SortOrder.LayoutOrder }, this.statRow);
     WEAPON_IDS.forEach((id, i) => {
       const col = i % 6;
       const row = math.floor(i / 6);
@@ -153,9 +171,13 @@ export class Picker {
       // Each weapon on a little card in its own colour, the name along its foot.
       const card = weaponCard(id, 117, 48, chip, false);
       card.ZIndex = 1;
-      title(chip, { Text: WEAPONS[id].displayName.upper(), AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 6, 1, -2), Size: new UDim2(1, -12, 0, 14), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 8 });
+      // Every name one size (UI audit C26).
+      title(chip, { Text: WEAPONS[id].displayName.upper(), AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 6, 1, -2), Size: new UDim2(1, -12, 0, 14), TextScaled: false, TextSize: 12, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 8 });
+      // Hover, controller focus or a touch all show its tip and numbers (UI audit C27).
       chip.MouseEnter.Connect(() => (this.hovered = id));
       chip.MouseLeave.Connect(() => this.hovered === id && (this.hovered = undefined));
+      chip.SelectionGained.Connect(() => (this.hovered = id));
+      chip.SelectionLost.Connect(() => this.hovered === id && (this.hovered = undefined));
       chip.Activated.Connect(() => {
         const other = 1 - this.editing;
         // Picking what the other slot holds swaps the two.
@@ -169,6 +191,14 @@ export class Picker {
       });
       this.chips.set(id, chip);
     });
+  }
+
+  /** Leave without changing hero, as Escape or B does. */
+  private close(): void {
+    if (this.closing > 0) return;
+    // Before a match this keeps the hero you have, as if you'd pressed play.
+    if (!lobbyStatus.open) lobbyStatus.chose = true;
+    this.closing = os.clock();
   }
 
   /** Lay out and run the picker for this frame; returns whether it is (still) open. */
@@ -209,8 +239,14 @@ export class Picker {
       const want = math.clamp(shares[i], 0.08, 1);
       f.Size = UDim2.fromScale(f.Size.X.Scale + (want - f.Size.X.Scale) * 0.2, 1);
     });
-    this.play.Text = fromLobby ? 'DONE' : this.viewing === current ? 'KEEP PLAYING' : `PLAY AS ${d.displayName.upper()}`;
-    this.playNote.Visible = live && this.viewing !== current;
+    // Mid-match the switch waits for your next life: the button says so (UI audit C30).
+    this.play.Text = fromLobby
+      ? 'DONE'
+      : this.viewing === current
+        ? 'KEEP PLAYING'
+        : live
+          ? `PLAY AS ${d.displayName.upper()} (NEXT LIFE)`
+          : `PLAY AS ${d.displayName.upper()}`;
     for (const [id, p] of this.packets) {
       const on = id === this.viewing;
       const edge = p.FindFirstChild('Edge') as UIStroke;
@@ -235,10 +271,23 @@ export class Picker {
       edge.Color = on ? C.hay : C.cream;
       edge.Transparency = on ? 0 : 0.75;
       edge.Thickness = on ? 3 : 2;
+      s.button.BackgroundColor3 = on ? C.secondary : C.pill;
     });
     const show = WEAPONS[this.hovered ?? this.chosen[this.editing]];
     this.weaponTip.Text = `${show.displayName}: ${show.role}. ${show.description}`;
-    this.weaponStats.Text = weaponStatsLine(show);
+    this.choosing.Text = `CHOOSING SLOT ${this.editing + 1}`;
+    if (this.shownStats !== show.id) {
+      this.shownStats = show.id;
+      this.statRow.GetChildren().forEach((c) => c.IsA('Frame') && c.Destroy());
+      statPairs(show).forEach(([label, value], i) => {
+        const pill = make('Frame', { BackgroundColor3: C.pill, BorderSizePixel: 0, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 24), LayoutOrder: i }, this.statRow);
+        corner(pill, 999);
+        make('UIPadding', { PaddingLeft: new UDim(0, 10), PaddingRight: new UDim(0, 10) }, pill);
+        make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center, SortOrder: Enum.SortOrder.LayoutOrder }, pill);
+        body(pill, { Text: label, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextSize: TYPE.min, TextColor3: C.muted, LayoutOrder: 0 });
+        title(pill, { Text: value, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.hay, LayoutOrder: 1 });
+      });
+    }
     for (const [id, chip] of this.chips) {
       const slot = this.chosen.indexOf(id);
       chip.BackgroundColor3 = slot >= 0 ? Color3.fromRGB(255, 226, 140) : C.cream;

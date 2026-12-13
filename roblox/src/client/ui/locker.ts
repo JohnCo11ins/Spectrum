@@ -34,7 +34,8 @@ const player = Players.LocalPlayer;
 const rgbOf = (c: readonly [number, number, number]) => Color3.fromRGB(c[0], c[1], c[2]);
 const rarityColor = (r: Rarity) => rgbOf(RARITY_RGB[r]);
 
-export const lockerStatus = { open: false };
+import { lockerStatus } from './menus';
+export { lockerStatus };
 
 let view: ProfileView | undefined;
 const listeners: (() => void)[] = [];

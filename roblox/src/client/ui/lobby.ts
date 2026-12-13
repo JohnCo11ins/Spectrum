@@ -7,8 +7,11 @@ import { PLAYLISTS, isPlaylistId, type PlaylistId } from 'shared/playlists';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
 import { glyphIcon, weaponCard, type GlyphId } from './icons';
-import { BODY, C, DISPLAY, MOTION, body, button, corner, make, popIn, screen, setSelected, sign, slideIn, stroke, title, tween, LAYER } from './style';
-import { bar, tooltip } from './kit';
+import { BODY, C, DISPLAY, MOTION, TYPE, body, button, corner, make, plate, popIn, screen, setDisabled, setSelected, slideIn, stroke, title, tween, LAYER } from './style';
+import { bar, keyCap, tooltip } from './kit';
+import { NEWS } from 'shared/live';
+import { lockerStatus, settingsStatus } from './menus';
+import { usingPad } from '../binds';
 
 /**
  * The lobby menu (plan 9.17), the first screen after loading. Your hero stands lit on the barn
@@ -64,11 +67,19 @@ const PLAYLIST_GLYPH: Record<PlaylistId, GlyphId> = {
   quick: 'clock',
 };
 
+/** The same stats, in the same order and colours, as the hero picker (UI audit C6). */
 const STATS = [
+  ['HEALTH', C.good],
   ['SPEED', C.sky],
   ['JETPACK', C.warn],
-  ['HEALTH', C.good],
+  ['TOUGHNESS', Color3.fromRGB(205, 110, 200)],
 ] as const;
+
+/** How hard a hero is to knock about and down: weight against the damage it takes. */
+export function toughness(id: AnimalId): number {
+  const d = ANIMALS[id];
+  return (d.mass * 2) / (d.takeBullet + d.takeExplosive);
+}
 
 function savedLoadout(): [WeaponId, WeaponId] {
   const saved = player.GetAttribute('Loadout');
@@ -132,11 +143,20 @@ export function startLobby(): void {
 
   // ---- left: sign and hero card ---------------------------------------------------------
   const left = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 64), Size: new UDim2(0, 340, 1, -64) }, root);
-  const logo = sign(left, { Size: UDim2.fromOffset(340, 78) }, 2);
-  title(logo, { Text: 'CLUCKSTORM', Position: UDim2.fromOffset(16, 8), Size: new UDim2(1, -32, 1, -26), TextColor3: C.hay });
-  body(logo, { Text: 'JETPACK FARMYARD SHOWDOWN', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -6), Size: new UDim2(1, -40, 0, 14), TextColor3: C.muted });
+  // The loading screen's gold logo (UI audit C10), so the two screens belong together.
+  const logo = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(340, 82) }, left);
+  const word = make('TextLabel', {
+    BackgroundTransparency: 1, Font: DISPLAY, Text: 'CLUCKSTORM', TextScaled: true, TextColor3: new Color3(1, 1, 1),
+    Size: new UDim2(1, 0, 0, 58),
+  }, logo);
+  make('UIGradient', { Rotation: 90, Color: new ColorSequence([new ColorSequenceKeypoint(0, Color3.fromRGB(255, 248, 200)), new ColorSequenceKeypoint(0.55, C.hay), new ColorSequenceKeypoint(1, Color3.fromRGB(230, 130, 30))]) }, word);
+  make('UIStroke', { Color: C.dark, Thickness: 4 }, word);
+  const strap = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.1, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 58), Size: UDim2.fromOffset(250, 22) }, logo);
+  corner(strap, 999);
+  stroke(strap, C.hay, 2, 0.3);
+  title(strap, { Text: 'JETPACK FARMYARD SHOWDOWN', Position: UDim2.fromOffset(12, 3), Size: new UDim2(1, -24, 1, -6), TextColor3: C.hay, TextStrokeTransparency: 1 });
 
-  const card = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 96), Size: UDim2.fromOffset(340, 352) }, left);
+  const card = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 96), Size: UDim2.fromOffset(340, 384) }, left);
   corner(card, 14);
   stroke(card, C.cream, 2, 0.75);
   const inner = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(18, 14), Size: new UDim2(1, -36, 1, -28) }, card);
@@ -149,7 +169,7 @@ export function startLobby(): void {
   const badges = new Map<AnimalId, [TextButton, UIStroke, TextLabel]>();
   const portraits = new Map<AnimalId, ReturnType<typeof heroPortrait>>();
   ANIMAL_IDS.forEach((id, i) => {
-    const b = make('TextButton', { BackgroundColor3: C.cream, BackgroundTransparency: 0.88, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(i * 104, 0), Size: UDim2.fromOffset(96, 80) }, pick);
+    const b = make('TextButton', { BackgroundColor3: C.pill, BackgroundTransparency: 0.35, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(i * 104, 0), Size: UDim2.fromOffset(96, 80) }, pick);
     corner(b, 12);
     const edge = stroke(b, C.hay, 3, 1);
     const icon = heroPortrait(id, 58, b, C.dark);
@@ -157,8 +177,8 @@ export function startLobby(): void {
     icon.frame.Position = new UDim2(0.5, 0, 0, 2);
     portraits.set(id, icon);
     const name = title(b, { Text: ANIMALS[id].displayName.upper(), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -2), Size: new UDim2(1, -8, 0, 16), TextColor3: C.cream });
-    b.MouseEnter.Connect(() => tween(b, MOTION.FADE, { BackgroundTransparency: 0.75 }));
-    b.MouseLeave.Connect(() => tween(b, MOTION.FADE, { BackgroundTransparency: 0.88 }));
+    b.MouseEnter.Connect(() => tween(b, MOTION.FADE, { BackgroundTransparency: 0.15 }));
+    b.MouseLeave.Connect(() => tween(b, MOTION.FADE, { BackgroundTransparency: 0.35 }));
     b.Activated.Connect(() => {
       if (hero === id) return;
       hero = id;
@@ -171,33 +191,45 @@ export function startLobby(): void {
     badges.set(id, [b, edge, name]);
   });
 
-  const most = { speed: 0, jet: 0, health: 0 };
+  const most = { speed: 0, jet: 0, health: 0, tough: 0 };
   for (const id of ANIMAL_IDS) {
     const d = ANIMALS[id];
     most.speed = math.max(most.speed, d.walkSpeed);
     most.jet = math.max(most.jet, d.jetEnergy / d.jetDrain);
     most.health = math.max(most.health, d.health);
+    most.tough = math.max(most.tough, toughness(id));
   }
+  const jetSeconds = (id: AnimalId) => math.floor((ANIMALS[id].jetEnergy / ANIMALS[id].jetDrain) * 10 + 0.5) / 10;
   const fills: Frame[] = [];
   // Each bar says its number when you rest on it (UI audit B6).
   const exact = [
-    () => `${ANIMALS[hero].walkSpeed} walking speed (fastest ${most.speed})`,
-    () => `${math.floor(ANIMALS[hero].jetEnergy / ANIMALS[hero].jetDrain * 10 + 0.5) / 10} seconds of jetpack (most ${math.floor(most.jet * 10 + 0.5) / 10})`,
     () => `${ANIMALS[hero].health} health (most ${most.health})`,
+    () => `${ANIMALS[hero].walkSpeed} walking speed (fastest ${most.speed})`,
+    () => `${jetSeconds(hero)} seconds of jetpack (most ${math.floor(most.jet * 10 + 0.5) / 10})`,
+    () => 'How hard it is to knock about: weight against the damage it takes',
   ];
+  // Each stat's number beside its bar (UI audit C7).
+  const numbers = [
+    () => `${ANIMALS[hero].health}`,
+    () => `${ANIMALS[hero].walkSpeed}`,
+    () => `${jetSeconds(hero)}s`,
+    () => `${math.floor((toughness(hero) / most.tough) * 10 + 0.5)}/10`,
+  ];
+  const values: TextLabel[] = [];
   STATS.forEach(([name, color], i) => {
-    const y = 196 + i * 22;
-    body(inner, { Text: name, Position: UDim2.fromOffset(0, y), Size: UDim2.fromOffset(80, 14), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
-    const b = bar(inner, { Position: UDim2.fromOffset(84, y + 2), Size: UDim2.fromOffset(220, 10) }, color, 0.5);
+    const y = 194 + i * 24;
+    body(inner, { Text: name, Position: UDim2.fromOffset(0, y), Size: UDim2.fromOffset(96, 18), TextSize: TYPE.small, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
+    const b = bar(inner, { Position: UDim2.fromOffset(100, y + 4), Size: UDim2.fromOffset(150, 10) }, color, 0.5);
     tooltip(b.frame, exact[i]);
     fills.push(b.fill);
+    values.push(title(inner, { AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, y), Size: UDim2.fromOffset(48, 18), TextSize: TYPE.small, TextScaled: false, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Right }));
   });
 
   // The two weapons you carry, and the way into the full picker.
-  body(inner, { Text: 'LOADOUT', Position: UDim2.fromOffset(0, 266), Size: UDim2.fromOffset(80, 14), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
-  const guns = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 282), Size: UDim2.fromOffset(150, 44) }, inner);
+  body(inner, { Text: 'LOADOUT', Position: UDim2.fromOffset(0, 294), Size: UDim2.fromOffset(96, 18), TextSize: TYPE.small, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
+  const guns = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 314), Size: UDim2.fromOffset(150, 44) }, inner);
   make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center }, guns);
-  const change = button(inner, { Text: 'HERO & LOADOUT', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, 284), Size: UDim2.fromOffset(150, 40) }, C.cream);
+  const change = button(inner, { Text: 'HERO & LOADOUT', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, 316), Size: UDim2.fromOffset(150, 40) }, C.cream);
   change.Activated.Connect(() => {
     lobbyStatus.loadout = true;
   });
@@ -221,10 +253,11 @@ export function startLobby(): void {
     const d = ANIMALS[hero];
     heroName.Text = d.displayName.upper();
     heroRole.Text = d.role.split(':')[0].upper();
+    values.forEach((v, i) => (v.Text = numbers[i]()));
     for (const [id, [b, edge, name]] of badges) {
       const on = id === hero;
       edge.Transparency = on ? 0 : 1;
-      b.BackgroundColor3 = on ? C.hay : C.cream;
+      b.BackgroundColor3 = on ? C.secondary : C.pill;
       name.TextColor3 = on ? C.hay : C.cream;
       portraits.get(id)?.pick(on);
     }
@@ -251,7 +284,8 @@ export function startLobby(): void {
   heading(list, 'PICK A MODE', 0, 348);
   const rows = new Map<PlaylistId, { row: TextButton; edge: UIStroke; votes: TextLabel; check: TextLabel }>();
   PLAYLISTS.forEach((pl, i) => {
-    const row = make('TextButton', { BackgroundColor3: C.cream, BackgroundTransparency: 0.9, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(0, 36 + i * 60), Size: UDim2.fromOffset(348, 54) }, list);
+    // House-style rows (UI audit C2): dark, lighter on hover, gold-edged when picked.
+    const row = make('TextButton', { BackgroundColor3: C.pill, BackgroundTransparency: 0.35, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(0, 36 + i * 62), Size: UDim2.fromOffset(348, 58) }, list);
     corner(row, 10);
     const edge = stroke(row, C.hay, 3, 1);
     const band = make('Frame', { BackgroundColor3: BANDS[pl.id], BorderSizePixel: 0, Size: new UDim2(0, 6, 1, -16), Position: UDim2.fromOffset(8, 8) }, row);
@@ -260,13 +294,17 @@ export function startLobby(): void {
     icon.AnchorPoint = new Vector2(0, 0.5);
     icon.Position = new UDim2(0, 30, 0.5, 0);
     // Names share one size (only a name too long for the row shrinks); the lines are all one size.
-    title(row, { Text: pl.name.upper(), Position: UDim2.fromOffset(86, 4), Size: UDim2.fromOffset(200, 22), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: true });
+    title(row, { Text: pl.name.upper(), Position: UDim2.fromOffset(86, 4), Size: UDim2.fromOffset(186, 20), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: true });
     make('UITextSizeConstraint', { MaxTextSize: 19 }, row.FindFirstChildOfClass('TextLabel')!);
-    body(row, { Text: pl.blurb, Position: UDim2.fromOffset(86, 26), Size: UDim2.fromOffset(200, 26), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextScaled: false, TextSize: 12, TextWrapped: true });
-    const votes = title(row, { Text: '', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -12, 0.5, -8), Size: UDim2.fromOffset(52, 18), TextColor3: C.hay });
-    const check = title(row, { Text: 'PICKED', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -10, 0.5, 12), Size: UDim2.fromOffset(60, 12), TextColor3: C.hay, Visible: false, TextStrokeTransparency: 1 });
-    row.MouseEnter.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.8 }));
-    row.MouseLeave.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.9 }));
+    // Readable descriptions (UI audit C1): the only place each mode is explained.
+    body(row, { Text: pl.blurb, Position: UDim2.fromOffset(86, 24), Size: UDim2.fromOffset(190, 32), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextScaled: false, TextSize: TYPE.small, TextWrapped: true });
+    // The votes and your pick as pills you can see from across the screen (UI audit C18).
+    const votes = title(row, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -8, 0, 6), Size: UDim2.fromOffset(62, 20), TextSize: TYPE.small, TextScaled: false, TextColor3: C.light, BackgroundColor3: C.secondary, BackgroundTransparency: 0, TextStrokeTransparency: 1 });
+    corner(votes, 999);
+    const check = title(row, { Text: 'PICKED', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -8, 1, -6), Size: UDim2.fromOffset(62, 20), TextSize: TYPE.small, TextScaled: false, TextColor3: C.dark, BackgroundColor3: C.hay, BackgroundTransparency: 0, Visible: false, TextStrokeTransparency: 1 });
+    corner(check, 999);
+    row.MouseEnter.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.15 }));
+    row.MouseLeave.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.35 }));
     row.Activated.Connect(() => {
       remote('Vote').FireServer(pl.id);
       player.SetAttribute('MyVote', pl.id);
@@ -277,7 +315,7 @@ export function startLobby(): void {
   });
 
   // How good the AI animals that fill empty places are: the server plays the level most pick.
-  const skillY = 36 + PLAYLISTS.size() * 60 + 6;
+  const skillY = 36 + PLAYLISTS.size() * 62 + 4;
   body(list, { Text: 'AI ANIMALS', Position: UDim2.fromOffset(0, skillY + 10), Size: UDim2.fromOffset(90, 16), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
   const skills = new Map<string, TextButton>();
   const showSkill = () => {
@@ -285,13 +323,18 @@ export function startLobby(): void {
     const playing = state.GetAttribute('aiSkill');
     for (const [id, b] of skills) {
       setSelected(b, id === mine);
-      b.Text = id === playing && id !== mine ? `${id.upper()} ▲` : id.upper();
+      b.Text = id.upper();
+      // The level being played, if the vote went another way: a gold dot under it.
+      const dot = b.FindFirstChild('Playing') as Frame | undefined;
+      if (dot) dot.Visible = id === playing && id !== mine;
     }
   };
   (['easy', 'normal', 'hard'] as const).forEach((id, i) => {
     // The same picked-in-gold choice as every tab (UI audit B1).
     const b = button(list, { Text: id.upper(), Position: UDim2.fromOffset(96 + i * 86, skillY), Size: UDim2.fromOffset(80, 36) }, C.secondary);
     make('UITextSizeConstraint', { MaxTextSize: 16 }, b);
+    const dot = make('Frame', { Name: 'Playing', BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 1.2, 0), Size: UDim2.fromOffset(6, 6), Visible: false }, b);
+    corner(dot, 3);
     tooltip(b, () => (id === 'easy' ? 'AI animals that miss more and react slowly' : id === 'normal' ? 'AI animals about as good as most players' : 'AI animals that aim well and use cover'));
     b.Activated.Connect(() => {
       remote('AISkill').FireServer(id, true);
@@ -308,9 +351,15 @@ export function startLobby(): void {
   showSkill();
 
   // PLAY, with the round it joins above and the countdown under it.
+  // What it joins and who's here on a plate of their own, PLAY under it (UI audit C4).
   const playBox = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: UDim2.fromOffset(380, 150) }, right);
-  const nextLine = title(playBox, { Text: '', Position: UDim2.fromOffset(0, 0), Size: UDim2.fromOffset(380, 22), TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Right });
-  const play = button(playBox, { Text: 'PLAY', Position: UDim2.fromOffset(0, 28), Size: UDim2.fromOffset(380, 92) });
+  const infoPlate = plate(playBox, { Size: UDim2.fromOffset(380, 36) }, undefined);
+  const nextLine = title(infoPlate, { Text: '', Position: UDim2.fromOffset(18, 0), Size: new UDim2(1, -136, 1, 0), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
+  const countLine = title(infoPlate, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -12, 0, 0), Size: UDim2.fromOffset(116, 36), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Right });
+  const play = button(playBox, { Text: 'PLAY', Position: UDim2.fromOffset(0, 44), Size: UDim2.fromOffset(380, 92) });
+  // Before a mode is picked, PLAY is switched off and says what to do (UI audit C3, C5).
+  const playOff = title(play, { Text: 'PICK A MODE', Position: UDim2.fromScale(0, -0.05), Size: UDim2.fromScale(1, 0.72), TextColor3: C.dark, TextStrokeTransparency: 1, Visible: false, ZIndex: play.ZIndex + 3 });
+  const playHint = title(play, { Text: 'Pick one from the list above', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, 4), Size: new UDim2(1, 0, 0, 18), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.dark, TextStrokeTransparency: 1, Visible: false, ZIndex: play.ZIndex + 3 });
   play.TextColor3 = C.dark;
   make('UIGradient', {
     Color: new ColorSequence([
@@ -327,21 +376,31 @@ export function startLobby(): void {
   const playScale = make('UIScale', {}, play);
   play.MouseEnter.Connect(() => tween(playScale, MOTION.POP, { Scale: 1.04 }));
   play.MouseLeave.Connect(() => tween(playScale, MOTION.POP, { Scale: 1 }));
-  const auto = body(playBox, { Text: '', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(380, 128), Size: UDim2.fromOffset(380, 16), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Right });
+  // Controller players see which buttons work here (UI audit C20).
+  const padHints = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(380, 142), Size: UDim2.fromOffset(380, 30), Visible: false }, playBox);
+  make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6) }, padHints);
+  ([['D-PAD', 'Move'], ['A', 'Choose']] as const).forEach(([cap, word], i) => {
+    keyCap(padHints, { LayoutOrder: i * 2, Size: UDim2.fromOffset(cap.size() > 1 ? 64 : 30, 26) }, cap);
+    body(padHints, { Text: word, LayoutOrder: i * 2 + 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), TextSize: TYPE.small, TextColor3: C.light });
+  });
 
   // ---- top right: party ---------------------------------------------------------------
-  const party = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 12), Size: UDim2.fromOffset(380, 44) }, root);
-  const faces = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, -150, 1, 0) }, party);
+  // Your party on a plate with its invite button, so they read as one (UI audit C16).
+  const party = plate(root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 8), Size: UDim2.fromOffset(380, 52) }, undefined);
+  title(party, { Text: 'PARTY', Position: UDim2.fromOffset(18, 0), Size: UDim2.fromOffset(60, 52), TextSize: TYPE.small, TextScaled: false, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+  const faces = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(70, 4), Size: new UDim2(1, -224, 1, -8) }, party);
   make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6) }, faces);
-  const invite = button(party, { Text: '+ INVITE', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromScale(1, 0), Size: UDim2.fromOffset(140, 44) }, C.cream);
+  const invite = button(party, { Text: '+ INVITE', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -6, 0.5, 0), Size: UDim2.fromOffset(140, 40) }, C.cream);
+  tooltip(invite, 'Ask your Roblox friends to join you');
   invite.Activated.Connect(() => {
     const [ok, can] = pcall(() => SocialService.CanSendGameInviteAsync(player));
     if (ok && can) pcall(() => SocialService.PromptGameInvite(player));
   });
   const pictures = new Map<number, string>();
   const face = (p: Player, order: number) => {
-    const holder = make('Frame', { BackgroundColor3: C.woodDark, BorderSizePixel: 0, Size: UDim2.fromOffset(44, 44), LayoutOrder: order }, faces);
-    corner(holder, 22);
+    const holder = make('Frame', { BackgroundColor3: C.woodDark, BorderSizePixel: 0, Size: UDim2.fromOffset(40, 40), LayoutOrder: order }, faces);
+    corner(holder, 20);
+    tooltip(holder, p === player ? 'You' : p.DisplayName);
     stroke(holder, p === player ? C.hay : C.cream, 2, p === player ? 0 : 0.3);
     const img = make('ImageLabel', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Image: pictures.get(p.UserId) ?? '' }, holder);
     corner(img, 22);
@@ -356,9 +415,24 @@ export function startLobby(): void {
   };
 
   // ---- bottom left: tip ---------------------------------------------------------------
-  const tipBox = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: UDim2.fromOffset(340, 40) }, root);
-  title(tipBox, { Text: 'TIP', Size: UDim2.fromOffset(34, 18), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
-  const tip = make('TextLabel', { BackgroundTransparency: 1, Font: BODY, TextColor3: C.cream, TextWrapped: true, TextSize: 15, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, Position: UDim2.fromOffset(0, 20), Size: UDim2.fromOffset(340, 40), Text: TIPS[math.random(0, TIPS.size() - 1)] }, tipBox);
+  // On a plate, so it reads over the bright barn floor (UI audit C12). What's new in the latest
+  // update takes turns with the tips here (C11).
+  const tipBox = plate(root, { AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: UDim2.fromOffset(340, 58) }, C.hay);
+  const tipHead = title(tipBox, { Text: 'TIP', Position: UDim2.fromOffset(18, 6), Size: UDim2.fromOffset(40, 18), TextSize: TYPE.small, TextScaled: false, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+  const tip = make('TextLabel', { BackgroundTransparency: 1, Font: BODY, TextColor3: C.light, TextWrapped: true, TextSize: TYPE.small + 1, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, Position: UDim2.fromOffset(18, 24), Size: new UDim2(1, -30, 0, 32), Text: '' }, tipBox);
+  tipHead.Size = UDim2.fromOffset(300, 18);
+  const latest = NEWS[0];
+  const notes: [string, string][] = [];
+  if (latest) for (const line of latest.lines) notes.push([`WHAT'S NEW · ${latest.version}`, line]);
+  for (const t of TIPS) notes.push(['TIP', t]);
+  let note = 0;
+  const showNote = () => {
+    const [head, line] = notes[note % notes.size()];
+    note++;
+    tipHead.Text = head;
+    tip.Text = line;
+  };
+  showNote();
 
   // ---- live state ------------------------------------------------------------------------
   const friendCache = new Map<number, boolean>();
@@ -372,14 +446,16 @@ export function startLobby(): void {
     const busy = (phase === 'live' || phase === 'countdown') && modeId !== undefined;
     const picked = PLAYLISTS.find((p) => p.id === player.GetAttribute('MyVote'));
     nextLine.Text = busy
-      ? `IN PROGRESS: ${MODES[modeId].name.upper()}${typeIs(farm, 'string') ? `  ·  ${farm}` : ''}  ·  ${count} PLAYING`
+      ? `IN PROGRESS: ${MODES[modeId].name.upper()}${typeIs(farm, 'string') ? `  ·  ${farm}` : ''}`
       : picked
-        ? `NEXT: ${picked.name.upper()}  ·  ${count} IN THIS BARN`
-        : `${count} IN THIS BARN`;
+        ? `NEXT: ${picked.name.upper()}`
+        : 'NO MODE PICKED YET';
+    countLine.Text = `${count} ${count === 1 ? 'PLAYER' : 'PLAYERS'} HERE`;
     const ready = picked !== undefined;
-    play.Text = ready ? 'PLAY' : 'PICK A MODE';
-    play.TextTransparency = ready ? 0 : 0.35;
-    auto.Text = ready ? '' : 'Choose what to play on the right, then press PLAY';
+    play.Text = ready ? 'PLAY' : '';
+    setDisabled(play, !ready);
+    playOff.Visible = !ready;
+    playHint.Visible = !ready;
     const counts = new Map<string, number>();
     for (const part of ((state.GetAttribute('votes') as string | undefined) ?? '').split(',')) {
       const [id, n] = part.split(':');
@@ -388,11 +464,12 @@ export function startLobby(): void {
     const mine = player.GetAttribute('MyVote');
     for (const [id, r] of rows) {
       const n = counts.get(id) ?? 0;
-      r.votes.Text = n > 0 ? `${n} ▲` : '';
+      r.votes.Text = n > 0 ? `${n} ${n === 1 ? 'VOTE' : 'VOTES'}` : '';
+      r.votes.BackgroundTransparency = n > 0 ? 0 : 1;
       const on = id === mine;
       r.edge.Transparency = on ? 0 : 1;
       r.check.Visible = on;
-      r.row.BackgroundColor3 = on ? C.hay : C.cream;
+      r.row.BackgroundColor3 = on ? C.secondary : C.pill;
     }
     // Only rebuild the faces when who's shown changes (UI audit B22).
     const shownNow: Player[] = [player];
@@ -429,7 +506,6 @@ export function startLobby(): void {
   slideIn(left, 'left');
   slideIn(right, 'right');
   slideIn(party, 'top');
-  popIn(logo);
 
   let closed = false;
   let tipAt = os.clock();
@@ -438,8 +514,11 @@ export function startLobby(): void {
     if (closed) return;
     // The full picker opens over the lobby on the same stage; the lobby steps aside for it.
     const covered = lobbyStatus.loadout;
-    gui.Enabled = !covered;
+    // The Locker and Settings draw over the lobby: its panels step aside rather than poke out
+    // round their edges (UI audit C21).
+    gui.Enabled = !covered && !lockerStatus.open && !settingsStatus.open;
     shadeGui.Enabled = !covered;
+    padHints.Visible = usingPad();
     if (!covered) {
       stage.setOpen(true);
       // The Locker may have the hero in its try-on window.
@@ -452,14 +531,14 @@ export function startLobby(): void {
       }
     }
     const d = ANIMALS[hero];
-    const shares = [d.walkSpeed / most.speed, d.jetEnergy / d.jetDrain / most.jet, d.health / most.health];
+    const shares = [d.health / most.health, d.walkSpeed / most.speed, d.jetEnergy / d.jetDrain / most.jet, toughness(hero) / most.tough];
     fills.forEach((f, i) => {
       const want = math.clamp(shares[i], 0.08, 1);
       f.Size = UDim2.fromScale(f.Size.X.Scale + (want - f.Size.X.Scale) * 0.15, 1);
     });
     if (os.clock() - tipAt > 7) {
       tipAt = os.clock();
-      tip.Text = TIPS[math.random(0, TIPS.size() - 1)];
+      showNote();
     }
     if (os.clock() > gleamAt) {
       gleamAt = os.clock() + 4;
@@ -471,10 +550,7 @@ export function startLobby(): void {
   const join = () => {
     // Nothing is picked for the player: PLAY waits for a mode.
     if (closed || !isPlaylistId(player.GetAttribute('MyVote'))) {
-      if (!closed) {
-        auto.Text = 'Pick a mode first';
-        popIn(nextCard);
-      }
+      if (!closed) popIn(nextCard);
       return;
     }
     closed = true;
