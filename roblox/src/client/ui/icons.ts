@@ -1,4 +1,4 @@
-import { ReplicatedStorage } from '@rbxts/services';
+import { ContentProvider, ReplicatedStorage } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import type { ModeId } from 'shared/modes';
 import { WEAPON_ART, WEAPON_SKINS, WEAPON_TINT, type WeaponId } from 'shared/weapons';
@@ -291,6 +291,25 @@ function weaponModel(id: WeaponId): Model | undefined {
   return m;
 }
 
+/**
+ * A still ViewportFrame draws once and doesn't notice a mesh or texture that finishes downloading
+ * later, which left a weapon badge blank now and then. Wait for the model's assets, then put it
+ * back in its viewport so it draws again.
+ */
+function redrawWhenLoaded(model: Model): void {
+  task.spawn(() => {
+    const parent = model.Parent;
+    pcall(() => ContentProvider.PreloadAsync([model]));
+    // Assets can still be settling while the game starts up: draw again a few times after.
+    for (const wait of [0, 1, 2, 4, 8]) {
+      if (wait > 0) task.wait(wait);
+      if (!parent || model.Parent !== parent) return;
+      model.Parent = undefined;
+      model.Parent = parent;
+    }
+  });
+}
+
 /** Run `fill` now, and again once the weapon models arrive if they haven't yet. */
 function whenWeapons(f: Frame, fill: () => void): void {
   fill();
@@ -308,7 +327,7 @@ function whenWeapons(f: Frame, fill: () => void): void {
  * turned a little toward you, lit warmly, with a glow behind it and a gloss across the top.
  * Weapons are long, so a wide card shows them far better than a circle.
  */
-export function weaponCard(id: WeaponId, width: number, height: number, parent?: Instance): Frame {
+export function weaponCard(id: WeaponId, width: number, height: number, parent?: Instance, popOut = true): Frame {
   const [light, deep] = tones(WEAPON_BACKDROP[id] ?? Color3.fromRGB(255, 214, 110));
   const f = make('Frame', { Name: 'WeaponCard', Size: UDim2.fromOffset(width, height), BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0 });
   corner(f, 14);
@@ -317,8 +336,9 @@ export function weaponCard(id: WeaponId, width: number, height: number, parent?:
   corner(glow, height);
   make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.6), new NumberSequenceKeypoint(1, 1)]), Rotation: 90 }, glow);
   // The gun stands above the name band and breaks out over the card's top edge, big and bold.
+  // (A small card in a grid keeps the gun inside it instead.)
   const vp = make('ViewportFrame', {
-    Size: new UDim2(1, -12, 1, 4), Position: UDim2.fromOffset(6, -24), BackgroundTransparency: 1, ZIndex: 7,
+    Size: popOut ? new UDim2(1, -12, 1, 4) : new UDim2(1, -10, 1, -18), Position: popOut ? UDim2.fromOffset(6, -24) : UDim2.fromOffset(5, 2), BackgroundTransparency: 1, ZIndex: 7,
     Ambient: Color3.fromRGB(215, 205, 195), LightColor: Color3.fromRGB(255, 248, 235),
   }, f);
   const sheen = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), Size: new UDim2(1, -12, 0.4, 0), Position: UDim2.fromOffset(6, 4), BorderSizePixel: 0 }, f);
@@ -328,6 +348,7 @@ export function weaponCard(id: WeaponId, width: number, height: number, parent?:
     vp.ClearAllChildren();
     const m = weaponModel(id) ?? glyphModel('crate');
     m.Parent = vp;
+    redrawWhenLoaded(m);
     const [cf, size] = m.GetBoundingBox();
     const cam = make('Camera', { FieldOfView: 20 }, vp);
     vp.CurrentCamera = cam;
@@ -336,7 +357,7 @@ export function weaponCard(id: WeaponId, width: number, height: number, parent?:
     // Fit every corner of the model into the view exactly, with a small margin.
     const look = CFrame.lookAt(dir, Vector3.zero);
     const tanV = math.tan(math.rad(cam.FieldOfView / 2));
-    const tanH = tanV * (vp.AbsoluteSize.X > 0 ? vp.AbsoluteSize.X / math.max(1, vp.AbsoluteSize.Y) : (width - 12) / (height + 4));
+    const tanH = tanV * (vp.AbsoluteSize.X > 0 ? vp.AbsoluteSize.X / math.max(1, vp.AbsoluteSize.Y) : (popOut ? (width - 12) / (height + 4) : (width - 10) / (height - 18)));
     let dist = 0;
     for (const sx of [-1, 1])
       for (const sy of [-1, 1])
@@ -361,7 +382,10 @@ export function weaponIcon(id: WeaponId, size: number, parent?: Instance, ring?:
     vp.ClearAllChildren();
     const m = weaponModel(id);
     // The barrel points along +Z: look from the side, a little from the front, so it points right.
-    if (m) frameModel(vp, m, math.rad(-90 + 28), 1.05);
+    if (m) {
+      frameModel(vp, m, math.rad(-90 + 28), 1.05);
+      redrawWhenLoaded(m);
+    }
     else frameModel(vp, glyphModel('crate'), math.rad(-25));
   });
   return f;
@@ -401,6 +425,7 @@ export function animalIcon(id: AnimalId, size: number, parent?: Instance, ring?:
       rig.step({ dt: 0.05, velocity: Vector3.zero, move: Move.Walk, grounded: true, aimYaw: 0, aimPitch: 0, rootYaw: 0, dead: false });
       mesh.CFrame = base.mul(CFrame.Angles(0, math.pi + math.rad(12), 0)).mul(rig.body);
     }
+    redrawWhenLoaded(body);
     // A close-up of the face (icon overhaul): the top of the head at the top of the badge, the
     // chin near the bottom, the camera level with the eyes.
     const top = base.Position.Y + h / 2;

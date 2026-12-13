@@ -4,6 +4,7 @@ import type { AnimalId } from 'shared/animals';
 import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon } from './icons';
+import { medallion } from './portrait';
 import { C, body, button, corner, isPhone, make, popIn, screen, sign, slideIn, teamColor, ticket, title } from './style';
 import { everyone, isAIId } from 'shared/roster';
 import { openReport } from '../ops';
@@ -240,9 +241,11 @@ export class EndScreen {
       const block = sign(podium, { AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, x + 5, 1, 0), Size: UDim2.fromOffset(150, h) }, 2);
       title(block, { Text: `${rank + 1}`, Position: UDim2.fromOffset(0, h - 56), Size: new UDim2(1, 0, 0, 46), TextColor3: rank === 0 ? C.hay : C.cream });
       if (!p) return;
-      const icon = animalIcon(animalOf(p), 72, podium, rank === 0 ? C.hay : C.cream);
-      icon.AnchorPoint = new Vector2(0.5, 1);
-      icon.Position = new UDim2(0, x + 80, 1, -h - 30);
+      // The top three as live portraits in medallions; the winner cheers.
+      const m = medallion(animalOf(p), rank === 0 ? 76 : 64, podium, rank === 0 ? C.hay : C.cream);
+      m.frame.AnchorPoint = new Vector2(0.5, 1);
+      m.frame.Position = new UDim2(0, x + 80, 1, -h - 30);
+      if (rank === 0) m.portrait?.pick(true);
       title(podium, { Text: p.DisplayName, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x + 80, 1, -h - 4), Size: UDim2.fromOffset(150, 24) });
       body(block, { Text: numAttr(p, 'Score') > 0 ? `${numAttr(p, 'Knockouts')} KO · ${numAttr(p, 'Score')} pts` : `${numAttr(p, 'Knockouts')} KO`, Position: UDim2.fromOffset(8, 10), Size: new UDim2(1, -16, 0, 20), TextColor3: C.cream });
       slideIn(block, 'bottom');

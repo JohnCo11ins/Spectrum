@@ -188,7 +188,8 @@ export class News {
     let n = 0;
     const word = (text: string, color: Color3) => title(row, { Text: text, TextColor3: color, TextStrokeTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: 17, LayoutOrder: n++ });
     if (attacker >= 0) {
-      // The attacker's name rides on their player card.
+      // The attacker's face on the ticket, then their name on their player card.
+      animalIcon(animalOfId(attacker), 24, row, colorOf(attacker)).LayoutOrder = n++;
       const card = playerById(attacker)?.GetAttribute('Cos_card');
       const chip = make('Frame', { BackgroundTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), LayoutOrder: n++ }, row);
       const bg = cardFrame(chip, typeIs(card, 'string') ? card : undefined, { Size: UDim2.fromScale(1, 1) });
@@ -196,9 +197,6 @@ export class News {
       const inner = make('Frame', { BackgroundTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), ZIndex: 3 }, chip);
       make('UIPadding', { PaddingLeft: new UDim(0, 3), PaddingRight: new UDim(0, 6) }, inner);
       make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 4), SortOrder: Enum.SortOrder.LayoutOrder }, inner);
-      const icon = animalIcon(animalOfId(attacker), 22, inner, colorOf(attacker));
-      icon.LayoutOrder = 1;
-      icon.ZIndex = 3;
       title(inner, { Text: nameOf(attacker), TextColor3: C.ink, TextStrokeTransparency: 0.2, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: 17, LayoutOrder: 2, ZIndex: 3 });
     }
     if (isWeaponId(weapon)) weaponIcon(weapon, 24, row, C.shadow).LayoutOrder = n++;
@@ -349,7 +347,7 @@ export class News {
         const on = id === chosen;
         (icon.FindFirstChildOfClass('UIStroke') as UIStroke).Color = on ? C.hay : C.shadow;
         (icon.FindFirstChildOfClass('UIStroke') as UIStroke).Thickness = on ? 4 : 2;
-        icon.BackgroundColor3 = on ? Color3.fromRGB(255, 232, 170) : C.cream;
+        (icon.FindFirstChildOfClass('UIScale') ?? make('UIScale', {}, icon)).Scale = on ? 1.12 : 1;
       }
     }
   }

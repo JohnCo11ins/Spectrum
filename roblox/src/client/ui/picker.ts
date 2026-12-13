@@ -4,7 +4,7 @@ import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
 import { DEFAULT_LOADOUT, WEAPONS, WEAPON_IDS, isWeaponId, weaponStatsLine, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
-import { animalIcon, weaponIcon } from './icons';
+import { animalIcon, weaponCard, weaponIcon } from './icons';
 import { C, DISPLAY, body, button, corner, glass, make, popIn, screen, slideIn, teamColor, title } from './style';
 
 /**
@@ -140,11 +140,12 @@ export class Picker {
       const col = i % 6;
       const row = math.floor(i / 6);
       const chip = make('TextButton', { BackgroundColor3: C.cream, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(250 + col * 123, 10 + row * 52), Size: UDim2.fromOffset(117, 48) }, strip);
-      corner(chip, 8);
       make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.shadow, Transparency: 0.6, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, chip);
-      const icon = weaponIcon(id, 40, chip);
-      icon.Position = UDim2.fromOffset(4, 4);
-      title(chip, { Text: WEAPONS[id].displayName, Position: UDim2.fromOffset(46, 8), Size: UDim2.fromOffset(66, 34), TextColor3: C.shadow, TextStrokeTransparency: 1, TextWrapped: true, Font: DISPLAY });
+      corner(chip, 14);
+      // Each weapon on a little card in its own colour, the name along its foot.
+      const card = weaponCard(id, 117, 48, chip, false);
+      card.ZIndex = 1;
+      title(chip, { Text: WEAPONS[id].displayName.upper(), AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 6, 1, -2), Size: new UDim2(1, -12, 0, 14), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 8 });
       chip.MouseEnter.Connect(() => (this.hovered = id));
       chip.MouseLeave.Connect(() => this.hovered === id && (this.hovered = undefined));
       chip.Activated.Connect(() => {
@@ -229,8 +230,10 @@ export class Picker {
       const slot = this.chosen.indexOf(id);
       chip.BackgroundColor3 = slot >= 0 ? Color3.fromRGB(255, 226, 140) : C.cream;
       const edge = chip.FindFirstChild('Edge') as UIStroke;
-      edge.Color = slot >= 0 ? C.hayDark : C.shadow;
-      edge.Transparency = slot >= 0 ? 0 : 0.6;
+      // Picked: a thick gold edge. The rest: a thin dark one.
+      edge.Color = slot >= 0 ? C.hay : C.shadow;
+      edge.Thickness = slot >= 0 ? 4 : 2;
+      edge.Transparency = slot >= 0 ? 0 : 0.5;
     }
     return true;
   }

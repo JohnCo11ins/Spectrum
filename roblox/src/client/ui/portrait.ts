@@ -2,7 +2,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { AnimalRig, Move } from 'shared/rig';
 import { corner, make, stroke } from './style';
-import { addCutout, HERO_BACKDROP } from './icons';
+import { addCutout, animalIcon, HERO_BACKDROP } from './icons';
 
 /**
  * A hero's portrait for the hero pickers (lobby and HERO & LOADOUT): a small live stage in a
@@ -159,4 +159,25 @@ export function heroPortrait(id: AnimalId, size: number, parent: Instance, ring?
       if (f.Parent) fill();
     });
   return handle;
+}
+
+/**
+ * A hero's face set in a round dark medallion with a coloured rim, for places where it floats over
+ * the world or a busy picture (the podium): the medallion is wide enough to hide the corners a 3D
+ * view can't clip. `live` makes it a moving portrait; otherwise a still close-up.
+ */
+export function medallion(id: AnimalId, size: number, parent: Instance, rim: Color3, live = true): { frame: Frame; portrait?: Portrait } {
+  const outer = math.ceil(size * 1.44);
+  const f = make('Frame', { Name: 'Medallion', Size: UDim2.fromOffset(outer, outer), BackgroundColor3: Color3.fromRGB(40, 30, 20), BorderSizePixel: 0 }, parent);
+  corner(f, outer);
+  stroke(f, rim, math.max(2, size / 24));
+  let portrait: Portrait | undefined;
+  let face: Frame;
+  if (live) {
+    portrait = heroPortrait(id, size, f);
+    face = portrait.frame;
+  } else face = animalIcon(id, size, f);
+  face.AnchorPoint = new Vector2(0.5, 0.5);
+  face.Position = UDim2.fromScale(0.5, 0.5);
+  return { frame: f, portrait };
 }
