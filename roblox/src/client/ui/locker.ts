@@ -155,13 +155,13 @@ function popups(canvas: Frame): void {
     const t = ticket(stack, { Size: UDim2.fromOffset(340, 64), LayoutOrder: order++ }, accent);
     const x = it ? 78 : 22;
     if (it) {
-      const pic = make('Frame', { BackgroundColor3: Color3.fromRGB(236, 222, 196), Size: UDim2.fromOffset(48, 48), Position: UDim2.fromOffset(22, 8) }, t);
+      const pic = make('Frame', { BackgroundColor3: Color3.fromRGB(84, 58, 38), Size: UDim2.fromOffset(48, 48), Position: UDim2.fromOffset(22, 8) }, t);
       corner(pic, 8);
       rarityFrame(pic, it.rarity);
       itemIcon(pic, it, 48);
     }
     title(t, { Text: head, TextXAlignment: Enum.TextXAlignment.Left, Size: new UDim2(1, -x - 10, 0, 26), Position: UDim2.fromOffset(x, 6), TextColor3: accent, TextStrokeTransparency: 1 });
-    body(t, { Text: line, TextXAlignment: Enum.TextXAlignment.Left, Size: new UDim2(1, -x - 10, 0, 22), Position: UDim2.fromOffset(x, 34) });
+    body(t, { Text: line, TextXAlignment: Enum.TextXAlignment.Left, Size: new UDim2(1, -x - 10, 0, 22), Position: UDim2.fromOffset(x, 34), TextColor3: C.cream });
     popIn(t);
     task.delay(4.5, () => {
       tween(t, MOTION.FADE, { BackgroundTransparency: 1 });
@@ -169,6 +169,7 @@ function popups(canvas: Frame): void {
         if (d.IsA('TextLabel')) tween(d, MOTION.FADE, { TextTransparency: 1 });
         else if (d.IsA('Frame')) tween(d, MOTION.FADE, { BackgroundTransparency: 1 });
         else if (d.IsA('UIStroke')) tween(d, MOTION.FADE, { Transparency: 1 });
+        else if (d.IsA('ImageLabel') || d.IsA('ViewportFrame')) tween(d, MOTION.FADE, { ImageTransparency: 1 });
       }
       task.delay(0.25, () => t.Destroy());
     });
@@ -289,13 +290,13 @@ function challengeList(parent: Frame, v: ProfileView): void {
   });
   const row = (c: ProfileView['challenges'][number], y: number) => {
     const t = ticket(parent, { Size: new UDim2(1, -20, 0, 70), Position: UDim2.fromOffset(10, y) }, c.done ? C.good : C.barn);
-    title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.shadow, TextStrokeTransparency: 1, Size: new UDim2(1, -200, 0, 28), Position: UDim2.fromOffset(28, 6) });
-    const bar = make('Frame', { BackgroundColor3: C.creamDark, BorderSizePixel: 0, Size: new UDim2(1, -200, 0, 18), Position: UDim2.fromOffset(28, 42) }, t);
+    title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.ink, TextStrokeTransparency: 1, Size: new UDim2(1, -200, 0, 28), Position: UDim2.fromOffset(28, 6) });
+    const bar = make('Frame', { BackgroundColor3: Color3.fromRGB(16, 10, 6), BackgroundTransparency: 0.2, BorderSizePixel: 0, Size: new UDim2(1, -200, 0, 18), Position: UDim2.fromOffset(28, 42) }, t);
     corner(bar, 9);
     const fill = make('Frame', { BackgroundColor3: c.done ? C.good : C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(math.clamp(c.progress / math.max(c.goal, 1), 0, 1), 1) }, bar);
     corner(fill, 9);
-    body(t, { Text: c.done ? 'Done!' : `${math.floor(c.progress)} / ${c.goal}`, Size: UDim2.fromOffset(120, 22), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 40) });
-    title(t, { Text: `+${c.xp} XP`, Size: UDim2.fromOffset(120, 28), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 6), TextColor3: C.barn, TextStrokeTransparency: 1 });
+    body(t, { Text: c.done ? 'Done!' : `${math.floor(c.progress)} / ${c.goal}`, Size: UDim2.fromOffset(120, 22), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 40), TextColor3: C.cream });
+    title(t, { Text: `+${c.xp} XP`, Size: UDim2.fromOffset(120, 28), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 6), TextColor3: C.hay, TextStrokeTransparency: 1 });
   };
   v.challenges.forEach((c, i) => row(c, 64 + i * 78));
   // This week's (item 23): bigger goals for anyone who can't play every day.

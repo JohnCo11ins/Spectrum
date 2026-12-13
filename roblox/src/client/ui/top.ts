@@ -3,7 +3,7 @@ import { matchState } from 'shared/net';
 import { clockText, toCanvas, type HudContext } from './context';
 import { glyphIcon, modeIcon } from './icons';
 import { REQUIRE_OWN_EGG } from 'shared/flag';
-import { C, corner, make, sign, stroke, teamColor, ticket, title } from './style';
+import { C, corner, make, sign, stroke, teamColor, plate, title } from './style';
 import { everyone } from 'shared/roster';
 
 /**
@@ -333,14 +333,13 @@ export class Compass {
   private static readonly SPAN = 160;
 
   constructor(canvas: Frame) {
-    this.strip = ticket(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 100), Size: UDim2.fromOffset(Compass.WIDTH, 26), BackgroundTransparency: 0.15, ClipsDescendants: true });
-    (this.strip.FindFirstChild('Stub') as Frame).Visible = false;
+    this.strip = plate(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 100), Size: UDim2.fromOffset(Compass.WIDTH, 26), BackgroundTransparency: 0.15, ClipsDescendants: true }, undefined);
     ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].forEach((name, i) => {
-      const l = title(this.strip, { AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(28, i % 2 === 0 ? 20 : 14), TextColor3: i === 0 ? C.barn : C.shadow, TextStrokeTransparency: 1, Text: name });
+      const l = title(this.strip, { AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(28, i % 2 === 0 ? 20 : 14), TextColor3: i === 0 ? C.hay : C.cream, TextStrokeTransparency: 1, Text: name });
       l.SetAttribute('Heading', i * 45);
       this.ticks.push(l);
     });
-    make('Frame', { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0), Size: new UDim2(0, 2, 0, 6), BackgroundColor3: C.barn, BorderSizePixel: 0 }, this.strip);
+    make('Frame', { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0), Size: new UDim2(0, 2, 0, 6), BackgroundColor3: C.hay, BorderSizePixel: 0 }, this.strip);
   }
 
   private place(g: GuiObject, heading: number, camHeading: number): void {

@@ -116,6 +116,9 @@ export function startHud(): void {
       coach.update(ctx);
       feedback.step(dt, weaponStatus.current, ctx.alive);
     }
+    // With the HUD off (lobby, hero picker, end screen) the crosshair and its jet fuel bar go too:
+    // they live on their own layer, which used to stay up over the hero on the stage.
+    else feedback.step(dt, weaponStatus.current, false);
     scoreboard.step(ctx);
 
     let msg = '';

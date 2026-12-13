@@ -60,9 +60,9 @@ export function storeTab(parent: Frame, v: ProfileView): void {
   let order = 0;
   const card = (name: string, blurb: string, contents: string) => {
     const t = ticket(list, { Size: new UDim2(1, -20, 0, 96), LayoutOrder: order++ }, C.hayDark);
-    title(t, { Text: name, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.shadow, TextStrokeTransparency: 1, Size: new UDim2(1, -230, 0, 28), Position: UDim2.fromOffset(28, 6) });
-    body(t, { Text: blurb, TextWrapped: true, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.woodDark, Size: new UDim2(1, -230, 0, 34), Position: UDim2.fromOffset(28, 34) });
-    body(t, { Text: contents, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.barn, TextSize: 14, Size: new UDim2(1, -230, 0, 18), Position: UDim2.fromOffset(28, 70) });
+    title(t, { Text: name, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay, TextStrokeTransparency: 1, Size: new UDim2(1, -230, 0, 28), Position: UDim2.fromOffset(28, 6) });
+    body(t, { Text: blurb, TextWrapped: true, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.cream, Size: new UDim2(1, -230, 0, 34), Position: UDim2.fromOffset(28, 34) });
+    body(t, { Text: contents, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.creamDark, TextSize: 14, Size: new UDim2(1, -230, 0, 18), Position: UDim2.fromOffset(28, 70) });
     return t;
   };
   const names = (ids: string[]) => ids.map((id) => item(id)?.name ?? id).join(', ');

@@ -47,6 +47,10 @@ export const C = {
   sky: Color3.fromRGB(110, 180, 235),
 };
 
+/** The house panel's warm dark glass, top to bottom (see plate()). */
+const PLATE_TOP = Color3.fromRGB(62, 40, 27);
+const PLATE_BOTTOM = Color3.fromRGB(30, 19, 12);
+
 /** Timings (seconds) and easing for every UI movement. */
 export const MOTION = {
   SLIDE: new TweenInfo(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
@@ -141,23 +145,117 @@ export function sign(parent: Instance, props: Props<Frame>, planks = 3): Frame {
   return f;
 }
 
-/** A fair ticket: cream with notched round ends and a dashed tear line. */
-export function ticket(parent: Instance, props: Props<Frame>, accent = C.barn): Frame {
-  const f = make('Frame', { BackgroundColor3: C.cream, BorderSizePixel: 0, ...props }, parent);
-  corner(f, 6);
-  stroke(f, C.shadow, 1.5, 0.4);
-  for (const x of [0, 1]) {
-    const notch = make('Frame', {
-      Name: 'Notch', BackgroundColor3: C.shadow, BackgroundTransparency: 0.55, BorderSizePixel: 0,
-      AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(x, 0, 0.5, 0), Size: new UDim2(0, 10, 0, 10), ZIndex: f.ZIndex + 1,
-    }, f);
-    corner(notch, 5);
-  }
+/**
+ * The house panel (UI overhaul): dark warm glass with a thin gold rim, a faint
+ * highlight along its top edge and a glowing accent bar down its left side. Every small panel in
+ * matches, menus and events is one of these, so nothing is a white box. Text on it is cream or
+ * gold (`C.ink`, `C.hay`), never dark.
+ */
+export function plate(parent: Instance, props: Props<Frame>, accent: Color3 | undefined = C.hay): Frame {
+  const f = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.06, BorderSizePixel: 0, ...props }, parent);
+  corner(f, 12);
+  make('UIGradient', { Color: new ColorSequence(PLATE_TOP, PLATE_BOTTOM), Rotation: 90 }, f);
+  const rim = stroke(f, C.hay, 1.5, 0.55);
+  rim.Name = 'Rim';
   make('Frame', {
-    Name: 'Stub', BackgroundColor3: accent, BorderSizePixel: 0, Size: new UDim2(0, 6, 1, -8),
-    Position: new UDim2(0, 9, 0, 4), ZIndex: f.ZIndex + 1,
+    Name: 'Gloss', BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.88, BorderSizePixel: 0,
+    Size: new UDim2(1, -16, 0, 1), Position: UDim2.fromOffset(8, 1), ZIndex: f.ZIndex + 1,
   }, f);
+  if (accent) {
+    const bar = make('Frame', {
+      Name: 'Stub', BackgroundColor3: accent, BorderSizePixel: 0, Size: new UDim2(0, 4, 1, -12),
+      Position: new UDim2(0, 6, 0, 6), ZIndex: f.ZIndex + 1,
+    }, f);
+    corner(bar, 2);
+    // Its glow, spilling a little onto the panel.
+    const glow = make('Frame', {
+      Name: 'Glow', BackgroundColor3: accent, BackgroundTransparency: 0.6, BorderSizePixel: 0, Size: new UDim2(0, 40, 1, -6),
+      Position: new UDim2(0, 4, 0, 3), ZIndex: f.ZIndex,
+    }, f);
+    corner(glow, 10);
+    make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.2), new NumberSequenceKeypoint(1, 1)]) }, glow);
+  }
   return f;
+}
+
+/** The old name for a plate, kept for the many panels built with it. */
+export function ticket(parent: Instance, props: Props<Frame>, accent = C.hay): Frame {
+  return plate(parent, props, accent);
+}
+
+/**
+ * A gold ribbon for the biggest titles (a win, a level up): a bright gold bar with dark lettering, a cream rim and a gleam that sweeps across it now and then.
+ */
+export function ribbon(parent: Instance, props: Props<Frame>, text: string): Frame {
+  const f = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, ...props }, parent);
+  corner(f, 14);
+  make('UIGradient', { Color: new ColorSequence([new ColorSequenceKeypoint(0, Color3.fromRGB(255, 236, 150)), new ColorSequenceKeypoint(0.5, Color3.fromRGB(255, 200, 70)), new ColorSequenceKeypoint(1, Color3.fromRGB(226, 140, 30))]), Rotation: 90 }, f);
+  stroke(f, C.cream, 3, 0);
+  title(f, { Text: text, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.52), Size: new UDim2(1, -60, 0.72, 0), TextColor3: Color3.fromRGB(70, 34, 14), TextStrokeColor3: Color3.fromRGB(255, 240, 190), TextStrokeTransparency: 0.2, ZIndex: f.ZIndex + 2 });
+  // The gleam: a slanted white band that crosses every few seconds.
+  const clip = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ClipsDescendants: true, ZIndex: f.ZIndex + 1 }, f);
+  const gleam = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.55, BorderSizePixel: 0, Size: new UDim2(0, 46, 1.6, 0), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(-0.2, 0, 0.5, 0), Rotation: 18, ZIndex: f.ZIndex + 1 }, clip);
+  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.2), new NumberSequenceKeypoint(1, 1)]) }, gleam);
+  task.spawn(() => {
+    while (gleam.Parent) {
+      gleam.Position = new UDim2(-0.2, 0, 0.5, 0);
+      tween(gleam, new TweenInfo(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), { Position: new UDim2(1.2, 0, 0.5, 0) });
+      task.wait(3.2);
+    }
+  });
+  return f;
+}
+
+/** Slowly turning rays of warm light behind something worth celebrating. */
+export function sunburst(parent: Instance, props: Props<Frame>, color = C.hay, rays = 14): Frame {
+  const f = make('Frame', { BackgroundTransparency: 1, ...props }, parent);
+  for (let i = 0; i < rays; i++) {
+    // A frame turns about its own middle, so each ray sits in the top half of a full-size holder.
+    const arm = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Rotation: (360 / rays) * i, ZIndex: f.ZIndex }, f);
+    const r = make('Frame', {
+      BackgroundColor3: color, BackgroundTransparency: 0.55, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0),
+      Position: UDim2.fromScale(0.5, 0), Size: new UDim2(0.07, 0, 0.5, 0), ZIndex: f.ZIndex,
+    }, arm);
+    make('UIGradient', { Rotation: 90, Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.6, 0.6), new NumberSequenceKeypoint(1, 0.4)]) }, r);
+  }
+  // A soft glow in the middle.
+  const core = make('Frame', { BackgroundColor3: color, BackgroundTransparency: 0.35, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(0.45, 0.45), ZIndex: f.ZIndex }, f);
+  corner(core, 9999);
+  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.3), new NumberSequenceKeypoint(1, 1)]) }, core);
+  task.spawn(() => {
+    // Each ray pivots on the centre: turn the whole thing.
+    let a = 0;
+    while (f.Parent) {
+      a += task.wait() * 8;
+      f.Rotation = a % 360;
+    }
+  });
+  return f;
+}
+
+const CONFETTI = [Color3.fromRGB(255, 214, 90), Color3.fromRGB(235, 92, 64), Color3.fromRGB(110, 180, 235), Color3.fromRGB(120, 210, 90), Color3.fromRGB(255, 150, 200), Color3.fromRGB(255, 250, 240)];
+
+/** A burst of confetti that flutters down over `parent` for `seconds`. */
+export function confetti(parent: GuiObject, count = 60, seconds = 6): void {
+  for (let i = 0; i < count; i++) {
+    const delay = math.random() * seconds * 0.6;
+    task.delay(delay, () => {
+      if (!parent.Parent) return;
+      const w = math.random(6, 12);
+      const bit = make('Frame', {
+        BackgroundColor3: CONFETTI[math.random(0, CONFETTI.size() - 1)], BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5),
+        Position: new UDim2(math.random(), 0, 0, -20), Size: UDim2.fromOffset(w, w * (0.4 + math.random() * 0.4)),
+        Rotation: math.random(0, 360), ZIndex: 40,
+      }, parent);
+      corner(bit, 2);
+      const fall = 2.5 + math.random() * 2;
+      const drift = (math.random() - 0.5) * 0.25;
+      tween(bit, new TweenInfo(fall, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {
+        Position: new UDim2(bit.Position.X.Scale + drift, 0, 1, 30), Rotation: bit.Rotation + math.random(-540, 540),
+      });
+      task.delay(fall, () => bit.Destroy());
+    });
+  }
 }
 
 /** A seed packet: a tall cream card with a coloured band across the top. */

@@ -3,9 +3,9 @@ import { matchState, remote } from 'shared/net';
 import type { AnimalId } from 'shared/animals';
 import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
-import { animalIcon, glyphIcon } from './icons';
+import { animalIcon, glyphIcon, setSurround } from './icons';
 import { medallion } from './portrait';
-import { C, body, button, corner, isPhone, make, popIn, screen, sign, slideIn, teamColor, ticket, title } from './style';
+import { C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sign, slideIn, stroke, sunburst, teamColor, title, tween } from './style';
 import { everyone, isAIId } from 'shared/roster';
 import { openReport } from '../ops';
 
@@ -116,8 +116,9 @@ export class Scoreboard {
       let row = this.rows.get(key);
       if (!row) {
         const me = p === player;
-        row = make('Frame', { Name: key, BackgroundColor3: me ? Color3.fromRGB(255, 226, 140) : C.cream, BackgroundTransparency: me ? 0 : 0.1, Size: new UDim2(1, -10, 0, 40), BorderSizePixel: 0 }, this.list);
-        corner(row, 8);
+        row = make('Frame', { Name: key, BackgroundColor3: me ? Color3.fromRGB(96, 66, 24) : Color3.fromRGB(46, 30, 20), BackgroundTransparency: 0.1, Size: new UDim2(1, -10, 0, 40), BorderSizePixel: 0 }, this.list);
+        corner(row, 10);
+        stroke(row, C.hay, me ? 2 : 1, me ? 0 : 0.7);
         make('Frame', { BackgroundColor3: teams ? teamColor(team) : C.wood, BorderSizePixel: 0, Size: new UDim2(0, 6, 1, -8), Position: UDim2.fromOffset(4, 4) }, row);
         const pic = make('ImageLabel', { Name: 'Avatar', BackgroundColor3: C.creamDark, Position: UDim2.fromOffset(14, 4), Size: UDim2.fromOffset(32, 32) }, row);
         corner(pic, 16);
@@ -131,7 +132,7 @@ export class Scoreboard {
         title(row, { Text: `${p.GetAttribute('VIP') === true ? '★ ' : ''}${p.DisplayName}`, Position: UDim2.fromOffset(94, 9), Size: UDim2.fromOffset(222, 22), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
         body(row, { Name: 'Down', Text: 'down', Position: UDim2.fromOffset(328, 12), Size: UDim2.fromOffset(60, 16), TextColor3: C.bad });
         for (const [name, x] of [['KO', 392], ['Assists', 434], ['Falls', 500], ['Score', 556], ['Ping', 616]] as const)
-          title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(54, 24), TextColor3: C.shadow, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
+          title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(54, 24), TextColor3: C.ink, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
         // Report or block another real player (launch phase 9, item 179).
         if (!me && p.GetAttribute('AI') !== true) {
           const flag = button(row, { Text: '⚑', Position: UDim2.fromOffset(634, 8), Size: UDim2.fromOffset(24, 24), TextSize: 14, ZIndex: 4 }, C.creamDark);
@@ -149,7 +150,7 @@ export class Scoreboard {
       const ping = p.GetAttribute('Ping');
       const pingLabel = row.FindFirstChild('Ping') as TextLabel;
       pingLabel.Text = p.GetAttribute('AI') === true ? '-' : typeIs(ping, 'number') ? `${ping}` : '...';
-      pingLabel.TextColor3 = typeIs(ping, 'number') && ping > 200 ? C.bad : C.shadow;
+      pingLabel.TextColor3 = typeIs(ping, 'number') && ping > 200 ? C.bad : C.ink;
     });
     for (const [key, row] of this.rows) {
       if (keep.has(key)) continue;
@@ -158,6 +159,12 @@ export class Scoreboard {
     }
   }
 }
+
+/** The victory screen's podium column and side panel widths, in design pixels. */
+const COL = 190;
+const SIDE_W = 300;
+/** The middle of a house plate's dark glass, behind round badges on it. */
+const PLATE_MID = Color3.fromRGB(46, 30, 20);
 
 export class EndScreen {
   private readonly root: Frame;
@@ -182,8 +189,8 @@ export class EndScreen {
 
   /** Your own match (launch phase 4, item 147): knockouts, assists, damage, accuracy and XP. */
   private yourMatch(): void {
-    const t = ticket(this.root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 104), Size: UDim2.fromOffset(330, 190) }, C.hay);
-    title(t, { Text: 'YOUR MATCH', Position: UDim2.fromOffset(24, 8), Size: UDim2.fromOffset(280, 24), TextColor3: C.barn, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
+    const t = plate(this.root, { AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -106), Size: UDim2.fromOffset(SIDE_W, 186), ZIndex: 5 }, C.hay);
+    title(t, { Text: 'YOUR MATCH', Position: UDim2.fromOffset(22, 10), Size: UDim2.fromOffset(SIDE_W - 40, 22), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
     const shots = numAttr(player, 'Shots');
     const accuracy = shots > 0 ? `${math.floor((numAttr(player, 'ShotsHit') / shots) * 100 + 0.5)}%` : '-';
     const cells: [string, string][] = [
@@ -194,66 +201,112 @@ export class EndScreen {
       ['FALLS', `${numAttr(player, 'Deaths')}`],
       ['XP', this.xp !== undefined ? `+${this.xp}` : '...'],
     ];
+    const cw = (SIDE_W - 36) / 3;
     cells.forEach(([name, value], i) => {
-      const x = 24 + (i % 3) * 98;
-      const y = 40 + math.floor(i / 3) * 72;
-      const v = title(t, { Text: value, Position: UDim2.fromOffset(x, y), Size: UDim2.fromOffset(92, 36), TextColor3: C.shadow, TextStrokeTransparency: 1 });
-      body(t, { Text: name, Position: UDim2.fromOffset(x, y + 36), Size: UDim2.fromOffset(92, 18), TextColor3: C.barn });
+      const x = 22 + (i % 3) * cw;
+      const y = 40 + math.floor(i / 3) * 70;
+      const v = title(t, { Text: value, Position: UDim2.fromOffset(x, y), Size: UDim2.fromOffset(cw - 6, 36), TextColor3: name === 'XP' ? C.hay : C.ink, ZIndex: 6 });
+      body(t, { Text: name, Position: UDim2.fromOffset(x, y + 36), Size: UDim2.fromOffset(cw - 6, 16), TextColor3: C.creamDark, ZIndex: 6 });
       if (name === 'XP') this.xpLabel = v;
     });
-    task.delay(0.2, () => t.Parent && slideIn(t, 'right'));
+    task.delay(0.5, () => t.Parent && slideIn(t, 'right'));
 
     // Play again (item 148): everyone here plays the next match together; when they've all
     // pressed it, it starts sooner.
-    const again = button(this.root, { Text: 'PLAY AGAIN', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 304), Size: UDim2.fromOffset(330, 54) }, C.hay);
+    const again = button(this.root, { Text: 'PLAY AGAIN', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -40), Size: UDim2.fromOffset(SIDE_W, 58), ZIndex: 5 }, C.hay);
+    make('UIGradient', { Color: new ColorSequence(Color3.fromRGB(255, 236, 150), Color3.fromRGB(240, 170, 50)), Rotation: 90 }, again);
     again.Activated.Connect(() => {
       remote('Ready').FireServer();
       again.Text = 'READY!';
       again.BackgroundColor3 = C.good;
       popIn(again);
     });
+    task.delay(0.7, () => again.Parent && slideIn(again, 'right'));
     this.againButton = again;
-    this.nextLabel = body(this.root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 362), Size: UDim2.fromOffset(330, 20), TextColor3: C.cream });
+    this.nextLabel = body(this.root, { AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -14), Size: UDim2.fromOffset(SIDE_W, 20), TextColor3: C.cream, ZIndex: 5 });
   }
 
+  /**
+   * The victory screen (UI overhaul): a celebration. Warm light rays turn behind the winner, a
+   * gold ribbon names them, confetti falls, and the top three rise on gold, silver and bronze
+   * pedestals as live portraits that cheer and pull their emotes. Your match and the awards sit
+   * either side on the house's dark plates, and everything is centred on the screen.
+   */
   private build(): void {
     this.root.ClearAllChildren();
     this.xpLabel = undefined;
     this.nextLabel = undefined;
     this.againButton = undefined;
-    if (player.GetAttribute('InLobby') !== true && player.GetAttribute('Spectating') !== true) this.yourMatch();
-    const winner = (state.GetAttribute('winner') as string | undefined) ?? '';
-    const banner = ticket(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 20), Size: UDim2.fromOffset(620, 70) }, C.hay);
-    const crown = glyphIcon('crown', 56, banner, C.shadow);
-    crown.Position = UDim2.fromOffset(24, 7);
-    title(banner, { Text: winner.upper(), Position: UDim2.fromOffset(90, 10), Size: new UDim2(1, -110, 1, -20), TextColor3: C.shadow, TextStrokeTransparency: 1 });
-    popIn(banner);
+    // A warm wash over the world, darker at the foot so the podium stands out.
+    const wash = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), ZIndex: 0 }, this.root);
+    make('UIGradient', {
+      Rotation: 90,
+      Color: new ColorSequence(Color3.fromRGB(120, 60, 20), Color3.fromRGB(30, 14, 8)),
+      Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.75), new NumberSequenceKeypoint(0.55, 0.6), new NumberSequenceKeypoint(1, 0.2)]),
+    }, wash);
+    sunburst(this.root, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 1, -300), Size: UDim2.fromOffset(900, 900), ZIndex: 1 }, C.hay, 16);
 
-    // Podium: second, first, third.
+    const winner = (state.GetAttribute('winner') as string | undefined) ?? '';
     const top = ranked();
-    const podium = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, -150, 1, -20), Size: UDim2.fromOffset(480, 250) }, this.root);
-    const heights = [150, 200, 110];
+    const mine = top[0] === player;
+    title(this.root, { Text: mine ? 'VICTORY!' : 'MATCH OVER', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 14), Size: UDim2.fromOffset(300, 26), TextColor3: C.hay, ZIndex: 5 });
+    const banner = ribbon(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 44), Size: UDim2.fromOffset(600, 78), ZIndex: 5 }, winner.upper());
+    popIn(banner);
+    confetti(this.root, 70, 5);
+    task.delay(3, () => this.root.Visible && confetti(this.root, 40, 4));
+
+    // Podium in the middle: second, first, third.
+    const podium = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -18), Size: UDim2.fromOffset(COL * 3, 440), ZIndex: 3 }, this.root);
+    const heights = [140, 190, 105];
     const order = [1, 0, 2];
+    const METAL: [Color3, Color3][] = [
+      [Color3.fromRGB(255, 232, 130), Color3.fromRGB(214, 146, 30)],
+      [Color3.fromRGB(240, 244, 250), Color3.fromRGB(150, 162, 182)],
+      [Color3.fromRGB(240, 176, 120), Color3.fromRGB(160, 92, 46)],
+    ];
     order.forEach((rank, col) => {
       const p = top[rank];
-      const x = col * 160;
+      const x = col * COL + COL / 2;
       const h = heights[col];
-      const block = sign(podium, { AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, x + 5, 1, 0), Size: UDim2.fromOffset(150, h) }, 2);
-      title(block, { Text: `${rank + 1}`, Position: UDim2.fromOffset(0, h - 56), Size: new UDim2(1, 0, 0, 46), TextColor3: rank === 0 ? C.hay : C.cream });
+      const [hi, lo] = METAL[rank];
+      // The pedestal rises from the floor, third first and the winner last.
+      const block = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, 0), Size: UDim2.fromOffset(COL - 14, 0), ZIndex: 4 }, podium);
+      corner(block, 14);
+      make('UIGradient', { Color: new ColorSequence(hi, lo), Rotation: 90 }, block);
+      stroke(block, C.cream, 3, 0.1);
+      const gloss = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.7, BorderSizePixel: 0, Size: new UDim2(1, -16, 0, 10), Position: UDim2.fromOffset(8, 6), ZIndex: 5 }, block);
+      corner(gloss, 5);
+      title(block, { Text: `${rank + 1}`, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -8), Size: UDim2.fromOffset(80, math.min(76, h - 44)), TextColor3: C.ink, TextStrokeColor3: lo.Lerp(new Color3(0, 0, 0), 0.5), TextStrokeTransparency: 0, ZIndex: 6 });
+      task.delay(rank === 2 ? 0.2 : rank === 1 ? 0.45 : 0.7, () => tween(block, new TweenInfo(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size: UDim2.fromOffset(COL - 14, h) }));
       if (!p) return;
-      // The top three as live portraits in medallions; the winner cheers.
-      const m = medallion(animalOf(p), rank === 0 ? 76 : 64, podium, rank === 0 ? C.hay : C.cream);
+      // The score on a dark pill at the pedestal's top.
+      const score = numAttr(p, 'Score') > 0 ? `${numAttr(p, 'Knockouts')} KO · ${numAttr(p, 'Score')} pts` : `${numAttr(p, 'Knockouts')} KO`;
+      const pill = plate(block, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 20), Size: UDim2.fromOffset(COL - 40, 26), ZIndex: 6 }, undefined);
+      body(pill, { Text: score, Size: new UDim2(1, -12, 1, -6), Position: UDim2.fromOffset(6, 3), TextColor3: C.ink, ZIndex: 7 });
+      // The animal as a live portrait in a medallion, its name beneath.
+      const size = rank === 0 ? 124 : 96;
+      const m = medallion(animalOf(p), size, podium, rank === 0 ? C.hay : hi);
       m.frame.AnchorPoint = new Vector2(0.5, 1);
-      m.frame.Position = new UDim2(0, x + 80, 1, -h - 30);
-      if (rank === 0) m.portrait?.pick(true);
-      title(podium, { Text: p.DisplayName, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x + 80, 1, -h - 4), Size: UDim2.fromOffset(150, 24) });
-      body(block, { Text: numAttr(p, 'Score') > 0 ? `${numAttr(p, 'Knockouts')} KO · ${numAttr(p, 'Score')} pts` : `${numAttr(p, 'Knockouts')} KO`, Position: UDim2.fromOffset(8, 10), Size: new UDim2(1, -16, 0, 20), TextColor3: C.cream });
-      slideIn(block, 'bottom');
+      m.frame.Position = new UDim2(0, x, 1, -h - 34);
+      m.frame.ZIndex = 5;
+      m.frame.Visible = false;
+      title(podium, { Text: p.DisplayName, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), TextColor3: rank === 0 ? C.hay : C.ink, ZIndex: 6 });
+      task.delay(rank === 2 ? 0.6 : rank === 1 ? 0.85 : 1.15, () => {
+        if (!m.frame.Parent) return;
+        m.frame.Visible = true;
+        popIn(m.frame);
+        // The winner cheers; second and third wave or laugh.
+        if (rank === 0) m.portrait?.pick(true);
+        else m.portrait?.emote(rank === 1 ? 'em_wave' : 'em_laugh');
+      });
     });
 
-    // Awards on the right.
-    const awards = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -20), Size: UDim2.fromOffset(330, 260) }, this.root);
-    make('UIListLayout', { Padding: new UDim(0, 8), VerticalAlignment: Enum.VerticalAlignment.Bottom }, awards);
+    if (player.GetAttribute('InLobby') !== true && player.GetAttribute('Spectating') !== true) this.yourMatch();
+
+    // Awards on the left, on the house's plates.
+    const awards = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 20, 1, -40), Size: UDim2.fromOffset(SIDE_W, 260), ZIndex: 5 }, this.root);
+    make('UIListLayout', { Padding: new UDim(0, 10), SortOrder: Enum.SortOrder.LayoutOrder, VerticalAlignment: Enum.VerticalAlignment.Bottom }, awards);
+    title(awards, { Text: 'AWARDS', Size: UDim2.fromOffset(SIDE_W, 22), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, LayoutOrder: -1, ZIndex: 5 });
     const best = (key: string): [Player | undefined, number] => {
       let who: Player | undefined;
       let n = 0;
@@ -267,13 +320,21 @@ export class EndScreen {
     ];
     AWARDS.forEach(([name, key, unit, glyph], i) => {
       const [who, n] = best(key);
-      const t = ticket(awards, { Size: UDim2.fromOffset(330, 66), LayoutOrder: i }, C.barn);
-      const ic = glyphIcon(glyph, 48, t, C.shadow);
-      ic.Position = UDim2.fromOffset(22, 9);
-      title(t, { Text: name, Position: UDim2.fromOffset(80, 6), Size: UDim2.fromOffset(240, 20), TextColor3: C.barn, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
-      body(t, { Text: who ? `${who.DisplayName}  ·  ${n} ${unit}` : 'Nobody this time', Position: UDim2.fromOffset(80, 30), Size: UDim2.fromOffset(240, 24), TextXAlignment: Enum.TextXAlignment.Left });
-      task.delay(0.3 + i * 0.25, () => t.Parent && slideIn(t, 'right'));
+      const t = plate(awards, { Size: UDim2.fromOffset(SIDE_W, 64), LayoutOrder: i, ZIndex: 5 }, C.hay);
+      const ic = glyphIcon(glyph, 46, t, C.hay);
+      ic.Position = UDim2.fromOffset(18, 9);
+      ic.ZIndex = 6;
+      setSurround(ic, PLATE_MID);
+      title(t, { Text: name, Position: UDim2.fromOffset(76, 8), Size: UDim2.fromOffset(SIDE_W - 90, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
+      body(t, { Text: who ? `${who.DisplayName}  ·  ${n} ${unit}` : 'Nobody this time', Position: UDim2.fromOffset(76, 32), Size: UDim2.fromOffset(SIDE_W - 90, 22), TextColor3: C.ink, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
+      task.delay(0.5 + i * 0.2, () => t.Parent && slideIn(t, 'left'));
     });
+    // Narrow screens (phones): the side panels would cover the podium, so the awards step aside.
+    const fit = () => {
+      const k = (this.root.Parent?.FindFirstChild('Fit') as UIScale | undefined)?.Scale ?? 1;
+      awards.Visible = this.root.AbsoluteSize.X / k >= COL * 3 + SIDE_W * 2 + 60;
+    };
+    fit();
   }
 
   /** Returns true while the end screen is up (the game HUD hides for it). */

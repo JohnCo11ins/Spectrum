@@ -3,9 +3,11 @@ import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
 import { isWeaponId, WEAPONS } from 'shared/weapons';
 import { play } from '../sound';
-import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
-import { animalIcon, glyphIcon, weaponIcon } from './icons';
+import { animalIcon, glyphIcon, setSurround, weaponIcon } from './icons';
+
+/** The middle of a house plate's warm dark glass, behind the faces in the feed. */
+const PILL = Color3.fromRGB(46, 30, 20);
 import { C, MOTION, body, button, corner, guiOf, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
 import { playerById } from 'shared/roster';
 import { usingPad, keyLabel } from '../binds';
@@ -46,9 +48,11 @@ function nameOf(userId: number): string {
   return playerById(userId)?.DisplayName ?? 'Someone';
 }
 
-function colorOf(userId: number): Color3 {
+/** A name on the dark feed: its team's colour, lightened to read, or gold for you, cream for the rest. */
+function nameColor(userId: number): Color3 {
   const t = playerById(userId)?.GetAttribute('Team');
-  return typeIs(t, 'number') && t >= 0 ? teamColor(t) : C.shadow;
+  if (typeIs(t, 'number') && t >= 0) return teamColor(t).Lerp(C.ink, 0.3);
+  return userId === player.UserId ? C.hay : C.ink;
 }
 
 export class News {
@@ -162,7 +166,7 @@ export class News {
       for (const d of f.GetDescendants()) {
         if (d.IsA('TextLabel')) tween(d, MOTION.FADE, { TextTransparency: 1, TextStrokeTransparency: 1 });
         else if (d.IsA('Frame')) tween(d, MOTION.FADE, { BackgroundTransparency: 1 });
-        else if (d.IsA('ViewportFrame')) tween(d, MOTION.FADE, { ImageTransparency: 1 });
+        else if (d.IsA('ViewportFrame') || d.IsA('ImageLabel')) tween(d, MOTION.FADE, { ImageTransparency: 1 });
         else if (d.IsA('UIStroke')) tween(d, MOTION.FADE, { Transparency: 1 });
       }
       task.delay(0.25, () => f.Destroy());
@@ -182,30 +186,32 @@ export class News {
       if (!typeIs(team, 'number') || team < 0 || !(ours(attacker) || ours(victim))) return;
     }
     this.order++;
-    const t = ticket(this.feed, { Size: UDim2.fromOffset(320, 30), LayoutOrder: this.order, BackgroundColor3: mine ? Color3.fromRGB(255, 226, 140) : C.cream }, attacker >= 0 ? colorOf(attacker) : C.shadow);
-    const row = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 2), Size: new UDim2(1, -28, 1, -4) }, t);
-    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, VerticalAlignment: Enum.VerticalAlignment.Center, HorizontalAlignment: Enum.HorizontalAlignment.Right, Padding: new UDim(0, 5), SortOrder: Enum.SortOrder.LayoutOrder }, row);
+    // A dark pill (UI overhaul): the attacker's face and name in their colour, what did it, then
+    // the victim's face and name. Your own knockouts get a full gold rim.
+    const t = ticket(this.feed, { Size: UDim2.fromOffset(0, 32), AutomaticSize: Enum.AutomaticSize.X, LayoutOrder: this.order }, attacker >= 0 ? nameColor(attacker) : C.creamDark);
+    if (mine) (t.FindFirstChild('Rim') as UIStroke).Transparency = 0;
+    if (mine) (t.FindFirstChild('Rim') as UIStroke).Thickness = 2;
+    const row = make('Frame', { BackgroundTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 32), ZIndex: 3 }, t);
+    make('UIPadding', { PaddingLeft: new UDim(0, 16), PaddingRight: new UDim(0, 10) }, row);
+    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6), SortOrder: Enum.SortOrder.LayoutOrder }, row);
     let n = 0;
-    const word = (text: string, color: Color3) => title(row, { Text: text, TextColor3: color, TextStrokeTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: 17, LayoutOrder: n++ });
+    const word = (text: string, color: Color3) => title(row, { Text: text, TextColor3: color, TextStrokeTransparency: 0.4, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: 17, LayoutOrder: n++, ZIndex: 3 });
+    const face = (id: number) => {
+      const f = animalIcon(animalOfId(id), 24, row, nameColor(id));
+      f.LayoutOrder = n++;
+      setSurround(f, PILL);
+    };
     if (attacker >= 0) {
-      // The attacker's face on the ticket, then their name on their player card.
-      animalIcon(animalOfId(attacker), 24, row, colorOf(attacker)).LayoutOrder = n++;
-      const card = playerById(attacker)?.GetAttribute('Cos_card');
-      const chip = make('Frame', { BackgroundTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), LayoutOrder: n++ }, row);
-      const bg = cardFrame(chip, typeIs(card, 'string') ? card : undefined, { Size: UDim2.fromScale(1, 1) });
-      corner(bg, 6);
-      const inner = make('Frame', { BackgroundTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), ZIndex: 3 }, chip);
-      make('UIPadding', { PaddingLeft: new UDim(0, 3), PaddingRight: new UDim(0, 6) }, inner);
-      make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 4), SortOrder: Enum.SortOrder.LayoutOrder }, inner);
-      title(inner, { Text: nameOf(attacker), TextColor3: C.ink, TextStrokeTransparency: 0.2, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: 17, LayoutOrder: 2, ZIndex: 3 });
+      face(attacker);
+      word(nameOf(attacker), nameColor(attacker));
     }
-    if (isWeaponId(weapon)) weaponIcon(weapon, 24, row, C.shadow).LayoutOrder = n++;
-    else glyphIcon('crackedEgg', 24, row, C.shadow).LayoutOrder = n++;
-    word(nameOf(victim), colorOf(victim));
-    animalIcon(animalOfId(victim), 24, row, colorOf(victim)).LayoutOrder = n++;
+    if (isWeaponId(weapon)) weaponIcon(weapon, 26, row, C.hay).LayoutOrder = n++;
+    else glyphIcon('crackedEgg', 26, row, C.hay).LayoutOrder = n++;
+    face(victim);
+    word(nameOf(victim), victim === player.UserId ? C.hay : C.ink);
     // Helpers (launch phase 4, item 79): "+1", or "+ you" when you were one of them.
     if (assists.size() > 0)
-      word(helped ? (assists.size() > 1 ? `+ you +${assists.size() - 1}` : '+ you') : `+${assists.size()}`, C.shadow);
+      word(helped ? (assists.size() > 1 ? `+ you +${assists.size() - 1}` : '+ you') : `+${assists.size()}`, C.hay);
     this.trim();
     slideIn(t, 'right');
     this.fadeOut(t, 7);
@@ -252,9 +258,10 @@ export class News {
     this.bannerBusy = true;
     const [text, color, glyph] = item;
     const t = ticket(this.bannerHolder, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromOffset(460, 54) }, color);
-    const icon = glyphIcon(glyph, 44, t, C.shadow);
+    const icon = glyphIcon(glyph, 44, t, color);
     icon.Position = UDim2.fromOffset(22, 5);
-    title(t, { Text: text, Position: UDim2.fromOffset(74, 8), Size: new UDim2(1, -90, 1, -16), TextColor3: C.shadow, TextStrokeTransparency: 1 });
+    setSurround(icon, PILL);
+    title(t, { Text: text, Position: UDim2.fromOffset(74, 8), Size: new UDim2(1, -90, 1, -16), TextColor3: color === C.cream ? C.ink : color.Lerp(C.ink, 0.15), TextStrokeTransparency: 0.4 });
     popIn(t);
     task.delay(MOTION.HOLD, () => {
       this.fadeOut(t, 0);
