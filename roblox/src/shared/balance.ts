@@ -1,0 +1,87 @@
+/**
+ * The balance log (launch phase 5, items 43, 44 and 62). Every match counts, for each weapon,
+ * the shots, damage and knockouts, and for each animal its knockouts and times knocked out,
+ * split into people and AI animals (AI use made the Turnip Seeker look strongest in QA, so
+ * people's numbers are the ones to judge by). The server adds each match to a daily total in
+ * the "Balance" data store; server/game/balance.ts says how to read it for the weekly review.
+ */
+export interface WeaponTally {
+  shots: number;
+  damage: number;
+  knockouts: number;
+}
+
+export interface AnimalTally {
+  knockouts: number;
+  knockedOut: number;
+}
+
+export interface BalanceTally {
+  matches: number;
+  /** "WeaponId" for people, "WeaponId.ai" for AI animals. */
+  weapons: Record<string, WeaponTally>;
+  /** "AnimalId" for people, "AnimalId.ai" for AI animals. */
+  animals: Record<string, AnimalTally>;
+}
+
+export function newTally(): BalanceTally {
+  return { matches: 0, weapons: {}, animals: {} };
+}
+
+function key(id: string, ai: boolean): string {
+  return ai ? `${id}.ai` : id;
+}
+
+function weapon(t: BalanceTally, id: string, ai: boolean): WeaponTally {
+  const k = key(id, ai);
+  let w = t.weapons[k];
+  if (!w) {
+    w = { shots: 0, damage: 0, knockouts: 0 };
+    t.weapons[k] = w;
+  }
+  return w;
+}
+
+function animal(t: BalanceTally, id: string, ai: boolean): AnimalTally {
+  const k = key(id, ai);
+  let a = t.animals[k];
+  if (!a) {
+    a = { knockouts: 0, knockedOut: 0 };
+    t.animals[k] = a;
+  }
+  return a;
+}
+
+export function tallyShot(t: BalanceTally, weaponId: string, ai: boolean): void {
+  weapon(t, weaponId, ai).shots++;
+}
+
+export function tallyDamage(t: BalanceTally, weaponId: string, ai: boolean, amount: number): void {
+  if (amount > 0) weapon(t, weaponId, ai).damage += amount;
+}
+
+/** A knockout with `weaponId`, by an animal of kind `by` on `victim` (each person or AI). */
+export function tallyKnockout(t: BalanceTally, weaponId: string, by: string, byAI: boolean, victim: string, victimAI: boolean): void {
+  weapon(t, weaponId, byAI).knockouts++;
+  animal(t, by, byAI).knockouts++;
+  animal(t, victim, victimAI).knockedOut++;
+}
+
+/** Add `b` into `a` (a day's total plus one match), rounding damage to whole points. */
+export function mergeTally(a: BalanceTally, b: BalanceTally): BalanceTally {
+  const out: BalanceTally = { matches: (a.matches ?? 0) + b.matches, weapons: {}, animals: {} };
+  for (const src of [a, b]) {
+    for (const [k, w] of pairs(src.weapons ?? {})) {
+      const o = (out.weapons[k as string] ??= { shots: 0, damage: 0, knockouts: 0 });
+      o.shots += w.shots ?? 0;
+      o.damage = math.floor(o.damage + (w.damage ?? 0) + 0.5);
+      o.knockouts += w.knockouts ?? 0;
+    }
+    for (const [k, x] of pairs(src.animals ?? {})) {
+      const o = (out.animals[k as string] ??= { knockouts: 0, knockedOut: 0 });
+      o.knockouts += x.knockouts ?? 0;
+      o.knockedOut += x.knockedOut ?? 0;
+    }
+  }
+  return out;
+}

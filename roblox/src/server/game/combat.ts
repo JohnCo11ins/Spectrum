@@ -1,0 +1,614 @@
+import { EGG_GUARD_ATTR, EGG_GUARD_SHARE } from 'shared/flag';
+import { SHIELD_ATTR } from 'shared/match';
+import { tallyDamage, tallyKnockout, tallyShot } from 'shared/balance';
+import { knockedOut } from './events';
+import { BalanceLog } from './balance';
+import { swapInto } from 'shared/loot';
+import { COMBAT_AT, recoverAmount } from 'shared/recovery';
+import { Players, Workspace } from '@rbxts/services';
+import { ANIMALS } from 'shared/animals';
+import { bounceOff, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
+import { remote } from 'shared/net';
+import {
+  DEFAULT_LOADOUT,
+  LOADOUT_SIZE,
+  WEAPONS,
+  damageTo,
+  isWeaponId,
+  knockbackAt,
+  splashAt,
+  type WeaponDef,
+  type WeaponId,
+} from 'shared/weapons';
+import { Breakables } from './breakables';
+import { animalOf } from './characters';
+import { LagComp } from './lagcomp';
+import { allow, finiteVector } from './limits';
+import { funnelStep } from './funnel';
+/** How recent a hit must be to count as an assist when someone else finishes the animal off. */
+const ASSIST_SECONDS = 8;
+import { AIRemoving, asFighter, bodies, asPlayer, fighterFromCharacter, fighterFromPart, fighters, isAI, type AIPlayer, type Fighter } from 'shared/roster';
+
+/**
+ * Server-side weapons. Clients ask to fire; the server checks the request (alive, rate, ammo,
+ * a weapon they carry, a muzzle near the animal), then either flies the projectile itself with
+ * raycasts or traces the hitscan line at once, and decides hits, damage, healing and knockback.
+ * Clients draw the shots from the broadcasts, so everyone sees the same thing; the shooter draws
+ * theirs at once and ignores its own echo.
+ */
+interface Shot extends Flight {
+  shooter: Fighter;
+  def: WeaponDef;
+  id: WeaponId;
+  /** The animal a homing shot is chasing. */
+  target?: Fighter;
+  /** A player's shot: how far in the past that player sees AI animals (see lagcomp.ts). */
+  lag?: number;
+}
+
+interface Arsenal {
+  loadout: WeaponId[];
+  mag: Map<WeaponId, number>;
+  /** When each weapon may fire again. Each has its own clock, as on the player's screen. */
+  nextFire: Map<WeaponId, number>;
+  reloadingUntil: number;
+  reloading?: WeaponId;
+  /** The weapon last fired: the one in hand, near enough, for loot swaps. */
+  lastUsed?: WeaponId;
+}
+
+export interface CombatRules {
+  /** May `attacker` hurt `victim` right now (live phase, not a teammate)? Self is asked too. */
+  canHurt: (attacker: Fighter, victim: Fighter) => boolean;
+  /** Is `other` on `player`'s team (for healing)? Never true for oneself. */
+  isAlly: (player: Fighter, other: Fighter) => boolean;
+  /** `player` was just sent knockback. */
+  knocked: (player: Fighter) => void;
+  /** `player` changed their loadout: may they have it straight away (in base, before the start)? */
+  rearmNow: (player: Player) => boolean;
+  /** An AI animal was knocked back (players are sent the Knockback remote instead). */
+  pushAI?: (ai: AIPlayer, velocity: Vector3) => void;
+  /** `attacker` landed a hit on another animal (for the end-of-round awards). */
+  splat?: (attacker: Fighter) => void;
+}
+
+const SELF_DAMAGE = 0.5;
+/** How close (studs) a thrown shot must pass to an animal's hit box to hit it. */
+const SHOT_RADIUS = 1.1;
+/** Seconds after a hit during which a knockout still credits the attacker. */
+export const CREDIT_SECONDS = 8;
+
+/** The weapons a player has chosen (Loadout attribute, "A,B"), checked and filled in. */
+export function loadoutOf(player: Fighter): WeaponId[] {
+  const raw = player.GetAttribute('Loadout');
+  const out: WeaponId[] = [];
+  if (typeIs(raw, 'string'))
+    for (const part of raw.split(',')) if (isWeaponId(part) && !out.includes(part)) out.push(part);
+  for (const d of DEFAULT_LOADOUT) if (out.size() < LOADOUT_SIZE && !out.includes(d)) out.push(d);
+  while (out.size() > LOADOUT_SIZE) out.pop();
+  return out;
+}
+
+/** Mark `f` as in combat now: it took damage or fired. Recovery waits from here. */
+export function inCombat(f: Fighter): void {
+  const now = Workspace.GetServerTimeNow();
+  const was = f.GetAttribute(COMBAT_AT);
+  // Rapid fire would send this every shot; a quarter-second step is plenty.
+  if (typeIs(was, 'number') && now - was < 0.25) return;
+  f.SetAttribute(COMBAT_AT, now);
+}
+
+/** Add to a number kept on an animal for the match (damage, shots, shots that landed). */
+function bump(f: Fighter, key: string, n: number): void {
+  f.SetAttribute(key, ((f.GetAttribute(key) as number | undefined) ?? 0) + n);
+}
+
+export class Combat {
+  /** This match's weapon and animal numbers (launch phase 5, item 62). */
+  readonly balance = new BalanceLog();
+  private shots: Shot[] = [];
+  private readonly lagComp = new LagComp();
+  /** Who has hurt each animal lately, by UserId, and when: for assists (launch phase 4, item 79). */
+  private readonly recentHits = new Map<Fighter, Map<number, number>>();
+  private readonly reloadCount = new Map<Fighter, number>();
+  private arsenals = new Map<Fighter, Arsenal>();
+  private readonly projectileRemote = remote('Projectile');
+  private readonly tracerRemote = remote('Tracer');
+  private readonly explosionRemote = remote('Explosion');
+  private readonly hitRemote = remote('Hit');
+  private readonly knockRemote = remote('Knockback');
+  private readonly ammoRemote = remote('Ammo');
+  /** Crates, glass, hay and beehives that react to shots; bee stings count as Bee Zapper hits. */
+  private readonly props = new Breakables((attacker, victim, amount, at) =>
+    this.hurt(attacker, victim, amount, WEAPONS.BeeZapper, undefined, at),
+  );
+
+  constructor(private readonly rules: CombatRules) {
+    remote('Fire').OnServerEvent.Connect((player, weapon, origin, direction) => {
+      // The fastest weapon fires about 12 times a second; anything far past that is junk.
+      if (allow(player, 'Fire', 30, 40)) this.onFire(asFighter(player), weapon, origin, direction);
+    });
+    remote('Reload').OnServerEvent.Connect((player, weapon) => {
+      if (isWeaponId(weapon) && allow(player, 'Reload', 4)) this.reload(asFighter(player), weapon);
+    });
+    remote('Loadout').OnServerEvent.Connect((player, a, b) => {
+      if (!isWeaponId(a) || !isWeaponId(b) || a === b || !allow(player, 'Loadout', 1, 3)) return;
+      // Sending the same loadout again must not refill ammo.
+      if (player.GetAttribute('Loadout') === `${a},${b}`) return;
+      player.SetAttribute('Loadout', `${a},${b}`);
+      if (this.rules.rearmNow(player)) this.rearm(asFighter(player));
+    });
+    const forget = (f: Fighter) => {
+      this.arsenals.delete(f);
+      this.reloadCount.delete(f);
+      this.recentHits.delete(f);
+    };
+    Players.PlayerRemoving.Connect((p) => forget(asFighter(p)));
+    AIRemoving.Connect((ai) => forget(ai));
+  }
+
+  /** Fire for an AI animal: the same checks and shots as a player's request. */
+  fire(who: Fighter, weapon: WeaponId, origin: Vector3, direction: Vector3): void {
+    this.onFire(who, weapon, origin, direction);
+  }
+
+  reload(who: Fighter, weapon: WeaponId): void {
+    const a = this.arsenals.get(who);
+    if (a && a.loadout.includes(weapon)) this.startReload(who, weapon);
+  }
+
+  /** What an animal carries: its two weapons, shots left in each, and the one reloading. */
+  arsenal(
+    who: Fighter,
+    weapon?: WeaponId,
+  ): { loadout: WeaponId[]; mag: ReadonlyMap<WeaponId, number>; reloading?: WeaponId; ready: boolean } | undefined {
+    const a = this.arsenals.get(who);
+    if (!a) return undefined;
+    const id = weapon ?? a.lastUsed ?? a.loadout[0];
+    return { loadout: a.loadout, mag: a.mag, reloading: a.reloading, ready: os.clock() >= (a.nextFire.get(id) ?? 0) };
+  }
+
+  /** The Ammo remote, to real players only. */
+  private ammo(who: Fighter, id: WeaponId, left: number, reloading: boolean): void {
+    const p = asPlayer(who);
+    if (p) this.ammoRemote.FireClient(p, id, left, reloading);
+  }
+
+  private tellHit(who: Fighter, ...args: unknown[]): void {
+    const p = asPlayer(who);
+    if (p) this.hitRemote.FireClient(p, ...args);
+  }
+
+  /** Knock an animal back: players move their own, the server moves AI animals. */
+  private push(who: Fighter, v: Vector3): void {
+    this.rules.knocked(who);
+    const p = asPlayer(who);
+    if (p) this.knockRemote.FireClient(p, v);
+    else if (isAI(who)) this.rules.pushAI?.(who, v);
+  }
+
+  /** The chosen loadout with full magazines, e.g. on spawn. */
+  rearm(player: Fighter): void {
+    const loadout = loadoutOf(player);
+    const mag = new Map<WeaponId, number>();
+    for (const id of loadout) mag.set(id, WEAPONS[id].magazine);
+    this.arsenals.set(player, { loadout, mag, nextFire: new Map(), reloadingUntil: 0 });
+    player.SetAttribute('Armed', loadout.join(','));
+    for (const id of loadout) this.ammo(player, id, WEAPONS[id].magazine, false);
+  }
+
+  /** Loot (battle royale): put `weapon` in the hand, full, swapping out the one held. */
+  give(player: Fighter, weapon: WeaponId): void {
+    const a = this.arsenals.get(player);
+    if (!a) return;
+    a.loadout = swapInto(a.loadout, weapon, a.lastUsed);
+    a.mag.set(weapon, WEAPONS[weapon].magazine);
+    if (a.reloading === weapon) a.reloading = undefined;
+    a.lastUsed = weapon;
+    player.SetAttribute('Armed', a.loadout.join(','));
+    this.ammo(player, weapon, WEAPONS[weapon].magazine, false);
+  }
+
+  /** Loot: fill every magazine. */
+  refill(player: Fighter): void {
+    const a = this.arsenals.get(player);
+    if (!a) return;
+    a.reloading = undefined;
+    for (const id of a.loadout) {
+      a.mag.set(id, WEAPONS[id].magazine);
+      this.ammo(player, id, WEAPONS[id].magazine, false);
+    }
+  }
+
+  clear(): void {
+    this.shots = [];
+    this.props.clear();
+  }
+
+  private startReload(player: Fighter, id: WeaponId): void {
+    const a = this.arsenals.get(player);
+    if (!a || a.reloading !== undefined) return;
+    const def = WEAPONS[id];
+    if ((a.mag.get(id) ?? 0) >= def.magazine) return;
+    a.reloading = id;
+    a.reloadingUntil = os.clock() + def.reloadSeconds;
+    this.ammo(player, id, a.mag.get(id) ?? 0, true);
+    // Everyone else sees the reload too (launch phase 4, item 85): `weapon:n`, stamped on the body.
+    const n = (this.reloadCount.get(player) ?? 0) + 1;
+    this.reloadCount.set(player, n);
+    player.Character?.SetAttribute('Reload', `${id}:${n}`);
+  }
+
+  private onFire(player: Fighter, weapon: unknown, origin: unknown, direction: unknown): void {
+    if (!isWeaponId(weapon) || !typeIs(origin, 'Vector3') || !typeIs(direction, 'Vector3')) return;
+    if (!finiteVector(origin) || !finiteVector(direction)) return;
+    const real = asPlayer(player);
+    if (real) funnelStep(real, 'fired');
+    const id = weapon;
+    const def = WEAPONS[id];
+    const a = this.arsenals.get(player);
+    const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+    if (!a || !root || !hum || hum.Health <= 0 || !a.loadout.includes(id)) return;
+    if (direction.Magnitude < 0.5 || direction.Magnitude > 1.5) return;
+    if (origin.sub(root.Position).Magnitude > 14) return;
+    inCombat(player);
+    const now = os.clock();
+    // A little slack for network jitter; sustained fire still can't beat the rate.
+    const ready = a.nextFire.get(id) ?? 0;
+    if (now < ready - 0.05) return;
+    // Only the weapon being reloaded is out of action: the other one in hand still fires
+    // (the player's screen lets it, so refusing here would swallow shots they saw leave).
+    if (a.reloading === id) return;
+    const left = a.mag.get(id) ?? 0;
+    if (left <= 0) {
+      this.startReload(player, id);
+      return;
+    }
+    a.nextFire.set(id, math.max(now, ready) + def.fireInterval);
+    a.lastUsed = id;
+    const dir = direction.Unit;
+    const shots = math.min(def.burst ?? 1, left);
+    this.spend(player, a, id, shots);
+    for (let i = 0; i < shots; i++) {
+      if (i === 0) this.shoot(player, def, origin, dir);
+      else
+        task.delay(i * (def.burstGap ?? 0.1), () => {
+          // Later rounds of a burst leave from wherever the animal is by then.
+          const r = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+          const h = player.Character?.FindFirstChildOfClass('Humanoid');
+          if (r && h && h.Health > 0) this.shoot(player, def, origin.add(r.Position.sub(root.Position)), dir);
+        });
+    }
+  }
+
+  private spend(player: Fighter, a: Arsenal, id: WeaponId, n: number): void {
+    const left = (a.mag.get(id) ?? 0) - n;
+    a.mag.set(id, left);
+    this.ammo(player, id, left, false);
+    if (left <= 0) this.startReload(player, id);
+  }
+
+  private shoot(player: Fighter, def: WeaponDef, origin: Vector3, dir: Vector3): void {
+    // Accuracy counts shots meant to hurt (healing ones aren't misses).
+    if (def.heal === undefined) {
+      bump(player, 'Shots', 1);
+      tallyShot(this.balance.tally, def.id, isAI(player));
+      // Firing ends spawn protection (item 60).
+      if (player.Character?.GetAttribute(SHIELD_ATTR) !== undefined) player.Character.SetAttribute(SHIELD_ATTR, undefined);
+    }
+    if (def.mode === 'projectile') {
+      const d = spreadDir(dir, def.spread);
+      const target = def.homing !== undefined ? this.lockOn(player, def, origin, d) : undefined;
+      const human = asPlayer(player);
+      const lag = human ? this.lagComp.lagOf(human) : undefined;
+      this.shots.push({ shooter: player, def, id: def.id, pos: origin, vel: d.mul(def.projectileSpeed), t: 0, target, lag });
+      this.projectileRemote.FireAllClients(player.UserId, def.id, origin, d, target?.UserId ?? 0);
+      return;
+    }
+    // Hitscan and beams: trace every pellet now, then deal each animal its share at once.
+    const skip: Instance[] = player.Character ? [player.Character] : [];
+    // Shots pass through teammates (except healing ones, which are meant for them).
+    const friends = def.heal === undefined ? this.friendsOf(player) : [];
+    for (const f of friends) if (f.Character) skip.push(f.Character);
+    // A player's shot meets other animals where that player saw them (lagcomp.ts), so the real
+    // bodies are left out of the line and the rewound copies are tested instead.
+    const human = asPlayer(player);
+    if (human) {
+      for (const b of this.lagComp.bodies()) skip.push(b);
+      this.lagComp.rewind(this.lagComp.lagOf(human));
+    }
+    const stops: Vector3[] = [];
+    const struck = new Map<Fighter, { n: number; at: Vector3 }>();
+    const count = (victim: Fighter, at: Vector3) => {
+      const prev = struck.get(victim);
+      struck.set(victim, { n: (prev?.n ?? 0) + 1, at: prev?.at ?? at });
+    };
+    for (let i = 0; i < (def.pellets ?? 1); i++) {
+      const d = spreadDir(dir, def.spread);
+      const tr = traceLine(origin, d, def, skip);
+      let stop = tr.stop;
+      let surface = tr.surface;
+      let hits = tr.hits.map((h) => ({ victim: fighterFromCharacter(h.model), at: h.at }));
+      if (human) {
+        // Animal copies along the line, up to where it stopped (a wall).
+        const reach = tr.stop.sub(origin).Magnitude;
+        const ghostHits: { victim: Fighter; at: Vector3 }[] = [];
+        const done: Instance[] = this.lagComp.ghostsOf([...friends, player]);
+        for (let k = 0; k < 7; k++) {
+          const g = this.lagComp.cast(origin, d.mul(reach), 0, done);
+          if (!g) break;
+          ghostHits.push({ victim: g.ai, at: g.at });
+          done.push(g.part);
+          if (!def.pierce) break;
+        }
+        if (ghostHits.size() > 0 && !def.pierce) {
+          // The animal was nearer than the wall the line stopped at: it takes the shot.
+          hits = ghostHits;
+          stop = ghostHits[0].at;
+          surface = undefined;
+        } else for (const g of ghostHits) hits.push(g);
+      }
+      stops.push(stop);
+      if (surface) this.props.strike(surface.Instance, surface.Position, player);
+      for (const h of hits) if (h.victim) count(h.victim, h.at);
+    }
+    this.tracerRemote.FireAllClients(player.UserId, def.id, origin, stops);
+    let landed = false;
+    for (const [victim, s] of struck) {
+      if (def.heal !== undefined && this.rules.isAlly(player, victim)) {
+        this.healOne(player, victim, def.heal * s.n, s.at);
+        continue;
+      }
+      const amount = def.directDamage * (def.once ? 1 : s.n);
+      if (amount > 0 && this.hurt(player, victim, amount, def, dir, s.at) > 0) landed = true;
+    }
+    if (landed) bump(player, 'ShotsHit', 1);
+  }
+
+  /**
+   * The animals that helped knock out `victim`: everyone but the knocker-out who hurt it in the
+   * last ASSIST_SECONDS. Clears the list, so each knockout counts once.
+   */
+  assistsOn(victim: Fighter, killer: number): number[] {
+    const hits = this.recentHits.get(victim);
+    this.recentHits.delete(victim);
+    const out: number[] = [];
+    if (!hits) return out;
+    const now = os.clock();
+    for (const [id, at] of hits) if (id !== killer && id !== victim.UserId && now - at < ASSIST_SECONDS) out.push(id);
+    return out;
+  }
+
+  /** The enemy a homing shot locks onto: the one nearest the aim, inside the cone and reach. */
+  private lockOn(player: Fighter, def: WeaponDef, origin: Vector3, dir: Vector3): Fighter | undefined {
+    let best: Fighter | undefined;
+    let bestAngle = math.rad(def.lockCone ?? 15);
+    for (const p of fighters()) {
+      if (p === player || !this.rules.canHurt(player, p)) continue;
+      const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      const hum = p.Character?.FindFirstChildOfClass('Humanoid');
+      if (!root || !hum || hum.Health <= 0) continue;
+      const to = root.Position.sub(origin);
+      if (to.Magnitude > (def.lockRange ?? 200)) continue;
+      const angle = math.acos(math.clamp(to.Unit.Dot(dir), -1, 1));
+      if (angle < bestAngle) {
+        best = p;
+        bestAngle = angle;
+      }
+    }
+    return best;
+  }
+
+  private healOne(healer: Fighter, ally: Fighter, amount: number, at: Vector3): void {
+    const hum = ally.Character?.FindFirstChildOfClass('Humanoid');
+    if (!hum || hum.Health <= 0 || hum.Health >= hum.MaxHealth) return;
+    const gain = math.min(amount, hum.MaxHealth - hum.Health);
+    hum.Health += gain;
+    const args = [healer.UserId, ally.UserId, math.floor(gain + 0.5), 'heal', false, at, 'energy'] as const;
+    this.tellHit(healer, ...args);
+    this.tellHit(ally, ...args);
+  }
+
+  step(dt: number): void {
+    const now = os.clock();
+    // Out of combat for a while: heal (shared/recovery).
+    const serverNow = Workspace.GetServerTimeNow();
+    for (const f of fighters()) {
+      const hum = f.Character?.FindFirstChildOfClass('Humanoid');
+      if (!hum || hum.Health <= 0 || hum.Health >= hum.MaxHealth) continue;
+      const at = f.GetAttribute(COMBAT_AT);
+      const add = recoverAmount(hum.MaxHealth, typeIs(at, 'number') ? serverNow - at : math.huge, dt);
+      if (add > 0) hum.Health = math.min(hum.MaxHealth, hum.Health + add);
+    }
+    for (const [player, a] of this.arsenals) {
+      if (a.reloading !== undefined && now >= a.reloadingUntil) {
+        const id = a.reloading;
+        a.mag.set(id, WEAPONS[id].magazine);
+        a.reloading = undefined;
+        this.ammo(player, id, WEAPONS[id].magazine, false);
+      }
+    }
+
+    this.props.step(dt);
+    const keep: Shot[] = [];
+    // Every animal's hit box, for the near-miss check below.
+    this.lagComp.record();
+    const boxes: BasePart[] = [];
+    for (const f of fighters()) {
+      const b = f.Character?.FindFirstChild('Hitbox');
+      if (!b || !b.IsA('BasePart')) continue;
+      boxes.push(b);
+    }
+    const aiBodies = this.lagComp.bodies();
+    for (const s of this.shots) {
+      const params = new RaycastParams();
+      const skip: Instance[] = s.shooter.Character ? [s.shooter.Character] : [];
+      // Shots fly through teammates.
+      const friends = this.friendsOf(s.shooter);
+      for (const f of friends) if (f.Character) skip.push(f.Character);
+      // A player's shot meets other animals where that player saw them (lagcomp.ts).
+      if (s.lag !== undefined) for (const b of aiBodies) skip.push(b);
+      params.FilterDescendantsInstances = skip;
+      params.FilterType = Enum.RaycastFilterType.Exclude;
+      const chase = s.target?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      const from = s.pos;
+      let hit: RaycastResult | undefined = flyStep(s, s.def, dt, params, chase?.Position);
+      let victim = hit ? this.playerFromPart(hit.Instance) : undefined;
+      let at = hit?.Position;
+      // Eggs, pumpkins and turnips are big and round, not thin lines: one that passes within
+      // SHOT_RADIUS of an animal's hit box hits it, as it looks like it did on screen.
+      if (!victim) {
+        const to = (hit ? hit.Position : s.pos).sub(from);
+        if (s.lag !== undefined) {
+          this.lagComp.rewind(s.lag);
+          const g = this.lagComp.cast(from, to, SHOT_RADIUS, this.lagComp.ghostsOf([...friends, s.shooter]));
+          if (g) {
+            victim = g.ai;
+            at = g.at;
+          }
+        }
+        // Other animals' copies were already tested for a player's shot: only AI shots graze the real ones.
+        if (!victim && s.lag === undefined && to.Magnitude > 0.01) {
+          const near = new RaycastParams();
+          near.FilterType = Enum.RaycastFilterType.Include;
+          near.FilterDescendantsInstances = boxes.filter(
+            (b) => b.Parent !== s.shooter.Character && !friends.some((f) => f.Character === b.Parent),
+          );
+          const graze = Workspace.Spherecast(from, SHOT_RADIUS, to, near);
+          if (graze) {
+            victim = this.playerFromPart(graze.Instance);
+            at = graze.Position;
+          }
+        }
+      }
+      if (hit || victim) {
+        const where = at ?? s.pos;
+        if (!victim && hit && s.def.bounce !== undefined && s.t < s.def.lifetime) {
+          bounceOff(s, hit, s.def);
+          keep.push(s);
+          continue;
+        }
+        if (!victim && hit) this.props.strike(hit.Instance, hit.Position, s.shooter);
+        let landed = victim !== undefined && s.def.directDamage > 0 && this.hurt(s.shooter, victim, s.def.directDamage, s.def, s.vel.Unit, where) > 0;
+        if (s.def.splashRadius > 0 && this.explode(where, s)) landed = true;
+        if (landed) bump(s.shooter, 'ShotsHit', 1);
+        continue;
+      }
+      if (s.t >= s.def.lifetime) {
+        if (s.def.splashRadius > 0 && this.explode(s.pos, s)) bump(s.shooter, 'ShotsHit', 1);
+        continue;
+      }
+      keep.push(s);
+    }
+    this.shots = keep;
+  }
+
+  /** `shooter`'s teammates: shots fly through them instead of stopping on them. */
+  private friendsOf(shooter: Fighter): Fighter[] {
+    const out: Fighter[] = [];
+    for (const f of fighters()) if (this.rules.isAlly(shooter, f)) out.push(f);
+    return out;
+  }
+
+  private playerFromPart(part: Instance): Fighter | undefined {
+    return fighterFromPart(part);
+  }
+
+  /** Returns whether the blast hurt any animal but the shooter. */
+  private explode(at: Vector3, s: Shot): boolean {
+    let landed = false;
+    this.explosionRemote.FireAllClients(at, s.id);
+    this.props.blast(at, s.def.splashRadius * 0.8, s.shooter);
+    for (const p of fighters()) {
+      const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      if (!root) continue;
+      // A player's blast meets other animals where that player saw them.
+      const seen = s.lag !== undefined && p !== s.shooter ? this.lagComp.pastPosition(p, s.lag) : undefined;
+      const offset = (seen ?? root.Position).sub(at);
+      const dist = offset.Magnitude;
+      if (dist >= s.def.splashRadius) continue;
+      if (dist > 1 && this.walled(at, at.add(offset))) continue;
+      // A direct hit takes the direct damage and the splash, as in the browser game.
+      let dmg = splashAt(s.def, dist);
+      if (p === s.shooter) dmg *= SELF_DAMAGE;
+      if (dmg > 0 && this.hurt(s.shooter, p, dmg, s.def, undefined, root.Position) > 0) landed = true;
+      const push = knockbackAt(s.def, ANIMALS[animalOf(p)], dist);
+      if (push > 0 && (p === s.shooter || this.rules.canHurt(s.shooter, p))) {
+        const away = dist > 0.1 ? offset.Unit : new Vector3(0, 1, 0);
+        // Lift a little so knockback launches rather than shoves into the ground.
+        const v = away.add(new Vector3(0, 0.45, 0)).Unit.mul(push);
+        this.push(p, v);
+      }
+    }
+    return landed;
+  }
+
+  /** Is there solid ground or wall between a blast at `from` and a body at `to`? */
+  private walled(from: Vector3, to: Vector3): boolean {
+    const params = new RaycastParams();
+    params.FilterType = Enum.RaycastFilterType.Exclude;
+    params.FilterDescendantsInstances = bodies();
+    params.RespectCanCollide = true;
+    const way = to.sub(from);
+    // Start a touch off the surface the shot burst on, so that surface doesn't count.
+    const start = from.add(way.Unit.mul(0.4));
+    return Workspace.Raycast(start, to.sub(start), params) !== undefined;
+  }
+
+  /** Apply `amount` of `def`'s damage type to `victim`, credited to `attacker`. */
+  hurt(
+    attacker: Fighter,
+    victim: Fighter,
+    amount: number,
+    def: WeaponDef,
+    dir: Vector3 | undefined,
+    at?: Vector3,
+  ): number {
+    if (!this.rules.canHurt(attacker, victim)) return 0;
+    const hum = victim.Character?.FindFirstChildOfClass('Humanoid');
+    if (!hum || hum.Health <= 0) return 0;
+    // Just spawned (item 60): nothing gets through until the shield runs out or they fire.
+    const shield = victim.Character?.GetAttribute(SHIELD_ATTR);
+    if (attacker !== victim && typeIs(shield, 'number') && Workspace.GetServerTimeNow() < shield) return 0;
+    const before = hum.Health;
+    let dmg = damageTo(ANIMALS[animalOf(victim)], def.damageType, amount);
+    const guard = victim.GetAttribute(EGG_GUARD_ATTR);
+    if (typeIs(guard, 'number') && os.clock() < guard) dmg *= EGG_GUARD_SHARE;
+    hum.Health = math.max(0, hum.Health - dmg);
+    if (dmg > 0) inCombat(victim);
+    const dealt = before - hum.Health;
+    if (attacker !== victim) {
+      this.rules.splat?.(attacker);
+      // For the match result screen (launch phase 4, item 147).
+      if (dealt > 0) bump(attacker, 'Damage', dealt);
+      tallyDamage(this.balance.tally, def.id, isAI(attacker), dealt);
+      if (before > 0 && hum.Health <= 0) {
+        tallyKnockout(this.balance.tally, def.id, animalOf(attacker), isAI(attacker), animalOf(victim), isAI(victim));
+        if (!isAI(attacker)) knockedOut(attacker.UserId, def.id);
+      }
+      victim.SetAttribute('LastWeapon', def.id);
+      victim.SetAttribute('LastAttacker', attacker.UserId);
+      victim.SetAttribute('LastAttackedAt', os.clock());
+      if (dmg > 0) {
+        const hits = this.recentHits.get(victim) ?? new Map<number, number>();
+        hits.set(attacker.UserId, os.clock());
+        this.recentHits.set(victim, hits);
+      }
+      if (dir && def.knockback > 0 && def.splashRadius <= 0) {
+        const push = knockbackAt(def, ANIMALS[animalOf(victim)], 0);
+        this.push(victim, dir.mul(push));
+      }
+    }
+    const rounded = math.floor(dmg + 0.5);
+    // For the hit feedback: a direct hit (it has a travel direction) or splash, whether it
+    // knocked them out, and where, so the number can pop up on the spot.
+    const kind = dir ? 'direct' : 'splash';
+    const ko = hum.Health <= 0;
+    const where = at ?? (victim.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position;
+    const args = [attacker.UserId, victim.UserId, rounded, kind, ko, where, def.damageType] as const;
+    this.tellHit(attacker, ...args);
+    if (attacker !== victim) this.tellHit(victim, ...args);
+    return attacker !== victim ? dealt : 0;
+  }
+}

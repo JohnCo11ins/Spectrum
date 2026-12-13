@@ -1,0 +1,450 @@
+import { CollectionService, Players, RunService, Workspace } from '@rbxts/services';
+import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
+import { TrailFx, watchKnockouts } from './cosmetics/fx';
+import { Wear } from './cosmetics/wear';
+import { remote } from 'shared/net';
+import { AnimalRig, Move, yawOf } from 'shared/rig';
+import { WEAPONS, type WeaponId } from 'shared/weapons';
+import { moveStatus } from './controller';
+import { pickerStatus } from './pickerStage';
+import { ViewModel } from './viewmodel';
+import { Gear, hayPuff } from './gear';
+import { JetFx } from './jetfx';
+import { MoveFx } from './movefx';
+import { EyeLids } from './eyes';
+import { HeldProp } from './held';
+
+const HELD_SCALE = 1.25;
+import { Splats } from './splats';
+import { weaponStatus } from './weapons';
+import { perf } from './perf';
+import { eachFighter, playerById, playerFromCharacter } from 'shared/roster';
+
+/**
+ * Animates every animal on this client, the local player's and everyone else's, with the
+ * procedural rig in shared/rig.ts. Nothing depends on animation assets or replication: each
+ * client poses every animal from its velocity, its owner's reported aim and movement state
+ * (the Pose remote, relayed as character attributes) and the combat events it already gets.
+ *
+ * The visual mesh hangs off the root on a local Weld whose offset the rig rewrites each frame;
+ * the server's WeldConstraint is switched off on this client only.
+ */
+
+const player = Players.LocalPlayer;
+/** How near (studs) another animal must be to catch the eye, and how often eyes wander. */
+const LOOK_RANGE = 28;
+const LOOK_EVERY = 2.5;
+
+/** How fast animals animate: slowed for slow-motion moments (client/modes/slowmo.ts). */
+export const animTime = { scale: 1 };
+
+/**
+ * Team readability (art style guide): your own side shows no outline, enemies a faint one in
+ * their colour, and every animal a soft back light in its colour so a dark jetpack doesn't
+ * vanish against dark ground.
+ */
+function teamLook(character: Model, mesh: MeshPart, own: boolean, color?: Color3): void {
+  const mine = player.GetAttribute('Team');
+  const theirs = character.GetAttribute('Team');
+  const friendly = own || (typeIs(mine, 'number') && mine >= 0 && mine === theirs);
+  const style = (h: Highlight) => {
+    h.Enabled = !friendly;
+    h.OutlineTransparency = 0.7;
+  };
+  const outline = character.FindFirstChildWhichIsA('Highlight', true);
+  if (outline) style(outline);
+  else {
+    const conn = character.DescendantAdded.Connect((d) => {
+      if (!d.IsA('Highlight')) return;
+      conn.Disconnect();
+      style(d);
+    });
+  }
+  if (!color) return;
+  const at = new Instance('Attachment');
+  at.Name = 'RimLight';
+  at.Position = new Vector3(0, mesh.Size.Y * 0.15, mesh.Size.Z * 0.75);
+  at.Parent = mesh;
+  const light = new Instance('PointLight');
+  light.Color = color;
+  light.Brightness = 0.6;
+  light.Range = mesh.Size.Y * 0.9;
+  light.Shadows = false;
+  light.Parent = at;
+}
+
+function isWeapon(id: unknown): id is WeaponId {
+  return typeIs(id, 'string') && WEAPONS[id as WeaponId] !== undefined;
+}
+
+class Tracked {
+  readonly rig: AnimalRig;
+  private readonly weld: Weld;
+  private readonly params = new RaycastParams();
+  private readonly reach: number;
+  private skipped = 0;
+  private tick = 0;
+  /** Spreads which frame each animal updates on, so they don't all land on the same one. */
+  private readonly stagger = math.random(0, 3);
+  private detailed = true;
+  lastHitFrom?: Vector3;
+  lastHitAt = 0;
+  /** What this animal is looking at (another animal), and when to look round again. */
+  lookTarget?: Tracked;
+  lookUntil = 0;
+  private lookNext = math.random() * 2;
+  private health: number;
+  private weapon?: unknown;
+  private readonly gear?: Gear;
+  private readonly jet?: JetFx;
+  private readonly moveFx: MoveFx;
+  private readonly eyes?: EyeLids;
+  private readonly wear: Wear;
+  private readonly trails: TrailFx;
+  private readonly koWatch: RBXScriptConnection;
+  private readonly emoteWatch: RBXScriptConnection;
+  private readonly splats: Splats;
+  private readonly held: HeldProp;
+  /** Your own animal only: the first-person arms. */
+  private readonly view?: ViewModel;
+
+  constructor(
+    readonly character: Model,
+    readonly root: BasePart,
+    private readonly mesh: MeshPart,
+    readonly humanoid: Humanoid,
+    animal: AnimalId,
+    private readonly local_: boolean,
+    fresh: boolean,
+  ) {
+    const rest = root.CFrame.ToObjectSpace(mesh.CFrame);
+    this.rig = new AnimalRig(animal, mesh, rest, yawOf(root.CFrame.LookVector));
+    const weld = new Instance('Weld');
+    weld.Name = 'AnimalPose';
+    weld.Part0 = root;
+    weld.Part1 = mesh;
+    weld.C0 = rest;
+    weld.Parent = mesh;
+    this.weld = weld;
+    for (const c of mesh.GetChildren()) if (c.IsA('WeldConstraint')) c.Enabled = false;
+    this.params.FilterDescendantsInstances = [character];
+    this.params.FilterType = Enum.RaycastFilterType.Exclude;
+    this.reach = math.abs(rest.Position.Y) + mesh.Size.Y / 2 + 1.5;
+
+    const color = character.GetAttribute('Color');
+    this.gear = new Gear(mesh, animal, typeIs(color, 'Color3') ? color : undefined, local_);
+    teamLook(character, mesh, local_, typeIs(color, 'Color3') ? color : undefined);
+    const spine = mesh.FindFirstChild('Spine', true);
+    if (spine && spine.IsA('Bone')) this.jet = new JetFx(mesh, spine, animal, character);
+    const head = mesh.FindFirstChild('Head', true);
+    if (head && head.IsA('Bone')) this.eyes = new EyeLids(mesh, head, animal);
+    this.splats = new Splats(mesh, animal);
+    this.wear = Wear.forPlayer(mesh, animal, playerFromCharacter(character));
+    this.trails = new TrailFx(root, playerFromCharacter(character), math.abs(rest.Position.Y) + mesh.Size.Y / 2);
+    this.koWatch = watchKnockouts(character, root);
+    // Emotes: the server stamps `id:n` on the character so everyone sees it. In Studio a
+    // DevPose attribute also holds a victory pose, to look at them without a round.
+    this.emoteWatch = character.AttributeChanged.Connect((name) => {
+      const v = character.GetAttribute(name);
+      if (name === 'Emote' && typeIs(v, 'string')) this.rig.emote(v.split(':')[0]);
+      // Other animals' reloads (our own starts from the Ammo message, a moment sooner).
+      else if (name === 'Reload' && !local_ && typeIs(v, 'string')) {
+        const w = v.split(':')[0];
+        if (isWeapon(w)) this.rig.reload(WEAPONS[w].reloadSeconds);
+      }
+      else if (name === 'DevPose' && RunService.IsStudio()) this.rig.victoryPose(typeIs(v, 'string') ? v : undefined);
+    });
+    this.moveFx = new MoveFx(
+      root,
+      animal,
+      math.abs(rest.Position.Y) + mesh.Size.Y / 2,
+      math.max(1, mesh.Size.Y / 2 + rest.Position.Y),
+      typeIs(color, 'Color3') ? color : undefined,
+      fresh,
+    );
+    // In matches weapons are drawn a quarter bigger than life, and held out toward the right
+    // shoulder (shared/rig.ts HOLD_SIDE), so what an animal carries reads across the field (launch
+    // phase 4, item 73).
+    this.rig.propScale = HELD_SCALE;
+    this.held = new HeldProp(character, this.rig);
+    if (local_) this.view = new ViewModel(mesh, animal);
+    if (fresh) {
+      this.rig.spawnIn();
+      task.delay(0.3, () => {
+        if (root.Parent) hayPuff(root.Position.add(new Vector3(0, rest.Position.Y - mesh.Size.Y / 2, 0)));
+      });
+    }
+
+    this.health = humanoid.Health;
+    humanoid.HealthChanged.Connect((h) => {
+      const lost = this.health - h;
+      this.health = h;
+      if (lost > 0 && h <= 0) for (const [, t] of tracked) t.noticeKnockout(this);
+      if (lost <= 0 || h <= 0) return;
+      const recent = os.clock() - this.lastHitAt < 0.5;
+      this.rig.hit(recent ? this.lastHitFrom : undefined, lost >= 25);
+      this.eyes?.hit();
+      this.splats.hit(lost);
+    });
+  }
+
+  /**
+   * Another animal close by and in front, now and then, for the head to turn to: animals
+   * notice each other instead of staring into space. A knocked-out one nearby (see
+   * noticeKnockout) holds the look for a moment.
+   */
+  private interest(): Vector3 | undefined {
+    const now = os.clock();
+    if (now >= this.lookNext && now >= this.lookUntil) {
+      this.lookNext = now + LOOK_EVERY * (0.6 + math.random() * 0.8);
+      this.lookTarget = undefined;
+      if (math.random() < 0.7) {
+        const at = this.root.Position;
+        const fwd = this.root.CFrame.LookVector;
+        let best = LOOK_RANGE;
+        for (const [, t] of tracked) {
+          if (t === this || !t.alive()) continue;
+          const off = t.root.Position.sub(at);
+          const d = off.Magnitude;
+          if (d < best && d > 1 && off.Unit.Dot(fwd) > -0.2) {
+            best = d;
+            this.lookTarget = t;
+          }
+        }
+      }
+    }
+    const t = this.lookTarget;
+    if (!t || !t.alive()) return undefined;
+    return t.root.Position.sub(this.root.Position);
+  }
+
+  /** `victim` was just knocked out: if it's close, turn to look at it for a moment. */
+  noticeKnockout(victim: Tracked): void {
+    if (victim === this || this.local_) return;
+    if (victim.root.Position.sub(this.root.Position).Magnitude > LOOK_RANGE * 1.5) return;
+    this.lookTarget = victim;
+    this.lookUntil = os.clock() + 1.5 + math.random();
+    this.rig.notice();
+  }
+
+  private probe(at: Vector3): number | undefined {
+    const hit = Workspace.Raycast(at.add(new Vector3(0, 2.5, 0)), new Vector3(0, -6, 0), this.params);
+    return hit?.Position.Y;
+  }
+
+  alive(): boolean {
+    return this.root.Parent !== undefined && this.mesh.Parent !== undefined && this.character.Parent !== undefined;
+  }
+
+  step(dt: number, camPos: Vector3, camLook?: Vector3): void {
+    // Distant animals update less often (12.06): every frame up close, every 2nd frame farther,
+    // every 4th far away or out of sight behind the camera. Distances follow the device's budget.
+    const toAnimal = this.root.Position.sub(camPos);
+    const dist = toAnimal.Magnitude;
+    const b = perf();
+    const behind = camLook !== undefined && dist > b.animUnseen && toAnimal.Dot(camLook) < 0;
+    const every = this.local_ ? 1 : behind || dist > b.animHalf ? 4 : dist > b.animFull ? 2 : 1;
+    this.skipped += dt;
+    this.tick++;
+    if ((this.tick + this.stagger) % every !== 0) return;
+    const frameDt = this.skipped;
+    this.skipped = 0;
+    // Hats, glasses, eyes and body splats only show on animals near enough to see them (12.03).
+    const detailed = this.local_ || dist < b.animalDetail;
+    if (detailed !== this.detailed) {
+      this.detailed = detailed;
+      this.wear.setVisible(detailed);
+    }
+
+    const ground = Workspace.Raycast(this.root.Position, new Vector3(0, -this.reach, 0), this.params);
+    const weapon = this.local_ ? weaponStatus.current : this.character.GetAttribute('Weapon');
+    if (this.weapon !== undefined && weapon !== this.weapon) {
+      this.rig.swap();
+      this.view?.rig.swap();
+    }
+    this.weapon = weapon;
+    const holding = isWeapon(weapon) ? weapon : 'EggLauncher';
+    this.held.set(holding);
+    this.view?.setWeapon(holding);
+    // Foot placement costs two raycasts a frame, so only for animals near the camera.
+    const near = dist < 80 && ground !== undefined;
+    let move: Move;
+    let aimYaw: number;
+    let aimPitch: number;
+    const cam = Workspace.CurrentCamera;
+    // Our own animal aims where we look, except while a scripted camera (intro, victory) circles it.
+    if (this.local_ && cam && cam.CameraType === Enum.CameraType.Custom) {
+      move = moveStatus.sliding ? Move.Slide : moveStatus.thrusting ? Move.Jet : Move.Walk;
+      aimYaw = yawOf(cam.CFrame.LookVector);
+      aimPitch = math.asin(math.clamp(cam.CFrame.LookVector.Y, -1, 1));
+    } else {
+      const m = this.character.GetAttribute('Move');
+      move = typeIs(m, 'number') ? (m as Move) : Move.Walk;
+      if (move === Move.Air) move = Move.Walk; // air is decided from the ground check
+      aimYaw = yawOf(this.root.CFrame.LookVector);
+      const p = this.character.GetAttribute('AimPitch');
+      aimPitch = typeIs(p, 'number') ? p : 0;
+    }
+    const input = {
+      dt: frameDt,
+      velocity: this.root.AssemblyLinearVelocity,
+      move,
+      grounded: ground !== undefined,
+      normal: ground?.Normal,
+      aimYaw,
+      aimPitch,
+      rootYaw: yawOf(this.root.CFrame.LookVector),
+      dead: this.humanoid.Health <= 0,
+      health: this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1),
+      lookAt: detailed && !this.local_ ? this.interest() : undefined,
+      groundY: near ? ground!.Position.Y : undefined,
+      groundAt: near ? (at: Vector3) => this.probe(at) : undefined,
+    };
+    // Ears, comb and bell only swing on animals near enough to see them.
+    this.rig.soft = detailed;
+    this.rig.step(input);
+    this.view?.step(input, moveStatus.firstPerson && this.humanoid.Health > 0 && !pickerStatus.open);
+    this.weld.C0 = this.rig.body;
+    this.held.step(this.root.CFrame.mul(this.rig.body));
+    this.gear?.step(frameDt, this.root.AssemblyLinearVelocity.Magnitude);
+    const dead = this.humanoid.Health <= 0;
+    this.splats.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dist < 120);
+    this.wear.step(frameDt);
+    this.trails.step(frameDt, move === Move.Jet && !dead, move === Move.Slide && !dead, dist < 150);
+    if (this.eyes) {
+      const snapped = this.rig.takeSnap();
+      if (detailed) {
+        if (snapped) this.eyes.blink();
+        this.eyes.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dead, move === Move.Jet);
+      } else this.eyes.hide();
+    }
+    this.jet?.step(frameDt, move === Move.Jet && !dead, this.root.AssemblyLinearVelocity, this.local_ ? moveStatus.energy / math.max(1, moveStatus.maxEnergy) : undefined);
+    this.moveFx.step(frameDt, this.root.AssemblyLinearVelocity, move, ground, dist, this.rig.stride(), dead);
+  }
+
+  destroy(): void {
+    this.gear?.destroy();
+    this.jet?.destroy();
+    this.moveFx.destroy();
+    this.eyes?.destroy();
+    this.wear.destroy();
+    this.trails.destroy();
+    this.koWatch.Disconnect();
+    this.emoteWatch.Disconnect();
+    this.splats.destroy();
+    this.held.destroy();
+    this.view?.destroy();
+  }
+
+  fire(kick: number): void {
+    this.rig.fire(kick);
+    this.view?.rig.fire(kick);
+  }
+
+  reload(seconds: number): void {
+    this.rig.reload(seconds);
+    this.view?.rig.reload(seconds);
+  }
+}
+
+function animalOf(character: Model): AnimalId | undefined {
+  const a = character.GetAttribute('Animal');
+  for (const id of ANIMAL_IDS) if (id === a) return id;
+  return undefined;
+}
+
+const tracked = new Map<Model, Tracked>();
+const pending = new Set<Model>();
+
+function track(character: Model): void {
+  if (tracked.has(character) || pending.has(character)) return;
+  pending.add(character);
+  const seen = os.clock();
+  task.spawn(() => {
+    const root = character.WaitForChild('HumanoidRootPart', 10) as BasePart | undefined;
+    const humanoid = character.WaitForChild('Humanoid', 10) as Humanoid | undefined;
+    const body = character.WaitForChild('Animal', 10);
+    const mesh = body?.WaitForChild('AnimalPart', 10);
+    pending.delete(character);
+    if (!root || !humanoid || !mesh || !mesh.IsA('MeshPart') || !character.Parent) return;
+    if (!mesh.FindFirstChildWhichIsA('Bone')) return; // parts-built stand-in: nothing to rig
+    const animal = animalOf(character);
+    if (!animal) return;
+    // Animals spawning now (not ones already in the match when we joined) drop in with a puff.
+    const fresh = os.clock() - seen < 3 && humanoid.Health > 0;
+    tracked.set(character, new Tracked(character, root, mesh, humanoid, animal, character === player.Character, fresh));
+  });
+}
+
+/** Have this animal celebrate (the kill cam shows the victim their attacker cheering). */
+/** Hold (or with undefined, drop) a victory pose on an animal. */
+export function victoryPose(character: Model, id: string | undefined): void {
+  tracked.get(character)?.rig.victoryPose(id);
+}
+
+export function cheer(character: Model): void {
+  tracked.get(character)?.rig.cheer();
+}
+
+function trackedFor(userId: unknown): Tracked | undefined {
+  if (!typeIs(userId, 'number')) return undefined;
+  const c = playerById(userId)?.Character;
+  return c ? tracked.get(c) : undefined;
+}
+
+
+export function startAnimals(): void {
+  const watch = (p: Player) => {
+    p.CharacterAdded.Connect(track);
+    if (p.Character) track(p.Character);
+  };
+  eachFighter(watch);
+  // Benchmark bots (Studio, server/game/bots.ts) are drawn like anyone else.
+  for (const b of CollectionService.GetTagged('Bot')) if (b.IsA('Model')) track(b);
+  CollectionService.GetInstanceAddedSignal('Bot').Connect((b) => b.IsA('Model') && track(b));
+
+  // Each frame, after physics and before the frame is drawn.
+  RunService.PreRender.Connect((dt) => {
+    const camPos = Workspace.CurrentCamera?.CFrame.Position ?? Vector3.zero;
+    const camLook = Workspace.CurrentCamera?.CFrame.LookVector;
+    for (const [character, t] of tracked) {
+      if (!t.alive()) {
+        t.destroy();
+        tracked.delete(character);
+      }
+      else t.step(dt * animTime.scale, camPos, camLook);
+    }
+  });
+
+  // Combat events: recoil on every shooter, reload on ours, hit direction when we know it.
+  remote('Projectile').OnClientEvent.Connect((shooter: unknown, weapon: unknown) => {
+    if (!isWeapon(weapon)) return;
+    trackedFor(shooter)?.fire(math.clamp(WEAPONS[weapon].directDamage / 30, 0.5, 2));
+  });
+  remote('Ammo').OnClientEvent.Connect((weapon: unknown, _left: unknown, reloading: unknown) => {
+    if (reloading !== true || !isWeapon(weapon)) return;
+    trackedFor(player.UserId)?.reload(WEAPONS[weapon].reloadSeconds);
+  });
+  remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown) => {
+    const a = trackedFor(attacker);
+    const v = trackedFor(victim);
+    if (!a || !v) return;
+    v.lastHitFrom = a.character.GetPivot().Position.sub(v.character.GetPivot().Position);
+    v.lastHitAt = os.clock();
+  });
+  remote('Knockback').OnClientEvent.Connect(() => trackedFor(player.UserId)?.rig.knock());
+
+  // Tell everyone else how we're aiming and moving, about 10 times a second.
+  const pose = remote('Pose');
+  let acc = 0;
+  RunService.Heartbeat.Connect((dt) => {
+    acc += dt;
+    if (acc < 0.1) return;
+    acc = 0;
+    const cam = Workspace.CurrentCamera;
+    if (!cam || !player.Character) return;
+    const pitch = math.asin(math.clamp(cam.CFrame.LookVector.Y, -1, 1));
+    const move = moveStatus.sliding ? Move.Slide : moveStatus.thrusting ? Move.Jet : Move.Walk;
+    pose.FireServer(math.floor(pitch * 100) / 100, move, weaponStatus.current);
+  });
+}

@@ -1,0 +1,121 @@
+import { ReplicatedStorage, RunService } from '@rbxts/services';
+
+/**
+ * Remote names, in one place. The server creates them under ReplicatedStorage.Net at start;
+ * clients wait for them. Every payload is checked on the server before use.
+ *
+ * Client to server:
+ *   ChooseAnimal(animal: AnimalId)
+ *   Fire(weapon: WeaponId, origin: Vector3, direction: Vector3)
+ *   Reload()
+ *   Pose(aimPitch: number, move: number, weapon: WeaponId)    (about 10 times a second)
+ *   Loadout(first: WeaponId, second: WeaponId)
+ * Server to client:
+ *   Projectile(shooter: number, weapon: WeaponId, origin: Vector3, direction: Vector3, target: number)
+ *   Tracer(shooter: number, weapon: WeaponId, origin: Vector3, stops: Vector3[])  (hitscan lines)
+ *   Explosion(position: Vector3, weapon: WeaponId)
+ *   Hit(attacker: number, victim: number, damage: number)      (attacker and victim only)
+ *   Knockback(velocity: Vector3)                              (to the animal knocked back)
+ *   Feed(text: string)                                        (kill feed and match news)
+ *   Ammo(weapon: WeaponId, inMag: number, reloading: boolean) (to the shooter)
+ *   Prop(what: 'break' | 'crack' | 'straw', at: Vector3, size: Vector3, color: Color3, kind: string) (to all)
+ *   Settings(settings: PlayerSettings) (to a player on joining; from the client when they change)
+ *   Announce(kind, ...) (to all: knockouts and banners, see server/game/announcer.ts)
+ *   Vote(playlist: PlaylistId) (from a client: the playlist they want next, see shared/playlists.ts)
+ *   Ready() (from a client: they left the lobby menu and want to play)
+ *   Profile(view: ProfileView) (to a player: their cosmetics and progress, see server/game/profile.ts)
+ *   Equip(slot, id) / OpenSack() / Emote(id) (from a client)
+ *   Unboxed(id) (to a player: what their feed sack held)
+ *   Reward(kind, ...) (to a player: XP after a round, level ups, finished challenges, season rewards)
+ *   AISkill(skill: 'easy' | 'normal' | 'hard') (from a client: how good they want the AI animals, see server/ai)
+ *   Feedback(kind, note, device) (from a client: a bug report or idea); Feedback(ok, message) back
+ */
+export const REMOTES = [
+  'ChooseAnimal',
+  'Fire',
+  'Reload',
+  'Projectile',
+  'Explosion',
+  'Hit',
+  'Knockback',
+  'Feed',
+  'Ammo',
+  'Pose',
+  'Loadout',
+  'Tracer',
+  'Prop',
+  'Settings',
+  'Announce',
+  'Vote',
+  'Ready',
+  'Profile',
+  'Equip',
+  'OpenSack',
+  'Unboxed',
+  'Reward',
+  'Emote',
+  'AISkill',
+  'SaveStatus',
+  'TipSeen',
+  'Feedback',
+  'QuickChat',
+  'Ping',
+  'Report',
+  'ClientError',
+  'ModNote',
+] as const;
+export type RemoteName = (typeof REMOTES)[number];
+
+const FOLDER = 'Net';
+
+export function remote(name: RemoteName): RemoteEvent {
+  if (RunService.IsServer()) {
+    let folder = ReplicatedStorage.FindFirstChild(FOLDER);
+    if (!folder) {
+      folder = new Instance('Folder');
+      folder.Name = FOLDER;
+      folder.Parent = ReplicatedStorage;
+    }
+    let r = folder.FindFirstChild(name) as RemoteEvent | undefined;
+    if (!r) {
+      r = new Instance('RemoteEvent');
+      r.Name = name;
+      r.Parent = folder;
+    }
+    return r;
+  }
+  return ReplicatedStorage.WaitForChild(FOLDER).WaitForChild(name) as RemoteEvent;
+}
+
+/**
+ * Match state the HUD reads, replicated as attributes on ReplicatedStorage.MatchState so
+ * there is nothing to sync by hand. Keys:
+ *   mode (ModeId), phase (Phase), timeLeft (number), scores (string "a,b"),
+ *   seed (number), weather (string), biome, farm (the farm's name), farmHalf (half its width),
+ *   zoneX, zoneZ, zoneR, zoneDps (battle royale), hillX, hillZ, hillHolder (king of the hill),
+ *   egg0, egg1 (status), egg0Pos, egg1Pos (Vector3) (golden egg heist),
+ *   winner (string, set when the match ends), winnerTeam and winnerPlayer (team index or UserId, -1 if none),
+ *   clock, clockAt, clockRate, weather, weatherFrom, weatherAt (the sky: server/world/lighting.ts)
+ * Character attributes AimPitch (radians), Move (0 walk, 1 jet, 2 slide, 3 air) and Weapon come from
+ * the owner's Pose reports, so every client can animate every animal the same way.
+ * Player attributes: Animal (AnimalId), Team (number), Score, Knockouts, KnockedOutBy (attacker's
+ * UserId or -1, set on a knockout and cleared on respawn, for the kill cam), Energy (0..1, set by
+ * the client for its own HUD only), Place.
+ */
+export const STATE = 'MatchState';
+
+export function matchState(): Folder {
+  if (RunService.IsServer()) {
+    let f = ReplicatedStorage.FindFirstChild(STATE) as Folder | undefined;
+    if (!f) {
+      f = new Instance('Folder');
+      f.Name = STATE;
+      f.Parent = ReplicatedStorage;
+    }
+    return f;
+  }
+  return ReplicatedStorage.WaitForChild(STATE) as Folder;
+}
+
+export const TEAM_COLORS = [Color3.fromRGB(235, 92, 64), Color3.fromRGB(70, 140, 235)];
+export const TEAM_NAMES = ['Red Barn', 'Blue Barn'];

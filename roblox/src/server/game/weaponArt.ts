@@ -1,0 +1,76 @@
+import { AssetService, ReplicatedStorage } from '@rbxts/services';
+import type { WeaponArtId } from 'shared/weapons';
+
+/**
+ * The uploaded weapon meshes. As with the animals, Rojo can't set a MeshPart's mesh, so
+ * ReplicatedStorage.Weapons (assets/Weapons.rbxm) arrives holding empty MeshParts that keep
+ * each weapon's painted SurfaceAppearance. At start the server loads every mesh by id and swaps
+ * it in, so clients can clone finished weapons from the folder.
+ *
+ * Model space: the barrel points along +Z, Y is up; sizes are as imported (about 1 stud long)
+ * and are scaled to the animal when held.
+ */
+const MESH_IDS: Record<WeaponArtId, string> = {
+  BigThump: 'rbxassetid://136305544416676',
+  Bouncer: 'rbxassetid://96605619182217',
+  Buzzline: 'rbxassetid://139885565853381',
+  Grinder: 'rbxassetid://91845345716779',
+  Longshot: 'rbxassetid://97454168821651',
+  PatchBeam: 'rbxassetid://112157936785199',
+  Pip: 'rbxassetid://105167462524010',
+  Ringer: 'rbxassetid://94579215913980',
+  Seeker: 'rbxassetid://121184708060294',
+  Sizzler: 'rbxassetid://95524289450518',
+  Zapper: 'rbxassetid://77700607645903',
+};
+
+/**
+ * The first-person forearm pieces (ReplicatedStorage.Arms, assets/Arms.rbxm), cut from each
+ * animal model in Blender. They borrow the body's paint at runtime.
+ */
+const ARM_IDS: Record<string, string> = {
+  Arm_Chicken_Left: 'rbxassetid://115949984591285',
+  Arm_Chicken_Right: 'rbxassetid://126297573845269',
+  Arm_Pig_Left: 'rbxassetid://122115453728524',
+  Arm_Pig_Right: 'rbxassetid://119608545824478',
+  Arm_Cow_Left: 'rbxassetid://79551961797770',
+  Arm_Cow_Right: 'rbxassetid://103121856507032',
+};
+
+/** Swaps the real meshes into the weapon and arm templates. Sets Ready on each folder when done. */
+export function prepareWeaponArt(): void {
+  fill('Weapons', MESH_IDS);
+  fill('Arms', ARM_IDS);
+}
+
+function fill(folderName: string, ids: Record<string, string>): void {
+  const folder = ReplicatedStorage.FindFirstChild(folderName);
+  if (!folder) {
+    warn(`[weaponArt] ReplicatedStorage.${folderName} is missing`);
+    return;
+  }
+  for (const [name, id] of pairs(ids)) {
+    const old = folder.FindFirstChild(name);
+    if (!old || !old.IsA('MeshPart')) continue;
+    const [ok, result] = pcall(() =>
+      AssetService.CreateMeshPartAsync(Content.fromUri(id), {
+        CollisionFidelity: Enum.CollisionFidelity.Box,
+        RenderFidelity: Enum.RenderFidelity.Automatic,
+      }),
+    );
+    if (!ok || !typeIs(result, 'Instance') || !result.IsA('MeshPart')) {
+      warn(`[weaponArt] couldn't load the ${name} mesh: ${result}`);
+      continue;
+    }
+    result.Name = name;
+    result.Size = old.Size;
+    result.Anchored = true;
+    result.CanCollide = false;
+    result.CanQuery = false;
+    result.CanTouch = false;
+    for (const c of old.GetChildren()) c.Parent = result;
+    old.Destroy();
+    result.Parent = folder;
+  }
+  folder.SetAttribute('Ready', true);
+}

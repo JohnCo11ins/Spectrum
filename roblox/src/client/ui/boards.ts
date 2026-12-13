@@ -1,0 +1,427 @@
+import { Players, RunService, UserInputService } from '@rbxts/services';
+import { TEAM_NAMES, matchState, remote } from 'shared/net';
+import type { AnimalId } from 'shared/animals';
+import { cardFrame } from '../cosmetics/cards';
+import type { HudContext } from './context';
+import { animalIcon, glyphIcon, setSurround } from './icons';
+import { medallion } from './portrait';
+import { C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sign, slideIn, stroke, sunburst, teamColor, title, tween, LAYER } from './style';
+import { scrollArea, tooltip } from './kit';
+import { everyone, isAIId } from 'shared/roster';
+import { openReport } from '../ops';
+import { drawIcon } from './draw';
+
+/**
+ * Boards (plan 9.18, 9.19):
+ * - Scoreboard while Tab is held: every player with their avatar, animal, knockouts, falls and
+ *   objective score, by team, best first.
+ * - End-of-round screen: a podium for the top three, everyone's place, and three awards:
+ *   most splats, longest slide and highest jet.
+ */
+const player = Players.LocalPlayer;
+const state = matchState();
+const avatars = new Map<number, string>();
+
+function avatar(userId: number): string {
+  if (isAIId(userId)) return '';
+  const got = avatars.get(userId);
+  if (got !== undefined) return got;
+  avatars.set(userId, '');
+  task.spawn(() => {
+    const [ok, url] = pcall(() => Players.GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)[0]);
+    if (ok && typeIs(url, 'string')) avatars.set(userId, url);
+  });
+  return '';
+}
+
+function numAttr(p: Player, key: string): number {
+  const v = p.GetAttribute(key);
+  return typeIs(v, 'number') ? v : 0;
+}
+
+function animalOf(p: Player): AnimalId {
+  const a = p.GetAttribute('Animal');
+  return a === 'Pig' || a === 'Cow' ? a : 'Chicken';
+}
+
+function ranked(): Player[] {
+  const list = everyone().filter((p) => p.GetAttribute('Spectating') !== true);
+  list.sort((a, b) => {
+    const pa = numAttr(a, 'Place');
+    const pb = numAttr(b, 'Place');
+    if (pa > 0 && pb > 0 && pa !== pb) return pa < pb;
+    if (numAttr(a, 'Score') !== numAttr(b, 'Score')) return numAttr(a, 'Score') > numAttr(b, 'Score');
+    return numAttr(a, 'Knockouts') > numAttr(b, 'Knockouts');
+  });
+  return list;
+}
+
+export class Scoreboard {
+  private readonly panel: Frame;
+  private readonly list: ScrollingFrame;
+  private readonly heading: TextLabel;
+  private holding = false;
+  private readonly rows = new Map<string, Frame>();
+  private refresh = 0;
+  private phoneButton?: TextButton;
+  private readonly pingHead: TextLabel;
+
+  constructor() {
+    const canvas = screen('Scoreboard', LAYER.scoreboard);
+    // A little below the middle, clear of the score sign and compass (UI audit D33).
+    // A dark plate like the rest of the HUD (UI audit D28), its top clear of the score box (D33).
+    this.panel = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0.5, 40), Size: UDim2.fromOffset(720, 520), Visible: false }, undefined);
+    this.heading = title(this.panel, { Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 34), TextColor3: C.hay });
+    const cols = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(24, 54), Size: new UDim2(1, -48, 0, 20) }, this.panel);
+    for (const [text, x, w] of [['PLAYER', 60, 80], ['KO', 392, 34], ['ASSIST', 434, 56], ['FALLS', 500, 48], ['SCORE', 556, 50], ['PING', 616, 44]] as const)
+      title(cols, { Name: text, Text: text, Position: UDim2.fromOffset(x, 0), Size: UDim2.fromOffset(w, 18), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+    this.pingHead = cols.FindFirstChild('PING') as TextLabel;
+    this.list = make('ScrollingFrame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(24, 78), Size: new UDim2(1, -48, 1, -96), CanvasSize: UDim2.fromScale(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y, ScrollBarThickness: 6, BorderSizePixel: 0 }, this.panel);
+    // A MORE BELOW cue when the list runs past the panel (UI audit D34).
+    scrollArea(this.list, undefined, true);
+    make('UIListLayout', { Padding: new UDim(0, 4), SortOrder: Enum.SortOrder.LayoutOrder }, this.list);
+    const open = () => {
+      this.holding = true;
+      this.refresh = 0;
+      this.panel.Visible = true;
+      popIn(this.panel);
+    };
+    UserInputService.InputBegan.Connect((input) => {
+      if (input.KeyCode === Enum.KeyCode.Tab || input.KeyCode === Enum.KeyCode.ButtonSelect) open();
+    });
+    // Phones have no Tab: a button by the locker opens it, and a tap anywhere on it closes it
+    // (launch phase 4, item 146).
+    if (UserInputService.TouchEnabled || isPhone()) {
+      this.phoneButton = button(canvas, { Text: 'SCORES', Size: UDim2.fromOffset(96, 40), Position: UDim2.fromOffset(232, 10), TextSize: 16 }, C.wood);
+      this.phoneButton.Activated.Connect(() => (this.holding ? (this.holding = false) : open()));
+      const shut = make('TextButton', { Text: '', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 20 }, this.panel);
+      shut.Activated.Connect(() => (this.holding = false));
+    }
+    UserInputService.InputEnded.Connect((input) => {
+      if (input.KeyCode === Enum.KeyCode.Tab || input.KeyCode === Enum.KeyCode.ButtonSelect) this.holding = false;
+    });
+    // In Studio, the player attribute DevBoard holds it open, to look at it from a script.
+    if (RunService.IsStudio())
+      player.GetAttributeChangedSignal('DevBoard').Connect(() => (player.GetAttribute('DevBoard') === true ? open() : (this.holding = false)));
+  }
+
+  step(ctx: HudContext): void {
+    if (this.phoneButton) this.phoneButton.Visible = ctx.phase !== 'ended' && player.GetAttribute('InLobby') !== true;
+    this.panel.Visible = this.holding;
+    if (!this.holding) return;
+    this.refresh -= ctx.dt;
+    if (this.refresh > 0) return;
+    this.refresh = 0.5;
+    this.heading.Text = ctx.mode ? ctx.mode.name.upper() : 'SCOREBOARD';
+    const teams = ctx.mode !== undefined && ctx.mode.teams > 0;
+    const people = ranked();
+    if (teams) people.sort((a, b) => numAttr(a, 'Team') < numAttr(b, 'Team'));
+    // Rows are kept between refreshes (their 3D animal icons take a moment to appear) and only
+    // rebuilt when a player changes animal or team.
+    const keep = new Set<string>();
+    // Ping only means something for real people: hidden when everyone else is AI (UI audit D32).
+    const realOthers = people.some((p) => p !== player && p.GetAttribute('AI') !== true);
+    this.pingHead.Visible = realOthers;
+    // Team modes: a header for each team with its total (UI audit D35).
+    if (teams) {
+      const scores = ((state.GetAttribute('scores') as string | undefined) ?? '').split(',').map((v) => tonumber(v) ?? 0);
+      for (let t = 0; t < (ctx.mode?.teams ?? 2); t++) {
+        const key = `team:${t}`;
+        keep.add(key);
+        let head = this.rows.get(key);
+        if (!head) {
+          head = make('Frame', { Name: key, BackgroundColor3: teamColor(t), BackgroundTransparency: 0.55, BorderSizePixel: 0, Size: new UDim2(1, -10, 0, 30) }, this.list);
+          corner(head, 8);
+          title(head, { Text: (TEAM_NAMES[t] ?? `Team ${t + 1}`).upper(), Position: UDim2.fromOffset(14, 4), Size: UDim2.fromOffset(300, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
+          title(head, { Name: 'Total', Position: UDim2.fromOffset(556, 4), Size: UDim2.fromOffset(100, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
+          this.rows.set(key, head);
+        }
+        head.LayoutOrder = t * 1000;
+        const members = people.filter((p) => numAttr(p, 'Team') === t);
+        let total = scores[t] ?? 0;
+        if (total === 0) for (const m of members) total += numAttr(m, 'Score');
+        (head.FindFirstChild('Total') as TextLabel).Text = `${total}`;
+      }
+    }
+    people.forEach((p, i) => {
+      const team = numAttr(p, 'Team');
+      const cardId = p.GetAttribute('Cos_card');
+      const key = `${p.UserId}:${animalOf(p)}:${teams ? team : 0}:${cardId}`;
+      keep.add(key);
+      let row = this.rows.get(key);
+      if (!row) {
+        const me = p === player;
+        // Your own row stands out: warm gold glass, a thick gold rim (UI audit D30).
+        row = make('Frame', { Name: key, BackgroundColor3: me ? Color3.fromRGB(110, 76, 26) : C.pill, BackgroundTransparency: 0.1, Size: new UDim2(1, -10, 0, 40), BorderSizePixel: 0 }, this.list);
+        corner(row, 10);
+        stroke(row, C.hay, me ? 3 : 1, me ? 0 : 0.7);
+        // Team colour in team modes; in free-for-all a quiet stripe, gold for you (UI audit D29).
+        make('Frame', { BackgroundColor3: teams ? teamColor(team) : me ? C.hay : C.muted, BorderSizePixel: 0, Size: new UDim2(0, 6, 1, -8), Position: UDim2.fromOffset(4, 4) }, row);
+        const pic = make('ImageLabel', { Name: 'Avatar', BackgroundColor3: Color3.fromRGB(84, 58, 38), Position: UDim2.fromOffset(14, 4), Size: UDim2.fromOffset(32, 32) }, row);
+        corner(pic, 16);
+        // AI animals have no Roblox avatar: a tag in its place.
+        if (p.GetAttribute('AI') === true) title(pic, { Text: 'AI', Size: UDim2.fromScale(1, 1), TextColor3: C.hay, TextStrokeTransparency: 1, TextSize: 14, TextScaled: false });
+        const icon = animalIcon(animalOf(p), 32, row, C.dark);
+        icon.Position = UDim2.fromOffset(50, 4);
+        // Knocked out: a red cross on their animal, not a word squeezed by the numbers (UI audit D31).
+        const down = make('Frame', { Name: 'Down', BackgroundColor3: C.bad, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(78, 30), Size: UDim2.fromOffset(16, 16), ZIndex: 6 }, row);
+        corner(down, 8);
+        stroke(down, C.dark, 1.5);
+        drawIcon(down, 'cross', 10, C.light).ZIndex = 7;
+        // The player's card as a banner behind their name.
+        const card = cardFrame(row, typeIs(cardId, 'string') ? cardId : undefined, { Position: UDim2.fromOffset(86, 4), Size: UDim2.fromOffset(236, 32) });
+        corner(card, 6);
+        // VIP: a drawn gold star before the name (UI audit A28).
+        const vip = p.GetAttribute('VIP') === true;
+        if (vip) {
+          const star = drawIcon(row, 'star', 16, C.hay);
+          star.Position = UDim2.fromOffset(102, 20);
+          star.ZIndex = 3;
+        }
+        // Cut short with "..." rather than shrinking (UI audit A31).
+        title(row, { Text: p.DisplayName, Position: UDim2.fromOffset(vip ? 114 : 94, 9), Size: UDim2.fromOffset(vip ? 202 : 222, 22), TextScaled: false, TextSize: 19, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
+        for (const [name, x] of [['KO', 392], ['Assists', 434], ['Falls', 500], ['Score', 556], ['Ping', 616]] as const)
+          title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(54, 24), TextColor3: C.light, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
+        // Report or block another real player (launch phase 9, item 179): click their name, rather
+        // than a flag on every row that's easy to hit by accident (UI audit D36).
+        if (!me && p.GetAttribute('AI') !== true) {
+          const hit = make('TextButton', { Text: '', BackgroundTransparency: 1, Position: UDim2.fromOffset(86, 4), Size: UDim2.fromOffset(236, 32), ZIndex: 5 }, row);
+          tooltip(hit, `${p.DisplayName}: click to report or block`);
+          hit.Activated.Connect(() => openReport(p));
+        }
+        this.rows.set(key, row);
+      }
+      row.LayoutOrder = teams ? team * 1000 + i + 1 : i;
+      (row.FindFirstChild('Avatar') as ImageLabel).Image = avatar(p.UserId);
+      (row.FindFirstChild('Down') as TextLabel).Visible = (p.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) <= 0;
+      (row.FindFirstChild('KO') as TextLabel).Text = `${numAttr(p, 'Knockouts')}`;
+      (row.FindFirstChild('Falls') as TextLabel).Text = `${numAttr(p, 'Deaths')}`;
+      (row.FindFirstChild('Score') as TextLabel).Text = `${numAttr(p, 'Score')}`;
+      (row.FindFirstChild('Assists') as TextLabel).Text = `${numAttr(p, 'Assists')}`;
+      const ping = p.GetAttribute('Ping');
+      const pingLabel = row.FindFirstChild('Ping') as TextLabel;
+      pingLabel.Visible = realOthers;
+      pingLabel.Text = p.GetAttribute('AI') === true ? '' : typeIs(ping, 'number') ? `${ping}` : '';
+      pingLabel.TextColor3 = typeIs(ping, 'number') && ping > 200 ? C.bad : C.light;
+    });
+    for (const [key, row] of this.rows) {
+      if (keep.has(key)) continue;
+      row.Destroy();
+      this.rows.delete(key);
+    }
+  }
+}
+
+/** The victory screen's podium column and side panel widths, in design pixels. */
+const COL = 190;
+const SIDE_W = 300;
+/** The middle of a house plate's dark glass, behind round badges on it. */
+const PLATE_MID = C.pill;
+
+export class EndScreen {
+  private readonly root: Frame;
+  private shown = false;
+  /** XP from this match, once the server has sent it. */
+  private xp?: number;
+  private xpLabel?: TextLabel;
+  private nextLabel?: TextLabel;
+  private againButton?: TextButton;
+  private againFill?: Frame;
+  private againFrom = 0;
+
+  constructor() {
+    const canvas = screen('EndScreen', LAYER.endScreen);
+    this.root = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Visible: false }, canvas);
+    remote('Reward').OnClientEvent.Connect((kind: unknown, parts: unknown) => {
+      if (kind !== 'round' || !typeIs(parts, 'table')) return;
+      let total = 0;
+      for (const [, n] of parts as [string, number][]) total += n;
+      this.xp = total;
+      if (this.xpLabel) this.xpLabel.Text = `+${total}`;
+    });
+  }
+
+  /** Your own match (launch phase 4, item 147): knockouts, assists, damage, accuracy and XP. */
+  private yourMatch(): void {
+    const t = plate(this.root, { AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -106), Size: UDim2.fromOffset(SIDE_W, 186), ZIndex: 5 }, C.hay);
+    title(t, { Text: 'YOUR MATCH', Position: UDim2.fromOffset(22, 10), Size: UDim2.fromOffset(SIDE_W - 40, 22), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
+    const shots = numAttr(player, 'Shots');
+    // No shots fired: say so quietly rather than a lone dash (UI audit D47).
+    const accuracy = shots > 0 ? `${math.floor((numAttr(player, 'ShotsHit') / shots) * 100 + 0.5)}%` : 'no shots';
+    const cells: [string, string][] = [
+      ['KNOCKOUTS', `${numAttr(player, 'Knockouts')}`],
+      ['ASSISTS', `${numAttr(player, 'Assists')}`],
+      ['DAMAGE', `${math.floor(numAttr(player, 'Damage') + 0.5)}`],
+      ['ACCURACY', accuracy],
+      ['FALLS', `${numAttr(player, 'Deaths')}`],
+      ['XP', this.xp !== undefined ? `+${this.xp}` : '...'],
+    ];
+    const cw = (SIDE_W - 36) / 3;
+    cells.forEach(([name, value], i) => {
+      const x = 22 + (i % 3) * cw;
+      const y = 40 + math.floor(i / 3) * 70;
+      const quiet = value === 'no shots';
+      const v = title(t, { Text: value, Position: UDim2.fromOffset(x, quiet ? y + 10 : y), Size: UDim2.fromOffset(cw - 6, quiet ? 18 : 36), TextColor3: name === 'XP' ? C.hay : quiet ? C.muted : C.light, ZIndex: 6 });
+      body(t, { Text: name, Position: UDim2.fromOffset(x, y + 36), Size: UDim2.fromOffset(cw - 6, 16), TextColor3: C.muted, ZIndex: 6 });
+      if (name === 'XP') this.xpLabel = v;
+    });
+    task.delay(0.5, () => t.Parent && slideIn(t, 'right'));
+
+    // Play again (item 148): everyone here plays the next match together; when they've all
+    // pressed it, it starts sooner.
+    const again = button(this.root, { Text: 'PLAY AGAIN', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -44), Size: UDim2.fromOffset(SIDE_W, 58), ZIndex: 5 }, C.hay);
+    make('UIGradient', { Color: new ColorSequence(Color3.fromRGB(255, 236, 150), Color3.fromRGB(240, 170, 50)), Rotation: 90 }, again);
+    again.Activated.Connect(() => {
+      remote('Ready').FireServer();
+      again.Text = 'READY!';
+      again.BackgroundColor3 = C.good;
+      popIn(again);
+    });
+    task.delay(0.7, () => again.Parent && slideIn(again, 'right'));
+    this.againButton = again;
+    // Time to the next match as a bar along the button's foot (UI audit D48).
+    // Just under the button (its padding would push a bar inside it over the words).
+    const track = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.3, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -32), Size: UDim2.fromOffset(SIDE_W, 6), ZIndex: 5 }, this.root);
+    corner(track, 3);
+    const fill = make('Frame', { BackgroundColor3: C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), ZIndex: 6 }, track);
+    corner(fill, 3);
+    this.againFill = fill;
+    this.againFrom = 0;
+    this.nextLabel = body(this.root, { AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -14), Size: UDim2.fromOffset(SIDE_W, 20), TextColor3: C.cream, ZIndex: 5 });
+  }
+
+  /**
+   * The victory screen (UI overhaul): a celebration. Warm light rays turn behind the winner, a
+   * gold ribbon names them, confetti falls, and the top three rise on gold, silver and bronze
+   * pedestals as live portraits that cheer and pull their emotes. Your match and the awards sit
+   * either side on the house's dark plates, and everything is centred on the screen.
+   */
+  private build(): void {
+    this.root.ClearAllChildren();
+    this.xpLabel = undefined;
+    this.nextLabel = undefined;
+    this.againButton = undefined;
+    this.againFill = undefined;
+    // A warm wash over the world, darker at the foot so the podium stands out.
+    const wash = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), ZIndex: 0 }, this.root);
+    make('UIGradient', {
+      Rotation: 90,
+      Color: new ColorSequence(Color3.fromRGB(120, 60, 20), Color3.fromRGB(30, 14, 8)),
+      Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.75), new NumberSequenceKeypoint(0.55, 0.6), new NumberSequenceKeypoint(1, 0.2)]),
+    }, wash);
+    sunburst(this.root, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 1, -300), Size: UDim2.fromOffset(900, 900), ZIndex: 1 }, C.hay, 16);
+
+    const winner = (state.GetAttribute('winner') as string | undefined) ?? '';
+    const top = ranked();
+    const mine = top[0] === player;
+    title(this.root, { Text: mine ? 'VICTORY!' : 'MATCH OVER', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 14), Size: UDim2.fromOffset(300, 26), TextColor3: C.hay, ZIndex: 5 });
+    const banner = ribbon(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 44), Size: UDim2.fromOffset(600, 78), ZIndex: 5 }, winner.upper());
+    popIn(banner);
+    // Confetti falls behind the side panels and the podium (UI audit D45).
+    confetti(this.root, 70, 5, 2);
+    task.delay(3, () => this.root.Visible && confetti(this.root, 40, 4, 2));
+
+    // Podium in the middle: second, first, third.
+    const podium = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -18), Size: UDim2.fromOffset(COL * 3, 440), ZIndex: 3 }, this.root);
+    const heights = [140, 190, 105];
+    const order = [1, 0, 2];
+    const METAL: [Color3, Color3][] = [
+      [Color3.fromRGB(255, 232, 130), Color3.fromRGB(214, 146, 30)],
+      [Color3.fromRGB(240, 244, 250), Color3.fromRGB(150, 162, 182)],
+      [Color3.fromRGB(240, 176, 120), Color3.fromRGB(160, 92, 46)],
+    ];
+    order.forEach((rank, col) => {
+      const p = top[rank];
+      const x = col * COL + COL / 2;
+      const h = heights[col];
+      const [hi, lo] = METAL[rank];
+      // The pedestal rises from the floor, third first and the winner last.
+      const block = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, 0), Size: UDim2.fromOffset(COL - 14, 0), ZIndex: 4 }, podium);
+      corner(block, 14);
+      make('UIGradient', { Color: new ColorSequence(hi, lo), Rotation: 90 }, block);
+      stroke(block, C.cream, 3, 0.1);
+      const gloss = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.7, BorderSizePixel: 0, Size: new UDim2(1, -16, 0, 10), Position: UDim2.fromOffset(8, 6), ZIndex: 5 }, block);
+      corner(gloss, 5);
+      title(block, { Text: `${rank + 1}`, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -8), Size: UDim2.fromOffset(80, math.min(76, h - 44)), TextColor3: C.light, TextStrokeColor3: lo.Lerp(new Color3(0, 0, 0), 0.5), TextStrokeTransparency: 0, ZIndex: 6 });
+      task.delay(rank === 2 ? 0.2 : rank === 1 ? 0.45 : 0.7, () => tween(block, new TweenInfo(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size: UDim2.fromOffset(COL - 14, h) }));
+      if (!p) return;
+      // The score on a dark pill at the pedestal's top.
+      const score = numAttr(p, 'Score') > 0 ? `${numAttr(p, 'Knockouts')} KO · ${numAttr(p, 'Score')} pts` : `${numAttr(p, 'Knockouts')} KO`;
+      const pill = plate(block, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 20), Size: UDim2.fromOffset(COL - 40, 26), ZIndex: 6 }, undefined);
+      body(pill, { Text: score, Size: new UDim2(1, -12, 1, -6), Position: UDim2.fromOffset(6, 3), TextColor3: C.light, ZIndex: 7 });
+      // The animal as a live portrait in a medallion, its name beneath.
+      const size = rank === 0 ? 124 : 96;
+      const m = medallion(animalOf(p), size, podium, rank === 0 ? C.hay : hi);
+      m.frame.AnchorPoint = new Vector2(0.5, 1);
+      // Clear of the name under it, rim included (UI audit D44).
+      m.frame.Position = new UDim2(0, x, 1, -h - 44);
+      m.frame.ZIndex = 5;
+      m.frame.Visible = false;
+      title(podium, { Text: p.DisplayName, TextScaled: false, TextSize: 22, TextTruncate: Enum.TextTruncate.AtEnd, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), TextColor3: rank === 0 ? C.hay : C.light, ZIndex: 6 });
+      task.delay(rank === 2 ? 0.6 : rank === 1 ? 0.85 : 1.15, () => {
+        if (!m.frame.Parent) return;
+        m.frame.Visible = true;
+        popIn(m.frame);
+        // The winner cheers; second and third wave or laugh.
+        if (rank === 0) m.portrait?.pick(true);
+        else m.portrait?.emote(rank === 1 ? 'em_wave' : 'em_laugh');
+      });
+    });
+
+    if (player.GetAttribute('InLobby') !== true && player.GetAttribute('Spectating') !== true) this.yourMatch();
+
+    // Awards on the left, on the house's plates.
+    const awards = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 20, 1, -40), Size: UDim2.fromOffset(SIDE_W, 260), ZIndex: 5 }, this.root);
+    make('UIListLayout', { Padding: new UDim(0, 10), SortOrder: Enum.SortOrder.LayoutOrder, VerticalAlignment: Enum.VerticalAlignment.Bottom }, awards);
+    title(awards, { Text: 'AWARDS', Size: UDim2.fromOffset(SIDE_W, 22), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, LayoutOrder: -1, ZIndex: 5 });
+    const best = (key: string): [Player | undefined, number] => {
+      let who: Player | undefined;
+      let n = 0;
+      for (const p of everyone()) if (numAttr(p, key) > n) [who, n] = [p, numAttr(p, key)];
+      return [who, n];
+    };
+    const AWARDS: [string, string, string, 'crackedEgg' | 'boot' | 'jetpack'][] = [
+      ['MOST SPLATS', 'Splats', 'hits', 'crackedEgg'],
+      ['LONGEST SLIDE', 'LongestSlide', 'studs', 'boot'],
+      ['HIGHEST JET', 'HighestJet', 'studs up', 'jetpack'],
+    ];
+    AWARDS.forEach(([name, key, unit, glyph], i) => {
+      const [who, n] = best(key);
+      const t = plate(awards, { Size: UDim2.fromOffset(SIDE_W, 64), LayoutOrder: i, ZIndex: 5 }, C.hay);
+      const ic = glyphIcon(glyph, 46, t, C.hay);
+      ic.Position = UDim2.fromOffset(18, 9);
+      ic.ZIndex = 6;
+      setSurround(ic, PLATE_MID);
+      title(t, { Text: name, Position: UDim2.fromOffset(76, 8), Size: UDim2.fromOffset(SIDE_W - 90, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
+      body(t, { Text: who ? `${who.DisplayName}  ·  ${n} ${unit}` : 'Nobody this time', Position: UDim2.fromOffset(76, 32), Size: UDim2.fromOffset(SIDE_W - 90, 22), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
+      task.delay(0.5 + i * 0.2, () => t.Parent && slideIn(t, 'left'));
+    });
+    // Narrow screens (phones): the side panels would cover the podium, so the awards step aside.
+    const fit = () => {
+      const k = (this.root.Parent?.FindFirstChild('Fit') as UIScale | undefined)?.Scale ?? 1;
+      awards.Visible = this.root.AbsoluteSize.X / k >= COL * 3 + SIDE_W * 2 + 60;
+    };
+    fit();
+  }
+
+  /** Returns true while the end screen is up (the game HUD hides for it). */
+  step(ctx: HudContext): boolean {
+    const on = ctx.phase === 'ended' && ((state.GetAttribute('winner') as string | undefined) ?? '') !== '';
+    if (on && !this.shown) task.delay(2.2, () => this.shown && this.build());
+    // The next match's XP is its own (it arrives as that match ends).
+    if (!on && this.shown) this.xp = undefined;
+    if (this.nextLabel) {
+      const again = state.GetAttribute('again');
+      const left = math.max(0, math.ceil(ctx.timeLeft));
+      this.nextLabel.Text = `Next match in ${left}${typeIs(again, 'string') ? `  ·  ${again} ready` : ''}`;
+      if (this.againFill) {
+        this.againFrom = math.max(this.againFrom, ctx.timeLeft);
+        const k = math.clamp(ctx.timeLeft / math.max(this.againFrom, 1), 0, 1);
+        this.againFill.Size = UDim2.fromScale(k, 1);
+      }
+    }
+    this.shown = on;
+    this.root.Visible = on;
+    return on;
+  }
+}

@@ -1,0 +1,415 @@
+import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
+import { bounceOff, characterOf, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
+import { remote } from 'shared/net';
+import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponDef, type WeaponId } from 'shared/weapons';
+import { blast, releaseShot, shotPart, shotHit, tracer, wakeShot } from './arsenalfx';
+import { pickerStatus } from './pickerStage';
+import { muzzleFlash, muzzlePoint } from './weaponfx';
+import { startle } from './worldfx';
+import { shake } from './camshake';
+import { cursorStatus, inputGate, onAction } from './binds';
+import { SHAKE } from 'shared/camerafeel';
+import { Loop, play, type CueName } from './sound';
+import { playerById } from 'shared/roster';
+
+/** Each weapon's shot, and the burst of the ones that explode. */
+const FIRE: Record<WeaponId, CueName> = {
+  EggLauncher: 'fireEgg',
+  CornPopper: 'fireCorn',
+  Thresher: 'fireThresher',
+  PeaRailgun: 'fireRail',
+  TurnipSeeker: 'fireTurnip',
+  PumpkinLobber: 'fireLob',
+  BigThump: 'fireThump',
+  ChiliSizzler: 'fireChili',
+  SunflowerPip: 'firePip',
+  BeeZapper: 'fireZap',
+  PatchCan: 'firePatch',
+  Haybaler: 'fireHay',
+};
+const BURST: Partial<Record<WeaponId, CueName>> = {
+  EggLauncher: 'splatEgg',
+  TurnipSeeker: 'boomTurnip',
+  PumpkinLobber: 'boomPumpkin',
+  BigThump: 'boomBig',
+};
+
+/** A shot going off: at the barrel, or the animal if there's no gun to see. */
+function fireSound(shooter: Player | undefined, id: WeaponId, origin?: Vector3): void {
+  const at = muzzlePoint(shooter, id) ?? (shooter?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position ?? origin;
+  if (at) play(FIRE[id], { at });
+}
+
+/** The air a shot pushes through as it flies, carried on the shot itself. */
+const whoosh = new Map<BasePart, Sound>();
+function flying(part: BasePart, def: WeaponDef): void {
+  const s = play('flight', { at: part, pitch: def.splashRadius > 14 ? 0.7 : def.splashRadius > 0 ? 0.95 : 1.35 });
+  if (!s) return;
+  s.Looped = true;
+  whoosh.set(part, s);
+}
+function landed(part: BasePart): void {
+  whoosh.get(part)?.Destroy();
+  whoosh.delete(part);
+}
+
+/** A pellet, seed or rail striking the ground. */
+function impactAt(at: Vector3, material?: Enum.Material, vol = 1): void {
+  play(material === Enum.Material.Water ? 'impactWater' : 'impact', { at, vol });
+}
+
+/**
+ * Firing and weapon effects on the client. The shot is drawn the moment you click and the
+ * request goes to the server, which decides what it hits; other players' shots arrive by
+ * broadcast. Homing rockets are the exception: only the server knows what they locked onto, so
+ * even the shooter draws theirs from the broadcast.
+ *
+ * Controls: left mouse fire (hold for automatic weapons), 1/2 or wheel to switch, R reload.
+ * Gamepad: R2 fire, Y switch, X reload.
+ */
+export interface WeaponStatus {
+  current: WeaponId;
+  /** The two weapons carried (the server's Armed attribute). */
+  slots: WeaponId[];
+  ammo: Map<WeaponId, number>;
+  reloading: Map<WeaponId, boolean>;
+  /** How far a spin-up weapon has spun, 0 to 1. */
+  spin: number;
+  /** Seconds left on the hitmarker, and the last damage dealt. */
+  hitmarker: number;
+  lastDamage: number;
+  /** Seconds left on the hurt flash. */
+  hurt: number;
+  /** Called on each of our own shots (the crosshair kicks). */
+  onFire?: (id: WeaponId) => void;
+}
+
+export const weaponStatus: WeaponStatus = {
+  current: DEFAULT_LOADOUT[0],
+  slots: [...DEFAULT_LOADOUT],
+  ammo: new Map(DEFAULT_LOADOUT.map((id) => [id, WEAPONS[id].magazine] as [WeaponId, number])),
+  reloading: new Map(),
+  spin: 0,
+  hitmarker: 0,
+  lastDamage: 0,
+  hurt: 0,
+};
+
+const player = Players.LocalPlayer;
+const fireRemote = remote('Fire');
+const reloadRemote = remote('Reload');
+
+interface Visual extends Flight {
+  part: BasePart;
+  def: WeaponDef;
+  ignore?: Instance;
+  target?: Player;
+  /** Drawn from the barrel: the gap to the true path, closed over the first moments of flight. */
+  offset: Vector3;
+  spin: number;
+  /** Its trail is switched on after it is first placed (pooled shots). */
+  awake?: boolean;
+}
+
+const visuals: Visual[] = [];
+let nextFire = 0;
+let triggerHeld = false;
+
+/** For the touch fire button: hold the trigger down or let go. */
+export function setTrigger(on: boolean): void {
+  triggerHeld = on;
+  if (on) tryFire();
+}
+
+function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, target?: Player): void {
+  const def = WEAPONS[id];
+  // The server fires from the animal's shoulder; the shot is drawn leaving the gun's barrel.
+  const barrel = muzzlePoint(shooter, id);
+  const offset = barrel && barrel.sub(origin).Magnitude < 12 ? barrel.sub(origin) : Vector3.zero;
+  muzzleFlash(shooter, id);
+  fireSound(shooter, id, origin);
+  const part = shotPart(def, shooter);
+  flying(part, def);
+  visuals.push({
+    part,
+    def,
+    pos: origin,
+    vel: dir.mul(def.projectileSpeed),
+    t: 0,
+    ignore: shooter?.Character,
+    target,
+    offset,
+    spin: math.random() * 6,
+  });
+}
+
+/** A hitscan shot: lines from the barrel to where each pellet stopped. */
+function drawTrace(id: WeaponId, origin: Vector3, stops: Vector3[], shooter?: Player): void {
+  const barrel = muzzlePoint(shooter, id) ?? origin;
+  muzzleFlash(shooter, id);
+  fireSound(shooter, id, origin);
+  tracer(id, barrel, stops);
+  startle(barrel, 25);
+  for (const s of stops) startle(s, 20);
+}
+
+function splat(at: Vector3, id: WeaponId): void {
+  const def = WEAPONS[id];
+  const r = def.splashRadius > 0 ? def.splashRadius : 2;
+  blast(at, id, r);
+  play(BURST[id] ?? 'boomSmall', { at });
+  startle(at, r * 3 + 20);
+  const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  if (root) {
+    const d = root.Position.sub(at).Magnitude;
+    if (d < r * 4) shake((1 - d / (r * 4)) * (r > 14 ? SHAKE.bigSplat : SHAKE.nearSplat));
+  }
+}
+
+export function aimRay(): { origin: Vector3; dir: Vector3 } | undefined {
+  const cam = Workspace.CurrentCamera;
+  const character = player.Character;
+  const root = character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  if (!cam || !character || !root) return undefined;
+  // What's under the crosshair, ignoring our own animal.
+  const params = new RaycastParams();
+  params.FilterDescendantsInstances = [character];
+  params.FilterType = Enum.RaycastFilterType.Exclude;
+  const camRay = Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(2000), params);
+  const target = camRay
+    ? camRay.Position
+    : cam.CFrame.Position.add(cam.CFrame.LookVector.mul(2000));
+  const muzzle = root.Position.add(root.CFrame.RightVector.mul(1.6)).add(new Vector3(0, 1.4, 0));
+  const dir = target.sub(muzzle);
+  if (dir.Magnitude < 1) return { origin: muzzle, dir: cam.CFrame.LookVector };
+  return { origin: muzzle, dir: dir.Unit };
+}
+
+/** One shot of the current weapon, drawn here at once (the server decides what it does). */
+function shootLocal(def: WeaponDef): void {
+  const aim = aimRay();
+  if (!aim) return;
+  if (def.mode === 'projectile') {
+    // Homing shots come back from the server with their target; draw them from there.
+    if (def.homing === undefined) launch(def.id, aim.origin, spreadDir(aim.dir, def.spread), player);
+    else {
+      muzzleFlash(player, def.id);
+      fireSound(player, def.id);
+    }
+  } else {
+    const skip: Instance[] = player.Character ? [player.Character] : [];
+    const stops: Vector3[] = [];
+    for (let i = 0; i < (def.pellets ?? 1); i++) {
+      const tr = traceLine(aim.origin, spreadDir(aim.dir, def.spread), def, skip);
+      stops.push(tr.stop);
+      if (tr.surface) {
+        shotHit(def.id, tr.surface);
+        impactAt(tr.surface.Position, tr.surface.Material, 1 / math.sqrt(def.pellets ?? 1));
+      }
+    }
+    drawTrace(def.id, aim.origin, stops, player);
+  }
+}
+
+function tryFire(): void {
+  const id = weaponStatus.current;
+  const def = WEAPONS[id];
+  const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+  if (!hum || hum.Health <= 0) return;
+  const now = os.clock();
+  if (now < nextFire || weaponStatus.reloading.get(id)) return;
+  if (def.spinUp !== undefined && weaponStatus.spin < 1) return;
+  const left = weaponStatus.ammo.get(id) ?? 0;
+  if (left <= 0) {
+    play('dryFire');
+    reloadRemote.FireServer(id);
+    return;
+  }
+  const aim = aimRay();
+  if (!aim) return;
+  nextFire = now + def.fireInterval;
+  const shots = math.min(def.burst ?? 1, left);
+  weaponStatus.ammo.set(id, left - shots);
+  fireRemote.FireServer(id, aim.origin, aim.dir);
+  shake(SHAKE.ownShot * math.clamp(def.directDamage / 30, 0.6, 2));
+  for (let i = 0; i < shots; i++) {
+    if (i === 0) {
+      shootLocal(def);
+      weaponStatus.onFire?.(id);
+    } else
+      task.delay(i * (def.burstGap ?? 0.1), () => {
+        if (weaponStatus.current !== id) return;
+        shootLocal(def);
+        weaponStatus.onFire?.(id);
+      });
+  }
+}
+
+function selectWeapon(id: WeaponId): void {
+  if (!weaponStatus.slots.includes(id)) return;
+  if (id !== weaponStatus.current) {
+    weaponStatus.spin = 0;
+    play('swap');
+  }
+  weaponStatus.current = id;
+  nextFire = math.max(nextFire, os.clock() + 0.25); // a short swap delay
+}
+
+function cycle(step: number): void {
+  const slots = weaponStatus.slots;
+  const i = slots.indexOf(weaponStatus.current);
+  selectWeapon(slots[(i + step + slots.size()) % slots.size()]);
+}
+
+/** Take up the loadout the server armed us with. */
+function readArmed(): void {
+  const raw = player.GetAttribute('Armed');
+  if (!typeIs(raw, 'string')) return;
+  const slots: WeaponId[] = [];
+  for (const part of raw.split(',')) if (isWeaponId(part)) slots.push(part);
+  if (slots.size() === 0) return;
+  weaponStatus.slots = slots;
+  if (!slots.includes(weaponStatus.current)) {
+    weaponStatus.current = slots[0];
+    weaponStatus.spin = 0;
+  }
+}
+
+function stepVisuals(dt: number): void {
+  const cam = Workspace.CurrentCamera;
+  for (let i = visuals.size() - 1; i >= 0; i--) {
+    const v = visuals[i];
+    const params = new RaycastParams();
+    params.FilterType = Enum.RaycastFilterType.Exclude;
+    params.FilterDescendantsInstances = v.ignore && cam ? [v.ignore, cam] : cam ? [cam] : [];
+    const chase = v.target?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const hit = flyStep(v, v.def, dt, params, chase?.Position);
+    let stop = v.t >= v.def.lifetime;
+    if (hit) {
+      if (v.def.bounce !== undefined && !characterOf(hit.Instance) && v.t < v.def.lifetime) {
+        bounceOff(v, hit, v.def);
+        play('bounceLob', { at: v.pos, vol: math.clamp(v.vel.Magnitude / 60, 0.2, 1) });
+        // Lose the barrel offset once it has bounced: it's on its true path now.
+        v.offset = Vector3.zero;
+      } else {
+        stop = true;
+        // Exploding shots burst where the server says; the others mark where they land.
+        if (v.def.splashRadius <= 0) {
+          shotHit(v.def.id, hit);
+          impactAt(hit.Position, hit.Material);
+        }
+      }
+    }
+    if (stop) {
+      landed(v.part);
+      releaseShot(v.part);
+      visuals.remove(i);
+      continue;
+    }
+    const settle = math.max(0, 1 - v.t / 0.12);
+    const pos = v.pos.add(v.offset.mul(settle * settle));
+    v.spin += dt * (v.def.splashRadius > 0 ? 9 : 25);
+    // Lobbed shots wobble end over end a little as they fly; small rounds tumble.
+    v.part.CFrame = CFrame.lookAt(pos, pos.add(v.vel)).mul(CFrame.Angles(math.sin(v.spin) * 0.35, 0, v.spin));
+    if (!v.awake) {
+      wakeShot(v.part);
+      v.awake = true;
+    }
+  }
+}
+
+export function startWeapons(): void {
+  remote('Projectile').OnClientEvent.Connect(
+    (shooter: unknown, id: unknown, origin: unknown, dir: unknown, target: unknown) => {
+      if (!typeIs(origin, 'Vector3') || !typeIs(dir, 'Vector3') || !isWeaponId(id)) return;
+      const homing = WEAPONS[id].homing !== undefined;
+      if (shooter === player.UserId && !homing) return;
+      const who = typeIs(shooter, 'number') ? playerById(shooter) : undefined;
+      const chasing = typeIs(target, 'number') && target !== 0 ? playerById(target) : undefined;
+      if (shooter === player.UserId) {
+        // Our own flash already went off when we pulled the trigger.
+        const def = WEAPONS[id];
+        const part = shotPart(def, player);
+        flying(part, def);
+        visuals.push({ part, def, pos: origin, vel: dir.mul(def.projectileSpeed), t: 0,
+          ignore: player.Character, target: chasing, offset: Vector3.zero, spin: 0 });
+      } else launch(id, origin, dir, who, chasing);
+    },
+  );
+  remote('Tracer').OnClientEvent.Connect((shooter: unknown, id: unknown, origin: unknown, stops: unknown) => {
+    if (shooter === player.UserId || !isWeaponId(id) || !typeIs(origin, 'Vector3') || !typeIs(stops, 'table')) return;
+    const ends: Vector3[] = [];
+    for (const s of stops as unknown[]) if (typeIs(s, 'Vector3')) ends.push(s);
+    const who = typeIs(shooter, 'number') ? playerById(shooter) : undefined;
+    drawTrace(id, origin, ends, who);
+    if (ends.size() > 0) impactAt(ends[0], undefined, 0.7);
+  });
+  remote('Explosion').OnClientEvent.Connect((at: unknown, id: unknown) => {
+    if (typeIs(at, 'Vector3') && isWeaponId(id)) splat(at, id);
+  });
+  remote('Ammo').OnClientEvent.Connect((id: unknown, left: unknown, reloading: unknown) => {
+    if (!isWeaponId(id) || !typeIs(left, 'number')) return;
+    const was = weaponStatus.reloading.get(id) === true;
+    if (reloading === true && !was) play('reload');
+    else if (reloading !== true && was) play('reloaded');
+    weaponStatus.ammo.set(id, left);
+    weaponStatus.reloading.set(id, reloading === true);
+  });
+  remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown, damage: unknown, kind: unknown) => {
+    if (!typeIs(damage, 'number') || kind === 'heal') return;
+    if (attacker === player.UserId && victim !== player.UserId) {
+      weaponStatus.hitmarker = 0.25;
+      weaponStatus.lastDamage = damage;
+    }
+    if (victim === player.UserId) {
+      weaponStatus.hurt = 0.4;
+      shake(SHAKE.hurt);
+    }
+  });
+
+  UserInputService.InputBegan.Connect((input, processed) => {
+    // Clicks in the animal picker are for its buttons, not the trigger.
+    if (processed || pickerStatus.open || inputGate.blocked || cursorStatus.free) return;
+    const k = input.KeyCode;
+    if (input.UserInputType === Enum.UserInputType.MouseButton1 || k === Enum.KeyCode.ButtonR2) {
+      triggerHeld = true;
+      tryFire();
+    } else if (k === Enum.KeyCode.One) selectWeapon(weaponStatus.slots[0]);
+    else if (k === Enum.KeyCode.Two && weaponStatus.slots.size() > 1) selectWeapon(weaponStatus.slots[1]);
+
+  });
+  onAction('cycle', () => cycle(1));
+  onAction('reload', () => reloadRemote.FireServer(weaponStatus.current));
+  UserInputService.InputEnded.Connect((input) => {
+    if (
+      input.UserInputType === Enum.UserInputType.MouseButton1 ||
+      input.KeyCode === Enum.KeyCode.ButtonR2
+    )
+      triggerHeld = false;
+  });
+  UserInputService.InputChanged.Connect((input, processed) => {
+    if (!processed && input.UserInputType === Enum.UserInputType.MouseWheel)
+      cycle(input.Position.Z > 0 ? -1 : 1);
+  });
+  readArmed();
+  player.GetAttributeChangedSignal('Armed').Connect(readArmed);
+  player.CharacterAdded.Connect(() => {
+    weaponStatus.current = weaponStatus.slots[0];
+    weaponStatus.spin = 0;
+  });
+
+  const spinLoop = new Loop('spinThresher');
+  RunService.RenderStepped.Connect((dt) => {
+    const def = WEAPONS[weaponStatus.current];
+    spinLoop.set(def.spinUp !== undefined ? weaponStatus.spin : 0, dt, 0.6 + weaponStatus.spin * 0.7);
+    // Spin-up weapons wind up while the trigger is held and wind down when it's let go.
+    if (def.spinUp !== undefined) {
+      const holding = triggerHeld && !pickerStatus.open;
+      weaponStatus.spin = math.clamp(weaponStatus.spin + (holding ? dt / def.spinUp : -dt / (def.spinUp * 1.5)), 0, 1);
+    }
+    if (triggerHeld && (def.auto || def.spinUp !== undefined)) tryFire();
+    stepVisuals(dt);
+    weaponStatus.hitmarker = math.max(0, weaponStatus.hitmarker - dt);
+    weaponStatus.hurt = math.max(0, weaponStatus.hurt - dt);
+  });
+}

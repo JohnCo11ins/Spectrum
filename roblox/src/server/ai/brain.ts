@@ -1,0 +1,1094 @@
+import { CollectionService, PathfindingService, RunService, Workspace } from '@rbxts/services';
+import { arcDirection, leadPoint } from 'shared/aim';
+import { ANIMALS, type AnimalDef } from 'shared/animals';
+import { CARRIER_SPEED, CARRYING_ATTR, type Egg } from 'shared/flag';
+import { HILL_RADIUS } from 'shared/hill';
+import { heightAt, type FarmPlan } from 'shared/mapgen';
+import type { Phase } from 'shared/match';
+import type { ModeDef } from 'shared/modes';
+import { extraAccel, GRAVITY, newJetHeat, spoolJet, updateJet } from 'shared/movement';
+import { fighterFromPart, type AIPlayer, type Fighter } from 'shared/roster';
+import { WEAPONS, type WeaponId } from 'shared/weapons';
+import { EMOTES } from 'shared/emotes';
+import { slotAttr } from 'shared/cosmetics';
+import type { Combat } from '../game/combat';
+import { animalOf } from '../game/characters';
+import type { ZoneCircle, ZoneStage } from 'shared/zone';
+
+/**
+ * One AI animal's mind. Several times a second it looks around (who can it see, which weapon
+ * suits the distance) and every second or so it decides where to go for the mode: hunt the
+ * nearest enemy, hold the haystack, steal or defend the golden egg, grab loot and stay ahead of
+ * the twister. Every frame it walks, jets and turns like a player would (the same jetpack
+ * energy and thrust as client/controller.ts), and aims with a human's delay, wobble and lead,
+ * set by the skill level. Its shots go through the same server checks as a player's.
+ */
+export type Skill = 'easy' | 'normal' | 'hard';
+export const SKILL_IDS: readonly Skill[] = ['easy', 'normal', 'hard'];
+
+interface SkillDef {
+  /** Seconds from first seeing a target to the first shot. */
+  reaction: number;
+  /** Aim wobble, degrees either way. */
+  aimError: number;
+  /** Share of a moving target's travel it leads. */
+  lead: number;
+  /** How far it notices enemies, studs. */
+  sight: number;
+  /** How quickly its aim swings onto a target (higher is snappier). */
+  track: number;
+  /** How hard it weaves while fighting, 0 to 1. */
+  strafe: number;
+  /** Walking speed while fighting, as a share of full speed (people slow down to aim). */
+  aimSlow: number;
+  /** Chance per look-around of a jet hop to dodge. */
+  dodge: number;
+  /** Chance after each shot of a short pause (lets the aim settle, like a person). */
+  pause: number;
+  /** Farthest it opens fire, studs (the weapon's own reach may be shorter). */
+  reach: number;
+}
+
+export const SKILLS: Record<Skill, SkillDef> = {
+  // Slower to react, wider of the mark and less far-sighted than it was (launch phase 5, item 66):
+  // new players on Easy should win most fights.
+  easy: { reaction: 1.15, aimError: 14, lead: 0.15, sight: 130, track: 2, strafe: 0.3, aimSlow: 0.5, dodge: 0, pause: 0.6, reach: 55 },
+  normal: { reaction: 0.55, aimError: 6, lead: 0.6, sight: 170, track: 4.5, strafe: 0.7, aimSlow: 0.7, dodge: 0.06, pause: 0.3, reach: 100 },
+  hard: { reaction: 0.3, aimError: 3, lead: 0.9, sight: 330, track: 8, strafe: 1, aimSlow: 0.85, dodge: 0.18, pause: 0.12, reach: 180 },
+};
+
+/** The distances each weapon is good at, studs: [closest, farthest]. */
+const BAND: Record<WeaponId, [number, number]> = {
+  EggLauncher: [16, 130],
+  CornPopper: [0, 150],
+  Thresher: [0, 190],
+  PeaRailgun: [50, 700],
+  TurnipSeeker: [25, 230],
+  PumpkinLobber: [20, 65],
+  BigThump: [26, 100],
+  ChiliSizzler: [0, 140],
+  SunflowerPip: [0, 260],
+  BeeZapper: [0, 28],
+  PatchCan: [0, 30],
+  Haybaler: [0, 45],
+};
+
+/**
+ * Where a weapon beats its kit partner: inside this band it scores a bonus. Without it, a tie
+ * went to the first weapon in the kit, so the Pea Railgun, Pumpkin Lobber and Bee Zapper were
+ * hardly ever drawn (QA, Dec 2026: 3, 1 and 0 knockouts of 219).
+ */
+const SWEET: Partial<Record<WeaponId, [number, number]>> = {
+  PeaRailgun: [110, 700],
+  PumpkinLobber: [22, 62],
+  BeeZapper: [0, 26],
+};
+
+/** What the round tells every AI animal. */
+export interface AIWorld {
+  phase: () => Phase;
+  mode: () => ModeDef;
+  plan: () => FarmPlan | undefined;
+  combat: Combat;
+  teamOf: (f: Fighter) => number;
+  canHurt: (a: Fighter, v: Fighter) => boolean;
+  others: () => Fighter[];
+  eggs: () => Egg[];
+  hillTop: () => Vector3 | undefined;
+  zone: () => ZoneCircle | undefined;
+  zoneNext: () => ZoneStage | undefined;
+  skill: () => Skill;
+  /**
+   * How well the people are doing against the AI this match, as a factor on every AI animal's
+   * knack (director.ts, launch phase 5, item 67): under 1 when people are being beaten, over 1
+   * when they are winning easily.
+   */
+  ease: () => number;
+}
+
+/** Pathfinding runs off the main thread; at most this many at once across all AI animals. */
+const MAX_PATHS = 4;
+let pathsRunning = 0;
+
+const UP = new Vector3(0, 1, 0);
+
+function flat(v: Vector3): Vector3 {
+  return new Vector3(v.X, 0, v.Z);
+}
+
+function rootOf(f: Fighter | undefined): BasePart | undefined {
+  return f?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+}
+
+function aliveOf(f: Fighter | undefined): boolean {
+  const h = f?.Character?.FindFirstChildOfClass('Humanoid');
+  return h !== undefined && h.Health > 0;
+}
+
+/**
+ * Each AI animal's character, set when it joins (director.ts). Bold ones fight close and stay
+ * in longer, cautious ones keep their distance and back off early, show-offs celebrate.
+ */
+interface Temper {
+  /** Back off below this share of health. */
+  flee: number;
+  /** Preferred fighting distance, as a share of the weapon's usual. */
+  range: number;
+  /** Chance of a little show after knocking someone out. */
+  cheer: number;
+}
+const TEMPERS: Record<string, Temper> = {
+  bold: { flee: 0.15, range: 0.75, cheer: 0.4 },
+  cautious: { flee: 0.45, range: 1.25, cheer: 0.15 },
+  showoff: { flee: 0.3, range: 1, cheer: 0.85 },
+  steady: { flee: 0.3, range: 1, cheer: 0.3 },
+};
+/** What an animal does to celebrate when it has no emote of its own. */
+const CHEERS: Record<string, string[]> = {
+  Chicken: ['em_strut', 'em_laugh', 'em_flex', 'em_taunt'],
+  Pig: ['em_laugh', 'em_shuffle', 'em_flex', 'em_taunt'],
+  Cow: ['em_moo', 'em_laugh', 'em_flex', 'em_taunt'],
+};
+
+/** How quickly an AI animal turns to face where it's going or aiming, on foot. */
+const WALK_TURN = 14;
+
+export class Brain {
+  readonly root: BasePart;
+  readonly hum: Humanoid;
+  private readonly def: AnimalDef;
+  private readonly params = new RaycastParams();
+  private readonly align: AlignOrientation;
+  /** Each animal is a little better or worse than the level (0.8 to 1.2). */
+  private readonly knack = 0.8 + math.random() * 0.4;
+  /** Heist: goes for their egg, or guards ours. */
+  readonly role: 'attack' | 'defend';
+
+  private energy: number;
+  private thrusting = false;
+  private heat = newJetHeat();
+  /** Jetpack build-up, 0 to 1 (shared/movement spoolJet). */
+  private spool = 0;
+  private jetHold = 0;
+  private freeFor = 0;
+  private free = false;
+  private readonly temper: Temper;
+  /** Knockouts so far (to notice a new one), when to celebrate, and until when it's busy doing so. */
+  private kos = 0;
+  private showAt = 0;
+  private showUntil = 0;
+  private waved = false;
+
+  private goal?: Vector3;
+  /** How close counts as there. */
+  private arrive = 6;
+  /** Fighting doesn't pull it off this goal (carrying the egg, running from the twister). */
+  private urgent = false;
+  private path: Vector3[] = [];
+  private jumps: boolean[] = [];
+  private pathIndex = 0;
+  private pathFor?: Vector3;
+  private pathAt = 0;
+  private pathPending = false;
+  private detour?: Vector3;
+  private detourUntil = 0;
+
+  private checkAt = 0;
+  private checkPos: Vector3;
+  private stuck = 0;
+  /** Seconds in a row it has hardly moved while trying to; logged once at 10 (item 72). */
+  private stuckFor = 0;
+  /** Carrying the enemy's golden egg home (it jets when it can, item 63). */
+  private carrying = false;
+  /** Low on health: where it is taking cover, and until when (item 69). */
+  private cover?: Vector3;
+  private hideUntil = 0;
+  /** The last hit it noticed, to react to one from behind (item 70). */
+  private hitAt = 0;
+
+  target?: Fighter;
+  private healing = false;
+  private targetSince = 0;
+  private seenAt = -math.huge;
+  private lastSeen?: Vector3;
+  private weapon: WeaponId;
+  private aim: Vector3;
+  private errYaw = 0;
+  private errPitch = 0;
+  private errAt = 0;
+  private pauseUntil = 0;
+  /** Bursts: it fires for a second or so, then lets go briefly, like a person on the trigger. */
+  private burstUntil = 0;
+  private strafeSign = 1;
+  private strafeUntil = 0;
+  private wander?: Vector3;
+  private wanderUntil = 0;
+  private pitchAt = 0;
+  private nextThink: number;
+  private nextPlan: number;
+  private readonly born = os.clock();
+
+  constructor(
+    readonly ai: AIPlayer,
+    readonly model: Model,
+    private readonly world: AIWorld,
+  ) {
+    this.root = model.FindFirstChild('HumanoidRootPart') as BasePart;
+    this.hum = model.FindFirstChildOfClass('Humanoid')!;
+    this.def = ANIMALS[animalOf(ai)];
+    this.energy = this.def.jetEnergy;
+    this.heat = newJetHeat();
+    this.params.FilterType = Enum.RaycastFilterType.Exclude;
+    this.params.FilterDescendantsInstances = [model];
+    this.checkPos = this.root.Position;
+    const now = os.clock();
+    this.nextThink = now + math.random() * 0.3;
+    this.nextPlan = now + math.random() * 0.5;
+    this.role = math.random() < 0.55 ? 'attack' : 'defend';
+    const loadout = world.combat.arsenal(ai)?.loadout;
+    this.weapon = loadout?.[0] ?? 'EggLauncher';
+    this.aim = this.root.CFrame.LookVector;
+    model.SetAttribute('Weapon', this.weapon);
+    // Held upright and turned while flying or knocked about, like a player's animal.
+    const att = new Instance('Attachment');
+    att.Name = 'MoveAlign';
+    att.Parent = this.root;
+    this.align = new Instance('AlignOrientation');
+    this.align.Mode = Enum.OrientationAlignmentMode.OneAttachment;
+    this.align.Attachment0 = att;
+    this.align.MaxTorque = 1e7;
+    this.align.Responsiveness = WALK_TURN;
+    this.align.Enabled = true;
+    this.align.CFrame = CFrame.Angles(0, this.root.CFrame.ToOrientation()[1], 0);
+    this.align.Parent = this.root;
+    this.hum.AutoRotate = false;
+    const t = ai.GetAttribute('Temper');
+    this.temper = TEMPERS[typeIs(t, 'string') ? t : 'steady'] ?? TEMPERS.steady;
+    const k = ai.GetAttribute('Knockouts');
+    this.kos = typeIs(k, 'number') ? k : 0;
+  }
+
+  alive(): boolean {
+    return this.model.Parent !== undefined && this.root.Parent !== undefined && this.hum.Health > 0;
+  }
+
+  /** Knocked back by a blast or a hit. */
+  knock(v: Vector3): void {
+    if (!this.alive()) return;
+    this.setFree(true);
+    this.freeFor = 0.4;
+    this.root.AssemblyLinearVelocity = this.root.AssemblyLinearVelocity.add(v);
+  }
+
+  private skill(): SkillDef {
+    return SKILLS[this.world.skill()];
+  }
+
+  /** This animal's knack, eased to how the people in the match are doing. */
+  private k(): number {
+    return this.knack * this.world.ease();
+  }
+
+  step(dt: number, now: number): void {
+    if (!this.alive()) return;
+    const live = this.world.phase() === 'live';
+    if (now >= this.nextThink) {
+      this.nextThink = now + 0.16 + math.random() * 0.1;
+      if (live) this.look(now);
+      else this.target = undefined;
+    }
+    if (now >= this.nextPlan) {
+      this.nextPlan = now + 0.7 + math.random() * 0.5;
+      if (live) this.decide(now);
+      else {
+        this.goal = undefined;
+        this.urgent = false;
+      }
+    }
+    this.mood(now, live);
+    if (now < this.showUntil) {
+      // Busy celebrating: stand and enjoy it (the emote plays on every screen).
+      this.hum.Move(Vector3.zero, false);
+      return;
+    }
+    this.move(dt, now, live);
+    if (live) this.shoot(dt, now);
+  }
+
+  // ---- personality -----------------------------------------------------------------------
+
+  /** A little show after a knockout, or a wave or strut while waiting for the start. */
+  private mood(now: number, live: boolean): void {
+    const k = this.ai.GetAttribute('Knockouts');
+    const kos = typeIs(k, 'number') ? k : 0;
+    if (kos > this.kos) {
+      this.kos = kos;
+      if (math.random() < this.temper.cheer) this.showAt = now + 0.4 + math.random() * 0.8;
+    }
+    if (!live && !this.waved) {
+      this.waved = true;
+      if (math.random() < 0.35) this.showAt = now + 0.5 + math.random() * 4;
+    }
+    if (this.showAt === 0 || now < this.showAt) return;
+    this.showAt = 0;
+    // Only when it's safe: on its feet, nobody shooting at it, nobody in its sights.
+    const hit = this.ai.GetAttribute('LastAttackedAt');
+    const underFire = typeIs(hit, 'number') && os.clock() - hit < 1.5;
+    const close = live && now - this.seenAt < 1 && this.lastSeen !== undefined && this.lastSeen.sub(this.root.Position).Magnitude < 30;
+    if (this.free || underFire || close) return;
+    const own = this.ai.GetAttribute(slotAttr('emote'));
+    const choices = CHEERS[animalOf(this.ai)] ?? CHEERS.Chicken;
+    const id = typeIs(own, 'string') && math.random() < 0.6 ? own : choices[math.random(0, choices.size() - 1)];
+    const em = EMOTES[id];
+    if (!em) return;
+    this.model.SetAttribute('Emote', `${id}:${math.floor(os.clock() * 10) % 100000}`);
+    this.showUntil = now + math.min(em.seconds, 3);
+  }
+
+  // ---- looking -------------------------------------------------------------------------
+
+  private eye(): Vector3 {
+    return this.root.Position.add(new Vector3(0, 1.6, 0));
+  }
+
+  private canSee(f: Fighter, at: Vector3): boolean {
+    const from = this.eye();
+    const hit = Workspace.Raycast(from, at.sub(from), this.params);
+    if (!hit) return true;
+    return fighterFromPart(hit.Instance) === f;
+  }
+
+  private look(now: number): void {
+    const me = this.root.Position;
+    const sk = this.skill();
+    const sight = sk.sight * this.k();
+    const myTeam = this.world.teamOf(this.ai);
+    const attackerId = this.ai.GetAttribute('LastAttacker');
+    const attackedAt = this.ai.GetAttribute('LastAttackedAt');
+    const recentlyHit = typeIs(attackedAt, 'number') && os.clock() - attackedAt < 3;
+    const eggThief = this.thiefId();
+
+    type Seen = { f: Fighter; d: number; at: Vector3; score: number };
+    const near: Seen[] = [];
+    for (const f of this.world.others()) {
+      if (f === this.ai || !aliveOf(f)) continue;
+      if (!this.world.canHurt(this.ai, f)) continue;
+      const r = rootOf(f);
+      if (!r) continue;
+      const d = r.Position.sub(me).Magnitude;
+      const hitMe = recentlyHit && attackerId === f.UserId;
+      if (d > sight && !hitMe && f.UserId !== eggThief) continue;
+      // Eyes in front: an enemy off to the side or behind goes unnoticed unless it is close,
+      // already being fought, or just hit us (so animals can be snuck up on).
+      if (d > 25 && f !== this.target && !hitMe && f.UserId !== eggThief) {
+        const to = flat(r.Position.sub(me));
+        const facing = flat(this.root.CFrame.LookVector);
+        if (to.Magnitude > 0.1 && facing.Magnitude > 0.1 && to.Unit.Dot(facing.Unit) < 0.45) continue;
+      }
+      let score = d;
+      if (f === this.target) score -= 45;
+      if (hitMe) score -= 80;
+      if (f.UserId === eggThief) score -= 250;
+      near.push({ f, d, at: r.Position, score });
+    }
+    near.sort((a, b) => a.score < b.score);
+
+    let best: Seen | undefined;
+    let checks = 0;
+    for (const s of near) {
+      if (checks >= 4) break;
+      checks++;
+      if (this.canSee(s.f, s.at.add(new Vector3(0, 0.5, 0)))) {
+        best = s;
+        break;
+      }
+    }
+
+    if (best) {
+      if (best.f !== this.target || now - this.seenAt > 1.5) this.targetSince = now;
+      this.target = best.f;
+      this.healing = false;
+      this.seenAt = now;
+      this.lastSeen = best.at;
+    } else if (this.target && (now - this.seenAt > 2.5 || !aliveOf(this.target))) this.target = undefined;
+
+    // A teammate to water back to health (Patch Can) when there's no one to fight.
+    const arsenal = this.world.combat.arsenal(this.ai);
+    if (!this.target && arsenal?.loadout.includes('PatchCan') && this.world.mode().teams > 0) {
+      for (const f of this.world.others()) {
+        if (f === this.ai || this.world.teamOf(f) !== myTeam) continue;
+        const h = f.Character?.FindFirstChildOfClass('Humanoid');
+        const r = rootOf(f);
+        if (!h || !r || h.Health <= 0 || h.Health > h.MaxHealth * 0.75) continue;
+        if (r.Position.sub(me).Magnitude > 28) continue;
+        this.target = f;
+        this.healing = true;
+        this.targetSince = now - 1;
+        this.seenAt = now;
+        this.lastSeen = r.Position;
+        break;
+      }
+    }
+    if (!this.target) this.healing = false;
+
+    // Shot from behind (launch phase 5, item 70): a new hit from an enemy it wasn't facing makes
+    // it hop aside and turn at once, rather than finish what it was doing first.
+    if (recentlyHit && typeIs(attackedAt, 'number') && attackedAt !== this.hitAt) {
+      this.hitAt = attackedAt;
+      const by = best?.f.UserId === attackerId ? best : undefined;
+      if (by) {
+        const to = flat(by.at.sub(me));
+        const facing = flat(this.root.CFrame.LookVector);
+        if (to.Magnitude > 0.1 && facing.Magnitude > 0.1 && to.Unit.Dot(facing.Unit) < 0.2) {
+          if (this.energy > this.def.jetEnergy * 0.3) this.jetHold = math.max(this.jetHold, 0.3);
+          this.strafeSign = -this.strafeSign;
+          this.strafeUntil = now + 1;
+          this.targetSince = math.min(this.targetSince, now - sk.reaction * 0.4);
+        }
+      }
+    }
+
+    this.pickWeapon();
+    // A quick jet hop now and then mid-fight, harder to hit.
+    if (this.target && !this.healing && math.random() < sk.dodge && this.energy > this.def.jetEnergy * 0.5) this.jetHold = 0.35;
+  }
+
+  /** The enemy carrying our golden egg, if any. */
+  private thiefId(): number {
+    for (const e of this.world.eggs())
+      if (e.team === this.world.teamOf(this.ai) && e.status === 'carried') return e.carrier;
+    return -1;
+  }
+
+  private pickWeapon(): void {
+    const arsenal = this.world.combat.arsenal(this.ai);
+    if (!arsenal) return;
+    if (this.healing) {
+      if (arsenal.loadout.includes('PatchCan')) this.setWeapon('PatchCan');
+      return;
+    }
+    const d = this.target && this.lastSeen ? this.lastSeen.sub(this.root.Position).Magnitude : 60;
+    let best = this.weapon;
+    let bestScore = -math.huge;
+    for (const id of arsenal.loadout) {
+      const def = WEAPONS[id];
+      const [lo, hi] = BAND[id];
+      let score = d < lo ? 10 - (lo - d) / 6 : d > hi ? 10 - (d - hi) / 12 : 10;
+      const sweet = SWEET[id];
+      if (sweet && d >= sweet[0] && d <= sweet[1]) score += 3;
+      if (id === 'PatchCan') score -= 30;
+      if (def.splashRadius > 0 && d < def.splashRadius * 0.9) score -= 40;
+      const left = arsenal.mag.get(id) ?? 0;
+      if (left <= 0) score -= 15;
+      if (id === this.weapon) score += 1.5; // don't flick back and forth
+      if (score > bestScore) {
+        best = id;
+        bestScore = score;
+      }
+    }
+    this.setWeapon(best);
+  }
+
+  private setWeapon(id: WeaponId): void {
+    if (id === this.weapon) return;
+    this.weapon = id;
+    this.model.SetAttribute('Weapon', id);
+  }
+
+  // ---- deciding where to go ------------------------------------------------------------
+
+  private ground(x: number, z: number): number {
+    const plan = this.world.plan();
+    return plan ? heightAt(plan, x, z) : this.root.Position.Y;
+  }
+
+  private spot(x: number, z: number): Vector3 {
+    return new Vector3(x, this.ground(x, z) + 3, z);
+  }
+
+  /** Somewhere to wander to: a random point near `around`, inside the farm and the twister. */
+  private roam(around: Vector3, reach: number): Vector3 {
+    const plan = this.world.plan();
+    const lim = (plan?.half ?? 600) * 0.85;
+    let x = around.X;
+    let z = around.Z;
+    for (let i = 0; i < 6; i++) {
+      const a = math.random() * math.pi * 2;
+      const r = reach * (0.3 + math.random() * 0.7);
+      x = math.clamp(around.X + math.cos(a) * r, -lim, lim);
+      z = math.clamp(around.Z + math.sin(a) * r, -lim, lim);
+      if (this.safe(x, z, 0.8)) break;
+    }
+    return this.spot(x, z);
+  }
+
+  /** Inside the twister's circle (and the one it is closing to), with `margin` of its radius spare. */
+  private safe(x: number, z: number, margin: number): boolean {
+    const zone = this.world.zone();
+    if (!zone) return true;
+    const inNow = new Vector2(x - zone.x, z - zone.z).Magnitude < zone.radius * margin;
+    const coming = this.world.zoneNext();
+    if (!coming || !zone.closing) return inNow;
+    return inNow && new Vector2(x - coming.x, z - coming.z).Magnitude < coming.radius * math.max(margin, 0.9);
+  }
+
+  private setGoal(at: Vector3 | undefined, arrive = 6, urgent = false): void {
+    // Studio: what it's up to, for checking the AI (DevAIDebug on Workspace).
+    if (RunService.IsStudio() && Workspace.GetAttribute('DevAIDebug') === true)
+      this.model.SetAttribute('AIDebug', `${this.role} goal=${at ? `${math.floor(at.X)},${math.floor(at.Z)}` : '-'} path=${this.path.size()}/${this.pathIndex} stuck=${this.stuck} target=${this.target?.DisplayName ?? '-'}`);
+    this.goal = at;
+    this.arrive = arrive;
+    this.urgent = urgent;
+  }
+
+  private decide(now: number): void {
+    const mode = this.world.mode();
+    const me = this.root.Position;
+    const hp = this.hum.Health / math.max(this.hum.MaxHealth, 1);
+    const myTeam = this.world.teamOf(this.ai);
+    this.carrying = false;
+
+    // The twister comes first: get inside the circle it is closing to.
+    const zone = this.world.zone();
+    if (zone && !this.safe(me.X, me.Z, 0.92)) {
+      const coming = zone.closing ? this.world.zoneNext() : undefined;
+      const cx = coming?.x ?? zone.x;
+      const cz = coming?.z ?? zone.z;
+      const r = (coming?.radius ?? zone.radius) * 0.5;
+      const a = math.random() * math.pi * 2;
+      this.setGoal(this.spot(cx + math.cos(a) * r * math.random(), cz + math.sin(a) * r * math.random()), 12, true);
+      return;
+    }
+
+    if (mode.objective === 'flag') {
+      const eggs = this.world.eggs();
+      const mine = eggs.find((e) => e.team === myTeam);
+      const theirs = eggs.find((e) => e.team !== myTeam);
+      if (mine && theirs) {
+        // Carrying their egg: run it home.
+        if (theirs.status === 'carried' && theirs.carrier === this.ai.UserId) {
+          this.carrying = true;
+          this.setGoal(new Vector3(mine.homeX, mine.homeY, mine.homeZ), 3, true);
+          return;
+        }
+        // Our egg on the ground: touch it to send it home.
+        if (mine.status === 'dropped' && new Vector3(mine.x, mine.y, mine.z).sub(me).Magnitude < 260) {
+          this.setGoal(new Vector3(mine.x, mine.y, mine.z), 3, true);
+          return;
+        }
+        // Our egg stolen: chase the thief.
+        if (mine.status === 'carried') {
+          const thief = this.world.others().find((f) => f.UserId === mine.carrier);
+          const r = rootOf(thief);
+          if (r && (this.role === 'defend' || r.Position.sub(me).Magnitude < 200)) {
+            this.setGoal(r.Position, 4, true);
+            return;
+          }
+        }
+        // Most go after their egg: with half the team at home, matches stalled (QA, Dec 2026:
+        // one capture in six minutes). About a quarter stay back to guard.
+        if (this.role === 'attack' || this.ai.UserId % 2 === 0) {
+          if (theirs.status !== 'carried') this.setGoal(new Vector3(theirs.x, theirs.y, theirs.z), 3, hp > 0.4);
+          else {
+            // A teammate has it: escort them home as a group, a little ahead and to either side,
+            // between the carrier and whatever is waiting on the way (launch phase 5, item 64).
+            const carrier = this.world.others().find((f) => f.UserId === theirs.carrier);
+            const r = rootOf(carrier);
+            const home = new Vector3(mine.homeX, mine.homeY, mine.homeZ);
+            if (r) {
+              const way = flat(home.sub(r.Position));
+              const ahead = way.Magnitude > 1 ? way.Unit : Vector3.zero;
+              const side = ahead.Cross(UP).mul(((this.ai.UserId % 3) - 1) * 11);
+              this.setGoal(r.Position.add(ahead.mul(way.Magnitude > 30 ? 14 : 4)).add(side), 6);
+            } else this.setGoal(home, 12);
+          }
+          return;
+        }
+        // Defenders patrol around our egg.
+        const home = new Vector3(mine.homeX, mine.homeY, mine.homeZ);
+        if (!this.wander || now > this.wanderUntil || this.wander.sub(home).Magnitude > 70) {
+          this.wander = this.roam(home, 55);
+          this.wanderUntil = now + 5 + math.random() * 5;
+        }
+        this.setGoal(this.target && this.lastSeen && this.lastSeen.sub(home).Magnitude < 120 ? this.lastSeen : this.wander, 6);
+        return;
+      }
+    }
+
+    if (mode.objective === 'hill') {
+      const top = this.world.hillTop();
+      if (top) {
+        // Most go for the haystack; a few hunt around it.
+        const hunting = this.role === 'attack' && this.ai.UserId % 4 === 0;
+        if (!hunting || me.sub(top).Magnitude > 120) {
+          if (!this.wander || now > this.wanderUntil || flat(this.wander.sub(top)).Magnitude > HILL_RADIUS * 0.7) {
+            const a = math.random() * math.pi * 2;
+            const r = math.random() * HILL_RADIUS * 0.55;
+            this.wander = top.add(new Vector3(math.cos(a) * r, 3, math.sin(a) * r));
+            this.wanderUntil = now + 3 + math.random() * 3;
+          }
+          this.setGoal(this.wander, 4, flat(me.sub(top)).Magnitude > HILL_RADIUS && hp > 0.35);
+          return;
+        }
+      }
+    }
+
+    // Nearly out with someone shooting: break off and get behind something until health comes
+    // back (launch phase 5, item 69), rather than trading shots to the end. Not on the haystack,
+    // which only counts while you stand on it.
+    if (mode.objective !== 'hill' && this.takeCover(now, hp)) return;
+
+    // Hurt, nobody in sight: a feed sack if one is near.
+    if (hp < 0.6 && !this.target) {
+      const sack = this.nearestLoot(me, 140, (kind) => kind === 'sack');
+      if (sack) {
+        this.setGoal(sack, 2);
+        return;
+      }
+    }
+
+    // Battle royale: the first minute or so is for looting, not hunting.
+    const looting = mode.objective === 'survival' && now - this.born < 90;
+    if (mode.objective === 'survival') {
+      // Supply drops and weapon crates are worth a detour.
+      const crate = this.nearestLoot(me, this.target ? 40 : looting ? 260 : 110, (kind) => kind === 'crate' || kind === 'drop');
+      if (crate) {
+        this.setGoal(crate, 2);
+        return;
+      }
+    }
+
+    // Otherwise: after the last enemy seen, or toward the nearest one (they can be heard).
+    if (this.target && this.lastSeen && !this.healing) {
+      this.setGoal(this.lastSeen, 8);
+      return;
+    }
+    // Battle royale is about outlasting: they fight what they meet rather than hunt it down.
+    const hunt = this.nearestEnemy(me, looting ? 0 : mode.objective === 'survival' ? 90 : 900);
+    if (hunt && this.safe(hunt.X, hunt.Z, 0.95)) {
+      // Each comes at it from its own side (launch phase 5, item 68): a pack heading for one
+      // enemy fans out to flank instead of all piling onto the same spot.
+      const to = flat(hunt.sub(me));
+      const lane = ((this.ai.UserId % 5) - 2) * 14;
+      const flank = to.Magnitude > 40 && lane !== 0 ? to.Unit.Cross(UP).mul(lane) : Vector3.zero;
+      this.setGoal(hunt.add(flank), 20);
+      return;
+    }
+    // Battle royale: on reaching a spot, hold it a while and watch (others come to them).
+    if (mode.objective === 'survival' && this.wander && this.wander.sub(me).Magnitude < 10 && now < this.wanderUntil) {
+      // Not for long: in QA whole groups stood still for 20 seconds and more.
+      this.wanderUntil = math.min(this.wanderUntil, now + 8);
+      this.setGoal(undefined);
+      return;
+    }
+    if (!this.wander || now > this.wanderUntil || this.wander.sub(me).Magnitude < 8) {
+      const circle = this.world.zone();
+      // Teammates stick together, roaming around the middle of their group.
+      const pack = mode.teams > 0 ? this.packCentre(me) : undefined;
+      const centre = pack ?? (circle ? this.spot(circle.x, circle.z) : me);
+      this.wander = this.roam(centre, pack ? 50 : circle ? math.min(circle.radius * 0.5, 160) : 160);
+      this.wanderUntil = now + 14 + math.random() * 12;
+    }
+    this.setGoal(this.wander, 8);
+  }
+
+  /**
+   * Low on health with an enemy about: pick a spot the enemy can't see (a raycast from them to
+   * it hits something that isn't an animal) and stay there until health is back to 75% or a few
+   * seconds pass with nobody about. Returns whether it is hiding.
+   */
+  private takeCover(now: number, hp: number): boolean {
+    if (this.carrying) return false;
+    const threat = this.lastSeen !== undefined && now - this.seenAt < 4 ? this.lastSeen : undefined;
+    if (this.cover && now < this.hideUntil && hp < 0.75) {
+      this.setGoal(this.cover, 3);
+      return true;
+    }
+    this.cover = undefined;
+    if (!threat || hp >= math.max(this.temper.flee, 0.3)) return false;
+    const me = this.root.Position;
+    const away = flat(me.sub(threat));
+    const back = away.Magnitude > 0.1 ? away.Unit : flat(this.root.CFrame.LookVector).mul(-1);
+    const eye = threat.add(new Vector3(0, 2, 0));
+    let pick: Vector3 | undefined;
+    for (let i = 0; i < 8 && !pick; i++) {
+      // Fan out behind it, away from the threat, 15 to 35 studs off.
+      const a = (i - 3.5) * 0.35;
+      const dir = new CFrame(Vector3.zero, back).mul(CFrame.Angles(0, a, 0)).LookVector;
+      const at = me.add(dir.mul(15 + math.random() * 20));
+      if (!this.safe(at.X, at.Z, 0.9)) continue;
+      const spot = this.spot(at.X, at.Z);
+      const hit = Workspace.Raycast(eye, spot.add(new Vector3(0, 0.5, 0)).sub(eye), this.params);
+      if (hit && fighterFromPart(hit.Instance) === undefined && hit.Position.sub(spot).Magnitude > 4) pick = spot;
+    }
+    this.cover = pick ?? this.spot(me.X + back.X * 30, me.Z + back.Z * 30);
+    this.hideUntil = now + 6 + math.random() * 3;
+    this.setGoal(this.cover, 3);
+    return true;
+  }
+
+  /** The middle of the nearest few teammates (within 200 studs), if any. */
+  private packCentre(me: Vector3): Vector3 | undefined {
+    const team = this.world.teamOf(this.ai);
+    let sum = Vector3.zero;
+    let n = 0;
+    for (const f of this.world.others()) {
+      if (f === this.ai || this.world.teamOf(f) !== team || !aliveOf(f)) continue;
+      const r = rootOf(f);
+      if (!r || r.Position.sub(me).Magnitude > 200) continue;
+      sum = sum.add(r.Position);
+      n++;
+      if (n >= 5) break;
+    }
+    if (n === 0) return undefined;
+    const c = sum.div(n);
+    return this.safe(c.X, c.Z, 0.9) ? c : undefined;
+  }
+
+  private nearestEnemy(me: Vector3, reach: number): Vector3 | undefined {
+    let best: Vector3 | undefined;
+    let bestD = reach;
+    for (const f of this.world.others()) {
+      if (f === this.ai || !aliveOf(f) || !this.world.canHurt(this.ai, f)) continue;
+      const r = rootOf(f);
+      if (!r) continue;
+      const d = r.Position.sub(me).Magnitude;
+      if (d < bestD) {
+        best = r.Position;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  private nearestLoot(me: Vector3, reach: number, want: (kind: string) => boolean): Vector3 | undefined {
+    let best: Vector3 | undefined;
+    let bestD = reach;
+    for (const m of CollectionService.GetTagged('Loot')) {
+      if (!m.IsA('Model') || !m.Parent) continue;
+      const kind = m.GetAttribute('Kind');
+      if (!typeIs(kind, 'string') || !want(kind)) continue;
+      if (kind === 'drop' && m.GetAttribute('Landed') !== true) continue;
+      const at = m.GetPivot().Position;
+      const d = at.sub(me).Magnitude;
+      if (d < bestD && this.safe(at.X, at.Z, 0.9)) {
+        best = at;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  // ---- moving ----------------------------------------------------------------------------
+
+  private setFree(on: boolean): void {
+    if (this.free === on) return;
+    this.free = on;
+    this.hum.PlatformStand = on;
+    this.align.Responsiveness = on ? 40 : WALK_TURN;
+    if (!on) this.hum.ChangeState(Enum.HumanoidStateType.GettingUp);
+  }
+
+  private grounded(): boolean {
+    if (!this.free && this.hum.FloorMaterial !== Enum.Material.Air) return true;
+    return Workspace.Raycast(this.root.Position, new Vector3(0, -3.6, 0), this.params) !== undefined;
+  }
+
+  private requestPath(goal: Vector3, now: number): void {
+    if (this.pathPending || pathsRunning >= MAX_PATHS) return;
+    this.pathPending = true;
+    this.pathFor = goal;
+    this.pathAt = now;
+    pathsRunning++;
+    const from = this.root.Position;
+    task.spawn(() => {
+      const path = PathfindingService.CreatePath({
+        AgentRadius: 2.5,
+        AgentHeight: 6,
+        AgentCanJump: true,
+        AgentCanClimb: false,
+        WaypointSpacing: 9,
+        Costs: { Water: 6 },
+      });
+      const [ok] = pcall(() => path.ComputeAsync(from, goal));
+      pathsRunning--;
+      this.pathPending = false;
+      if (!ok || path.Status !== Enum.PathStatus.Success) {
+        this.path = [];
+        this.jumps = [];
+        return;
+      }
+      const points: Vector3[] = [];
+      const jumps: boolean[] = [];
+      for (const w of path.GetWaypoints()) {
+        points.push(w.Position);
+        jumps.push(w.Action === Enum.PathWaypointAction.Jump);
+      }
+      this.path = points;
+      this.jumps = jumps;
+      this.pathIndex = math.min(1, points.size() - 1);
+    });
+  }
+
+  /** Which way to walk to reach the goal: along the path if there is one, else straight. */
+  private heading(now: number): Vector3 | undefined {
+    const goal = this.goal;
+    if (!goal) return undefined;
+    const me = this.root.Position;
+    const toGoal = flat(goal.sub(me));
+    if (toGoal.Magnitude <= this.arrive) return undefined;
+    if (this.detour && now < this.detourUntil) {
+      const d = flat(this.detour.sub(me));
+      if (d.Magnitude > 3) return d.Unit;
+    }
+    // Paths for longer trips; recomputed when the goal moves or the path goes stale.
+    if (toGoal.Magnitude > 30) {
+      const stale = !this.pathFor || this.pathFor.sub(goal).Magnitude > 25 || now - this.pathAt > 8;
+      if (stale) this.requestPath(goal, now);
+    } else if (this.path.size() > 0) {
+      this.path = [];
+    }
+    while (this.pathIndex < this.path.size()) {
+      const w = this.path[this.pathIndex];
+      if (flat(w.sub(me)).Magnitude > 4) break;
+      if (this.jumps[this.pathIndex]) this.hum.Jump = true;
+      this.pathIndex++;
+    }
+    if (this.pathIndex < this.path.size()) {
+      const w = this.path[this.pathIndex];
+      if (this.jumps[this.pathIndex] && flat(w.sub(me)).Magnitude < 7) this.hum.Jump = true;
+      // A long way off the path (knocked about): go straight and let it be recomputed.
+      const off = flat(w.sub(me));
+      if (off.Magnitude < 60) return off.Magnitude > 0.1 ? off.Unit : undefined;
+    }
+    return toGoal.Unit;
+  }
+
+  private move(dt: number, now: number, live: boolean): void {
+    const me = this.root.Position;
+    const v = this.root.AssemblyLinearVelocity;
+    const sk = this.skill();
+    let dir = live ? this.heading(now) : undefined;
+    const fighting = this.target !== undefined && now - this.seenAt < 0.6 && this.lastSeen !== undefined;
+
+    if (fighting && this.lastSeen && !this.healing) {
+      const to = flat(this.lastSeen.sub(me));
+      const d = to.Magnitude;
+      const radial = d > 0.1 ? to.Unit : Vector3.zero;
+      const side = radial.Cross(UP);
+      // Change sides now and then, not every moment, so a player can track them.
+      if (now > this.strafeUntil) {
+        this.strafeSign = math.random() < 0.5 ? -1 : 1;
+        this.strafeUntil = now + 1 + math.random() * 1.4;
+      }
+      const [lo, hi] = BAND[this.weapon];
+      const ideal = math.clamp((lo + hi) / 2, lo + 6, math.min(hi * 0.7, 90)) * this.temper.range;
+      const hp = this.hum.Health / math.max(this.hum.MaxHealth, 1);
+      let push = d > ideal * 1.35 ? 1 : d < ideal * 0.6 ? -0.8 : 0;
+      // Back off when nearly out (how soon depends on its character).
+      if (hp < this.temper.flee && this.world.mode().objective !== 'hill') push = -1;
+      const fight = radial.mul(push).add(side.mul(this.strafeSign * sk.strafe));
+      const hiding = this.cover !== undefined && now < this.hideUntil;
+      if (dir && (this.urgent || hiding)) dir = dir.add(side.mul(this.strafeSign * sk.strafe * 0.4));
+      else if (dir && push >= 0) dir = fight.add(dir.mul(0.35));
+      else dir = fight;
+    } else if (!dir && this.goal && this.world.mode().objective === 'hill' && live) {
+      // On the haystack: keep shuffling so it's harder to pick off.
+      if (now > this.strafeUntil) {
+        this.strafeSign = -this.strafeSign;
+        this.strafeUntil = now + 0.6 + math.random();
+      }
+      dir = flat(this.goal.sub(me)).add(this.root.CFrame.RightVector.mul(this.strafeSign * 2));
+      dir = dir.Magnitude > 0.1 ? dir.Unit.mul(0.5) : undefined;
+    }
+    if (dir && dir.Magnitude > 1) dir = dir.Unit;
+
+    // Stuck against something: hop, then jet, then step around it.
+    if (dir && dir.Magnitude > 0.2) {
+      if (now - this.checkAt > 1) {
+        const moved = flat(me.sub(this.checkPos)).Magnitude;
+        this.stuck = moved < 2.5 ? this.stuck + 1 : 0;
+        // Pinned for 10 seconds despite every trick: say where, so the spot on the map can be
+        // fixed (launch phase 5, item 72). Once per pinning.
+        this.stuckFor = moved < 2.5 ? this.stuckFor + 1 : 0;
+        if (this.stuckFor === 10) {
+          const plan = this.world.plan();
+          warn(`[ai-stuck] ${this.ai.DisplayName} stuck 10s at ${math.floor(me.X)}, ${math.floor(me.Y)}, ${math.floor(me.Z)} on ${plan?.name ?? '?'} (seed ${plan?.seed ?? '?'}), heading for ${this.goal ? `${math.floor(this.goal.X)}, ${math.floor(this.goal.Z)}` : '-'}`);
+        }
+        this.checkAt = now;
+        this.checkPos = me;
+        if (this.stuck === 1) this.hum.Jump = true;
+        else if (this.stuck === 2 || this.stuck === 4) this.jetHold = 0.9;
+        else if (this.stuck === 3 || this.stuck >= 5) {
+          const side = dir.Cross(UP).mul(math.random() < 0.5 ? -1 : 1);
+          this.detour = me.add(side.mul(14)).add(dir.mul(-4));
+          this.detourUntil = now + 1.6;
+          this.pathFor = undefined; // fresh path afterwards
+          if (this.stuck >= 6) {
+            // Still pinned after every trick: give up on this spot and pick a new one
+            // (QA, Dec 2026: two egg guards stood against their own barn for minutes).
+            this.stuck = 0;
+            this.wander = undefined;
+          }
+        }
+      }
+      // Something knee-high just ahead: hop it. Taller: jet over.
+      const ahead = dir.Unit.mul(4.5);
+      const knee = Workspace.Raycast(me.sub(new Vector3(0, 1.6, 0)), ahead, this.params);
+      if (knee && knee.Normal.Y < 0.6) {
+        const chest = Workspace.Raycast(me.add(new Vector3(0, 2.5, 0)), ahead, this.params);
+        if (!chest) this.hum.Jump = true;
+        else if (chest.Normal.Y < 0.6 && fighterFromPart(chest.Instance) === undefined) this.jetHold = math.max(this.jetHold, 0.5);
+      }
+    } else {
+      this.checkAt = now;
+      this.checkPos = me;
+      this.stuck = 0;
+      this.stuckFor = 0;
+    }
+
+    // Jetpack: held hops, up to a goal well above us, and a cushion when dropping from the plane.
+    const grounded = this.grounded();
+    this.jetHold = math.max(0, this.jetHold - dt);
+    let wantJet = this.jetHold > 0;
+    if (this.goal && live) {
+      const rise = this.goal.Y - me.Y;
+      if (rise > 10 && flat(this.goal.sub(me)).Magnitude < 50) wantJet = true;
+      // Carrying the egg: jet for home in long hops whenever the tank allows (launch phase 5,
+      // item 63), walking the last stretch into the barn.
+      if (this.carrying && flat(this.goal.sub(me)).Magnitude > 45 && !this.heat.overheated && (this.thrusting ? this.energy > this.def.jetEnergy * 0.15 : this.energy > this.def.jetEnergy * 0.6))
+        wantJet = true;
+    }
+    if (!grounded && v.Y < -70) {
+      const below = Workspace.Raycast(me, new Vector3(0, -(math.abs(v.Y) * 0.45 + 10), 0), this.params);
+      if (below) wantJet = true;
+    }
+    const jet = updateJet(this.energy, wantJet, grounded, this.thrusting, this.def, dt, this.heat);
+    this.energy = jet.energy;
+    this.thrusting = jet.thrusting && (!grounded || this.free || this.hum.GetState() === Enum.HumanoidStateType.Jumping);
+    if (jet.thrusting && grounded && !this.free) this.hum.ChangeState(Enum.HumanoidStateType.Jumping);
+    this.spool = spoolJet(this.spool, this.thrusting, dt);
+
+    const flatSpeed = flat(v).Magnitude;
+    this.freeFor = math.max(0, this.freeFor - dt);
+    const wantFree = this.thrusting || this.freeFor > 0 || (!grounded && flatSpeed > this.def.walkSpeed * 1.6);
+    if (wantFree) this.setFree(true);
+    else if (grounded && this.free) this.setFree(false);
+
+    // Face the aim while fighting, else where it's going.
+    const lookDir = fighting ? flat(this.aim) : dir ? flat(dir) : flat(this.root.CFrame.LookVector);
+    const yaw = lookDir.Magnitude > 0.05 ? math.atan2(-lookDir.X, -lookDir.Z) : undefined;
+    const input = dir ?? Vector3.zero;
+    if (this.free) {
+      if (yaw !== undefined) this.align.CFrame = CFrame.Angles(0, yaw, 0);
+      const a = extraAccel({ x: v.X, y: v.Y, z: v.Z }, { x: input.X, z: input.Z }, this.thrusting ? this.spool : 0, true, this.def);
+      this.root.AssemblyLinearVelocity = v.add(new Vector3(a.x, a.y, a.z).mul(dt));
+    } else {
+      this.hum.Move(input, false);
+      if (yaw !== undefined) {
+        // Turned by the physics (the AlignOrientation), never by setting its CFrame: a CFrame
+        // set every frame reaches players as jumps, so the animal stuttered along at half the
+        // frame rate on their screens.
+        this.align.CFrame = CFrame.Angles(0, yaw, 0);
+      }
+    }
+    // Like a player, an animal slows down to aim while it fights (harder on Hard).
+    const aiming = fighting && !this.healing && !this.urgent ? this.skill().aimSlow : 1;
+    const carrier = this.ai.GetAttribute(CARRYING_ATTR) === true ? CARRIER_SPEED : 1;
+    this.hum.WalkSpeed = this.def.walkSpeed * aiming * carrier * (this.hum.FloorMaterial === Enum.Material.Mud ? 0.6 : 1);
+    const move = this.thrusting ? 1 : grounded ? 0 : 3;
+    if (this.model.GetAttribute('Move') !== move) this.model.SetAttribute('Move', move);
+  }
+
+  // ---- aiming and shooting ---------------------------------------------------------------
+
+  private shoot(dt: number, now: number): void {
+    const sk = this.skill();
+    const target = this.target;
+    const r = rootOf(target);
+    const seen = target !== undefined && r !== undefined && now - this.seenAt < 0.35;
+    const origin = this.eye().add(flat(this.aim).mul(1.2));
+    let want: Vector3;
+    let def = WEAPONS[this.weapon];
+    let outOfReach = false;
+    if (seen && r) {
+      const at = r.Position.add(new Vector3(0, 0.4, 0));
+      const vel = r.AssemblyLinearVelocity;
+      const speed = def.mode === 'projectile' && def.homing === undefined ? def.projectileSpeed : 0;
+      const lead = leadPoint(
+        { x: origin.X, y: origin.Y, z: origin.Z },
+        { x: at.X, y: at.Y, z: at.Z },
+        { x: vel.X, y: vel.Y * 0.5, z: vel.Z },
+        speed,
+        sk.lead * math.min(this.k(), 1),
+      );
+      const aimAt = new Vector3(lead.x, lead.y, lead.z);
+      const g = def.mode === 'projectile' ? GRAVITY * def.gravityScale : 0;
+      const arc = arcDirection({ x: origin.X, y: origin.Y, z: origin.Z }, lead, def.projectileSpeed || 1, g);
+      want = arc ? new Vector3(arc.x, arc.y, arc.z) : aimAt.sub(origin).Unit;
+      outOfReach = g > 0 && arc === undefined;
+      // Wobble: a fresh offset every so often, bigger against fast movers and while moving.
+      if (now > this.errAt) {
+        this.errAt = now + 0.25 + math.random() * 0.35;
+        const moving = math.clamp(flat(vel).Magnitude / 40, 0, 1.5) + math.clamp(flat(this.root.AssemblyLinearVelocity).Magnitude / 60, 0, 0.6);
+        const spread = math.rad(sk.aimError / this.k()) * (1 + moving);
+        this.errYaw = (math.random() + math.random() - 1) * spread;
+        this.errPitch = (math.random() + math.random() - 1) * spread * 0.6;
+      }
+      if (!this.healing) want = CFrame.lookAt(Vector3.zero, want).mul(CFrame.Angles(this.errPitch, this.errYaw, 0)).LookVector;
+    } else {
+      const ahead = flat(this.root.CFrame.LookVector);
+      want = ahead.Magnitude > 0.1 ? ahead.Unit : this.aim;
+    }
+    // Swing the aim toward where it wants to point, not instantly.
+    const k = 1 - math.exp(-sk.track * this.k() * dt);
+    const turned = this.aim.Lerp(want, k);
+    this.aim = turned.Magnitude > 0.01 ? turned.Unit : want;
+    const pitch = math.asin(math.clamp(this.aim.Y, -1, 1));
+    // Sent to every player for each AI animal: only a real change, at most 5 times a second
+    // (launch phase 6, item 113: 63 animals sending tiny tilts added up in Barnyard War).
+    const last = this.model.GetAttribute('AimPitch');
+    if (now >= this.pitchAt && (!typeIs(last, 'number') || math.abs(last - pitch) > 0.06)) {
+      this.pitchAt = now + 0.2;
+      this.model.SetAttribute('AimPitch', math.floor(pitch * 50) / 50);
+    }
+
+    if (!seen || !r || outOfReach) return;
+    if (now - this.targetSince < sk.reaction / this.k()) return;
+    if (now < this.pauseUntil) return;
+    const arsenal = this.world.combat.arsenal(this.ai, this.weapon);
+    if (!arsenal || !arsenal.ready || arsenal.reloading === this.weapon) return;
+    if ((arsenal.mag.get(this.weapon) ?? 0) <= 0) {
+      this.world.combat.reload(this.ai, this.weapon);
+      return;
+    }
+    def = WEAPONS[this.weapon];
+    const d = r.Position.sub(origin).Magnitude;
+    const [, hi] = BAND[this.weapon];
+    if (d > hi * 1.4) return;
+    // Like a person: no long-range sniping on lower levels (the rail gun excepted), and while
+    // still dropping from the crop-duster, eyes on the landing, not on fighting.
+    if (d > sk.reach * this.k() && this.weapon !== 'PeaRailgun') return;
+    if (this.root.AssemblyLinearVelocity.Y < -40 && !this.grounded()) return;
+    // Battle royale's first minute is for looting: only fight back or up close.
+    const attacked = this.ai.GetAttribute('LastAttacker') === target!.UserId;
+    if (this.world.mode().objective === 'survival' && now - this.born < 90 && d > 30 && !attacked) return;
+    // Homing turnips find their own way: only worth it when close enough to see where they land.
+    if (this.weapon === 'TurnipSeeker' && d > sk.reach * 0.8 && !attacked) return;
+    if (def.splashRadius > 0 && d < def.splashRadius * 0.7) return; // would catch itself
+    // Only once the aim is near enough on.
+    if (math.acos(math.clamp(this.aim.Dot(want), -1, 1)) > math.rad(def.mode === 'beam' ? 12 : 6)) return;
+    if (this.burstUntil === 0) this.burstUntil = now + 0.5 + math.random() * 0.9;
+    if (now > this.burstUntil) {
+      this.burstUntil = 0;
+      this.pauseUntil = now + 0.25 + math.random() * 0.5 * (sk.pause * 3);
+      return;
+    }
+    this.world.combat.fire(this.ai, this.weapon, origin, this.aim);
+    if (math.random() < sk.pause * (def.fireInterval > 0.3 ? 1 : 0.15)) this.pauseUntil = now + 0.25 + math.random() * 0.5;
+  }
+
+  destroy(): void {
+    this.align.Destroy();
+  }
+}

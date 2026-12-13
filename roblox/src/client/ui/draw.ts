@@ -1,0 +1,192 @@
+import { corner, make } from './style';
+
+/**
+ * Drawn interface icons (UI audit A28, E16, E29): small flat pictures built from frames, so they
+ * look the same on every platform. Symbols typed as text (⚙, ★, ✓, ‹ ›, an emoji camera) came out
+ * in a different font, or a different picture, depending on the device.
+ *
+ * Every icon is drawn in a square box measured from 0 to 1, so it scales with whatever holds it.
+ * `cut` is the colour used for holes (a camera's lens, a lock's keyhole): the colour behind it.
+ */
+export type DrawnIcon =
+  | 'gear' | 'camera' | 'check' | 'cross' | 'left' | 'right' | 'lock' | 'star'
+  | 'crosshair' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero' | 'clock'
+  | 'sound' | 'book' | 'access';
+
+type Box = Frame;
+
+/** A straight stroke from (x1, y1) to (x2, y2), rounded at the ends. */
+function line(box: Box, x1: number, y1: number, x2: number, y2: number, w: number, color: Color3): Frame {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = math.sqrt(dx * dx + dy * dy) + w;
+  const f = make('Frame', {
+    BackgroundColor3: color, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5),
+    Position: UDim2.fromScale((x1 + x2) / 2, (y1 + y2) / 2), Size: UDim2.fromScale(len, w),
+    Rotation: math.deg(math.atan2(dy, dx)), ZIndex: box.ZIndex,
+  }, box);
+  corner(f, 999);
+  return f;
+}
+
+function disc(box: Box, x: number, y: number, r: number, color: Color3): Frame {
+  const f = make('Frame', {
+    BackgroundColor3: color, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5),
+    Position: UDim2.fromScale(x, y), Size: UDim2.fromScale(r * 2, r * 2), ZIndex: box.ZIndex,
+  }, box);
+  corner(f, 999);
+  return f;
+}
+
+function rect(box: Box, x: number, y: number, w: number, h: number, color: Color3, round = 0.2, rot = 0): Frame {
+  const f = make('Frame', {
+    BackgroundColor3: color, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5),
+    Position: UDim2.fromScale(x, y), Size: UDim2.fromScale(w, h), Rotation: rot, ZIndex: box.ZIndex,
+  }, box);
+  make('UICorner', { CornerRadius: new UDim(round, 0) }, f);
+  return f;
+}
+
+/** A ring: a clear circle with a stroke that scales with the box. */
+function ring(box: Box, x: number, y: number, r: number, w: number, color: Color3): Frame {
+  const f = disc(box, x, y, r, color);
+  f.BackgroundTransparency = 1;
+  const s = make('UIStroke', { Color: color, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, f);
+  const fit = () => (s.Thickness = math.max(1, box.AbsoluteSize.X * w));
+  box.GetPropertyChangedSignal('AbsoluteSize').Connect(fit);
+  fit();
+  return f;
+}
+
+/** Draw `kind` in a new square box of `size` pixels (its position is up to the caller). */
+export function drawIcon(parent: Instance, kind: DrawnIcon, size: number, color: Color3, cut = Color3.fromRGB(46, 30, 20)): Frame {
+  const box = make('Frame', { Name: 'Icon', BackgroundTransparency: 1, Size: UDim2.fromOffset(size, size), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5) }, parent);
+  if (parent.IsA('GuiObject')) box.ZIndex = parent.ZIndex + 1;
+  make('UIAspectRatioConstraint', {}, box);
+  const w = 0.13;
+  switch (kind) {
+    case 'gear':
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * math.pi * 2;
+        rect(box, 0.5 + math.cos(a) * 0.36, 0.5 + math.sin(a) * 0.36, 0.17, 0.17, color, 0.25, math.deg(a));
+      }
+      disc(box, 0.5, 0.5, 0.33, color);
+      disc(box, 0.5, 0.5, 0.13, cut);
+      break;
+    case 'camera':
+      rect(box, 0.5, 0.57, 0.86, 0.56, color, 0.2);
+      rect(box, 0.38, 0.27, 0.3, 0.16, color, 0.3);
+      disc(box, 0.5, 0.58, 0.18, cut);
+      disc(box, 0.5, 0.58, 0.1, color);
+      break;
+    case 'check':
+      line(box, 0.18, 0.52, 0.4, 0.74, w * 1.2, color);
+      line(box, 0.4, 0.74, 0.84, 0.26, w * 1.2, color);
+      break;
+    case 'cross':
+      line(box, 0.24, 0.24, 0.76, 0.76, w, color);
+      line(box, 0.76, 0.24, 0.24, 0.76, w, color);
+      break;
+    case 'left':
+      line(box, 0.62, 0.2, 0.34, 0.5, w * 1.2, color);
+      line(box, 0.34, 0.5, 0.62, 0.8, w * 1.2, color);
+      break;
+    case 'right':
+      line(box, 0.38, 0.2, 0.66, 0.5, w * 1.2, color);
+      line(box, 0.66, 0.5, 0.38, 0.8, w * 1.2, color);
+      break;
+    case 'lock':
+      ring(box, 0.5, 0.36, 0.2, 0.1, color);
+      rect(box, 0.5, 0.65, 0.66, 0.5, color, 0.18);
+      disc(box, 0.5, 0.6, 0.07, cut);
+      rect(box, 0.5, 0.7, 0.06, 0.14, cut, 0.5);
+      break;
+    case 'star':
+      // An eight-point burst: two squares, one turned.
+      rect(box, 0.5, 0.5, 0.56, 0.56, color, 0.12);
+      rect(box, 0.5, 0.5, 0.56, 0.56, color, 0.12, 45);
+      break;
+    case 'crosshair':
+      ring(box, 0.5, 0.5, 0.3, 0.08, color);
+      line(box, 0.5, 0.04, 0.5, 0.2, 0.08, color);
+      line(box, 0.5, 0.8, 0.5, 0.96, 0.08, color);
+      line(box, 0.04, 0.5, 0.2, 0.5, 0.08, color);
+      line(box, 0.8, 0.5, 0.96, 0.5, 0.08, color);
+      disc(box, 0.5, 0.5, 0.07, color);
+      break;
+    case 'jet':
+      // Two chevrons pointing up: lift.
+      for (const y of [0.36, 0.66]) {
+        line(box, 0.2, y + 0.14, 0.5, y - 0.14, w, color);
+        line(box, 0.5, y - 0.14, 0.8, y + 0.14, w, color);
+      }
+      break;
+    case 'slide':
+      // Speed lines over the ground, and a chevron to the right.
+      line(box, 0.12, 0.84, 0.88, 0.84, w * 0.8, color);
+      line(box, 0.14, 0.36, 0.42, 0.36, w * 0.8, color);
+      line(box, 0.08, 0.58, 0.38, 0.58, w * 0.8, color);
+      line(box, 0.52, 0.22, 0.82, 0.47, w, color);
+      line(box, 0.82, 0.47, 0.52, 0.72, w, color);
+      break;
+    case 'swap':
+      line(box, 0.14, 0.34, 0.82, 0.34, w * 0.9, color);
+      line(box, 0.82, 0.34, 0.64, 0.16, w * 0.9, color);
+      line(box, 0.18, 0.66, 0.86, 0.66, w * 0.9, color);
+      line(box, 0.18, 0.66, 0.36, 0.84, w * 0.9, color);
+      break;
+    case 'reload':
+      ring(box, 0.5, 0.52, 0.3, 0.12, color);
+      // A gap at the top right, closed by an arrowhead.
+      rect(box, 0.76, 0.3, 0.26, 0.24, cut, 0, 0);
+      line(box, 0.62, 0.22, 0.86, 0.2, w, color);
+      line(box, 0.86, 0.2, 0.82, 0.44, w, color);
+      break;
+    case 'eye': {
+      const lid = rect(box, 0.5, 0.5, 0.86, 0.5, color, 0.5);
+      lid.BackgroundTransparency = 1;
+      const s = make('UIStroke', { Color: color }, lid);
+      const fit = () => (s.Thickness = math.max(1, box.AbsoluteSize.X * 0.09));
+      box.GetPropertyChangedSignal('AbsoluteSize').Connect(fit);
+      fit();
+      disc(box, 0.5, 0.5, 0.13, color);
+      break;
+    }
+    case 'clock':
+      ring(box, 0.5, 0.5, 0.38, 0.1, color);
+      line(box, 0.5, 0.5, 0.5, 0.26, 0.1, color);
+      line(box, 0.5, 0.5, 0.68, 0.6, 0.1, color);
+      break;
+    case 'hero':
+      disc(box, 0.5, 0.3, 0.19, color);
+      rect(box, 0.5, 0.78, 0.7, 0.4, color, 0.45);
+      break;
+    case 'sound':
+      // A speaker and two waves.
+      rect(box, 0.22, 0.5, 0.18, 0.3, color, 0.15);
+      line(box, 0.3, 0.4, 0.5, 0.2, w, color);
+      line(box, 0.3, 0.6, 0.5, 0.8, w, color);
+      line(box, 0.5, 0.2, 0.5, 0.8, w, color);
+      line(box, 0.66, 0.38, 0.72, 0.5, w * 0.8, color);
+      line(box, 0.72, 0.5, 0.66, 0.62, w * 0.8, color);
+      line(box, 0.8, 0.26, 0.9, 0.5, w * 0.8, color);
+      line(box, 0.9, 0.5, 0.8, 0.74, w * 0.8, color);
+      break;
+    case 'book':
+      // An open book: two pages meeting at the spine.
+      rect(box, 0.29, 0.5, 0.36, 0.62, color, 0.12, -6);
+      rect(box, 0.71, 0.5, 0.36, 0.62, color, 0.12, 6);
+      line(box, 0.5, 0.2, 0.5, 0.82, w * 0.6, cut);
+      break;
+    case 'access':
+      // A figure with open arms in a ring.
+      ring(box, 0.5, 0.5, 0.42, 0.08, color);
+      disc(box, 0.5, 0.27, 0.08, color);
+      line(box, 0.26, 0.4, 0.74, 0.4, w * 0.8, color);
+      line(box, 0.5, 0.4, 0.5, 0.58, w * 0.8, color);
+      line(box, 0.5, 0.58, 0.38, 0.76, w * 0.8, color);
+      line(box, 0.5, 0.58, 0.62, 0.76, w * 0.8, color);
+      break;
+  }
+  return box;
+}

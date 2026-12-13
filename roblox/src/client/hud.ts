@@ -1,0 +1,157 @@
+import { Players, RunService, StarterGui, UserInputService } from '@rbxts/services';
+import type { AnimalId } from 'shared/animals';
+import { matchState } from 'shared/net';
+import { actionDown, cursorStatus, inputGate, keyLabel, onAction } from './binds';
+import { cinemaStatus } from './cinema';
+import { CombatFeedback } from './feedback';
+import { settingsStatus } from './settings';
+import { chatStatus } from './social';
+import { lockerStatus } from './ui/locker';
+import { cornerButtons } from './ui/menus';
+import { EndScreen, Scoreboard } from './ui/boards';
+import { readContext } from './ui/context';
+import { lobbyStatus, startLobby } from './ui/lobby';
+import { News } from './ui/news';
+import { startSaveNote } from './ui/savenote';
+import { Coach } from './ui/coach';
+import { Picker } from './ui/picker';
+import { C, guiOf, screen, title, LAYER } from './ui/style';
+import { Compass, Markers, ScoreBar } from './ui/top';
+import { startTouch } from './ui/touch';
+import { startPadNav } from './ui/padnav';
+import { startOverlapCheck } from './ui/overlapcheck';
+import { Vitals } from './ui/vitals';
+import { weaponStatus } from './weapons';
+
+/**
+ * The HUD and menus (plan phase 9), built from the pieces in client/ui on the style in
+ * ui/style.ts. This file runs them each frame and decides which screen is up:
+ * lobby menu → (hero picker) → game HUD, with the scoreboard on Tab, settings on P, and the
+ * end-of-round podium when a round ends.
+ *
+ * H (or the hero button) opens the hero picker, which also opens itself before the match
+ * starts; in the barn start (Golden Egg Heist) it opens as the countdown begins, can be closed
+ * to walk about the barn, and closes itself when the doors open.
+ */
+const player = Players.LocalPlayer;
+const state = matchState();
+
+export function startHud(): void {
+  // Our own scoreboard replaces Roblox's player list.
+  pcall(() => StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false));
+
+  const canvas = screen('CluckstormHud', LAYER.hud);
+  const gui = guiOf(canvas);
+  const feedback = new CombatFeedback(gui);
+
+  const vitals = new Vitals(canvas);
+  // The score box and compass sit higher, in the top strip beside Roblox's own buttons (only kept
+  // clear of notches), so they cover less of the fight below.
+  const top = screen('CluckstormHudTop', LAYER.hudTop, false, 0, Enum.ScreenInsets.DeviceSafeInsets);
+  const topGui = guiOf(top);
+  const scoreBar = new ScoreBar(canvas, top);
+  const compass = new Compass(top);
+  const markers = new Markers(canvas);
+  const news = new News(canvas);
+  const coach = new Coach(canvas);
+  weaponStatus.onFire = (id) => {
+    feedback.fired(id);
+    coach.fired();
+  };
+  const scoreboard = new Scoreboard();
+  const endScreen = new EndScreen();
+  const picker = new Picker();
+  startTouch();
+  startPadNav();
+  startOverlapCheck();
+  startLobby();
+  startSaveNote();
+
+  const big = title(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0.36, 0), Size: UDim2.fromOffset(700, 50), Text: '' });
+  const hint = title(canvas, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -150), Size: UDim2.fromOffset(500, 24), Visible: false, TextColor3: C.cream });
+
+  let pickerOpen = false;
+  let lastPhase: unknown;
+  onAction('hero', () => (pickerOpen = !pickerOpen));
+  news.onLoadout = () => (pickerOpen = true);
+  let pickerShown = false;
+  // Escape or B backs out of the hero and loadout picker (launch phase 4, item 155). Before a
+  // match it keeps the hero you have, as if you'd pressed play.
+  UserInputService.InputBegan.Connect((input) => {
+    if (input.KeyCode !== Enum.KeyCode.Escape && input.KeyCode !== Enum.KeyCode.ButtonB) return;
+    if (!pickerShown || settingsStatus.open || lockerStatus.open) return;
+    if (lobbyStatus.open) lobbyStatus.loadout = false;
+    else {
+      pickerOpen = false;
+      lobbyStatus.chose = true;
+    }
+  });
+
+  RunService.RenderStepped.Connect((dt) => {
+    const ctx = readContext(dt);
+    const phase = ctx.phase;
+
+    // Which screen: the lobby first, then the picker when it's wanted.
+    const barnStart = ctx.mode?.id === 'capture_the_flag';
+    if (barnStart && phase !== lastPhase) {
+      if (phase === 'countdown') pickerOpen = true;
+      if (phase === 'live') pickerOpen = false;
+    }
+    lastPhase = phase;
+    // A hero settled in the lobby menu needs no second pick before this match (later rounds
+    // open the picker before they start as usual).
+    if (phase === 'live' && !lobbyStatus.open) lobbyStatus.chose = false;
+    const forced = !barnStart && !lobbyStatus.chose && (phase === 'waiting' || phase === 'countdown');
+    const wantPicker = lobbyStatus.open ? lobbyStatus.loadout : phase !== 'ended' && (pickerOpen || forced);
+    const stillOpen = picker.step(wantPicker, player.Character?.GetAttribute('Animal') as AnimalId | undefined, ctx.myTeam, ctx.alive && phase === 'live', lobbyStatus.open);
+    if (wantPicker && !stillOpen) {
+      pickerOpen = false;
+      lobbyStatus.loadout = false;
+    }
+    const pickerUp = wantPicker && stillOpen;
+    pickerShown = pickerUp;
+
+    const ending = endScreen.step(ctx);
+    // Photo mode (ui/photo.ts) sets the input gate and wants a clear screen.
+    gui.Enabled = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked;
+    topGui.Enabled = gui.Enabled;
+    if (gui.Enabled) {
+      vitals.step(ctx);
+      scoreBar.step(ctx);
+      compass.step(ctx);
+      markers.step(ctx);
+      news.step(ctx);
+      coach.update(ctx);
+      feedback.step(dt, weaponStatus.current, ctx.alive);
+    }
+    // With the HUD off (lobby, hero picker, end screen) the crosshair and its jet fuel bar go too:
+    // they live on their own layer, which used to stay up over the hero on the stage.
+    else feedback.step(dt, weaponStatus.current, false);
+    scoreboard.step(ctx);
+
+    let msg = '';
+    if (phase === 'waiting')
+    {
+      // Item 154: say how many more are needed, not just a count.
+      const have = (state.GetAttribute('players') as number | undefined) ?? 0;
+      const need = math.max(1, ((state.GetAttribute('minPlayers') as number | undefined) ?? 2) - have);
+      msg = `Waiting for ${need} more animal${need === 1 ? '' : 's'} to join (${have} here)`;
+    }
+    else if (phase === 'countdown') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
+    big.Text = msg;
+    hint.Visible = barnStart && phase === 'countdown' && !pickerUp;
+    hint.Text = `Doors open in ${math.ceil(math.max(0, ctx.timeLeft))}  ·  ${keyLabel('hero')} for hero and loadout`;
+
+    // Menus need the mouse free, and holding the free-mouse key (Alt) lets it out mid-match, so
+    // the Locker and other buttons can be clicked with a mouse.
+    // While waiting to respawn the pointer is out too, for the loadout, Locker and animal buttons.
+    const freeMouse = pickerUp || chatStatus.open || settingsStatus.open || lobbyStatus.open || lockerStatus.open || news.waiting || actionDown('cursor');
+    cursorStatus.free = freeMouse;
+    UserInputService.MouseBehavior = freeMouse ? Enum.MouseBehavior.Default : Enum.MouseBehavior.LockCenter;
+    UserInputService.MouseIconEnabled = freeMouse;
+    // Menu buttons step aside mid-fight on a computer, and come back with the pointer (UI audit D1).
+    // Touch screens have no pointer key, so they keep them.
+    const inFight = phase === 'live' && ctx.alive && !lobbyStatus.open && !UserInputService.TouchEnabled;
+    for (const b of cornerButtons) b.Visible = !inFight || freeMouse;
+  });
+}

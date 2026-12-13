@@ -1,0 +1,272 @@
+/**
+ * A player's settings (plan 8.07, 8.18, 9.20), saved per player on the server
+ * (server/game/settingsStore.ts) and applied on the client (client/settings.ts, client/camera.ts,
+ * client/binds.ts).
+ */
+export type Motion = 'full' | 'reduced' | 'off';
+export type Quality = 'auto' | 'low' | 'medium' | 'high';
+export type Colorblind = 'standard' | 'deuteranopia' | 'protanopia' | 'tritanopia';
+export type Effects = 'full' | 'reduced';
+/** How big menus and the HUD are drawn, for reading on small screens or with low vision (UI audit A25). */
+export type UiSize = 'normal' | 'large' | 'larger';
+export const UI_SIZES: UiSize[] = ['normal', 'large', 'larger'];
+export const UI_SIZE_SCALE: Record<UiSize, number> = { normal: 1, large: 1.15, larger: 1.3 };
+/** Which knockouts the feed shows: all of them, your team's, or only ones you were part of. */
+export type KillFeed = 'all' | 'team' | 'mine';
+
+/** Things a key can be bound to. Weapon slots stay on 1 and 2. */
+export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat';
+export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat'];
+export const BIND_NAMES: Record<BindAction, string> = {
+  jet: 'Jetpack',
+  slide: 'Slide',
+  reload: 'Reload',
+  cycle: 'Next weapon',
+  view: 'First / third person',
+  shoulder: 'Swap shoulder',
+  hero: 'Hero and loadout',
+  emote: 'Emote',
+  settings: 'Settings',
+  photo: 'Photo mode',
+  locker: 'Locker',
+  cursor: 'Mouse pointer (hold)',
+  ping: 'Ping a spot for your team',
+  chat: 'Quick chat',
+};
+/** Default keys, by Enum.KeyCode name. */
+export const DEFAULT_KEYS: Record<BindAction, string> = {
+  jet: 'Space',
+  slide: 'LeftShift',
+  reload: 'R',
+  cycle: 'Q',
+  view: 'V',
+  shoulder: 'C',
+  hero: 'H',
+  emote: 'B',
+  settings: 'P',
+  photo: 'K',
+  locker: 'L',
+  cursor: 'LeftAlt',
+  ping: 'Z',
+  chat: 'X',
+};
+/**
+ * Default controller buttons, by Enum.KeyCode name (launch phase 3, item 86). Actions with no
+ * button here (settings, photo, locker, mouse pointer) are reached from the menus instead.
+ */
+export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote', 'ping', 'chat'];
+export const DEFAULT_PAD: Record<string, string> = {
+  jet: 'ButtonA',
+  slide: 'ButtonL2',
+  reload: 'ButtonX',
+  cycle: 'ButtonY',
+  view: 'ButtonR3',
+  shoulder: 'ButtonL3',
+  hero: 'DPadUp',
+  emote: 'DPadDown',
+  ping: 'DPadLeft',
+  chat: 'DPadRight',
+};
+/** Buttons a controller action can move to. Right trigger fires, left bumper aims, B and Start belong to menus. */
+export const PAD_BUTTONS = ['ButtonA', 'ButtonX', 'ButtonY', 'ButtonL2', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
+
+/** Touch buttons a player can move and resize (launch phase 3, item 99). */
+export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero'] as const;
+export type TouchButton = (typeof TOUCH_BUTTONS)[number];
+/** A moved touch button: its centre as a share of the screen, and its size against the default. */
+export interface TouchPlace {
+  x: number;
+  y: number;
+  size: number;
+}
+
+/** Keys a newly added action takes when its default is already bound by the player. */
+const SPARE_KEYS = ['G', 'N', 'M', 'J', 'U', 'Y', 'I', 'O', 'T', 'F'];
+
+/** Keys that can't be bound: the game, Roblox and the weapon slots use them. */
+export const RESERVED_KEYS = ['Escape', 'Tab', 'One', 'Two', 'Three', 'W', 'A', 'S', 'D', 'Slash', 'Backquote', 'F9', 'F11', 'Unknown'];
+
+export interface PlayerSettings {
+  /** Camera shake, tilt, speed widening and landing dips: full, reduced or off. */
+  motion: Motion;
+  /** Mouse look speed, 0.2 to 3 (1 is Roblox's own). */
+  sensitivity: number;
+  /** Pushing the mouse or stick up looks down. */
+  invertY: boolean;
+  /** Field of view at rest, in degrees (it widens with speed unless motion is off). */
+  fov: number;
+  /** Graphics detail for effects and lighting: auto follows Roblox's own graphics slider. */
+  quality: Quality;
+  /** Team colours and highlights picked for a kind of colour blindness. */
+  colorblind: Colorblind;
+  /** Fewer particles, flashes and screen effects. */
+  effects: Effects;
+  /** Key for each action, by Enum.KeyCode name. */
+  keys: Record<BindAction, string>;
+  /** Sound levels, 0 to 1: weapons and the action, menus and round news, the farm and weather. */
+  effectsVolume: number;
+  interfaceVolume: number;
+  ambienceVolume: number;
+  /** Music: the lobby tune, the match-start sting and the last minute (launch phase 7, item 140). */
+  musicVolume: number;
+  /** Look speed while aiming down the sights, against the normal speed: 0.2 to 1.5. */
+  aimSensitivity: number;
+  /** The jetpack key toggles thrust instead of being held (launch phase 3, item 88). */
+  jetToggle: boolean;
+  /** Touch: fire by itself while the crosshair is on an enemy (item 100). */
+  autoFire: boolean;
+  /** Controller and phone vibration on hits and knockouts (item 110). */
+  vibration: boolean;
+  /** Numbers that float up from animals you hit (launch phase 4, item 75). */
+  damageNumbers: boolean;
+  /** Which knockouts the feed shows (item 151). */
+  killFeed: KillFeed;
+  /** Controller button for each action that has one, by Enum.KeyCode name. */
+  pad: Record<string, string>;
+  /** Touch buttons the player moved; missing ones stay where the game puts them. */
+  touch: Partial<Record<TouchButton, TouchPlace>>;
+  /** How big menus and the HUD are drawn (UI audit A25). */
+  uiSize: UiSize;
+  /** Menus without bobbing, spinning, sliding or confetti (UI audit A24). */
+  calmMenus: boolean;
+}
+
+export const DEFAULT_SETTINGS: PlayerSettings = {
+  motion: 'full',
+  sensitivity: 1,
+  invertY: false,
+  fov: 70,
+  quality: 'auto',
+  colorblind: 'standard',
+  effects: 'full',
+  keys: { ...DEFAULT_KEYS },
+  effectsVolume: 1,
+  interfaceVolume: 0.8,
+  ambienceVolume: 0.8,
+  musicVolume: 0.5,
+  aimSensitivity: 0.7,
+  jetToggle: false,
+  autoFire: false,
+  vibration: true,
+  damageNumbers: true,
+  killFeed: 'all',
+  pad: { ...DEFAULT_PAD },
+  touch: {},
+  uiSize: 'normal',
+  calmMenus: false,
+};
+
+export const FOV_RANGE: [number, number] = [60, 90];
+export const SENSITIVITY_RANGE: [number, number] = [0.2, 3];
+export const AIM_SENSITIVITY_RANGE: [number, number] = [0.2, 1.5];
+export const TOUCH_SIZE_RANGE: [number, number] = [0.6, 1.6];
+
+/** How much of each motion effect a setting keeps. */
+export function motionScale(m: Motion): number {
+  return m === 'full' ? 1 : m === 'reduced' ? 0.35 : 0;
+}
+
+function oneOf<T extends string>(v: unknown, options: T[]): T | undefined {
+  return options.find((o) => o === v);
+}
+
+/** Settings from anywhere (a save, a client) made safe: unknown or bad values fall back to defaults. */
+export function cleanSettings(raw: unknown): PlayerSettings {
+  const out: PlayerSettings = { ...DEFAULT_SETTINGS, keys: { ...DEFAULT_KEYS }, pad: { ...DEFAULT_PAD }, touch: {} };
+  if (!typeIs(raw, 'table')) return out;
+  const r = raw as Record<string, unknown>;
+  out.motion = oneOf(r.motion, ['full', 'reduced', 'off'] as Motion[]) ?? out.motion;
+  if (typeIs(r.sensitivity, 'number') && r.sensitivity === r.sensitivity)
+    out.sensitivity = math.clamp(r.sensitivity, SENSITIVITY_RANGE[0], SENSITIVITY_RANGE[1]);
+  if (typeIs(r.invertY, 'boolean')) out.invertY = r.invertY;
+  if (typeIs(r.fov, 'number') && r.fov === r.fov) out.fov = math.clamp(math.floor(r.fov + 0.5), FOV_RANGE[0], FOV_RANGE[1]);
+  out.quality = oneOf(r.quality, ['auto', 'low', 'medium', 'high'] as Quality[]) ?? out.quality;
+  out.colorblind = oneOf(r.colorblind, ['standard', 'deuteranopia', 'protanopia', 'tritanopia'] as Colorblind[]) ?? out.colorblind;
+  out.effects = oneOf(r.effects, ['full', 'reduced'] as Effects[]) ?? out.effects;
+  for (const k of ['effectsVolume', 'interfaceVolume', 'ambienceVolume', 'musicVolume'] as const) {
+    const v = r[k];
+    // Whole tenths, so the menu's steps land exactly.
+    if (typeIs(v, 'number') && v === v) out[k] = math.clamp(math.floor(v * 10 + 0.5) / 10, 0, 1);
+  }
+  if (typeIs(r.aimSensitivity, 'number') && r.aimSensitivity === r.aimSensitivity)
+    out.aimSensitivity = math.clamp(math.floor(r.aimSensitivity * 10 + 0.5) / 10, AIM_SENSITIVITY_RANGE[0], AIM_SENSITIVITY_RANGE[1]);
+  out.killFeed = oneOf(r.killFeed, ['all', 'team', 'mine'] as KillFeed[]) ?? out.killFeed;
+  out.uiSize = oneOf(r.uiSize, UI_SIZES) ?? out.uiSize;
+  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'calmMenus'] as const) {
+    const v = r[k];
+    if (typeIs(v, 'boolean')) out[k] = v;
+  }
+  if (typeIs(r.pad, 'table')) {
+    const pad = r.pad as Record<string, unknown>;
+    const used = new Set<string>();
+    for (const a of PAD_ACTIONS) {
+      const b = pad[a];
+      if (typeIs(b, 'string') && PAD_BUTTONS.includes(b) && !used.has(b)) out.pad[a] = b;
+      // An action added since this was saved, whose default the player gave to something else:
+      // it takes a free button instead (ping and quick chat, launch phase 8).
+      else if (b === undefined && used.has(out.pad[a])) out.pad[a] = PAD_BUTTONS.find((x) => !used.has(x)) ?? out.pad[a];
+      used.add(out.pad[a]);
+    }
+    // Two actions left on one button: both back to their defaults.
+    const seen = new Map<string, string>();
+    for (const a of PAD_ACTIONS) {
+      const other = seen.get(out.pad[a]);
+      if (other !== undefined) {
+        out.pad[a] = DEFAULT_PAD[a];
+        out.pad[other] = DEFAULT_PAD[other];
+      }
+      seen.set(out.pad[a], a);
+    }
+  }
+  if (typeIs(r.touch, 'table')) {
+    const touch = r.touch as Record<string, unknown>;
+    for (const b of TOUCH_BUTTONS) {
+      const t = touch[b];
+      if (!typeIs(t, 'table')) continue;
+      const { x, y, size } = t as Record<string, unknown>;
+      if (!typeIs(x, 'number') || !typeIs(y, 'number') || !typeIs(size, 'number')) continue;
+      if (x !== x || y !== y || size !== size) continue;
+      out.touch[b] = { x: math.clamp(x, 0, 1), y: math.clamp(y, 0, 1), size: math.clamp(size, TOUCH_SIZE_RANGE[0], TOUCH_SIZE_RANGE[1]) };
+    }
+  }
+  if (typeIs(r.keys, 'table')) {
+    const keys = r.keys as Record<string, unknown>;
+    const used = new Set<string>();
+    for (const a of BIND_ACTIONS) {
+      const k = keys[a];
+      // A valid key name, not reserved, and not already taken by another action.
+      if (typeIs(k, 'string') && k.size() > 0 && k.size() < 24 && !RESERVED_KEYS.includes(k) && !used.has(k)) out.keys[a] = k;
+      else if (k === undefined && used.has(out.keys[a])) out.keys[a] = SPARE_KEYS.find((x) => !used.has(x)) ?? out.keys[a];
+      used.add(out.keys[a]);
+    }
+    // Two actions left on the same key (a bad save): put both back to their defaults.
+    const seen = new Map<string, BindAction>();
+    for (const a of BIND_ACTIONS) {
+      const other = seen.get(out.keys[a]);
+      if (other !== undefined) {
+        out.keys[a] = DEFAULT_KEYS[a];
+        out.keys[other] = DEFAULT_KEYS[other];
+      }
+      seen.set(out.keys[a], a);
+    }
+  }
+  return out;
+}
+
+/** Bind `action` to `key`; an action already on that key swaps to `action`'s old key. */
+export function rebind(keys: Record<BindAction, string>, action: BindAction, key: string): Record<BindAction, string> {
+  if (RESERVED_KEYS.includes(key)) return keys;
+  const out = { ...keys };
+  for (const a of BIND_ACTIONS) if (a !== action && out[a] === key) out[a] = keys[action];
+  out[action] = key;
+  return out;
+}
+
+/** Put `action` on controller `button`; an action already there swaps to `action`'s old button. */
+export function rebindPad(pad: Record<string, string>, action: BindAction, button: string): Record<string, string> {
+  if (!PAD_BUTTONS.includes(button) || !PAD_ACTIONS.includes(action)) return pad;
+  const out = { ...pad };
+  for (const a of PAD_ACTIONS) if (a !== action && out[a] === button) out[a] = pad[action];
+  out[action] = button;
+  return out;
+}

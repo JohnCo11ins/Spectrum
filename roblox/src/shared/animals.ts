@@ -1,0 +1,105 @@
+/**
+ * The three animals. Distances are studs, speeds studs per second, accelerations studs per
+ * second squared (Roblox gravity is 196.2). Health and damage-taken multipliers match the web
+ * game's balance table (balance/armor.csv).
+ */
+export type AnimalId = 'Chicken' | 'Pig' | 'Cow';
+
+export const ANIMAL_IDS: readonly AnimalId[] = ['Chicken', 'Pig', 'Cow'];
+
+export interface AnimalDef {
+  id: AnimalId;
+  displayName: string;
+  role: string;
+  health: number;
+  /** Walking speed (Humanoid.WalkSpeed). */
+  walkSpeed: number;
+  /** Relative mass: heavier animals are knocked back less. */
+  mass: number;
+  /** Jetpack: upward acceleration while thrusting, energy capacity, use and refill per second. */
+  jetAccel: number;
+  jetEnergy: number;
+  jetDrain: number;
+  jetRegen: number;
+  /**
+   * Top speed the jetpack (and steering in the air) can push you to across the ground, studs a
+   * second. Faster than this only comes from hills, blasts and falling, and drag wears it off.
+   */
+  jetCruise: number;
+  /** Fastest climb under the jetpack, studs a second: it holds you there instead of rocketing up. */
+  jetClimb: number;
+  /** Sideways acceleration in the air (steering while jetting or falling). */
+  airControl: number;
+  /** Friction coefficient while sliding (lower slides faster). */
+  slideFriction: number;
+  /** Quadratic air drag (higher tops out sooner). */
+  drag: number;
+  /** Damage taken multipliers by damage type. */
+  takeExplosive: number;
+  takeBullet: number;
+  takeEnergy: number;
+}
+
+export const ANIMALS: Record<AnimalId, AnimalDef> = {
+  Chicken: {
+    id: 'Chicken',
+    displayName: 'Eggbert',
+    role: 'Fast flanker: quickest on foot, best jetpack, fragile.',
+    // 75 until launch phase 5 (item 44): chickens made up 90 of 219 knockouts in QA.
+    health: 85,
+    walkSpeed: 22,
+    mass: 0.8,
+    jetAccel: 238,
+    jetEnergy: 100,
+    jetDrain: 30,
+    jetRegen: 26,
+    jetCruise: 95,
+    jetClimb: 45,
+    airControl: 70,
+    slideFriction: 0.03,
+    drag: 0.0011,
+    takeExplosive: 1.15,
+    takeBullet: 1,
+    takeEnergy: 1,
+  },
+  Pig: {
+    id: 'Pig',
+    displayName: 'Hamhock',
+    role: 'All-rounder: balanced speed and toughness, the best slider.',
+    health: 115,
+    walkSpeed: 19,
+    mass: 1,
+    jetAccel: 224,
+    jetEnergy: 100,
+    jetDrain: 34,
+    jetRegen: 22,
+    jetCruise: 82,
+    jetClimb: 40,
+    airControl: 55,
+    slideFriction: 0.02,
+    drag: 0.001,
+    takeExplosive: 1,
+    takeBullet: 0.9,
+    takeEnergy: 1.15,
+  },
+  Cow: {
+    id: 'Cow',
+    displayName: 'Big Moo',
+    role: 'Tank: slow and heavy, hard to knock back, soaks damage.',
+    health: 170,
+    walkSpeed: 16,
+    mass: 1.4,
+    jetAccel: 214,
+    jetEnergy: 100,
+    jetDrain: 38,
+    jetRegen: 20,
+    jetCruise: 70,
+    jetClimb: 35,
+    airControl: 40,
+    slideFriction: 0.025,
+    drag: 0.0009,
+    takeExplosive: 0.85,
+    takeBullet: 1.15,
+    takeEnergy: 1,
+  },
+};
