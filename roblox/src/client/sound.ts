@@ -87,9 +87,10 @@ export const CUES = C({
   hurtChicken: { ids: [9112824481, 9112824496], vol: 0.6, pitch: [1.25, 1.4], range: 120, slice: [1, 30, 0.45], gap: 0.5 },
   hurtPig: { ids: [9117351896, 9117357588, 9117344600], vol: 0.6, pitch: [1, 1.15], range: 120, gap: 0.5 },
   hurtCow: { ids: [9113630137, 9113629819], vol: 0.6, pitch: [1, 1.1], range: 120, gap: 0.5 },
-  koChicken: { ids: [9112824481, 9112824496], vol: 0.9, pitch: [1.4, 1.6], range: 200, slice: [1, 30, 0.9], with: ['poof'] },
-  koPig: { ids: [9117370251, 9117370218, 9117369876], vol: 0.85, pitch: [1, 1.1], range: 200, with: ['poof'] },
-  koCow: { ids: [9113626093, 9113626094], vol: 0.85, pitch: [1, 1.1], range: 240, slice: [0, 0, 1.6], with: ['bell'] },
+  // Knocked out (John, Dec 2026): a rooster's crow, a pig's squeal and a big moo, never a person's "oof".
+  koChicken: { ids: [118653062220935], vol: 1, pitch: [1, 1.08], range: 240, with: ['poof'] },
+  koPig: { ids: [9117369876, 9117370072, 9117370040], vol: 1, pitch: [1, 1.08], range: 240, with: ['poof'] },
+  koCow: { ids: [9113628951, 9113626094, 9113626093], vol: 1.1, pitch: [0.95, 1.02], range: 280, slice: [0, 0, 2.6], with: ['bell'] },
   bell: { ids: [9125934750], vol: 0.6, pitch: [1, 1.05], range: 200 },
   poof: { ids: [9117841338, 9117841516], vol: 0.6, pitch: [0.9, 1.1], range: 160 },
   knockback: { ids: [9120728815, 9120729007], vol: 0.5, pitch: [0.9, 1.05], bus: 'ui', gap: 0.2 },

@@ -67,7 +67,7 @@ function combat(): void {
       if (ko === true) play('koConfirm');
       else play('hitConfirm', { pitch: 1 + math.clamp(damage / 120, 0, 0.25) });
     }
-    if (victim === me) play('hurt', { vol: math.clamp(0.6 + damage / 60, 0.6, 1.3) });
+    if (victim === me && ko !== true) play('hurt', { vol: math.clamp(0.6 + damage / 60, 0.6, 1.3) });
     // Every animal cries out where it's hit (launch phase 7, item 143), placed in 3D.
     const a = animalOf(victim);
     const root = rootOf(victim);
@@ -273,6 +273,12 @@ function ambience(): void {
 }
 
 export function startSfx(): void {
+  // Roblox's own character sounds include a person's "oof" on dying; animals use their own cries.
+  const mute = (d: Instance) => {
+    if (d.IsA('Sound') && d.Name === 'Died') d.Volume = 0;
+  };
+  for (const d of Workspace.GetDescendants()) mute(d);
+  Workspace.DescendantAdded.Connect(mute);
   // Warm the cache so the first shot of the round isn't silent while its sound loads.
   task.spawn(() => {
     const list: Instance[] = [];
