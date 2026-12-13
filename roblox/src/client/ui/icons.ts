@@ -2,6 +2,7 @@ import { ReplicatedStorage } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import type { ModeId } from 'shared/modes';
 import { WEAPON_ART, WEAPON_SKINS, WEAPON_TINT, type WeaponId } from 'shared/weapons';
+import { AnimalRig, Move } from 'shared/rig';
 import { C, corner, make, stroke } from './style';
 
 /**
@@ -133,17 +134,120 @@ function glyphModel(id: GlyphId): Model {
   return m;
 }
 
-/** A round badge holding a ViewportFrame, ready for a model. */
-function badge(parent: Instance | undefined, size: number, ring: Color3 | undefined): [Frame, ViewportFrame] {
-  const f = make('Frame', { Size: UDim2.fromOffset(size, size), BackgroundColor3: C.cream, BorderSizePixel: 0, Name: 'Icon' });
+/** Each hero's backdrop: a bright two-tone sky behind its face. */
+export const HERO_BACKDROP: Record<AnimalId, [Color3, Color3]> = {
+  Chicken: [Color3.fromRGB(255, 236, 150), Color3.fromRGB(255, 176, 64)],
+  Pig: [Color3.fromRGB(255, 212, 222), Color3.fromRGB(240, 120, 156)],
+  Cow: [Color3.fromRGB(196, 230, 255), Color3.fromRGB(84, 156, 232)],
+};
+
+/** Each weapon's card colour, from its muzzle flash or splat: light at the top, deep at the bottom. */
+const WEAPON_BACKDROP: Record<WeaponId, Color3> = {
+  EggLauncher: Color3.fromRGB(255, 214, 110),
+  CornPopper: Color3.fromRGB(255, 226, 90),
+  Thresher: Color3.fromRGB(255, 170, 70),
+  PeaRailgun: Color3.fromRGB(130, 220, 100),
+  TurnipSeeker: Color3.fromRGB(200, 140, 245),
+  PumpkinLobber: Color3.fromRGB(255, 140, 50),
+  BigThump: Color3.fromRGB(150, 190, 235),
+  ChiliSizzler: Color3.fromRGB(255, 100, 70),
+  SunflowerPip: Color3.fromRGB(255, 210, 60),
+  BeeZapper: Color3.fromRGB(255, 220, 70),
+  PatchCan: Color3.fromRGB(130, 200, 255),
+  Haybaler: Color3.fromRGB(235, 200, 120),
+};
+
+/** Glyphs (modes, pickups, objectives): a warm sunny badge. */
+const GLYPH_BACKDROP: [Color3, Color3] = [Color3.fromRGB(255, 246, 214), Color3.fromRGB(250, 200, 110)];
+
+const tones = (c: Color3): [Color3, Color3] => [c.Lerp(new Color3(1, 1, 1), 0.45), c.Lerp(new Color3(0, 0, 0), 0.12)];
+
+/**
+ * A round badge holding a ViewportFrame, ready for a model (icon overhaul, phase 1): a bright
+ * two-tone backdrop, a soft sheen across the top, the model lit warmly from in front, and a ring.
+ */
+function badge(parent: Instance | undefined, size: number, ring: Color3 | undefined, backdrop: [Color3, Color3] = GLYPH_BACKDROP): [Frame, ViewportFrame] {
+  const f = make('Frame', { Size: UDim2.fromOffset(size, size), BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Name: 'Icon' });
   corner(f, size);
+  make('UIGradient', { Color: new ColorSequence(backdrop[0], backdrop[1]), Rotation: 90 }, f);
   if (ring) stroke(f, ring, math.max(1.5, size / 22));
+  // A pale glow behind the subject, so it stands out from the backdrop.
+  const glow = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.45), Size: UDim2.fromScale(0.8, 0.8), BorderSizePixel: 0, ZIndex: f.ZIndex }, f);
+  corner(glow, size);
+  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.45), new NumberSequenceKeypoint(1, 1)]), Rotation: 90 }, glow);
   const vp = make('ViewportFrame', {
-    Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1, Ambient: Color3.fromRGB(170, 160, 150),
-    LightColor: Color3.fromRGB(255, 245, 230), LightDirection: new Vector3(-0.5, -1, -0.6), ZIndex: f.ZIndex,
+    Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1, Ambient: Color3.fromRGB(215, 205, 195),
+    LightColor: Color3.fromRGB(255, 248, 235), LightDirection: new Vector3(0.35, -0.55, -1), ZIndex: f.ZIndex,
   }, f);
+  addCutout(f);
+  // Sheen: a soft white band across the top, like a glossy button.
+  const sheen = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), Size: new UDim2(0.82, 0, 0.42, 0), AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.05), BorderSizePixel: 0, ZIndex: f.ZIndex }, f);
+  corner(sheen, size);
+  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.72), new NumberSequenceKeypoint(1, 1)]), Rotation: 90 }, sheen);
   if (parent) f.Parent = parent;
   return [f, vp];
+}
+
+/** Roblox's own round cut-out: white, opaque at the corners, clear in a circle that fills it. */
+const CUTOUT = 'rbxasset://textures/AvatarEditorImages/CircleCutoutLarge.png';
+
+/**
+ * The colour behind a badge: the panels it sits on, blended through their transparency. A badge
+ * floating over the world (less than two thirds covered) gets nothing.
+ */
+function surroundOf(f: Frame): Color3 | undefined {
+  const set = f.GetAttribute('Surround');
+  if (typeIs(set, 'Color3')) return set;
+  let r = 0, g = 0, b = 0, left = 1;
+  let p = f.Parent;
+  while (p && p.IsA('GuiObject') && left > 0.02) {
+    const a = (1 - p.BackgroundTransparency) * left;
+    if (a > 0 && !p.IsA('ScrollingFrame') && !p.IsA('ImageLabel') && !p.IsA('ImageButton')) {
+      r += p.BackgroundColor3.R * a;
+      g += p.BackgroundColor3.G * a;
+      b += p.BackgroundColor3.B * a;
+      left -= a;
+    }
+    p = p.Parent;
+  }
+  if (left > 0.35) return undefined;
+  // What shows through the last of it is the dim barn or field: take it as dark brown.
+  const k = 1 / (1 - left);
+  return new Color3(r * k, g * k, b * k).Lerp(Color3.fromRGB(40, 26, 20), left);
+}
+
+/**
+ * A ViewportFrame can't be clipped to a circle (neither a rounded corner nor a CanvasGroup clips
+ * it), so a hero's shoulders would poke out of a round badge's corners. A round cut-out in the
+ * colour of the panel behind covers them; it finds that colour when the badge is placed.
+ */
+export function addCutout(f: Frame): void {
+  const mask = make('ImageLabel', {
+    Name: 'Mask', Image: CUTOUT, BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: f.ZIndex, Visible: false,
+  }, f);
+  const fit = () => {
+    const c = surroundOf(f);
+    mask.Visible = c !== undefined;
+    if (c) mask.ImageColor3 = c;
+  };
+  f.AncestryChanged.Connect(fit);
+  fit();
+}
+
+/** Give a badge the colour of what is behind it, for one that floats or sits on a gradient. */
+export function setSurround(icon: Frame, color: Color3): void {
+  icon.SetAttribute('Surround', color);
+  const mask = icon.FindFirstChild('Mask') as ImageLabel | undefined;
+  if (mask) {
+    mask.ImageColor3 = color;
+    mask.Visible = true;
+  }
+}
+
+/** Light a viewport from in front of its camera, up and to the left, the way the stage is lit. */
+function lightFromCamera(vp: ViewportFrame, cam: Camera): void {
+  const c = cam.CFrame;
+  vp.LightDirection = c.LookVector.add(c.UpVector.mul(-0.6)).add(c.RightVector.mul(0.35)).Unit;
 }
 
 /** Frame a model in a viewport: the camera looks at it from the front, a little above, filling the badge. */
@@ -156,6 +260,7 @@ function frameModel(vp: ViewportFrame, model: Model, yaw: number, fill = 0.82): 
   const dist = radius / math.tan(math.rad(cam.FieldOfView / 2)) / fill;
   const dir = CFrame.Angles(0, yaw, 0).mul(CFrame.Angles(math.rad(-12), 0, 0)).LookVector.mul(-1);
   cam.CFrame = CFrame.lookAt(cf.Position.add(dir.mul(dist)), cf.Position);
+  lightFromCamera(vp, cam);
 }
 
 /** An icon for a glyph (modes, pickups, objectives). */
@@ -171,7 +276,7 @@ export function modeIcon(mode: ModeId, size: number, parent?: Instance, ring?: C
 
 /** An icon of a weapon's real model, side-on with the barrel to the right. Falls back to a crate. */
 export function weaponIcon(id: WeaponId, size: number, parent?: Instance, ring?: Color3): Frame {
-  const [f, vp] = badge(parent, size, ring);
+  const [f, vp] = badge(parent, size, ring, tones(WEAPON_BACKDROP[id] ?? Color3.fromRGB(255, 214, 110)));
   const folder = ReplicatedStorage.FindFirstChild('Weapons');
   const fill = () => {
     vp.ClearAllChildren();
@@ -189,8 +294,8 @@ export function weaponIcon(id: WeaponId, size: number, parent?: Instance, ring?:
     const [r, g, b] = WEAPON_SKINS.ws_classic.tint;
     for (const d of p.GetDescendants())
       if (d.IsA('SurfaceAppearance')) d.Color = Color3.fromRGB((r * tr) / 255, (g * tg) / 255, (b * tb) / 255);
-    // The barrel points along +Z: look from the side so it points right.
-    frameModel(vp, m, math.rad(-90 + 15), 0.95);
+    // The barrel points along +Z: look from the side, a little from the front, so it points right.
+    frameModel(vp, m, math.rad(-90 + 28), 1.05);
   };
   fill();
   if (folder && folder.GetAttribute('Ready') !== true) {
@@ -204,12 +309,13 @@ export function weaponIcon(id: WeaponId, size: number, parent?: Instance, ring?:
 
 /** An icon of an animal's real body, three-quarter view. Falls back to an egg. */
 export function animalIcon(id: AnimalId, size: number, parent?: Instance, ring?: Color3, tint?: Color3): Frame {
-  const [f, vp] = badge(parent, size, ring);
+  const [f, vp] = badge(parent, size, ring, HERO_BACKDROP[id]);
   const fill = () => {
     vp.ClearAllChildren();
     const bodies = ReplicatedStorage.FindFirstChild('AnimalBodies');
     const template = bodies?.FindFirstChild(id);
-    if (!template || !template.IsA('Model')) {
+    const src = template?.FindFirstChild('AnimalPart');
+    if (!template || !template.IsA('Model') || !src || !src.IsA('BasePart')) {
       frameModel(vp, glyphModel('egg'), 0);
       return;
     }
@@ -221,9 +327,33 @@ export function animalIcon(id: AnimalId, size: number, parent?: Instance, ring?:
     if (tint)
       for (const d of body.GetDescendants())
         if (d.IsA('BasePart') && d.Name === 'Pennant') d.Color = tint;
-    body.PivotTo(new CFrame());
-    // Head and shoulders: frame the top of the body a little closer.
-    frameModel(vp, body, math.rad(205), 1.05);
+    // Bones only bend inside a WorldModel: pose the hero at rest (arms down, not the T of the model
+    // file) by letting the game's own rig settle for a moment.
+    const world = make('WorldModel', {}, vp);
+    const mesh = body.FindFirstChild('AnimalPart') as BasePart;
+    body.PrimaryPart = mesh;
+    const h = mesh.Size.Y;
+    const base = new CFrame(0, h / 2, 0);
+    body.PivotTo(base);
+    body.Parent = world;
+    const rig = new AnimalRig(id, mesh, new CFrame(), 0);
+    for (let k = 0; k < 12; k++) {
+      rig.step({ dt: 0.05, velocity: Vector3.zero, move: Move.Walk, grounded: true, aimYaw: 0, aimPitch: 0, rootYaw: 0, dead: false });
+      mesh.CFrame = base.mul(CFrame.Angles(0, math.pi + math.rad(12), 0)).mul(rig.body);
+    }
+    // A close-up of the face (icon overhaul): the top of the head at the top of the badge, the
+    // chin near the bottom, the camera level with the eyes.
+    const top = base.Position.Y + h / 2;
+    const head = mesh.FindFirstChild('Head', true);
+    const neck = head && head.IsA('Bone') ? head.TransformedWorldCFrame.Position : mesh.Position.add(new Vector3(0, h * 0.15, 0));
+    const chin = neck.Y - (top - neck.Y) * 0.7;
+    const mid = new Vector3(neck.X, (top + chin) / 2, neck.Z);
+    const cam = make('Camera', { FieldOfView: 30 }, vp);
+    vp.CurrentCamera = cam;
+    const half = ((top - chin) / 2) * 1.06;
+    const dist = half / math.tan(math.rad(15));
+    cam.CFrame = CFrame.lookAt(mid.add(new Vector3(0, half * 0.08, dist)), mid);
+    lightFromCamera(vp, cam);
   };
   fill();
   if (!ReplicatedStorage.FindFirstChild('AnimalBodies'))

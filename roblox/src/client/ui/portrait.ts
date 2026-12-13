@@ -2,6 +2,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { AnimalRig, Move } from 'shared/rig';
 import { corner, make, stroke } from './style';
+import { addCutout, HERO_BACKDROP } from './icons';
 
 /**
  * A hero's portrait for the hero pickers (lobby and HERO & LOADOUT): a small live stage in a
@@ -12,11 +13,6 @@ import { corner, make, stroke } from './style';
  * One render loop drives every portrait, and only those on screen. Each body is a WorldModel in
  * a ViewportFrame, which is what lets its skinned mesh bend with the rig.
  */
-const BACKDROP: Record<AnimalId, [Color3, Color3]> = {
-  Chicken: [Color3.fromRGB(255, 236, 150), Color3.fromRGB(255, 176, 64)],
-  Pig: [Color3.fromRGB(255, 212, 222), Color3.fromRGB(240, 120, 156)],
-  Cow: [Color3.fromRGB(196, 230, 255), Color3.fromRGB(84, 156, 232)],
-};
 
 /** Their own little turns now and then. */
 const IDLE: Record<AnimalId, string[]> = {
@@ -102,7 +98,7 @@ export interface Portrait {
 export function heroPortrait(id: AnimalId, size: number, parent: Instance, ring?: Color3): Portrait {
   const f = make('Frame', { Name: 'Portrait', Size: UDim2.fromOffset(size, size), BackgroundColor3: Color3.fromRGB(255, 255, 255), BorderSizePixel: 0 }, parent);
   corner(f, size);
-  const [top, bottom] = BACKDROP[id];
+  const [top, bottom] = HERO_BACKDROP[id];
   make('UIGradient', { Color: new ColorSequence(top, bottom), Rotation: 90 }, f);
   if (ring) stroke(f, ring, math.max(1.5, size / 22));
   // A soft sunburst behind the head.
@@ -114,8 +110,7 @@ export function heroPortrait(id: AnimalId, size: number, parent: Instance, ring?
     Ambient: Color3.fromRGB(215, 205, 195), LightColor: Color3.fromRGB(255, 248, 235),
     LightDirection: new Vector3(0.35, -0.55, -1),
   }, f);
-  // Clipped to the circle.
-  corner(vp, size);
+  addCutout(f);
   const cam = make('Camera', { FieldOfView: 30 }, vp);
   vp.CurrentCamera = cam;
 
