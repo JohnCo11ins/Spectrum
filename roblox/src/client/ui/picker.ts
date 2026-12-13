@@ -5,7 +5,7 @@ import { remote } from 'shared/net';
 import { DEFAULT_LOADOUT, WEAPONS, WEAPON_IDS, isWeaponId, weaponStatsLine, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
 import { animalIcon, weaponCard, weaponIcon } from './icons';
-import { C, DISPLAY, body, button, corner, glass, make, popIn, screen, slideIn, teamColor, title } from './style';
+import { C, DISPLAY, body, button, corner, glass, make, popIn, screen, slideIn, teamColor, title, LAYER } from './style';
 
 /**
  * The hero picker (plan 9.16): a full screen over the 3D barn stage (pickerStage.ts) where the
@@ -58,7 +58,7 @@ export class Picker {
   private readonly weaponStats: TextLabel;
 
   constructor() {
-    const canvas = screen('CluckstormPicker', 5);
+    const canvas = screen('CluckstormPicker', LAYER.picker);
     this.gui = canvas.Parent as ScreenGui;
     this.root = make('Frame', { Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1, Visible: false }, canvas);
     for (const id of ANIMAL_IDS) {

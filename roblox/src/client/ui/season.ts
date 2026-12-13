@@ -415,7 +415,8 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
   const left = math.max(0, math.ceil((SEASON_ENDS - os.time()) / 86400));
   body(parent, {
     Text: `${left > 0 ? `Ends in ${left} day${left === 1 ? '' : 's'}` : 'Season over'}${v.seasonPass ? '  ·  Golden Road: on' : ''}`,
-    TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(400, 22), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -8, 0, 6), TextColor3: C.hay,
+    // Left of STEP x / 40, not under it (UI audit C45).
+    TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(300, 22), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -216, 0, 6), TextColor3: C.hay,
   });
   body(parent, { Text: 'Every level moves your tractor one step down the road. Scroll to see what is ahead.', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.cream });
   // Progress along the season, top right.

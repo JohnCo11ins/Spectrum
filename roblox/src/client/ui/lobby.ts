@@ -7,7 +7,7 @@ import { PLAYLISTS, isPlaylistId, type PlaylistId } from 'shared/playlists';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
 import { animalIcon, modeIcon, weaponIcon } from './icons';
-import { BODY, C, DISPLAY, MOTION, body, button, corner, make, popIn, screen, sign, slideIn, stroke, title, tween } from './style';
+import { BODY, C, DISPLAY, MOTION, body, button, corner, make, popIn, screen, sign, slideIn, stroke, title, tween, LAYER } from './style';
 
 /**
  * The lobby menu (plan 9.17), the first screen after loading. Your hero stands lit on the barn
@@ -100,9 +100,9 @@ export function startLobby(): void {
   // Under the settings, locker and photo buttons (and their panels), which stay usable from here.
   // The panels sit in the safe area, clear of the Roblox buttons; the shading behind them runs
   // edge to edge in a screen of its own.
-  const canvas = screen('Lobby', 16);
+  const canvas = screen('Lobby', LAYER.lobby);
   const gui = canvas.Parent as ScreenGui;
-  const shadeCanvas = screen('LobbyShade', 15, true);
+  const shadeCanvas = screen('LobbyShade', LAYER.lobbyShade, true);
   const shadeGui = shadeCanvas.Parent as ScreenGui;
   const stage = heroStage();
   lobbyStatus.open = true;

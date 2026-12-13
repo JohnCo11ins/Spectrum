@@ -1,6 +1,6 @@
 import { CollectionService, Players, RunService, Stats, UserInputService } from '@rbxts/services';
 import { BUDGETS, perf, tier } from '../perf';
-import { BODY, C, corner, make, screen, stroke, title } from './style';
+import { BODY, C, corner, make, screen, stroke, title, LAYER } from './style';
 import { matchState } from 'shared/net';
 
 /**
@@ -41,7 +41,7 @@ export function frameStats(): { avg: number; worst: number; fps: number } {
 }
 
 export function startPerfHud(): void {
-  const canvas = screen('PerfHud', 40);
+  const canvas = screen('PerfHud', LAYER.perfHud);
   const panel = make('Frame', {
     BackgroundColor3: C.shadow, BackgroundTransparency: 0.15, Size: UDim2.fromOffset(300, 272),
     Position: new UDim2(1, -316, 0, 70), Visible: false,

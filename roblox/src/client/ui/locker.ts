@@ -18,7 +18,8 @@ import { HERO_BACKDROP } from './icons';
 import { AnimalRig, Move } from 'shared/rig';
 import { heroStage, pickerStatus } from '../pickerStage';
 import { seasonRoad } from './season';
-import { C, body, button, corner, make, popIn, screen, sign, stroke, ticket, title, tween, MOTION } from './style';
+import { lobbyStatus } from './lobby';
+import { C, body, button, corner, make, popIn, screen, sign, stroke, ticket, title, tween, MOTION, LAYER } from './style';
 
 /**
  * The locker (plan 11.13 to 11.16): try on and equip cosmetics with a live preview of your
@@ -186,7 +187,9 @@ class Preview {
 
 function unbox(canvas: Frame, id: string, hold = 0): void {
   const it = item(id);
-  if (it) reveal(canvas, it, hold);
+  // Opened in the lobby: it steps aside when PLAY takes you into the match.
+  const fromLobby = lobbyStatus.open;
+  if (it) reveal(canvas, it, hold, fromLobby ? () => !lobbyStatus.open : undefined);
 }
 
 // ---------------------------------------------------------------- pop-ups
@@ -358,11 +361,15 @@ function challengeList(parent: Frame, v: ProfileView): void {
 type Tab = 'LOCKER' | 'SEASON' | 'CHALLENGES' | 'STATS' | 'STORE';
 
 export function startLocker(): void {
-  const canvas = screen('Locker', 18);
-  popups(screen('Rewards', 25));
+  const canvas = screen('Locker', LAYER.locker);
+  // Pop-ups and the unboxing draw on their own layer, above every menu and the news board (UI audit C58).
+  const rewards = screen('Rewards', LAYER.rewards);
+  popups(rewards);
 
   const open = button(canvas, { Text: 'LOCKER', Size: UDim2.fromOffset(100, 40), Position: UDim2.fromOffset(56, 10), TextColor3: C.ink }, C.wood);
-  const lvlBadge = make('Frame', { BackgroundColor3: C.hay, Size: UDim2.fromOffset(28, 28), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(1, 12, 0, 2), ZIndex: 3 }, open);
+  // Your level, on the button's corner and clear of its lettering (UI audit C14); the button's
+  // padding shifts children in, hence the offsets.
+  const lvlBadge = make('Frame', { BackgroundColor3: C.hay, Size: UDim2.fromOffset(28, 28), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(1, 16, 0, -8), ZIndex: 3 }, open);
   corner(lvlBadge, 14);
   stroke(lvlBadge, C.shadow, 2, 0.2);
   const lvlText = title(lvlBadge, { Text: '1', Size: UDim2.fromScale(0.8, 0.8), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 4 });
@@ -536,7 +543,7 @@ export function startLocker(): void {
   if (RunService.IsStudio())
     player.AttributeChanged.Connect((name) => {
       const v = player.GetAttribute(name);
-      if (name === 'DevUnbox' && typeIs(v, 'string')) unbox(canvas, v.split(':')[0], v.find('slow')[0] !== undefined ? 8 : 0);
+      if (name === 'DevUnbox' && typeIs(v, 'string')) unbox(rewards, v.split(':')[0], v.find('slow')[0] !== undefined ? 8 : 0);
       if (name !== 'DevLocker') return;
       if (!typeIs(v, 'string')) {
         if (lockerStatus.open) toggle();
@@ -557,7 +564,7 @@ export function startLocker(): void {
     listeners.forEach((f) => f());
   });
   remote('Unboxed').OnClientEvent.Connect((id: unknown) => {
-    if (typeIs(id, 'string')) unbox(canvas, id);
+    if (typeIs(id, 'string')) unbox(rewards, id);
   });
 
   // The emote key plays what you have in the emote slot.

@@ -1,13 +1,13 @@
 import { remote } from 'shared/net';
 import type { SaveStatus } from 'shared/saves';
-import { C, body, screen, tween } from './style';
+import { C, body, screen, tween, LAYER } from './style';
 
 /**
  * A small note in the bottom-left corner saying how saving is going (launch phase 1): a brief
  * "Saving…" / "Progress saved", and a lasting warning when progress can't be saved this session.
  */
 export function startSaveNote(): void {
-  const canvas = screen('SaveNote', 30);
+  const canvas = screen('SaveNote', LAYER.saveNote);
   const label = body(canvas, {
     AnchorPoint: new Vector2(0, 1),
     Position: new UDim2(0, 16, 1, -12),

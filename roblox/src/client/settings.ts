@@ -29,7 +29,7 @@ import { setBusVolume } from './sound';
 import { padName } from './padnames';
 
 const pct = (v: number) => `${math.floor(v * 100 + 0.5)}%`;
-import { BODY, C, DISPLAY, body, button, isPhone, make, popIn, screen, sign, teamColor, setColorblind, title } from './ui/style';
+import { BODY, C, DISPLAY, body, button, isPhone, make, popIn, screen, sign, teamColor, setColorblind, title, LAYER } from './ui/style';
 import { ANIMALS, ANIMAL_IDS } from 'shared/animals';
 import { MODES, MODE_IDS } from 'shared/modes';
 
@@ -213,7 +213,7 @@ export function startSettings(): void {
   remote('Feedback').OnClientEvent.Connect((ok: unknown, message: unknown) => feedbackReply?.(ok === true, typeIs(message, 'string') ? message : ''));
   apply(current, false);
 
-  const canvas = screen('Settings', 20);
+  const canvas = screen('Settings', LAYER.settings);
   const cog = button(canvas, { Text: '⚙', Size: UDim2.fromOffset(40, 40), Position: UDim2.fromOffset(10, 10), TextColor3: C.ink }, C.barn);
   const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(680, 560), Visible: false }, 6);
   title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 36), TextColor3: C.hay });

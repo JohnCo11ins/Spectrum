@@ -5,7 +5,7 @@ import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround } from './icons';
 import { medallion } from './portrait';
-import { C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sign, slideIn, stroke, sunburst, teamColor, title, tween } from './style';
+import { C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sign, slideIn, stroke, sunburst, teamColor, title, tween, LAYER } from './style';
 import { everyone, isAIId } from 'shared/roster';
 import { openReport } from '../ops';
 
@@ -64,8 +64,9 @@ export class Scoreboard {
   private phoneButton?: TextButton;
 
   constructor() {
-    const canvas = screen('Scoreboard', 8);
-    this.panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(720, 520), Visible: false }, 8);
+    const canvas = screen('Scoreboard', LAYER.scoreboard);
+    // A little below the middle, clear of the score sign and compass (UI audit D33).
+    this.panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0.5, 30), Size: UDim2.fromOffset(720, 520), Visible: false }, 8);
     this.heading = title(this.panel, { Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 34), TextColor3: C.hay });
     const cols = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(24, 54), Size: new UDim2(1, -48, 0, 20) }, this.panel);
     for (const [text, x, w] of [['PLAYER', 60, 80], ['KO', 392, 34], ['ASSIST', 434, 56], ['FALLS', 500, 48], ['SCORE', 556, 50], ['PING', 616, 44]] as const)
@@ -179,7 +180,7 @@ export class EndScreen {
   private againButton?: TextButton;
 
   constructor() {
-    const canvas = screen('EndScreen', 6);
+    const canvas = screen('EndScreen', LAYER.endScreen);
     this.root = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Visible: false }, canvas);
     remote('Reward').OnClientEvent.Connect((kind: unknown, parts: unknown) => {
       if (kind !== 'round' || !typeIs(parts, 'table')) return;
@@ -290,7 +291,8 @@ export class EndScreen {
       const size = rank === 0 ? 124 : 96;
       const m = medallion(animalOf(p), size, podium, rank === 0 ? C.hay : hi);
       m.frame.AnchorPoint = new Vector2(0.5, 1);
-      m.frame.Position = new UDim2(0, x, 1, -h - 34);
+      // Clear of the name under it, rim included (UI audit D44).
+      m.frame.Position = new UDim2(0, x, 1, -h - 44);
       m.frame.ZIndex = 5;
       m.frame.Visible = false;
       title(podium, { Text: p.DisplayName, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), TextColor3: rank === 0 ? C.hay : C.ink, ZIndex: 6 });

@@ -5,7 +5,7 @@ import { remote } from 'shared/net';
 import { playerById } from 'shared/roster';
 import { CHAT_SECONDS, PHRASES, PING_RANGE, PING_SECONDS } from 'shared/social';
 import { lobbyStatus } from './ui/lobby';
-import { BODY, C, DISPLAY, body, button, corner, isPhone, make, screen, stroke, teamColor, title } from './ui/style';
+import { BODY, C, DISPLAY, body, button, corner, isPhone, make, screen, stroke, teamColor, title, LAYER } from './ui/style';
 
 /**
  * Friends and team talk on this screen (launch phase 8, items 161, 163 and 164).
@@ -29,7 +29,7 @@ function rootOf(p: Player | undefined): BasePart | undefined {
 }
 
 export function startSocial(): void {
-  const canvas = screen('Social', 22);
+  const canvas = screen('Social', LAYER.social);
   // Billboards only draw straight under PlayerGui, not inside a ScreenGui.
   const gui = player.WaitForChild('PlayerGui');
 

@@ -8,7 +8,7 @@ import { animalIcon, glyphIcon, setSurround, weaponIcon } from './icons';
 
 /** The middle of a house plate's warm dark glass, behind the faces in the feed. */
 const PILL = Color3.fromRGB(46, 30, 20);
-import { C, MOTION, body, button, corner, guiOf, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
+import { C, MOTION, body, button, corner, guiOf, isPhone, make, popIn, sign, slideIn, teamColor, ticket, title, tween } from './style';
 import { playerById } from 'shared/roster';
 import { usingPad, keyLabel } from '../binds';
 import { playerSettings } from '../settings';
@@ -340,8 +340,10 @@ export class News {
     const show = !ctx.alive && ctx.phase === 'live' && left > -0.5 && ctx.mode !== undefined && ctx.mode.respawnSeconds >= 0;
     if (show && !this.wasDead) {
       this.respawnTip.Text = TIPS[math.random(0, TIPS.size() - 1)];
-      this.loadoutButton.Text = UserInputService.KeyboardEnabled || usingPad() ? `CHANGE LOADOUT  (${keyLabel('hero')})` : 'CHANGE LOADOUT';
-      this.respawnKeys.Text = UserInputService.MouseEnabled ? `${keyLabel('locker')}: Locker  ·  1, 2, 3: animal` : '';
+      // Keys only where there are keys: a phone gets the buttons alone (UI audit D37).
+      const phone = isPhone();
+      this.loadoutButton.Text = !phone && (UserInputService.KeyboardEnabled || usingPad()) ? `CHANGE LOADOUT  (${keyLabel('hero')})` : 'CHANGE LOADOUT';
+      this.respawnKeys.Text = !phone && UserInputService.MouseEnabled ? `${keyLabel('locker')}: Locker  ·  1, 2, 3: animal` : '';
       slideIn(this.respawn, 'top');
     }
     this.wasDead = show;

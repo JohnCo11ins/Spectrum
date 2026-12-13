@@ -432,8 +432,12 @@ function buildCard(parent: Instance, it: Item, col: Color3, z: number): Card {
 
 // ---------------------------------------------------------------- the event
 
-/** `hold` keeps the sack waiting longer before it shakes (Studio, to look at it). */
-export function reveal(canvas: Frame, it: Item, hold = 0): void {
+/**
+ * `hold` keeps the sack waiting longer before it shakes (Studio, to look at it). `closeWhen`, checked
+ * every frame, closes it early: a sack opened in the lobby gets out of the way when the match
+ * starts (UI audit C60), since the item is already in the Locker.
+ */
+export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => boolean): void {
   const col = rgbOf(RARITY_RGB[it.rarity]);
   const r = it.rarity;
   const Z = 60;
@@ -470,6 +474,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0): void {
   };
   // If the screen goes away some other way, stop everything with it.
   conns.push(root.Destroying.Connect(() => close(true)));
+  if (closeWhen) conns.push(RunService.Heartbeat.Connect(() => closeWhen() && close()));
   // Particles are placed in design pixels from the middle; the UI scale turns screen pixels into those.
   const probe = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(100, 100), Visible: false }, root);
   const fromCentre = (g: GuiObject) => {

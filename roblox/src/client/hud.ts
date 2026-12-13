@@ -14,7 +14,7 @@ import { News } from './ui/news';
 import { startSaveNote } from './ui/savenote';
 import { Coach } from './ui/coach';
 import { Picker } from './ui/picker';
-import { C, guiOf, screen, title } from './ui/style';
+import { C, guiOf, screen, title, LAYER } from './ui/style';
 import { Compass, Markers, ScoreBar } from './ui/top';
 import { startTouch } from './ui/touch';
 import { startPadNav } from './ui/padnav';
@@ -38,7 +38,7 @@ export function startHud(): void {
   // Our own scoreboard replaces Roblox's player list.
   pcall(() => StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false));
 
-  const canvas = screen('CluckstormHud');
+  const canvas = screen('CluckstormHud', LAYER.hud);
   const gui = guiOf(canvas);
   const feedback = new CombatFeedback(gui);
 

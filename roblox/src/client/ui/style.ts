@@ -54,6 +54,31 @@ const SECONDARY = Color3.fromRGB(70, 46, 30);
 const PLATE_TOP = Color3.fromRGB(62, 40, 27);
 const PLATE_BOTTOM = Color3.fromRGB(30, 19, 12);
 
+/**
+ * Every screen's layer (its ScreenGui DisplayOrder), lowest first. Each screen has its own number
+ * so two never tie and draw in a random order (UI audit A20). The unboxing sits above the lobby's
+ * news board and the report window, so nothing covers its buttons (C58).
+ */
+export const LAYER = {
+  hud: 0,
+  touch: 2,
+  picker: 5,
+  endScreen: 6,
+  scoreboard: 8,
+  lineup: 12,
+  lobbyShade: 15,
+  lobby: 16,
+  locker: 18,
+  photoButton: 19,
+  settings: 20,
+  social: 22,
+  saveNote: 30,
+  ops: 40,
+  perfHud: 42,
+  rewards: 45,
+  photo: 50,
+} as const;
+
 /** Timings (seconds) and easing for every UI movement. */
 export const MOTION = {
   SLIDE: new TweenInfo(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),

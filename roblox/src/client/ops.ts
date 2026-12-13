@@ -3,7 +3,8 @@ import { remote } from 'shared/net';
 import { NEWS, REPORT_REASONS } from 'shared/live';
 import { lobbyStatus } from './ui/lobby';
 import { lockerStatus } from './ui/locker';
-import { C, body, button, corner, make, popIn, screen, sign, stroke, title } from './ui/style';
+import { settingsStatus } from './settings';
+import { C, body, button, corner, make, popIn, screen, sign, stroke, title, LAYER } from './ui/style';
 import { RunService } from '@rbxts/services';
 
 /**
@@ -42,7 +43,7 @@ export function openReport(target: Player): void {
 }
 
 export function startOps(): void {
-  canvas = screen('Ops', 40);
+  canvas = screen('Ops', LAYER.ops);
 
   // Errors from this device.
   let last = -math.huge;
@@ -73,7 +74,7 @@ export function startOps(): void {
       body(board, { Text: `• ${line}`, TextXAlignment: Enum.TextXAlignment.Left, Size: new UDim2(1, -20, 0, 20), Position: UDim2.fromOffset(12, 34 + i * 22), TextSize: 14, TextColor3: C.ink }),
     );
     RunService.Heartbeat.Connect(() => {
-      board.Visible = lobbyStatus.open && !lobbyStatus.loadout && !lockerStatus.open;
+      board.Visible = lobbyStatus.open && !lobbyStatus.loadout && !lockerStatus.open && !settingsStatus.open;
     });
   }
   void player;

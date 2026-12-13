@@ -2,7 +2,7 @@ import { Players, RunService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { matchState, TEAM_NAMES } from 'shared/net';
 import { animalIcon } from './icons';
-import { C, body, make, screen, sign, teamColor, title, tween } from './style';
+import { C, body, make, screen, sign, teamColor, title, tween, LAYER } from './style';
 import { everyone } from 'shared/roster';
 import { lobbyStatus } from './lobby';
 
@@ -47,7 +47,7 @@ function team(parent: Frame, t: number, left: boolean): Frame {
 }
 
 export function startLineup(): void {
-  const canvas = screen('Lineup', 12);
+  const canvas = screen('Lineup', LAYER.lineup);
   let lastPhase: unknown;
   RunService.RenderStepped.Connect(() => {
     const phase = state.GetAttribute('phase');

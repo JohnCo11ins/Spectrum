@@ -6,7 +6,7 @@ import { setHeld } from '../binds';
 import { assistTarget } from '../camera';
 import { changeSettings, onSettings, playerSettings, touchEditor } from '../settings';
 import { setTrigger, weaponStatus } from '../weapons';
-import { C, button, corner, isPhone, make, screen, stroke, title } from './style';
+import { C, button, corner, isPhone, make, screen, stroke, title, LAYER } from './style';
 
 /**
  * Touch controls for phones and tablets (plan 9.22), in the game's style and placed for thumbs:
@@ -38,8 +38,9 @@ const SPECS: Spec[] = [
   { id: 'slide', label: 'SLIDE', size: 84, color: C.sky, at: pad(130, 270), action: 'slide' },
   { id: 'reload', label: 'RELOAD', size: 60, color: C.wood, at: pad(150, 170), action: 'reload' },
   { id: 'cycle', label: 'SWAP', size: 60, color: C.wood, at: pad(60, 230), action: 'cycle' },
-  { id: 'view', label: 'VIEW', size: 54, color: C.wood, at: new UDim2(1, -320, 0, 40), action: 'view' },
-  { id: 'hero', label: 'HERO', size: 54, color: C.wood, at: new UDim2(1, -250, 0, 40), action: 'hero' },
+  // Top left, beside CHAT and PING: at the top right they covered the knockout feed (UI audit D24).
+  { id: 'view', label: 'VIEW', size: 54, color: C.wood, at: new UDim2(0, 212, 0, 80), action: 'view' },
+  { id: 'hero', label: 'HERO', size: 54, color: C.wood, at: new UDim2(0, 272, 0, 80), action: 'hero' },
 ];
 
 function roundButton(parent: Instance, spec: Spec): ImageButton {
@@ -63,7 +64,7 @@ export function startTouch(): void {
   if (!UserInputService.TouchEnabled && !isPhone()) return;
   // Drawn at no less than 0.8 scale however small the phone, so the smallest button (54) is
   // still about 44 points across (launch phase 3, item 101).
-  const canvas = screen('TouchControls', 2, false, 0.8);
+  const canvas = screen('TouchControls', LAYER.touch, false, 0.8);
   const buttons = new Map<TouchButton, ImageButton>();
   // Layout while editing, before it's saved.
   let draft: Partial<Record<TouchButton, TouchPlace>> = {};
