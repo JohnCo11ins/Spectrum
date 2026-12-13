@@ -173,7 +173,7 @@ export class Picker {
     this.gui.Enabled = open;
     // Only on a change: the lobby menu shares the stage and keeps it open while it is up.
     if (open !== this.wasOpen) this.stage.setOpen(open);
-    if (open) this.stage.framing = 'picker';
+    if (open && this.stage.framing !== 'window') this.stage.framing = 'picker';
     if (!open) {
       this.wasOpen = false;
       return false;

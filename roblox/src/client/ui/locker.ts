@@ -14,6 +14,9 @@ import { cardFrame } from '../cosmetics/cards';
 import { itemIcon } from '../cosmetics/icons';
 import { Wear } from '../cosmetics/wear';
 import { reveal } from './reveal';
+import { HERO_BACKDROP } from './icons';
+import { AnimalRig, Move } from 'shared/rig';
+import { heroStage, pickerStatus } from '../pickerStage';
 import { seasonRoad } from './season';
 import { C, body, button, corner, make, popIn, screen, sign, stroke, ticket, title, tween, MOTION } from './style';
 
@@ -102,25 +105,37 @@ function itemCard(parent: Instance, it: Item, w: number, h: number, owned: boole
 
 // ---------------------------------------------------------------- live preview
 
-/** Your animal turning on a little stand, wearing what you have on. */
+/**
+ * Your animal on a little stand, wearing what you have on: the Locker's try-on when the hero
+ * stage isn't up (mid-match). Bright like the portraits: its own warm backdrop with a glow,
+ * lit from the front, posed at rest (breathing and looking about) rather than in the model's
+ * T-pose, and turning gently.
+ */
 class Preview {
-  readonly frame: ViewportFrame;
+  readonly frame: Frame;
+  private readonly vp: ViewportFrame;
   private readonly world: WorldModel;
+  private readonly back: UIGradient;
   private wear?: Wear;
+  private rig?: AnimalRig;
   private animal?: AnimalId;
   private spin = 0;
 
   constructor(parent: Instance, size: UDim2, pos: UDim2) {
-    this.frame = make('ViewportFrame', {
-      BackgroundColor3: Color3.fromRGB(150, 200, 235), BorderSizePixel: 0, Size: size, Position: pos,
-      Ambient: Color3.fromRGB(150, 145, 140), LightColor: Color3.fromRGB(255, 246, 230), LightDirection: new Vector3(-0.4, -1, -0.7),
-    }, parent);
+    this.frame = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Size: size, Position: pos, ClipsDescendants: true }, parent);
     corner(this.frame, 12);
-    stroke(this.frame, C.cream, 3);
-    make('UIGradient', { Color: new ColorSequence(Color3.fromRGB(170, 215, 245), Color3.fromRGB(230, 240, 220)), Rotation: 90 }, this.frame);
-    this.world = make('WorldModel', {}, this.frame);
-    const cam = make('Camera', { FieldOfView: 28 }, this.frame);
-    this.frame.CurrentCamera = cam;
+    stroke(this.frame, C.hay, 2, 0.35);
+    this.back = make('UIGradient', { Rotation: 90 }, this.frame);
+    const glow = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.3, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.45), Size: UDim2.fromScale(1.1, 0.8) }, this.frame);
+    corner(glow, 999);
+    make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.2), new NumberSequenceKeypoint(1, 1)]) }, glow);
+    this.vp = make('ViewportFrame', {
+      BackgroundTransparency: 1, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1),
+      Ambient: Color3.fromRGB(200, 190, 180), LightColor: Color3.fromRGB(255, 244, 225), LightDirection: new Vector3(-0.3, -0.6, -1),
+    }, this.frame);
+    this.world = make('WorldModel', {}, this.vp);
+    const cam = make('Camera', { FieldOfView: 26 }, this.vp);
+    this.vp.CurrentCamera = cam;
   }
 
   step(dt: number): void {
@@ -130,10 +145,13 @@ class Preview {
     this.spin += dt * 0.5;
     const body = this.world.FindFirstChild('Body', true) as MeshPart | undefined;
     if (body) {
-      body.CFrame = new CFrame(0, body.Size.Y / 2, 0).mul(CFrame.Angles(0, math.sin(this.spin) * 0.9, 0));
-      const cam = this.frame.CurrentCamera!;
+      this.rig?.step({ dt, velocity: Vector3.zero, move: Move.Walk, grounded: true, aimYaw: 0, aimPitch: 0, rootYaw: 0, dead: false });
+      const pose = this.rig?.body ?? new CFrame();
+      body.CFrame = new CFrame(0, body.Size.Y / 2, 0).mul(CFrame.Angles(0, math.pi + math.sin(this.spin) * 0.6, 0)).mul(pose);
+      const cam = this.vp.CurrentCamera!;
       const h = body.Size.Y;
-      cam.CFrame = CFrame.lookAt(new Vector3(0, h * 0.62, -h * 3.1), new Vector3(0, h * 0.5, 0));
+      // From the front (+Z), level with the chest.
+      cam.CFrame = CFrame.lookAt(new Vector3(0, h * 0.6, h * 3.4), new Vector3(0, h * 0.52, 0));
     }
     this.wear?.step(dt);
   }
@@ -142,7 +160,10 @@ class Preview {
     this.animal = animal;
     this.wear?.destroy();
     this.wear = undefined;
+    this.rig = undefined;
     this.world.ClearAllChildren();
+    const [top, bottom] = HERO_BACKDROP[animal];
+    this.back.Color = new ColorSequence(top, bottom);
     const src = ReplicatedStorage.FindFirstChild('AnimalBodies')?.FindFirstChild(animal);
     if (!src) return;
     const m = src.Clone() as Instance;
@@ -153,9 +174,10 @@ class Preview {
     const holder = make('Model', { Name: 'Animal' }, this.world);
     mesh.Parent = holder;
     if (m !== mesh) m.Destroy();
-    // A round stand of grass under the feet.
-    const stand = make('Part', { Anchored: true, Shape: Enum.PartType.Cylinder, Size: new Vector3(0.6, mesh.Size.X * 1.4, mesh.Size.X * 1.4), CFrame: new CFrame(0, -0.3, 0).mul(CFrame.Angles(0, 0, math.pi / 2)), Color: Color3.fromRGB(110, 170, 80), Material: Enum.Material.Grass }, this.world);
+    // A round stand of straw under the feet.
+    const stand = make('Part', { Anchored: true, Shape: Enum.PartType.Cylinder, Size: new Vector3(0.6, mesh.Size.X * 1.4, mesh.Size.X * 1.4), CFrame: new CFrame(0, -0.3, 0).mul(CFrame.Angles(0, 0, math.pi / 2)), Color: Color3.fromRGB(176, 128, 84), Material: Enum.Material.Wood }, this.world);
     stand.Name = 'Stand';
+    this.rig = new AnimalRig(animal, mesh, new CFrame(), 0);
     this.wear = Wear.forPlayer(mesh, animal, player);
   }
 }
@@ -386,6 +408,38 @@ export function startLocker(): void {
   let slot: Slot = 'hat';
   let preview: Preview | undefined;
 
+  // The try-on window (see build): the sign's own boards hide (its rim and nails stay), and boards are laid
+  // round the window instead, so the stage shows through it.
+  const stage = heroStage();
+  let stageFraming: typeof stage.framing | undefined;
+  const boards: Frame[] = [];
+  const signParts = panel.GetChildren().filter((c) => c.Name === 'Seam' || c.IsA('UIGradient'));
+  const stageMode = (on: boolean) => {
+    if (!on && stageFraming !== undefined) {
+      if (stage.framing === 'window') stage.framing = stageFraming;
+      stage.window = undefined;
+      stageFraming = undefined;
+    } else if (on && stageFraming === undefined) stageFraming = stage.framing === 'window' ? 'lobby' : stage.framing;
+    panel.BackgroundTransparency = on ? 1 : 0;
+    for (const c of signParts) {
+      if (c.IsA('GuiObject')) c.Visible = !on;
+      else if (c.IsA('UIGradient')) c.Enabled = !on;
+    }
+    if (on && boards.size() === 0) {
+      // Header across the top, the slots and items to the right, and a sill under the window.
+      const header = sign(panel, { Name: 'Board', Size: new UDim2(1, 0, 0, 72), ZIndex: 0 }, 1);
+      const right = sign(panel, { Name: 'Board', Position: UDim2.fromOffset(328, 64), Size: new UDim2(1, -328, 1, -64), ZIndex: 0 }, 3);
+      const sill = sign(panel, { Name: 'Board', Position: UDim2.fromOffset(0, 498), Size: UDim2.fromOffset(340, 142), ZIndex: 0 }, 1);
+      const left = sign(panel, { Name: 'Board', Position: UDim2.fromOffset(0, 64), Size: UDim2.fromOffset(20, 440), ZIndex: 0 }, 1);
+      for (const b of [header, right, sill, left]) {
+        for (const d of b.GetDescendants()) if (d.IsA('UIStroke')) d.Enabled = false;
+        for (const d of b.GetChildren()) if (d.Name === 'Nail') d.Destroy();
+        boards.push(b);
+      }
+    }
+    for (const b of boards) b.Visible = on;
+  };
+
   const header = () => {
     if (!view) return;
     lvl.Text = `LEVEL ${view.level}`;
@@ -402,6 +456,7 @@ export function startLocker(): void {
     header();
     content.ClearAllChildren();
     preview = undefined;
+    stageMode(false);
     if (!view) {
       body(content, { Text: 'Loading your locker…', Size: UDim2.fromOffset(400, 30), TextColor3: C.cream });
       return;
@@ -411,8 +466,17 @@ export function startLocker(): void {
     if (tab === 'STATS') return statsTab(content, view);
     if (tab === 'STORE') return storeTab(content, view);
 
-    // Preview and your card on the left.
-    preview = new Preview(content, UDim2.fromOffset(300, 420), UDim2.fromOffset(0, 0));
+    // Try-on on the left. In the lobby the hero stage is already up behind the menus, so the
+    // panel opens a window onto it and your animal stands there at full game quality, wearing
+    // what you pick; mid-match it's a small live preview instead.
+    if (stage && pickerStatus.open) {
+      stageMode(true);
+      const win = make('Frame', { Name: 'Window', BackgroundTransparency: 1, Size: UDim2.fromOffset(300, 420) }, content);
+      corner(win, 12);
+      stroke(win, C.hay, 2, 0.35);
+      stage.window = win;
+      stage.framing = 'window';
+    } else preview = new Preview(content, UDim2.fromOffset(300, 420), UDim2.fromOffset(0, 0));
     const card = cardFrame(content, view.profile.equipped.card ?? defaultItem('card'), { Size: UDim2.fromOffset(300, 70), Position: UDim2.fromOffset(0, 432) });
     corner(card, 10);
     stroke(card, C.cream, 3);
@@ -456,7 +520,7 @@ export function startLocker(): void {
     if (lockerStatus.open) {
       build();
       popIn(panel);
-    }
+    } else stageMode(false);
   };
   open.Activated.Connect(toggle);
   close.Activated.Connect(toggle);

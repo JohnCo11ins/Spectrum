@@ -426,7 +426,8 @@ export function startLobby(): void {
     shadeGui.Enabled = !covered;
     if (!covered) {
       stage.setOpen(true);
-      stage.framing = 'lobby';
+      // The Locker may have the hero in its try-on window.
+      if (stage.framing !== 'window') stage.framing = 'lobby';
       const now = myHero();
       if (now !== hero) {
         hero = now;

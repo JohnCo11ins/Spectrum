@@ -1,9 +1,10 @@
-import { Lighting, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
+import { GuiService, Lighting, Players, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
 import { pauseSky } from './sky';
 import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { blast, releaseShot, shotPart, tracer } from './arsenalfx';
 import { AnimalRig, Move } from 'shared/rig';
+import { Wear } from './cosmetics/wear';
 
 /**
  * The animal picker's stage: a little barn room far above the map, built only on this client,
@@ -36,6 +37,8 @@ interface Actor {
   spin: number;
   height: number;
   body: Model;
+  /** What the player has on (hats, face pieces, jetpack covers, colourway), for the hero. */
+  wear?: Wear;
 }
 
 function part(props: Partial<WritableInstanceProperties<Part>>, parent: Instance): Part {
@@ -62,8 +65,12 @@ export class PickerStage {
   private teamColor?: Color3;
   private savedFov = 70;
   private savedLight?: { clock: number; brightness: number; ambient: Color3; outdoor: Color3; effects: Map<PostEffect, boolean> };
-  /** 'picker' frames the hero a little left (stats on the right); 'lobby' stands it in the middle. */
-  framing: 'picker' | 'lobby' = 'picker';
+  /**
+   * 'picker' frames the hero a little left (stats on the right); 'lobby' stands it in the middle;
+   * 'window' fits it into `window`, a see-through gap in a menu (the Locker's try-on spot).
+   */
+  framing: 'picker' | 'lobby' | 'window' = 'picker';
+  window?: GuiObject;
   private frameX = 0.12;
   /** In the lobby the hero plays a little emote now and then (launch phase 7, item 137). */
   private idleAt = 0;
@@ -308,12 +315,34 @@ export class PickerStage {
     const look = ORIGIN.add(new Vector3(h * this.frameX, 0.8 + h * 0.45, 0));
     // The room's front wall stands 26 studs out: a tall hero (Big Moo) would put the camera behind
     // it, so the camera stops short of the wall and widens its view to frame the hero the same.
+    const win = this.framing === 'window' ? this.window : undefined;
+    if (win && win.AbsoluteSize.Y > 10 && a) {
+      // Fit the hero (with a little room) into the window's rectangle on screen: the camera
+      // looks straight down -Z from in front, so the hero's offset from the camera sets where
+      // it lands. Height decides the field of view; the camera stands as far back as the room allows.
+      const view = cam.ViewportSize;
+      // A GUI's position is measured from under the top bar, the camera's from the very top.
+      const inset = GuiService.GetGuiInset()[0].Y;
+      const cx = (win.AbsolutePosition.X + win.AbsoluteSize.X / 2) / view.X;
+      const cy = (win.AbsolutePosition.Y + inset + win.AbsoluteSize.Y * 0.52) / view.Y;
+      const share = win.AbsoluteSize.Y / view.Y;
+      const centre = ORIGIN.add(new Vector3(0, 0.8 + h * 0.5, 0));
+      const dist = CAMERA_MAX_Z;
+      const tanHalf = (h * 0.8) / dist / share;
+      const aspect = view.X / view.Y;
+      const camAt = centre.add(new Vector3(-(cx - 0.5) * 2 * dist * tanHalf * aspect, (cy - 0.5) * 2 * dist * tanHalf, dist));
+      cam.CFrame = new CFrame(camAt);
+      cam.Focus = cam.CFrame;
+      cam.FieldOfView = math.deg(2 * math.atan(tanHalf));
+    }
     const want = h * (lobby ? 3.3 : 2.9) + 3;
     const back = math.min(want, CAMERA_MAX_Z);
     const from = look.add(new Vector3(math.sin(this.drift * 0.25) * h * 0.25, h * 0.22, back));
-    cam.CFrame = CFrame.lookAt(from, look);
-    cam.Focus = cam.CFrame;
-    cam.FieldOfView = math.deg(2 * math.atan((math.tan(math.rad(20)) * want) / back));
+    if (!(win && win.AbsoluteSize.Y > 10 && a)) {
+      cam.CFrame = CFrame.lookAt(from, look);
+      cam.Focus = cam.CFrame;
+      cam.FieldOfView = math.deg(2 * math.atan((math.tan(math.rad(20)) * want) / back));
+    }
     if (!a) return;
     // Hop in: dropped from above with a small bounce.
     this.hop = math.min(1, this.hop + dt * 2.2);
@@ -327,6 +356,8 @@ export class PickerStage {
       }
       this.idleAt = os.clock() + 7 + math.random() * 6;
     }
+    // The hero wears what you have on, so the Locker's try-on and the lobby show your look.
+    if (!a.wear) a.wear = Wear.forPlayer(a.mesh as MeshPart, a.id, Players.LocalPlayer);
     a.rig.step({
       dt,
       velocity: Vector3.zero,
@@ -340,6 +371,7 @@ export class PickerStage {
     // Turned so it faces the camera (+Z) at spin 0, swinging gently either side.
     const face = math.sin(a.spin) * 0.6;
     a.mesh.CFrame = a.base.add(new Vector3(0, lift, 0)).mul(CFrame.Angles(0, face + math.pi, 0)).mul(a.rig.body);
+    a.wear.step(dt);
   }
 }
 
