@@ -47,6 +47,9 @@ export const C = {
   sky: Color3.fromRGB(110, 180, 235),
 };
 
+/** A quiet button's warm dark glass (see button()). */
+const SECONDARY = Color3.fromRGB(70, 46, 30);
+
 /** The house panel's warm dark glass, top to bottom (see plate()). */
 const PLATE_TOP = Color3.fromRGB(62, 40, 27);
 const PLATE_BOTTOM = Color3.fromRGB(30, 19, 12);
@@ -301,8 +304,21 @@ export function button(parent: Instance, props: Props<TextButton>, color = C.hay
     BackgroundColor3: color, AutoButtonColor: true, Font: DISPLAY, TextScaled: true, TextColor3: C.shadow, ...props,
   }, parent);
   corner(b, 12);
-  stroke(b, C.shadow, 3, 0.3);
+  const rim = stroke(b, C.shadow, 3, 0.3);
   make('UIPadding', { PaddingTop: new UDim(0.18, 0), PaddingBottom: new UDim(0.18, 0), PaddingLeft: new UDim(0, 8), PaddingRight: new UDim(0, 8) }, b);
+  // The quiet (cream) buttons are the house's dark glass with a gold rim and cream lettering
+  // (UI overhaul), so no menu shows a white box; set back to cream, they turn dark again.
+  const text = b.TextColor3;
+  const look = () => {
+    if (b.BackgroundColor3 === C.cream) b.BackgroundColor3 = SECONDARY;
+    const quiet = b.BackgroundColor3 === SECONDARY;
+    b.TextColor3 = quiet ? C.ink : text;
+    rim.Color = quiet ? C.hay : C.shadow;
+    rim.Thickness = quiet ? 1.5 : 3;
+    rim.Transparency = quiet ? 0.5 : 0.3;
+  };
+  look();
+  b.GetPropertyChangedSignal('BackgroundColor3').Connect(look);
   return b;
 }
 

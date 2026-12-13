@@ -1,4 +1,4 @@
-import { Players, UserInputService } from '@rbxts/services';
+import { Players, RunService, UserInputService } from '@rbxts/services';
 import { matchState, remote } from 'shared/net';
 import type { AnimalId } from 'shared/animals';
 import { cardFrame } from '../cosmetics/cards';
@@ -92,6 +92,9 @@ export class Scoreboard {
     UserInputService.InputEnded.Connect((input) => {
       if (input.KeyCode === Enum.KeyCode.Tab || input.KeyCode === Enum.KeyCode.ButtonSelect) this.holding = false;
     });
+    // In Studio, the player attribute DevBoard holds it open, to look at it from a script.
+    if (RunService.IsStudio())
+      player.GetAttributeChangedSignal('DevBoard').Connect(() => (player.GetAttribute('DevBoard') === true ? open() : (this.holding = false)));
   }
 
   step(ctx: HudContext): void {
@@ -120,10 +123,10 @@ export class Scoreboard {
         corner(row, 10);
         stroke(row, C.hay, me ? 2 : 1, me ? 0 : 0.7);
         make('Frame', { BackgroundColor3: teams ? teamColor(team) : C.wood, BorderSizePixel: 0, Size: new UDim2(0, 6, 1, -8), Position: UDim2.fromOffset(4, 4) }, row);
-        const pic = make('ImageLabel', { Name: 'Avatar', BackgroundColor3: C.creamDark, Position: UDim2.fromOffset(14, 4), Size: UDim2.fromOffset(32, 32) }, row);
+        const pic = make('ImageLabel', { Name: 'Avatar', BackgroundColor3: Color3.fromRGB(84, 58, 38), Position: UDim2.fromOffset(14, 4), Size: UDim2.fromOffset(32, 32) }, row);
         corner(pic, 16);
         // AI animals have no Roblox avatar: a tag in its place.
-        if (p.GetAttribute('AI') === true) title(pic, { Text: 'AI', Size: UDim2.fromScale(1, 1), TextColor3: C.shadow, TextStrokeTransparency: 1, TextSize: 14, TextScaled: false });
+        if (p.GetAttribute('AI') === true) title(pic, { Text: 'AI', Size: UDim2.fromScale(1, 1), TextColor3: C.hay, TextStrokeTransparency: 1, TextSize: 14, TextScaled: false });
         const icon = animalIcon(animalOf(p), 32, row, C.shadow);
         icon.Position = UDim2.fromOffset(50, 4);
         // The player's card as a banner behind their name.

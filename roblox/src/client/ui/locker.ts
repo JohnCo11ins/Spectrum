@@ -51,29 +51,51 @@ function rarityFrame(f: GuiObject, r: Rarity): void {
   }
 }
 
-/** A seed-packet card for an item: rarity band and frame, its picture and name. */
+/**
+ * An item card in the house art style (UI overhaul): a bright backdrop in the item's rarity
+ * colour with a soft glow behind the picture and a glossy sheen, the rarity on a small dark tag,
+ * and the name on a dark band along the foot, like the weapon cards.
+ */
 function itemCard(parent: Instance, it: Item, w: number, h: number, owned: boolean, equipped: boolean): TextButton {
-  const b = make('TextButton', { BackgroundColor3: C.cream, BorderSizePixel: 0, AutoButtonColor: false, Text: '', Size: UDim2.fromOffset(w, h) }, parent);
-  corner(b, 10);
+  const tone = rarityColor(it.rarity);
+  const b = make('TextButton', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, AutoButtonColor: false, Text: '', Size: UDim2.fromOffset(w, h), ClipsDescendants: true }, parent);
+  corner(b, 12);
+  make('UIGradient', { Color: new ColorSequence(tone.Lerp(new Color3(1, 1, 1), 0.55), tone.Lerp(new Color3(0, 0, 0), 0.15)), Rotation: 90 }, b);
   rarityFrame(b, it.rarity);
-  const band = make('Frame', { BackgroundColor3: rarityColor(it.rarity), BorderSizePixel: 0, Size: new UDim2(1, 0, 0, 16) }, b);
-  corner(band, 10);
-  make('Frame', { BackgroundColor3: rarityColor(it.rarity), BorderSizePixel: 0, Size: new UDim2(1, 0, 0.5, 0), Position: UDim2.fromScale(0, 0.5) }, band);
-  body(band, { Text: RARITY_NAMES[it.rarity].upper(), Size: new UDim2(1, -8, 1, -3), Position: UDim2.fromOffset(4, 2), TextColor3: C.ink, ZIndex: 2 });
-  const pic = make('Frame', { BackgroundColor3: Color3.fromRGB(236, 222, 196), BorderSizePixel: 0, Position: new UDim2(0.5, 0, 0, 20), AnchorPoint: new Vector2(0.5, 0), Size: UDim2.fromOffset(w - 14, w - 14) }, b);
-  corner(pic, 8);
+  const glow = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.35, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 20 + (w - 14) / 2), Size: UDim2.fromOffset(w - 10, w - 10) }, b);
+  corner(glow, 999);
+  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.15), new NumberSequenceKeypoint(1, 1)]) }, glow);
+  const pic = make('Frame', { BackgroundTransparency: 1, BorderSizePixel: 0, Position: new UDim2(0.5, 0, 0, 20), AnchorPoint: new Vector2(0.5, 0), Size: UDim2.fromOffset(w - 14, w - 14), ZIndex: 2 }, b);
   itemIcon(pic, it, w - 14);
-  body(b, { Text: it.name, Size: new UDim2(1, -8, 0, 18), Position: new UDim2(0, 4, 1, -24), TextColor3: C.shadow });
+  for (const d of pic.GetDescendants()) if (d.IsA('ViewportFrame')) {
+    d.Ambient = Color3.fromRGB(205, 195, 185);
+    d.LightColor = Color3.fromRGB(255, 244, 225);
+    d.ZIndex = 2;
+  }
+  // Glossy sheen over the top half.
+  const sheen = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.82, BorderSizePixel: 0, Size: new UDim2(1, 0, 0.45, 0), ZIndex: 3 }, b);
+  corner(sheen, 12);
+  make('UIGradient', { Rotation: 90, Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.2), new NumberSequenceKeypoint(1, 1)]) }, sheen);
+  // The rarity on a small dark tag.
+  const tag = make('Frame', { BackgroundColor3: Color3.fromRGB(36, 22, 14), BackgroundTransparency: 0.15, BorderSizePixel: 0, Position: UDim2.fromOffset(6, 5), Size: UDim2.fromOffset(0, 16), AutomaticSize: Enum.AutomaticSize.X, ZIndex: 4 }, b);
+  corner(tag, 8);
+  make('UIPadding', { PaddingLeft: new UDim(0, 6), PaddingRight: new UDim(0, 6) }, tag);
+  body(tag, { Text: RARITY_NAMES[it.rarity].upper(), AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 16), TextScaled: false, TextSize: 11, TextColor3: tone.Lerp(new Color3(1, 1, 1), 0.35), ZIndex: 5 });
+  // The name on a dark band along the foot.
+  const band = make('Frame', { BackgroundColor3: Color3.fromRGB(36, 22, 14), BackgroundTransparency: 0.1, BorderSizePixel: 0, AnchorPoint: new Vector2(0, 1), Position: UDim2.fromScale(0, 1), Size: new UDim2(1, 0, 0, 28), ZIndex: 4 }, b);
+  corner(band, 12);
+  make('Frame', { BackgroundColor3: band.BackgroundColor3, BackgroundTransparency: band.BackgroundTransparency, BorderSizePixel: 0, Size: new UDim2(1, 0, 0, 12), ZIndex: 4 }, band);
+  body(band, { Text: it.name, Size: new UDim2(1, -10, 1, -6), Position: UDim2.fromOffset(5, 3), TextColor3: C.ink, ZIndex: 5 });
   if (!owned) {
-    const lock = make('Frame', { BackgroundColor3: C.shadow, BackgroundTransparency: 0.45, Size: UDim2.fromScale(1, 1), ZIndex: 5 }, b);
-    corner(lock, 10);
-    title(lock, { Text: '🔒', Size: UDim2.fromOffset(30, 30), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.45), ZIndex: 6 });
+    const lock = make('Frame', { BackgroundColor3: Color3.fromRGB(20, 12, 8), BackgroundTransparency: 0.45, Size: UDim2.fromScale(1, 1), ZIndex: 6 }, b);
+    corner(lock, 12);
+    title(lock, { Text: '🔒', Size: UDim2.fromOffset(30, 30), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.42), ZIndex: 7 });
   }
   if (equipped) {
-    const tick = make('Frame', { BackgroundColor3: C.good, Size: UDim2.fromOffset(26, 26), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 4, 0, -4), ZIndex: 6 }, b);
-    corner(tick, 13);
-    stroke(tick, C.shadow, 2, 0.2);
-    title(tick, { Text: '✓', Size: UDim2.fromScale(0.8, 0.8), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 7 });
+    const tick = make('Frame', { BackgroundColor3: C.hay, Size: UDim2.fromOffset(24, 24), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -5, 0, 5), ZIndex: 7 }, b);
+    corner(tick, 12);
+    stroke(tick, Color3.fromRGB(70, 34, 14), 2, 0);
+    title(tick, { Text: '✓', Size: UDim2.fromScale(0.8, 0.8), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), TextColor3: Color3.fromRGB(70, 34, 14), TextStrokeTransparency: 1, ZIndex: 8 });
   }
   return b;
 }

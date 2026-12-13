@@ -42,9 +42,10 @@ const CARDS: Record<string, Card> = {
   card_barn: {
     colors: [rgb(176, 58, 44), rgb(120, 34, 26)],
     draw: (f) => {
-      for (let i = 0; i < 6; i++) shape(f, (i + 0.5) / 6, 0.5, 0.004, 1, rgb(90, 24, 18), 0, 0.4);
-      shape(f, 0.5, 0.5, 1.4, 0.06, rgb(255, 244, 222), 0, 0.3, 14);
-      shape(f, 0.5, 0.5, 1.4, 0.06, rgb(255, 244, 222), 0, 0.3, -14);
+      // Barn boards with a gold trim top and bottom (the old white cross braces read as a big X).
+      for (let i = 0; i < 6; i++) shape(f, (i + 0.5) / 6, 0.5, 0.004, 1, rgb(90, 24, 18), 0, 0.55);
+      shape(f, 0.5, 0.06, 1, 0.06, rgb(255, 206, 96), 0, 0.25);
+      shape(f, 0.5, 0.94, 1, 0.06, rgb(255, 206, 96), 0, 0.25);
     },
   },
   card_meadow: {
