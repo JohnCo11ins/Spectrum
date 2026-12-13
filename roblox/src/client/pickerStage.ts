@@ -15,6 +15,8 @@ import { AnimalRig, Move } from 'shared/rig';
 export const pickerStatus = { open: false };
 
 const ORIGIN = new Vector3(0, 2600, 0);
+/** How far in front of the hero the stage camera may stand: the front wall's inside face is at 26. */
+const CAMERA_MAX_Z = 23.5;
 const WOOD = Color3.fromRGB(150, 62, 44);
 const TRIM = Color3.fromRGB(235, 225, 205);
 const BIND = 'PickerStage';
@@ -304,10 +306,14 @@ export class PickerStage {
     const lobby = this.framing === 'lobby';
     this.frameX += ((lobby ? 0 : 0.12) - this.frameX) * math.min(1, dt * 4);
     const look = ORIGIN.add(new Vector3(h * this.frameX, 0.8 + h * 0.45, 0));
-    const from = look.add(new Vector3(math.sin(this.drift * 0.25) * h * 0.25, h * 0.22, h * (lobby ? 3.3 : 2.9) + 3));
+    // The room's front wall stands 26 studs out: a tall hero (Big Moo) would put the camera behind
+    // it, so the camera stops short of the wall and widens its view to frame the hero the same.
+    const want = h * (lobby ? 3.3 : 2.9) + 3;
+    const back = math.min(want, CAMERA_MAX_Z);
+    const from = look.add(new Vector3(math.sin(this.drift * 0.25) * h * 0.25, h * 0.22, back));
     cam.CFrame = CFrame.lookAt(from, look);
     cam.Focus = cam.CFrame;
-    cam.FieldOfView = 40;
+    cam.FieldOfView = math.deg(2 * math.atan((math.tan(math.rad(20)) * want) / back));
     if (!a) return;
     // Hop in: dropped from above with a small bounce.
     this.hop = math.min(1, this.hop + dt * 2.2);
