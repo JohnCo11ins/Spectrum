@@ -57,6 +57,9 @@ export const touchStatus = { editing: false, fireHeld: false };
 
 
 export function startTouch(): void {
+  // Studio play-tests: the Workspace attribute DevTouchJet holds the JET button the way a thumb does.
+  if (RunService.IsStudio())
+    Workspace.GetAttributeChangedSignal('DevTouchJet').Connect(() => setHeld('jet', Workspace.GetAttribute('DevTouchJet') === true));
   if (!UserInputService.TouchEnabled && !isPhone()) return;
   // Drawn at no less than 0.8 scale however small the phone, so the smallest button (54) is
   // still about 44 points across (launch phase 3, item 101).

@@ -76,6 +76,8 @@ class Controller {
   private bodyConns: RBXScriptConnection[] = [];
   /** Jetpack on, when the jet key toggles instead of being held (settings: item 88). */
   private jetLatched = false;
+  /** When the jet last made the take-off jump itself (phones). */
+  private takeoffAt = -math.huge;
   private airTime = 0;
   /** When the animal was last on the ground, and whether it has jumped since (coyote time: item 91). */
   private groundAt = 0;
@@ -239,10 +241,19 @@ class Controller {
     const jet = updateJet(this.energy, wantJet, grounded, this.thrusting, this.def, dt, this.heat);
     this.energy = jet.energy;
     // On the ground a jump starts the flight; thrust only lifts once airborne or after the jump.
+    // Keyboards and controllers also get Roblox's own jump from the same key, but the phone's JET
+    // button has nothing else, so the take-off jump is made here (it used to wait for a jump that
+    // never came on phones).
+    if (jet.thrusting && grounded && !this.free && hum.GetState() !== Enum.HumanoidStateType.Jumping && os.clock() - this.takeoffAt > 0.4) {
+      this.takeoffAt = os.clock();
+      const up = hum.UseJumpPower ? hum.JumpPower : math.sqrt(2 * Workspace.Gravity * hum.JumpHeight);
+      const v0 = root.AssemblyLinearVelocity;
+      root.AssemblyLinearVelocity = new Vector3(v0.X, math.max(v0.Y, up), v0.Z);
+      hum.ChangeState(Enum.HumanoidStateType.Jumping);
+    }
     this.thrusting =
       jet.thrusting &&
-      (!grounded || hum.GetState() === Enum.HumanoidStateType.Jumping || this.free);
-    if (this.thrusting && grounded && !this.free) hum.ChangeState(Enum.HumanoidStateType.Jumping);
+      (!grounded || hum.GetState() === Enum.HumanoidStateType.Jumping || this.free || os.clock() - this.takeoffAt < 0.3);
     this.spool = spoolJet(this.spool, this.thrusting, dt);
 
     const v = root.AssemblyLinearVelocity;
