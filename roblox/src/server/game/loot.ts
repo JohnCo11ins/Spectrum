@@ -241,12 +241,20 @@ export class Loot {
       this.combat.refill(p);
       if (who) this.feed.FireClient(who, `Feed sack: +${SACK_HEAL} health and full ammo`);
     } else if (r.weapon) {
+      // Say what it replaced, so a pickup isn't a blind swap (UX audit M22).
+      const out = this.combat.swappedFor(p, r.weapon);
       this.combat.give(p, r.weapon);
       if (r.kind === 'drop') {
         hum.Health = hum.MaxHealth;
         this.combat.refill(p);
       }
-      if (who) this.feed.FireClient(who, `${TIER_NAMES[r.tier]} ${WEAPONS[r.weapon].displayName}!`);
+      if (who)
+        this.feed.FireClient(
+          who,
+          out
+            ? `${TIER_NAMES[r.tier]} ${WEAPONS[r.weapon].displayName}! It replaced your ${WEAPONS[out].displayName}`
+            : `${TIER_NAMES[r.tier]} ${WEAPONS[r.weapon].displayName}! Full ammo`,
+        );
     }
     // Leave the spot with a puff (the client sees the model go and bursts it).
     item.model.SetAttribute('Taken', true);

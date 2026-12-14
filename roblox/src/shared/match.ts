@@ -20,6 +20,9 @@ export const OVERTIME_SECONDS = 120;
  * it fires. Attribute on the character: the server time (GetServerTimeNow) it lasts until.
  */
 export const SPAWN_SHIELD_SECONDS = 2.5;
+/** The mercy rule (UX audit G3): a lead of half the score to win, once a team has 60% of it. */
+export const MERCY_LEAD = 0.5;
+export const MERCY_SHARE = 0.6;
 export const SHIELD_ATTR = 'ShieldUntil';
 
 /** Team index for every-animal-for-itself modes. */
@@ -59,6 +62,8 @@ export class Match {
   winnerPlayer = -1;
   /** In sudden death: the next point wins. */
   overtime = false;
+  /** Ended early on the mercy rule (UX audit G3). */
+  mercy = false;
 
   constructor(readonly mode: ModeDef) {
     for (let t = 0; t < mode.teams; t++) this.teamScores.push(0);
@@ -211,6 +216,10 @@ export class Match {
     if (p) p.score += points;
     this.events.push({ kind: 'score', team, player: by, total: this.teamScores[team] });
     if (this.mode.scoreLimit > 0 && this.teamScores[team] >= this.mode.scoreLimit) this.finish();
+    else if (this.mercyLead()) {
+      this.mercy = true;
+      this.finish();
+    }
     else if (this.overtime && !this.tiedForTheLead()) this.finish();
   }
 
@@ -221,6 +230,17 @@ export class Match {
     this.events.push({ kind: 'score', team: NO_TEAM, player: p.id, total: p.score });
     if (this.mode.scoreLimit > 0 && p.score >= this.mode.scoreLimit) this.finish();
     else if (this.overtime && !this.tiedForTheLead()) this.finish();
+  }
+
+  /**
+   * A blowout (UX audit G3): in a two-team knockout or haystack match, one team leads by half the
+   * score to win, and has at least 60% of it. Egg Heists (3 captures) are short enough already.
+   */
+  mercyLead(): boolean {
+    if (this.mode.teams !== 2 || this.mode.scoreLimit < 10 || this.mode.objective === 'flag') return false;
+    const [a, b] = [this.teamScores[0], this.teamScores[1]];
+    const lead = math.abs(a - b);
+    return lead >= this.mode.scoreLimit * MERCY_LEAD && math.max(a, b) >= this.mode.scoreLimit * MERCY_SHARE;
   }
 
   /** Take the pending events. */
@@ -247,6 +267,7 @@ export class Match {
     }
     for (let t = 0; t < this.teamScores.size(); t++) this.teamScores[t] = 0;
     this.overtime = false;
+    this.mercy = false;
     this.setPhase('live', this.mode.timeLimit);
   }
 

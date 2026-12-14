@@ -73,6 +73,8 @@ export function startHud(): void {
   // Under the big line: the mode's rules on the countdown (UX audit G4), and the goal for someone
   // who joins a match already under way (G5).
   const rules = title(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.36, 30), Size: UDim2.fromOffset(760, 28), Text: '', TextColor3: C.cream, TextScaled: false, TextSize: 22 });
+  // Past the tree line, well below the crosshair (UX audit M18).
+  const edge = title(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.66), Size: UDim2.fromOffset(760, 28), Text: 'Edge of the farm! Turn back before the ground runs out', TextColor3: C.warn, TextScaled: false, TextSize: 22, Visible: false });
   const bigScale = new Instance('UIScale', big);
   // A big GO! as the match starts (M20).
   let goUntil = 0;
@@ -117,7 +119,8 @@ export function startHud(): void {
     // Which screen: the lobby first, then the picker when it's wanted.
     const barnStart = ctx.mode?.id === 'capture_the_flag';
     if (barnStart && phase !== lastPhase) {
-      if (phase === 'countdown') pickerOpen = true;
+      // Only for someone who hasn't chosen a hero yet (UX audit G10).
+      if (phase === 'countdown' && !lobbyStatus.chose) pickerOpen = true;
       if (phase === 'live') pickerOpen = false;
     }
     if (phase !== lastPhase && phase === 'live' && lastPhase === 'countdown') goUntil = os.clock() + 1.8;
@@ -173,6 +176,9 @@ export function startHud(): void {
       msg = have >= 1 ? 'Starting soon. AI animals fill the empty places' : `Waiting for ${need} more animal${need === 1 ? '' : 's'} to join`;
     }
     else if (phase === 'countdown') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
+    // The next farm going up (UX audit E16): everyone is held still for a moment, so say why.
+    const building = state.GetAttribute('building');
+    if (typeIs(building, 'string')) msg = `Building the farm for ${building}...`;
     const going = phase === 'live' && os.clock() < goUntil;
     if (going) msg = 'GO!';
     big.Text = msg;
@@ -180,6 +186,12 @@ export function startHud(): void {
     bigScale.Scale = going ? 1.6 - math.max(0, goUntil - os.clock() - 1.5) : 1;
     const goal = phase === 'live' && os.clock() < goalUntil && ctx.mode !== undefined;
     rules.Text = phase === 'countdown' && ctx.mode ? ctx.mode.tagline : goal && ctx.mode ? `${ctx.mode.name.upper()}: ${ctx.mode.tagline}` : '';
+    edge.Visible = false;
+    // Past the tree line the ground soon runs out (UX audit M18): say so before anyone flies off it.
+    const half = state.GetAttribute('farmHalf');
+    const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    if (phase === 'live' && typeIs(half, 'number') && root)
+      edge.Visible = math.max(math.abs(root.Position.X), math.abs(root.Position.Z)) / half > 1.08;
     const heroNote = os.clock() < heroNoteUntil;
     hint.Visible = (barnStart && phase === 'countdown' && !pickerUp) || heroNote;
     hint.Text = heroNote

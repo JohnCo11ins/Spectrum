@@ -28,6 +28,23 @@ describe('farm generator', () => {
     }
   });
 
+  it('smaller farms for smaller modes still hold everything (UX audit G18)', () => {
+    for (const half of [420, 480, 540]) {
+      for (let seed = 1; seed <= 25; seed++) {
+        const p = planFarm(seed, { half, teams: 2, spawnsPerTeam: 8, homeBarns: true });
+        expect(p.half).toBe(half);
+        expect(p.flagBases.length).toBe(2);
+        expect(p.spawns[0].length).toBe(8);
+        expect(p.spawns[1].length).toBe(8);
+        expect(p.hillSites.length).toBeGreaterThanOrEqual(3);
+        for (const x of p.props) {
+          expect(Math.abs(x.x)).toBeLessThan(p.half);
+          expect(Math.abs(x.z)).toBeLessThan(p.half);
+        }
+      }
+    }
+  });
+
   it('battle royale spreads spawns across the farm', () => {
     const p = planFarm(9, { teams: 24, spawnsPerTeam: 1 });
     expect(p.spawns.length).toBe(24);

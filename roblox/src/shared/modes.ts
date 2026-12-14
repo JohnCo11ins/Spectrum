@@ -27,7 +27,10 @@ export interface ModeDef {
   objective: Objective;
   /** Score that wins (knockouts, hill points or captures); 0 for none. */
   scoreLimit: number;
-  /** Seconds before the match ends on time. */
+  /**
+   * Seconds before the match ends on time. Kept short for Roblox sessions (UX audit G1, G2):
+   * about 10 minutes for a royale (the twister has closed by 6), 8 for pen fights and brawls.
+   */
   timeLimit: number;
   /** Seconds to respawn after a knockout; -1 means no respawn (eliminated). */
   respawnSeconds: number;
@@ -56,7 +59,7 @@ export const MODES: Record<ModeId, ModeDef> = {
     maxPlayers: 24,
     objective: 'survival',
     scoreLimit: 0,
-    timeLimit: 900,
+    timeLimit: 600,
     respawnSeconds: -1,
   },
   royale_teams: {
@@ -69,7 +72,7 @@ export const MODES: Record<ModeId, ModeDef> = {
     maxPlayers: 64,
     objective: 'survival',
     scoreLimit: 0,
-    timeLimit: 1080,
+    timeLimit: 720,
     respawnSeconds: -1,
   },
   king_of_the_hill: {
@@ -82,7 +85,7 @@ export const MODES: Record<ModeId, ModeDef> = {
     maxPlayers: 12,
     objective: 'hill',
     scoreLimit: 250,
-    timeLimit: 600,
+    timeLimit: 480,
     respawnSeconds: 5,
   },
   free_for_all: {
@@ -95,7 +98,7 @@ export const MODES: Record<ModeId, ModeDef> = {
     maxPlayers: 12,
     objective: 'knockouts',
     scoreLimit: 25,
-    timeLimit: 600,
+    timeLimit: 480,
     respawnSeconds: 3,
   },
   team_4v4: {
@@ -108,7 +111,7 @@ export const MODES: Record<ModeId, ModeDef> = {
     maxPlayers: 8,
     objective: 'knockouts',
     scoreLimit: 50,
-    timeLimit: 600,
+    timeLimit: 480,
     respawnSeconds: 4,
   },
   team_8v8: {
@@ -121,7 +124,7 @@ export const MODES: Record<ModeId, ModeDef> = {
     maxPlayers: 16,
     objective: 'knockouts',
     scoreLimit: 75,
-    timeLimit: 720,
+    timeLimit: 540,
     respawnSeconds: 4,
   },
   capture_the_flag: {
@@ -135,7 +138,7 @@ export const MODES: Record<ModeId, ModeDef> = {
     objective: 'flag',
     scoreLimit: 3,
     // 15 minutes until launch phase 5 (item 58): a match with no captures dragged on to the end.
-    timeLimit: 600,
+    timeLimit: 540,
     respawnSeconds: 5,
     // Time in the barn to pick a hero and loadout before the doors open.
     countdown: 15,

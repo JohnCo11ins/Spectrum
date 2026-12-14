@@ -250,6 +250,13 @@ export class Rounds {
   }
 
   private votes(): PlaylistId[] {
+    // In a private server the owner's pick is the server's (UX audit G19): friends play the modes
+    // they chose, with no outvoting.
+    if (game.PrivateServerId !== '' && game.PrivateServerOwnerId !== 0) {
+      const owner = Players.GetPlayerByUserId(game.PrivateServerOwnerId);
+      const v = owner?.GetAttribute('Playlist');
+      if (isPlaylistId(v)) return [v];
+    }
     const out: PlaylistId[] = [];
     for (const p of Players.GetPlayers()) {
       const v = p.GetAttribute('Playlist');
@@ -284,12 +291,17 @@ export class Rounds {
       spawnsPerTeam: teams === 2 ? 8 : 24,
       homeBarns: this.mode.objective === 'flag',
       loot: this.mode.maxPlayers > 32 ? 75 : undefined,
+      // A farm sized to the match (UX audit G18): a 4v4 on the full 64-animal farm meant long
+      // walks to the fight. Battle royales keep the full size for the twister.
+      half: this.mode.objective === 'survival' ? undefined : this.mode.maxPlayers <= 8 ? 420 : this.mode.maxPlayers <= 12 ? 480 : 540,
       // Studio play-tests can pick the season with a DevBiome attribute on Workspace.
       biome: RunService.IsStudio() ? devBiome() : undefined,
     });
     // The build is spread over many frames (12.11). Meanwhile animals stay put, so nobody drops
     // through ground being rebuilt under them, and the round loop waits for it to finish.
     this.building = true;
+    // Clients cover the pause with a card, so it doesn't look like lag (UX audit E16).
+    this.state.SetAttribute('building', this.mode.name);
     const held: BasePart[] = [];
     for (const p of fighters()) {
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
@@ -306,6 +318,7 @@ export class Rounds {
     if (RunService.IsStudio()) print(`[round] ${flicker} flickering parts moved apart`);
     for (const r of held) if (r.Parent) r.Anchored = false;
     this.building = false;
+    this.state.SetAttribute('building', undefined);
     if (RunService.IsStudio()) print(`[round] farm built in ${math.floor((os.clock() - started) * 100) / 100} s`);
     // Until there are enough players to count down, nobody is shut in a home barn.
     if (Players.GetPlayers().size() < this.mode.minPlayers) this.swingDoors(true);
@@ -324,6 +337,7 @@ export class Rounds {
     this.state.SetAttribute('winner', '');
     this.state.SetAttribute('winnerTeam', -1);
     this.state.SetAttribute('winnerPlayer', -1);
+    this.state.SetAttribute('mercy', undefined);
     this.news.reset();
     this.publishVotes();
     this.ai.newRound();
@@ -1028,6 +1042,10 @@ export class Rounds {
               ? `${w?.DisplayName ?? 'Someone'} is the Last Hen Standing!`
               : `${w?.DisplayName ?? 'Someone'} wins!`;
         }
+        if (this.match.mercy) {
+          text = `${TEAM_NAMES[e.winnerTeam] ?? 'A team'} wins early: too far ahead to catch!`;
+          this.state.SetAttribute('mercy', true);
+        }
         this.state.SetAttribute('winner', text);
         this.state.SetAttribute('winnerTeam', e.winnerTeam);
         this.state.SetAttribute('winnerPlayer', e.winnerPlayer);
@@ -1043,7 +1061,8 @@ export class Rounds {
     this.state.SetAttribute('timeLeft', m.phase === 'ended' ? this.endTimer : m.timeLeft);
     this.state.SetAttribute('scores', m.teamScores.join(','));
     // Team milestones (plan 10.13): a banner and fireworks over the leading base.
-    if (m.phase === 'live' && this.mode.teams > 0 && this.mode.objective === 'knockouts')
+    // Only in the bigger team modes (UX audit G15): in a 4v4 they went off every few minutes.
+    if (m.phase === 'live' && this.mode.teams > 0 && this.mode.objective === 'knockouts' && this.mode.teamSize >= 8)
       m.teamScores.forEach((score, t) => {
         for (const share of MILESTONES) {
           const at = math.floor(this.mode.scoreLimit * share);

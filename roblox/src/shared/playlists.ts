@@ -10,6 +10,7 @@ export type PlaylistId = 'everything' | 'teams' | 'solo' | 'storm' | 'war' | 'he
 export interface Playlist {
   id: PlaylistId;
   name: string;
+  /** Starts with the plain kind of mode, since the names are playful (UX audit G16, G20). */
   blurb: string;
   modes: ModeId[];
   /** Quick matches: half the score to win and five minutes on the clock (see `shortened`). */
@@ -17,14 +18,14 @@ export interface Playlist {
 }
 
 export const PLAYLISTS: Playlist[] = [
-  { id: 'everything', name: 'Everything', blurb: 'Every mode in turn.', modes: ['battle_royale', 'royale_teams', 'king_of_the_hill', 'free_for_all', 'team_4v4', 'team_8v8', 'capture_the_flag'] },
-  { id: 'teams', name: 'Team Pens', blurb: 'Red Barn against Blue Barn.', modes: ['team_4v4', 'team_8v8', 'king_of_the_hill', 'capture_the_flag', 'royale_teams'] },
-  { id: 'solo', name: 'Every Bird for Itself', blurb: 'Free-for-all brawls and the last hen standing.', modes: ['free_for_all', 'battle_royale'] },
-  { id: 'storm', name: 'Twister Season', blurb: 'Battle royale, over and over.', modes: ['battle_royale', 'royale_teams'] },
-  { id: 'war', name: 'Barnyard War', blurb: '32 against 32 battle royale, over and over.', modes: ['royale_teams'] },
-  { id: 'heist', name: 'Egg Heists', blurb: 'Golden Egg Heist and King of the Haystack.', modes: ['capture_the_flag', 'king_of_the_hill'] },
+  { id: 'everything', name: 'Everything', blurb: 'All seven modes in turn.', modes: ['battle_royale', 'royale_teams', 'king_of_the_hill', 'free_for_all', 'team_4v4', 'team_8v8', 'capture_the_flag'] },
+  { id: 'teams', name: 'Team Pens', blurb: 'Team modes: Red Barn against Blue Barn.', modes: ['team_4v4', 'team_8v8', 'king_of_the_hill', 'capture_the_flag', 'royale_teams'] },
+  { id: 'solo', name: 'Every Bird for Itself', blurb: 'Solo modes: free-for-all and battle royale.', modes: ['free_for_all', 'battle_royale'] },
+  { id: 'storm', name: 'Twister Season', blurb: 'Battle royale: solo and 32 against 32.', modes: ['battle_royale', 'royale_teams'] },
+  { id: 'war', name: 'Barnyard War', blurb: 'Team battle royale: 32 against 32.', modes: ['royale_teams'] },
+  { id: 'heist', name: 'Egg Heists', blurb: 'Objective modes: steal the egg, hold the haystack.', modes: ['capture_the_flag', 'king_of_the_hill'] },
   // Launch phase 5, item 56: for players with only a few minutes.
-  { id: 'quick', name: 'Quick Matches', blurb: 'Five-minute pen fights, brawls and haystacks.', modes: ['team_4v4', 'free_for_all', 'king_of_the_hill'], short: true },
+  { id: 'quick', name: 'Quick Matches', blurb: '5 minutes, half the score: 25 knockouts to win.', modes: ['team_4v4', 'free_for_all', 'king_of_the_hill'], short: true },
 ];
 
 /** Seconds on the clock in a quick match. */

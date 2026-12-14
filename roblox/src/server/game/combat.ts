@@ -199,6 +199,14 @@ export class Combat {
   }
 
   /** Loot (battle royale): put `weapon` in the hand, full, swapping out the one held. */
+  /** The weapon `give` would swap out for `weapon`, if any (UX audit M22). */
+  swappedFor(player: Fighter, weapon: WeaponId): WeaponId | undefined {
+    const a = this.arsenals.get(player);
+    if (!a || a.loadout.includes(weapon)) return undefined;
+    const after = swapInto(a.loadout, weapon, a.lastUsed);
+    return a.loadout.find((w) => !after.includes(w));
+  }
+
   give(player: Fighter, weapon: WeaponId): void {
     const a = this.arsenals.get(player);
     if (!a) return;
