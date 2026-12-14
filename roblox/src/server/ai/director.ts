@@ -1,5 +1,5 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
-import { ANIMAL_IDS } from 'shared/animals';
+import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { itemsIn, slotAttr, type Slot } from 'shared/cosmetics';
 import type { Egg } from 'shared/flag';
 import type { FarmPlan } from 'shared/mapgen';
@@ -78,14 +78,18 @@ function wardrobe(slot: Slot): string | undefined {
   return all[0].id;
 }
 
-const NAMES = [
-  'Nugget', 'Drumstick', 'Henrietta', 'Clucky', 'Sir Clucks', 'Pecky', 'Omelette', 'Feathers', 'Biscuit', 'Waffles',
-  'Porkchop', 'Truffles', 'Hamlet', 'Mudpie', 'Bacon Bits', 'Snortimer', 'Pigwig', 'Wilbert', 'Squealy', 'Hogsworth',
-  'Bessie', 'Moolissa', 'Daisy', 'Buttercup', 'Clover', 'Moocifer', 'Milkshake', 'Hay Day', 'Brisket', 'Cud Lightyear',
-  'Pickles', 'Tater Tot', 'Sprout', 'Turnip Tom', 'Corn Dog', 'Pumpkin Pie', 'Radish', 'Chili Bean', 'Parsnip', 'Barley',
-  'Haystack Hal', 'Tractor Ted', 'Rooster Ruth', 'Gravy', 'Scramble', 'Yolko Ono', 'Eggbert', 'Hen Solo', 'Cluck Norris', 'Peckham',
-  'Oinkster', 'Sausage', 'Gammon', 'Rasher', 'Hammy', 'Chop Suey', 'Moo Shu', 'Udderly Bob', 'Steaky', 'Mooana',
-  'Barnaby', 'Fenwick', 'Rusty', 'Dusty', 'Muddy Mae', 'Puddles', 'Wellington', 'Pitchfork', 'Scarecrow', 'Thistle',
+/**
+ * AI names by animal, so a pig isn't "Rooster Ruth" or a cow "Henrietta", and nobody takes a
+ * hero's own name (Eggbert), plus farm names that suit any animal (playtest #62, #72, #175).
+ */
+const NAMES: Record<AnimalId, string[]> = {
+  Chicken: ['Nugget', 'Drumstick', 'Henrietta', 'Clucky', 'Sir Clucks', 'Pecky', 'Omelette', 'Feathers', 'Rooster Ruth', 'Scramble', 'Yolko Ono', 'Hen Solo', 'Cluck Norris', 'Peckham', 'Eggatha'],
+  Pig: ['Porkchop', 'Truffles', 'Hamlet', 'Mudpie', 'Bacon Bits', 'Snortimer', 'Pigwig', 'Wilbert', 'Squealy', 'Hogsworth', 'Oinkster', 'Sausage', 'Gammon', 'Rasher', 'Hammy', 'Chop Suey', 'Steaky', 'Gravy'],
+  Cow: ['Bessie', 'Moolissa', 'Daisy', 'Buttercup', 'Clover', 'Moocifer', 'Milkshake', 'Brisket', 'Cud Lightyear', 'Moo Shu', 'Udderly Bob', 'Mooana'],
+};
+const ANY_NAMES = [
+  'Waffles', 'Biscuit', 'Hay Day', 'Pickles', 'Tater Tot', 'Sprout', 'Turnip Tom', 'Corn Dog', 'Pumpkin Pie', 'Radish', 'Chili Bean', 'Parsnip', 'Barley',
+  'Haystack Hal', 'Tractor Ted', 'Barnaby', 'Fenwick', 'Rusty', 'Dusty', 'Muddy Mae', 'Puddles', 'Wellington', 'Pitchfork', 'Scarecrow', 'Thistle',
 ];
 
 /** Loadouts the AI animals carry: pairs that cover close and far. */
@@ -193,15 +197,28 @@ export class AIDirector {
   private create(): AIPlayer {
     const used = new Set<string>();
     for (const ai of aiPlayers()) used.add(ai.DisplayName);
-    let name = NAMES[math.random(0, NAMES.size() - 1)];
-    for (let i = 0; i < 12 && used.has(name); i++) name = NAMES[math.random(0, NAMES.size() - 1)];
+    // The animal the AI side has fewest of, so rosters mix (11 pigs of 16, playtest #69).
+    const count = new Map<AnimalId, number>();
+    for (const ai of aiPlayers()) {
+      const a = ai.GetAttribute('Animal') as AnimalId | undefined;
+      if (a !== undefined) count.set(a, (count.get(a) ?? 0) + 1);
+    }
+    let fewest = math.huge;
+    for (const id of ANIMAL_IDS) fewest = math.min(fewest, count.get(id) ?? 0);
+    const open = ANIMAL_IDS.filter((id) => (count.get(id) ?? 0) === fewest);
+    const animal = open[math.random(0, open.size() - 1)];
+    // A name that suits it: its own most of the time, a farm name now and then.
+    const pool = math.random() < 0.7 ? NAMES[animal] : ANY_NAMES;
+    const free = [...NAMES[animal], ...ANY_NAMES].filter((n) => !used.has(n));
+    let name = pool[math.random(0, pool.size() - 1)];
+    if (used.has(name) && free.size() > 0) name = free[math.random(0, free.size() - 1)];
     if (used.has(name)) name = `${name} ${math.random(2, 99)}`;
     const id = AI_ID_BASE + this.nextId++;
     const teams = this.hooks.mode().teams > 0;
     const kit = teams && math.random() < 0.15 ? MEDIC : KITS[math.random(0, KITS.size() - 1)];
     const attrs: Record<string, AttributeValue> = {
       AI: true,
-      Animal: ANIMAL_IDS[math.random(0, ANIMAL_IDS.size() - 1)],
+      Animal: animal,
       Loadout: `${kit[0]},${kit[1]}`,
       Temper: TEMPERS[math.random(0, TEMPERS.size() - 1)],
     };
