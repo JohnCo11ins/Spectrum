@@ -1,13 +1,15 @@
-import { Players, RunService, TweenService } from '@rbxts/services';
+import { Players, RunService, SoundService, TweenService } from '@rbxts/services';
+import { LOBBY_SONG, LOBBY_SONG_LEVEL, LOBBY_SONG_NAME } from 'first/song';
 import { matchState } from 'shared/net';
 import { moveStatus } from './controller';
 import { group, play } from './sound';
 
 /**
- * Music (launch phase 7, items 138, 139 and 142). Every track is from Roblox's licensed music
- * library (published on the Creator Store by APMOfficial), so it is cleared for any game.
+ * Music (launch phase 7, items 138, 139 and 142).
  *
- * - The lobby, the countdown and the result screen play a light country tune.
+ * - The lobby plays "Banjo Beat" (first/song.ts), made for the game: from the loading screen,
+ *   through the lobby, the countdown and the result screen. The tense track is from Roblox's
+ *   licensed music library (APMOfficial on the Creator Store), cleared for any game.
  * - A match starts with a short sting (the matchSting cue in sound.ts); then the music steps
  *   back and the farm's own sounds carry the match.
  * - The last minute, the twister's final circle and sudden death bring in a driving, tense
@@ -15,9 +17,9 @@ import { group, play } from './sound';
  * It all goes through the Music volume in settings. Also here: the low-fuel beep while the
  * jetpack is nearly empty.
  */
-const LOBBY = 1841093494; // "Country Roads (b)", 66 s
+const LOBBY = LOBBY_SONG; // "Banjo Beat", 106 s
 const TENSE = 9040214529; // "Pulsing Pursuit (a 60)", 60 s
-const LEVEL = { lobby: 0.45, tense: 0.5 };
+const LEVEL = { lobby: LOBBY_SONG_LEVEL, tense: 0.5 };
 
 function track(id: number, name: string): Sound {
   const s = new Instance('Sound');
@@ -33,12 +35,16 @@ function track(id: number, name: string): Sound {
 export function startMusic(): void {
   const state = matchState();
   const player = Players.LocalPlayer;
-  const lobby = track(LOBBY, 'MusicLobby');
+  // The song the loading screen started, carried on without a restart.
+  const started = SoundService.FindFirstChild(LOBBY_SONG_NAME);
+  const lobby = started?.IsA('Sound') ? started : track(LOBBY, 'MusicLobby');
+  lobby.SoundGroup = group('music');
+  lobby.Parent = group('music');
   const tense = track(TENSE, 'MusicTense');
   // The last minute is a warning as much as music: its own volume (UX audit C20).
   tense.SoundGroup = group('alert');
   tense.Parent = group('alert');
-  let want: 'lobby' | 'tense' | 'none' = 'none';
+  let want: 'lobby' | 'tense' | 'none' = lobby.IsPlaying ? 'lobby' : 'none';
   let phase = state.GetAttribute('phase');
   let clock = 0;
   let beepAt = 0;

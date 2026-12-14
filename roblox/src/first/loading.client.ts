@@ -24,6 +24,22 @@ const FONT = Enum.Font.FredokaOne;
 const tipsModule = (script.Parent as Instance).WaitForChild('tips') as ModuleScript;
 const { nextTip } = require(tipsModule) as { nextTip: (last?: string) => string };
 
+// The lobby song starts here, on the loading screen; client/music.ts takes the same Sound over
+// once the game is in, so it never restarts.
+const songModule = (script.Parent as Instance).WaitForChild('song') as ModuleScript;
+const song = require(songModule) as { LOBBY_SONG: number; LOBBY_SONG_NAME: string; LOBBY_SONG_LEVEL: number };
+if (song.LOBBY_SONG !== 0) {
+  const SoundService = game.GetService('SoundService');
+  const music = new Instance('Sound');
+  music.Name = song.LOBBY_SONG_NAME;
+  music.SoundId = `rbxassetid://${song.LOBBY_SONG}`;
+  music.Looped = true;
+  music.Volume = 0;
+  music.Parent = SoundService;
+  music.Play();
+  TweenService.Create(music, new TweenInfo(1.5), { Volume: song.LOBBY_SONG_LEVEL }).Play();
+}
+
 function frame(parent: Instance, props: Partial<WritableInstanceProperties<Frame>>): Frame {
   const f = new Instance('Frame');
   f.BorderSizePixel = 0;
