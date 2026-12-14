@@ -59,6 +59,8 @@ const UNDERGROUND = 20;
 // cut short once everyone has pressed PLAY AGAIN.
 const END_SCREEN_SECONDS = 20;
 const STATE_HZ = 10;
+/** Animals built per frame when a match goes live (a freeze when all came at once). */
+const SPAWNS_PER_FRAME = 4;
 const BR_DROP_HEIGHT = 260;
 /** The crop-duster (battle royale): height it flies at and its speed, studs a second. */
 const PLANE_HEIGHT = 240;
@@ -1060,13 +1062,22 @@ export class Rounds {
           this.swingDoors(true);
           // Battle royale: the crop-duster crosses the farm and everyone leaps out of it.
           if (this.mode.objective === 'survival') this.flyPlane(new Vector3(0, 0, 0), 0);
-          for (const p of fighters()) {
-            if (!this.match.player(p.UserId)) continue;
-            // In the barn start everyone is already in place: just hand over fresh weapons.
-            const hum = p.Character?.FindFirstChildOfClass('Humanoid');
-            if (this.mode.objective === 'flag' && hum && hum.Health > 0) this.combat.rearm(p);
-            else this.spawn(p);
-          }
+          // Everyone in at once used to build every animal in one frame: a half-second freeze
+          // with 16 animals and over two seconds with 64. A few per frame, people first.
+          const serial = this.roundSerial;
+          const order = fighters().sort((a, b) => (isAI(a) ? 1 : 0) < (isAI(b) ? 1 : 0));
+          task.spawn(() => {
+            let n = 0;
+            for (const p of order) {
+              if (serial !== this.roundSerial || this.match.phase !== 'live') return;
+              if (!this.match.player(p.UserId)) continue;
+              // In the barn start everyone is already in place: just hand over fresh weapons.
+              const hum = p.Character?.FindFirstChildOfClass('Humanoid');
+              if (this.mode.objective === 'flag' && hum && hum.Health > 0) this.combat.rearm(p);
+              else this.spawn(p);
+              if (++n % SPAWNS_PER_FRAME === 0) RunService.Heartbeat.Wait();
+            }
+          });
         } else if (e.phase === 'countdown') {
           const secs = this.mode.countdown ?? COUNTDOWN_SECONDS;
           this.swingDoors(false);
