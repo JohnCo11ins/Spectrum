@@ -23,6 +23,7 @@ import { startPadNav } from './ui/padnav';
 import { startOverlapCheck } from './ui/overlapcheck';
 import { Vitals } from './ui/vitals';
 import { weaponStatus } from './weapons';
+import { onboard } from './onboarding';
 
 /**
  * The HUD and menus (plan phase 9), built from the pieces in client/ui on the style in
@@ -69,6 +70,17 @@ export function startHud(): void {
   startSaveNote();
 
   const big = title(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0.36, 0), Size: UDim2.fromOffset(700, 50), Text: '' });
+  // Under the big line: the mode's rules on the countdown (UX audit G4), and the goal for someone
+  // who joins a match already under way (G5).
+  const rules = title(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.36, 30), Size: UDim2.fromOffset(760, 28), Text: '', TextColor3: C.cream, TextScaled: false, TextSize: 22 });
+  const bigScale = new Instance('UIScale', big);
+  // A big GO! as the match starts (M20).
+  let goUntil = 0;
+  let goalUntil = 0;
+  // Saw this match's countdown (and its rules); someone who didn't joined late.
+  let sawStart = false;
+  let goalShown = false;
+  let wasAlive = false;
   const hint = title(canvas, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -150), Size: UDim2.fromOffset(720, 24), Visible: false, TextColor3: C.cream });
 
   let pickerOpen = false;
@@ -108,7 +120,19 @@ export function startHud(): void {
       if (phase === 'countdown') pickerOpen = true;
       if (phase === 'live') pickerOpen = false;
     }
+    if (phase !== lastPhase && phase === 'live' && lastPhase === 'countdown') goUntil = os.clock() + 1.8;
+    if (phase === 'countdown') sawStart = true;
+    if (phase === 'ended' || phase === 'waiting') {
+      sawStart = false;
+      goalShown = false;
+    }
     lastPhase = phase;
+    // Spawned into a match already under way (and not someone new, who gets the coach): its goal.
+    if (ctx.alive && !wasAlive && phase === 'live' && !sawStart && !goalShown && onboard.matches >= 1) {
+      goalShown = true;
+      goalUntil = os.clock() + 5;
+    }
+    wasAlive = ctx.alive;
     // A hero chosen once is kept from round to round (UX audit E5): the picker only opens by
     // itself for someone who hasn't chosen yet.
     const forced = !barnStart && !lobbyStatus.chose && (phase === 'waiting' || phase === 'countdown');
@@ -145,10 +169,17 @@ export function startHud(): void {
       // Item 154: say how many more are needed, not just a count.
       const have = (state.GetAttribute('players') as number | undefined) ?? 0;
       const need = math.max(1, ((state.GetAttribute('minPlayers') as number | undefined) ?? 2) - have);
-      msg = `Waiting for ${need} more animal${need === 1 ? '' : 's'} to join (${have} here)`;
+      // AI animals fill the empty places (UX audit R1), so nobody really waits for people.
+      msg = have >= 1 ? 'Starting soon. AI animals fill the empty places' : `Waiting for ${need} more animal${need === 1 ? '' : 's'} to join`;
     }
     else if (phase === 'countdown') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
+    const going = phase === 'live' && os.clock() < goUntil;
+    if (going) msg = 'GO!';
     big.Text = msg;
+    big.TextColor3 = going ? C.hay : C.light;
+    bigScale.Scale = going ? 1.6 - math.max(0, goUntil - os.clock() - 1.5) : 1;
+    const goal = phase === 'live' && os.clock() < goalUntil && ctx.mode !== undefined;
+    rules.Text = phase === 'countdown' && ctx.mode ? ctx.mode.tagline : goal && ctx.mode ? `${ctx.mode.name.upper()}: ${ctx.mode.tagline}` : '';
     const heroNote = os.clock() < heroNoteUntil;
     hint.Visible = (barnStart && phase === 'countdown' && !pickerUp) || heroNote;
     hint.Text = heroNote

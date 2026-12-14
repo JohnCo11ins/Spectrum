@@ -557,6 +557,9 @@ export class Rounds {
       if (real) this.guard.grace(real, 3);
       const character = real ? spawnAnimal(real, at, this.teamOf(player)) : isAI(player) ? spawnAIAnimal(player, at, this.teamOf(player)) : undefined;
       if (!character || serial !== this.roundSerial) return;
+      // Facing the middle of the farm, where the fight is, so the camera starts looking at it (UX audit M5).
+      const p = character.GetPivot().Position;
+      if (new Vector2(p.X, p.Z).Magnitude > 12) character.PivotTo(CFrame.lookAt(p, new Vector3(0, p.Y, 0)));
       if (real) funnelStep(real, 'spawned');
       this.combat.rearm(player);
       player.SetAttribute('SpawnedAt', os.clock());
@@ -623,6 +626,11 @@ export class Rounds {
       'zoneZ',
       'zoneR',
       'zoneDps',
+      'zoneClosing',
+      'zoneAt',
+      'zoneNextX',
+      'zoneNextZ',
+      'zoneNextR',
       'hillX',
       'hillY',
       'hillZ',
@@ -742,6 +750,13 @@ export class Rounds {
     this.state.SetAttribute('zoneZ', z.z);
     this.state.SetAttribute('zoneR', z.radius);
     this.state.SetAttribute('zoneDps', z.dps);
+    // When it next starts or stops moving, and where it's heading (UX audit G11).
+    this.state.SetAttribute('zoneClosing', z.closing);
+    this.state.SetAttribute('zoneAt', Workspace.GetServerTimeNow() + z.timer);
+    const ahead = this.zoneStages[math.min(z.stage, this.zoneStages.size() - 1)];
+    this.state.SetAttribute('zoneNextX', ahead.x);
+    this.state.SetAttribute('zoneNextZ', ahead.z);
+    this.state.SetAttribute('zoneNextR', ahead.radius);
   }
 
   private hillTop(): Vector3 {

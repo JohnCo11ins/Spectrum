@@ -2,6 +2,7 @@ import type { AnimalId } from 'shared/animals';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { Players, Workspace } from '@rbxts/services';
 import { JET_COOL_SHARE } from 'shared/movement';
+import { SHIELD_ATTR } from 'shared/match';
 import { COMBAT_AT, RECOVER_DELAY } from 'shared/recovery';
 import { moveStatus } from '../controller';
 import { play } from '../sound';
@@ -75,6 +76,8 @@ export class Vitals {
   private readonly jetMark: Frame;
   private readonly jetHot: TextLabel;
   private wasHot = false;
+  private readonly shieldMark: TextLabel;
+  private wasLow = false;
   private readonly healMark: Frame;
   private readonly hpScale: UIScale;
   private nextBeat = 0;
@@ -170,6 +173,15 @@ export class Vitals {
     make('Frame', { BackgroundColor3: C.light, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(16, 5) }, plus);
     make('Frame', { BackgroundColor3: C.light, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(5, 16) }, plus);
     title(this.healMark, { Text: 'HEALING', AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 24), TextScaled: false, TextSize: TYPE.small, TextColor3: C.light, TextStrokeTransparency: 1 });
+
+    // Spawn shield (UX audit M4): how long it lasts, and that firing ends it, where healing shows.
+    this.shieldMark = title(this.root, {
+      Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(0, 24), AutomaticSize: Enum.AutomaticSize.X, BackgroundColor3: C.hay, BackgroundTransparency: 0,
+      TextScaled: false, TextSize: TYPE.small, TextColor3: C.dark, TextStrokeTransparency: 1, Visible: false,
+    });
+    corner(this.shieldMark, 12);
+    stroke(this.shieldMark, C.dark, 1.5, 0.3);
+    make('UIPadding', { PaddingLeft: new UDim(0, 10), PaddingRight: new UDim(0, 10) }, this.shieldMark);
 
     // Jet fuel: the jetpack on the left, a glossy capsule that drains back into it.
     this.jetIcon = glyphIcon('jetpack', 34, this.root, C.dark);
@@ -279,7 +291,11 @@ export class Vitals {
     const at = Players.LocalPlayer.GetAttribute(COMBAT_AT);
     const idle = typeIs(at, 'number') ? Workspace.GetServerTimeNow() - at : math.huge;
     const healing = hp > 0 && hp < 1 && idle >= RECOVER_DELAY;
-    this.healMark.Visible = healing;
+    const shield = ctx.character?.GetAttribute(SHIELD_ATTR);
+    const shieldLeft = typeIs(shield, 'number') ? shield - Workspace.GetServerTimeNow() : 0;
+    this.shieldMark.Visible = shieldLeft > 0 && hp > 0;
+    if (this.shieldMark.Visible) this.shieldMark.Text = `SHIELD ${string.format('%.1f', shieldLeft)}s  ·  FIRING ENDS IT`;
+    this.healMark.Visible = healing && !this.shieldMark.Visible;
     if (healing) this.healMark.BackgroundTransparency = ((math.sin(os.clock() * 5) + 1) / 2) * 0.3;
     this.hpText.TextColor3 = low ? C.bad.Lerp(C.light, beat * 0.4) : C.light;
     // Low health says so in more than colour (UI audit D13): the number thumps with a heartbeat you can hear.
@@ -307,6 +323,14 @@ export class Vitals {
       this.wasHot = hot;
     }
     if (hot) this.jetFill.BackgroundTransparency = 0.15 + ((math.sin(os.clock() * 9) + 1) / 2) * 0.35;
+    // Running low (UX audit M2): below a quarter while flying the bar flashes red (the beeps are
+    // in music.ts), before it overheats rather than after.
+    const lowFuel = !hot && fuel < 0.25 && (moveStatus.thrusting || ctx.hum?.FloorMaterial === Enum.Material.Air);
+    if (lowFuel) {
+      this.jetFill.BackgroundTransparency = ((math.sin(os.clock() * 14) + 1) / 2) * 0.6;
+      this.jetGlow.Color = HOT_COLORS;
+    } else if (this.wasLow && !hot) this.jetGlow.Color = JET_COLORS;
+    this.wasLow = lowFuel;
 
     this.stepAmmo(ctx);
     this.stepSpeed(ctx);

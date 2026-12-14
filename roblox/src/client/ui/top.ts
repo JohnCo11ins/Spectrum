@@ -1,4 +1,4 @@
-import { Players } from '@rbxts/services';
+import { Players, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
 import { clockText, toCanvas, type HudContext } from './context';
 import { glyphIcon, modeIcon } from './icons';
@@ -112,11 +112,14 @@ export class ScoreBar {
     this.modeName.Text = mode.name;
     this.time.Text = clockText(ctx.timeLeft);
     this.time.TextColor3 = ctx.phase === 'live' && ctx.timeLeft < 30 ? C.bad : C.light;
+    // The last minute, seen as well as heard (UX audit M21): the clock flashes gold and swells for 3 s.
+    const lastMinute = ctx.phase === 'live' && ctx.timeLeft <= 60 && ctx.timeLeft > 57 && state.GetAttribute('overtime') !== true;
+    if (lastMinute) this.time.TextColor3 = C.hay.Lerp(C.light, (math.sin(os.clock() * 14) + 1) / 2);
     // The last 10 seconds: the clock thumps once a second, in time with the tick (UI audit D6).
     if (ctx.phase === 'live' && ctx.timeLeft <= 10 && ctx.timeLeft > 0) {
       const into = ctx.timeLeft % 1;
       this.timeScale.Scale = 1 + math.max(0, into - 0.7) * 0.6;
-    } else this.timeScale.Scale = 1;
+    } else this.timeScale.Scale = lastMinute ? 1.25 : 1;
     const scores = ((state.GetAttribute('scores') as string | undefined) ?? '').split(',').map((s) => tonumber(s) ?? 0);
     const [a, b, la, lb] = this.race;
     const sideA = a.Parent!.FindFirstChild('SideA') as TextLabel;
@@ -175,7 +178,8 @@ export class ScoreBar {
       // The last 10 seconds before it moves (launch phase 5, item 47); the marker for where it
       // goes shows at the same time (targets(), item 48).
       const moveIn = num('hillMoveIn', 99);
-      if (moveIn <= 10 && ctx.phase === 'live') obj = `Haystack moves in ${math.max(1, math.ceil(moveIn))}!`;
+      // From 20 seconds out, so a team can get there first (UX audit G7).
+      if (moveIn <= 20 && ctx.phase === 'live') obj = `Haystack moves in ${clockText(math.max(1, math.ceil(moveIn)))}! Follow the grey marker`;
       // Pulse the holder's side.
       const beat = (math.sin(os.clock() * 6) + 1) / 2;
       if (h === 0) a.BackgroundColor3 = teamColor(0).Lerp(C.light, beat * 0.35);
@@ -191,7 +195,8 @@ export class ScoreBar {
         this.eggIcons[i].BackgroundColor3 = away ? C.bad.Lerp(C.cream, (math.sin(os.clock() * 8) + 1) / 4) : C.cream;
       }
       const mine = (state.GetAttribute(`egg${ctx.myTeam}`) as string | undefined) ?? 'home';
-      obj = mine !== 'home' ? 'Your egg is gone! Get it back!' : 'Steal their egg and bring it home';
+      // Dropped in the field: touching it sends it home, which nobody knew (UX audit G9).
+      obj = mine === 'dropped' ? 'Your egg is on the ground! Touch it to send it home' : mine !== 'home' ? 'Your egg is gone! Get it back!' : 'Steal their egg and bring it home';
       // Carrying their egg: say plainly what scores it, and (if REQUIRE_OWN_EGG is on) that your
       // own egg must be home too, which was easy to miss when it had been taken as well.
       const enemy = 1 - ctx.myTeam;
@@ -201,7 +206,7 @@ export class ScoreBar {
         const away = REQUIRE_OWN_EGG && mine !== 'home';
         this.carryTip.Text = away
           ? 'They have your egg! It must be home before you can score'
-          : 'You have their egg! Take it to the stage in your barn';
+          : 'You have their egg! Take it to the stage in your barn. You run faster with it';
         this.carryTip.TextColor3 = away ? C.bad.Lerp(C.cream, 0.35 + (math.sin(os.clock() * 6) + 1) / 6) : C.hay;
       }
     } else if (teamWar) {
@@ -217,10 +222,7 @@ export class ScoreBar {
       la.TextColor3 = teamColor(0);
       lb.TextColor3 = teamColor(1);
       obj = 'Last team standing wins';
-      if (ctx.root) {
-        const d = new Vector2(ctx.root.Position.X - num('zoneX'), ctx.root.Position.Z - num('zoneZ')).Magnitude - num('zoneR', 1e6);
-        if (d > 0) obj = `OUTSIDE THE TWISTER! ${math.floor(d)} studs to safety`;
-      }
+      obj = twisterLine(ctx, obj);
     } else if (mode.objective === 'survival') {
       const alive = num('alive');
       const total = math.max(alive, num('players'));
@@ -231,10 +233,7 @@ export class ScoreBar {
         this.place.Text = p === 1 ? 'LAST HEN STANDING!' : `YOU PLACED #${p} OF ${total}`;
       }
       obj = 'Outlast the twister';
-      if (ctx.root) {
-        const d = new Vector2(ctx.root.Position.X - num('zoneX'), ctx.root.Position.Z - num('zoneZ')).Magnitude - num('zoneR', 1e6);
-        if (d > 0) obj = `OUTSIDE THE TWISTER! ${math.floor(d)} studs to safety`;
-      }
+      obj = twisterLine(ctx, obj);
     }
     // Tied at time (item 51): the next point wins.
     if (ctx.phase === 'live' && state.GetAttribute('overtime') === true) {
@@ -245,6 +244,29 @@ export class ScoreBar {
     this.objective.Text = obj;
     this.objective.TextColor3 = obj.find('!')[0] !== undefined && ctx.phase === 'live' ? C.hay : C.cream;
   }
+}
+
+/**
+ * The twister in words (UX audit G11, G12): when it next closes, and outside it, how far to
+ * safety against how long your health lasts at its damage.
+ */
+function twisterLine(ctx: HudContext, otherwise: string): string {
+  if (ctx.phase !== 'live') return otherwise;
+  if (ctx.root) {
+    const d = new Vector2(ctx.root.Position.X - num('zoneX'), ctx.root.Position.Z - num('zoneZ')).Magnitude - num('zoneR', 1e6);
+    if (d > 0) {
+      const dps = num('zoneDps', 0);
+      const hp = ctx.hum?.Health ?? 0;
+      const lasts = dps > 0 ? `  ·  health lasts ${math.max(1, math.floor(hp / dps))}s` : '';
+      return `OUTSIDE THE TWISTER! ${math.floor(d)} studs to safety${lasts}`;
+    }
+  }
+  const at = state.GetAttribute('zoneAt');
+  if (!typeIs(at, 'number')) return otherwise;
+  const left = math.max(0, math.ceil(at - Workspace.GetServerTimeNow()));
+  // Short enough for the line: the goal most of the time, the twister's timing when it matters.
+  if (state.GetAttribute('zoneClosing') === true) return `Twister closing! ${clockText(left)}`;
+  return state.GetAttribute('zoneFinal') === true || left > 30 ? otherwise : `Twister closes in ${clockText(left)}`;
 }
 
 interface Mark {
@@ -272,7 +294,7 @@ function targets(ctx: HudContext): Target[] {
     const h = num('hillHolder', -1);
     out.push({ key: 'hill', at: new Vector3(hx, num('hillY', 50), num('hillZ')), glyph: 'haystack', color: h >= 0 ? teamColor(h) : C.hay, marker: true });
     // Where it goes next, for its last 10 seconds here (launch phase 5, item 48).
-    if (num('hillMoveIn', 99) <= 10)
+    if (num('hillMoveIn', 99) <= 20)
       out.push({ key: 'hillNext', at: new Vector3(num('hillNextX'), num('hillY', 50), num('hillNextZ')), glyph: 'haystack', color: C.creamDark, marker: true });
   }
   for (let i = 0; i < 2; i++) {
@@ -281,6 +303,10 @@ function targets(ctx: HudContext): Target[] {
   }
   if (ctx.mode.objective === 'survival')
     out.push({ key: 'zone', at: new Vector3(num('zoneX'), 0, num('zoneZ')), glyph: 'twister', color: C.sky, marker: false });
+  // Where the next safe area is, once it's about to close or closing (UX audit G11).
+  const zoneAt = state.GetAttribute('zoneAt');
+  if (ctx.mode.objective === 'survival' && typeIs(zoneAt, 'number') && state.GetAttribute('zoneFinal') !== true && (state.GetAttribute('zoneClosing') === true || zoneAt - Workspace.GetServerTimeNow() < 20))
+    out.push({ key: 'zoneNext', at: new Vector3(num('zoneNextX'), 40, num('zoneNextZ')), glyph: 'twister', color: C.sky, marker: true });
   return out;
 }
 

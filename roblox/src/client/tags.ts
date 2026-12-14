@@ -16,6 +16,22 @@ interface Tag {
   gui: BillboardGui;
   label: TextLabel;
   blocked: boolean;
+  /** A teammate (team modes): a marker that shows at any range and through walls (UX audit M16). */
+  mate: boolean;
+  marker: Frame;
+  /** Their health, for a few seconds after it changes (UX audit M17). */
+  bar: Frame;
+  fill: Frame;
+  barUntil: number;
+}
+
+/** Teammates' markers show this far, past where names fade. */
+const MATE_RANGE = 600;
+const BAR_SECONDS = 3;
+
+function sameTeam(p: Player): boolean {
+  const mine = player.GetAttribute('Team');
+  return typeIs(mine, 'number') && mine >= 0 && p.GetAttribute('Team') === mine;
 }
 
 const tags = new Map<Model, Tag>();
@@ -29,13 +45,13 @@ function add(p: Player, character: Model): void {
     const gui = new Instance('BillboardGui');
     gui.Name = `Tag_${p.Name}`;
     gui.Adornee = root;
-    gui.Size = new UDim2(0, 160, 0, 22);
+    gui.Size = new UDim2(0, 160, 0, 40);
     gui.StudsOffsetWorldSpace = new Vector3(0, 5.5, 0);
     gui.AlwaysOnTop = true;
-    gui.MaxDistance = FADE_END;
+    gui.MaxDistance = MATE_RANGE;
     gui.ResetOnSpawn = false;
     const label = new Instance('TextLabel');
-    label.Size = UDim2.fromScale(1, 1);
+    label.Size = new UDim2(1, 0, 0, 22);
     label.BackgroundTransparency = 1;
     label.Font = FONT;
     label.TextSize = 16;
@@ -49,8 +65,42 @@ function add(p: Player, character: Model): void {
     const color = character.GetAttribute('Color');
     label.TextColor3 = typeIs(color, 'Color3') ? color : new Color3(1, 1, 1);
     label.Parent = gui;
+    // A teammate: a small diamond in the team colour under the name.
+    const marker = new Instance('Frame');
+    marker.AnchorPoint = new Vector2(0.5, 0.5);
+    marker.Position = new UDim2(0.5, 0, 0, 31);
+    marker.Size = UDim2.fromOffset(10, 10);
+    marker.Rotation = 45;
+    marker.BorderSizePixel = 0;
+    marker.BackgroundColor3 = label.TextColor3;
+    const edge = new Instance('UIStroke');
+    edge.Color = new Color3(0.1, 0.06, 0.04);
+    edge.Thickness = 2;
+    edge.Parent = marker;
+    marker.Parent = gui;
+    // Health, under the name, after a hit.
+    const bar = new Instance('Frame');
+    bar.AnchorPoint = new Vector2(0.5, 0);
+    bar.Position = new UDim2(0.5, 0, 0, 23);
+    bar.Size = UDim2.fromOffset(70, 7);
+    bar.BackgroundColor3 = new Color3(0.1, 0.06, 0.04);
+    bar.BorderSizePixel = 0;
+    bar.Visible = false;
+    const fill = new Instance('Frame');
+    fill.Size = UDim2.fromScale(1, 1);
+    fill.BorderSizePixel = 0;
+    fill.BackgroundColor3 = Color3.fromRGB(120, 220, 90);
+    fill.Parent = bar;
+    bar.Parent = gui;
     gui.Parent = player.WaitForChild('PlayerGui');
-    tags.set(character, { character, root, gui, label, blocked: false });
+    const tag: Tag = { character, root, gui, label, blocked: false, mate: sameTeam(p), marker, bar, fill, barUntil: 0 };
+    tags.set(character, tag);
+    const hum = character.FindFirstChildOfClass('Humanoid');
+    hum?.HealthChanged.Connect((hp) => {
+      if (hp < hum.MaxHealth && hp > 0) tag.barUntil = os.clock() + BAR_SECONDS;
+    });
+    p.GetAttributeChangedSignal('Team').Connect(() => (tag.mate = sameTeam(p)));
+    player.GetAttributeChangedSignal('Team').Connect(() => (tag.mate = sameTeam(p)));
   });
 }
 
@@ -92,9 +142,19 @@ export function startTags(): void {
         tag.blocked = Workspace.Raycast(from, to.sub(from), params) !== undefined;
       }
       const fade = math.clamp((dist - FADE_START) / (FADE_END - FADE_START), 0, 1);
-      tag.gui.Enabled = !dead && !tag.blocked && fade < 1;
-      tag.label.TextTransparency = fade;
-      tag.label.TextStrokeTransparency = 0.5 + fade * 0.5;
+      // A name and its health bar fade with distance and hide behind walls; a teammate's marker doesn't.
+      const named = !tag.blocked && fade < 1;
+      tag.gui.Enabled = !dead && (named || tag.mate);
+      tag.label.TextTransparency = named ? fade : 1;
+      tag.label.TextStrokeTransparency = named ? 0.5 + fade * 0.5 : 1;
+      tag.marker.Visible = tag.mate;
+      const showBar = named && !tag.mate && os.clock() < tag.barUntil && humanoid !== undefined;
+      tag.bar.Visible = showBar;
+      if (showBar && humanoid) {
+        const k = math.clamp(humanoid.Health / math.max(1, humanoid.MaxHealth), 0, 1);
+        tag.fill.Size = UDim2.fromScale(k, 1);
+        tag.fill.BackgroundColor3 = k > 0.5 ? Color3.fromRGB(120, 220, 90) : k > 0.25 ? Color3.fromRGB(255, 200, 70) : Color3.fromRGB(235, 80, 60);
+      }
     }
   });
 }

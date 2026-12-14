@@ -171,9 +171,15 @@ export class News {
     if (icon) popIn(icon);
   }
 
+  /**
+   * Too many lines: the oldest other people's knockout goes first, so match news (the circle
+   * closing, the egg taken) and your own knockouts aren't pushed out in a big match (UX audit M12).
+   */
   private trim(): void {
-    const kids = this.feed.GetChildren().filter((c) => c.IsA('Frame')) as Frame[];
-    if (kids.size() > 6) kids.sort((a, b) => a.LayoutOrder < b.LayoutOrder)[0].Destroy();
+    const kids = (this.feed.GetChildren().filter((c) => c.IsA('Frame')) as Frame[]).sort((a, b) => a.LayoutOrder < b.LayoutOrder);
+    if (kids.size() <= 6) return;
+    const spare = kids.find((k) => k.GetAttribute('Spare') === true);
+    (spare ?? kids[0]).Destroy();
   }
 
   private fadeOut(f: Frame, after: number): void {
@@ -206,6 +212,7 @@ export class News {
     // A dark pill (UI overhaul): the attacker's face and name in their colour, what did it, then
     // the victim's face and name. Your own knockouts get a full gold rim.
     const t = ticket(this.feed, { Size: UDim2.fromOffset(0, 32), AutomaticSize: Enum.AutomaticSize.X, LayoutOrder: this.order }, attacker >= 0 ? nameColor(attacker) : C.creamDark);
+    if (!mine) t.SetAttribute('Spare', true);
     if (mine) (t.FindFirstChild('Rim') as UIStroke).Transparency = 0;
     if (mine) (t.FindFirstChild('Rim') as UIStroke).Thickness = 2;
     const row = make('Frame', { BackgroundTransparency: 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 32), ZIndex: 3 }, t);
