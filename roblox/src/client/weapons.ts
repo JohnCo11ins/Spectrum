@@ -230,6 +230,13 @@ function tryFire(): void {
   nextFire = now + def.fireInterval;
   const shots = math.min(def.burst ?? 1, left);
   weaponStatus.ammo.set(id, left - shots);
+  // A beep as the magazine runs low (UX audit M7), and a reload by itself once it's empty (M6).
+  const low = math.max(1, math.floor(def.magazine / 4));
+  if (left > low && left - shots <= low && left - shots > 0) play('lowAmmo');
+  if (left - shots <= 0)
+    task.delay(def.fireInterval + 0.05, () => {
+      if (weaponStatus.current === id && (weaponStatus.ammo.get(id) ?? 0) <= 0 && !weaponStatus.reloading.get(id)) reloadRemote.FireServer(id);
+    });
   fireRemote.FireServer(id, aim.origin, aim.dir);
   shake(SHAKE.ownShot * math.clamp(def.directDamage / 30, 0.6, 2));
   for (let i = 0; i < shots; i++) {
@@ -245,11 +252,15 @@ function tryFire(): void {
   }
 }
 
+/** The weapon held before this one, for the swap key (UX audit M8). */
+let previous: WeaponId | undefined;
+
 function selectWeapon(id: WeaponId): void {
   if (!weaponStatus.slots.includes(id)) return;
   if (id !== weaponStatus.current) {
     weaponStatus.spin = 0;
     play('swap');
+    previous = weaponStatus.current;
   }
   weaponStatus.current = id;
   nextFire = math.max(nextFire, os.clock() + 0.25); // a short swap delay
@@ -378,7 +389,11 @@ export function startWeapons(): void {
     else if (k === Enum.KeyCode.Two && weaponStatus.slots.size() > 1) selectWeapon(weaponStatus.slots[1]);
 
   });
-  onAction('cycle', () => cycle(1));
+  // The swap key goes back to the last weapon held; the mouse wheel still steps through them all.
+  onAction('cycle', () => {
+    if (previous !== undefined && previous !== weaponStatus.current && weaponStatus.slots.includes(previous)) selectWeapon(previous);
+    else cycle(1);
+  });
   onAction('reload', () => reloadRemote.FireServer(weaponStatus.current));
   UserInputService.InputEnded.Connect((input) => {
     if (

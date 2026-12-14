@@ -1,7 +1,8 @@
 import { Players, UserInputService, Workspace } from '@rbxts/services';
-import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
+import { ANIMAL_IDS, ANIMALS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
-import { isWeaponId, WEAPONS } from 'shared/weapons';
+import { DEFAULT_LOADOUT, isWeaponId, WEAPON_IDS, WEAPONS, type WeaponId } from 'shared/weapons';
+import { TIPS as SHARED_TIPS } from 'first/tips';
 import { play } from '../sound';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround, weaponSilhouette } from './icons';
@@ -21,22 +22,33 @@ const PILL = C.pill;
  * - Damage direction: red wedges round the crosshair pointing to whoever hit you.
  * - Banners: announcer tickets for the first knockout, knockout streaks, the egg taken, the
  *   haystack moving and the final circle.
- * - Respawn screen: a countdown, a tip, and a quick animal swap (click or 1, 2, 3).
+ * - Respawn screen: a countdown, why you fell (or a tip), a quick animal swap by click (not 1, 2
+ *   and 3, which switch weapons the moment you're back: UX audit K6), where to come back, and a
+ *   quick weapon swap (K20).
  */
 const player = Players.LocalPlayer;
 
 const STREAKS: Record<number, string> = { 2: 'DOUBLE CLUCK!', 3: 'TRIPLE CLUCK!', 4: 'FOWL PLAY!', 5: 'BARNSTORM!' };
 
-const TIPS = [
-  'Slide down hills to build speed, then jet off the top.',
-  'Splash weapons hit round corners: aim at the ground by their feet.',
-  'Low on fuel? Land for a moment and the jetpack refills.',
-  'Mud is slick when sliding but slow on foot.',
-  'Teammates with a Patch Can can water you back to health.',
-  'Fences and haybales break: cover is never safe for long.',
-  'Swap weapons with 1 and 2, or Q to cycle.',
-  'Cows soak hits, chickens fly highest, pigs slide fastest.',
-];
+/**
+ * The respawn tips: the shared list plus a few for this moment, with the player's own keys put
+ * in (UX audit K8).
+ */
+function respawnTip(): string {
+  const extra = [
+    'Low on fuel? Land for a moment and the jetpack refills.',
+    'Mud is slick when sliding but slow on foot.',
+    'Teammates with a Patch Can can water you back to health.',
+    'Fences and haybales break: cover is never safe for long.',
+    `Swap weapons with 1 and 2, or ${keyLabel('cycle')} for the last one.`,
+  ];
+  const all = [...SHARED_TIPS, ...extra];
+  let tip = all[math.random(0, all.size() - 1)];
+  tip = tip.gsub('Press H ', `Press ${keyLabel('hero')} `)[0];
+  tip = tip.gsub('Press K ', `Press ${keyLabel('photo')} `)[0];
+  tip = tip.gsub('Hold Alt %(Option on a Mac%)', `Hold ${keyLabel('cursor')}`)[0];
+  return tip;
+}
 
 function animalOfId(userId: number): AnimalId {
   const p = playerById(userId);
@@ -86,6 +98,14 @@ export class News {
   /** Opens the hero and loadout picker (set by hud.ts). */
   onLoadout = () => {};
   private readonly swaps = new Map<AnimalId, Frame>();
+  /** Which animal you'll come back as, in words (UX audit K7). */
+  private readonly backAs: TextLabel;
+  /** Come back near your team or away from the fight (K9). */
+  private readonly spawnButton: TextButton;
+  /** The two weapons, each a button that steps to the next weapon (K20). */
+  private readonly weaponSlots: TextButton[] = [];
+  private loadout: WeaponId[] = [...DEFAULT_LOADOUT];
+  private loadoutSendAt = 0;
   private wasDead = false;
   /** What knocked you out last, for the respawn card (UX audit K5). */
   private lastFall?: string;
@@ -108,7 +128,7 @@ export class News {
 
     // A dark plate at the left, out of the way of the kill cam in the middle and its name band at
     // the foot (UI audit D38, D39).
-    this.respawn = plate(canvas, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 20, 0.5, -40), Size: UDim2.fromOffset(420, 272), Visible: false }, C.hay);
+    this.respawn = plate(canvas, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 20, 0.5, -90), Size: UDim2.fromOffset(420, 360), Visible: false }, C.hay);
     title(this.respawn, { Position: UDim2.fromOffset(0, 10), Size: new UDim2(1, 0, 0, 22), Text: 'BACK IN', TextColor3: C.hay });
     this.respawnCount = title(this.respawn, { Position: UDim2.fromOffset(0, 30), Size: new UDim2(1, 0, 0, 42), Text: '3' });
     // Time left as a bar that empties, readable at a glance (UI audit D43).
@@ -116,27 +136,37 @@ export class News {
     corner(track, 4);
     this.respawnFill = make('Frame', { BackgroundColor3: C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1) }, track);
     corner(this.respawnFill, 4);
-    this.respawnTip = body(this.respawn, { Position: UDim2.fromOffset(24, 90), Size: new UDim2(1, -40, 0, 30), TextColor3: C.cream });
-    // Change loadout while waiting: opens the hero and loadout picker; the new weapons (and any
-    // new animal) are yours from the next spawn.
-    this.loadoutButton = button(this.respawn, { Text: 'CHANGE LOADOUT', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 186), Size: UDim2.fromOffset(240, 36) }, C.hay);
-    this.loadoutButton.Activated.Connect(() => this.onLoadout());
-    this.respawnKeys = body(this.respawn, { Position: UDim2.fromOffset(24, 232), Size: new UDim2(1, -40, 0, 22), TextColor3: C.hay });
+    this.respawnTip = body(this.respawn, { Position: UDim2.fromOffset(24, 88), Size: new UDim2(1, -40, 0, 36), TextColor3: C.cream, TextScaled: false, TextSize: 15, TextWrapped: true });
     ANIMAL_IDS.forEach((id, i) => {
-      const slot = make('TextButton', { BackgroundTransparency: 1, Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, (i - 1) * 84, 0, 124), Size: UDim2.fromOffset(52, 52) }, this.respawn);
+      const slot = make('TextButton', { BackgroundTransparency: 1, Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, (i - 1) * 84, 0, 130), Size: UDim2.fromOffset(52, 52) }, this.respawn);
       const icon = animalIcon(id, 48, slot, C.dark);
       icon.Position = UDim2.fromOffset(2, 2);
       // Round on the plate, no square corners showing (UI audit D40).
       setSurround(icon, PILL);
-      title(slot, { AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, -6, 1, 4), Size: UDim2.fromOffset(16, 16), Text: `${i + 1}` });
       slot.Activated.Connect(() => this.choose(id));
       this.swaps.set(id, icon);
     });
-    UserInputService.InputBegan.Connect((input, processed) => {
-      if (processed || !this.respawn.Visible) return;
-      const k = ([Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three] as Enum.KeyCode[]).indexOf(input.KeyCode);
-      if (k >= 0) this.choose(ANIMAL_IDS[k]);
+    this.backAs = title(this.respawn, { Position: UDim2.fromOffset(0, 188), Size: new UDim2(1, 0, 0, 20), TextScaled: false, TextSize: 17, TextColor3: C.hay, Text: '' });
+    // Your two weapons: click one to step it to the next (K20), or open the full picker below.
+    for (let i = 0; i < 2; i++) {
+      const slot = button(this.respawn, { Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, i === 0 ? -96 : 96, 0, 216), Size: UDim2.fromOffset(184, 40), TextSize: 14 }, C.secondary);
+      new Instance('UITextSizeConstraint', slot).MaxTextSize = 15;
+      slot.Activated.Connect(() => this.stepWeapon(i));
+      this.weaponSlots.push(slot);
+    }
+    // Change loadout while waiting: opens the hero and loadout picker; the new weapons (and any
+    // new animal) are yours from the next spawn.
+    this.loadoutButton = button(this.respawn, { Text: 'CHANGE LOADOUT', AnchorPoint: new Vector2(0, 0), Position: new UDim2(0, 20, 0, 266), Size: UDim2.fromOffset(184, 36), TextSize: 14 }, C.hay);
+    new Instance('UITextSizeConstraint', this.loadoutButton).MaxTextSize = 15;
+    this.loadoutButton.Activated.Connect(() => this.onLoadout());
+    this.spawnButton = button(this.respawn, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 266), Size: UDim2.fromOffset(184, 36), TextSize: 14 }, C.secondary);
+    new Instance('UITextSizeConstraint', this.spawnButton).MaxTextSize = 15;
+    this.spawnButton.Activated.Connect(() => {
+      const pick = player.GetAttribute('SpawnPick') === 'team' ? 'safe' : 'team';
+      remote('SpawnPick').FireServer(pick);
+      this.spawnButton.Text = pick === 'team' ? 'BACK: NEAR MY TEAM' : 'BACK: AWAY FROM FIGHTS';
     });
+    this.respawnKeys = body(this.respawn, { Position: UDim2.fromOffset(24, 316), Size: new UDim2(1, -40, 0, 22), TextColor3: C.hay });
 
     remote('Announce').OnClientEvent.Connect((kind: unknown, ...args: unknown[]) => {
       if (kind === 'ko') {
@@ -167,6 +197,27 @@ export class News {
       if (victim === player.UserId && attacker !== player.UserId && typeIs(attacker, 'number') && kind !== 'heal' && typeIs(damage, 'number'))
         this.hurtFrom(attacker, damage);
     });
+  }
+
+  /** Step one weapon slot to the next weapon (not the other slot's), and send it when the clicking stops. */
+  private stepWeapon(i: number): void {
+    const other = this.loadout[1 - i];
+    let at = WEAPON_IDS.indexOf(this.loadout[i]);
+    for (let n = 0; n < WEAPON_IDS.size(); n++) {
+      at = (at + 1) % WEAPON_IDS.size();
+      if (WEAPON_IDS[at] !== other) break;
+    }
+    this.loadout[i] = WEAPON_IDS[at];
+    this.showWeapons();
+    popIn(this.weaponSlots[i]);
+    const stamp = ++this.loadoutSendAt;
+    task.delay(0.6, () => {
+      if (stamp === this.loadoutSendAt) remote('Loadout').FireServer(this.loadout[0], this.loadout[1]);
+    });
+  }
+
+  private showWeapons(): void {
+    this.weaponSlots.forEach((b, i) => (b.Text = `${WEAPONS[this.loadout[i]].displayName.upper()}`));
   }
 
   private choose(id: AnimalId): void {
@@ -262,7 +313,14 @@ export class News {
 
   /** "Gravy got you with the Corn Popper from 40 studs, 12 health left" (UX audit K5). */
   private whyFell(attacker: number, weapon: unknown): string | undefined {
-    if (attacker < 0 || attacker === player.UserId) return undefined;
+    // Knocked out with no one to blame: say what did it (UX audit K14).
+    if (attacker < 0 || attacker === player.UserId) {
+      const how = player.GetAttribute('FellHow');
+      if (how === 'self') return 'Your own blast got you. Splash weapons hurt you too up close.';
+      if (how === 'fall') return 'You fell off the farm. Jet back up before the tank runs dry.';
+      if (how === 'storm') return 'The twister got you. Stay inside the circle.';
+      return undefined;
+    }
     const who = fighterById(attacker);
     const them = who?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     const me = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
@@ -406,12 +464,19 @@ export class News {
     const show = !ctx.alive && ctx.phase === 'live' && left > -0.5 && ctx.mode !== undefined && ctx.mode.respawnSeconds >= 0;
     if (show && !this.wasDead) {
       // Why you lost the fight, when we know; a tip otherwise.
-      this.respawnTip.Text = this.lastFall ?? TIPS[math.random(0, TIPS.size() - 1)];
+      // The knockout news can arrive just after the screen: ask again for a moment.
+      this.respawnTip.Text = this.lastFall ?? this.whyFell(-1, undefined) ?? respawnTip();
       this.lastFall = undefined;
+      const raw = player.GetAttribute('Loadout');
+      const parts = typeIs(raw, 'string') ? raw.split(',').filter((p): p is WeaponId => isWeaponId(p)) : [];
+      this.loadout = parts.size() === 2 ? parts : [...DEFAULT_LOADOUT];
+      this.showWeapons();
+      this.spawnButton.Text = player.GetAttribute('SpawnPick') === 'team' ? 'BACK: NEAR MY TEAM' : 'BACK: AWAY FROM FIGHTS';
+      this.spawnButton.Visible = typeIs(player.GetAttribute('Team'), 'number') && (player.GetAttribute('Team') as number) >= 0;
       // Keys only where there are keys: a phone gets the buttons alone (UI audit D37).
       const phone = isPhone();
       this.loadoutButton.Text = !phone && (UserInputService.KeyboardEnabled || usingPad()) ? `CHANGE LOADOUT  (${keyLabel('hero')})` : 'CHANGE LOADOUT';
-      this.respawnKeys.Text = !phone && UserInputService.MouseEnabled ? `${keyLabel('locker')}: Locker  ·  1, 2, 3: animal` : '';
+      this.respawnKeys.Text = !phone && UserInputService.MouseEnabled ? `${keyLabel('locker')}: Locker  ·  click an animal to swap` : '';
       this.respawnFrom = math.max(left, 0.1);
       slideIn(this.respawn, 'left');
     }
@@ -422,6 +487,8 @@ export class News {
       this.respawnCount.Text = left > 0 ? `${math.ceil(left)}` : 'GO!';
       this.respawnFill.Size = UDim2.fromScale(math.clamp(left / this.respawnFrom, 0, 1), 1);
       const chosen = player.GetAttribute('Animal');
+      const def = ANIMAL_IDS.find((a) => a === chosen);
+      this.backAs.Text = def ? `COMING BACK AS ${ANIMALS[def].displayName.upper()}` : '';
       for (const [id, icon] of this.swaps) {
         const on = id === chosen;
         (icon.FindFirstChildOfClass('UIStroke') as UIStroke).Color = on ? C.hay : C.dark;

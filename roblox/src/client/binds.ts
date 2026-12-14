@@ -86,10 +86,11 @@ export function setHeld(action: BindAction, on: boolean): void {
 export function keyLabel(action: BindAction): string {
   if (usingPad()) {
     const b = playerSettings().pad[action];
-    if (b !== undefined) return padName(b);
+    if (b !== undefined && b !== '') return padName(b);
   }
   const name = playerSettings().keys[action];
-  const pretty: Record<string, string> = { LeftShift: 'Shift', RightShift: 'Shift', Space: 'Space', LeftControl: 'Ctrl', LeftAlt: 'Alt' };
+  // Alt is Option on a Mac (UX audit M14).
+  const pretty: Record<string, string> = { LeftShift: 'Shift', RightShift: 'Shift', Space: 'Space', LeftControl: 'Ctrl', LeftAlt: 'Alt/Option', RightAlt: 'Alt/Option' };
   return pretty[name] ?? name;
 }
 

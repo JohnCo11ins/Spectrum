@@ -76,6 +76,8 @@ class Controller {
   private bodyConns: RBXScriptConnection[] = [];
   /** Jetpack on, when the jet key toggles instead of being held (settings: item 88). */
   private jetLatched = false;
+  private slideLatched = false;
+  private slideSince = 0;
   /** When the jet last made the take-off jump itself (phones). */
   private takeoffAt = -math.huge;
   private airTime = 0;
@@ -89,6 +91,12 @@ class Controller {
     RunService.Stepped.Connect((_, dt) => this.step(dt));
     onAction('view', () => this.setFirstPerson(!this.firstPerson));
     onAction('jet', () => this.jetPressed());
+    // Slide as a toggle (UX audit C6): a press starts it and the next stops it.
+    onAction('slide', () => {
+      if (!playerSettings().slideToggle) return;
+      this.slideLatched = !this.slideLatched;
+      this.slideSince = os.clock();
+    });
     remote('Knockback').OnClientEvent.Connect((v: unknown) => {
       if (!typeIs(v, 'Vector3') || !this.root) return;
       this.setFree(true);
@@ -227,8 +235,13 @@ class Controller {
       if (this.jetFx) this.jetFx.Enabled = false;
       return;
     }
-    const wantSlide = actionDown('slide');
     const grounded = this.grounded();
+    // A toggled slide ends by itself once it has run out of speed on the ground.
+    if (this.slideLatched && grounded && os.clock() - this.slideSince > 0.8) {
+      const vv = root.AssemblyLinearVelocity;
+      if (new Vector3(vv.X, 0, vv.Z).Magnitude < this.def.walkSpeed * 0.6) this.slideLatched = false;
+    }
+    const wantSlide = playerSettings().slideToggle ? this.slideLatched : actionDown('slide');
     if (grounded) {
       this.groundAt = os.clock();
       if (hum.GetState() !== Enum.HumanoidStateType.Jumping) this.jumped = false;

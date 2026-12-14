@@ -101,6 +101,8 @@ export const LAYER = {
   /** The match's score box and compass, up in the strip beside Roblox's own buttons. */
   hudTop: 1,
   touch: 2,
+  /** Words for warning sounds (UX audit C7). */
+  captions: 3,
   picker: 5,
   endScreen: 6,
   scoreboard: 8,

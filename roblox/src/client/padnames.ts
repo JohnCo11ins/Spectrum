@@ -10,6 +10,7 @@ const PAD_NAMES: Record<string, string> = {
 };
 /** A short name for a controller button ("A", "LT"): Roblox's own wording for the connected controller when it has one. */
 export function padName(button: string): string {
+  if (button === '') return 'None';
   const k = byName.get(button);
   if (k) {
     const [ok, s] = pcall(() => UserInputService.GetStringForKeyCode(k));

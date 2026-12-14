@@ -3,6 +3,7 @@ import { GRAVITY } from 'shared/movement';
 import { WEAPONS, type WeaponDef } from 'shared/weapons';
 import { pickerStatus } from './pickerStage';
 import { aimRay, weaponStatus } from './weapons';
+import { playerSettings } from './settings';
 
 /**
  * Aiming the Egg Launcher: hold the right mouse button (or L1 on a gamepad) to zoom in a little
@@ -67,13 +68,26 @@ export function startAimArc(): void {
   rim.Parent = folder;
 
   let zoom = 0;
+  // Aim as a toggle (UX audit C6): a press starts it and the next stops it; so do dying and swapping.
+  let latched = false;
+  let latchedFor = weaponStatus.current;
+  const isAimInput = (input: InputObject) =>
+    input.UserInputType === Enum.UserInputType.MouseButton2 || input.KeyCode === Enum.KeyCode.ButtonL2;
+  UserInputService.InputBegan.Connect((input, processed) => {
+    if (processed || !isAimInput(input) || !playerSettings().aimToggle) return;
+    latched = !latched;
+    latchedFor = weaponStatus.current;
+  });
 
   RunService.RenderStepped.Connect((dt) => {
     const cam = Workspace.CurrentCamera;
     const hum = player.Character?.FindFirstChildOfClass('Humanoid');
-    const held =
-      UserInputService.IsMouseButtonPressed(Enum.UserInputType.MouseButton2) ||
-      UserInputService.IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL1);
+    // The left trigger aims, as in most shooters (UX audit C4).
+    if (latched && (hum === undefined || hum.Health <= 0 || latchedFor !== weaponStatus.current)) latched = false;
+    const held = playerSettings().aimToggle
+      ? latched
+      : UserInputService.IsMouseButtonPressed(Enum.UserInputType.MouseButton2) ||
+        UserInputService.IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL2);
     const aiming =
       held && !pickerStatus.open && zooms(WEAPONS[weaponStatus.current]) && hum !== undefined && hum.Health > 0;
 

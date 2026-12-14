@@ -1,5 +1,5 @@
 import { onProfile } from '../onboarding';
-import { Players, ReplicatedStorage, RunService, UserInputService } from '@rbxts/services';
+import { Players, ReplicatedStorage, RunService, UserInputService, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import {
   GROUP_ITEM, ITEMS, OUTFITS, PREMIUM_ROAD, RARITY_NAMES, RARITY_ODDS, RARITY_RGB, SACK_XP, SEASON, SLOTS, SLOT_NAMES, defaultItem, item, itemsIn, resetTimes, tierAt,
@@ -20,6 +20,7 @@ import { heroStage, pickerStatus } from '../pickerStage';
 import { seasonRoad } from './season';
 import { lobbyStatus } from './lobby';
 import { C, TYPE, body, button, calmUi, corner, make, onScreen, plate, popIn, screen, setDisabled, setSelected, sign, stroke, ticket, title, tween, LAYER, MOTION } from './style';
+import { COMBAT_AT } from 'shared/recovery';
 import { backdrop, badge, bar, closeButton, emptyState, keepScroll, scrollArea, tabBar, toast, toastHome, tooltip } from './kit';
 import { GROUP_ID, PACKS, PASSES } from 'shared/store';
 import { drawIcon } from './draw';
@@ -795,8 +796,14 @@ export function startLocker(): void {
     if (typeIs(id, 'string')) unbox(rewards, id);
   });
 
-  // The emote key plays what you have in the emote slot.
+  // The emote key plays what you have in the emote slot. Mid-fight it waits, and says so (UX audit M23).
+  let emotedAt = -99;
   onAction('emote', () => {
+    const hit = player.GetAttribute(COMBAT_AT);
+    const fighting = typeIs(hit, 'number') && Workspace.GetServerTimeNow() - hit < 2.5;
+    if (fighting && player.GetAttribute('InLobby') !== true) return toast('NOT MID-FIGHT', 'Emotes leave you open. Try again once the shooting stops.', C.warn);
+    if (os.clock() - emotedAt < 1) return;
+    emotedAt = os.clock();
     const v = player.GetAttribute('Cos_emote');
     remote('Emote').FireServer(typeIs(v, 'string') ? v : defaultItem('emote'));
   });

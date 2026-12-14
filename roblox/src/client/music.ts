@@ -35,6 +35,9 @@ export function startMusic(): void {
   const player = Players.LocalPlayer;
   const lobby = track(LOBBY, 'MusicLobby');
   const tense = track(TENSE, 'MusicTense');
+  // The last minute is a warning as much as music: its own volume (UX audit C20).
+  tense.SoundGroup = group('alert');
+  tense.Parent = group('alert');
   let want: 'lobby' | 'tense' | 'none' = 'none';
   let phase = state.GetAttribute('phase');
   let clock = 0;

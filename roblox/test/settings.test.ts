@@ -10,7 +10,7 @@ describe('player settings', () => {
 
   it('keeps good values and clamps out-of-range ones', () => {
     expect(cleanSettings({ motion: 'off', sensitivity: 9, invertY: true, fov: 200, quality: 'low', colorblind: 'tritanopia', effects: 'reduced' })).toMatchObject({
-      motion: 'off', sensitivity: 3, invertY: true, fov: 90, quality: 'low', colorblind: 'tritanopia', effects: 'reduced',
+      motion: 'off', sensitivity: 3, invertY: true, fov: 110, quality: 'low', colorblind: 'tritanopia', effects: 'reduced',
     });
     expect(cleanSettings({ fov: 72.4, sensitivity: 0.01 })).toMatchObject({ fov: 72, sensitivity: 0.2 });
   });
@@ -44,7 +44,7 @@ describe('player settings', () => {
 
   it('keeps the new control options in range (launch phase 3)', () => {
     expect(cleanSettings({ aimSensitivity: 9, jetToggle: true, autoFire: 'yes', vibration: false })).toMatchObject({
-      aimSensitivity: 1.5, jetToggle: true, autoFire: false, vibration: false,
+      aimSensitivity: 1.5, jetToggle: true, autoFire: true, vibration: false,
     });
     expect(cleanSettings({ aimSensitivity: 0.04 }).aimSensitivity).toBe(0.2);
   });
@@ -54,7 +54,9 @@ describe('player settings', () => {
     // A save from before ping existed, with DPadLeft on reload: ping moves to a free button.
     const older = cleanSettings({ pad: { reload: 'DPadLeft' } }).pad;
     expect(older.ping).not.toBe('DPadLeft');
-    expect(new Set(Object.values(older)).size).toBe(Object.values(older).length);
+    // Every button held by one action at most (Locker and Photo start with none).
+    const held = Object.values(older).filter((v) => v !== '');
+    expect(new Set(held).size).toBe(held.length);
     const keys = cleanSettings({ keys: { reload: 'Z' } }).keys;
     expect(keys.reload).toBe('Z');
     expect(keys.ping).not.toBe('Z');
@@ -77,5 +79,20 @@ describe('player settings', () => {
     expect(cleanSettings(undefined)).toMatchObject({ damageNumbers: true, killFeed: 'all' });
     expect(cleanSettings({ damageNumbers: false, killFeed: 'mine' })).toMatchObject({ damageNumbers: false, killFeed: 'mine' });
     expect(cleanSettings({ damageNumbers: 'no', killFeed: 'nobody' })).toMatchObject({ damageNumbers: true, killFeed: 'all' });
+  });
+
+  it('has the phase 9 controls, with safe values (UX audit C2 to C23)', () => {
+    const d = cleanSettings(undefined);
+    expect(d).toMatchObject({ aimAssist: 'normal', stickCurve: 'standard', aimToggle: false, slideToggle: false, captions: false, crossColor: 'white', crossShape: 'standard', comfortDone: false, killFeed: 'all' });
+    expect(d.pad.slide).toBe('ButtonL1');
+    expect(d.pad.settings).toBe('ButtonR1');
+    expect(cleanSettings({ aimAssist: 'max', deadzone: 2, crossSize: 0, crossColor: 'black', killFeed: 'off', fov: 108, alertVolume: 0.34 })).toMatchObject({
+      aimAssist: 'normal', deadzone: 0.35, crossSize: 0.6, crossColor: 'white', killFeed: 'off', fov: 108, alertVolume: 0.3,
+    });
+    // An old save with slide on the left trigger (now aim) goes back to the bumper.
+    expect(cleanSettings({ pad: { slide: 'ButtonL2' } }).pad.slide).toBe('ButtonL1');
+    // A save that already used the right bumper: Settings takes a free button instead.
+    const busy = cleanSettings({ pad: { reload: 'ButtonR1' } }).pad;
+    expect(busy.settings).not.toBe('ButtonR1');
   });
 });

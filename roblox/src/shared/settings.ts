@@ -12,8 +12,20 @@ export type Effects = 'full' | 'reduced';
 export type UiSize = 'normal' | 'large' | 'larger';
 export const UI_SIZES: UiSize[] = ['normal', 'large', 'larger'];
 export const UI_SIZE_SCALE: Record<UiSize, number> = { normal: 1, large: 1.15, larger: 1.3 };
-/** Which knockouts the feed shows: all of them, your team's, or only ones you were part of. */
-export type KillFeed = 'all' | 'team' | 'mine';
+/** Which knockouts the feed shows: all of them, your team's, only ones you were part of, or none (UX audit C21). */
+export type KillFeed = 'all' | 'team' | 'mine' | 'off';
+/** How much a controller's aim assist helps (UX audit C2). */
+export type AimAssist = 'off' | 'low' | 'normal' | 'strong';
+export const AIM_ASSISTS: AimAssist[] = ['off', 'low', 'normal', 'strong'];
+export const AIM_ASSIST_SCALE: Record<AimAssist, number> = { off: 0, low: 0.5, normal: 1, strong: 1.4 };
+/** How the look stick answers: as it came, finer near the middle, or straight (UX audit C3). */
+export type StickCurve = 'standard' | 'precise' | 'linear';
+export const STICK_CURVES: StickCurve[] = ['standard', 'precise', 'linear'];
+/** Crosshair look (UX audit C8). */
+export type CrossColor = 'white' | 'yellow' | 'green' | 'pink' | 'cyan';
+export const CROSS_COLORS: CrossColor[] = ['white', 'yellow', 'green', 'pink', 'cyan'];
+export type CrossShape = 'standard' | 'dot' | 'plus';
+export const CROSS_SHAPES: CrossShape[] = ['standard', 'dot', 'plus'];
 
 /** Things a key can be bound to. Weapon slots stay on 1 and 2. */
 export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat';
@@ -22,7 +34,7 @@ export const BIND_NAMES: Record<BindAction, string> = {
   jet: 'Jetpack',
   slide: 'Slide',
   reload: 'Reload',
-  cycle: 'Next weapon',
+  cycle: 'Swap weapon (to the last one)',
   view: 'First / third person',
   shoulder: 'Swap shoulder',
   hero: 'Hero and loadout',
@@ -30,7 +42,7 @@ export const BIND_NAMES: Record<BindAction, string> = {
   settings: 'Settings',
   photo: 'Photo mode',
   locker: 'Locker',
-  cursor: 'Mouse pointer (hold)',
+  cursor: 'Mouse pointer (hold; Option on a Mac)',
   ping: 'Ping a spot for your team',
   chat: 'Quick chat',
 };
@@ -52,13 +64,14 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
   chat: 'X',
 };
 /**
- * Default controller buttons, by Enum.KeyCode name (launch phase 3, item 86). Actions with no
- * button here (settings, photo, locker, mouse pointer) are reached from the menus instead.
+ * Default controller buttons, by Enum.KeyCode name (launch phase 3, item 86). Settings has the
+ * right bumper; Locker and Photo can be given a button (UX audit C5). Aiming is the left
+ * trigger, as in most shooters, so slide moved to the left bumper (C4).
  */
-export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote', 'ping', 'chat'];
+export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'settings', 'locker', 'photo'];
 export const DEFAULT_PAD: Record<string, string> = {
   jet: 'ButtonA',
-  slide: 'ButtonL2',
+  slide: 'ButtonL1',
   reload: 'ButtonX',
   cycle: 'ButtonY',
   view: 'ButtonR3',
@@ -67,9 +80,12 @@ export const DEFAULT_PAD: Record<string, string> = {
   emote: 'DPadDown',
   ping: 'DPadLeft',
   chat: 'DPadRight',
+  settings: 'ButtonR1',
+  locker: '',
+  photo: '',
 };
-/** Buttons a controller action can move to. Right trigger fires, left bumper aims, B and Start belong to menus. */
-export const PAD_BUTTONS = ['ButtonA', 'ButtonX', 'ButtonY', 'ButtonL2', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
+/** Buttons a controller action can move to. Right trigger fires, left trigger aims, B and Start belong to menus. */
+export const PAD_BUTTONS = ['ButtonA', 'ButtonX', 'ButtonY', 'ButtonL1', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
 
 /** Touch buttons a player can move and resize (launch phase 3, item 99). */
 export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero'] as const;
@@ -133,6 +149,27 @@ export interface PlayerSettings {
   /** The lobby's last playlist pick and AI level, kept between visits (UX audit L2). '' for none. */
   playlist: string;
   aiSkill: string;
+  /** Controller aim assist strength, look stick dead zone (0.05 to 0.35) and response (UX audit C2, C3). */
+  aimAssist: AimAssist;
+  deadzone: number;
+  stickCurve: StickCurve;
+  /** Aim and slide toggle on a press instead of being held (C6). */
+  aimToggle: boolean;
+  slideToggle: boolean;
+  /** Words on screen for warnings you'd otherwise only hear (C7). */
+  captions: boolean;
+  /** Crosshair colour, shape and size (C8). */
+  crossColor: CrossColor;
+  crossShape: CrossShape;
+  crossSize: number;
+  /** The match-start sting, last minute and sudden-death music, apart from the lobby tune (C20). */
+  alertVolume: number;
+  /** Phones: tilt the phone to fine-tune aim (C13). */
+  gyroAim: boolean;
+  /** Frames a second and ping in a corner (C16). */
+  showStats: boolean;
+  /** The first-time comfort check has been answered (C23). */
+  comfortDone: boolean;
 }
 
 export const DEFAULT_SETTINGS: PlayerSettings = {
@@ -150,7 +187,8 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   musicVolume: 0.5,
   aimSensitivity: 0.7,
   jetToggle: false,
-  autoFire: false,
+  // On for phones: aiming and tapping fire at once is the hardest thing there (UX audit C12).
+  autoFire: true,
   vibration: true,
   damageNumbers: true,
   killFeed: 'all',
@@ -160,9 +198,24 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   calmMenus: false,
   playlist: '',
   aiSkill: '',
+  aimAssist: 'normal',
+  deadzone: 0.1,
+  stickCurve: 'standard',
+  aimToggle: false,
+  slideToggle: false,
+  captions: false,
+  crossColor: 'white',
+  crossShape: 'standard',
+  crossSize: 1,
+  alertVolume: 0.6,
+  gyroAim: false,
+  showStats: false,
+  comfortDone: false,
 };
 
-export const FOV_RANGE: [number, number] = [60, 90];
+export const FOV_RANGE: [number, number] = [60, 110];
+export const DEADZONE_RANGE: [number, number] = [0.05, 0.35];
+export const CROSS_SIZE_RANGE: [number, number] = [0.6, 1.8];
 export const SENSITIVITY_RANGE: [number, number] = [0.2, 3];
 export const AIM_SENSITIVITY_RANGE: [number, number] = [0.2, 1.5];
 export const TOUCH_SIZE_RANGE: [number, number] = [0.6, 1.6];
@@ -189,16 +242,24 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   out.quality = oneOf(r.quality, ['auto', 'low', 'medium', 'high'] as Quality[]) ?? out.quality;
   out.colorblind = oneOf(r.colorblind, ['standard', 'deuteranopia', 'protanopia', 'tritanopia'] as Colorblind[]) ?? out.colorblind;
   out.effects = oneOf(r.effects, ['full', 'reduced'] as Effects[]) ?? out.effects;
-  for (const k of ['effectsVolume', 'interfaceVolume', 'ambienceVolume', 'musicVolume'] as const) {
+  for (const k of ['effectsVolume', 'interfaceVolume', 'ambienceVolume', 'musicVolume', 'alertVolume'] as const) {
     const v = r[k];
     // Whole tenths, so the menu's steps land exactly.
     if (typeIs(v, 'number') && v === v) out[k] = math.clamp(math.floor(v * 10 + 0.5) / 10, 0, 1);
   }
   if (typeIs(r.aimSensitivity, 'number') && r.aimSensitivity === r.aimSensitivity)
     out.aimSensitivity = math.clamp(math.floor(r.aimSensitivity * 10 + 0.5) / 10, AIM_SENSITIVITY_RANGE[0], AIM_SENSITIVITY_RANGE[1]);
-  out.killFeed = oneOf(r.killFeed, ['all', 'team', 'mine'] as KillFeed[]) ?? out.killFeed;
+  out.killFeed = oneOf(r.killFeed, ['all', 'team', 'mine', 'off'] as KillFeed[]) ?? out.killFeed;
   out.uiSize = oneOf(r.uiSize, UI_SIZES) ?? out.uiSize;
-  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'calmMenus'] as const) {
+  out.aimAssist = oneOf(r.aimAssist, AIM_ASSISTS) ?? out.aimAssist;
+  out.stickCurve = oneOf(r.stickCurve, STICK_CURVES) ?? out.stickCurve;
+  out.crossColor = oneOf(r.crossColor, CROSS_COLORS) ?? out.crossColor;
+  out.crossShape = oneOf(r.crossShape, CROSS_SHAPES) ?? out.crossShape;
+  if (typeIs(r.deadzone, 'number') && r.deadzone === r.deadzone)
+    out.deadzone = math.clamp(math.floor(r.deadzone * 100 + 0.5) / 100, DEADZONE_RANGE[0], DEADZONE_RANGE[1]);
+  if (typeIs(r.crossSize, 'number') && r.crossSize === r.crossSize)
+    out.crossSize = math.clamp(math.floor(r.crossSize * 10 + 0.5) / 10, CROSS_SIZE_RANGE[0], CROSS_SIZE_RANGE[1]);
+  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone'] as const) {
     const v = r[k];
     if (typeIs(v, 'boolean')) out[k] = v;
   }
@@ -209,15 +270,16 @@ export function cleanSettings(raw: unknown): PlayerSettings {
     const used = new Set<string>();
     for (const a of PAD_ACTIONS) {
       const b = pad[a];
-      if (typeIs(b, 'string') && PAD_BUTTONS.includes(b) && !used.has(b)) out.pad[a] = b;
+      if (typeIs(b, 'string') && (PAD_BUTTONS.includes(b) || b === '') && !used.has(b)) out.pad[a] = b;
       // An action added since this was saved, whose default the player gave to something else:
       // it takes a free button instead (ping and quick chat, launch phase 8).
       else if (b === undefined && used.has(out.pad[a])) out.pad[a] = PAD_BUTTONS.find((x) => !used.has(x)) ?? out.pad[a];
-      used.add(out.pad[a]);
+      if (out.pad[a] !== '') used.add(out.pad[a]);
     }
-    // Two actions left on one button: both back to their defaults.
+    // Two actions left on one button: both back to their defaults. (No button at all is fine.)
     const seen = new Map<string, string>();
     for (const a of PAD_ACTIONS) {
+      if (out.pad[a] === '') continue;
       const other = seen.get(out.pad[a]);
       if (other !== undefined) {
         out.pad[a] = DEFAULT_PAD[a];

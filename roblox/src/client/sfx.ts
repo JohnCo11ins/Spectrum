@@ -3,6 +3,7 @@ import { remote, matchState } from 'shared/net';
 import type { AnimalId } from 'shared/animals';
 import { Loop, allSoundIds, play, type CueName } from './sound';
 import { playerById } from 'shared/roster';
+import { moveStatus } from './controller';
 
 /**
  * Where the game makes its sounds. Most are sounded where the thing happens (in brackets); the
@@ -252,8 +253,9 @@ function ambience(): void {
     // Wind past your ears as you go fast: jets, slides and long falls.
     const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     const v = root ? root.AssemblyLinearVelocity.Magnitude : 0;
-    const k = math.clamp((v - 35) / 70, 0, 1);
-    speed.set(k, dt, 0.8 + k * 0.5);
+    // A long slide is louder and comes in sooner, so its pay-off is felt (UX audit M19).
+    const k = moveStatus.sliding ? math.clamp((v - 25) / 55, 0, 1) * 1.3 : math.clamp((v - 35) / 70, 0, 1);
+    speed.set(k, dt, 0.8 + math.min(k, 1) * 0.5);
 
     // Water runs only while near enough to hear (iced over in winter).
     const cam = Workspace.CurrentCamera?.CFrame.Position;

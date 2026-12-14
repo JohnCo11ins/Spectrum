@@ -172,7 +172,7 @@ export class Vitals {
     const plus = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(-20, 4), Size: UDim2.fromOffset(16, 16) }, this.healMark);
     make('Frame', { BackgroundColor3: C.light, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(16, 5) }, plus);
     make('Frame', { BackgroundColor3: C.light, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(5, 16) }, plus);
-    title(this.healMark, { Text: 'HEALING', AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 24), TextScaled: false, TextSize: TYPE.small, TextColor3: C.light, TextStrokeTransparency: 1 });
+    title(this.healMark, { Name: 'Words', Text: 'HEALING', AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 24), TextScaled: false, TextSize: TYPE.small, TextColor3: C.light, TextStrokeTransparency: 1 });
 
     // Spawn shield (UX audit M4): how long it lasts, and that firing ends it, where healing shows.
     this.shieldMark = title(this.root, {
@@ -291,12 +291,17 @@ export class Vitals {
     const at = Players.LocalPlayer.GetAttribute(COMBAT_AT);
     const idle = typeIs(at, 'number') ? Workspace.GetServerTimeNow() - at : math.huge;
     const healing = hp > 0 && hp < 1 && idle >= RECOVER_DELAY;
+    // Hurt and out of the fight: a count to when healing starts, so you know when it's safe (UX audit M11).
+    const soon = hp > 0 && hp < 1 && idle >= 1.5 && idle < RECOVER_DELAY;
     const shield = ctx.character?.GetAttribute(SHIELD_ATTR);
     const shieldLeft = typeIs(shield, 'number') ? shield - Workspace.GetServerTimeNow() : 0;
     this.shieldMark.Visible = shieldLeft > 0 && hp > 0;
     if (this.shieldMark.Visible) this.shieldMark.Text = `SHIELD ${string.format('%.1f', shieldLeft)}s  ·  FIRING ENDS IT`;
-    this.healMark.Visible = healing && !this.shieldMark.Visible;
+    this.healMark.Visible = (healing || soon) && !this.shieldMark.Visible;
+    (this.healMark.FindFirstChild('Words') as TextLabel).Text = healing ? 'HEALING' : `HEALING IN ${math.ceil(RECOVER_DELAY - idle)}`;
+    this.healMark.BackgroundColor3 = healing ? C.good : C.good.Lerp(C.dark, 0.45);
     if (healing) this.healMark.BackgroundTransparency = ((math.sin(os.clock() * 5) + 1) / 2) * 0.3;
+    else this.healMark.BackgroundTransparency = 0.1;
     this.hpText.TextColor3 = low ? C.bad.Lerp(C.light, beat * 0.4) : C.light;
     // Low health says so in more than colour (UI audit D13): the number thumps with a heartbeat you can hear.
     const alive = ctx.alive && hp > 0;

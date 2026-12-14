@@ -16,7 +16,8 @@ import { Debris, SoundService, TweenService, Workspace } from '@rbxts/services';
  * end far away, the way a far bang sounds dull; ones too far to hear aren't played at all.
  */
 
-export type Bus = 'sfx' | 'ui' | 'amb' | 'music';
+/** 'alert' is the match-start sting, last-minute and sudden-death music, kept apart from the lobby tune (UX audit C20). */
+export type Bus = 'sfx' | 'ui' | 'amb' | 'music' | 'alert';
 
 export interface Cue {
   /** Takes: audio asset ids. */
@@ -143,7 +144,9 @@ export const CUES = C({
   clockTick: { ids: [15675032796], vol: 0.4, pitch: [1.25, 1.25], bus: 'ui' },
   // Music (launch phase 7, item 138): a short country flourish as a match starts. Roblox's
   // licensed music library (APMOfficial on the Creator Store), like the tracks in client/music.ts.
-  matchSting: { ids: [9045132691], vol: 0.6, bus: 'music' },
+  matchSting: { ids: [9045132691], vol: 0.6, bus: 'alert' },
+  // The magazine running low (UX audit M7).
+  lowAmmo: { ids: [9117060347], vol: 0.3, pitch: [1.45, 1.45], bus: 'ui', gap: 0.6 },
   // The jetpack nearly empty while thrusting (item 142): a quick high beep.
   fuelLow: { ids: [9117060347], vol: 0.35, pitch: [1.7, 1.7], bus: 'ui', gap: 0.45 },
   win: { ids: [9114898444, 9114898328], vol: 0.75, bus: 'ui', with: ['cheer'] },
@@ -226,7 +229,7 @@ export function group(bus: Bus): SoundGroup {
   let g = groups.get(bus);
   if (g) return g;
   g = new Instance('SoundGroup');
-  g.Name = bus === 'sfx' ? 'CluckEffects' : bus === 'ui' ? 'CluckInterface' : bus === 'music' ? 'CluckMusic' : 'CluckAmbience';
+  g.Name = bus === 'sfx' ? 'CluckEffects' : bus === 'ui' ? 'CluckInterface' : bus === 'music' ? 'CluckMusic' : bus === 'alert' ? 'CluckAlerts' : 'CluckAmbience';
   g.Volume = 1;
   if (bus === 'sfx') {
     // Glue: big bangs press the rest down a touch instead of clipping over it.
@@ -303,6 +306,30 @@ export interface PlayOpts {
   pitch?: number;
 }
 
+/**
+ * Words for the sounds that warn of something (UX audit C7), shown by ui/captions.ts when the
+ * player turns captions on, so a deaf or muted player gets the same warning.
+ */
+export const CAPTIONS: Partial<Record<string, string>> = {
+  twister: 'Twister roaring',
+  seekerWarn: 'Homing shot chasing you',
+  lockOn: 'Locked on',
+  finalCircle: 'Final circle closing',
+  eggTaken: 'Egg taken',
+  hillMoves: 'Haystack moving',
+  matchSting: 'Match started',
+  go: 'Go!',
+  clockTick: 'Time running out',
+  fuelLow: 'Jetpack fuel low',
+  lowAmmo: 'Ammo low',
+  thunder: 'Thunder',
+  boomBig: 'Big explosion',
+  boomPumpkin: 'Explosion',
+  hurt: 'You were hit',
+};
+/** Set by ui/captions.ts: shown for each captioned cue, with where it came from if placed. */
+export const captionHook: { fn?: (text: string, at?: Vector3) => void } = {};
+
 /** Sound a cue once. Returns the Sound, or undefined if it was skipped (too far, too soon). */
 export function play(name: CueName, opts: PlayOpts = {}): Sound | undefined {
   const cue: Cue = CUES[name];
@@ -315,6 +342,8 @@ export function play(name: CueName, opts: PlayOpts = {}): Sound | undefined {
     if (ear && ear.sub(where).Magnitude > (cue.range ?? 180)) return undefined;
   }
   last.set(name, now);
+  const words = CAPTIONS[name];
+  if (words !== undefined && captionHook.fn) captionHook.fn(words, where);
   const s = soundFor(name, cue, opts.vol ?? 1, opts.pitch);
   // Far bangs sound dull: the air takes the top off.
   const ear = listener();

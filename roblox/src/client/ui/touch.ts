@@ -83,10 +83,15 @@ export function startTouch(): void {
   let draft: Partial<Record<TouchButton, TouchPlace>> = {};
   let selected: TouchButton | undefined;
 
+  // Small phones: the buttons a size smaller by default, so they cover less of the fight (UX audit C14).
+  const compact = () => {
+    const cam = Workspace.CurrentCamera;
+    return cam !== undefined && cam.ViewportSize.Y < 400 ? 0.85 : 1;
+  };
   const place = (spec: Spec, at?: TouchPlace) => {
     const b = buttons.get(spec.id)!;
     b.Position = at ? UDim2.fromScale(at.x, at.y) : spec.at;
-    const size = spec.size * (at?.size ?? 1);
+    const size = spec.size * (at?.size ?? compact());
     b.Size = UDim2.fromOffset(size, size);
   };
   const layout = (touch: Partial<Record<TouchButton, TouchPlace>>) => {
@@ -169,10 +174,10 @@ export function startTouch(): void {
 
 
   // The editor's bar: bigger, smaller, reset and done.
-  const bar = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 70), Size: UDim2.fromOffset(620, 64), Visible: false }, canvas);
+  const bar = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 70), Size: UDim2.fromOffset(820, 64), Visible: false }, canvas);
   make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 10), HorizontalAlignment: Enum.HorizontalAlignment.Center }, bar);
   const tool = (text: string, color: Color3, fn: () => void) => {
-    const t = button(bar, { Text: text, Size: UDim2.fromOffset(140, 64) }, color);
+    const t = button(bar, { Text: text, Size: UDim2.fromOffset(124, 64) }, color);
     t.Activated.Connect(fn);
   };
   const resize = (k: number) => {
@@ -193,6 +198,22 @@ export function startTouch(): void {
   };
   tool('BIGGER', C.cream, () => resize(1.15));
   tool('SMALLER', C.cream, () => resize(1 / 1.15));
+  // Presets (UX audit C11, C14): FIRE on the left for the left thumb, and every button smaller.
+  tool('LEFT FIRE', C.cream, () => {
+    const spec = SPECS.find((s) => s.id === 'fire')!;
+    draft.fire = { x: 0.1, y: 0.42, size: draft.fire?.size ?? 0.9 };
+    place(spec, draft.fire);
+  });
+  tool('COMPACT', C.cream, () => {
+    const abs = canvas.AbsoluteSize;
+    for (const spec of SPECS) {
+      const b = buttons.get(spec.id)!;
+      const centre = b.AbsolutePosition.add(b.AbsoluteSize.div(2)).sub(canvas.AbsolutePosition);
+      const cur = draft[spec.id];
+      draft[spec.id] = { x: cur?.x ?? centre.X / math.max(1, abs.X), y: cur?.y ?? centre.Y / math.max(1, abs.Y), size: TOUCH_SIZE_RANGE[0] + 0.15 };
+      place(spec, draft[spec.id]);
+    }
+  });
   // Can't be undone, so ask first (UI audit B9).
   tool('RESET', C.cream, () =>
     confirm('PUT EVERY BUTTON BACK?', 'Every touch button returns to where the game put it, at its first size.', 'RESET', () => {

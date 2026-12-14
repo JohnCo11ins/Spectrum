@@ -57,6 +57,7 @@ export const REMOTES = [
   'Reroll',
   'Outfit',
   'FriendJump',
+  'SpawnPick',
   'Unboxed',
   'Reward',
   'Emote',

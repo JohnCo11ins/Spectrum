@@ -8,6 +8,7 @@ import { C, button } from './ui/style';
 import { backToLobby } from './ui/menus';
 import { openReport } from './ops';
 import { usingPad } from './binds';
+import { playerSettings } from './settings';
 
 /** Spectating with a view that wants the mouse pointer out, for its lobby button (hud.ts reads it). */
 export const spectateStatus = { pointer: false };
@@ -200,6 +201,10 @@ export function startKillCam(): void {
   // Report the animal you're watching (UX audit K19): real players only.
   const report = button(band, { Text: 'REPORT', Position: UDim2.fromOffset(224, 16), Size: UDim2.fromOffset(110, 38), Visible: false }, C.secondary);
   new Instance('UITextSizeConstraint', report).MaxTextSize = 18;
+  // The views as a button, not only a key in small print (UX audit K10).
+  const viewButton = button(band, { Text: 'CHANGE VIEW (F)', Position: new UDim2(1, -244, 0, 16), Size: UDim2.fromOffset(220, 38), Visible: false }, C.secondary);
+  new Instance('UITextSizeConstraint', viewButton).MaxTextSize = 18;
+  viewButton.Activated.Connect(() => nextView());
   report.Activated.Connect(() => {
     if (watching && watching.GetAttribute('AI') !== true && watching !== player) openReport(watching);
   });
@@ -328,6 +333,10 @@ export function startKillCam(): void {
   };
 
   /** Point the camera for the chosen spectator view. */
+  const nextView = () => {
+    view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.size()];
+    applyView();
+  };
   const applyView = () => {
     const cam = Workspace.CurrentCamera;
     if (!cam) return;
@@ -456,6 +465,13 @@ export function startKillCam(): void {
       const around = CFrame.Angles(0, math.rad(-30 + t * 14), 0).VectorToWorldSpace(face);
       const focus = root.Position.add(new Vector3(0, height * 0.12, 0));
       const want = CFrame.lookAt(focus.add(around.mul(height * 1.25 + 3)).add(new Vector3(0, height * 0.1, 0)), focus);
+      // Reduced motion: a cut to a still close-up, no swoop or circling (UX audit C22).
+      const calm = playerSettings().motion !== 'full';
+      if (calm) {
+        const still = CFrame.Angles(0, math.rad(-30), 0).VectorToWorldSpace(face);
+        cam.CFrame = CFrame.lookAt(focus.add(still.mul(height * 1.25 + 3)).add(new Vector3(0, height * 0.1, 0)), focus);
+        return;
+      }
       const k = math.clamp(t / SWOOP_SECONDS, 0, 1);
       const ease = 1 - (1 - k) ** 3;
       cam.CFrame = from.Lerp(want, ease);
@@ -542,8 +558,7 @@ export function startKillCam(): void {
     if (mode === 'spectate' && input.KeyCode === Enum.KeyCode.ButtonSelect) return backToLobby();
     if (processed || mode !== 'spectate') return;
     if (input.KeyCode === Enum.KeyCode.F || input.KeyCode === Enum.KeyCode.ButtonY) {
-      view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.size()];
-      applyView();
+      nextView();
       return;
     }
     if (view === 'free') return;
@@ -562,6 +577,8 @@ export function startKillCam(): void {
     // The pointer is out while spectating (for the lobby button), except in free fly, which looks with the mouse.
     spectateStatus.pointer = mode === 'spectate' && view !== 'free' && leave.Visible;
     report.Visible = mode === 'spectate' && view !== 'free' && watching !== undefined && watching.GetAttribute('AI') !== true;
+    viewButton.Visible = mode === 'spectate';
+    if (viewButton.Visible) viewButton.Text = `${VIEW_NAME[VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.size()]]} (${usingPad() ? 'Y' : 'F'})`;
     if (mode === 'spectate' && view !== 'free' && (!watching || !alive(watching.Character))) spectate(true);
   });
 }

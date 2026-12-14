@@ -4,6 +4,7 @@ import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
 import { bodyHit } from './weaponfx';
 import { playerSettings } from './settings';
+import type { CrossColor } from 'shared/settings';
 
 /**
  * Combat feedback on screen: the crosshair, the hitmarker and floating damage numbers.
@@ -23,6 +24,15 @@ const EGG_ORANGE = Color3.fromRGB(255, 170, 40);
 const POP_YELLOW = Color3.fromRGB(255, 232, 120);
 
 const player = Players.LocalPlayer;
+
+/** The crosshair colours a player can pick (UX audit C8). */
+const CROSS_INK: Record<CrossColor, Color3> = {
+  white: INK,
+  yellow: Color3.fromRGB(255, 230, 60),
+  green: Color3.fromRGB(90, 255, 110),
+  pink: Color3.fromRGB(255, 110, 220),
+  cyan: Color3.fromRGB(80, 235, 255),
+};
 
 function frame(parent: Instance, props: Partial<WritableInstanceProperties<Frame>>): Frame {
   const f = new Instance('Frame');
@@ -56,6 +66,9 @@ interface FloatNumber {
   drift: number;
   base: Vector3;
   scale: number;
+  /** Whose hit it was on, and the running total, so quick hits on one animal add up (UX audit M25). */
+  victim: number;
+  total: number;
 }
 
 export class CombatFeedback {
@@ -76,6 +89,10 @@ export class CombatFeedback {
   private readonly fuel: Frame;
   private readonly fuelFill: Frame;
   private fuelShow = 0;
+  private readonly size: UIScale;
+  /** A ring that bursts out on a direct hit, so it reads apart from splash (UX audit M9). */
+  private readonly burst: Frame;
+  private burstT = 1;
 
   constructor(private readonly gui: ScreenGui) {
     // The crosshair and the numbers go in a layer covering the whole view, edge to edge: its
@@ -96,6 +113,14 @@ export class CombatFeedback {
       BackgroundTransparency: 1,
     });
     this.root = root;
+    this.size = new Instance('UIScale');
+    this.size.Parent = root;
+    this.burst = frame(root, { AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(20, 20), BackgroundTransparency: 1, Visible: false });
+    round(this.burst, 0.5);
+    const bs = new Instance('UIStroke');
+    bs.Color = GOLD;
+    bs.Thickness = 2.5;
+    bs.Parent = this.burst;
     // Jet fuel: a short upright bar right of the crosshair, there only while it isn't full.
     this.fuel = frame(root, {
       AnchorPoint: new Vector2(0, 0.5),
@@ -155,12 +180,12 @@ export class CombatFeedback {
       (attacker: unknown, victim: unknown, damage: unknown, kind: unknown, ko: unknown, at: unknown, dtype: unknown) => {
         if (attacker !== player.UserId || victim === player.UserId || !typeIs(damage, 'number')) return;
         if (kind === 'heal') {
-          if (typeIs(at, 'Vector3') && damage > 0) this.float(at, damage, false, false, false, true);
+          if (typeIs(at, 'Vector3') && damage > 0) this.float(at, damage, false, false, false, -1, true);
           return;
         }
         const direct = kind === 'direct';
         this.hit(direct, ko === true);
-        if (typeIs(at, 'Vector3') && damage > 0) this.float(at, damage, direct, ko === true, dtype === 'explosive');
+        if (typeIs(at, 'Vector3') && damage > 0) this.float(at, damage, direct, ko === true, dtype === 'explosive', typeIs(victim, 'number') ? victim : -1);
         // Eggs already burst on the spot; popcorn needs its own pop on the body.
         if (typeIs(at, 'Vector3') && direct && dtype === 'bullet') bodyHit(at);
       },
@@ -172,12 +197,24 @@ export class CombatFeedback {
     this.mark = ko ? 0.45 : 0.22;
     this.markScale = ko ? 1.7 : direct ? 1.25 : 0.85;
     this.markColor = ko ? KO_RED : direct ? GOLD : INK;
+    if (direct && !ko) this.burstT = 0;
   }
 
   /** A damage number popping up where the hit landed. */
-  private float(at: Vector3, damage: number, direct: boolean, ko: boolean, egg: boolean, heal = false): void {
+  private float(at: Vector3, damage: number, direct: boolean, ko: boolean, egg: boolean, victim: number, heal = false): void {
     // Settings can turn them off (launch phase 4, item 75); the hitmarker and its sound stay.
     if (!playerSettings().damageNumbers) return;
+    // Another hit on the same animal while its number is still fresh: add to it (UX audit M25).
+    const fresh = !heal && victim >= 0 ? this.numbers.find((x) => x.victim === victim && x.t < 0.45) : undefined;
+    if (fresh) {
+      fresh.total += damage;
+      fresh.text.Text = ko ? `${fresh.total}  KO!` : `${fresh.total}`;
+      if (ko) fresh.text.TextColor3 = KO_RED;
+      fresh.t = 0;
+      fresh.life = ko ? 1.3 : 0.9;
+      fresh.scale = math.min(1.5, fresh.scale + 0.08);
+      return;
+    }
     let n = this.pool.pop();
     if (!n) {
       // Drawn on the screen layer at the hit's projected spot, so it stays crisp at any range.
@@ -190,8 +227,10 @@ export class CombatFeedback {
       text.TextStrokeTransparency = 0;
       text.ZIndex = 5;
       text.Parent = this.layer;
-      n = { text, t: 0, life: 0.9, rise: 0, drift: 0, base: at, scale: 1 };
+      n = { text, t: 0, life: 0.9, rise: 0, drift: 0, base: at, scale: 1, victim: -1, total: 0 };
     }
+    n.victim = heal ? -1 : victim;
+    n.total = damage;
     n.text.Text = heal ? `+${damage}` : ko ? `${damage}  KO!` : `${damage}`;
     n.text.TextColor3 = heal ? Color3.fromRGB(120, 230, 110) : ko ? KO_RED : egg ? EGG_ORANGE : POP_YELLOW;
     n.scale = ko ? 1.3 : direct ? 1.1 : 0.8;
@@ -227,6 +266,17 @@ export class CombatFeedback {
         ? Color3.fromRGB(240, 120, 50)
         : Color3.fromRGB(255, 196, 64);
     this.layer.Enabled = this.gui.Enabled;
+    // The player's crosshair: colour, shape and size (UX audit C8).
+    const s = playerSettings();
+    const ink = CROSS_INK[s.crossColor];
+    this.size.Scale = s.crossSize;
+    this.burstT = math.min(1, this.burstT + dt * 3.5);
+    this.burst.Visible = this.burstT < 1;
+    if (this.burst.Visible) {
+      const r = 18 + this.burstT * 34;
+      this.burst.Size = UDim2.fromOffset(r, r);
+      (this.burst.FindFirstChildOfClass('UIStroke') as UIStroke).Transparency = this.burstT;
+    }
     const def = WEAPONS[weapon];
     // Lobbed and exploding shots get the ring; everything else the spread ticks.
     const egg = def.mode === 'projectile' && def.splashRadius > 0;
@@ -235,16 +285,21 @@ export class CombatFeedback {
     const pxPerDeg = cam ? cam.ViewportSize.Y / cam.FieldOfView : 10;
     const move = math.clamp((moveStatus.speed - 4) / 40, 0, 1);
     this.kick = math.max(0, this.kick - dt * (egg ? 4 : 5));
-    this.ring.Visible = egg;
+    this.ring.Visible = egg && s.crossShape === 'standard';
+    (this.ring.FindFirstChildOfClass('UIStroke') as UIStroke).Color = ink;
     const ringSize = 26 + this.kick * 10 + move * 6;
     this.ring.Size = new UDim2(0, ringSize, 0, ringSize);
     // The Corn Popper keeps the gap it was tuned with; wider weapons show their real cone.
     const spread = weapon === 'CornPopper' ? def.spread : def.spread / 2;
     const gap = spread * pxPerDeg + 4 + move * 10 + this.kick * 10;
     const offsets = [new Vector2(0, -gap), new Vector2(gap, 0), new Vector2(0, gap), new Vector2(-gap, 0)];
+    // Plus: the ticks close in round the dot, fixed. Dot: the dot alone.
+    const plus = s.crossShape === 'plus';
     this.ticks.forEach((t, i) => {
-      t.Visible = !egg;
-      t.Position = UDim2.fromOffset(offsets[i].X, offsets[i].Y);
+      t.Visible = plus || (!egg && s.crossShape === 'standard');
+      const o = plus ? offsets[i].Unit.mul(7) : offsets[i];
+      t.Position = UDim2.fromOffset(o.X, o.Y);
+      t.BackgroundColor3 = ink;
     });
 
     // Hitmarker: grows out a touch and fades.
@@ -262,7 +317,7 @@ export class CombatFeedback {
       const long = math.floor(10 * this.markScale);
       m.Size = vertical ? new UDim2(0, 3, 0, long) : new UDim2(0, long, 0, 3);
     });
-    this.dot.BackgroundColor3 = on ? this.markColor : INK;
+    this.dot.BackgroundColor3 = on ? this.markColor : ink;
 
     // Damage numbers: pop in large, settle, rise and fade.
     for (let i = this.numbers.size() - 1; i >= 0; i--) {

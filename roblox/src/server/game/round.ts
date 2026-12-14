@@ -189,6 +189,10 @@ export class Rounds {
       if (changed && !RunService.IsStudio())
         pcall(() => AnalyticsService.LogCustomEvent(player, 'ModeVote', 1, { [Enum.AnalyticsCustomFieldKeys.CustomField01.Name]: playlist }));
     });
+    // Come back near your team, or the spawn farthest from any fight (UX audit K9).
+    remote('SpawnPick').OnServerEvent.Connect((player, pick) => {
+      if ((pick === 'team' || pick === 'safe') && allow(player, 'SpawnPick', 2, 4)) player.SetAttribute('SpawnPick', pick);
+    });
     remote('ChooseAnimal').OnServerEvent.Connect((player, animal) => {
       if (!allow(player, 'ChooseAnimal', 4, 6)) return;
       for (const id of ANIMAL_IDS) if (id === animal) player.SetAttribute('Animal', id);
@@ -531,20 +535,27 @@ export class Rounds {
       // pushed up to the other's base can't camp the spot their foes come back at (launch
       // phase 5, item 59). Every other animal counts as an enemy in free-for-all.
       const list = this.plan.spawns[team >= 0 ? team : 0];
+      // Near my team (UX audit K9): close to a living teammate, still clear of enemies.
+      const nearTeam = team >= 0 && player.GetAttribute('SpawnPick') === 'team';
       let best = list[0];
-      let bestD = -1;
+      let bestD = -math.huge;
       for (let i = 0; i < 6; i++) {
         const s = this.rng.pick(list);
         let nearest = math.huge;
+        let mate = math.huge;
         for (const other of fighters()) {
-          if (other === player || (team >= 0 && this.teamOf(other) === team)) continue;
+          if (other === player) continue;
           const r = other.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
           const h = other.Character?.FindFirstChildOfClass('Humanoid');
-          if (r && h && h.Health > 0) nearest = math.min(nearest, new Vector2(r.Position.X - s.x, r.Position.Z - s.z).Magnitude);
+          if (!r || !h || h.Health <= 0) continue;
+          const d = new Vector2(r.Position.X - s.x, r.Position.Z - s.z).Magnitude;
+          if (team >= 0 && this.teamOf(other) === team) mate = math.min(mate, d);
+          else nearest = math.min(nearest, d);
         }
-        if (nearest > bestD) {
+        const score = nearTeam ? math.min(nearest, 90) - (mate === math.huge ? 0 : mate * 0.5) : nearest;
+        if (score > bestD) {
           best = s;
-          bestD = nearest;
+          bestD = score;
         }
       }
       spot = best;
@@ -587,6 +598,7 @@ export class Rounds {
     if (player.GetAttribute('InLobby') === true) return;
     const serial = this.roundSerial;
     player.SetAttribute('KnockedOutBy', undefined);
+    player.SetAttribute('FellHow', undefined);
     task.spawn(() => {
       const at = this.spawnSpot(player);
       const real = asPlayer(player);
@@ -612,8 +624,14 @@ export class Rounds {
     if (serial !== this.roundSerial) return;
     const by = player.GetAttribute('LastAttacker');
     const at = player.GetAttribute('LastAttackedAt');
+    // How they went, when no one hit them last (UX audit K14): off the farm, or their own blast.
+    const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const fell = !root || root.Position.Y < Workspace.FallenPartsDestroyHeight + 60;
+    if (fell && player.GetAttribute('FellHow') === undefined) player.SetAttribute('FellHow', 'fall');
+    // A push off the edge takes a while to land: falls keep the credit longer (K15).
+    const window = fell ? CREDIT_SECONDS * 2 : CREDIT_SECONDS;
     const credited =
-      typeIs(by, 'number') && typeIs(at, 'number') && os.clock() - at < CREDIT_SECONDS;
+      typeIs(by, 'number') && typeIs(at, 'number') && os.clock() - at < window && player.GetAttribute('FellHow') !== 'self';
     const attacker = credited ? (by as number) : -1;
     player.SetAttribute('LastAttacker', undefined);
     // For the victim's kill cam.
@@ -848,6 +866,8 @@ export class Rounds {
           ) {
             hum.Health = math.max(0, hum.Health - this.zone.dps);
             inCombat(p);
+            // For the respawn card's "why" (UX audit K14).
+            if (hum.Health <= 0) p.SetAttribute('FellHow', 'storm');
           }
         }
       }

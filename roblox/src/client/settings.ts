@@ -1,4 +1,4 @@
-import { Players, UserInputService } from '@rbxts/services';
+import { GuiService, Players, UserInputService } from '@rbxts/services';
 import { TEAM_COLORS, matchState, remote } from 'shared/net';
 import {
   BIND_ACTIONS,
@@ -24,6 +24,12 @@ import {
   type Quality,
   UI_SIZES,
   UI_SIZE_SCALE,
+  AIM_ASSISTS,
+  STICK_CURVES,
+  CROSS_COLORS,
+  CROSS_SHAPES,
+  CROSS_SIZE_RANGE,
+  DEADZONE_RANGE,
 } from 'shared/settings';
 import { setEffectsChoice } from './fxbudget';
 import { FEEDBACK_MAX, type FeedbackKind } from 'shared/feedback';
@@ -94,7 +100,7 @@ function howToPlay(parent: Instance): void {
     { name: 'SLIDE', line: `${k.slide} slides, fast downhill.`, picture: icon('slide') },
     { name: 'SWITCH WEAPON', line: `1 and 2, or ${k.cycle}. Controller: Y.`, picture: icon('swap') },
     { name: 'RELOAD', line: `${k.reload} reloads. Controller: X.`, picture: icon('reload') },
-    { name: 'MOUSE POINTER', line: `Hold ${k.cursor} to use the menus mid-match.`, picture: cap(k.cursor) },
+    { name: 'MOUSE POINTER', line: `Hold ${k.cursor}${k.cursor === 'Alt' ? ' (Option on a Mac)' : ''} to use the menus mid-match.`, picture: cap(k.cursor) },
     { name: 'PING', line: `${k.ping} marks a spot for your team.`, picture: cap(k.ping) },
   ]);
   head('STAYING UP');
@@ -108,7 +114,7 @@ function howToPlay(parent: Instance): void {
   cards(MODE_IDS.map((id) => ({ name: MODES[id].name.upper(), line: MODES[id].tagline, picture: (f: Frame) => modeIcon(id, 56, f) })));
 }
 
-import { backToLobby, cornerButtons, padTabs, settingsStatus } from './ui/menus';
+import { backToLobby, cornerButtons, lockerStatus, padTabs, settingsStatus } from './ui/menus';
 import { replayCoach } from './onboarding';
 export { settingsStatus };
 let current: PlayerSettings = cleanSettings(undefined);
@@ -140,11 +146,14 @@ function apply(s: PlayerSettings, send: boolean): void {
   UserInputService.MouseDeltaSensitivity = s.sensitivity;
   setEffectsChoice(QUALITY_LEVEL[s.quality], s.effects === 'reduced');
   setColorblind(s.colorblind);
-  setUiPrefs(UI_SIZE_SCALE[s.uiSize], s.calmMenus);
+  // On a TV, read from the sofa: never smaller than Large (UX audit C24).
+  const [tvOk, tv] = pcall(() => GuiService.IsTenFootInterface());
+  setUiPrefs(math.max(UI_SIZE_SCALE[s.uiSize], tvOk && tv === true ? UI_SIZE_SCALE.large : 0), s.calmMenus);
   setBusVolume('sfx', s.effectsVolume);
   setBusVolume('ui', s.interfaceVolume);
   setBusVolume('amb', s.ambienceVolume);
   setBusVolume('music', s.musicVolume);
+  setBusVolume('alert', s.alertVolume);
   // Team colours everywhere on this screen (pennants, outlines, markers) follow the choice.
   TEAM_COLORS[0] = teamColor(0);
   TEAM_COLORS[1] = teamColor(1);
@@ -164,6 +173,8 @@ const NAMES: Record<string, string> = {
   full: 'Full', reduced: 'Reduced', off: 'Off', auto: 'Automatic', low: 'Low', medium: 'Medium', high: 'High',
   standard: 'Standard', deuteranopia: 'Deuteranopia', protanopia: 'Protanopia', tritanopia: 'Tritanopia',
   normal: 'Normal', large: 'Large', larger: 'Larger',
+  strong: 'Strong', precise: 'Precise', linear: 'Straight',
+  white: 'White', yellow: 'Yellow', green: 'Green', pink: 'Pink', cyan: 'Cyan', dot: 'Dot only', plus: 'Plus',
 };
 
 interface Row {
@@ -239,8 +250,17 @@ function feedbackBox(parent: GuiObject, y: number): void {
 
 type Tab = 'Controls' | 'Gameplay' | 'Graphics' | 'Sound' | 'Accessibility' | 'How to play';
 
-const FEED_NAMES: Record<KillFeed, string> = { all: 'Everyone', team: 'My team', mine: 'Only mine' };
-const FEEDS: KillFeed[] = ['all', 'team', 'mine'];
+const FEED_NAMES: Record<KillFeed, string> = { all: 'Everyone', team: 'My team', mine: 'Only mine', off: 'Hidden' };
+const FEEDS: KillFeed[] = ['all', 'team', 'mine', 'off'];
+
+/** What each page's RESET puts back (UX audit C9). Keys have their own reset. */
+const PAGE_FIELDS: Record<string, (keyof PlayerSettings)[]> = {
+  Controls: ['sensitivity', 'invertY', 'fov', 'aimSensitivity', 'jetToggle', 'aimToggle', 'slideToggle', 'vibration', 'autoFire', 'gyroAim', 'aimAssist', 'deadzone', 'stickCurve'],
+  Gameplay: ['damageNumbers', 'killFeed', 'crossColor', 'crossShape', 'crossSize'],
+  Graphics: ['quality', 'effects', 'motion', 'showStats'],
+  Sound: ['effectsVolume', 'interfaceVolume', 'ambienceVolume', 'musicVolume', 'alertVolume'],
+  Accessibility: ['colorblind', 'uiSize', 'calmMenus', 'captions', 'motion'],
+};
 
 /** What kind of device the note came from, for bug reports. */
 function deviceName(): string {
@@ -250,7 +270,11 @@ function deviceName(): string {
 }
 
 export function startSettings(): void {
-  remote('Settings').OnClientEvent.Connect((raw: unknown) => apply(cleanSettings(raw), false));
+  let loaded = false;
+  remote('Settings').OnClientEvent.Connect((raw: unknown) => {
+    loaded = true;
+    apply(cleanSettings(raw), false);
+  });
   remote('Feedback').OnClientEvent.Connect((ok: unknown, message: unknown) => feedbackReply?.(ok === true, typeIs(message, 'string') ? message : ''));
   apply(current, false);
 
@@ -264,9 +288,10 @@ export function startSettings(): void {
   const panel = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(880, 600), Visible: false }, C.hay);
   title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(28, 14), Size: UDim2.fromOffset(300, 36), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
   // The game doesn't stop behind the menu: say so mid-match (UI audit E10).
-  const still = make('Frame', { BackgroundColor3: C.bad, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 18), Size: UDim2.fromOffset(280, 30), Visible: false }, panel);
+  // And that you can still be knocked out while it's open (UX audit C17).
+  const still = make('Frame', { BackgroundColor3: C.bad, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 30, 0, 18), Size: UDim2.fromOffset(380, 30), Visible: false }, panel);
   corner(still, 15);
-  title(still, { Text: 'THE MATCH IS STILL GOING', Size: UDim2.fromScale(1, 1), TextScaled: false, TextSize: 16, TextColor3: C.light });
+  title(still, { Text: 'THE MATCH GOES ON: YOU CAN STILL BE HIT', Size: UDim2.fromScale(1, 1), TextScaled: false, TextSize: 16, TextColor3: C.light });
   backdrop(panel);
   closeButton(panel, { Position: new UDim2(1, -12, 0, 12) }, () => toggle());
   // A way out of the match, back to the lobby menu (UX audit K1). Only shown while you're in one.
@@ -368,7 +393,7 @@ export function startSettings(): void {
     heard.set(bus, os.clock());
     play(cue);
   };
-  const volume = (name: string, info: string, key: 'effectsVolume' | 'interfaceVolume' | 'ambienceVolume' | 'musicVolume', cue: Parameters<typeof play>[0]): Row => ({
+  const volume = (name: string, info: string, key: 'effectsVolume' | 'interfaceVolume' | 'ambienceVolume' | 'musicVolume' | 'alertVolume', cue: Parameters<typeof play>[0]): Row => ({
     name, info, value: () => pct(current[key]),
     step: (d) => set({ [key]: math.clamp(current[key] + d * 0.1, 0, 1) }),
     range: { min: 0, max: 1, step: 0.1, get: () => current[key], set: (v) => { set({ [key]: v }); sample(key, cue); } },
@@ -386,31 +411,52 @@ export function startSettings(): void {
       { name: 'Aiming look speed', info: 'How fast you turn while aiming.', value: () => `${math.floor(current.aimSensitivity * 100 + 0.5)}%`, step: () => {},
         range: { min: AIM_SENSITIVITY_RANGE[0], max: AIM_SENSITIVITY_RANGE[1], step: 0.1, get: () => current.aimSensitivity, set: (v) => set({ aimSensitivity: v }) } },
       { name: 'Jetpack', info: 'Hold to fly, or tap once to start and stop.', value: () => (current.jetToggle ? 'Press to toggle' : 'Hold'), step: () => set({ jetToggle: !current.jetToggle }) },
+      // Toggles for every held action, for players who can't hold a button (UX audit C6).
+      { name: 'Aim', info: 'Hold to aim, or press once to start and stop.', value: () => (current.aimToggle ? 'Press to toggle' : 'Hold'), step: () => set({ aimToggle: !current.aimToggle }) },
+      { name: 'Slide', info: 'Hold to slide, or press once to start and stop.', value: () => (current.slideToggle ? 'Press to toggle' : 'Hold'), step: () => set({ slideToggle: !current.slideToggle }) },
       { name: 'Vibration', info: 'Controller and phone buzz on hits and knockouts.', value: () => (current.vibration ? 'On' : 'Off'), step: () => set({ vibration: !current.vibration }), on: () => current.vibration },
+      // Controllers (UX audit C2, C3).
+      { name: 'Controller aim assist', info: 'How much the aim slows and pulls on an enemy.', value: () => NAMES[current.aimAssist] ?? 'Normal', step: (d) => set({ aimAssist: cycle(AIM_ASSISTS, current.aimAssist, d) }) },
+      { name: 'Look stick dead zone', info: 'Raise it if the view drifts on its own.', value: () => pct(current.deadzone), step: () => {},
+        range: { min: DEADZONE_RANGE[0], max: DEADZONE_RANGE[1], step: 0.01, get: () => current.deadzone, set: (v) => set({ deadzone: v }) } },
+      { name: 'Look stick response', info: 'Precise is finer near the middle. Straight is even.', value: () => NAMES[current.stickCurve], step: (d) => set({ stickCurve: cycle(STICK_CURVES, current.stickCurve, d) }) },
       ...(UserInputService.TouchEnabled || isPhone()
         ? [{ name: 'Touch auto-fire', info: 'Fires by itself while your crosshair is on an enemy.', value: () => (current.autoFire ? 'On' : 'Off'), step: () => set({ autoFire: !current.autoFire }), on: () => current.autoFire }]
+        : []),
+      ...(UserInputService.GyroscopeEnabled
+        ? [{ name: 'Tilt to aim', info: 'Tilt the phone to fine-tune your aim (UX audit C13).', value: () => (current.gyroAim ? 'On' : 'Off'), step: () => set({ gyroAim: !current.gyroAim }), on: () => current.gyroAim }]
         : []),
     ],
     Gameplay: [
       { name: 'Damage numbers', info: 'Numbers float up from animals you hit.', value: () => (current.damageNumbers ? 'On' : 'Off'), step: () => set({ damageNumbers: !current.damageNumbers }), on: () => current.damageNumbers },
-      { name: 'Knockouts in the feed', info: 'Which knockouts show at the top right.', value: () => FEED_NAMES[current.killFeed], step: (d) => set({ killFeed: cycle(FEEDS, current.killFeed, d) }) },
+      { name: 'Knockouts in the feed', info: 'Which knockouts show at the top right, or none.', value: () => FEED_NAMES[current.killFeed], step: (d) => set({ killFeed: cycle(FEEDS, current.killFeed, d) }) },
+      // So it shows on bright farm scenes (UX audit C8).
+      { name: 'Crosshair colour', info: 'Pick one that stands out for you.', value: () => NAMES[current.crossColor], step: (d) => set({ crossColor: cycle(CROSS_COLORS, current.crossColor, d) }) },
+      { name: 'Crosshair shape', info: 'Standard shows each weapon\'s spread.', value: () => NAMES[current.crossShape], step: (d) => set({ crossShape: cycle(CROSS_SHAPES, current.crossShape, d) }) },
+      { name: 'Crosshair size', info: 'How big the crosshair is drawn.', value: () => pct(current.crossSize), step: () => {},
+        range: { min: CROSS_SIZE_RANGE[0], max: CROSS_SIZE_RANGE[1], step: 0.1, get: () => current.crossSize, set: (v) => set({ crossSize: v }) } },
     ],
     Graphics: [
       { name: 'Graphics quality', info: 'Lighting and effects detail. Automatic follows Roblox.', value: () => NAMES[current.quality], step: (d) => set({ quality: cycle(QUALITIES, current.quality, d) }) },
       effectsRow,
       motionRow,
+      // So lag can be seen for what it is (UX audit C16).
+      { name: 'Frame rate and ping', info: 'Small numbers at the foot of the screen.', value: () => (current.showStats ? 'On' : 'Off'), step: () => set({ showStats: !current.showStats }), on: () => current.showStats },
     ],
     Sound: [
       volume('Effects volume', 'Weapons, hits, footsteps and the jetpack.', 'effectsVolume', 'fireEgg'),
       volume('Menus and news volume', 'Buttons, round news and hit sounds.', 'interfaceVolume', 'hitConfirm'),
       volume('Farm and weather volume', 'Animals, birds, wind and rain around the farm.', 'ambienceVolume', 'sheep'),
-      volume('Music volume', 'The lobby tune, the match start and the last minute.', 'musicVolume', 'matchSting'),
+      volume('Music volume', 'The lobby and results tune.', 'musicVolume', 'click'),
+      // The warnings apart from the tune (UX audit C20).
+      volume('Warning music volume', 'The match start, the last minute and sudden death.', 'alertVolume', 'matchSting'),
     ],
     // Its own options rather than a copy of Graphics (UI audit E2).
     Accessibility: [
       { name: 'Colour-blind colours', info: 'Team colours and highlights picked to tell apart.', value: () => NAMES[current.colorblind], step: (d) => set({ colorblind: cycle(BLINDS, current.colorblind, d) }) },
       { name: 'Menu and HUD size', info: 'Draws text, buttons and the HUD bigger.', value: () => NAMES[current.uiSize], step: (d) => set({ uiSize: cycle(UI_SIZES, current.uiSize, d) }) },
       { name: 'Calm menus', info: 'No bobbing, spinning, sliding or confetti in menus.', value: () => (current.calmMenus ? 'On' : 'Off'), step: () => set({ calmMenus: !current.calmMenus }), on: () => current.calmMenus },
+      { name: 'Sound captions', info: 'Warnings you would hear also show as words.', value: () => (current.captions ? 'On' : 'Off'), step: () => set({ captions: !current.captions }), on: () => current.captions },
       motionRow,
     ],
     'How to play': [],
@@ -463,6 +509,38 @@ export function startSettings(): void {
       plus.Activated.Connect(() => r.step(1));
       refreshers.push(() => (shown.Text = r.value()));
       y += step;
+      // The team colours as they'll look, beside the colour-blind choice (UX audit C10).
+      if (r.name === 'Colour-blind colours') {
+        body(body0, { Text: 'Your team and theirs:', TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: 14, Size: UDim2.fromOffset(200, 20), Position: UDim2.fromOffset(0, y - 6), TextColor3: C.muted });
+        for (const t of [0, 1]) {
+          const sw = make('Frame', { BackgroundColor3: teamColor(t), BorderSizePixel: 0, Position: UDim2.fromOffset(X + t * 140, y - 10), Size: UDim2.fromOffset(128, 26) }, body0);
+          corner(sw, 8);
+          stroke(sw, C.dark, 1.5);
+          title(sw, { Text: t === 0 ? 'RED BARN' : 'BLUE BARN', Size: UDim2.fromScale(1, 1), TextScaled: false, TextSize: 14, TextColor3: C.light });
+          refreshers.push(() => (sw.BackgroundColor3 = teamColor(t)));
+        }
+        y += 26;
+      }
+    }
+    // Put this page back as the game came (UX audit C9).
+    const fields = PAGE_FIELDS[tab];
+    if (fields) {
+      const resetPage = button(body0, { Text: 'RESET THIS PAGE', Size: UDim2.fromOffset(200, 32), Position: UDim2.fromOffset(X + 68, y) }, C.cream);
+      resetPage.Activated.Connect(() =>
+        confirm(`RESET ${tab.upper()}?`, 'Everything on this page goes back to how the game came. Other pages stay as they are.', 'RESET', () => {
+          const patch: Record<string, unknown> = {};
+          for (const f of fields) patch[f] = DEFAULT_SETTINGS[f];
+          set(patch as Partial<PlayerSettings>);
+          build();
+        }),
+      );
+      // Controls: try the look speed out without the menu in the way (UX audit C18).
+      if (tab === 'Controls') {
+        const tryIt = button(body0, { Text: 'TRY IT OUT', Size: UDim2.fromOffset(160, 32), Position: UDim2.fromOffset(0, y) }, C.hay);
+        tooltip(tryIt, 'Closes this for 6 seconds so you can look around, then opens it again here');
+        tryIt.Activated.Connect(() => trial());
+      }
+      y += 46;
     }
     if (tab === 'Gameplay') feedbackBox(body0, y + 10);
     if (tab === 'Controls') {
@@ -513,7 +591,31 @@ export function startSettings(): void {
   build();
   onSettings(() => refreshers.forEach((f) => f()));
 
+  // A few seconds with the menu out of the way to try the controls (UX audit C18).
+  const trialNote = title(canvas, { Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 120), Size: UDim2.fromOffset(520, 40), BackgroundColor3: C.dark, BackgroundTransparency: 0.2, TextScaled: false, TextSize: 20, TextColor3: C.hay, Visible: false });
+  corner(trialNote, 12);
+  let trialRun = 0;
+  const trial = () => {
+    const run = ++trialRun;
+    if (settingsStatus.open) toggle();
+    trialNote.Visible = true;
+    for (let i = 6; i >= 1; i--)
+      task.delay(6 - i, () => {
+        if (run === trialRun) trialNote.Text = `Look around and try it. Settings come back in ${i}`;
+      });
+    task.delay(6, () => {
+      if (run !== trialRun) return;
+      trialNote.Visible = false;
+      tab = 'Controls';
+      if (!settingsStatus.open) toggle();
+    });
+  };
   const toggle = () => {
+    // Opening it by hand ends a try-out.
+    if (trialNote.Visible) {
+      trialRun++;
+      trialNote.Visible = false;
+    }
     settingsStatus.open = !settingsStatus.open;
     listening = undefined;
     listeningPad = undefined;
@@ -527,6 +629,40 @@ export function startSettings(): void {
     }
   };
   cog.Activated.Connect(toggle);
+
+  // A one-time comfort check (UX audit C23): camera motion, colours and size, asked once in the
+  // lobby, so the players who need them don't have to find them.
+  task.spawn(() => {
+    for (let i = 0; i < 120 && !loaded; i++) task.wait(0.5);
+    if (!loaded || current.comfortDone) return;
+    while (player.GetAttribute('InLobby') !== true || settingsStatus.open) task.wait(1);
+    task.wait(1.5);
+    if (current.comfortDone) return;
+    const card = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(560, 330) }, C.hay);
+    backdrop(card);
+    title(card, { Text: 'COMFORT CHECK', Position: UDim2.fromOffset(28, 16), Size: UDim2.fromOffset(400, 34), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
+    body(card, { Text: 'Three quick choices. You can change them any time in Settings.', Position: UDim2.fromOffset(28, 52), Size: UDim2.fromOffset(500, 20), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream });
+    const choice = (y: number, name: string, value: () => string, step: (d: number) => void) => {
+      title(card, { Text: name, Position: UDim2.fromOffset(28, y + 8), Size: UDim2.fromOffset(230, 24), TextScaled: false, TextSize: 18, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
+      const minus = button(card, { Text: '', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(262, y) }, C.cream);
+      drawIcon(minus, 'left', 18, C.light);
+      const shown = title(card, { Text: value(), TextScaled: false, TextSize: 18, Size: UDim2.fromOffset(170, 26), Position: UDim2.fromOffset(306, y + 6) });
+      const plus = button(card, { Text: '', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(480, y) }, C.cream);
+      drawIcon(plus, 'right', 18, C.light);
+      minus.Activated.Connect(() => step(-1));
+      plus.Activated.Connect(() => step(1));
+      onSettings(() => shown.Parent && (shown.Text = value()));
+    };
+    choice(88, 'Camera shake and motion', () => NAMES[current.motion], (d) => set({ motion: cycle(MOTIONS, current.motion, d) }));
+    choice(140, 'Colour-blind colours', () => NAMES[current.colorblind], (d) => set({ colorblind: cycle(BLINDS, current.colorblind, d) }));
+    choice(192, 'Text and button size', () => NAMES[current.uiSize], (d) => set({ uiSize: cycle(UI_SIZES, current.uiSize, d) }));
+    const done = button(card, { Text: 'DONE', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -18), Size: UDim2.fromOffset(200, 46) }, C.hay);
+    popIn(card);
+    done.Activated.Connect(() => {
+      set({ comfortDone: true });
+      card.Destroy();
+    });
+  });
   // In Studio, DevSettings (a tab's name) opens Settings on that tab, to look at it from a script.
   if (game.GetService('RunService').IsStudio())
     Players.LocalPlayer.GetAttributeChangedSignal('DevSettings').Connect(() => {
@@ -576,6 +712,9 @@ export function startSettings(): void {
     // Escape or B closes it even when Roblox (or the note box) has also seen the key (item 155).
     if (settingsStatus.open && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) return toggle();
     if (processed) return;
+    // The settings key, or its controller button (right bumper unless moved: UX audit C5).
     if (input.KeyCode.Name === current.keys.settings) toggle();
+    // Its controller button only opens it: in menus the bumpers also step through tabs.
+    else if (current.pad.settings !== '' && input.KeyCode.Name === current.pad.settings && !settingsStatus.open && !lockerStatus.open) toggle();
   });
 }

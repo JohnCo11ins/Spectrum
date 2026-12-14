@@ -2,6 +2,8 @@ import { CollectionService, Players, RunService, Stats, UserInputService } from 
 import { BUDGETS, perf, tier } from '../perf';
 import { BODY, C, corner, make, screen, stroke, title, LAYER } from './style';
 import { matchState } from 'shared/net';
+import { playerSettings } from '../settings';
+import { toast } from './kit';
 
 /**
  * A performance overlay for testing (plan 12.12), shown and hidden with F3. It shows frames a
@@ -68,8 +70,37 @@ export function startPerfHud(): void {
   });
   UserInputService.TouchEnded.Connect((t) => fingers.delete(t));
 
+  // Frame rate and ping in a corner, for players who turn it on (UX audit C16).
+  const corner0 = make('TextLabel', {
+    BackgroundColor3: C.dark, BackgroundTransparency: 0.4, Font: BODY, TextSize: 14, TextColor3: C.cream, RichText: true,
+    AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -2), Size: UDim2.fromOffset(170, 20), Text: '', Visible: false,
+  }, canvas);
+  corner(corner0, 6);
+  // Running slow on automatic graphics: say Low may help, once (UX audit C15).
+  let slowFor = 0;
+  let suggested = false;
+  let statsAt = 0;
+  let checkAt = 0;
   let since = 0;
   RunService.Heartbeat.Connect((dt) => {
+    const s = playerSettings();
+    corner0.Visible = s.showStats;
+    if (s.showStats && os.clock() - statsAt > 0.5) {
+      statsAt = os.clock();
+      const fps = frameStats().fps;
+      const ping = Players.LocalPlayer.GetAttribute('Ping');
+      const pingText = typeIs(ping, 'number') ? `${math.floor(ping + 0.5)} ms` : '…';
+      corner0.Text = `${math.floor(fps + 0.5)} FPS  ·  PING ${pingText}`;
+      corner0.TextColor3 = fps < 25 || (typeIs(ping, 'number') && ping > 200) ? C.warn : C.cream;
+    }
+    if (!suggested && os.clock() - checkAt > 1 && s.quality === 'auto' && tier() !== 'low' && Players.LocalPlayer.GetAttribute('InLobby') !== true && times.size() >= KEEP) {
+      checkAt = os.clock();
+      slowFor = frameStats().fps < 26 ? slowFor + 1 : 0;
+      if (slowFor > 20) {
+        suggested = true;
+        toast('RUNNING SLOWLY?', 'Settings → Graphics → Low can make it smoother and cooler on this device.', C.warn);
+      }
+    }
     times.push(dt);
     if (times.size() > KEEP) times.shift();
     const mem = memory() ?? 0;

@@ -13,7 +13,7 @@ export const TIPS = [
   'Press K in a round for photo mode.',
   'Run your jetpack dry and it overheats: land to cool it down.',
   'Stay out of a fight for 5 seconds and you heal by yourself.',
-  'Hold Alt to free the mouse pointer mid-match.',
+  'Hold Alt (Option on a Mac) to free the mouse pointer mid-match.',
   'Pick a weapon in the loadout to see it fire.',
   'Your settings are under the cog at the top left.',
 ];

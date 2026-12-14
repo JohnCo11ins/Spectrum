@@ -7,7 +7,7 @@ import {
   tiltFor,
 } from 'shared/camerafeel';
 import { matchState } from 'shared/net';
-import { motionScale } from 'shared/settings';
+import { AIM_ASSIST_SCALE, motionScale, type StickCurve } from 'shared/settings';
 import { WEAPONS } from 'shared/weapons';
 import { aimZoom } from './aimarc';
 import { moveStatus } from './controller';
@@ -15,7 +15,8 @@ import { pickerStatus } from './pickerStage';
 import { playerSettings } from './settings';
 import { weaponStatus } from './weapons';
 import { freezeFrame, impulses, shake } from './camshake';
-import { inputGate, onAction } from './binds';
+import { inputGate, keyLabel, onAction } from './binds';
+import { toast } from './ui/kit';
 import { everyone } from 'shared/roster';
 
 /**
@@ -47,6 +48,26 @@ function yawPitch(look: Vector3): [number, number] {
 
 function lookOf(yaw: number, pitch: number): Vector3 {
   return CFrame.fromOrientation(pitch, yaw, 0).LookVector;
+}
+
+/** How far the look stick is pushed, 0 to 1. */
+function lookStick(): number {
+  for (const s of UserInputService.GetGamepadState(Enum.UserInputType.Gamepad1))
+    if (s.KeyCode === Enum.KeyCode.Thumbstick2) return math.min(1, new Vector2(s.Position.X, s.Position.Y).Magnitude);
+  return 0;
+}
+
+const CURVE_POWER: Record<StickCurve, number> = { standard: 1, precise: 1.8, linear: 0.75 };
+
+/**
+ * The player's dead zone and response on the look stick (UX audit C3): inside the dead zone the
+ * view doesn't turn (a worn stick's drift), and past it the turn is reshaped by the curve.
+ */
+function stickScale(deadzone: number, curve: StickCurve): number {
+  const m = lookStick();
+  if (m < deadzone) return 0;
+  const n = (m - deadzone) / math.max(1e-3, 1 - deadzone);
+  return math.clamp(n ** CURVE_POWER[curve] / math.max(n, 0.05), 0, 2.5);
 }
 
 function wrap(a: number): number {
@@ -106,6 +127,25 @@ export function startCamera(): void {
   let knockouts = (player.GetAttribute('Knockouts') as number | undefined) ?? 0;
   let dropView = 0;
   let walkY: number | undefined;
+  let gyroLast: CFrame | undefined;
+  // Which view suits which weapon, said once each (UX audit M24).
+  const hinted = new Set<string>();
+  let hintFor = '';
+  RunService.Heartbeat.Connect(() => {
+    const id = weaponStatus.current;
+    const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+    if (id === hintFor || !hum || hum.Health <= 0 || state.GetAttribute('phase') !== 'live') return;
+    hintFor = id;
+    const def = WEAPONS[id];
+    const first = moveStatus.firstPerson;
+    const lobbed = def.mode === 'projectile' && def.splashRadius > 0;
+    let line: string | undefined;
+    if (id === 'PeaRailgun' && !first) line = `It aims best in first person: press ${keyLabel('view')}`;
+    else if (lobbed && first) line = `Lobbed shots are easier to judge in third person: press ${keyLabel('view')}`;
+    if (line === undefined || hinted.has(id)) return;
+    hinted.add(id);
+    toast(def.displayName.upper(), line);
+  });
 
   onAction('shoulder', () => (shoulder = -shoulder));
 
@@ -176,26 +216,42 @@ export function startCamera(): void {
       const pad = gamepadActive();
       if (settings.invertY) dp = -dp;
       if (pad) {
-        dy *= look;
-        dp *= look;
+        const k = stickScale(settings.deadzone, settings.stickCurve);
+        dy *= look * k;
+        dp *= look * k;
       }
       let yaw = y0 + dy;
       let pitch = p0 + dp;
       if (pad) {
         const assist = assistFor(WEAPONS[weaponStatus.current]);
-        const target = assistTarget(base, assist.cone, assist.range, [character!, cam]);
+        // The player's strength (UX audit C2): off, low, normal or strong.
+        const power = AIM_ASSIST_SCALE[settings.aimAssist];
+        const target = power > 0 ? assistTarget(base, assist.cone, assist.range, [character!, cam]) : undefined;
         if (target) {
           // Friction: the view turns slower while it is over an enemy.
-          yaw = y0 + dy * (1 - assist.friction);
-          pitch = p0 + dp * (1 - assist.friction);
+          const friction = math.min(0.9, assist.friction * power);
+          yaw = y0 + dy * (1 - friction);
+          pitch = p0 + dp * (1 - friction);
           // Magnetism: a gentle pull toward them, stronger while the stick is moving.
           const [ty, tp] = yawPitch(target.sub(base.Position).Unit);
           const turning = math.abs(dy) + math.abs(dp) > 1e-4;
-          const pull = assist.magnet * dt * (turning ? 1 : 0.35);
+          const pull = assist.magnet * power * dt * (turning ? 1 : 0.35);
           yaw += math.clamp(wrap(ty - yaw), -pull, pull);
           pitch += math.clamp(tp - pitch, -pull, pull);
         }
       }
+      // Tilt the phone to fine-tune aim (UX audit C13): the change in the phone's turn since last frame.
+      if (settings.gyroAim && UserInputService.GyroscopeEnabled) {
+        const [ok, rot] = pcall(() => UserInputService.GetDeviceRotation()[1]);
+        if (ok && typeIs(rot, 'CFrame')) {
+          if (gyroLast) {
+            const [rx, ry] = gyroLast.Inverse().mul(rot).ToEulerAnglesYXZ();
+            yaw += math.clamp(ry, -0.2, 0.2) * 1.2;
+            pitch += math.clamp(rx, -0.2, 0.2) * 1.2;
+          }
+          gyroLast = rot;
+        }
+      } else gyroLast = undefined;
       pitch = math.clamp(pitch, -MAX_PITCH, MAX_PITCH);
       if (math.abs(wrap(yaw - y1)) > 1e-5 || math.abs(pitch - p1) > 1e-5) {
         const look = lookOf(yaw, pitch);

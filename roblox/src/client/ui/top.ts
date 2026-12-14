@@ -21,6 +21,21 @@ const state = matchState();
 /** Top of the score box in its strip, level with the top of Roblox's own buttons. */
 const TOP_Y = 10;
 
+/** 1st, 2nd, 3rd, 4th… */
+function ordinal(n: number): string {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th';
+  return `${n}${suffix}`;
+}
+
+/** Your place by score among `others` (UX audit M15). */
+function placeAmong(others: Player[]): number {
+  const me = (player.GetAttribute('Score') as number | undefined) ?? 0;
+  let ahead = 0;
+  for (const p of others) if (p !== player && ((p.GetAttribute('Score') as number | undefined) ?? 0) > me) ahead++;
+  return ahead + 1;
+}
+
 function num(key: string, fallback = 0): number {
   const v = state.GetAttribute(key);
   return typeIs(v, 'number') ? v : fallback;
@@ -145,7 +160,9 @@ export class ScoreBar {
       lb.Text = `${scores[1]}`;
       la.TextColor3 = teamColor(0);
       lb.TextColor3 = teamColor(1);
-      obj = `First to ${mode.scoreLimit}`;
+      // Your place on your team, without opening the scoreboard (UX audit M15).
+      const mates = everyone().filter((p) => p.GetAttribute('Team') === ctx.myTeam);
+      obj = ctx.myTeam >= 0 && mates.size() > 1 ? `First to ${mode.scoreLimit}  ·  You: ${ordinal(placeAmong(mates))} on your team` : `First to ${mode.scoreLimit}`;
     } else if (mode.objective === 'knockouts') {
       // Free-for-all: you on the left, the leader on the right.
       const me = (player.GetAttribute('Score') as number | undefined) ?? 0;
@@ -162,7 +179,8 @@ export class ScoreBar {
       lb.TextColor3 = C.cream;
       sideA.Text = 'YOU';
       sideB.Text = 'LEADER';
-      obj = me >= best ? `You lead · first to ${mode.scoreLimit}` : `Leader has ${best} · first to ${mode.scoreLimit}`;
+      const place = ordinal(placeAmong(everyone()));
+      obj = me >= best ? `You lead · first to ${mode.scoreLimit}` : `You: ${place} · leader has ${best} · first to ${mode.scoreLimit}`;
     } else if (mode.objective === 'hill') {
       const limit = math.max(1, mode.scoreLimit);
       a.Size = UDim2.fromScale(math.clamp(scores[0] / limit, 0, 1) * 0.5, 1);

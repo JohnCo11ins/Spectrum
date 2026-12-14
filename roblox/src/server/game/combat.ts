@@ -590,6 +590,8 @@ export class Combat {
     hum.Health = math.max(0, hum.Health - dmg);
     if (dmg > 0) inCombat(victim);
     const dealt = before - hum.Health;
+    // Your own blast finished you (UX audit K14).
+    if (attacker === victim && before > 0 && hum.Health <= 0) victim.SetAttribute('FellHow', 'self');
     if (attacker !== victim) {
       this.rules.splat?.(attacker);
       // For the match result screen (launch phase 4, item 147).
