@@ -86,6 +86,8 @@ export class Rounds {
   private zoneTick = 0;
   private endTimer = 0;
   private rescueClock = 0;
+  /** Seconds the match has had no person playing in it. */
+  private emptyFor = 0;
   /** Players who pressed PLAY AGAIN on this result screen. */
   private readonly again = new Set<number>();
   private roundSerial = 0;
@@ -1016,6 +1018,17 @@ export class Rounds {
       if (this.endTimer <= 0) this.newRound();
       return;
     }
+    // A match only AI animals are left in (every person went back to the lobby menu) is called
+    // off, so the next PLAY starts a fresh match of the picked mode instead of waiting for the
+    // AI animals to finish one nobody is watching.
+    if (this.match.phase !== 'waiting' && !this.someoneReady()) {
+      this.emptyFor += dt;
+      if (this.emptyFor >= 3) {
+        this.emptyFor = 0;
+        task.spawn(() => this.newRound());
+        return;
+      }
+    } else this.emptyFor = 0;
     // Nothing starts by itself: a match waits until a person has picked a mode and pressed PLAY.
     if (this.match.phase !== 'waiting' || this.someoneReady()) this.handleMatchEvents(this.match.tick(dt));
     this.combat.step(dt);
