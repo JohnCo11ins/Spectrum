@@ -358,18 +358,25 @@ function fitSideOn(vp: ViewportFrame, m: Model, aspect: number, turn: number, ro
   const cam = make('Camera', { FieldOfView: 20 }, vp);
   vp.CurrentCamera = cam;
   const dir = CFrame.Angles(0, math.rad(-90 + turn), 0).mul(CFrame.Angles(math.rad(turn === 0 ? 0 : -6), 0, 0)).LookVector.mul(-1);
-  const look = CFrame.lookAt(dir, Vector3.zero);
+  // The tilt is part of the fit: measured after it, so a tilted long gun's ends stay inside.
+  const look = CFrame.lookAt(dir, Vector3.zero).mul(CFrame.Angles(0, 0, math.rad(roll)));
   const tanV = math.tan(math.rad(cam.FieldOfView / 2));
   const tanH = tanV * aspect;
+  // Fit the corners of each part, not of the whole model's box: a turned, tilted gun's box has
+  // a lot of empty corner, and fitting that left the gun small on the card.
+  const boxes: [CFrame, Vector3][] = [];
+  for (const d of m.GetDescendants()) if (d.IsA('BasePart') && d.Transparency < 1) boxes.push([d.CFrame, d.Size]);
+  if (boxes.size() === 0) boxes.push([cf, size]);
   let dist = 0;
-  for (const sx of [-1, 1])
-    for (const sy of [-1, 1])
-      for (const sz of [-1, 1]) {
-        const o = cf.VectorToWorldSpace(new Vector3((sx * size.X) / 2, (sy * size.Y) / 2, (sz * size.Z) / 2));
-        const toward = o.Dot(dir);
-        dist = math.max(dist, math.abs(o.Dot(look.RightVector)) / tanH + toward, math.abs(o.Dot(look.UpVector)) / tanV + toward);
-      }
-  dist *= 1.02;
+  for (const [pcf, psize] of boxes)
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1])
+        for (const sz of [-1, 1]) {
+          const o = pcf.PointToWorldSpace(new Vector3((sx * psize.X) / 2, (sy * psize.Y) / 2, (sz * psize.Z) / 2)).sub(cf.Position);
+          const toward = o.Dot(dir);
+          dist = math.max(dist, math.abs(o.Dot(look.RightVector)) / tanH + toward, math.abs(o.Dot(look.UpVector)) / tanV + toward);
+        }
+  dist *= 1.03;
   cam.CFrame = CFrame.lookAt(cf.Position.add(dir.mul(dist)), cf.Position).mul(CFrame.Angles(0, 0, math.rad(roll)));
   lightFromCamera(vp, cam);
 }
@@ -387,11 +394,11 @@ export function weaponCard(id: WeaponId, width: number, height: number, parent?:
   const glow = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.4), Size: UDim2.fromScale(0.75, 0.7), BorderSizePixel: 0 }, f);
   corner(glow, height);
   make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.6), new NumberSequenceKeypoint(1, 1)]), Rotation: 90 }, glow);
-  // The gun stands above the name band and breaks out over the card's top edge, big and bold.
-  // (A small card in a grid keeps the gun inside it instead.)
+  // The gun stands above the name band, inside the card: it used to break out over the top edge,
+  // which read as not fitting. A slight tilt only: the card is wide, so a flatter gun shows bigger.
+  // A small card with no name along its foot gives the gun the whole card.
   const vp = make('ViewportFrame', {
-    // A small card with no name along its foot gives the gun the whole card.
-    Size: popOut ? new UDim2(1, -12, 1, 4) : nameBand ? new UDim2(1, -10, 1, -18) : new UDim2(1, -6, 1, -4), Position: popOut ? UDim2.fromOffset(6, -24) : nameBand ? UDim2.fromOffset(5, 2) : UDim2.fromOffset(3, 2), BackgroundTransparency: 1, ZIndex: 7,
+    Size: popOut ? new UDim2(1, -12, 1, -26) : nameBand ? new UDim2(1, -10, 1, -18) : new UDim2(1, -6, 1, -4), Position: popOut ? UDim2.fromOffset(6, 2) : nameBand ? UDim2.fromOffset(5, 2) : UDim2.fromOffset(3, 2), BackgroundTransparency: 1, ZIndex: 7,
     Ambient: Color3.fromRGB(215, 205, 195), LightColor: Color3.fromRGB(255, 248, 235),
   }, f);
   const sheen = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), Size: new UDim2(1, -12, 0.4, 0), Position: UDim2.fromOffset(6, 4), BorderSizePixel: 0 }, f);
@@ -402,8 +409,8 @@ export function weaponCard(id: WeaponId, width: number, height: number, parent?:
     const m = weaponModel(id) ?? glyphModel('crate');
     m.Parent = vp;
     redrawWhenLoaded(m);
-    const aspect = vp.AbsoluteSize.X > 0 ? vp.AbsoluteSize.X / math.max(1, vp.AbsoluteSize.Y) : (popOut ? (width - 12) / (height + 4) : nameBand ? (width - 10) / (height - 18) : (width - 6) / (height - 4));
-    fitSideOn(vp, m, aspect, 24, -9);
+    const aspect = vp.AbsoluteSize.X > 0 ? vp.AbsoluteSize.X / math.max(1, vp.AbsoluteSize.Y) : (popOut ? (width - 12) / (height - 26) : nameBand ? (width - 10) / (height - 18) : (width - 6) / (height - 4));
+    fitSideOn(vp, m, aspect, 24, popOut ? -6 : -9);
   });
   if (parent) f.Parent = parent;
   return f;
