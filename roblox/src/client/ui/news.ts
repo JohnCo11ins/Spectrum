@@ -184,7 +184,9 @@ export class News {
     });
     remote('Feed').OnClientEvent.Connect((text: unknown) => {
       // Knockouts arrive as their own tickets; the rest is match news.
-      if (typeIs(text, 'string') && text.find('knocked out')[0] === undefined && text.find('got scrambled')[0] === undefined) this.newsLine(text);
+      // "Go!" and the countdown already show big in the middle; in the feed they only went stale (playtest #17, #44).
+      if (!typeIs(text, 'string') || text === 'Go!' || text.find('starts in %d')[0] !== undefined || text.find('doors open in %d')[0] !== undefined) return;
+      if (text.find('knocked out')[0] === undefined && text.find('got scrambled')[0] === undefined) this.newsLine(text);
     });
     remote('Projectile').OnClientEvent.Connect((shooter: unknown, id: unknown, _o: unknown, _d: unknown, target: unknown) => {
       if (target !== player.UserId || shooter === player.UserId || !typeIs(shooter, 'number') || !isWeaponId(id)) return;
@@ -235,7 +237,8 @@ export class News {
    */
   private trim(): void {
     const kids = (this.feed.GetChildren().filter((c) => c.IsA('Frame')) as Frame[]).sort((a, b) => a.LayoutOrder < b.LayoutOrder);
-    if (kids.size() <= 6) return;
+    // Five rows at most, so a big fight doesn't cover the corner of the view (playtest #74).
+    if (kids.size() <= 5) return;
     const spare = kids.find((k) => k.GetAttribute('Spare') === true);
     (spare ?? kids[0]).Destroy();
   }
@@ -301,10 +304,12 @@ export class News {
     word(nameOf(victim), victim === player.UserId ? C.hay : C.light);
     // Helpers (launch phase 4, item 79): "+1", or "+ you" when you were one of them.
     if (assists.size() > 0)
-      word(helped ? (assists.size() > 1 ? `+ you +${assists.size() - 1}` : '+ you') : `+${assists.size()}`, C.hay);
+      // Says what the number is: helpers, not a score (playtest #73).
+      word(helped ? (assists.size() > 1 ? `+ you +${assists.size() - 1}` : '+ you') : `+${assists.size()} helped`, C.hay);
     this.trim();
     slideIn(t, 'right');
-    this.fadeOut(t, 7);
+    // Other people's knockouts go sooner than your own (playtest #74).
+    this.fadeOut(t, mine ? 7 : 5);
 
     if (first) this.banner(`FIRST CLUCK: ${nameOf(attacker).upper()}`, C.hay, 'crackedEgg');
     if (attacker === player.UserId && streak >= 2) this.banner(STREAKS[math.min(streak, 5)], C.hay, 'crown');

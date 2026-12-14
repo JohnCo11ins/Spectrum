@@ -103,6 +103,7 @@ export class Coach {
   private weaponAt?: string;
   private doneUntil = 0;
   private tipUntil = 0;
+  private tipId?: keyof typeof TIPS;
   private hintUntil = 0;
   private lastSpawn?: Model;
   private slopeChecked = 0;
@@ -185,6 +186,7 @@ export class Coach {
     const fought = player.GetAttribute(COMBAT_AT);
     if (id !== 'firstko' && typeIs(fought, 'number') && Workspace.GetServerTimeNow() - fought < 3) return;
     markTip(id);
+    this.tipId = id;
     const t = TIPS[id]();
     this.head.Text = t.head;
     this.text.Text = t.line;
@@ -257,11 +259,10 @@ export class Coach {
       this.knockouts = kos;
     }
     if (live && moveStatus.overheated) this.tip('overheat');
-    if (live && ctx.hum && ctx.hum.Health < ctx.hum.MaxHealth) {
-      const at = player.GetAttribute(COMBAT_AT);
-      // When the vitals' green "+" shows.
-      if (typeIs(at, 'number') && Workspace.GetServerTimeNow() - at >= RECOVER_DELAY) this.tip('recover');
-    }
+    // Steering a fall means nothing once you're down (playtest #127).
+    if (this.tipId === 'skydive' && ctx.hum && ctx.hum.FloorMaterial !== Enum.Material.Air) this.tipUntil = math.min(this.tipUntil, now + 0.5);
+    // No healing tip: the HEALING IN 3 pill by your health already teaches it, and the card on
+    // top of it covered the middle of the view for no gain (playtest #135).
 
     // Downhill for the first time: how sliding works (item 94).
     if (live && ctx.hum && ctx.root && !moveStatus.sliding && !moveStatus.free && ctx.hum.MoveDirection.Magnitude > 0.5 && now - this.slopeChecked > 0.3) {

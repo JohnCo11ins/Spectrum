@@ -4,7 +4,7 @@ import { cheer } from './animals';
 import { setCinematic } from './sky';
 import { everyone, playerById } from 'shared/roster';
 import { isWeaponId, WEAPONS } from 'shared/weapons';
-import { C, button } from './ui/style';
+import { C, button, sideColor } from './ui/style';
 import { backToLobby } from './ui/menus';
 import { openReport } from './ops';
 import { usingPad } from './binds';
@@ -258,8 +258,11 @@ export function startKillCam(): void {
     name.Text = who.DisplayName;
     const team = who.GetAttribute('Team');
     const color = who.GetAttribute('Color');
+    // Friend or foe, as on name tags and markers: the barn colour made a Blue Barn enemy blue
+    // for a Red Barn player (playtest #186, seen again in the knockout caption).
+    const mine = player.GetAttribute('Team');
     name.TextColor3 = typeIs(team, 'number') && team >= 0 && team < TEAM_COLORS.size()
-      ? TEAM_COLORS[team]
+      ? (typeIs(mine, 'number') && mine >= 0 ? sideColor(team === mine) : TEAM_COLORS[team])
       : typeIs(color, 'Color3') ? color : new Color3(1, 1, 1);
     hint.Text = sub;
     // Their health bar, for the knockout itself (not while spectating).

@@ -290,8 +290,9 @@ export class Vitals {
     const color = hp > 0.6 ? C.good : hp > 0.35 ? C.hay : C.bad;
     this.segs.forEach((s, i) => {
       const on = math.clamp(lit - i, 0, 1);
-      s.BackgroundColor3 = on > 0 ? color.Lerp(C.light, beat * 0.3) : Color3.fromRGB(90, 70, 55);
-      s.BackgroundTransparency = on > 0 ? 1 - (0.35 + on * 0.65) : 0.2;
+      // Empty segments sink into the socket, so a third of a ring reads as a third (playtest #136).
+      s.BackgroundColor3 = on > 0 ? color.Lerp(C.light, beat * 0.3) : Color3.fromRGB(40, 30, 24);
+      s.BackgroundTransparency = on > 0 ? 1 - (0.35 + on * 0.65) : 0.6;
     });
     // Low health: the rim glows red with the heartbeat.
     this.socketRim.Color = low ? C.cream.Lerp(C.bad, 0.5 + beat * 0.5) : C.cream;
