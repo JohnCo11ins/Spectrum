@@ -63,6 +63,10 @@ const STATE_HZ = 10;
 /** Animals built per frame when a match goes live (a freeze when all came at once). */
 const SPAWNS_PER_FRAME = 4;
 const BR_DROP_HEIGHT = 260;
+/** Studs kept between new animals at their spawns (playtest #15, #42, #179). */
+const SPAWN_GAP = 7;
+/** How far a new animal's first view should run before it meets a hill or a wall. */
+const SPAWN_VIEW = 60;
 /** The crop-duster (battle royale): height it flies at and its speed, studs a second. */
 const PLANE_HEIGHT = 240;
 const PLANE_SPEED = 110;
@@ -79,6 +83,7 @@ export class Rounds {
   private match!: Match;
   private plan!: FarmPlan;
   private rng = new Rng(1);
+  private claims: { at: Vector3; t: number }[] = [];
   private modeIndex = 0;
   private readonly state = matchState();
   private readonly sky = new SkyClock(this.state);
@@ -302,7 +307,8 @@ export class Rounds {
     const teams = this.mode.teams > 0 ? 2 : 1;
     this.plan = planFarm(seed, {
       teams,
-      spawnsPerTeam: teams === 2 ? 8 : 24,
+      // A heist barn has room for 16 spots a side, so a team never stacks up in it (playtest #179).
+      spawnsPerTeam: this.mode.objective === 'flag' ? 16 : teams === 2 ? 8 : 24,
       homeBarns: this.mode.objective === 'flag',
       loot: this.mode.maxPlayers > 32 ? 75 : undefined,
       // A farm sized to the match (UX audit G18): a 4v4 on the full 64-animal farm meant long
@@ -559,31 +565,118 @@ export class Rounds {
       const list = this.plan.spawns[team >= 0 ? team : 0];
       // Near my team (UX audit K9): close to a living teammate, still clear of enemies.
       const nearTeam = team >= 0 && player.GetAttribute('SpawnPick') === 'team';
+      // Every spot is weighed (a few dozen at most): far from enemies, and never on top of another
+      // animal or one just placed there (playtest #15, #42, #179).
+      const claims = this.spawnClaims();
       let best = list[0];
       let bestD = -math.huge;
-      for (let i = 0; i < 6; i++) {
-        const s = this.rng.pick(list);
+      for (const s of list) {
         let nearest = math.huge;
         let mate = math.huge;
+        let crowd = math.huge;
         for (const other of fighters()) {
           if (other === player) continue;
           const r = other.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
           const h = other.Character?.FindFirstChildOfClass('Humanoid');
           if (!r || !h || h.Health <= 0) continue;
           const d = new Vector2(r.Position.X - s.x, r.Position.Z - s.z).Magnitude;
+          crowd = math.min(crowd, d);
           if (team >= 0 && this.teamOf(other) === team) mate = math.min(mate, d);
           else nearest = math.min(nearest, d);
         }
-        const score = nearTeam ? math.min(nearest, 90) - (mate === math.huge ? 0 : mate * 0.5) : nearest;
+        for (const c of claims) crowd = math.min(crowd, new Vector2(c.X - s.x, c.Z - s.z).Magnitude);
+        let score = nearTeam ? math.min(nearest, 90) - (mate === math.huge ? 0 : mate * 0.5) : math.min(nearest, 400);
+        if (crowd < SPAWN_GAP) score -= 10000 - crowd * 100;
+        // Room to breathe too, so a teammate isn't standing in the camera (playtest #42): in a full
+        // heist barn this spreads a team over every other spot.
+        score += math.min(crowd, 16) * 6;
+        // A little chance, so the same spot isn't always the one.
+        score += this.rng.range(0, 25);
         if (score > bestD) {
           best = s;
           bestD = score;
         }
       }
       spot = best;
+      // More animals than spots (a full brawl): step out round the spot to clear ground.
+      if (spot.y === undefined) {
+        const crowdAt = (x: number, z: number) => {
+          let c = math.huge;
+          for (const other of fighters()) {
+            const r = other !== player ? (other.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined) : undefined;
+            if (r) c = math.min(c, new Vector2(r.Position.X - x, r.Position.Z - z).Magnitude);
+          }
+          for (const q of claims) c = math.min(c, new Vector2(q.X - x, q.Z - z).Magnitude);
+          return c;
+        };
+        if (crowdAt(spot.x, spot.z) < SPAWN_GAP) {
+          let bx = spot.x;
+          let bz = spot.z;
+          let bc = crowdAt(bx, bz);
+          for (const ring of [SPAWN_GAP, SPAWN_GAP * 2])
+            for (let k = 0; k < 8 && bc < SPAWN_GAP; k++) {
+              const a = (k / 8) * math.pi * 2;
+              const x = spot.x + math.cos(a) * ring;
+              const z = spot.z + math.sin(a) * ring;
+              const c = crowdAt(x, z);
+              if (c > bc) [bx, bz, bc] = [x, z, c];
+            }
+          spot = { x: bx, z: bz };
+        }
+      }
     }
-    return new Vector3(spot.x, spot.y ?? heightAt(this.plan, spot.x, spot.z) + 3, spot.z);
+    const at = new Vector3(spot.x, spot.y ?? heightAt(this.plan, spot.x, spot.z) + 3, spot.z);
+    this.claims.push({ at, t: os.clock() });
+    return at;
   }
+
+  /** Where animals were just placed (their bodies may not be there yet), for a few seconds. */
+  private spawnClaims(): Vector3[] {
+    const now = os.clock();
+    this.claims = this.claims.filter((c) => now - c.t < 3);
+    return this.claims.map((c) => c.at);
+  }
+
+  /**
+   * Which way a new animal faces: toward the fight (the haystack, the other barn, else the middle
+   * of the farm), turned as little as needed so its first view isn't a hillside or a wall
+   * (playtest #41, #154).
+   */
+  private spawnFacing(team: number, p: Vector3, indoors: boolean): Vector3 | undefined {
+    let goal = new Vector3(0, p.Y, 0);
+    if (this.hill) goal = this.hillTop();
+    else if (this.mode.objective === 'flag' && team >= 0 && indoors && this.plan.flagBases.size() === 2) {
+      // In the home barn, the spots are behind the egg stage: face it, and the doors beyond it.
+      const b = this.plan.flagBases[team];
+      return new Vector3(b.x, p.Y, b.z);
+    }
+    else if (this.mode.objective === 'flag' && team >= 0 && this.plan.flagBases.size() === 2) {
+      const b = this.plan.flagBases[1 - team];
+      goal = new Vector3(b.x, p.Y, b.z);
+    }
+    const to = new Vector3(goal.X - p.X, 0, goal.Z - p.Z);
+    if (to.Magnitude < 12) return undefined;
+    const params = new RaycastParams();
+    params.FilterType = Enum.RaycastFilterType.Exclude;
+    const skip: Instance[] = [];
+    for (const f of fighters()) if (f.Character) skip.push(f.Character);
+    params.FilterDescendantsInstances = skip;
+    const eye = p.add(new Vector3(0, 3, 0));
+    const base = math.atan2(to.Z, to.X);
+    let bestDir = to.Unit;
+    let bestClear = -1;
+    for (const turn of [0, 25, -25, 50, -50, 80, -80, 120, -120, 180]) {
+      const a = base + math.rad(turn);
+      const dir = new Vector3(math.cos(a), 0, math.sin(a));
+      // Level, and a little up the slope a player looks along.
+      const hit = Workspace.Raycast(eye, dir.mul(SPAWN_VIEW), params) ?? Workspace.Raycast(eye, dir.add(new Vector3(0, 0.25, 0)).Unit.mul(SPAWN_VIEW), params);
+      const clear = hit ? hit.Distance : SPAWN_VIEW;
+      if (clear >= SPAWN_VIEW) return p.add(dir);
+      if (clear > bestClear + 8) [bestDir, bestClear] = [dir, clear];
+    }
+    return p.add(bestDir);
+  }
+
 
   /** Every spawn spot on the current farm, in the world (benchmark bots use these). */
   spawnPoints(): Vector3[] {
@@ -628,8 +721,15 @@ export class Rounds {
       const character = real ? spawnAnimal(real, at, this.teamOf(player)) : isAI(player) ? spawnAIAnimal(player, at, this.teamOf(player)) : undefined;
       if (!character || serial !== this.roundSerial) return;
       // Facing the middle of the farm, where the fight is, so the camera starts looking at it (UX audit M5).
+      // Facing the fight and clear of hillsides (UX audit M5, playtest #41, #154). Not in the
+      // royales, where everyone falls from the sky.
       const p = character.GetPivot().Position;
-      if (new Vector2(p.X, p.Z).Magnitude > 12) character.PivotTo(CFrame.lookAt(p, new Vector3(0, p.Y, 0)));
+      const look = this.mode.objective === 'survival' ? (new Vector2(p.X, p.Z).Magnitude > 12 ? new Vector3(0, p.Y, 0) : undefined) : this.spawnFacing(this.teamOf(player), p, this.mode.objective === 'flag');
+      if (look) {
+        character.PivotTo(CFrame.lookAt(p, new Vector3(look.X, p.Y, look.Z)));
+        // The client turns its camera the same way (camera.ts faceSpawn).
+        character.SetAttribute('SpawnLook', new Vector3(look.X - p.X, 0, look.Z - p.Z));
+      }
       if (real) funnelStep(real, 'spawned');
       this.combat.rearm(player);
       player.SetAttribute('SpawnedAt', os.clock());

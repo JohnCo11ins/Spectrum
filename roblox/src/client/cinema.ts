@@ -4,6 +4,7 @@ import { victoryPose } from './animals';
 import { pickerStatus } from './pickerStage';
 import { currentWeather, setCinematic } from './sky';
 import { everyone } from 'shared/roster';
+import { faceSpawn } from './camera';
 
 /**
  * The round's camera moments (plan 8.14, 8.15):
@@ -93,6 +94,7 @@ export function startCinema(): void {
       if (cam && hum && hum.Health > 0) {
         cam.CameraType = Enum.CameraType.Custom;
         cam.CameraSubject = hum;
+        if (owner === 'intro') faceSpawn();
       }
       setCinematic(false);
     }

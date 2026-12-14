@@ -106,7 +106,40 @@ export function assistTarget(cam: CFrame, cone: number, range: number, ignore: I
   return best;
 }
 
+/**
+ * Point the camera the way the server turned a new animal (its SpawnLook): toward the fight and
+ * clear of walls (playtest #41, #154). Without this the camera kept the last view, so a fresh
+ * spawn often began staring at a hillside. Also called when the match intro hands back the camera.
+ */
+export function faceSpawn(): boolean {
+  const cam = Workspace.CurrentCamera;
+  const character = player.Character;
+  const root = character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  const look = character?.GetAttribute('SpawnLook');
+  if (!cam || !root || !typeIs(look, 'Vector3') || cam.CameraType !== Enum.CameraType.Custom) return false;
+  const flat = new Vector3(look.X, 0, look.Z);
+  if (flat.Magnitude < 0.1) return true;
+  const dir = flat.Unit;
+  const focus = root.Position.add(new Vector3(0, 2, 0));
+  cam.CFrame = CFrame.lookAt(focus.sub(dir.mul(12)).add(new Vector3(0, 3, 0)), focus.add(dir.mul(20)));
+  return true;
+}
+
 export function startCamera(): void {
+  // A fresh animal: once the server has turned it, look where it looks.
+  player.CharacterAdded.Connect((character) => {
+    // The body and the camera settle over the first few frames: try until it takes.
+    const turn = () =>
+      task.spawn(() => {
+        for (let i = 0; i < 12; i++) {
+          if (player.Character !== character || faceSpawn()) return;
+          task.wait(0.1);
+        }
+      });
+    if (character.GetAttribute('SpawnLook') !== undefined) turn();
+    const conn = character.GetAttributeChangedSignal('SpawnLook').Connect(turn);
+    task.delay(3, () => conn.Disconnect());
+  });
   let offset = new CFrame();
   let applied = false;
   let lookBefore: Vector3 | undefined;
