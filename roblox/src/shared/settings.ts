@@ -1,3 +1,4 @@
+import { isPlaylistId } from './playlists';
 /**
  * A player's settings (plan 8.07, 8.18, 9.20), saved per player on the server
  * (server/game/settingsStore.ts) and applied on the client (client/settings.ts, client/camera.ts,
@@ -129,6 +130,9 @@ export interface PlayerSettings {
   uiSize: UiSize;
   /** Menus without bobbing, spinning, sliding or confetti (UI audit A24). */
   calmMenus: boolean;
+  /** The lobby's last playlist pick and AI level, kept between visits (UX audit L2). '' for none. */
+  playlist: string;
+  aiSkill: string;
 }
 
 export const DEFAULT_SETTINGS: PlayerSettings = {
@@ -154,6 +158,8 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   touch: {},
   uiSize: 'normal',
   calmMenus: false,
+  playlist: '',
+  aiSkill: '',
 };
 
 export const FOV_RANGE: [number, number] = [60, 90];
@@ -196,6 +202,8 @@ export function cleanSettings(raw: unknown): PlayerSettings {
     const v = r[k];
     if (typeIs(v, 'boolean')) out[k] = v;
   }
+  if (isPlaylistId(r.playlist)) out.playlist = r.playlist;
+  out.aiSkill = oneOf(r.aiSkill, ['easy', 'normal', 'hard']) ?? out.aiSkill;
   if (typeIs(r.pad, 'table')) {
     const pad = r.pad as Record<string, unknown>;
     const used = new Set<string>();

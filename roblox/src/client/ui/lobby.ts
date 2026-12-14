@@ -4,7 +4,8 @@ import { heroPortrait } from './portrait';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { MODES, type ModeId } from 'shared/modes';
 import { matchState, remote } from 'shared/net';
-import { PLAYLISTS, isPlaylistId, type PlaylistId } from 'shared/playlists';
+import { PLAYLISTS, isPlaylistId, winningPlaylist, type PlaylistId } from 'shared/playlists';
+import { changeSettings, onSettings, playerSettings } from '../settings';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
 import { glyphIcon, weaponCard, type GlyphId } from './icons';
@@ -14,6 +15,8 @@ import { bar, keyCap, tooltip } from './kit';
 import { NEWS } from 'shared/live';
 import { lockerStatus, settingsStatus } from './menus';
 import { usingPad } from '../binds';
+import { latestProfile } from '../onboarding';
+import { play as playCue } from '../sound';
 
 /**
  * The lobby menu (plan 9.17), the first screen after loading. Your hero stands lit on the barn
@@ -117,6 +120,9 @@ function heading(parent: Instance, text: string, y: number, w: number): void {
 function defaultPick(): PlaylistId {
   const mine = player.GetAttribute('MyVote');
   if (isPlaylistId(mine)) return mine;
+  // Last visit's pick (UX audit L2).
+  const saved = playerSettings().playlist;
+  if (isPlaylistId(saved)) return saved;
   const matches = player.GetAttribute('Matches');
   if (typeIs(matches, 'number') && isNewPlayer(matches)) return 'quick';
   const playing = state.GetAttribute('playlist');
@@ -170,7 +176,7 @@ export function startLobby(): void {
   stroke(strap, C.hay, 2, 0.3);
   title(strap, { Text: 'JETPACK FARMYARD SHOWDOWN', Position: UDim2.fromOffset(12, 3), Size: new UDim2(1, -24, 1, -6), TextColor3: C.hay, TextStrokeTransparency: 1 });
 
-  const card = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 96), Size: UDim2.fromOffset(340, 384) }, left);
+  const card = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 96), Size: UDim2.fromOffset(340, 426) }, left);
   corner(card, 14);
   stroke(card, C.cream, 2, 0.75);
   const inner = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(18, 14), Size: new UDim2(1, -36, 1, -28) }, card);
@@ -205,6 +211,8 @@ export function startLobby(): void {
       hero = id;
       remote('ChooseAnimal').FireServer(id);
       player.SetAttribute('HeroPick', id);
+      // A cluck, oink or moo as the hero steps up (UX audit L10).
+      playCue(id === 'Chicken' ? 'hurtChicken' : id === 'Pig' ? 'hurtPig' : 'hurtCow');
       stage.show(id);
       popIn(b);
       showHero();
@@ -258,10 +266,25 @@ export function startLobby(): void {
   body(inner, { Text: 'LOADOUT', Position: UDim2.fromOffset(0, 294), Size: UDim2.fromOffset(96, 18), TextSize: TYPE.small, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
   const guns = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 314), Size: UDim2.fromOffset(150, 44) }, inner);
   make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center }, guns);
-  const change = button(inner, { Text: 'HERO & LOADOUT', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, 316), Size: UDim2.fromOffset(150, 40) }, C.cream);
+  const change = button(inner, { Text: 'WEAPONS', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, 316), Size: UDim2.fromOffset(150, 40) }, C.cream);
   change.Activated.Connect(() => {
     lobbyStatus.loadout = true;
   });
+  // What each does, in a word or two, without opening the picker (UX audit L11).
+  const roles = body(inner, { Text: '', Position: UDim2.fromOffset(0, 360), Size: UDim2.fromOffset(304, 16), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
+  // Your level, today's challenges and sacks at a glance, without opening the Locker (UX audit L21).
+  const glance = body(inner, { Text: '', Position: UDim2.fromOffset(0, 382), Size: UDim2.fromOffset(304, 16), TextSize: TYPE.small, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
+  tooltip(glance, 'Open the Locker for your challenges and feed sacks');
+  let glanceSerial = -1;
+  const showGlance = () => {
+    if (latestProfile.serial === glanceSerial) return;
+    glanceSerial = latestProfile.serial;
+    const v = latestProfile.view;
+    if (!v) return;
+    const done = v.challenges.filter((c) => c.done).size();
+    const sacks = v.profile.sacks;
+    glance.Text = `LEVEL ${v.level}  ·  ${done}/${v.challenges.size()} CHALLENGES DONE${sacks > 0 ? `  ·  ${sacks} SACK${sacks === 1 ? '' : 'S'} TO OPEN` : ''}`;
+  };
   let shownGuns = '';
   const showGuns = () => {
     const [a, b] = savedLoadout();
@@ -269,6 +292,7 @@ export function startLobby(): void {
     if (key === shownGuns) return;
     shownGuns = key;
     guns.ClearAllChildren();
+    roles.Text = `${WEAPONS[a].role}  ·  ${WEAPONS[b].role}`;
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center }, guns);
     // The same weapon cards as the picker and the match (UI audit B17, C8).
     for (const w of [a, b]) {
@@ -296,7 +320,7 @@ export function startLobby(): void {
 
   // ---- right: what plays next and PLAY ------------------------------------------------------
   const right = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 64), Size: new UDim2(0, 380, 1, -64) }, root);
-  const nextCard = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, 532) }, right);
+  const nextCard = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, 550) }, right);
   corner(nextCard, 14);
   stroke(nextCard, C.cream, 2, 0.75);
   const list = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 14), Size: new UDim2(1, -32, 1, -28) }, nextCard);
@@ -307,7 +331,7 @@ export function startLobby(): void {
     const fit = canvas.FindFirstChild('Fit') as UIScale | undefined;
     const k = fit?.Scale ?? 1;
     const tall = right.AbsoluteSize.Y / math.max(0.01, k);
-    cardFit.Scale = math.clamp((tall - 158) / 532, 0.6, 1);
+    cardFit.Scale = math.clamp((tall - 158) / 550, 0.6, 1);
   };
   right.GetPropertyChangedSignal('AbsoluteSize').Connect(fitCard);
   task.defer(fitCard);
@@ -342,6 +366,7 @@ export function startLobby(): void {
       voted = true;
       remote('Vote').FireServer(pl.id);
       player.SetAttribute('MyVote', pl.id);
+      changeSettings({ playlist: pl.id });
       popIn(row);
       refresh();
     });
@@ -352,9 +377,11 @@ export function startLobby(): void {
   const skillY = 36 + PLAYLISTS.size() * 62 + 4;
   const skillLabel = body(list, { Text: 'AI ANIMALS', Position: UDim2.fromOffset(0, skillY + 10), Size: UDim2.fromOffset(90, 16), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
   const skills = new Map<string, TextButton>();
+  const skillNote = body(list, { Text: '', Position: UDim2.fromOffset(0, skillY + 40), Size: UDim2.fromOffset(348, 16), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
   // Hidden until a player has a few matches behind them (UX audit O3).
   freshFns.push(() => {
     skillLabel.Visible = !fresh();
+    skillNote.Visible = !fresh();
     for (const [, b] of skills) b.Visible = !fresh();
   });
   const showSkill = () => {
@@ -367,6 +394,8 @@ export function startLobby(): void {
       const dot = b.FindFirstChild('Playing') as Frame | undefined;
       if (dot) dot.Visible = id === playing && id !== mine;
     }
+    // Say it when the vote went another way (UX audit L22), not just with a dot.
+    skillNote.Text = typeIs(playing, 'string') && playing !== mine ? `Most players voted ${playing.upper()}: that's the level played` : '';
   };
   (['easy', 'normal', 'hard'] as const).forEach((id, i) => {
     // The same picked-in-gold choice as every tab (UI audit B1).
@@ -378,6 +407,7 @@ export function startLobby(): void {
     b.Activated.Connect(() => {
       remote('AISkill').FireServer(id, true);
       player.SetAttribute('MyAISkill', id);
+      changeSettings({ aiSkill: id });
       popIn(b);
       showSkill();
     });
@@ -385,6 +415,9 @@ export function startLobby(): void {
   });
   // Tell the server this player's pick (Normal until they choose), so the vote counts them.
   // Not a choice of theirs: a new player who never picks is counted as Easy by the server.
+  // Last visit's AI level counts as a choice (UX audit L2), once the settings have arrived.
+  const savedSkill = playerSettings().aiSkill;
+  if (player.GetAttribute('MyAISkill') === undefined && savedSkill !== '') player.SetAttribute('MyAISkill', savedSkill);
   remote('AISkill').FireServer((player.GetAttribute('MyAISkill') as string | undefined) ?? 'normal', player.GetAttribute('MyAISkill') !== undefined);
   state.GetAttributeChangedSignal('aiSkill').Connect(showSkill);
   showSkill();
@@ -393,8 +426,8 @@ export function startLobby(): void {
   // What it joins and who's here on a plate of their own, PLAY under it (UI audit C4).
   const playBox = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: UDim2.fromOffset(380, 150) }, right);
   const infoPlate = plate(playBox, { Size: UDim2.fromOffset(380, 36) }, undefined);
-  const nextLine = title(infoPlate, { Text: '', Position: UDim2.fromOffset(18, 0), Size: new UDim2(1, -136, 1, 0), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
-  const countLine = title(infoPlate, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -12, 0, 0), Size: UDim2.fromOffset(116, 36), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Right });
+  const nextLine = title(infoPlate, { Text: '', Position: UDim2.fromOffset(18, 0), Size: new UDim2(1, -112, 1, 0), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
+  const countLine = title(infoPlate, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -12, 0, 0), Size: UDim2.fromOffset(92, 36), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Right });
   const play = button(playBox, { Text: 'PLAY', Position: UDim2.fromOffset(0, 44), Size: UDim2.fromOffset(380, 92) });
   // A controller starts on PLAY (UI audit E22).
   play.SetAttribute('PadFirst', true);
@@ -455,6 +488,7 @@ export function startLobby(): void {
       });
   };
 
+  let tipAt = os.clock();
   // ---- bottom left: tip ---------------------------------------------------------------
   // On a plate, so it reads over the bright barn floor (UI audit C12). What's new in the latest
   // update takes turns with the tips here (C11).
@@ -479,6 +513,16 @@ export function startLobby(): void {
     tip.Text = line;
   };
   showNote();
+  // Click the box for the next one; hovering holds it (UX audit L13).
+  let overTip = false;
+  tipBox.MouseEnter.Connect(() => (overTip = true));
+  tipBox.MouseLeave.Connect(() => (overTip = false));
+  const tipNext = make('TextButton', { BackgroundTransparency: 1, Text: '', Size: UDim2.fromScale(1, 1), ZIndex: tip.ZIndex + 1 }, tipBox);
+  tipNext.Activated.Connect(() => {
+    showNote();
+    tipAt = os.clock();
+  });
+  tooltip(tipNext, 'Click for the next tip');
   const applyFresh = () => {
     for (const fn of freshFns) fn();
     showHero();
@@ -499,12 +543,43 @@ export function startLobby(): void {
     // A battle royale under way can't be joined: PLAY says you'll watch until the next (UX audit L19).
     const watchOnly = phase === 'live' && modeId !== undefined && MODES[modeId].respawnSeconds < 0;
     const picked = PLAYLISTS.find((p) => p.id === player.GetAttribute('MyVote'));
+    const counts = new Map<string, number>();
+    for (const part of ((state.GetAttribute('votes') as string | undefined) ?? '').split(',')) {
+      const [id, n] = part.split(':');
+      if (id && n) counts.set(id, tonumber(n) ?? 0);
+    }
+    // The playlist that would win now, with your pick counted as it will be when you press PLAY,
+    // and the mode it plays next (UX audit L3, L4, L5).
+    const ballots: PlaylistId[] = [];
+    for (const pl of PLAYLISTS) for (let i = 0; i < (counts.get(pl.id) ?? 0); i++) ballots.push(pl.id);
+    if (!voted && picked) ballots.push(picked.id);
+    const winner = winningPlaylist(ballots);
+    const nextUp = new Map<string, string>();
+    for (const part of ((state.GetAttribute('nextUp') as string | undefined) ?? '').split(',')) {
+      const [id, m] = part.split(':');
+      if (id && m && MODES[m as ModeId]) nextUp.set(id, MODES[m as ModeId].name.upper());
+    }
+    const tie = winner === 'everything' && picked?.id !== 'everything' && ballots.size() > 1;
+    const winName = PLAYLISTS.find((p) => p.id === winner)?.name.upper() ?? '';
+    const upNext = nextUp.get(winner);
+    const left = state.GetAttribute('timeLeft');
+    const clock = typeIs(left, 'number') ? `${math.floor(left / 60)}:${'%02d'.format(math.floor(left % 60))}` : '';
+    // A match under way: its score and time left, so you know if it's worth joining (L18).
+    const scores = ((state.GetAttribute('scores') as string | undefined) ?? '').split(',');
+    const score = busy && MODES[modeId].teams === 2 && scores.size() === 2 ? `  ${scores[0]}-${scores[1]}` : '';
     nextLine.Text = busy
-      ? `IN PROGRESS: ${MODES[modeId].name.upper()}${typeIs(farm, 'string') ? `  ·  ${farm}` : ''}`
-      : picked
-        ? `NEXT: ${picked.name.upper()}`
-        : 'NO MODE PICKED YET';
-    countLine.Text = `${count} ${count === 1 ? 'PLAYER' : 'PLAYERS'} HERE`;
+      ? phase === 'countdown'
+        ? `STARTING: ${MODES[modeId].name.upper()} IN ${math.ceil((left as number | undefined) ?? 0)}`
+        : `NOW: ${MODES[modeId].name.upper()}${score}  ·  ${clock} LEFT`
+      : !picked
+        ? 'NO MODE PICKED YET'
+        : tie
+          ? `TIED VOTE: EVERYTHING${upNext ? ` · ${upNext}` : ''}`
+          : winner === picked.id
+            ? `NEXT: ${upNext ?? picked.name.upper()}`
+            : `MOST VOTES: ${winName}${upNext ? ` · ${upNext}` : ''}`;
+    // With few people here, AI animals fill the match (UX audit L7).
+    countLine.Text = count < 4 ? `${count} HERE + AI` : `${count} HERE`;
     const ready = picked !== undefined;
     // WATCH sits above its line, like PICK A MODE does.
     play.Text = ready && !watchOnly ? 'PLAY' : '';
@@ -513,11 +588,6 @@ export function startLobby(): void {
     playOff.Visible = !ready || watchOnly;
     playHint.Text = ready ? 'You play in the next match' : 'Pick one from the list above';
     playHint.Visible = !ready || watchOnly;
-    const counts = new Map<string, number>();
-    for (const part of ((state.GetAttribute('votes') as string | undefined) ?? '').split(',')) {
-      const [id, n] = part.split(':');
-      if (id && n) counts.set(id, tonumber(n) ?? 0);
-    }
     const mine = player.GetAttribute('MyVote');
     for (const [id, r] of rows) {
       const n = counts.get(id) ?? 0;
@@ -552,6 +622,7 @@ export function startLobby(): void {
   };
   refresh();
   showGuns();
+  tooltip(countLine, 'AI animals fill the empty places, so a match starts even with few people here');
   // Let go when the lobby closes, so opening it again (back from a match) doesn't double them up.
   const links: RBXScriptConnection[] = [
     player.GetAttributeChangedSignal('Matches').Connect(applyFresh),
@@ -559,6 +630,9 @@ export function startLobby(): void {
     state.GetAttributeChangedSignal('mode').Connect(refresh),
     state.GetAttributeChangedSignal('phase').Connect(refresh),
     state.GetAttributeChangedSignal('farm').Connect(refresh),
+    state.GetAttributeChangedSignal('nextUp').Connect(refresh),
+    state.GetAttributeChangedSignal('scores').Connect(refresh),
+    state.GetAttributeChangedSignal('timeLeft').Connect(refresh),
     Players.PlayerAdded.Connect(refresh),
     Players.PlayerRemoving.Connect(() => task.defer(refresh)),
     player.GetAttributeChangedSignal('Loadout').Connect(showGuns),
@@ -569,10 +643,23 @@ export function startLobby(): void {
   slideIn(party, 'top');
 
   let closed = false;
-  let tipAt = os.clock();
+  // Saved picks arrive a moment after the lobby opens: use them if nothing was chosen yet (L2).
+  onSettings((saved) => {
+    if (closed || voted) return;
+    if (isPlaylistId(saved.playlist) && saved.playlist !== player.GetAttribute('MyVote')) {
+      player.SetAttribute('MyVote', saved.playlist);
+      refresh();
+    }
+    if (saved.aiSkill !== '' && player.GetAttribute('MyAISkill') === undefined) {
+      player.SetAttribute('MyAISkill', saved.aiSkill);
+      remote('AISkill').FireServer(saved.aiSkill, true);
+      showSkill();
+    }
+  });
   let gleamAt = os.clock() + 1.5;
   const conn = RunService.RenderStepped.Connect(() => {
     if (closed) return;
+    showGlance();
     // The full picker opens over the lobby on the same stage; the lobby steps aside for it.
     const covered = lobbyStatus.loadout;
     // The Locker and Settings draw over the lobby: its panels step aside rather than poke out
@@ -597,7 +684,8 @@ export function startLobby(): void {
       const want = math.clamp(shares[i], 0.08, 1);
       f.Size = UDim2.fromScale(f.Size.X.Scale + (want - f.Size.X.Scale) * 0.15, 1);
     });
-    if (os.clock() - tipAt > 7) {
+    // Long enough to read a long tip (UX audit L12); held while the pointer is over it.
+    if (os.clock() - tipAt > 12 && !overTip) {
       tipAt = os.clock();
       showNote();
     }
@@ -620,6 +708,7 @@ export function startLobby(): void {
     // The filled-in pick counts as a vote once you play.
     const pick = player.GetAttribute('MyVote');
     if (!voted && isPlaylistId(pick)) remote('Vote').FireServer(pick);
+    if (isPlaylistId(pick) && playerSettings().playlist !== pick) changeSettings({ playlist: pick });
     lobbyStatus.open = false;
     lobbyStatus.loadout = false;
     lobbyStatus.chose = true;
@@ -631,6 +720,15 @@ export function startLobby(): void {
     shadeGui.Destroy();
   };
   play.Activated.Connect(join);
+  tooltip(play, 'Or press Enter');
+  // Enter plays, for keyboard players (UX audit L24); not while typing in chat or over a menu.
+  links.push(
+    UserInputService.InputBegan.Connect((input, typing) => {
+      if (typing || input.KeyCode !== Enum.KeyCode.Return) return;
+      if (lobbyStatus.loadout || lockerStatus.open || settingsStatus.open) return;
+      join();
+    }),
+  );
 
   // A friend in this server pressed PLAY: come along with them in a few seconds, or stay. The
   // match is in this same server, so joining is just leaving the lobby menu with their pick.

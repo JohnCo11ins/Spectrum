@@ -118,6 +118,34 @@ export class PickerStage {
     glow.Color = Color3.fromRGB(255, 225, 185);
     glow.Shadows = false;
     glow.Parent = fill;
+    // Dust drifting in the light, and the odd bit of straw falling from the loft, so the barn
+    // isn't still apart from the hero (UX audit L20).
+    const air = part({ Size: new Vector3(30, 0.2, 18), CFrame: at(0, 16, 0), Transparency: 1 }, m);
+    const dust = new Instance('ParticleEmitter');
+    dust.Texture = 'rbxasset://textures/particles/sparkles_main.dds';
+    dust.Color = new ColorSequence(Color3.fromRGB(255, 236, 200));
+    dust.LightEmission = 0.4;
+    dust.Size = new NumberSequence(0.08);
+    dust.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.3, 0.45), new NumberSequenceKeypoint(1, 1)]);
+    dust.Lifetime = new NumberRange(8, 12);
+    dust.Rate = 6;
+    dust.Speed = new NumberRange(0.3, 0.8);
+    dust.SpreadAngle = new Vector2(180, 180);
+    dust.Acceleration = new Vector3(0, -0.12, 0);
+    dust.EmissionDirection = Enum.NormalId.Bottom;
+    dust.Parent = air;
+    const straw = new Instance('ParticleEmitter');
+    straw.Texture = 'rbxasset://textures/particles/smoke_main.dds';
+    straw.Color = new ColorSequence(Color3.fromRGB(222, 186, 92));
+    straw.Size = new NumberSequence(0.12);
+    straw.Lifetime = new NumberRange(5, 7);
+    straw.Rate = 0.6;
+    straw.Speed = new NumberRange(0.5, 1);
+    straw.RotSpeed = new NumberRange(-90, 90);
+    straw.Rotation = new NumberRange(0, 360);
+    straw.Acceleration = new Vector3(0.3, -1.2, 0);
+    straw.EmissionDirection = Enum.NormalId.Bottom;
+    straw.Parent = air;
     this.model.Parent = undefined;
   }
 

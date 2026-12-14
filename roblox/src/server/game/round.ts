@@ -221,31 +221,33 @@ export class Rounds {
       return forced as ModeId;
     // The playlist the players voted for (lobby menu), then rotate through its modes, skipping
     // ones the server is too full for.
-    const count = Players.GetPlayers().size();
     const chosen = winningPlaylist(this.votes());
     const list = PLAYLISTS.find((p) => p.id === chosen)?.modes ?? MODE_IDS;
     this.state.SetAttribute('playlist', chosen);
+    return this.nextOf(list, true);
+  }
+
+  /**
+   * The mode `list` plays next, rotating through it and skipping ones the server is too full for.
+   * `take` moves the rotation on; without it this only looks (the lobby's "next" line, UX audit L5).
+   */
+  private nextOf(list: readonly ModeId[], take: boolean): ModeId {
+    const count = Players.GetPlayers().size();
     // A server of mostly new players starts somewhere smaller than a 64-animal royale
     // (launch phase 2, item 39), if the playlist has anything else.
     const matches = Players.GetPlayers().map((p) => {
       const m = p.GetAttribute('Matches');
       return typeIs(m, 'number') ? m : 0;
     });
-    if (avoidBigModes(matches))
+    const small = avoidBigModes(matches);
+    for (const pass of small ? [true, false] : [false])
       for (let i = 0; i < MODE_IDS.size(); i++) {
         const id = MODE_IDS[(this.modeIndex + i) % MODE_IDS.size()];
-        if (list.includes(id) && !BIG_MODES.includes(id) && MODES[id].maxPlayers >= count) {
-          this.modeIndex = (this.modeIndex + i + 1) % MODE_IDS.size();
+        if (list.includes(id) && MODES[id].maxPlayers >= count && !(pass && BIG_MODES.includes(id))) {
+          if (take) this.modeIndex = (this.modeIndex + i + 1) % MODE_IDS.size();
           return id;
         }
       }
-    for (let i = 0; i < MODE_IDS.size(); i++) {
-      const id = MODE_IDS[(this.modeIndex + i) % MODE_IDS.size()];
-      if (list.includes(id) && MODES[id].maxPlayers >= count) {
-        this.modeIndex = (this.modeIndex + i + 1) % MODE_IDS.size();
-        return id;
-      }
-    }
     return 'battle_royale';
   }
 
@@ -267,6 +269,8 @@ export class Rounds {
 
   private publishVotes(): void {
     this.state.SetAttribute('votes', tally(this.votes()));
+    // Each playlist's next mode, as "playlist:mode,...", so the lobby can say what comes (UX audit L5).
+    this.state.SetAttribute('nextUp', PLAYLISTS.map((p) => `${p.id}:${this.nextOf(p.modes, false)}`).join(','));
   }
 
   private newRound(): void {

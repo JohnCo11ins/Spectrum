@@ -20,10 +20,15 @@ export function markTip(id: TipId): void {
   remote('TipSeen').FireServer(id);
 }
 
+/** The newest profile, for screens that show a glance of it (the lobby, UX audit L21). */
+export const latestProfile: { view?: ProfileView; serial: number } = { serial: 0 };
+
 /** A profile arrived (client/ui/locker.ts owns the Profile remote and passes it on). */
 export function onProfile(view: ProfileView | undefined): void {
   const prof = view?.profile;
   if (!prof) return;
+  latestProfile.view = view;
+  latestProfile.serial++;
   onboard.known = true;
   onboard.matches = typeIs(prof.matches, 'number') ? prof.matches : 0;
   if (typeIs(prof.tips, 'table')) for (const id of prof.tips) if (isTipId(id)) onboard.tips.add(id);
