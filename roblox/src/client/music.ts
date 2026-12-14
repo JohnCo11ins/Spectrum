@@ -1,4 +1,7 @@
-import { Players, RunService, SoundService, TweenService } from '@rbxts/services';
+import { Players, ReplicatedStorage, RunService, SoundService, TweenService } from '@rbxts/services';
+import { CARRYING_ATTR } from 'shared/flag';
+import { HILL_CONTESTED } from 'shared/hill';
+import { MODES, type ModeId } from 'shared/modes';
 import { LOBBY_SONG, LOBBY_SONG_LEVEL, LOBBY_SONG_NAME } from 'first/song';
 import { matchState } from 'shared/net';
 import { moveStatus } from './controller';
@@ -10,16 +13,36 @@ import { group, play } from './sound';
  * - The lobby plays "Banjo Beat" (first/song.ts), made for the game: from the loading screen
  *   through the lobby menu, fading out once PLAY is pressed. The tense track is from Roblox's
  *   licensed music library (APMOfficial on the Creator Store), cleared for any game.
- * - A match starts with a short sting (the matchSting cue in sound.ts); then the music steps
- *   back and the farm's own sounds carry the match.
- * - The last minute, the twister's final circle and sudden death bring in a driving, tense
- *   track, so everyone feels the end coming.
+ * - A match starts with a short sting (the matchSting cue in sound.ts) and a quiet pulse for the
+ *   rush to the fight; after that the farm's own sounds carry the match, with a quiet track for
+ *   the moments that matter (MOMENTS below): a close finish, the egg on the move, the twister
+ *   closing, being knocked out, and a driving track for the last minute.
  * It all goes through the Music volume in settings. Also here: the low-fuel beep while the
  * jetpack is nearly empty.
  */
 const LOBBY = LOBBY_SONG; // "Banjo Beat", 106 s
-const TENSE = 9040214529; // "Pulsing Pursuit (a 60)", 60 s
-const LEVEL = { lobby: LOBBY_SONG_LEVEL, tense: 0.5 };
+
+/**
+ * Quiet underscore for the big moments of a match, all from the same family of pulsing pursuit
+ * cues as the last-minute track (APMOfficial, licensed for any game). Most of a match is left to
+ * the farm's own sounds; these only come in when something is at stake, and only one at a time,
+ * the most pressing first.
+ */
+type Moment = 'final' | 'storm' | 'tight' | 'down' | 'opening';
+const MOMENTS: Record<Moment, { id: number; level: number; alert?: boolean }> = {
+  /** The last minute, sudden death and the twister's last circle. */
+  final: { id: 9040214529, level: 0.5, alert: true }, // "Pulsing Pursuit (a 60)", 60 s
+  /** The twister closing in (battle royales). */
+  storm: { id: 137942516335104, level: 0.34 }, // "High Stakes Pursuit - 60 - Pulse Only"
+  /** The egg is being carried, the hill is fought over, or the score is close late on. */
+  tight: { id: 135420350721657, level: 0.3 }, // "Stealthy Pursuit Underscore Pulse Only", 191 s
+  /** Knocked out: waiting to come back, or watching. */
+  down: { id: 93503739011564, level: 0.24 }, // "Grave Pursuit Underscore Pulse Only", 164 s
+  /** The first 40 seconds after GO, the rush to the fight. */
+  opening: { id: 9040211223, level: 0.3 }, // "Pulsing Pursuit (b)", 111 s
+};
+const OPENING_SECONDS = 40;
+const LEVEL = { lobby: LOBBY_SONG_LEVEL };
 
 function track(id: number, name: string): Sound {
   const s = new Instance('Sound');
@@ -40,14 +63,48 @@ export function startMusic(): void {
   const lobby = started?.IsA('Sound') ? started : track(LOBBY, 'MusicLobby');
   lobby.SoundGroup = group('music');
   lobby.Parent = group('music');
-  const tense = track(TENSE, 'MusicTense');
-  // The last minute is a warning as much as music: its own volume (UX audit C20).
-  tense.SoundGroup = group('alert');
-  tense.Parent = group('alert');
-  let want: 'lobby' | 'tense' | 'none' = lobby.IsPlaying ? 'lobby' : 'none';
+  const moments = new Map<Moment, Sound>();
+  for (const [name, m] of pairs(MOMENTS)) {
+    const s = track(m.id, `Music_${name}`);
+    // The last minute is a warning as much as music: its own volume (UX audit C20).
+    if (m.alert) {
+      s.SoundGroup = group('alert');
+      s.Parent = group('alert');
+    }
+    moments.set(name, s);
+  }
+  let want: 'lobby' | Moment | 'none' = lobby.IsPlaying ? 'lobby' : 'none';
+  let liveSince = 0;
   let phase = state.GetAttribute('phase');
   let clock = 0;
   let beepAt = 0;
+
+  /** What the match is going through right now, most pressing first. */
+  const moment = (): Moment | 'none' => {
+    const left = (state.GetAttribute('timeLeft') as number | undefined) ?? 999;
+    if (state.GetAttribute('zoneFinal') === true || state.GetAttribute('overtime') === true || left <= 60) return 'final';
+    if (state.GetAttribute('zoneClosing') === true) return 'storm';
+    const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+    if (!hum || hum.Health <= 0 || player.GetAttribute('Spectating') === true) return 'down';
+    if (tight()) return 'tight';
+    if (os.clock() - liveSince < OPENING_SECONDS) return 'opening';
+    return 'none';
+  };
+  /** Something is at stake: the egg on the move, the hill fought over, or a close score late on. */
+  const tight = () => {
+    for (const p of Players.GetPlayers()) if (p.GetAttribute(CARRYING_ATTR) === true) return true;
+    const ai = ReplicatedStorage.FindFirstChild('AI');
+    if (ai) for (const card of ai.GetChildren()) if (card.GetAttribute(CARRYING_ATTR) === true) return true;
+    if (state.GetAttribute('hillHolder') === HILL_CONTESTED) return true;
+    const mode = state.GetAttribute('mode') as ModeId | undefined;
+    const def = mode !== undefined ? MODES[mode] : undefined;
+    const scores = ((state.GetAttribute('scores') as string | undefined) ?? '').split(',').map((x) => tonumber(x) ?? 0);
+    if (def && def.teams === 2 && def.scoreLimit > 0 && scores.size() === 2) {
+      const [a, b] = [scores[0], scores[1]];
+      return math.max(a, b) >= def.scoreLimit * 0.6 && math.abs(a - b) <= math.max(1, def.scoreLimit * 0.1);
+    }
+    return false;
+  };
 
   const fade = (s: Sound, to: number) => {
     if (to > 0 && !s.IsPlaying) s.Play();
@@ -67,17 +124,17 @@ export function startMusic(): void {
     if (clock < 0.25) return;
     clock = 0;
     const now = state.GetAttribute('phase');
-    if (now === 'live' && phase !== 'live') play('matchSting');
+    if (now === 'live' && phase !== 'live') {
+      play('matchSting');
+      liveSince = os.clock();
+    }
     phase = now;
-    const inLobby = player.GetAttribute('InLobby') === true;
-    const left = (state.GetAttribute('timeLeft') as number | undefined) ?? 999;
-    const ending = state.GetAttribute('zoneFinal') === true || state.GetAttribute('overtime') === true || left <= 60;
     // The lobby song plays only in the lobby menu: pressing PLAY fades it out, whatever the
-    // match is doing. The tense track still comes in for the last minute of a live match.
-    const target = inLobby ? 'lobby' : now === 'live' && ending ? 'tense' : 'none';
+    // match is doing. In a live match, the most pressing moment's track, or nothing.
+    const target = player.GetAttribute('InLobby') === true ? 'lobby' : now === 'live' ? moment() : 'none';
     if (target === want) return;
     want = target;
     fade(lobby, want === 'lobby' ? LEVEL.lobby : 0);
-    fade(tense, want === 'tense' ? LEVEL.tense : 0);
+    for (const [name, s] of moments) fade(s, want === name ? MOMENTS[name].level : 0);
   });
 }

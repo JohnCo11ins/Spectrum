@@ -447,7 +447,7 @@ export function startSettings(): void {
       volume('Effects volume', 'Weapons, hits, footsteps and the jetpack.', 'effectsVolume', 'fireEgg'),
       volume('Menus and news volume', 'Buttons, round news and hit sounds.', 'interfaceVolume', 'hitConfirm'),
       volume('Farm and weather volume', 'Animals, birds, wind and rain around the farm.', 'ambienceVolume', 'sheep'),
-      volume('Music volume', 'The lobby and results tune.', 'musicVolume', 'click'),
+      volume('Music volume', 'The lobby song and the quiet music in a match.', 'musicVolume', 'click'),
       // The warnings apart from the tune (UX audit C20).
       volume('Warning music volume', 'The match start, the last minute and sudden death.', 'alertVolume', 'matchSting'),
     ],
