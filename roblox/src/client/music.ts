@@ -7,8 +7,8 @@ import { group, play } from './sound';
 /**
  * Music (launch phase 7, items 138, 139 and 142).
  *
- * - The lobby plays "Banjo Beat" (first/song.ts), made for the game: from the loading screen,
- *   through the lobby, the countdown and the result screen. The tense track is from Roblox's
+ * - The lobby plays "Banjo Beat" (first/song.ts), made for the game: from the loading screen
+ *   through the lobby menu, fading out once PLAY is pressed. The tense track is from Roblox's
  *   licensed music library (APMOfficial on the Creator Store), cleared for any game.
  * - A match starts with a short sting (the matchSting cue in sound.ts); then the music steps
  *   back and the farm's own sounds carry the match.
@@ -72,7 +72,9 @@ export function startMusic(): void {
     const inLobby = player.GetAttribute('InLobby') === true;
     const left = (state.GetAttribute('timeLeft') as number | undefined) ?? 999;
     const ending = state.GetAttribute('zoneFinal') === true || state.GetAttribute('overtime') === true || left <= 60;
-    const target = inLobby || now !== 'live' ? 'lobby' : ending ? 'tense' : 'none';
+    // The lobby song plays only in the lobby menu: pressing PLAY fades it out, whatever the
+    // match is doing. The tense track still comes in for the last minute of a live match.
+    const target = inLobby ? 'lobby' : now === 'live' && ending ? 'tense' : 'none';
     if (target === want) return;
     want = target;
     fade(lobby, want === 'lobby' ? LEVEL.lobby : 0);

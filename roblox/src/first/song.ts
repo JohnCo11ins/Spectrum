@@ -1,6 +1,6 @@
 /**
  * The lobby song: "Banjo Beat", made for Cluckstorm. It starts on the loading screen and plays
- * through the lobby (hero, mode and Locker), then fades out when a match goes live
+ * through the lobby (hero, mode and Locker), then fades out once PLAY is pressed
  * (client/music.ts). It sits in ReplicatedFirst and imports nothing, so the loading screen can
  * start it before the rest of the game arrives.
  */
