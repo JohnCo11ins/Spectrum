@@ -139,7 +139,28 @@ export function startCinema(): void {
     });
   };
 
+  const place = (p: Player) => {
+    const v = p.GetAttribute('Place');
+    return typeIs(v, 'number') && v > 0 ? v : 999;
+  };
+
+  /**
+   * The winners to frame: the best placed one and whoever stands near them. A whole team spread
+   * over the farm put the camera hundreds of studs up, so the results showed an empty landscape
+   * (playtest #61, #148).
+   */
   const winners = (): Player[] => {
+    const all = winnersAll();
+    all.sort((a, b) => place(a) < place(b));
+    const lead = all[0]?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    if (!lead) return [];
+    return all.filter((p) => {
+      const r = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      return r !== undefined && r.Position.sub(lead.Position).Magnitude < 20;
+    }).filter((_, i) => i < 4);
+  };
+
+  const winnersAll = (): Player[] => {
     const list = winnersAlive();
     if (list.size() > 0) return list;
     // Nobody on the winning side still up (a team royale won by the last one falling, a
@@ -149,12 +170,7 @@ export function startCinema(): void {
       const hum = p.Character?.FindFirstChildOfClass('Humanoid');
       return hum !== undefined && hum.Health > 0;
     });
-    const place = (p: Player) => {
-      const v = p.GetAttribute('Place');
-      return typeIs(v, 'number') && v > 0 ? v : 999;
-    };
-    up.sort((a, b) => place(a) < place(b));
-    return up.filter((_, i) => i < 3);
+    return up;
   };
 
   const winnersAlive = (): Player[] => {
@@ -212,7 +228,7 @@ export function startCinema(): void {
       const a = startAngle + t * 0.4;
       // Further back, and aimed below them so they stand in the clear band between the title and
       // the podium, not cut off and blurred behind it (playtest #31, #124).
-      const r = math.max(15, far * 1.4 + 11);
+      const r = math.max(13, far * 1.4 + 10);
       const want = CFrame.lookAt(mid.add(new Vector3(math.cos(a) * r, r * 0.25 + 1.5, math.sin(a) * r)), mid.add(new Vector3(0, 1.2 - r * 0.32, 0)));
       const k = math.clamp(t / 1, 0, 1);
       cam.CFrame = from.Lerp(want, 1 - (1 - k) ** 3);
