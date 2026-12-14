@@ -1,8 +1,8 @@
-import { Players, ScriptContext, StarterGui } from '@rbxts/services';
+import { Players, ScriptContext, StarterGui, TeleportService } from '@rbxts/services';
 import { remote } from 'shared/net';
 import { REPORT_REASONS } from 'shared/live';
 import { C, body, button, make, plate, popIn, screen, setDisabled, setSelected, title, LAYER } from './ui/style';
-import { backdrop, closeButton } from './ui/kit';
+import { backdrop, closeButton, toast } from './ui/kit';
 import { drawIcon } from './ui/draw';
 
 /**
@@ -100,6 +100,56 @@ export function startOps(): void {
     if (!typeIs(text, 'string') || !canvas) return;
     const n = body(canvas, { Text: text, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 140), Size: UDim2.fromOffset(600, 30), TextColor3: C.hay, ZIndex: 45 });
     task.delay(5, () => n.Destroy());
+  });
+
+  // Plain notes from the server, such as why you're watching (UX audit R5).
+  remote('Notice').OnClientEvent.Connect((text: unknown) => {
+    if (typeIs(text, 'string')) toast('HEADS UP', text, C.hay);
+  });
+
+  // Something the server did to you, explained (UX audit R12, R13, R15), each at most now and then.
+  const SLOWED: Record<string, [string, string, number]> = {
+    snap: ['MOVED BACK', 'The server saw you move faster than it allows. Usually it\'s a laggy moment, and it settles by itself.', 20],
+    rescue: ['RESCUED', 'You fell through the ground, so you were lifted back on top.', 5],
+    busy: ['ONE MOMENT', 'That was pressed a bit too fast. Wait a second and try again.', 4],
+  };
+  const slowedAt = new Map<string, number>();
+  remote('Slowed').OnClientEvent.Connect((kind: unknown) => {
+    if (!typeIs(kind, 'string')) return;
+    const say = SLOWED[kind];
+    if (!say || os.clock() - (slowedAt.get(kind) ?? -99) < say[2]) return;
+    slowedAt.set(kind, os.clock());
+    toast(say[0], say[1], C.warn);
+  });
+
+  // An update is closing this server (UX audit R3): say so before everyone moves.
+  remote('ServerClosing').OnClientEvent.Connect((seconds: unknown) => {
+    if (!canvas || !typeIs(seconds, 'number')) return;
+    const card = plate(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 120), Size: UDim2.fromOffset(520, 96), ZIndex: 60 }, C.hay);
+    title(card, { Text: seconds > 0 ? 'UPDATE ARRIVING' : 'MOVING YOU TO THE NEW VERSION', Position: UDim2.fromOffset(24, 12), Size: new UDim2(1, -48, 0, 30), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+    body(card, {
+      Text: seconds > 0 ? 'This server is closing for a new version. Everyone here moves to a fresh server together in a few seconds. Your progress is saved.' : 'Just a moment: sending you on to a fresh server.',
+      TextWrapped: true, Position: UDim2.fromOffset(24, 46), Size: new UDim2(1, -48, 0, 40), TextXAlignment: Enum.TextXAlignment.Left,
+    });
+    popIn(card);
+  });
+
+  // Back after a drop, on another server: the way back to the match (UX audit R4).
+  remote('Rejoin').OnClientEvent.Connect((place: unknown, job: unknown) => {
+    if (!canvas || !typeIs(place, 'number') || !typeIs(job, 'string')) return;
+    const card = plate(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 120), Size: UDim2.fromOffset(480, 128), ZIndex: 60 }, C.hay);
+    title(card, { Text: 'YOUR MATCH IS STILL ON', Position: UDim2.fromOffset(24, 12), Size: new UDim2(1, -48, 0, 30), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+    body(card, { Text: 'You dropped out mid-match. Go back? Your team and score are waiting.', TextWrapped: true, Position: UDim2.fromOffset(24, 44), Size: new UDim2(1, -48, 0, 22), TextXAlignment: Enum.TextXAlignment.Left });
+    const go = button(card, { Text: 'REJOIN', Position: new UDim2(0, 24, 1, -50), Size: UDim2.fromOffset(180, 38) }, C.hay);
+    const stay = button(card, { Text: 'STAY HERE', Position: new UDim2(1, -184, 1, -50), Size: UDim2.fromOffset(160, 38) }, C.secondary);
+    go.Activated.Connect(() => {
+      go.Text = 'GOING…';
+      const [sent] = pcall(() => TeleportService.TeleportToPlaceInstance(place, job, player));
+      if (!sent) go.Text = 'TRY AGAIN';
+    });
+    stay.Activated.Connect(() => card.Destroy());
+    popIn(card);
+    task.delay(45, () => card.Parent && card.Destroy());
   });
 
   // The latest update's news shows in the lobby's tip plate, taking turns with the tips

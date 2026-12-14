@@ -8,6 +8,7 @@ import { startSettingsStore } from './game/settingsStore';
 import { startProfiles } from './game/profile';
 import { startFeedback } from './game/feedback';
 import { startHealth } from './game/health';
+import { startRejoin } from './game/rejoin';
 
 // Cluckstorm server: characters spawn only when the round says so.
 startRoster();
@@ -18,6 +19,7 @@ startSettingsStore();
 startProfiles();
 startFeedback();
 startHealth();
+startRejoin();
 task.spawn(publishBodies);
 task.spawn(prepareWeaponArt);
 const rounds = new Rounds();

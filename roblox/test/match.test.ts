@@ -222,3 +222,27 @@ describe('friends together (launch phase 8)', () => {
     expect(m.join(4, friendTeam)!.team).not.toBe(friendTeam);
   });
 });
+
+describe('coming back after a drop (UX audit R4)', () => {
+  it('keeps the team and score of a player who drops out mid-match', () => {
+    const m = live('team_4v4', 4);
+    const p = m.player(1)!;
+    p.score = 3;
+    p.knockouts = 3;
+    const team = p.team;
+    m.leave(1);
+    expect(m.player(1)).toBeUndefined();
+    const back = m.join(1)!;
+    expect(back.score).toBe(3);
+    expect(back.knockouts).toBe(3);
+    expect(back.team).toBe(team);
+  });
+
+  it('starts fresh when the drop was before the match began', () => {
+    const m = new Match(MODES.team_4v4);
+    m.join(1);
+    m.player(1)!.score = 2;
+    m.leave(1);
+    expect(m.join(1)!.score).toBe(0);
+  });
+});

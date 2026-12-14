@@ -76,6 +76,13 @@ export function startPerfHud(): void {
     AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -2), Size: UDim2.fromOffset(170, 20), Text: '', Visible: false,
   }, canvas);
   corner(corner0, 6);
+  // A bad connection, flagged in a match (UX audit R11), so lag isn't blamed on the aim.
+  const lag = make('TextLabel', {
+    BackgroundColor3: C.dark, BackgroundTransparency: 0.25, Font: BODY, TextSize: 14, TextColor3: C.warn, RichText: true,
+    AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -26), Size: UDim2.fromOffset(330, 22), Text: '', Visible: false,
+  }, canvas);
+  corner(lag, 6);
+  let lagFor = 0;
   // Running slow on automatic graphics: say Low may help, once (UX audit C15).
   let slowFor = 0;
   let suggested = false;
@@ -85,6 +92,10 @@ export function startPerfHud(): void {
   RunService.Heartbeat.Connect((dt) => {
     const s = playerSettings();
     corner0.Visible = s.showStats;
+    const ms = Players.LocalPlayer.GetAttribute('Ping');
+    lagFor = typeIs(ms, 'number') && ms > 220 && Players.LocalPlayer.GetAttribute('InLobby') !== true ? lagFor + dt : 0;
+    lag.Visible = lagFor > 3;
+    if (lag.Visible) lag.Text = `<b>HIGH PING ${math.floor((ms as number) + 0.5)} MS</b>  ·  hits may land late`;
     if (s.showStats && os.clock() - statsAt > 0.5) {
       statsAt = os.clock();
       const fps = frameStats().fps;

@@ -209,7 +209,10 @@ while (true) {
   shown += (want - shown) * math.min(1, dt * 3);
   bar.Size = UDim2.fromScale(shown, 1);
   const hudUp = player.FindFirstChild('PlayerGui')?.FindFirstChild('CluckstormHud') !== undefined;
-  stepLabel.Text = !loaded ? (queue > 0 ? `Loading the map… (${queue} left)` : 'Loading the map…') : !hudUp ? 'Meeting the animals…' : 'Opening the barn doors…';
+  // Which step of three, and a clock once it's slow, so a slow phone never looks frozen (UX audit R10).
+  const step = !loaded ? (queue > 0 ? `1 of 3: Loading the map (${queue} left)` : '1 of 3: Loading the map') : !hudUp ? '2 of 3: Meeting the animals' : '3 of 3: Opening the barn doors';
+  const took = os.clock() - started;
+  stepLabel.Text = took > 8 ? `${step} · ${math.floor(took)}s, still going` : `${step}…`;
   if (os.clock() - tipAt > 4) {
     tipAt = os.clock();
     tip.Text = nextTip(tip.Text);

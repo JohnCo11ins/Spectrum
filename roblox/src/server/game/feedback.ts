@@ -51,7 +51,7 @@ export function startFeedback(): void {
     task.spawn(() => {
       const key = `${string.format('%010d', os.time())}_${player.UserId}_${n + 1}`;
       const [saved] = !useStore ? [true] : ok && store ? pcall(() => store.SetAsync(key, entry)) : [false];
-      net.FireClient(player, saved, saved ? 'Sent. Thank you!' : 'Could not send right now. Please try again later.');
+      net.FireClient(player, saved, saved ? 'Sent. Thank you! We read every message, and fixes show up in What’s New in the lobby.' : 'Could not send right now. Please try again later.');
     });
   });
 }

@@ -24,6 +24,11 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Vote(playlist: PlaylistId) (from a client: the playlist they want next, see shared/playlists.ts)
  *   Ready() (from a client: they left the lobby menu and want to play)
  *   ToLobby() (from a client: leave the match for the lobby menu; UX audit K1, K2, E2)
+ *   Notice(text) (to a player: a plain note, such as why they're watching; UX audit R5)
+ *   Rejoin(placeId, jobId) (to a player: their last match is still on elsewhere; UX audit R4)
+ *   ServerClosing(seconds) (to everyone: an update is closing this server; UX audit R3)
+ *   Slowed(kind) (to a player: 'snap' moved back by the speed check, 'rescue' lifted out of the
+ *     ground, 'busy' a press came too fast; UX audit R12, R13, R15)
  *   PartyGo(leader: number, playlist: PlaylistId | undefined) (to a player still in the lobby menu:
  *     a friend in this server just started playing, so they can come along)
  *   Profile(view: ProfileView) (to a player: their cosmetics and progress, see server/game/profile.ts)
@@ -72,6 +77,10 @@ export const REMOTES = [
   'ModNote',
   'PartyGo',
   'ToLobby',
+  'Notice',
+  'Rejoin',
+  'ServerClosing',
+  'Slowed',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

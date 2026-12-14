@@ -1,5 +1,8 @@
 import { RunService, Workspace } from '@rbxts/services';
 import { plausibleMove } from 'shared/movement';
+import { remote } from 'shared/net';
+
+const snapped = remote('Slowed');
 
 /**
  * Movement check for client-simulated animals. Each heartbeat the server compares where an
@@ -60,6 +63,8 @@ export class MoveGuard {
     root.AssemblyLinearVelocity = Vector3.zero;
     root.CFrame = new CFrame(e.pos).mul(root.CFrame.Rotation);
     e.at = now;
+    // Say why (UX audit R12); the client shows it at most now and then.
+    snapped.FireClient(player, 'snap');
     if (n % 20 === 0) warn(`[guard] ${player.Name} snapped back ${n} times`);
   }
 }

@@ -1,4 +1,9 @@
 import { Players } from '@rbxts/services';
+import { remote } from 'shared/net';
+
+/** Buttons a person presses: when one is ignored for being too fast, say so (UX audit R15). */
+const PRESSED = new Set(['Vote', 'Emote', 'Ready', 'Equip', 'OpenSack', 'Reroll', 'Outfit', 'Loadout', 'ChooseAnimal', 'SpawnPick', 'Report', 'QuickChat', 'AISkill']);
+const toldAt = new Map<Player, number>();
 
 /**
  * Per-player limits on how often a remote is acted on (launch phase 1, Dec 2026). A client
@@ -11,7 +16,10 @@ interface Bucket {
 }
 
 const buckets = new Map<Player, Map<string, Bucket>>();
-Players.PlayerRemoving.Connect((p) => buckets.delete(p));
+Players.PlayerRemoving.Connect((p) => {
+  buckets.delete(p);
+  toldAt.delete(p);
+});
 
 /** May `player` use remote `name` now? Allows `burst` at once, refilling `perSecond`. */
 export function allow(player: Player, name: string, perSecond: number, burst = perSecond): boolean {
@@ -25,7 +33,13 @@ export function allow(player: Player, name: string, perSecond: number, burst = p
   b.tokens = math.min(burst, b.tokens + (now - b.at) * perSecond);
   b.at = now;
   mine.set(name, b);
-  if (b.tokens < 1) return false;
+  if (b.tokens < 1) {
+    if (PRESSED.has(name) && now - (toldAt.get(player) ?? -99) > 3) {
+      toldAt.set(player, now);
+      remote('Slowed').FireClient(player, 'busy');
+    }
+    return false;
+  }
   b.tokens -= 1;
   return true;
 }

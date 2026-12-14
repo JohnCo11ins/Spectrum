@@ -208,6 +208,15 @@ export function startSocial(): void {
           remote('FriendJump').FireServer(f.PlaceId!, f.GameId!, f.DisplayName ?? f.UserName ?? '');
           const [sent] = pcall(() => TeleportService.TeleportToPlaceInstance(f.PlaceId!, f.GameId!, player));
           if (!sent) note.Text = "Couldn't start the join. Try again in a moment.";
+          // A join that stalls doesn't say "Joining…" for ever (UX audit R6).
+          else {
+            task.delay(15, () => {
+              if (note.Text === 'Joining…') note.Text = 'Still joining… slow servers can take a while.';
+            });
+            task.delay(40, () => {
+              if (note.Text === 'Still joining… slow servers can take a while.') note.Text = "That join didn't go through. Press JOIN to try again.";
+            });
+          }
         });
       });
     });

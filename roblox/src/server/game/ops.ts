@@ -59,6 +59,8 @@ export function startOps(api: ProfileApi): void {
     return Players.GetPlayers().find((o) => o.Name.lower() === n || o.DisplayName.lower() === n)
       ?? Players.GetPlayers().find((o) => o.Name.lower().sub(1, n.size()) === n);
   };
+  // How to appeal, in every kick and ban message (UX audit R16).
+  const APPEAL = 'Think this was a mistake? Message the game\'s creator on Roblox with your username and what happened.';
   // Made now, so clients waiting for it find it.
   const note = remote('ModNote');
   const tell = (p: Player, text: string) => note.FireClient(p, text);
@@ -82,7 +84,8 @@ export function startOps(api: ProfileApi): void {
     if (!who) return tell(mod, 'Usage: /kick name reason');
     const reason = args.filter((_, i) => i > 0).join(' ') || 'Removed by a moderator';
     write('kick', { by: mod.UserId, target: who.UserId, name: who.Name, reason });
-    who.Kick(reason);
+    // The reason in plain words, and what to do about it (UX audit R16).
+    who.Kick(`A Cluckstorm moderator removed you from this server. Reason: ${reason}. You can join again now. ${APPEAL}`);
     tell(mod, `Kicked ${who.Name}.`);
   });
   command('ban', (mod, args) => {
@@ -96,14 +99,14 @@ export function startOps(api: ProfileApi): void {
       Players.BanAsync({
         UserIds: [who.UserId],
         Duration: days > 0 ? math.floor(days * 86400) : -1,
-        DisplayReason: reason,
+        DisplayReason: `${reason}. ${days > 0 ? `This lasts ${days} day${days === 1 ? '' : 's'}.` : ''} ${APPEAL}`.sub(1, 400),
         PrivateReason: `By ${mod.UserId}: ${reason}`,
         ApplyToUniverse: true,
         ExcludeAltAccounts: false,
       }),
     );
     if (!ok) {
-      who.Kick(reason);
+      who.Kick(`A Cluckstorm moderator removed you. Reason: ${reason}. ${APPEAL}`);
       tell(mod, `Ban list unavailable (${tostring(err)}); kicked ${who.Name} instead.`);
     } else tell(mod, `Banned ${who.Name}${days > 0 ? ` for ${days} days` : ''}.`);
   });

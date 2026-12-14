@@ -36,7 +36,8 @@ export function startSaveNote(): void {
     const s = status as SaveStatus;
     if (s === 'saving') show('Saving…', C.muted, 4);
     else if (s === 'saved') show('Progress saved', C.muted, 2);
-    else if (s === 'failed') show("Couldn't save just now. Trying again soon.", C.hay, 8);
+    // Say plainly that nothing is lost yet (UX audit R2): it's held here and tried again.
+    else if (s === 'failed') show("Couldn't save just now. Your progress is safe on this server and saves again in a moment.", C.hay, 10);
     else if (s === 'unloaded') show("Couldn't load your progress. Rejoin to keep what you earn.", C.hay, undefined);
   });
 }

@@ -57,6 +57,8 @@ export class Match {
   timeLeft = 0;
   readonly teamScores: number[] = [];
   private readonly players = new Map<number, MatchPlayer>();
+  /** Players who dropped out mid-match, kept so they can come back to their team and score (UX audit R4). */
+  private readonly gone = new Map<number, MatchPlayer>();
   private events: MatchEvent[] = [];
   winnerTeam = NO_TEAM;
   winnerPlayer = -1;
@@ -108,6 +110,18 @@ export class Match {
     const existing = this.players.get(id);
     if (existing) return existing;
     if (this.playerCount() >= this.mode.maxPlayers) return undefined;
+    // Back after a drop: the same team (if it has room) and the score they had.
+    const back = this.gone.get(id);
+    if (back && this.mode.respawnSeconds >= 0) {
+      this.gone.delete(id);
+      let smallest = 0;
+      for (let t = 1; t < this.mode.teams; t++) if (this.teamCount(t) < this.teamCount(smallest)) smallest = t;
+      if (back.team >= 0 && this.teamCount(back.team) > this.teamCount(smallest)) back.team = smallest;
+      back.alive = this.phase !== 'live';
+      back.respawnIn = this.phase === 'live' ? 1 : 0;
+      this.players.set(id, back);
+      return back;
+    }
     const lateToSurvival = this.mode.respawnSeconds < 0 && this.phase === 'live';
     if (lateToSurvival) return undefined;
     let team = NO_TEAM;
@@ -135,6 +149,7 @@ export class Match {
     const p = this.players.get(id);
     if (!p) return;
     this.players.delete(id);
+    if (this.phase === 'live' && this.mode.respawnSeconds >= 0) this.gone.set(id, p);
     if (this.phase === 'live' && this.mode.objective === 'survival') this.checkLastStanding();
   }
 

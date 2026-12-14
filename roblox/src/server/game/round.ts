@@ -467,18 +467,31 @@ export class Rounds {
     if (!mp) {
       player.SetAttribute('Team', NO_TEAM);
       player.SetAttribute('Spectating', true);
+      // Why they're watching (UX audit R5): a full match, or a battle royale already under way.
+      if (!isAI(player))
+        remote('Notice').FireClient(
+          player as Player,
+          this.mode.respawnSeconds < 0 && this.match.phase === 'live'
+            ? "This battle royale started before you arrived. You'll be in the next match: watch until then."
+            : "This match is full. You'll be in the next one: watch until then.",
+        );
       return;
     }
+    // Back after a drop (UX audit R4): the score they had comes with them.
+    const returned = mp.score > 0 || mp.knockouts > 0 || mp.deaths > 0;
     player.SetAttribute('Spectating', false);
     player.SetAttribute('Team', mp.team);
-    player.SetAttribute('Score', 0);
-    player.SetAttribute('Knockouts', 0);
-    player.SetAttribute('Assists', 0);
-    player.SetAttribute('Damage', 0);
-    player.SetAttribute('Shots', 0);
-    player.SetAttribute('ShotsHit', 0);
+    player.SetAttribute('Score', mp.score);
+    player.SetAttribute('Knockouts', mp.knockouts);
+    if (!returned) {
+      player.SetAttribute('Assists', 0);
+      player.SetAttribute('Damage', 0);
+      player.SetAttribute('Shots', 0);
+      player.SetAttribute('ShotsHit', 0);
+    }
     player.SetAttribute('Place', 0);
     player.SetAttribute('Streak', 0);
+    if (returned && !isAI(player)) remote('Notice').FireClient(player as Player, 'Welcome back: your team and score are as you left them.');
     if (this.match.phase !== 'live' || mp.alive) this.spawn(player);
   }
 
@@ -990,6 +1003,8 @@ export class Rounds {
       if (real) this.guard.grace(real, 1);
       root.AssemblyLinearVelocity = new Vector3(v.X * 0.3, 0, v.Z * 0.3);
       root.CFrame = new CFrame(new Vector3(pos.X, ground + 4, pos.Z)).mul(root.CFrame.Rotation);
+      // Say what happened (UX audit R13).
+      if (real) remote('Slowed').FireClient(real, 'rescue');
       warn(`[rescue] ${f.Name} was ${math.floor(ground - pos.Y)} studs under the ground at ${math.floor(pos.X)}, ${math.floor(pos.Z)}`);
     }
   }

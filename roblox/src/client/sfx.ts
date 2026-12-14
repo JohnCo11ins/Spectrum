@@ -4,6 +4,8 @@ import type { AnimalId } from 'shared/animals';
 import { Loop, allSoundIds, play, type CueName } from './sound';
 import { playerById } from 'shared/roster';
 import { moveStatus } from './controller';
+import { toast } from './ui/kit';
+import { C } from './ui/style';
 
 /**
  * Where the game makes its sounds. Most are sounded where the thing happens (in brackets); the
@@ -294,8 +296,15 @@ export function startSfx(): void {
       s.SoundId = id;
       list.push(s);
     }
-    ContentProvider.PreloadAsync(list);
+    // Count the ones that wouldn't load, and say so once (UX audit R14): silence looks like a bug.
+    let failed = 0;
+    pcall(() =>
+      ContentProvider.PreloadAsync(list, (_id, status) => {
+        if (status === Enum.AssetFetchStatus.Failure) failed++;
+      }),
+    );
     for (const s of list) s.Destroy();
+    if (failed > 0) toast('SOME SOUNDS DIDN’T LOAD', `${failed} sound${failed === 1 ? '' : 's'} couldn't download, so parts of the game may be quiet. Rejoining usually fixes it.`, C.warn);
   });
   combat();
   news();
