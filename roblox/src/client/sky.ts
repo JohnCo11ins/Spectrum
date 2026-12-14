@@ -1,6 +1,6 @@
 import { CollectionService, Lighting, Players, RunService, Workspace } from '@rbxts/services';
 import type { Weather } from 'shared/mapgen';
-import { type Look, type RGB, WEATHER_LOOKS, resolveLook, timeAt, weatherBlend } from 'shared/looks';
+import { type Look, NIGHT_CONTRAST, type RGB, WEATHER_LOOKS, resolveLook, timeAt, weatherBlend } from 'shared/looks';
 import { matchState } from 'shared/net';
 import { qualityLevel } from './fxbudget';
 import { play } from './sound';
@@ -22,6 +22,9 @@ import { everyone } from 'shared/roster';
  */
 const state = matchState();
 const OURS = 'Cluckstorm';
+/** The moon, drawn large on purpose: moonlit nights are meant to look painted, not realistic. */
+const MOON_SIZE = 26;
+const MOONLIGHT = Color3.fromRGB(150, 190, 255);
 /** Seconds weather takes to turn from one kind to the next. */
 const TURN_SECONDS = 50;
 
@@ -128,7 +131,7 @@ function smoothLook(clock: number, from: Weather, to: Weather, blend: number, fo
     outdoor: mulRGB(time.outdoor, w.fill),
     tint: tintRGB(time.tint, w.tint),
     saturation: time.saturation + w.saturation,
-    contrast: w.contrast,
+    contrast: w.contrast + NIGHT_CONTRAST * nk,
     exposure: time.exposure + (1 - light) * 0.25 - (winter ? 0.15 : 0),
     sunSize: time.sunSize,
     density: w.density + fog * 0.3,
@@ -291,7 +294,7 @@ export function startSky(): void {
   // so dawn, golden hour, dusk and night each get their own sky.
   for (const k of ['SkyboxBk', 'SkyboxDn', 'SkyboxFt', 'SkyboxLf', 'SkyboxRt', 'SkyboxUp'] as const) sky[k] = '';
   sky.StarCount = 3000;
-  sky.MoonAngularSize = 10;
+  sky.MoonAngularSize = MOON_SIZE;
   sky.CelestialBodiesShown = true;
   const atmo = own('Atmosphere', 'CluckAtmosphere');
   atmo.Offset = 0.2;
@@ -482,6 +485,8 @@ export function startSky(): void {
     exposure = want + (exposure - want) * math.exp(-dt * 1.5);
 
     Lighting.ClockTime = shownClock;
+    // Moonlight itself silver-blue, so lit grass and roofs shine cool against the dark.
+    Lighting.ColorShift_Top = WHITE.Lerp(MOONLIGHT, nightNow);
     Lighting.Brightness = look.brightness + flashLevel * 2.5;
     Lighting.Ambient = color(look.ambient);
     Lighting.OutdoorAmbient = color(look.outdoor);
@@ -499,7 +504,11 @@ export function startSky(): void {
     clouds.Density = look.cloudDensity * (q < 6 ? 0.7 : 1);
     clouds.Color = flashLevel > 0 ? color(look.cloud).Lerp(CLOUD_FLASH, flashLevel * 0.7) : color(look.cloud);
     bloom.Enabled = q >= 4;
-    bloom.Intensity = lerp(0.35, 0.5, nightNow);
+    // By moonlight the moon itself glows big and soft, and lights bloom more.
+    bloom.Intensity = lerp(0.35, 0.75, nightNow);
+    bloom.Threshold = lerp(2.2, 1.6, nightNow);
+    sky.MoonAngularSize = MOON_SIZE;
+    sky.StarCount = math.floor(lerp(3000, 5000, nightNow * (1 - look.cover * 0.6)));
     rays.Enabled = q >= 4;
     rays.Intensity = look.rays;
     grade.Saturation = look.saturation - look.wet * 0.05;

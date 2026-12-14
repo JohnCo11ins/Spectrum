@@ -53,18 +53,25 @@ export interface WeatherLook {
   rays: number;
 }
 
+/**
+ * Moonlit night, overstated on purpose: a strong silver-blue moon throwing long shadows, deep
+ * blue shadows, and a richer grade, rather than a dim grey night. Exposure keeps it fightable.
+ */
 const NIGHT: TimeKey = {
   t: 0,
-  sun: 1,
-  ambient: [42, 48, 72],
-  outdoor: [80, 92, 130],
-  tint: [196, 210, 255],
-  sky: [60, 72, 110],
-  skyMix: 0.65,
-  saturation: -0.22,
-  exposure: 0.3,
+  sun: 2.8,
+  ambient: [62, 82, 150],
+  outdoor: [92, 122, 205],
+  tint: [140, 176, 255],
+  sky: [30, 52, 120],
+  skyMix: 0.75,
+  saturation: -0.16,
+  exposure: 0.6,
   sunSize: 11,
 };
+
+/** Extra contrast by moonlight: crisp silver highlights against deep blue shadow. */
+export const NIGHT_CONTRAST = 0.12;
 
 export const TIME_KEYS: TimeKey[] = [
   NIGHT,
@@ -72,7 +79,8 @@ export const TIME_KEYS: TimeKey[] = [
   // Dawn: pink and low, long soft shadows.
   { t: 6.3, sun: 1.8, ambient: [72, 60, 64], outdoor: [150, 124, 120], tint: [255, 218, 196], sky: [255, 178, 150], skyMix: 0.5, saturation: 0.02, exposure: 0.15, sunSize: 17 },
   { t: 8, sun: 2.6, ambient: [62, 62, 68], outdoor: [136, 136, 142], tint: [255, 246, 232], sky: [255, 214, 180], skyMix: 0.15, saturation: 0.05, exposure: 0, sunSize: 13 },
-  { t: 12, sun: 3, ambient: [55, 60, 70], outdoor: [128, 135, 145], tint: [255, 252, 246], sky: [200, 222, 255], skyMix: 0, saturation: 0.05, exposure: 0, sunSize: 11 },
+  // Midday: a touch warmer and richer than plain white light, so the overhead sun isn't flat.
+  { t: 12, sun: 3, ambient: [62, 62, 66], outdoor: [140, 138, 136], tint: [255, 248, 232], sky: [196, 220, 255], skyMix: 0.05, saturation: 0.07, exposure: 0, sunSize: 11 },
   { t: 15.5, sun: 2.9, ambient: [58, 60, 66], outdoor: [134, 134, 138], tint: [255, 248, 236], sky: [230, 220, 200], skyMix: 0.1, saturation: 0.06, exposure: 0, sunSize: 12 },
   // Golden hour: warm, saturated, long shadows.
   { t: 17.4, sun: 2.5, ambient: [78, 60, 46], outdoor: [162, 126, 100], tint: [255, 222, 182], sky: [255, 186, 132], skyMix: 0.45, saturation: 0.12, exposure: 0.05, sunSize: 19 },
@@ -94,8 +102,8 @@ export const WEATHER_LOOKS: Record<Weather, WeatherLook> = {
     wind: 6, wet: 0, rays: 0.05,
   },
   overcast: {
-    light: 0.68, fill: 1.12, density: 0.4, haze: 1.8, glare: 0, cover: 0.85, cloudDensity: 0.75, cloud: [228, 230, 236],
-    saturation: -0.02, contrast: 0.03, tint: [236, 241, 250], atmosphere: [200, 205, 215], decay: [130, 135, 150],
+    light: 0.76, fill: 1.12, density: 0.36, haze: 1.6, glare: 0, cover: 0.85, cloudDensity: 0.75, cloud: [228, 230, 236],
+    saturation: 0.04, contrast: 0.08, tint: [236, 241, 250], atmosphere: [200, 205, 215], decay: [130, 135, 150],
     wind: 11, wet: 0, rays: 0,
   },
   drizzle: {
@@ -210,7 +218,7 @@ export function resolveLook(clock: number, from: Weather, to: Weather, blend: nu
     outdoor: mul(time.outdoor, w.fill),
     tint: tintBy(time.tint, w.tint),
     saturation: time.saturation + w.saturation,
-    contrast: w.contrast,
+    contrast: w.contrast + (night ? NIGHT_CONTRAST : 0),
     // Snow fields bounce a lot of light: a touch less exposure keeps them from glaring white.
     exposure: time.exposure + (1 - light) * 0.25 - (winter ? 0.15 : 0),
     sunSize: time.sunSize,

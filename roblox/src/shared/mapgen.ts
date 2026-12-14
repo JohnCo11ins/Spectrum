@@ -438,9 +438,12 @@ export function surfaceAt(plan: FarmPlan, x: number, z: number, h: number, slope
 
 // ---------------------------------------------------------------- planning helpers
 
-const WEATHERS: Weather[] = ['clear', 'clear', 'clear', 'hazy', 'hazy', 'overcast', 'drizzle', 'storm'];
+// Mostly clear or hazy (the best light); grey and wet skies now and then, for variety.
+const WEATHERS: Weather[] = ['clear', 'clear', 'clear', 'clear', 'clear', 'hazy', 'hazy', 'hazy', 'overcast', 'drizzle', 'storm'];
 // Mostly daytime; now and then a pre-dawn or moonlit round (lit to stay fightable).
-const CLOCKS = [5.8, 6.4, 7.5, 9, 11, 13, 13, 15.5, 17.4, 18.2, 20.5];
+// Mostly low sun, which looks best: long shadows and warm, backlit grass. 4 of 11 golden hour,
+// 3 dawn and early morning, 1 mid-morning, 1 midday and 2 moonlit nights.
+const CLOCKS = [6.2, 6.8, 7.6, 9, 12.5, 16.3, 17, 17.4, 17.8, 20.3, 20.6];
 const BIOMES: Biome[] = ['summer', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'spring', 'spring', 'winter', 'winter'];
 const CROPS: Record<Biome, Crop[]> = {
   summer: ['wheat', 'corn', 'sunflower', 'pumpkin', 'wheat', 'corn'],
