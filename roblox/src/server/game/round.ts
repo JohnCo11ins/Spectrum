@@ -45,6 +45,7 @@ import { BIG_MODES, avoidBigModes } from 'shared/onboarding';
 import { funnelStep } from './funnel';
 import { friendTeam, friendsHere } from './social';
 import { captured, leavingMatch } from './events';
+import { rankResults, type ResultRow } from 'shared/results';
 import { PLAYLISTS, isPlaylistId, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
@@ -492,6 +493,10 @@ export class Rounds {
       player.SetAttribute('Damage', 0);
       player.SetAttribute('Shots', 0);
       player.SetAttribute('ShotsHit', 0);
+      // The mode's own goal, for the results (playtest #174, #200).
+      player.SetAttribute('HillTime', 0);
+      player.SetAttribute('Captures', 0);
+      player.SetAttribute('EggPlays', 0);
     }
     player.SetAttribute('Place', 0);
     player.SetAttribute('Streak', 0);
@@ -892,18 +897,25 @@ export class Rounds {
     if (this.hill && this.hillMarker) {
       const top = this.hillTop();
       const teams: number[] = [];
+      const standing: Fighter[] = [];
       for (const p of fighters()) {
         const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
         const hum = p.Character?.FindFirstChildOfClass('Humanoid');
         if (!root || !hum || hum.Health <= 0) continue;
         const flat = new Vector2(root.Position.X - top.X, root.Position.Z - top.Z).Magnitude;
-        if (flat <= HILL_RADIUS && root.Position.Y - top.Y < 40) teams.push(this.teamOf(p));
+        if (flat <= HILL_RADIUS && root.Position.Y - top.Y < 40) {
+          teams.push(this.teamOf(p));
+          standing.push(p);
+        }
       }
       const scores = this.match.teamScores;
       const limit = this.mode.scoreLimit;
       const step = stepHill(this.hill, this.rng, this.plan.hillSites.size(), teams, dt, (t) => hillRate(t, scores, limit));
       const wasHolder = this.hill.holder;
       this.hill = step.state;
+      // Each animal's own time on the haystack while their team holds it, for the results.
+      if (this.hill.holder >= 0 && this.match.phase === 'live')
+        for (const p of standing) if (this.teamOf(p) === this.hill.holder) bump(p, 'HillTime', dt);
       if (step.points > 0) this.match.addTeamScore(this.hill.holder, step.points);
       // Say so once when a trailing team starts scoring double on the haystack.
       const h0 = this.hill.holder;
@@ -969,16 +981,19 @@ export class Rounds {
       if (e.kind === 'taken') {
         who?.SetAttribute(EGG_GUARD_ATTR, os.clock() + EGG_GUARD_SECONDS);
         who?.SetAttribute(CARRYING_ATTR, true);
+        if (who) bump(who, 'EggPlays', 1);
         this.broadcast(`${name} grabbed the ${TEAM_NAMES[e.team]} golden egg!`);
         this.news.banner('egg', `${TEAM_NAMES[e.team].upper()} EGG TAKEN!`, e.team);
       }
       else if (e.kind === 'dropped')
         this.broadcast(`${name} dropped the ${TEAM_NAMES[e.team]} golden egg!`);
-      else if (e.kind === 'returned')
+      else if (e.kind === 'returned') {
+        if (who) bump(who, 'EggPlays', 1);
         this.broadcast(`The ${TEAM_NAMES[e.team]} golden egg is back home.`);
-      else if (e.kind === 'captured') {
+      } else if (e.kind === 'captured') {
         this.broadcast(`${name} captured the ${TEAM_NAMES[e.team]} golden egg!`);
         if (typeIs(e.player, 'number')) captured(e.player);
+        if (who) bump(who, 'Captures', 1);
         this.news.banner('gold', `${name.upper()} SCORES!`, e.scoringTeam);
         this.match.addTeamScore(e.scoringTeam, 1, e.player);
       }
@@ -1129,7 +1144,14 @@ export class Rounds {
           for (const f of fighters()) top = math.max(top, this.match.player(f.UserId)?.score ?? 0);
           if (top > 0) text = `Draw! Tied on ${top}`;
         }
-        if (e.winnerTeam >= 0) text = `${TEAM_NAMES[e.winnerTeam]} wins!`;
+        if (e.winnerTeam >= 0) {
+          // With the final score (playtest #59), outside the last-team-standing mode.
+          const sc = this.match.teamScores;
+          text =
+            this.mode.objective === 'survival' || sc.size() !== 2
+              ? `${TEAM_NAMES[e.winnerTeam]} wins!`
+              : `${TEAM_NAMES[e.winnerTeam]} wins ${sc[e.winnerTeam]} to ${sc[1 - e.winnerTeam]}!`;
+        }
         else if (e.winnerPlayer >= 0) {
           const w = fighterById(e.winnerPlayer);
           text =
@@ -1141,6 +1163,7 @@ export class Rounds {
           text = `${TEAM_NAMES[e.winnerTeam] ?? 'A team'} wins early: too far ahead to catch!`;
           this.state.SetAttribute('mercy', true);
         }
+        this.finalPlaces(e.winnerTeam, e.winnerPlayer);
         this.state.SetAttribute('winner', text);
         this.state.SetAttribute('winnerTeam', e.winnerTeam);
         this.state.SetAttribute('winnerPlayer', e.winnerPlayer);
@@ -1194,6 +1217,28 @@ export class Rounds {
     }
   }
 
+  /**
+   * Everyone's final place, by the mode's goal (shared/results.ts), so the podium, the awards and
+   * "YOU: #N" all read the same order (playtest #121, #122, #85).
+   */
+  private finalPlaces(winnerTeam: number, winnerPlayer: number): void {
+    const rows: ResultRow[] = [];
+    const n = (f: Fighter, key: string) => {
+      const v = f.GetAttribute(key);
+      return typeIs(v, 'number') ? v : 0;
+    };
+    for (const f of fighters()) {
+      const mp = this.match.player(f.UserId);
+      if (!mp || f.GetAttribute('Spectating') === true) continue;
+      rows.push({
+        id: f.UserId, team: mp.team, alive: mp.alive, out: mp.place, knockouts: mp.knockouts, deaths: mp.deaths,
+        splats: n(f, 'Splats'), hill: n(f, 'HillTime'), captures: n(f, 'Captures'), plays: n(f, 'EggPlays'),
+      });
+    }
+    const order = rankResults(this.mode.objective, rows, winnerTeam, winnerPlayer);
+    order.forEach((id, i) => fighterById(id)?.SetAttribute('Place', i + 1));
+  }
+
   private broadcast(text: string): void {
     this.feed.FireAllClients(text);
   }
@@ -1202,4 +1247,10 @@ export class Rounds {
 function devBiome(): Biome | undefined {
   const b = Workspace.GetAttribute('DevBiome');
   return b === 'summer' || b === 'autumn' || b === 'winter' || b === 'spring' ? b : undefined;
+}
+
+/** Add to a number attribute (the results' per-animal goal counts). */
+function bump(f: Fighter, key: string, by: number): void {
+  const v = f.GetAttribute(key);
+  f.SetAttribute(key, (typeIs(v, 'number') ? v : 0) + by);
 }
