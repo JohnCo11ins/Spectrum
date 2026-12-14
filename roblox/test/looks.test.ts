@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveLook, timeAt, WEATHER_LOOKS } from '../src/shared/looks';
+import { MAX_DENSITY, MAX_HAZE, resolveLook, timeAt, WEATHER_LOOKS } from '../src/shared/looks';
 import type { Weather } from '../src/shared/mapgen';
 
 const WEATHERS = Object.keys(WEATHER_LOOKS) as Weather[];
@@ -37,5 +37,14 @@ describe('lighting looks', () => {
     expect(b.gloom).toBeGreaterThan(a.gloom);
     expect(b.wet).toBe(1);
     expect(resolveLook(13, 'storm', 'storm', 1, 0, true).wet).toBe(0);
+  });
+
+  it('never thickens the air past the readability cap, even in a misty storm', () => {
+    for (const w of WEATHERS)
+      for (const fog of [0, 0.5, 1]) {
+        const l = resolveLook(7, w, w, 1, fog);
+        expect(l.density).toBeLessThanOrEqual(MAX_DENSITY);
+        expect(l.haze).toBeLessThanOrEqual(MAX_HAZE);
+      }
   });
 });

@@ -91,6 +91,11 @@ const PAINTED = [
 ] as const;
 
 const PAINT_TINT = Color3.fromRGB(240, 240, 236);
+/**
+ * Snow a shade down and a touch blue, so its slopes keep their shading and the white chicken
+ * still stands out on it (playtest #155).
+ */
+const SNOW_TINT = Color3.fromRGB(212, 220, 232);
 /** The grass paint reads a touch bright in full sun, so it is tinted a little deeper. */
 const GRASS_TINT = Color3.fromRGB(214, 218, 208);
 
@@ -102,7 +107,7 @@ function paintGround(terrain: Terrain, biome: Biome): void {
     if (ok && set) terrain.SetMaterialColor(m, tint);
   };
   for (const [m, name] of SEASONAL) use(m, `${name}_${biome}`, GRASS_TINT);
-  for (const [m, name] of PAINTED) use(m, name);
+  for (const [m, name] of PAINTED) use(m, name, m === Enum.Material.Snow ? SNOW_TINT : PAINT_TINT);
 }
 
 /** How far out the ground goes: past the play area, over the hills at the edge. */

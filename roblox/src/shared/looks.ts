@@ -102,17 +102,17 @@ export const WEATHER_LOOKS: Record<Weather, WeatherLook> = {
     wind: 6, wet: 0, rays: 0.05,
   },
   overcast: {
-    light: 0.76, fill: 1.12, density: 0.36, haze: 1.6, glare: 0, cover: 0.85, cloudDensity: 0.75, cloud: [228, 230, 236],
+    light: 0.76, fill: 1.12, density: 0.32, haze: 1.4, glare: 0, cover: 0.85, cloudDensity: 0.75, cloud: [228, 230, 236],
     saturation: 0.04, contrast: 0.08, tint: [236, 241, 250], atmosphere: [200, 205, 215], decay: [130, 135, 150],
     wind: 11, wet: 0, rays: 0,
   },
   drizzle: {
-    light: 0.55, fill: 1.08, density: 0.46, haze: 2.1, glare: 0, cover: 0.92, cloudDensity: 0.85, cloud: [200, 204, 214],
+    light: 0.55, fill: 1.08, density: 0.35, haze: 1.7, glare: 0, cover: 0.92, cloudDensity: 0.85, cloud: [200, 204, 214],
     saturation: -0.06, contrast: 0.04, tint: [222, 232, 246], atmosphere: [170, 180, 195], decay: [100, 110, 130],
     wind: 16, wet: 0.6, rays: 0,
   },
   storm: {
-    light: 0.42, fill: 0.95, density: 0.52, haze: 2.6, glare: 0, cover: 0.97, cloudDensity: 1, cloud: [140, 146, 162],
+    light: 0.42, fill: 0.95, density: 0.37, haze: 1.9, glare: 0, cover: 0.97, cloudDensity: 1, cloud: [140, 146, 162],
     saturation: -0.1, contrast: 0.12, tint: [204, 218, 242], atmosphere: [122, 132, 152], decay: [60, 70, 95],
     wind: 28, wet: 1, rays: 0,
   },
@@ -199,6 +199,19 @@ export function weatherBlend(a: Weather, b: Weather, t: number): WeatherLook {
 }
 
 /**
+ * How thick the air is: the weather's own, plus morning mist, never past MAX_DENSITY. Thicker
+ * fog hid enemies at 80 to 120 studs while the guns reach further (playtest #45, #133).
+ */
+export const MAX_DENSITY = 0.4;
+export const MAX_HAZE = 2.2;
+export function airDensity(density: number, fog: number): number {
+  return math.min(density + fog * 0.12, MAX_DENSITY);
+}
+export function airHaze(haze: number, fog: number): number {
+  return math.min(haze + fog * 1, MAX_HAZE);
+}
+
+/**
  * The look at `clock` in weather `from` turning into `to` (`blend` 0..1), with `fog` 0..1 of
  * morning mist on top (7.11) and `winter` keeping the ground dry (it snows instead).
  */
@@ -222,8 +235,8 @@ export function resolveLook(clock: number, from: Weather, to: Weather, blend: nu
     // Snow fields bounce a lot of light: a touch less exposure keeps them from glaring white.
     exposure: time.exposure + (1 - light) * 0.25 - (winter ? 0.15 : 0),
     sunSize: time.sunSize,
-    density: w.density + fog * 0.3,
-    haze: w.haze + fog * 2.2,
+    density: airDensity(w.density, fog),
+    haze: airHaze(w.haze, fog),
     glare: night ? 0 : w.glare,
     atmosphere: mix(mul(sky, dark), [235, 238, 242], fog * 0.6),
     decay: mul(w.decay, dark),

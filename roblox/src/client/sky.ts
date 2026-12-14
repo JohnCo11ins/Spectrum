@@ -1,6 +1,6 @@
 import { CollectionService, Lighting, Players, RunService, Workspace } from '@rbxts/services';
 import type { Weather } from 'shared/mapgen';
-import { type Look, NIGHT_CONTRAST, type RGB, WEATHER_LOOKS, resolveLook, timeAt, weatherBlend } from 'shared/looks';
+import { type Look, NIGHT_CONTRAST, type RGB, WEATHER_LOOKS, airDensity, airHaze, resolveLook, timeAt, weatherBlend } from 'shared/looks';
 import { matchState } from 'shared/net';
 import { qualityLevel } from './fxbudget';
 import { play } from './sound';
@@ -134,8 +134,8 @@ function smoothLook(clock: number, from: Weather, to: Weather, blend: number, fo
     contrast: w.contrast + NIGHT_CONTRAST * nk,
     exposure: time.exposure + (1 - light) * 0.25 - (winter ? 0.15 : 0),
     sunSize: time.sunSize,
-    density: w.density + fog * 0.3,
-    haze: w.haze + fog * 2.2,
+    density: airDensity(w.density, fog),
+    haze: airHaze(w.haze, fog),
     glare: w.glare * (1 - nk),
     atmosphere: mixRGB(mulRGB(sky, dark), [235, 238, 242], fog * 0.6),
     decay: mulRGB(w.decay, dark),
