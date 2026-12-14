@@ -307,6 +307,8 @@ interface Target {
   color: Color3;
   /** Markers only (the compass shows teammates too). */
   marker: boolean;
+  /** A word before the distance, for a marker that isn't the live one ("NEXT"). */
+  label?: string;
 }
 
 function targets(ctx: HudContext): Target[] {
@@ -318,7 +320,7 @@ function targets(ctx: HudContext): Target[] {
     out.push({ key: 'hill', at: new Vector3(hx, num('hillY', 50), num('hillZ')), glyph: 'haystack', color: h >= 0 ? teamColor(h) : C.hay, marker: true });
     // Where it goes next, for its last 10 seconds here (launch phase 5, item 48).
     if (num('hillMoveIn', 99) <= 20)
-      out.push({ key: 'hillNext', at: new Vector3(num('hillNextX'), num('hillY', 50), num('hillNextZ')), glyph: 'haystack', color: C.creamDark, marker: true });
+      out.push({ key: 'hillNext', at: new Vector3(num('hillNextX'), num('hillY', 50), num('hillNextZ')), glyph: 'haystack', color: C.creamDark, marker: true, label: 'NEXT' });
   }
   for (let i = 0; i < 2; i++) {
     const pos = state.GetAttribute(`egg${i}Pos`);
@@ -346,7 +348,9 @@ export class Markers {
     icon.AnchorPoint = new Vector2(0.5, 0);
     icon.Position = UDim2.fromScale(0.5, 0);
     // The distance on a dark pill, so it reads over snow and sky (UI audit D8).
-    const dist = title(holder, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 40), Size: UDim2.fromOffset(52, 20), BackgroundColor3: C.pill, BackgroundTransparency: 0.2, TextScaled: false, TextSize: 15 });
+    // The next haystack is smaller and says NEXT, so it can't pass for the live one (playtest #161).
+    if (t.label !== undefined) make('UIScale', { Scale: 0.75 }, holder);
+    const dist = title(holder, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 40), Size: UDim2.fromOffset(t.label !== undefined ? 96 : 52, 20), BackgroundColor3: C.pill, BackgroundTransparency: 0.2, TextScaled: false, TextSize: 15 });
     corner(dist, 10);
     const arrow = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 19), Size: UDim2.fromOffset(12, 12), Rotation: 45, BackgroundColor3: t.color, BorderSizePixel: 0, ZIndex: 0 }, holder);
     stroke(arrow, C.dark, 1.5);
@@ -386,10 +390,10 @@ export class Markers {
       m.holder.Position = UDim2.fromOffset(at.X, at.Y);
       m.holder.Visible = true;
       const d = ctx.root ? math.floor(t.at.sub(ctx.root.Position).Magnitude) : 0;
-      m.dist.Text = `${d}`;
+      m.dist.Text = t.label !== undefined ? `${t.label} ${d}` : `${d}`;
       // Close up, the marker fades so it doesn't sit on top of the thing itself.
       const fade = edge ? 0 : math.clamp((40 - d) / 25, 0, 0.8);
-      m.icon.BackgroundTransparency = fade;
+      m.icon.BackgroundTransparency = t.label !== undefined ? math.max(fade, 0.45) : fade;
       m.dist.TextTransparency = fade;
       m.dist.BackgroundTransparency = 0.2 + fade;
     }

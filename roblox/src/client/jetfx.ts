@@ -221,6 +221,9 @@ export class JetFx {
       SpreadAngle: new Vector2(3, 3),
       Rate: 140,
       ZOffset: 1,
+      // Flame rides with the nozzle: loose, it hung in the air behind a climbing animal and left a
+      // row of fireballs along the ground behind a jetting one (playtest #48, #99).
+      LockedToPart: true,
     });
     const flame = emitter(exhaust, {
       Texture: FIRE,
@@ -240,6 +243,7 @@ export class JetFx {
       Rotation: new NumberRange(0, 360),
       RotSpeed: new NumberRange(-200, 200),
       Rate: 120,
+      LockedToPart: true,
     });
     const sparks = emitter(exhaust, {
       Texture: SPARK,
@@ -432,7 +436,7 @@ export class JetFx {
       z.trail.Enabled = burning && speed > 8 && scale >= 0.5;
       if (jetting && !this.wasOn) {
         // Ignition: a bang of flame and a puff of soot.
-        z.flame.Emit(budget(14, 4));
+        z.flame.Emit(budget(6, 2));
         z.sparks.Emit(budget(20, 5));
         z.soot.Emit(budget(6, 2));
       } else if (!jetting && this.wasOn) {

@@ -1,4 +1,4 @@
-import { Players, RunService, Workspace } from '@rbxts/services';
+import { CollectionService, Players, RunService, Workspace } from '@rbxts/services';
 import { HILL_RADIUS } from 'shared/hill';
 import { TEAM_COLORS } from 'shared/net';
 import { fxScale } from '../fxbudget';
@@ -31,6 +31,34 @@ function strawGust(at: Vector3): void {
   e.Emit(math.floor(90 * fxScale()) + 10);
   dust.Emit(math.floor(14 * fxScale()) + 3);
   task.delay(4, () => holder.Destroy());
+}
+
+/**
+ * Every haystack site stands all match, but only the live one flies its pennant and gold ball:
+ * the old one left behind looked just as live (playtest #169). Its straw dulls a little too.
+ * Client-side only, checked a few times a second (sites stream in and out).
+ */
+let sitesAt = -1;
+function sleepSites(x: number, z: number, clock: number): void {
+  if (clock - sitesAt < 0.4) return;
+  sitesAt = clock;
+  for (const site of CollectionService.GetTagged('HillSite')) {
+    if (!site.IsA('Model')) continue;
+    const at = site.GetPivot().Position;
+    const live = new Vector2(at.X - x, at.Z - z).Magnitude < 30;
+    for (const d of site.GetDescendants()) {
+      if (!d.IsA('BasePart')) continue;
+      // The pennant is the one plain part left showing; the ball is the brass mesh.
+      const flag = (d.ClassName === 'Part' && d.Transparency < 1) || d.Name === 'brass';
+      if (flag) d.LocalTransparencyModifier = live ? 0 : 1;
+      if (d.Name === 'straw' && d.IsA('MeshPart')) {
+        const was = d.GetAttribute('LiveColor');
+        if (!typeIs(was, 'Color3')) d.SetAttribute('LiveColor', d.Color);
+        const own = (d.GetAttribute('LiveColor') as Color3 | undefined) ?? d.Color;
+        d.Color = live ? own : own.Lerp(Color3.fromRGB(150, 140, 120), 0.45);
+      }
+    }
+  }
 }
 
 export function startHaystack(): void {
@@ -128,6 +156,7 @@ export function startHaystack(): void {
     if (!ring) build();
     const x = num('hillX');
     const z = num('hillZ');
+    sleepSites(x, z, clock);
     const top = num('hillY');
     const base = top - 20;
     if (lastX !== x || lastZ !== z) {

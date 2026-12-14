@@ -101,6 +101,32 @@ function dressEgg(part: BasePart): EggFx {
   return { part, shine, trail };
 }
 
+const EGG_SIZE = new Vector3(3, 3, 3);
+const CARRIED_SIZE = new Vector3(1.6, 1.6, 1.6);
+/** How far above the carrier's root the carried egg sits, per carrier (their height varies). */
+const carryLift = new Map<Model, number>();
+
+function carryEgg(part: BasePart, team: number, carried: boolean): void {
+  const id = state.GetAttribute(`egg${team}Carrier`);
+  const carrier = carried ? everyone().find((p) => p.UserId === id) : undefined;
+  const character = carrier?.Character;
+  const root = character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  if (!character || !root) {
+    if (part.Size !== EGG_SIZE) part.Size = EGG_SIZE;
+    return;
+  }
+  let lift = carryLift.get(character);
+  if (lift === undefined) {
+    const [, size] = character.GetBoundingBox();
+    lift = size.Y / 2 + 1.4 + (character.GetPivot().Position.Y - root.Position.Y);
+    carryLift.set(character, lift);
+  }
+  if (part.Size !== CARRIED_SIZE) part.Size = CARRIED_SIZE;
+  const bob = math.sin(os.clock() * 4) * 0.15;
+  part.CFrame = new CFrame(root.Position.add(new Vector3(0, lift + bob, 0))).mul(CFrame.Angles(0, os.clock() * 2, 0));
+  for (const [c] of carryLift) if (!c.Parent) carryLift.delete(c);
+}
+
 // ---------------------------------------------------------------- hill
 
 /**
@@ -399,6 +425,9 @@ export function startObjectiveFx(): void {
           fx.shine.Emit(carried ? 3 : 2);
         }
       }
+      // A carried egg rides small just over its carrier's head, here on every screen, rather than
+      // as the server's full-size egg floating a step behind (playtest #191).
+      if (part) carryEgg(part, t, status === 'carried');
       // A golden column over each egg wherever it is, tinted for its team when carried.
       placeBeacon(eggBeacons[t], part?.Position, status === 'carried' ? TEAM_COLORS[t].Lerp(FX.gold, 0.5) : FX.gold, math.sin(clock * 3));
     }
