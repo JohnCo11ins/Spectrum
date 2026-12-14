@@ -5,6 +5,8 @@ import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { blast, releaseShot, shotPart, tracer } from './arsenalfx';
 import { AnimalRig, Move } from 'shared/rig';
 import { Wear } from './cosmetics/wear';
+import { HeldProp } from './held';
+import { DEFAULT_LOADOUT, isWeaponId } from 'shared/weapons';
 
 /**
  * The animal picker's stage: a little barn room far above the map, built only on this client,
@@ -39,6 +41,8 @@ interface Actor {
   body: Model;
   /** What the player has on (hats, face pieces, jetpack covers, colourway), for the hero. */
   wear?: Wear;
+  /** The first weapon of your loadout, in hand (playtest #4). */
+  held?: HeldProp;
 }
 
 function part(props: Partial<WritableInstanceProperties<Part>>, parent: Instance): Part {
@@ -408,6 +412,13 @@ export class PickerStage {
     const face = math.sin(a.spin) * 0.6;
     a.mesh.CFrame = a.base.add(new Vector3(0, lift, 0)).mul(CFrame.Angles(0, face + math.pi, 0)).mul(a.rig.body);
     a.wear.step(dt);
+    // The hero holds the first weapon of your loadout, so the stage shows what you'll carry
+    // (it stood empty-handed beside the loadout, playtest #4). Not while trying on hats.
+    if (!a.held) a.held = new HeldProp(a.body, a.rig, Players.LocalPlayer);
+    const saved = Players.LocalPlayer.GetAttribute('Loadout');
+    const first = typeIs(saved, 'string') ? saved.split(',')[0] : undefined;
+    a.held.set(this.windowFocus === 'head' ? undefined : isWeaponId(first) ? first : DEFAULT_LOADOUT[0]);
+    a.held.step(a.mesh.CFrame);
   }
 }
 

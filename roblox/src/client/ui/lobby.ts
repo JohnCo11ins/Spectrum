@@ -246,12 +246,14 @@ export function startLobby(): void {
     () => `${jetSeconds(hero)} seconds of jetpack (most ${math.floor(most.jet * 10 + 0.5) / 10})`,
     () => 'How hard it is to knock about: weight against the damage it takes',
   ];
-  // Each stat's number beside its bar (UI audit C7).
+  // Each stat's number beside its bar (UI audit C7), all on one scale out of 10; the exact
+  // figures are in the tooltips (four different units side by side, playtest #3).
+  const tenth = (v: number, top: number) => `${math.clamp(math.floor((v / math.max(top, 1e-3)) * 10 + 0.5), 1, 10)}/10`;
   const numbers = [
-    () => `${ANIMALS[hero].health}`,
-    () => `${ANIMALS[hero].walkSpeed}`,
-    () => `${jetSeconds(hero)}s`,
-    () => `${math.floor((toughness(hero) / most.tough) * 10 + 0.5)}/10`,
+    () => tenth(ANIMALS[hero].health, most.health),
+    () => tenth(ANIMALS[hero].walkSpeed, most.speed),
+    () => tenth(jetSeconds(hero), most.jet),
+    () => tenth(toughness(hero), most.tough),
   ];
   const values: TextLabel[] = [];
   STATS.forEach(([name, color], i) => {
@@ -291,7 +293,8 @@ export function startLobby(): void {
     firstWin.Text = v.profile.firstWinDay !== math.floor(os.time() / 86400) ? `FIRST WIN TODAY: +${FIRST_WIN_XP} XP` : '';
     // The season's end, so there's a reason not to wait (UX audit P13).
     const days = math.ceil((SEASON_ENDS - os.time()) / 86400);
-    seasonLeft.Text = days > 0 ? `SEASON ENDS IN ${days} DAY${days === 1 ? '' : 'S'}` : '';
+    // Only in its last two weeks, when it's news; otherwise it crowded the first-win line (playtest #12).
+    seasonLeft.Text = days > 0 && days <= 14 ? `SEASON ENDS IN ${days} DAY${days === 1 ? '' : 'S'}` : '';
   };
   let shownGuns = '';
   const showGuns = () => {
@@ -383,7 +386,8 @@ export function startLobby(): void {
 
   // How good the AI animals that fill empty places are: the server plays the level most pick.
   const skillY = 36 + PLAYLISTS.size() * 62 + 4;
-  const skillLabel = body(list, { Text: 'AI ANIMALS', Position: UDim2.fromOffset(0, skillY + 10), Size: UDim2.fromOffset(90, 16), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+  // As plain to read as the buttons beside it (playtest #9).
+  const skillLabel = title(list, { Text: 'AI ANIMALS', Position: UDim2.fromOffset(0, skillY + 8), Size: UDim2.fromOffset(96, 20), TextScaled: false, TextSize: TYPE.small + 2, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
   const skills = new Map<string, TextButton>();
   const skillNote = body(list, { Text: '', Position: UDim2.fromOffset(0, skillY + 40), Size: UDim2.fromOffset(348, 16), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
   // Hidden until a player has a few matches behind them (UX audit O3).
@@ -434,7 +438,9 @@ export function startLobby(): void {
   // What it joins and who's here on a plate of their own, PLAY under it (UI audit C4).
   const playBox = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: UDim2.fromOffset(380, 150) }, right);
   const infoPlate = plate(playBox, { Size: UDim2.fromOffset(380, 36) }, undefined);
-  const nextLine = title(infoPlate, { Text: '', Position: UDim2.fromOffset(18, 0), Size: new UDim2(1, -112, 1, 0), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
+  const nextLine = title(infoPlate, { Text: '', Position: UDim2.fromOffset(18, 0), Size: new UDim2(1, -112, 1, 0), TextScaled: true, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
+  // Shrinks to fit the mode and its playlist rather than cutting them off.
+  make('UITextSizeConstraint', { MaxTextSize: TYPE.small + 1, MinTextSize: 10 }, nextLine);
   const countLine = title(infoPlate, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -12, 0, 0), Size: UDim2.fromOffset(92, 36), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Right });
   const play = button(playBox, { Text: 'PLAY', Position: UDim2.fromOffset(0, 44), Size: UDim2.fromOffset(380, 92) });
   // A controller starts on PLAY (UI audit E22).
@@ -531,14 +537,16 @@ export function startLobby(): void {
   // ---- bottom left: tip ---------------------------------------------------------------
   // On a plate, so it reads over the bright barn floor (UI audit C12). What's new in the latest
   // update takes turns with the tips here (C11).
-  const tipBox = plate(root, { AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: UDim2.fromOffset(340, 58) }, C.hay);
+  const tipBox = plate(root, { AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: UDim2.fromOffset(340, 66) }, C.hay);
   const tipHead = title(tipBox, { Text: 'TIP', Position: UDim2.fromOffset(18, 6), Size: UDim2.fromOffset(40, 18), TextSize: TYPE.small, TextScaled: false, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
-  const tip = make('TextLabel', { BackgroundTransparency: 1, Font: BODY, TextColor3: C.light, TextWrapped: true, TextSize: TYPE.small + 1, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, Position: UDim2.fromOffset(18, 24), Size: new UDim2(1, -30, 0, 32), Text: '' }, tipBox);
+  const tip = make('TextLabel', { BackgroundTransparency: 1, Font: BODY, TextColor3: C.light, TextWrapped: true, TextSize: TYPE.small + 2, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, Position: UDim2.fromOffset(18, 24), Size: new UDim2(1, -30, 0, 38), Text: '' }, tipBox);
   tipHead.Size = UDim2.fromOffset(300, 18);
   const latest = NEWS[0];
   const notes: [string, string][] = [];
   // Patch notes mean nothing on a first visit: tips only (UX audit O4).
-  if (latest && !fresh()) for (const line of latest.lines) notes.push([`WHAT'S NEW · ${latest.version}`, line]);
+  // Numbered, so it's plain they're one update's list taking turns, not a new message each visit (playtest #205).
+  if (latest && !fresh())
+    latest.lines.forEach((line, i) => notes.push([`WHAT'S NEW IN ${latest.version}  ·  ${i + 1} OF ${latest.lines.size()}`, line]));
   for (const t of TIPS) notes.push(['TIP', t]);
   let note = 0;
   const showNote = () => {
@@ -615,7 +623,8 @@ export function startLobby(): void {
         : tie
           ? `TIED VOTE: EVERYTHING${upNext ? ` · ${upNext}` : ''}`
           : winner === picked.id
-            ? `NEXT: ${upNext ?? picked.name.upper()}`
+            ? // Which mode, and that the playlist you picked chose it (playtest #8).
+              upNext !== undefined && upNext !== picked.name.upper() ? `NEXT: ${upNext}  ·  FROM ${picked.name.upper()}` : `NEXT: ${upNext ?? picked.name.upper()}`
             : `MOST VOTES: ${winName}${upNext ? ` · ${upNext}` : ''}`;
     // With few people here, AI animals fill the match (UX audit L7).
     countLine.Text = count < 4 ? `${count} HERE + AI` : `${count} HERE`;
