@@ -1,7 +1,8 @@
 import { ContentProvider, ReplicatedStorage } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import type { ModeId } from 'shared/modes';
-import { WEAPON_ART, WEAPON_SKINS, WEAPON_TINT, type WeaponId } from 'shared/weapons';
+import { WEAPON_ART, type WeaponId } from 'shared/weapons';
+import { paintWeapon } from '../held';
 import { AnimalRig, Move } from 'shared/rig';
 import { C, corner, make, stroke } from './style';
 
@@ -311,10 +312,7 @@ function weaponModel(id: WeaponId): Model | undefined {
   p.Anchored = true;
   p.CFrame = new CFrame();
   p.Parent = m;
-  const [tr, tg, tb] = WEAPON_TINT[id] ?? [255, 255, 255];
-  const [r, g, b] = WEAPON_SKINS.ws_classic.tint;
-  for (const d of p.GetDescendants())
-    if (d.IsA('SurfaceAppearance')) d.Color = Color3.fromRGB((r * tr) / 255, (g * tg) / 255, (b * tb) / 255);
+  paintWeapon(p, id, 'ws_classic');
   return m;
 }
 

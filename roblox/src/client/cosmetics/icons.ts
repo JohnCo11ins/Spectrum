@@ -1,6 +1,7 @@
 import { ReplicatedStorage } from '@rbxts/services';
 import type { Item } from 'shared/cosmetics';
-import { WEAPON_SKINS } from 'shared/weapons';
+import { WEAPON_ART, WEAPON_SKINS, type WeaponSkinId } from 'shared/weapons';
+import { paintWeapon } from '../held';
 import { bitShape } from './bits';
 import { cardFrame } from './cards';
 import { dressEgg, lookOf } from './fx';
@@ -175,10 +176,14 @@ export function itemIcon(parent: GuiObject, it: Item, size: number): void {
     case 'weaponSkin': {
       const skin = WEAPON_SKINS[id as keyof typeof WEAPON_SKINS];
       const [v, m] = viewport(parent, size);
-      const base = ReplicatedStorage.FindFirstChild('Weapons')?.FindFirstChild('EggLauncher');
-      if (base) {
+      // The Egg Launcher in the skin. (The models are named by art, so it's 'Ringer': looking
+      // for 'EggLauncher' always fell back to the flat swatch below.)
+      const base = ReplicatedStorage.FindFirstChild('Weapons')?.FindFirstChild(WEAPON_ART.EggLauncher);
+      if (base && base.IsA('BasePart')) {
         const w = base.Clone();
-        for (const d of w.GetDescendants()) if (d.IsA('BasePart') && skin && d.Name !== 'Egg') d.Color = d.Color.Lerp(Color3.fromRGB(skin.tint[0], skin.tint[1], skin.tint[2]), 0.75);
+        w.Anchored = true;
+        w.CFrame = new CFrame();
+        paintWeapon(w, 'EggLauncher', (skin ? id : 'ws_classic') as WeaponSkinId);
         w.Parent = m;
         frameIt(v, m, math.pi / 2 + 0.3, 0.2);
         return;

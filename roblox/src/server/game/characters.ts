@@ -260,9 +260,11 @@ function cow(m: Model, torso: BasePart, head: BasePart, team: Color3): void {
  * the bones and the PBR SurfaceAppearance; the mesh itself is loaded here by asset id.
  */
 const MESH_IDS: Record<AnimalId, string> = {
-  Chicken: 'rbxassetid://123145905486031',
-  Pig: 'rbxassetid://90218245673215',
-  Cow: 'rbxassetid://131304702436971',
+  // Re-weighted 2026-12-14 (art/roblox/fixed/rigid_*.glb): buckles, bell, horns and nose ring
+  // each move as one solid piece instead of stretching between bones.
+  Chicken: 'rbxassetid://133941880085763',
+  Pig: 'rbxassetid://78246251509364',
+  Cow: 'rbxassetid://77319352931538',
 };
 
 /**
