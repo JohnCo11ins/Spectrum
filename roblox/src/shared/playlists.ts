@@ -25,7 +25,7 @@ export const PLAYLISTS: Playlist[] = [
   { id: 'war', name: 'Barnyard War', blurb: 'Team battle royale: 32 against 32.', modes: ['royale_teams'] },
   { id: 'heist', name: 'Egg Heists', blurb: 'Objective modes: steal the egg, hold the haystack.', modes: ['capture_the_flag', 'king_of_the_hill'] },
   // Launch phase 5, item 56: for players with only a few minutes.
-  { id: 'quick', name: 'Quick Matches', blurb: '5 minutes, half the score: 25 knockouts to win.', modes: ['team_4v4', 'free_for_all', 'king_of_the_hill'], short: true },
+  { id: 'quick', name: 'Quick Matches', blurb: '5 minutes, half the score: 20 knockouts to win.', modes: ['team_4v4', 'free_for_all', 'king_of_the_hill'], short: true },
 ];
 
 /** Seconds on the clock in a quick match. */

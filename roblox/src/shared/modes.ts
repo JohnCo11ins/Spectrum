@@ -25,7 +25,11 @@ export interface ModeDef {
   minPlayers: number;
   maxPlayers: number;
   objective: Objective;
-  /** Score that wins (knockouts, hill points or captures); 0 for none. */
+  /**
+   * Score that wins (knockouts, hill points or captures); 0 for none. Set so most matches end on
+   * a finish, not the clock: in AI tests the leaders reached about 13 of 25 (brawl), 43 of 50
+   * (4v4) and 73 of 75 (8v8) in the time.
+   */
   scoreLimit: number;
   /**
    * Seconds before the match ends on time. Kept short for Roblox sessions (UX audit G1, G2):
@@ -91,39 +95,39 @@ export const MODES: Record<ModeId, ModeDef> = {
   free_for_all: {
     id: 'free_for_all',
     name: 'Barnyard Brawl',
-    tagline: 'Everyone for themselves. First to 25 knockouts.',
+    tagline: 'Everyone for themselves. First to 15 knockouts.',
     teams: 0,
     teamSize: 1,
     minPlayers: 2,
     maxPlayers: 12,
     objective: 'knockouts',
-    scoreLimit: 25,
+    scoreLimit: 15,
     timeLimit: 480,
     respawnSeconds: 3,
   },
   team_4v4: {
     id: 'team_4v4',
     name: 'Pen Fight',
-    tagline: 'Four against four. First team to 50 knockouts.',
+    tagline: 'Four against four. First team to 40 knockouts.',
     teams: 2,
     teamSize: 4,
     minPlayers: 2,
     maxPlayers: 8,
     objective: 'knockouts',
-    scoreLimit: 50,
+    scoreLimit: 40,
     timeLimit: 480,
     respawnSeconds: 4,
   },
   team_8v8: {
     id: 'team_8v8',
     name: 'Big Pen Fight',
-    tagline: 'Eight against eight. First team to 75 knockouts.',
+    tagline: 'Eight against eight. First team to 70 knockouts.',
     teams: 2,
     teamSize: 8,
     minPlayers: 2,
     maxPlayers: 16,
     objective: 'knockouts',
-    scoreLimit: 75,
+    scoreLimit: 70,
     timeLimit: 540,
     respawnSeconds: 4,
   },

@@ -18,11 +18,11 @@ describe('playlists', () => {
 
   it('quick matches halve the score to win and run five minutes', () => {
     const q = shortened(MODES.team_4v4);
-    expect(q.scoreLimit).toBe(25);
+    expect(q.scoreLimit).toBe(20);
     expect(q.timeLimit).toBe(SHORT_TIME);
-    expect(q.tagline).toContain('25');
-    expect(shortened(MODES.free_for_all).scoreLimit).toBe(13);
-    expect(MODES.team_4v4.scoreLimit).toBe(50);
+    expect(q.tagline).toContain('20');
+    expect(shortened(MODES.free_for_all).scoreLimit).toBe(8);
+    expect(MODES.team_4v4.scoreLimit).toBe(40);
     expect(PLAYLISTS.find((p) => p.id === 'quick')!.short).toBe(true);
   });
 

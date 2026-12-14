@@ -159,16 +159,16 @@ describe('match', () => {
 
   it('the mercy rule ends a blowout early, but not a close match', () => {
     const m = live('team_4v4', 8);
-    // 50 to win: 29 to 0 is not yet 60% of the target.
-    m.addTeamScore(0, 29, 1);
+    // 40 to win: 23 to 0 is not yet 60% of the target.
+    m.addTeamScore(0, 23, 1);
     expect(m.phase).toBe('live');
     m.addTeamScore(0, 1, 1);
     expect(m.phase).toBe('ended');
     expect(m.mercy).toBe(true);
     expect(m.winnerTeam).toBe(0);
     const close = live('team_4v4', 8);
-    close.addTeamScore(1, 20, 2);
-    close.addTeamScore(0, 40, 1);
+    close.addTeamScore(1, 16, 2);
+    close.addTeamScore(0, 34, 1);
     expect(close.phase).toBe('live');
     // Egg heists have no mercy rule.
     const egg = live('capture_the_flag', 4);
