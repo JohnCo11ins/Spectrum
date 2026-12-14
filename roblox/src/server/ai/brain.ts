@@ -591,7 +591,9 @@ export class Brain {
         if (mine.status === 'carried') {
           const thief = this.world.others().find((f) => f.UserId === mine.carrier);
           const r = rootOf(thief);
-          if (r && (this.role === 'defend' || r.Position.sub(me).Magnitude < 200)) {
+          // Only guards and those close by: with everyone within 200 studs piling on, a thief
+          // never got clear of the base (QA, Dec 2026: one capture in nine minutes).
+          if (r && (this.role === 'defend' || r.Position.sub(me).Magnitude < 90)) {
             this.setGoal(r.Position, 4, true);
             return;
           }

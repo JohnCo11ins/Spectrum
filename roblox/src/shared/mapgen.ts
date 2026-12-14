@@ -441,6 +441,8 @@ export function surfaceAt(plan: FarmPlan, x: number, z: number, h: number, slope
 // Mostly clear or hazy (the best light); grey and wet skies now and then, for variety.
 const WEATHERS: Weather[] = ['clear', 'clear', 'clear', 'clear', 'clear', 'hazy', 'hazy', 'hazy', 'overcast', 'drizzle', 'storm'];
 // Mostly daytime; now and then a pre-dawn or moonlit round (lit to stay fightable).
+/** How far out the egg heist barns sit, as a share of the inner farm (other modes: 0.85). */
+const EGG_BASE_REACH = 0.68;
 // Mostly low sun, which looks best: long shadows and warm, backlit grass. 4 of 11 golden hour,
 // 3 dawn and early morning, 1 mid-morning, 1 midday and 2 moonlit nights.
 const CLOCKS = [6.2, 6.8, 7.6, 9, 12.5, 16.3, 17, 17.4, 17.8, 20.3, 20.6];
@@ -715,7 +717,10 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
   const axis = rng.range(0, math.pi * 2);
   for (let t = 0; t < 2; t++) {
     const a = axis + t * math.pi;
-    const base = { x: math.cos(a) * inner * 0.85, z: math.sin(a) * inner * 0.85 };
+    // Egg heists have the barns closer in: at the usual distance a carrier had nearly 50 seconds
+    // to run home and was nearly always caught (QA, Dec 2026: 2 captures in 9 minutes).
+    const out = inner * (opts.homeBarns ? EGG_BASE_REACH : 0.85);
+    const base = { x: math.cos(a) * out, z: math.sin(a) * out };
     plan.flagBases.push(base);
     plan.props.push({ kind: opts.homeBarns ? 'homeBarn' : 'coop', x: base.x, z: base.z, yaw: a + math.pi, scale: 1 });
     if (!opts.homeBarns) {

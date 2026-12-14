@@ -9,9 +9,10 @@ export const FLAG_RETURN_SECONDS = 20;
  * Grabbing an egg from home gives the carrier a moment to break away: for EGG_GUARD_SECONDS
  * they take EGG_GUARD_SHARE of the damage (QA, Dec 2026: carriers fell within 0 to 6 seconds,
  * nearly always beside the egg, and no match scored). Attribute on the carrier: server clock.
+ * Raised from 4 s and a half after a later test, where carriers still fell 5 to 8 seconds out.
  */
-export const EGG_GUARD_SECONDS = 4;
-export const EGG_GUARD_SHARE = 0.5;
+export const EGG_GUARD_SECONDS = 7;
+export const EGG_GUARD_SHARE = 0.4;
 export const EGG_GUARD_ATTR = 'EggGuardUntil';
 /**
  * Carrying an egg makes an animal a little quicker on foot (launch phase 5, item 5: in QA no
