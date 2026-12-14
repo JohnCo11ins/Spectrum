@@ -324,6 +324,11 @@ function popups(canvas: Frame): void {
     } else if (kind === 'group' && typeIs(a, 'string')) note('GROUP MEMBER', `${item(a)?.name ?? 'A name card'} unlocked. Thanks for joining!`, C.hayDark, item(a));
     else if (kind === 'invite' && typeIs(a, 'number')) note('FRIEND BROUGHT!', `A friend you invited played a match: +${a} feed sack${a === 1 ? '' : 's'}`, C.reward);
     else if (kind === 'challenge' && typeIs(a, 'string')) note('CHALLENGE DONE', `${a}  +${b} XP`, C.reward);
+    else if (kind === 'welcome')
+      // Back on a new day (UX audit P22, P21): what's waiting.
+      note('WELCOME BACK!', `New challenges are waiting${typeIs(a, 'number') && a > 0 ? `  ·  first win today: +${a} XP` : ''}`, C.reward);
+    else if (kind === 'cprogress' && typeIs(a, 'string') && typeIs(b, 'number') && typeIs(c, 'number'))
+      note(c - b === 1 ? 'ONE TO GO!' : 'CHALLENGE HALFWAY', `${a}: ${b}/${c}`, C.reward);
     else if (kind === 'tier' && typeIs(a, 'number')) {
       const it = typeIs(b, 'string') && b !== '' ? item(b) : undefined;
       const sacks = typeIs(c, 'number') ? c : 0;

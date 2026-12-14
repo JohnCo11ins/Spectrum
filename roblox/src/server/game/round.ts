@@ -277,6 +277,7 @@ export class Rounds {
     this.roundSerial++;
     this.again.clear();
     this.state.SetAttribute('again', undefined);
+    this.state.SetAttribute('againWaiting', undefined);
     this.state.SetAttribute('overtime', undefined);
     for (const f of fighters()) f.SetAttribute(CARRYING_ATTR, undefined);
     this.mode = MODES[this.chooseMode()];
@@ -387,6 +388,8 @@ export class Rounds {
     const waiting = Players.GetPlayers().filter((p) => p.GetAttribute('InLobby') !== true);
     const ready = waiting.filter((p) => this.again.has(p.UserId)).size();
     this.state.SetAttribute('again', `${ready}/${waiting.size()}`);
+    // Who hasn't pressed it yet, so a party can see (UX audit E13).
+    this.state.SetAttribute('againWaiting', waiting.filter((p) => !this.again.has(p.UserId)).map((p) => p.DisplayName).join(', '));
     if (ready >= waiting.size()) this.endTimer = math.min(this.endTimer, 1.5);
   }
 
@@ -1037,7 +1040,14 @@ export class Rounds {
       } else if (e.kind === 'end') {
         this.combat.balance.finish(this.mode.id);
         this.endTimer = END_SCREEN_SECONDS;
+        // A draw says how close it was (UX audit E15).
         let text = 'Draw!';
+        if (this.mode.teams === 2) text = `Draw! ${this.match.teamScores[0]} to ${this.match.teamScores[1]}`;
+        else if (this.mode.objective !== 'survival') {
+          let top = 0;
+          for (const f of fighters()) top = math.max(top, this.match.player(f.UserId)?.score ?? 0);
+          if (top > 0) text = `Draw! Tied on ${top}`;
+        }
         if (e.winnerTeam >= 0) text = `${TEAM_NAMES[e.winnerTeam]} wins!`;
         else if (e.winnerPlayer >= 0) {
           const w = fighterById(e.winnerPlayer);

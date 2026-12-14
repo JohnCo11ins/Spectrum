@@ -11,7 +11,10 @@ import { everyone, isAIId } from 'shared/roster';
 import { openReport } from '../ops';
 import { drawIcon } from './draw';
 import { backToLobby } from './menus';
-import { markTip, onboard } from '../onboarding';
+import { latestProfile, markTip, onboard } from '../onboarding';
+import { changeSettings } from '../settings';
+import { PLAYLISTS, isPlaylistId } from 'shared/playlists';
+import { resetTimes } from 'shared/cosmetics';
 
 /**
  * Boards (plan 9.18, 9.19):
@@ -240,16 +243,29 @@ export class EndScreen {
   private leaving = false;
   /** Pressed PLAY AGAIN this time. */
   private pressedAgain = false;
+  /** This match's XP parts and where it leaves your level (UX audit E7, E8). */
+  private parts: [string, number][] = [];
+  private level?: [number, number, number];
+  /** Feed sacks from levels and the season road this match (E18). */
+  private sacksWon = 0;
+  private progressBox?: Frame;
+  /** Your knockouts last match, to compare (E11). */
+  private lastKnockouts?: number;
+  private thisKnockouts = 0;
 
   constructor() {
     const canvas = screen('EndScreen', LAYER.endScreen);
     this.root = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Visible: false }, canvas);
-    remote('Reward').OnClientEvent.Connect((kind: unknown, parts: unknown) => {
+    remote('Reward').OnClientEvent.Connect((kind: unknown, parts: unknown, b: unknown, c: unknown, d: unknown) => {
+      if ((kind === 'level' || kind === 'tier') && typeIs(c, 'number')) this.sacksWon += c;
       if (kind !== 'round' || !typeIs(parts, 'table')) return;
       let total = 0;
       for (const [, n] of parts as [string, number][]) total += n;
       this.xp = total;
+      this.parts = parts as [string, number][];
+      if (typeIs(b, 'number') && typeIs(c, 'number') && typeIs(d, 'number')) this.level = [b, c, d];
       if (this.xpLabel) this.xpLabel.Text = `+${total}`;
+      this.showProgress();
     });
   }
 
@@ -278,6 +294,11 @@ export class EndScreen {
       if (name === 'XP') this.xpLabel = v;
     });
     task.delay(0.5, () => t.Parent && slideIn(t, 'right'));
+    // The XP parts, the way to the next level, a challenge nearly done and sacks earned (UX audit
+    // E7, E8, E9, E17, E18): the reasons to play one more, above your match.
+    this.progressBox = plate(this.root, { AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -300), Size: UDim2.fromOffset(SIDE_W, 128), ZIndex: 5 }, C.reward);
+    this.showProgress();
+    task.delay(0.6, () => this.progressBox?.Parent && slideIn(this.progressBox, 'right'));
 
     // Play again (item 148): everyone here plays the next match together; when they've all
     // pressed it, it starts sooner.
@@ -309,6 +330,49 @@ export class EndScreen {
     this.againFill = fill;
     this.againFrom = 0;
     this.nextLabel = body(this.root, { AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -14), Size: UDim2.fromOffset(SIDE_W, 20), TextColor3: C.cream, ZIndex: 5 });
+  }
+
+  /** Fills the progress plate; again when the match's XP arrives. */
+  private showProgress(): void {
+    const plateFrame = this.progressBox;
+    if (!plateFrame || !plateFrame.Parent) return;
+    // Its own holder: the plate's look (gradient, rim) stays when the lines are redrawn.
+    plateFrame.FindFirstChild('Lines')?.Destroy();
+    const box = make('Frame', { Name: 'Lines', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 6 }, plateFrame);
+    const line = (text: string, y: number, color: Color3, bold = false) =>
+      (bold ? title : body)(box, { Text: text, Position: UDim2.fromOffset(22, y), Size: UDim2.fromOffset(SIDE_W - 40, bold ? 20 : 16), TextColor3: color, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd, ZIndex: 6 });
+    if (this.level) {
+      const [lv, into, need] = this.level;
+      line(`${need - into} XP TO LEVEL ${lv + 1}`, 8, C.hay, true);
+      const track = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.3, BorderSizePixel: 0, Position: UDim2.fromOffset(22, 32), Size: UDim2.fromOffset(SIDE_W - 44, 8), ZIndex: 6 }, box);
+      corner(track, 4);
+      const fill = make('Frame', { BackgroundColor3: C.reward, BorderSizePixel: 0, Size: UDim2.fromScale(0, 1), ZIndex: 7 }, track);
+      corner(fill, 4);
+      tween(fill, new TweenInfo(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size: UDim2.fromScale(math.clamp(into / math.max(need, 1), 0, 1), 1) });
+    } else line('Adding up your XP...', 8, C.hay, true);
+    if (this.parts.size() > 0)
+      body(box, { Text: this.parts.map(([k, n]) => `${k} +${n}`).join('  ·  '), Position: UDim2.fromOffset(22, 46), Size: UDim2.fromOffset(SIDE_W - 40, 32), TextScaled: false, TextSize: 14, TextWrapped: true, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, ZIndex: 6 });
+    // The nearest unfinished challenge, or when new ones come.
+    const v = latestProfile.view;
+    let challenge = '';
+    if (v) {
+      let best: { text: string; progress: number; goal: number } | undefined;
+      for (const c of v.challenges)
+        if (!c.done && (!best || c.goal - c.progress < best.goal - best.progress)) best = c;
+      if (best) challenge = `Challenge: ${best.text} ${best.progress}/${best.goal}`;
+      else {
+        const hours = math.max(1, math.ceil((resetTimes(os.time()).daily - os.time()) / 3600));
+        challenge = `All of today's challenges done! New ones in ${hours}h`;
+      }
+    }
+    if (challenge !== '') line(challenge, 82, C.cream);
+    const sacks = this.sacksWon;
+    const knock = this.thisKnockouts;
+    const before = this.lastKnockouts;
+    const extra = sacks > 0
+      ? `+${sacks} feed sack${sacks === 1 ? '' : 's'}! Open in the LOCKER`
+      : before !== undefined && knock > before ? `${knock - before} more knockouts than last match!` : '';
+    if (extra !== '') line(extra, 102, sacks > 0 ? C.hay : C.good);
   }
 
   /**
@@ -413,10 +477,36 @@ export class EndScreen {
       });
     });
 
+    // Your own place when it's off the podium (UX audit E12).
+    const place = top.indexOf(player);
+    if (place >= 3) {
+      const pill = plate(podium, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 1, 2), Size: UDim2.fromOffset(240, 30), ZIndex: 6 }, C.hay);
+      title(pill, { Text: `YOU: #${place + 1} OF ${top.size()}`, Size: new UDim2(1, -16, 1, -6), Position: UDim2.fromOffset(8, 3), TextColor3: C.hay, ZIndex: 7 });
+      podium.Position = new UDim2(0.5, 0, 1, -50);
+    }
+    this.thisKnockouts = numAttr(player, 'Knockouts');
     if (player.GetAttribute('InLobby') !== true && player.GetAttribute('Spectating') !== true) this.yourMatch();
+    // Vote for what's next from here (UX audit E3): click to go through the playlists.
+    const pick = () => {
+      const v = player.GetAttribute('MyVote');
+      return PLAYLISTS.find((p) => p.id === v) ?? PLAYLISTS[0];
+    };
+    const vote = button(this.root, { Text: '', AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 20, 1, -8), Size: UDim2.fromOffset(SIDE_W, 30), ZIndex: 5 }, C.secondary);
+    const showVote = () => (vote.Text = `NEXT MODE VOTE: ${pick().name.upper()}  ›`);
+    showVote();
+    tooltip(vote, 'Click to vote for another playlist for the next match');
+    vote.Activated.Connect(() => {
+      const i = PLAYLISTS.indexOf(pick());
+      const nxt = PLAYLISTS[(i + 1) % PLAYLISTS.size()];
+      player.SetAttribute('MyVote', nxt.id);
+      remote('Vote').FireServer(nxt.id);
+      if (isPlaylistId(nxt.id)) changeSettings({ playlist: nxt.id });
+      showVote();
+      popIn(vote);
+    });
 
     // Awards on the left, on the house's plates.
-    const awards = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 20, 1, -40), Size: UDim2.fromOffset(SIDE_W, 260), ZIndex: 5 }, this.root);
+    const awards = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 20, 1, -46), Size: UDim2.fromOffset(SIDE_W, 340), ZIndex: 5 }, this.root);
     make('UIListLayout', { Padding: new UDim(0, 10), SortOrder: Enum.SortOrder.LayoutOrder, VerticalAlignment: Enum.VerticalAlignment.Bottom }, awards);
     title(awards, { Text: 'AWARDS', Size: UDim2.fromOffset(SIDE_W, 22), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, LayoutOrder: -1, ZIndex: 5 });
     const best = (key: string): [Player | undefined, number] => {
@@ -425,7 +515,9 @@ export class EndScreen {
       for (const p of everyone()) if (numAttr(p, key) > n) [who, n] = [p, numAttr(p, key)];
       return [who, n];
     };
-    const AWARDS: [string, string, string, 'crackedEgg' | 'boot' | 'jetpack'][] = [
+    const AWARDS: [string, string, string, 'crackedEgg' | 'boot' | 'jetpack' | 'crown'][] = [
+      // The match's star (UX audit E14), AI animals included.
+      ['MVP: MOST KNOCKOUTS', 'Knockouts', 'knockouts', 'crown'],
       ['MOST SPLATS', 'Splats', 'hits', 'crackedEgg'],
       ['LONGEST SLIDE', 'LongestSlide', 'studs', 'boot'],
       ['HIGHEST JET', 'HighestJet', 'studs up', 'jetpack'],
@@ -438,7 +530,7 @@ export class EndScreen {
       ic.ZIndex = 6;
       setSurround(ic, PLATE_MID);
       title(t, { Text: name, Position: UDim2.fromOffset(76, 8), Size: UDim2.fromOffset(SIDE_W - 90, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
-      body(t, { Text: who ? `${who.DisplayName}  ·  ${n} ${unit}` : 'Nobody this time', Position: UDim2.fromOffset(76, 32), Size: UDim2.fromOffset(SIDE_W - 90, 22), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
+      body(t, { Text: who ? `${who.DisplayName}  ·  ${n} ${n === 1 && unit === 'knockouts' ? 'knockout' : unit}` : 'Nobody this time', Position: UDim2.fromOffset(76, 32), Size: UDim2.fromOffset(SIDE_W - 90, 22), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
       task.delay(0.5 + i * 0.2, () => t.Parent && slideIn(t, 'left'));
     });
     // Narrow screens (phones): the side panels would cover the podium, so the awards step aside.
@@ -464,11 +556,19 @@ export class EndScreen {
     }
     if (on && !this.shown) task.delay(2.2, () => this.shown && this.build());
     // The next match's XP is its own (it arrives as that match ends).
-    if (!on && this.shown) this.xp = undefined;
+    if (!on && this.shown) {
+      this.xp = undefined;
+      this.parts = [];
+      this.level = undefined;
+      this.sacksWon = 0;
+      this.lastKnockouts = this.thisKnockouts;
+    }
     if (this.nextLabel) {
       const again = state.GetAttribute('again');
       const left = math.max(0, math.ceil(ctx.timeLeft));
-      this.nextLabel.Text = `Next match in ${left}${typeIs(again, 'string') ? `  ·  ${again} ready` : ''}`;
+      const slow = state.GetAttribute('againWaiting');
+      const waitingFor = typeIs(slow, 'string') && slow !== '' && this.pressedAgain ? `  ·  waiting for ${slow}` : '';
+      this.nextLabel.Text = `Next match in ${left}${typeIs(again, 'string') ? `  ·  ${again} ready` : ''}${waitingFor}`;
       if (this.againFill) {
         this.againFrom = math.max(this.againFrom, ctx.timeLeft);
         const k = math.clamp(ctx.timeLeft / math.max(this.againFrom, 1), 0, 1);

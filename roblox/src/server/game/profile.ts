@@ -1,6 +1,6 @@
 import { AnalyticsService, Players, RunService, Workspace } from '@rbxts/services';
 import {
-  ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, SEASON, SEASON_ENDS, SEASON_ID, SLOTS, challengesFor, cleanProfile, item, levelOf, rollSack, roundXp,
+  FIRST_WIN_XP, ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, SEASON, SEASON_ENDS, SEASON_ID, SLOTS, challengesFor, cleanProfile, item, levelOf, rollSack, roundXp,
   slotAttr, tierAt, weekOf, weeklyFor, type ChallengeDef, type Profile, type ProfileView,
 } from 'shared/cosmetics';
 import { onKnockout, onLeaveMatch } from './events';
@@ -179,7 +179,9 @@ export function startProfiles(): void {
           done.push(c.id);
           reward.FireClient(p, 'challenge', c.text, c.xp);
           addXp(p, prof, c.xp);
-        }
+        } else if (c.goal >= 3 && (now === c.goal - 1 || (now * 2 >= c.goal && (now - n) * 2 < c.goal)))
+          // Progress in the match (UX audit P8): at halfway and one to go, not every tick.
+          reward.FireClient(p, 'cprogress', c.text, now, c.goal);
       }
     };
     tick(challengesFor(prof.day), prof.progress, prof.done);
@@ -214,9 +216,12 @@ export function startProfiles(): void {
       if (gap === 1) pcall(() => AnalyticsService.LogCustomEvent(p, 'ReturnedNextDay', 1));
       else if (gap > 1 && gap <= 7) pcall(() => AnalyticsService.LogCustomEvent(p, 'ReturnedThisWeek', gap));
     }
+    // A welcome back for anyone returning on a new day (UX audit P22), sent once they're in.
+    const back = prof.day > 0 && prof.matches > 0 && today() - prof.day >= 1;
     roll(prof);
     if (p.Parent !== Players) return;
     profiles.set(p, prof);
+    if (back) task.delay(4, () => p.Parent === Players && reward.FireClient(p, 'welcome', prof.firstWinDay !== today() ? FIRST_WIN_XP : 0));
     claimTiers(p, prof);
     wear(p, prof);
     push(p);

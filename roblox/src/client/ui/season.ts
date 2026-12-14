@@ -424,7 +424,9 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
     // Left of STEP x / 40, not under it (UI audit C45).
     TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(300, 22), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -216, 0, 6), TextColor3: C.hay,
   });
-  body(parent, { Text: 'Every level moves your tractor one step down the road. Scroll to see what is ahead.', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.cream });
+  // How far the next step is, in matches (UX audit P12): about 300 XP a match.
+  const toGo = math.max(1, math.ceil((v.need - v.into) / 300));
+  body(parent, { Text: `Every level moves your tractor one step. Next step in about ${toGo} match${toGo === 1 ? '' : 'es'}.`, TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.cream });
   // Progress along the season, top right.
   title(parent, { Text: `STEP ${tier} / ${SEASON_TIERS}`, TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(200, 26), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -4, 0, 2), TextColor3: C.hay });
   const bar = box(parent, 0, 36, 320, 16, C.woodDark, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -4, 0, 38) });

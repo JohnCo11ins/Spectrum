@@ -16,6 +16,7 @@ import { NEWS } from 'shared/live';
 import { lockerStatus, settingsStatus } from './menus';
 import { usingPad } from '../binds';
 import { latestProfile } from '../onboarding';
+import { FIRST_WIN_XP } from 'shared/cosmetics';
 import { play as playCue } from '../sound';
 
 /**
@@ -275,6 +276,7 @@ export function startLobby(): void {
   // Your level, today's challenges and sacks at a glance, without opening the Locker (UX audit L21).
   const glance = body(inner, { Text: '', Position: UDim2.fromOffset(0, 382), Size: UDim2.fromOffset(304, 16), TextSize: TYPE.small, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
   tooltip(glance, 'Open the Locker for your challenges and feed sacks');
+  const firstWin = title(card, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -18, 0, 16), Size: UDim2.fromOffset(170, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.reward, TextXAlignment: Enum.TextXAlignment.Right });
   let glanceSerial = -1;
   const showGlance = () => {
     if (latestProfile.serial === glanceSerial) return;
@@ -284,6 +286,8 @@ export function startLobby(): void {
     const done = v.challenges.filter((c) => c.done).size();
     const sacks = v.profile.sacks;
     glance.Text = `LEVEL ${v.level}  ·  ${done}/${v.challenges.size()} CHALLENGES DONE${sacks > 0 ? `  ·  ${sacks} SACK${sacks === 1 ? '' : 'S'} TO OPEN` : ''}`;
+    // The daily first-win bonus, while it's still there to win (UX audit P21).
+    firstWin.Text = v.profile.firstWinDay !== math.floor(os.time() / 86400) ? `FIRST WIN TODAY: +${FIRST_WIN_XP} XP` : '';
   };
   let shownGuns = '';
   const showGuns = () => {

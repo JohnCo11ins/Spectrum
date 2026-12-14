@@ -6,7 +6,7 @@ import { play } from '../sound';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround, weaponSilhouette } from './icons';
 import { C, MOTION, body, button, corner, guiOf, isPhone, make, plate, popIn, slideIn, stroke, teamColor, ticket, title, tween } from './style';
-import { playerById } from 'shared/roster';
+import { fighterById, playerById } from 'shared/roster';
 import { usingPad, keyLabel } from '../binds';
 import { playerSettings } from '../settings';
 import { lineupStatus } from './lineup';
@@ -87,6 +87,10 @@ export class News {
   onLoadout = () => {};
   private readonly swaps = new Map<AnimalId, Frame>();
   private wasDead = false;
+  /** What knocked you out last, for the respawn card (UX audit K5). */
+  private lastFall?: string;
+  /** Your knockouts in a row, to mark the streak ending (K17). */
+  private myStreak = 0;
 
   constructor(canvas: Frame) {
     this.feed = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -14, 0, 14), Size: UDim2.fromOffset(330, 260) }, canvas);
@@ -198,6 +202,13 @@ export class News {
 
   private knockout(attacker: number, victim: number, weapon: unknown, first: boolean, streak: number, assists: number[] = []): void {
     const helped = assists.includes(player.UserId);
+    if (attacker === player.UserId && victim !== player.UserId) this.myStreak = streak;
+    if (victim === player.UserId) {
+      // A streak of three or more ending is worth a word (K17).
+      if (this.myStreak >= 3) task.delay(0.6, () => this.banner(`STREAK ENDED AT ${this.myStreak}`, C.cream, 'crown', true));
+      task.delay(0.7, () => (this.myStreak = 0));
+      this.lastFall = this.whyFell(attacker, weapon);
+    }
     if (helped) this.banner('ASSIST', C.cream, 'crackedEgg', true);
     // The feed filter (Settings): only knockouts you were part of, or none at all.
     const filter = playerSettings().killFeed;
@@ -247,6 +258,20 @@ export class News {
       // A quiet line for your own knockouts.
       this.banner(`KNOCKED OUT ${nameOf(victim).upper()}`, C.cream, 'crackedEgg', true);
     }
+  }
+
+  /** "Gravy got you with the Corn Popper from 40 studs, 12 health left" (UX audit K5). */
+  private whyFell(attacker: number, weapon: unknown): string | undefined {
+    if (attacker < 0 || attacker === player.UserId) return undefined;
+    const who = fighterById(attacker);
+    const them = who?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const me = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const hum = who?.Character?.FindFirstChildOfClass('Humanoid');
+    let line = `${nameOf(attacker, 18)} got you`;
+    if (isWeaponId(weapon)) line += ` with the ${WEAPONS[weapon].displayName}`;
+    if (them && me) line += ` from ${math.floor(them.Position.sub(me.Position).Magnitude)} studs`;
+    if (hum && hum.Health > 0) line += `. They had ${math.ceil(hum.Health)} health left`;
+    return `${line}.`;
   }
 
   private newsLine(text: string): void {
@@ -380,7 +405,9 @@ export class News {
     const left = typeIs(at, 'number') ? at - Workspace.GetServerTimeNow() : -1;
     const show = !ctx.alive && ctx.phase === 'live' && left > -0.5 && ctx.mode !== undefined && ctx.mode.respawnSeconds >= 0;
     if (show && !this.wasDead) {
-      this.respawnTip.Text = TIPS[math.random(0, TIPS.size() - 1)];
+      // Why you lost the fight, when we know; a tip otherwise.
+      this.respawnTip.Text = this.lastFall ?? TIPS[math.random(0, TIPS.size() - 1)];
+      this.lastFall = undefined;
       // Keys only where there are keys: a phone gets the buttons alone (UI audit D37).
       const phone = isPhone();
       this.loadoutButton.Text = !phone && (UserInputService.KeyboardEnabled || usingPad()) ? `CHANGE LOADOUT  (${keyLabel('hero')})` : 'CHANGE LOADOUT';
