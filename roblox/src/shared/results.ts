@@ -68,3 +68,6 @@ export function rankResults(objective: Objective, rows: ResultRow[], winnerTeam:
   }
   return sorted.map((r) => r.id);
 }
+
+/** "The last ___ standing": a cow or pig isn't a hen (playtest #123). */
+export const LAST_NOUN: Record<string, string> = { Chicken: 'hen', Cow: 'cow', Pig: 'pig' };

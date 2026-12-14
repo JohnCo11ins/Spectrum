@@ -5,7 +5,7 @@ import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround } from './icons';
 import { medallion } from './portrait';
-import { C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sign, slideIn, stroke, sunburst, teamColor, title, tween, LAYER } from './style';
+import { C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sideColor, sign, slideIn, stroke, sunburst, teamColor, title, tween, LAYER } from './style';
 import { scrollArea, tooltip } from './kit';
 import { everyone, isAIId } from 'shared/roster';
 import { openReport } from '../ops';
@@ -307,7 +307,8 @@ export class EndScreen {
     title(t, { Text: 'YOUR MATCH', Position: UDim2.fromOffset(22, 10), Size: UDim2.fromOffset(SIDE_W - 40, 22), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
     const shots = numAttr(player, 'Shots');
     // No shots fired: say so quietly rather than a lone dash (UI audit D47).
-    const accuracy = shots > 0 ? `${math.floor((numAttr(player, 'ShotsHit') / shots) * 100 + 0.5)}%` : 'no shots';
+    // No shots fired: a dash (playtest #34).
+    const accuracy = shots > 0 ? `${math.floor((numAttr(player, 'ShotsHit') / shots) * 100 + 0.5)}%` : '—';
     const cells: [string, string][] = [
       ['KNOCKOUTS', `${numAttr(player, 'Knockouts')}`],
       ['ASSISTS', `${numAttr(player, 'Assists')}`],
@@ -320,8 +321,8 @@ export class EndScreen {
     cells.forEach(([name, value], i) => {
       const x = 22 + (i % 3) * cw;
       const y = 40 + math.floor(i / 3) * 70;
-      const quiet = value === 'no shots';
-      const v = title(t, { Text: value, Position: UDim2.fromOffset(x, quiet ? y + 10 : y), Size: UDim2.fromOffset(cw - 6, quiet ? 18 : 36), TextColor3: name === 'XP' ? C.hay : quiet ? C.muted : C.light, ZIndex: 6 });
+      const quiet = value === '—';
+      const v = title(t, { Text: value, Position: UDim2.fromOffset(x, y), Size: UDim2.fromOffset(cw - 6, 36), TextColor3: name === 'XP' ? C.hay : quiet ? C.muted : C.light, ZIndex: 6 });
       body(t, { Text: name, Position: UDim2.fromOffset(x, y + 36), Size: UDim2.fromOffset(cw - 6, 16), TextColor3: C.muted, ZIndex: 6 });
       if (name === 'XP') this.xpLabel = v;
     });
@@ -383,7 +384,7 @@ export class EndScreen {
       tween(fill, new TweenInfo(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size: UDim2.fromScale(math.clamp(into / math.max(need, 1), 0, 1), 1) });
     } else line('Adding up your XP...', 8, C.hay, true);
     if (this.parts.size() > 0)
-      body(box, { Text: this.parts.map(([k, n]) => `${k} +${n}`).join('  ·  '), Position: UDim2.fromOffset(22, 46), Size: UDim2.fromOffset(SIDE_W - 40, 32), TextScaled: false, TextSize: 14, TextWrapped: true, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, ZIndex: 6 });
+      body(box, { Text: this.parts.map(([k, n]) => `${k} +${n}`).join('  ·  '), Position: UDim2.fromOffset(22, 46), Size: UDim2.fromOffset(SIDE_W - 40, 34), TextScaled: false, TextSize: 16, TextWrapped: true, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, ZIndex: 6 });
     // The nearest unfinished challenge, or when new ones come.
     const v = latestProfile.view;
     let challenge = '';
@@ -431,7 +432,7 @@ export class EndScreen {
     if (won && m <= 5 && !onboard.tips.has('firstwin')) {
       markTip('firstwin');
       head = 'YOUR FIRST WIN!';
-      line = 'Wins pay extra XP. Open the LOCKER to see what you have unlocked.';
+      line = 'Wins pay extra XP. See what you have unlocked in the LOCKER, in the lobby.';
     } else if (m <= 1 && !onboard.tips.has('firstmatch')) {
       markTip('firstmatch');
       head = 'FIRST MATCH DONE!';
@@ -445,6 +446,13 @@ export class EndScreen {
   }
 
   private build(): void {
+    const myTeam0 = player.GetAttribute('Team');
+    // Team games: podium names in friend-or-foe colours, so you see which side each is on (playtest #60).
+    const nameTint = (p: Player, rank: number) => {
+      const t = p.GetAttribute('Team');
+      if (typeIs(myTeam0, 'number') && myTeam0 >= 0 && typeIs(t, 'number') && t >= 0) return sideColor(t === myTeam0).Lerp(C.light, 0.3);
+      return rank === 0 ? C.hay : C.light;
+    };
     this.root.ClearAllChildren();
     this.xpLabel = undefined;
     this.nextLabel = undefined;
@@ -517,7 +525,7 @@ export class EndScreen {
       m.frame.Position = new UDim2(0, x, 1, -h - 44);
       m.frame.ZIndex = 5;
       m.frame.Visible = false;
-      title(podium, { Text: p.DisplayName, TextScaled: false, TextSize: 22, TextTruncate: Enum.TextTruncate.AtEnd, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), TextColor3: rank === 0 ? C.hay : C.light, ZIndex: 6 });
+      title(podium, { Text: p.DisplayName, TextScaled: false, TextSize: 22, TextTruncate: Enum.TextTruncate.AtEnd, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), TextColor3: nameTint(p, rank), ZIndex: 6 });
       // Click a real player's name to add them as a friend (UX audit S13), or report or block.
       if (p !== player && p.GetAttribute('AI') !== true) {
         const hit = make('TextButton', { Text: '', BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), ZIndex: 7 }, podium);
@@ -534,6 +542,12 @@ export class EndScreen {
       });
     });
 
+    // Level on the mode's goal: say what split them (playtest #36, #149).
+    const shown = top.filter((_, i) => i < 3);
+    let level = false;
+    for (let i = 1; i < shown.size(); i++) if (goalLine(shown[i]) === goalLine(shown[i - 1])) level = true;
+    if (level)
+      body(this.root, { Text: 'Level scores are split by knockouts, then fewest falls', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 126), Size: UDim2.fromOffset(600, 20), TextColor3: C.cream, ZIndex: 5 });
     // Your own place when it's off the podium (UX audit E12).
     const place = top.indexOf(player);
     if (place >= 3) {
@@ -588,6 +602,8 @@ export class EndScreen {
       const [best1, raw] = best(key);
       const n = math.floor(raw);
       const who = n > 0 ? best1 : undefined;
+      // An award nobody earned is left out, all but the MVP (playtest #33).
+      if (!who && i > 0) return;
       const t = plate(awards, { Size: UDim2.fromOffset(SIDE_W, 64), LayoutOrder: i, ZIndex: 5 }, C.hay);
       const ic = glyphIcon(glyph, 46, t, C.hay);
       ic.Position = UDim2.fromOffset(18, 9);

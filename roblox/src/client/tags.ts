@@ -1,6 +1,7 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { eachFighter, everyone } from 'shared/roster';
 import { sideColor } from './ui/style';
+import { matchState } from 'shared/net';
 
 /**
  * Name tags over other players' animals (and the AI animals'): small, in the player's colour,
@@ -135,6 +136,7 @@ export function startTags(): void {
       for (const p of everyone()) if (p.Character) ignore.push(p.Character);
       params.FilterDescendantsInstances = ignore;
     }
+    const ended = matchState().GetAttribute('phase') === 'ended';
     const mine = player.GetAttribute('Team');
     const teams = typeIs(mine, 'number') && mine >= 0;
     const ally = sideColor(true);
@@ -164,7 +166,9 @@ export function startTags(): void {
       // A name and its health bar fade with distance and hide behind walls; a teammate's marker doesn't.
       const named = !tag.blocked && fade < 1;
       const marked = tag.mate && (named || near.has(character));
-      tag.gui.Enabled = !dead && (named || marked);
+      // None over the results: markers and the winner's own tag showed through the panels and
+      // behind the title (playtest #86, #150, #32, #125).
+      tag.gui.Enabled = !dead && (named || marked) && !ended;
       // Team modes: names in friend or foe colours, lightened a touch so they read on fog.
       const color = teams ? (tag.mate ? ally : foe).Lerp(new Color3(1, 1, 1), 0.25) : tag.own;
       tag.label.TextColor3 = color;

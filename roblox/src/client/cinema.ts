@@ -140,6 +140,24 @@ export function startCinema(): void {
   };
 
   const winners = (): Player[] => {
+    const list = winnersAlive();
+    if (list.size() > 0) return list;
+    // Nobody on the winning side still up (a team royale won by the last one falling, a
+    // draw): the best placed animals still standing, so the results never sit on an empty
+    // sky (playtest #61, #148).
+    const up = everyone().filter((p) => {
+      const hum = p.Character?.FindFirstChildOfClass('Humanoid');
+      return hum !== undefined && hum.Health > 0;
+    });
+    const place = (p: Player) => {
+      const v = p.GetAttribute('Place');
+      return typeIs(v, 'number') && v > 0 ? v : 999;
+    };
+    up.sort((a, b) => place(a) < place(b));
+    return up.filter((_, i) => i < 3);
+  };
+
+  const winnersAlive = (): Player[] => {
     const team = state.GetAttribute('winnerTeam');
     const who = state.GetAttribute('winnerPlayer');
     return everyone().filter((p) => {
@@ -192,8 +210,10 @@ export function startCinema(): void {
       for (const r of roots) far = math.max(far, r.sub(mid).Magnitude);
       // Start in front of the winners and swing slowly round them.
       const a = startAngle + t * 0.4;
-      const r = math.max(9, far * 1.3 + 7);
-      const want = CFrame.lookAt(mid.add(new Vector3(math.cos(a) * r, r * 0.25 + 1.5, math.sin(a) * r)), mid.add(new Vector3(0, 1.2, 0)));
+      // Further back, and aimed below them so they stand in the clear band between the title and
+      // the podium, not cut off and blurred behind it (playtest #31, #124).
+      const r = math.max(15, far * 1.4 + 11);
+      const want = CFrame.lookAt(mid.add(new Vector3(math.cos(a) * r, r * 0.25 + 1.5, math.sin(a) * r)), mid.add(new Vector3(0, 1.2 - r * 0.32, 0)));
       const k = math.clamp(t / 1, 0, 1);
       cam.CFrame = from.Lerp(want, 1 - (1 - k) ** 3);
     });

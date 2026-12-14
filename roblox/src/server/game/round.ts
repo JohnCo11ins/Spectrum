@@ -45,7 +45,7 @@ import { BIG_MODES, avoidBigModes } from 'shared/onboarding';
 import { funnelStep } from './funnel';
 import { friendTeam, friendsHere } from './social';
 import { captured, leavingMatch } from './events';
-import { rankResults, type ResultRow } from 'shared/results';
+import { LAST_NOUN, rankResults, type ResultRow } from 'shared/results';
 import { PLAYLISTS, isPlaylistId, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
@@ -1256,7 +1256,7 @@ export class Rounds {
           const w = fighterById(e.winnerPlayer);
           text =
             this.mode.objective === 'survival'
-              ? `${w?.DisplayName ?? 'Someone'} is the Last Hen Standing!`
+              ? `${w?.DisplayName ?? 'Someone'} is the last ${LAST_NOUN[tostring(w?.Character?.GetAttribute('Animal') ?? '')] ?? 'one'} standing!`
               : `${w?.DisplayName ?? 'Someone'} wins!`;
         }
         if (this.match.mercy) {

@@ -236,6 +236,7 @@ export function startHud(): void {
     // Menu buttons step aside mid-fight on a computer, and come back with the pointer (UI audit D1).
     // Touch screens have no pointer key, so they keep them.
     const inFight = phase === 'live' && ctx.alive && !lobbyStatus.open && !UserInputService.TouchEnabled;
-    for (const b of cornerButtons) b.Visible = !inFight || freeMouse;
+    // Not over the results either: it has its own LOBBY button (playtest #37).
+    for (const b of cornerButtons) b.Visible = (!inFight || freeMouse) && !ending;
   });
 }

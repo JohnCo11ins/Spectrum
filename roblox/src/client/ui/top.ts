@@ -5,6 +5,7 @@ import { glyphIcon, modeIcon } from './icons';
 import { REQUIRE_OWN_EGG } from 'shared/flag';
 import { C, corner, make, sideColor, stroke, teamColor, plate, title } from './style';
 import { everyone, playerById } from 'shared/roster';
+import { LAST_NOUN } from 'shared/results';
 
 /**
  * Top of the HUD (plan 9.07, 9.09, 9.10, 9.14):
@@ -268,7 +269,9 @@ export class ScoreBar {
       const p = player.GetAttribute('Place');
       if (typeIs(p, 'number') && !ctx.alive) {
         this.place.Visible = true;
-        this.place.Text = p === 1 ? 'LAST HEN STANDING!' : `YOU PLACED #${p} OF ${total}`;
+        // A cow or pig isn't a hen (playtest #123).
+        const noun = LAST_NOUN[tostring(player.Character?.GetAttribute('Animal') ?? '')] ?? 'one';
+        this.place.Text = p === 1 ? `LAST ${noun.upper()} STANDING!` : `YOU PLACED #${p} OF ${total}`;
       }
       obj = 'Outlast the twister';
       obj = twisterLine(ctx, obj);
