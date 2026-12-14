@@ -132,7 +132,11 @@ class Tracked {
     this.reach = math.abs(rest.Position.Y) + mesh.Size.Y / 2 + 1.5;
 
     const color = character.GetAttribute('Color');
-    this.gear = new Gear(mesh, animal, typeIs(color, 'Color3') ? color : undefined, local_);
+    // The pennant shows a team: none in the solo modes, where it read as stray geometry or as
+    // a teammate's flag (playtest #24, #94).
+    const team = character.GetAttribute('Team');
+    const flag = typeIs(color, 'Color3') && typeIs(team, 'number') && team >= 0 ? color : undefined;
+    this.gear = new Gear(mesh, animal, flag, local_);
     teamLook(character, mesh, local_, typeIs(color, 'Color3') ? color : undefined);
     const spine = mesh.FindFirstChild('Spine', true);
     if (spine && spine.IsA('Bone')) this.jet = new JetFx(mesh, spine, animal, character);

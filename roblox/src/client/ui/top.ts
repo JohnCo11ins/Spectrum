@@ -151,6 +151,8 @@ export class ScoreBar {
     this.left.Visible = mode.objective === 'survival' && mode.teams === 0;
     this.place.Visible = false;
     if (mode.objective !== 'flag') this.carryTip.Visible = false;
+    // Which end of the race is your team (playtest #47).
+    if (mode.teams > 0 && showRace && ctx.myTeam >= 0) (ctx.myTeam === 0 ? sideA : sideB).Text = 'YOU';
 
     let obj = '';
     if (mode.objective === 'knockouts' && mode.teams > 0) {

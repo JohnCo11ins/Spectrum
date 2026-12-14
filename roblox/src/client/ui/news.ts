@@ -6,7 +6,7 @@ import { TIPS as SHARED_TIPS } from 'first/tips';
 import { play } from '../sound';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround, weaponSilhouette } from './icons';
-import { C, MOTION, body, button, corner, guiOf, isPhone, make, plate, popIn, slideIn, stroke, teamColor, ticket, title, tween } from './style';
+import { C, MOTION, body, button, corner, guiOf, isPhone, make, plate, popIn, sideColor, slideIn, stroke, teamColor, ticket, title, tween } from './style';
 import { fighterById, playerById } from 'shared/roster';
 import { usingPad, keyLabel } from '../binds';
 import { playerSettings } from '../settings';
@@ -65,11 +65,14 @@ function nameOf(userId: number, max = 14): string {
   return cut !== undefined ? `${n.sub(1, cut - 1)}…` : n;
 }
 
-/** A name on the dark feed: its team's colour, lightened to read, or gold for you, cream for the rest. */
+/** A name on the dark feed: friend or foe colour, lightened to read, or gold for you, cream for the rest. */
 function nameColor(userId: number): Color3 {
   const t = playerById(userId)?.GetAttribute('Team');
-  // Lightened well past the team colour, so blue reads on the dark pills (UI audit D21).
-  if (typeIs(t, 'number') && t >= 0) return teamColor(t).Lerp(C.light, 0.5);
+  const mine = player.GetAttribute('Team');
+  if (userId === player.UserId) return C.hay;
+  // Friend or foe, as on the name tags (playtest #186); lightened well past it, so blue reads
+  // on the dark pills (UI audit D21).
+  if (typeIs(t, 'number') && t >= 0) return sideColor(t === mine).Lerp(C.light, 0.5);
   return userId === player.UserId ? C.hay : C.light;
 }
 

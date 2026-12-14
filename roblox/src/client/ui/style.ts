@@ -154,6 +154,15 @@ export function setColorblind(mode: string): void {
   teamSet = TEAM_SETS[mode] !== undefined ? mode : 'standard';
 }
 
+/**
+ * Friend or foe, whatever barn you're in (playtest #186): your side always wears the palette's
+ * blue, the other side its red, so red means enemy everywhere, as in the solo modes.
+ */
+export function sideColor(mate: boolean): Color3 {
+  const set = TEAM_SETS[teamSet];
+  return mate ? set[1] : set[0];
+}
+
 export function teamColor(team: number): Color3 {
   const set = TEAM_SETS[teamSet];
   return team >= 0 && team < 2 ? set[team] : C.hay;

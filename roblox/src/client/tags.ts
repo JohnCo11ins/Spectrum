@@ -1,5 +1,6 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { eachFighter, everyone } from 'shared/roster';
+import { sideColor } from './ui/style';
 
 /**
  * Name tags over other players' animals (and the AI animals'): small, in the player's colour,
@@ -19,6 +20,9 @@ interface Tag {
   /** A teammate (team modes): a marker that shows at any range and through walls (UX audit M16). */
   mate: boolean;
   marker: Frame;
+  /** Their own colour, used in the solo modes. */
+  own: Color3;
+  team: boolean;
   /** Their health, for a few seconds after it changes (UX audit M17). */
   bar: Frame;
   fill: Frame;
@@ -27,6 +31,11 @@ interface Tag {
 
 /** Teammates' markers show this far, past where names fade. */
 const MATE_RANGE = 600;
+/**
+ * Past name range or behind a hill, only the nearest few teammates keep their marker: 32 of
+ * them in Barnyard War made a confetti of diamonds (playtest #76, #134).
+ */
+const MATE_MARKERS = 6;
 const BAR_SECONDS = 3;
 
 function sameTeam(p: Player): boolean {
@@ -93,7 +102,7 @@ function add(p: Player, character: Model): void {
     fill.Parent = bar;
     bar.Parent = gui;
     gui.Parent = player.WaitForChild('PlayerGui');
-    const tag: Tag = { character, root, gui, label, blocked: false, mate: sameTeam(p), marker, bar, fill, barUntil: 0 };
+    const tag: Tag = { character, root, gui, label, blocked: false, mate: sameTeam(p), own: label.TextColor3, team: false, marker, bar, fill, barUntil: 0 };
     tags.set(character, tag);
     const hum = character.FindFirstChildOfClass('Humanoid');
     hum?.HealthChanged.Connect((hp) => {
@@ -126,6 +135,16 @@ export function startTags(): void {
       for (const p of everyone()) if (p.Character) ignore.push(p.Character);
       params.FilterDescendantsInstances = ignore;
     }
+    const mine = player.GetAttribute('Team');
+    const teams = typeIs(mine, 'number') && mine >= 0;
+    const ally = sideColor(true);
+    const foe = sideColor(false);
+    // The nearest teammates, who keep their marker at range and behind cover.
+    const near = new Set<Model>();
+    const mates: [Model, number][] = [];
+    for (const [character, tag] of tags) if (tag.mate && tag.root.Parent) mates.push([character, tag.root.Position.sub(cam.CFrame.Position).Magnitude]);
+    mates.sort((a, b) => a[1] < b[1]);
+    for (let i = 0; i < math.min(MATE_MARKERS, mates.size()); i++) near.add(mates[i][0]);
     for (const [character, tag] of tags) {
       if (!character.Parent || !tag.root.Parent) {
         tag.gui.Destroy();
@@ -144,10 +163,15 @@ export function startTags(): void {
       const fade = math.clamp((dist - FADE_START) / (FADE_END - FADE_START), 0, 1);
       // A name and its health bar fade with distance and hide behind walls; a teammate's marker doesn't.
       const named = !tag.blocked && fade < 1;
-      tag.gui.Enabled = !dead && (named || tag.mate);
+      const marked = tag.mate && (named || near.has(character));
+      tag.gui.Enabled = !dead && (named || marked);
+      // Team modes: names in friend or foe colours, lightened a touch so they read on fog.
+      const color = teams ? (tag.mate ? ally : foe).Lerp(new Color3(1, 1, 1), 0.25) : tag.own;
+      tag.label.TextColor3 = color;
+      tag.marker.BackgroundColor3 = ally;
       tag.label.TextTransparency = named ? fade : 1;
       tag.label.TextStrokeTransparency = named ? 0.5 + fade * 0.5 : 1;
-      tag.marker.Visible = tag.mate;
+      tag.marker.Visible = marked;
       const showBar = named && !tag.mate && os.clock() < tag.barUntil && humanoid !== undefined;
       tag.bar.Visible = showBar;
       if (showBar && humanoid) {
