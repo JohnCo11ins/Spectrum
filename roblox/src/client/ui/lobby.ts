@@ -180,6 +180,13 @@ export function startLobby(): void {
 
   // One badge per animal: click to switch.
   const pick = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 104), Size: UDim2.fromOffset(304, 80) }, inner);
+  // A new player (UX audit O3, O4, O16): a lighter lobby, and a hero suggested to start with.
+  const fresh = () => {
+    const m = player.GetAttribute('Matches');
+    return typeIs(m, 'number') && isNewPlayer(m);
+  };
+  const FIRST_PICK: AnimalId = 'Pig';
+  const freshFns: (() => void)[] = [];
   const badges = new Map<AnimalId, [TextButton, UIStroke, TextLabel]>();
   const portraits = new Map<AnimalId, ReturnType<typeof heroPortrait>>();
   ANIMAL_IDS.forEach((id, i) => {
@@ -202,6 +209,14 @@ export function startLobby(): void {
       popIn(b);
       showHero();
     });
+    // What each hero is like, on hover (UX audit O17).
+    tooltip(b, ANIMALS[id].role);
+    if (id === FIRST_PICK) {
+      const tag = make('TextLabel', { BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 4, 0, -6), Size: UDim2.fromOffset(40, 18), Font: DISPLAY, TextScaled: true, TextColor3: C.dark, Text: 'TRY', Visible: false, ZIndex: 3 }, b);
+      corner(tag, 9);
+      tooltip(tag, 'A good first hero: balanced, and easy to play');
+      freshFns.push(() => (tag.Visible = fresh()));
+    }
     badges.set(id, [b, edge, name]);
   });
 
@@ -259,14 +274,15 @@ export function startLobby(): void {
     for (const w of [a, b]) {
       const card = weaponCard(w, 70, 44, guns, false, false);
       card.Name = WEAPONS[w].displayName;
-      tooltip(card, WEAPONS[w].displayName);
+      // What it does, not just its name (UX audit O18).
+      tooltip(card, `${WEAPONS[w].displayName}: ${WEAPONS[w].description}`);
     }
   };
 
   const showHero = () => {
     const d = ANIMALS[hero];
     heroName.Text = d.displayName.upper();
-    heroRole.Text = d.role.split(':')[0].upper();
+    heroRole.Text = d.role.split(':')[0].upper() + (fresh() && hero === FIRST_PICK ? '  ·  GOOD FIRST PICK' : '');
     values.forEach((v, i) => (v.Text = numbers[i]()));
     for (const [id, [b, edge, name]] of badges) {
       const on = id === hero;
@@ -334,8 +350,13 @@ export function startLobby(): void {
 
   // How good the AI animals that fill empty places are: the server plays the level most pick.
   const skillY = 36 + PLAYLISTS.size() * 62 + 4;
-  body(list, { Text: 'AI ANIMALS', Position: UDim2.fromOffset(0, skillY + 10), Size: UDim2.fromOffset(90, 16), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+  const skillLabel = body(list, { Text: 'AI ANIMALS', Position: UDim2.fromOffset(0, skillY + 10), Size: UDim2.fromOffset(90, 16), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
   const skills = new Map<string, TextButton>();
+  // Hidden until a player has a few matches behind them (UX audit O3).
+  freshFns.push(() => {
+    skillLabel.Visible = !fresh();
+    for (const [, b] of skills) b.Visible = !fresh();
+  });
   const showSkill = () => {
     const mine = (player.GetAttribute('MyAISkill') as string | undefined) ?? 'normal';
     const playing = state.GetAttribute('aiSkill');
@@ -443,16 +464,27 @@ export function startLobby(): void {
   tipHead.Size = UDim2.fromOffset(300, 18);
   const latest = NEWS[0];
   const notes: [string, string][] = [];
-  if (latest) for (const line of latest.lines) notes.push([`WHAT'S NEW · ${latest.version}`, line]);
+  // Patch notes mean nothing on a first visit: tips only (UX audit O4).
+  if (latest && !fresh()) for (const line of latest.lines) notes.push([`WHAT'S NEW · ${latest.version}`, line]);
   for (const t of TIPS) notes.push(['TIP', t]);
   let note = 0;
   const showNote = () => {
-    const [head, line] = notes[note % notes.size()];
+    let [head, line] = notes[note % notes.size()];
     note++;
+    for (let i = 0; i < notes.size() && fresh() && head !== 'TIP'; i++) {
+      [head, line] = notes[note % notes.size()];
+      note++;
+    }
     tipHead.Text = head;
     tip.Text = line;
   };
   showNote();
+  const applyFresh = () => {
+    for (const fn of freshFns) fn();
+    showHero();
+    if (fresh() && tipHead.Text !== 'TIP') showNote();
+  };
+  applyFresh();
 
   // ---- live state ------------------------------------------------------------------------
   const friendCache = new Map<number, boolean>();
@@ -522,6 +554,7 @@ export function startLobby(): void {
   showGuns();
   // Let go when the lobby closes, so opening it again (back from a match) doesn't double them up.
   const links: RBXScriptConnection[] = [
+    player.GetAttributeChangedSignal('Matches').Connect(applyFresh),
     state.GetAttributeChangedSignal('votes').Connect(refresh),
     state.GetAttributeChangedSignal('mode').Connect(refresh),
     state.GetAttributeChangedSignal('phase').Connect(refresh),

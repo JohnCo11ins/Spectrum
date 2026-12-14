@@ -6,7 +6,12 @@ import { isTipId, type TipId } from 'shared/onboarding';
  * What this client knows about the player's experience (launch phase 2): matches finished and
  * the one-time tips already seen, from their profile. `known` stays false until it arrives.
  */
-export const onboard = { known: false, matches: 0, tips: new Set<TipId>() };
+export const onboard = { known: false, matches: 0, tips: new Set<TipId>(), replay: false };
+
+/** Run the coach again, from Settings (UX audit O11): it starts at the next chance in a match. */
+export function replayCoach(): void {
+  onboard.replay = true;
+}
 
 /** Remember that a one-time tip was shown (here at once, in the profile on the server). */
 export function markTip(id: TipId): void {

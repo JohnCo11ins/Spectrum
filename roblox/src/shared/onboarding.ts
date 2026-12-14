@@ -5,6 +5,13 @@ import type { ModeId } from './modes';
  * which modes are too much for a first match. The coach itself is client/ui/coach.ts.
  */
 
+/**
+ * A player in their first match who hasn't finished or skipped the coach (UX audit O6): they can't
+ * be hurt, and can't hurt other people, while they learn. At most two minutes from their first spawn.
+ */
+export const LEARNING_ATTR = 'Learning';
+export const LEARNING_SECONDS = 120;
+
 /** Matches finished before the full coach stops showing (only the very first). */
 export const COACH_MATCHES = 1;
 /** Matches finished before the short control hints stop showing. */
@@ -13,7 +20,7 @@ export const HINT_MATCHES = 3;
 export const NEW_AUTO_JOIN = 15;
 
 /** One-time explanations, each shown once per player and remembered in their profile. */
-export const TIP_IDS = ['coach', 'overheat', 'recover', 'slide', 'cursor', 'skydive'] as const;
+export const TIP_IDS = ['coach', 'overheat', 'recover', 'slide', 'cursor', 'skydive', 'firstko', 'firstwin', 'firstmatch'] as const;
 export type TipId = (typeof TIP_IDS)[number];
 
 export function isTipId(x: unknown): x is TipId {

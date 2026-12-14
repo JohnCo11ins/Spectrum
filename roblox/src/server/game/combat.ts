@@ -1,5 +1,6 @@
 import { EGG_GUARD_ATTR, EGG_GUARD_SHARE } from 'shared/flag';
 import { SHIELD_ATTR } from 'shared/match';
+import { LEARNING_ATTR } from 'shared/onboarding';
 import { tallyDamage, tallyKnockout, tallyShot } from 'shared/balance';
 import { knockedOut } from './events';
 import { BalanceLog } from './balance';
@@ -568,6 +569,9 @@ export class Combat {
     if (!this.rules.canHurt(attacker, victim)) return 0;
     const hum = victim.Character?.FindFirstChildOfClass('Humanoid');
     if (!hum || hum.Health <= 0) return 0;
+    // Learning the controls in a first match (UX audit O6): safe, and no danger to other people.
+    if (attacker !== victim && victim.GetAttribute(LEARNING_ATTR) === true) return 0;
+    if (attacker !== victim && attacker.GetAttribute(LEARNING_ATTR) === true && !isAI(victim)) return 0;
     // Just spawned (item 60): nothing gets through until the shield runs out or they fire.
     const shield = victim.Character?.GetAttribute(SHIELD_ATTR);
     if (attacker !== victim && typeIs(shield, 'number') && Workspace.GetServerTimeNow() < shield) return 0;

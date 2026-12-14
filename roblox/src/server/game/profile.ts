@@ -10,7 +10,7 @@ import { startOps } from './ops';
 import { matchState, remote } from 'shared/net';
 import { Rng } from 'shared/rng';
 import { allow } from './limits';
-import { isTipId } from 'shared/onboarding';
+import { LEARNING_ATTR, LEARNING_SECONDS, isNewPlayer, isTipId } from 'shared/onboarding';
 import { forgetFunnel, funnelStep } from './funnel';
 import { SaveStore } from './saves';
 
@@ -71,6 +71,25 @@ export function startProfiles(): void {
     const prof = profiles.get(p);
     if (prof) net.FireClient(p, view(p, prof));
   };
+  // Safe while learning in a first match (UX audit O6), until the coach is done or skipped, the
+  // match ends, or two minutes after their first spawn.
+  const learnOver = new Set<Player>();
+  const setLearning = (p: Player, prof: Profile) => {
+    const on = !learnOver.has(p) && isNewPlayer(prof.matches) && !prof.tips.includes('coach');
+    p.SetAttribute(LEARNING_ATTR, on ? true : undefined);
+    if (on && p.GetAttribute('LearnTimer') === undefined) {
+      p.SetAttribute('LearnTimer', true);
+      const c = p.CharacterAdded.Connect(() => {
+        c.Disconnect();
+        task.delay(LEARNING_SECONDS, () => {
+          learnOver.add(p);
+          p.SetAttribute(LEARNING_ATTR, undefined);
+        });
+      });
+    }
+  };
+  Players.PlayerRemoving.Connect((p) => learnOver.delete(p));
+
   const wear = (p: Player, prof: Profile) => {
     for (const slot of SLOTS) {
       const id = prof.equipped[slot];
@@ -78,6 +97,7 @@ export function startProfiles(): void {
     }
     p.SetAttribute('Level', levelOf(prof.xp).level);
     p.SetAttribute('Matches', prof.matches);
+    setLearning(p, prof);
   };
 
   /** New day: fresh challenges. New week: fresh weekly ones. */
@@ -251,6 +271,7 @@ export function startProfiles(): void {
     if (!prof || !isTipId(id) || prof.tips.includes(id) || !allow(p, 'TipSeen', 2, 4)) return;
     prof.tips.push(id);
     touch(p);
+    if (id === 'coach') setLearning(p, prof);
   });
 
   remote('Equip').OnServerEvent.Connect((p, slot, id) => {
@@ -375,6 +396,7 @@ export function startProfiles(): void {
       funnelStep(p, 'finished');
       prof.matches++;
       p.SetAttribute('Matches', prof.matches);
+      setLearning(p, prof);
       for (const fn of finishedFns) task.spawn(fn, p, prof);
       touch(p);
       push(p);

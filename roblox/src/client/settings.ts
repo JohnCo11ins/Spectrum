@@ -109,6 +109,7 @@ function howToPlay(parent: Instance): void {
 }
 
 import { backToLobby, cornerButtons, padTabs, settingsStatus } from './ui/menus';
+import { replayCoach } from './onboarding';
 export { settingsStatus };
 let current: PlayerSettings = cleanSettings(undefined);
 const listeners: ((s: PlayerSettings) => void)[] = [];
@@ -277,6 +278,15 @@ export function startSettings(): void {
       backToLobby();
     }),
   );
+  // The first-match coach again, for anyone who skipped it or wants a refresher (UX audit O11, O12).
+  const replay = button(panel, { Text: 'REPLAY TUTORIAL', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -24, 1, -8), Size: UDim2.fromOffset(190, 30) }, C.secondary);
+  new Instance('UITextSizeConstraint', replay).MaxTextSize = 15;
+  tooltip(replay, 'The how-to-play steps run again, in a match');
+  replay.Activated.Connect(() => {
+    replayCoach();
+    replay.Text = 'OK: IN YOUR MATCH';
+    task.delay(2.5, () => (replay.Text = 'REPLAY TUTORIAL'));
+  });
   // Scrolls when a tab holds more than fits (Controls does).
   const body0 = make('ScrollingFrame', {
     BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(232, 66), Size: new UDim2(1, -248, 1, -110),

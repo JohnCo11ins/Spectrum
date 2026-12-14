@@ -11,6 +11,7 @@ import { everyone, isAIId } from 'shared/roster';
 import { openReport } from '../ops';
 import { drawIcon } from './draw';
 import { backToLobby } from './menus';
+import { markTip, onboard } from '../onboarding';
 
 /**
  * Boards (plan 9.18, 9.19):
@@ -316,6 +317,28 @@ export class EndScreen {
    * pedestals as live portraits that cheer and pull their emotes. Your match and the awards sit
    * either side on the house's dark plates, and everything is centred on the screen.
    */
+  private milestone(won: boolean): void {
+    // Only for players who are new: someone with many matches behind them has had these.
+    const m = player.GetAttribute('Matches');
+    if (!onboard.known || !typeIs(m, 'number')) return;
+    let head: string | undefined;
+    let line = '';
+    if (won && m <= 5 && !onboard.tips.has('firstwin')) {
+      markTip('firstwin');
+      head = 'YOUR FIRST WIN!';
+      line = 'Wins pay extra XP. Open the LOCKER to see what you have unlocked.';
+    } else if (m <= 1 && !onboard.tips.has('firstmatch')) {
+      markTip('firstmatch');
+      head = 'FIRST MATCH DONE!';
+      line = 'Next: PLAY AGAIN, or try another mode from the LOBBY. Your coins and XP unlock looks in the LOCKER.';
+    }
+    if (head === undefined) return;
+    const card = plate(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 132), Size: UDim2.fromOffset(560, 64), ZIndex: 5 }, C.hay);
+    title(card, { Text: head, Position: UDim2.fromOffset(18, 6), Size: new UDim2(1, -36, 0, 22), TextColor3: C.hay, ZIndex: 6 });
+    body(card, { Text: line, Position: UDim2.fromOffset(18, 30), Size: new UDim2(1, -36, 0, 28), TextColor3: C.light, TextWrapped: true, ZIndex: 6 });
+    task.delay(1.2, () => card.Parent && popIn(card));
+  }
+
   private build(): void {
     this.root.ClearAllChildren();
     this.xpLabel = undefined;
@@ -337,6 +360,8 @@ export class EndScreen {
     title(this.root, { Text: mine ? 'VICTORY!' : 'MATCH OVER', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 14), Size: UDim2.fromOffset(300, 26), TextColor3: C.hay, ZIndex: 5 });
     const banner = ribbon(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 44), Size: UDim2.fromOffset(600, 78), ZIndex: 5 }, winner.upper());
     popIn(banner);
+    // A first match finished, or a first win (UX audit O15), and where to go next (O20, O21).
+    this.milestone(mine || (typeIs(player.GetAttribute('Team'), 'number') && winner.upper().find(TEAM_NAMES[player.GetAttribute('Team') as number]?.upper() ?? '~')[0] !== undefined));
     // Confetti falls behind the side panels and the podium (UI audit D45).
     confetti(this.root, 70, 5, 2);
     task.delay(3, () => this.root.Visible && confetti(this.root, 40, 4, 2));

@@ -6,8 +6,10 @@ import { keyLabel } from '../binds';
 import { moveStatus } from '../controller';
 import { markTip, onboard } from '../onboarding';
 import { weaponStatus } from '../weapons';
+import { aimZoom } from '../aimarc';
+import { lineupStatus } from './lineup';
 import type { HudContext } from './context';
-import { C, body, corner, glass, make, popIn, stroke, title } from './style';
+import { C, body, button, corner, glass, make, popIn, stroke, title } from './style';
 import { drawIcon } from './draw';
 import { keyCap } from './kit';
 
@@ -35,20 +37,34 @@ interface Step {
   text: (i: Input) => string;
   /** The key or button for it, shown on a cap (UI audit E15). */
   key?: (i: Input) => string;
+  /** Not on this kind of input (touch has no separate aim). */
+  skip?: (i: Input) => boolean;
 }
 
+/**
+ * The coach's steps (UX audit O7 to O9, C1): jump is a tap and the jetpack a hold, so they're
+ * taught that way; then aim, fire, reload, switch and slide, the moves a first fight needs.
+ */
 const STEPS: Step[] = [
   { text: (i) => (i === 'touch' ? 'Drag on the left of the screen to move' : i === 'pad' ? 'Move with the left stick' : 'Move with W A S D') },
-  { text: (i) => (i === 'touch' ? 'Tap the jump button to jump' : 'Press to jump'), key: (i) => (i === 'keys' ? 'Space' : keyLabel('jet')) },
-  { text: (i) => (i === 'touch' ? 'Jump, then hold the jump button to fly with your jetpack' : 'Jump, then hold to fly with your jetpack'), key: () => keyLabel('jet') },
+  { text: (i) => (i === 'touch' ? 'TAP the jump button to jump' : 'TAP to jump'), key: (i) => (i === 'keys' ? 'Space' : keyLabel('jet')) },
+  { text: (i) => (i === 'touch' ? 'Jump, then HOLD the jump button to fly with your jetpack' : 'Jump, then HOLD to fly with your jetpack'), key: () => keyLabel('jet') },
+  { text: (i) => (i === 'pad' ? 'Hold the left trigger to aim' : 'Hold right click to aim'), key: (i) => (i === 'pad' ? 'LT' : 'Right click'), skip: (i) => i === 'touch' },
   { text: (i) => (i === 'touch' ? 'Tap the fire button to shoot' : i === 'pad' ? 'Pull the right trigger to shoot' : 'Click to shoot'), key: (i) => (i === 'pad' ? 'RT' : 'Click') },
+  { text: (i) => (i === 'touch' ? 'Tap the reload button to fill up' : 'Press to reload'), key: () => keyLabel('reload') },
   { text: (i) => (i === 'touch' ? 'Tap the weapon button to switch weapons' : 'Press 1 or 2, or this key, to switch weapons'), key: () => keyLabel('cycle') },
+  { text: (i) => (i === 'touch' ? 'While running, tap the slide button to slide' : 'While running, HOLD to slide'), key: () => keyLabel('slide') },
 ];
+/** Seconds on one step before it moves on by itself, so nobody is stuck on it. */
+const STEP_SECONDS = 25;
+/** Seconds the match's goal shows before the steps (UX audit O10). */
+const GOAL_SECONDS = 4;
 
 /** The three keys most worth knowing after a spawn, as caps (UI audit E14). */
 function hintKeys(i: Input): [string, string][] {
-  if (i === 'pad') return [[keyLabel('jet'), 'Hold to fly'], [keyLabel('cycle'), 'Switch weapon'], [keyLabel('reload'), 'Reload']];
-  return [[keyLabel('jet'), 'Hold in the air to fly'], [keyLabel('cycle'), 'Switch weapon'], [keyLabel('reload'), 'Reload']];
+  if (i === 'pad') return [[keyLabel('jet'), 'Hold to fly'], [keyLabel('slide'), 'Slide'], [keyLabel('reload'), 'Reload'], [keyLabel('ping'), 'Ping']];
+  // Slide early (UX audit C1); ping and quick chat for talking to the team (M26).
+  return [[keyLabel('jet'), 'Hold in the air to fly'], [keyLabel('slide'), 'Slide'], [keyLabel('reload'), 'Reload'], [keyLabel('ping'), 'Ping'], [keyLabel('chat'), 'Quick chat']];
 }
 
 /**
@@ -68,6 +84,8 @@ const TIPS = {
   cursor: (): Tip => ({ head: 'MOUSE POINTER', line: 'Hold for the pointer and the menu buttons.', key: keyLabel('cursor') }),
   // Leaping from the crop-duster for the first time (launch phase 5, item 54).
   skydive: (): Tip => ({ head: 'SKYDIVING!', line: 'Steer as you fall. Hold just before landing.', key: inputKind() === 'touch' ? undefined : keyLabel('jet') }),
+  // A first knockout, ever (UX audit O15).
+  firstko: (): Tip => ({ head: 'YOUR FIRST KNOCKOUT!', line: 'Nice shot. Knockouts earn XP and coins for the Locker.' }),
 } as const;
 
 export class Coach {
@@ -78,7 +96,7 @@ export class Coach {
   private hintFor = '';
   private readonly cap: Frame;
   private readonly pips: Frame[] = [];
-  private readonly skipNote: TextLabel;
+  private readonly skipButton: TextButton;
   private step = -1;
   private moved = 0;
   private fires = 0;
@@ -89,6 +107,11 @@ export class Coach {
   private lastSpawn?: Model;
   private slopeChecked = 0;
   private spawns = 0;
+  private goalUntil = 0;
+  private replaying = false;
+  private liveAt = 0;
+  private stepAt = 0;
+  private knockouts = 0;
 
   constructor(canvas: Instance) {
     this.card = glass('TextButton', canvas, {
@@ -104,16 +127,17 @@ export class Coach {
     this.cap = keyCap(this.card, { AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -16, 0.5, 0), Size: UDim2.fromOffset(80, 36), Visible: false }, 'Shift');
     // Progress as five dots that tick off as each step is done (UI audit E12).
     for (let i = 0; i < STEPS.size(); i++) {
-      const pip = make('Frame', { BackgroundColor3: C.dark, BorderSizePixel: 0, Position: UDim2.fromOffset(150 + i * 22, 8), Size: UDim2.fromOffset(16, 16), Visible: false }, this.card);
+      const pip = make('Frame', { BackgroundColor3: C.dark, BorderSizePixel: 0, Position: UDim2.fromOffset(150 + i * 20, 9), Size: UDim2.fromOffset(14, 14), Visible: false }, this.card);
       corner(pip, 8);
       stroke(pip, C.hay, 1.5, 0.2);
       this.pips.push(pip);
     }
-    // How to skip, written on the card (UI audit E13).
-    this.skipNote = body(this.card, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 6), Size: UDim2.fromOffset(180, 18), TextScaled: false, TextSize: 13, TextXAlignment: Enum.TextXAlignment.Right, TextColor3: C.muted, Visible: false });
+    // A plain SKIP button (UX audit O22), instead of the whole card skipping when touched by mistake.
+    this.skipButton = button(this.card, { Text: 'SKIP', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -10, 0, 6), Size: UDim2.fromOffset(110, 24), Visible: false }, C.secondary);
+    new Instance('UITextSizeConstraint', this.skipButton).MaxTextSize = 14;
+    this.skipButton.Activated.Connect(() => this.skip());
     this.hint = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -24), Size: UDim2.fromOffset(900, 34), Visible: false }, canvas);
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Center, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 26) }, this.hint);
-    this.card.Activated.Connect(() => this.skip());
     UserInputService.InputBegan.Connect((input, processed) => {
       if (!this.coaching()) return;
       if (!processed && input.KeyCode === Enum.KeyCode.Return) this.skip();
@@ -131,15 +155,22 @@ export class Coach {
     return this.step >= 0 && this.step < STEPS.size();
   }
 
+  /** The goal card, the steps or the "ready" card: the coach is on screen. */
+  private busy(): boolean {
+    return this.coaching() || os.clock() < this.goalUntil || os.clock() < this.doneUntil;
+  }
+
   private skip(): void {
     if (!this.coaching()) return;
     this.step = STEPS.size();
     this.doneUntil = 0;
+    this.goalUntil = 0;
     markTip('coach');
   }
 
   private advance(): void {
     this.step++;
+    this.stepAt = os.clock();
     popIn(this.card);
     if (this.step >= STEPS.size()) {
       this.doneUntil = os.clock() + 5;
@@ -149,7 +180,10 @@ export class Coach {
 
   private tip(id: keyof typeof TIPS): void {
     // One at a time: a tip waits while the coach or another tip is up.
-    if (!onboard.known || onboard.tips.has(id) || this.coaching() || os.clock() < this.tipUntil || os.clock() < this.doneUntil) return;
+    if (!onboard.known || onboard.tips.has(id) || this.busy() || os.clock() < this.tipUntil) return;
+    // And for a calm moment (UX audit O14): not within 3 seconds of being in a fight.
+    const fought = player.GetAttribute(COMBAT_AT);
+    if (id !== 'firstko' && typeIs(fought, 'number') && Workspace.GetServerTimeNow() - fought < 3) return;
     markTip(id);
     const t = TIPS[id]();
     this.head.Text = t.head;
@@ -168,15 +202,32 @@ export class Coach {
     const kind = inputKind();
     const now = os.clock();
 
-    // Start the coach in a new player's first match, once they're up and about.
-    if (this.step < 0 && live && onboard.known && isNewPlayer(onboard.matches) && !onboard.tips.has('coach')) {
+    // Asked for again from Settings (UX audit O11).
+    if (onboard.replay && !this.busy()) {
+      onboard.replay = false;
+      this.step = -1;
+      this.moved = 0;
+      this.replaying = true;
+    }
+    // Start the coach in a new player's first match, once they're up and about: the goal first.
+    // After the team intro, which can take a moment to appear.
+    if (!live) this.liveAt = now;
+    if (this.step < 0 && live && now - this.liveAt > 1.5 && now >= lineupStatus.until && onboard.known && (this.replaying || (isNewPlayer(onboard.matches) && !onboard.tips.has('coach')))) {
+      this.replaying = false;
       this.step = 0;
+      this.stepAt = now + GOAL_SECONDS;
+      this.goalUntil = now + GOAL_SECONDS;
       this.weaponAt = weaponStatus.current;
       this.fires = 0;
       popIn(this.card);
     }
 
-    if (this.coaching() && live && ctx.hum) {
+    if (this.coaching() && live && ctx.hum && now >= this.goalUntil) {
+      // Steps this input doesn't have, or that have waited long enough, move on by themselves.
+      while (this.coaching() && STEPS[this.step].skip?.(kind)) this.advance();
+      if (this.coaching() && now - this.stepAt > STEP_SECONDS) this.advance();
+    }
+    if (this.coaching() && live && ctx.hum && now >= this.goalUntil) {
       const s = this.step;
       if (s === 0) {
         this.moved = ctx.hum.MoveDirection.Magnitude > 0.1 ? this.moved + ctx.dt : this.moved;
@@ -187,13 +238,24 @@ export class Coach {
       } else if (s === 2) {
         if (ctx.character?.GetAttribute('Move') === Move.Jet || moveStatus.thrusting) this.advance();
       } else if (s === 3) {
-        if (this.fires > 0) this.advance();
+        if (aimZoom.amount > 0.5) this.advance();
       } else if (s === 4) {
+        if (this.fires > 0) this.advance();
+      } else if (s === 5) {
+        if (weaponStatus.reloading.size() > 0) this.advance();
+      } else if (s === 6) {
         if (weaponStatus.current !== this.weaponAt) this.advance();
+      } else if (s === 7) {
+        if (moveStatus.sliding) this.advance();
       }
     }
 
     // One-time tips.
+    const kos = player.GetAttribute('Knockouts');
+    if (typeIs(kos, 'number')) {
+      if (kos > this.knockouts && live && onboard.matches < HINT_MATCHES) this.tip('firstko');
+      this.knockouts = kos;
+    }
     if (live && moveStatus.overheated) this.tip('overheat');
     if (live && ctx.hum && ctx.hum.Health < ctx.hum.MaxHealth) {
       const at = player.GetAttribute(COMBAT_AT);
@@ -218,11 +280,12 @@ export class Coach {
 
     // What the card shows.
     let show = false;
-    if (this.coaching() || now < this.doneUntil) {
+    if (this.busy()) {
       this.cap.Visible = false;
       this.text.Size = new UDim2(1, -32, 0, 30);
     }
-    const coach = this.coaching() && live;
+    const goal = now < this.goalUntil && live;
+    const coach = this.coaching() && live && !goal;
     for (let i = 0; i < this.pips.size(); i++) {
       const pip = this.pips[i];
       pip.Visible = coach || (now < this.doneUntil && live);
@@ -231,13 +294,25 @@ export class Coach {
       pip.BackgroundTransparency = done || i === this.step ? 0 : 0.3;
       if (done && !pip.FindFirstChild('Icon')) drawIcon(pip, 'check', 12, C.light, C.good);
     }
-    this.skipNote.Visible = coach;
-    if (coach) {
+    this.skipButton.Visible = coach || goal;
+    // Room for the SKIP button beside the heading.
+    this.head.Size = new UDim2(1, this.skipButton.Visible ? -150 : -32, 0, 20);
+    // The key cap sits under SKIP when that's showing, in the middle otherwise.
+    this.cap.AnchorPoint = this.skipButton.Visible ? new Vector2(1, 1) : new Vector2(1, 0.5);
+    this.cap.Position = this.skipButton.Visible ? new UDim2(1, -16, 1, -6) : new UDim2(1, -16, 0.5, 0);
+    this.cap.Size = this.skipButton.Visible ? UDim2.fromOffset(96, 28) : UDim2.fromOffset(80, 36);
+    this.skipButton.Text = kind === 'pad' ? 'SKIP (VIEW)' : kind === 'keys' ? 'SKIP (ENTER)' : 'SKIP';
+    if (goal) {
+      // What the match is about, before how to play it (UX audit O10), and that it's safe to learn (O6).
+      show = true;
+      const def = ctx.mode;
+      this.head.Text = def ? `YOUR GOAL · ${def.name.upper()}` : 'YOUR GOAL';
+      this.text.Text = `${def ? def.tagline : 'Knock out the other animals.'}\nNobody can hurt you while you learn.`;
+    } else if (coach) {
       show = true;
       this.head.Text = 'HOW TO PLAY';
       const st = STEPS[this.step];
       this.text.Text = st.text(kind);
-      this.skipNote.Text = kind === 'touch' ? 'Tap here to skip' : kind === 'pad' ? 'View button skips' : 'Enter skips';
       const key = kind !== 'touch' && st.key ? st.key(kind) : undefined;
       this.cap.Visible = key !== undefined;
       this.text.Size = new UDim2(1, key !== undefined ? -130 : -32, 0, 30);
@@ -246,9 +321,12 @@ export class Coach {
     } else if (now < this.doneUntil && live) {
       show = true;
       this.head.Text = "YOU'RE READY!";
-      this.text.Text = ctx.mode ? ctx.mode.tagline : 'Good luck out there.';
+      this.text.Text = `${ctx.mode ? ctx.mode.tagline : 'Good luck out there.'} You can be hit now.`;
     } else if (now < this.tipUntil && live) show = true;
     this.card.Visible = show;
+    // Two lines for the goal, one otherwise.
+    this.card.Size = UDim2.fromOffset(goal ? 600 : 520, goal ? 92 : 70);
+    if (goal) this.text.Size = new UDim2(1, -32, 0, 52);
 
     // Control hints for the first few matches, for a few seconds after each spawn.
     if (ctx.character !== this.lastSpawn) {
@@ -258,7 +336,7 @@ export class Coach {
         this.spawns++;
       }
     }
-    const hints = onboard.known && onboard.matches < HINT_MATCHES && kind !== 'touch' && !this.coaching() && !show;
+    const hints = onboard.known && onboard.matches < HINT_MATCHES && kind !== 'touch' && !this.busy() && !show;
     this.hint.Visible = hints && live && now < this.hintUntil;
     if (this.hint.Visible) {
       const keys = hintKeys(kind);
