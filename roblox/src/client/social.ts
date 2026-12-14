@@ -2,7 +2,8 @@ import { Players, RunService, TeleportService, UserInputService, Workspace } fro
 import { onAction } from './binds';
 import { play } from './sound';
 import { remote } from 'shared/net';
-import { playerById } from 'shared/roster';
+import { fighterFromPart, playerById } from 'shared/roster';
+import { toast } from './ui/kit';
 import { CHAT_SECONDS, PHRASES, PING_RANGE, PING_SECONDS } from 'shared/social';
 import { lobbyStatus } from './ui/lobby';
 import { BODY, C, DISPLAY, body, button, corner, isPhone, make, screen, stroke, teamColor, title, LAYER } from './ui/style';
@@ -90,13 +91,19 @@ export function startSocial(): void {
     if (!cam || !me || chatStatus.open) return;
     rays.FilterDescendantsInstances = [me];
     const hit = Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(PING_RANGE), rays);
-    if (hit) remote('Ping').FireServer(hit.Position);
+    if (!hit) return;
+    // On an animal of another team: ENEMY. Anywhere else: GO HERE (UX audit S11).
+    const who = fighterFromPart(hit.Instance);
+    const mine = player.GetAttribute('Team');
+    const enemy = who !== undefined && who.UserId !== player.UserId && (!typeIs(mine, 'number') || mine < 0 || who.GetAttribute('Team') !== mine);
+    remote('Ping').FireServer(hit.Position, enemy ? 'enemy' : 'go');
   };
   onAction('ping', ping);
-  remote('Ping').OnClientEvent.Connect((id: unknown, at: unknown) => {
+  remote('Ping').OnClientEvent.Connect((id: unknown, at: unknown, kind: unknown) => {
     if (!typeIs(at, 'Vector3')) return;
     const who = playerById(id);
-    const color = colorOf(who);
+    const enemy = kind === 'enemy';
+    const color = enemy ? C.bad : colorOf(who);
     const anchor = new Instance('Part');
     anchor.Anchored = true;
     anchor.CanCollide = false;
@@ -124,7 +131,7 @@ export function startSocial(): void {
     const conn = RunService.RenderStepped.Connect(() => {
       const cam = Workspace.CurrentCamera;
       const d = cam ? math.floor(cam.CFrame.Position.sub(at).Magnitude) : 0;
-      label.Text = `${who ? who.DisplayName : ''}\n${d} studs`;
+      label.Text = `${enemy ? 'ENEMY' : 'GO HERE'} · ${who ? who.DisplayName : ''}\n${d} studs`;
       const k = (os.clock() - born) % 1;
       pin.Size = UDim2.fromOffset(28 + k * 6, 28 + k * 6);
       if (os.clock() - born > PING_SECONDS) {
@@ -169,6 +176,8 @@ export function startSocial(): void {
   const rows = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 36), Size: new UDim2(1, 0, 1, -36) }, friendsBox);
   const note = body(friendsBox, { Text: '', Size: new UDim2(1, -20, 0, 18), Position: new UDim2(0, 10, 1, -22), TextColor3: C.muted, TextSize: 13, TextXAlignment: Enum.TextXAlignment.Left });
   interface Online { VisitorId?: number; DisplayName?: string; UserName?: string; PlaceId?: number; GameId?: string }
+  let latest: Online[] = [];
+  const jumpBox = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, canvas);
   let checked = -math.huge;
   let found = 0;
   const refresh = () => {
@@ -178,23 +187,75 @@ export function startSocial(): void {
     const here = ok && typeIs(list, 'table')
       ? (list as Online[]).filter((f) => f.PlaceId === game.PlaceId && typeIs(f.GameId, 'string') && f.GameId !== game.JobId).filter((_, i) => i < 5)
       : [];
+    latest = here;
     found = here.size();
     friendsBox.Size = UDim2.fromOffset(300, 64 + here.size() * 44);
     here.forEach((f, i) => {
       body(rows, { Text: f.DisplayName ?? f.UserName ?? 'Friend', Position: UDim2.fromOffset(12, i * 44 + 8), Size: UDim2.fromOffset(170, 24), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
       const join = button(rows, { Text: 'JOIN', Position: UDim2.fromOffset(200, i * 44), Size: UDim2.fromOffset(86, 38), TextSize: 16 }, C.good);
       join.Activated.Connect(() => {
-        note.Text = 'Joining…';
-        const [sent] = pcall(() => TeleportService.TeleportToPlaceInstance(f.PlaceId!, f.GameId!, player));
-        if (!sent) note.Text = "Couldn't join that server. It may be full.";
+        // Still there? The list can be a few seconds old (UX audit S6).
+        note.Text = 'Checking…';
+        task.spawn(() => {
+          refresh();
+          const still = latest.find((o) => o.VisitorId === f.VisitorId && o.GameId === f.GameId);
+          if (!still) {
+            note.Text = `${f.DisplayName ?? 'Your friend'} has left that server.`;
+            return;
+          }
+          note.Text = 'Joining…';
+          // Your party here is asked along, so it doesn't split (UX audit S5).
+          remote('FriendJump').FireServer(f.PlaceId!, f.GameId!, f.DisplayName ?? f.UserName ?? '');
+          const [sent] = pcall(() => TeleportService.TeleportToPlaceInstance(f.PlaceId!, f.GameId!, player));
+          if (!sent) note.Text = "Couldn't start the join. Try again in a moment.";
+        });
       });
     });
   };
-  TeleportService.TeleportInitFailed.Connect((p) => {
-    if (p === player) note.Text = "Couldn't join that server. It may be full.";
+  // The real reason a join failed, and what to do (UX audit S7).
+  TeleportService.TeleportInitFailed.Connect((p, result) => {
+    if (p !== player) return;
+    const why =
+      result === Enum.TeleportResult.GameFull ? "That server is full. Try again when someone leaves." :
+      result === Enum.TeleportResult.Unauthorized ? "That's a private server: ask your friend for an invite." :
+      result === Enum.TeleportResult.GameEnded || result === Enum.TeleportResult.GameNotFound ? 'That server has closed.' :
+      result === Enum.TeleportResult.Flooded ? 'Too many tries at once. Wait a few seconds.' :
+      "Couldn't join that server. Try again in a moment.";
+    note.Text = why;
+    toast('JOIN FAILED', why, C.bad);
   });
   RunService.Heartbeat.Connect(() => {
     friendsBox.Visible = lobbyStatus.open && found > 0;
-    if (lobbyStatus.open && os.clock() - checked > 30) task.spawn(refresh);
+    if (lobbyStatus.open && os.clock() - checked > 10) task.spawn(refresh);
   });
+
+  // A friend in this server is joining someone elsewhere: go too, or stay (UX audit S5).
+  remote('FriendJump').OnClientEvent.Connect((by: unknown, place: unknown, job: unknown, name: unknown) => {
+    const who = playerById(by);
+    if (!who || !typeIs(place, 'number') || !typeIs(job, 'string')) return;
+    jumpBox.ClearAllChildren();
+    const card = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.15, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 90), Size: UDim2.fromOffset(460, 118) }, jumpBox);
+    corner(card, 14);
+    stroke(card, C.hay, 2, 0.2);
+    title(card, { Text: `${who.DisplayName.upper()} IS JOINING ${typeIs(name, 'string') && name !== '' ? name.upper() : 'A FRIEND'}`, Size: new UDim2(1, -40, 0, 28), Position: UDim2.fromOffset(20, 10), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
+    body(card, { Text: 'Go with them to that server?', Size: new UDim2(1, -40, 0, 20), Position: UDim2.fromOffset(20, 40), TextXAlignment: Enum.TextXAlignment.Left });
+    const go = button(card, { Text: 'GO TOO', Size: UDim2.fromOffset(180, 40), Position: new UDim2(0, 20, 1, -52) }, C.hay);
+    const stay = button(card, { Text: 'STAY HERE', Size: UDim2.fromOffset(160, 40), Position: new UDim2(1, -180, 1, -52) }, C.secondary);
+    go.Activated.Connect(() => {
+      jumpBox.ClearAllChildren();
+      pcall(() => TeleportService.TeleportToPlaceInstance(place, job, player));
+    });
+    stay.Activated.Connect(() => jumpBox.ClearAllChildren());
+    task.delay(20, () => card.Parent && card.Destroy());
+  });
+
+  // A friend arrived in this server (UX audit S17).
+  const announce = (p: Player) => {
+    if (p === player) return;
+    task.spawn(() => {
+      const [ok, yes] = pcall(() => player.IsFriendsWithAsync(p.UserId as unknown as User));
+      if (ok && yes === true) toast('FRIEND HERE', `${p.DisplayName} joined the server`, C.good);
+    });
+  };
+  Players.PlayerAdded.Connect(announce);
 }

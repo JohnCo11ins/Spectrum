@@ -1,7 +1,7 @@
 import { AnalyticsService, DataStoreService, Players, RunService } from '@rbxts/services';
 import { GROUP_ITEM } from 'shared/cosmetics';
 import { NO_TEAM } from 'shared/match';
-import { remote } from 'shared/net';
+import { matchState, remote } from 'shared/net';
 import { PHRASES, validPing } from 'shared/social';
 import { GROUP_ID } from 'shared/store';
 import type { ProfileApi } from './events';
@@ -23,7 +23,14 @@ const friends = new Map<number, Set<number>>();
 function link(a: Player, b: Player): void {
   if (a === b) return;
   const [ok, yes] = pcall(() => a.IsFriendsWithAsync(b.UserId as unknown as User));
-  if (!ok || yes !== true) return;
+  // Not Roblox friends, but one came through the other's invite or followed them in: a party
+  // all the same (UX audit L14).
+  const came = (x: Player, y: Player) => x.GetAttribute('CameWith') === y.UserId;
+  if (!((ok && yes === true) || came(a, b) || came(b, a))) return;
+  join(a, b);
+}
+
+function join(a: Player, b: Player): void {
   const fa = friends.get(a.UserId) ?? new Set<number>();
   fa.add(b.UserId);
   friends.set(a.UserId, fa);
@@ -46,11 +53,11 @@ export function friendsHere(id: number): Player[] {
 export function friendTeam(id: number, teamOf: (id: number) => number | undefined, count: (team: number) => number, teams: number): number | undefined {
   const mine = friends.get(id);
   if (!mine || teams <= 0) return undefined;
-  let smallest = math.huge;
-  for (let t = 0; t < teams; t++) smallest = math.min(smallest, count(t));
+  // Their friends' team whatever its size (UX audit S2): the round makes room by moving an AI
+  // animal across.
   for (const f of mine) {
     const t = teamOf(f);
-    if (t !== undefined && t !== NO_TEAM && count(t) <= smallest) return t;
+    if (t !== undefined && t !== NO_TEAM && t < teams) return t;
   }
   return undefined;
 }
@@ -69,6 +76,13 @@ export function startSocial(api: ProfileApi): void {
   };
 
   const joined = (p: Player) => {
+    // Who they came with: an invite or following someone into this server.
+    const [okJoin, data] = pcall(() => p.GetJoinData());
+    if (okJoin && typeIs(data, 'table')) {
+      const d = data as { ReferredByPlayerId?: number };
+      const by = d.ReferredByPlayerId;
+      if (typeIs(by, 'number') && by > 0 && by !== p.UserId) p.SetAttribute('CameWith', by);
+    }
     for (const o of Players.GetPlayers()) task.spawn(link, p, o);
     // Premium Payouts follow how long Premium members play (item 175).
     if (p.MembershipType === Enum.MembershipType.Premium)
@@ -117,8 +131,11 @@ export function startSocial(api: ProfileApi): void {
     else if (referrals) pcall(() => referrals.IncrementAsync(`r${by}`, 1));
   });
 
-  // Quick chat and pings: to the sender's team, or everyone in free-for-all.
+  // Quick chat and pings: to the sender's team, or everyone in free-for-all. Once the match is
+  // over, everyone, so opponents can say "Good game!" (UX audit S10).
+  const state = matchState();
   const audience = (p: Player) => {
+    if (state.GetAttribute('phase') === 'ended' || p.GetAttribute('InLobby') === true) return Players.GetPlayers();
     const team = p.GetAttribute('Team');
     return Players.GetPlayers().filter((o) => team === undefined || team === NO_TEAM || o.GetAttribute('Team') === team);
   };
@@ -128,9 +145,20 @@ export function startSocial(api: ProfileApi): void {
     for (const o of audience(p)) chat.FireClient(o, p.UserId, i);
   });
   const ping = remote('Ping');
-  ping.OnServerEvent.Connect((p, at) => {
+  ping.OnServerEvent.Connect((p, at, kind) => {
     const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     if (!typeIs(at, 'Vector3') || !root || !validPing(root.Position, at) || !allow(p, 'Ping', 1, 3)) return;
-    for (const o of audience(p)) ping.FireClient(o, p.UserId, at);
+    // Which kind (UX audit S11): an enemy spotted, or a place to go.
+    const k = kind === 'enemy' ? 'enemy' : 'go';
+    for (const o of audience(p)) ping.FireClient(o, p.UserId, at, k);
+  });
+
+  // Joining a friend in another server (UX audit S5): the party here is asked to come too, so
+  // it doesn't split.
+  const jump = remote('FriendJump');
+  jump.OnServerEvent.Connect((p, place, job, name) => {
+    if (!typeIs(place, 'number') || !typeIs(job, 'string') || job.size() > 64 || !allow(p, 'FriendJump', 1, 2)) return;
+    const who = typeIs(name, 'string') ? name.sub(1, 40) : '';
+    for (const f of friendsHere(p.UserId)) if (f.GetAttribute('InLobby') === true) jump.FireClient(f, p.UserId, place, job, who);
   });
 }

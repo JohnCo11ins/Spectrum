@@ -256,6 +256,8 @@ export const OUTFITS = 3;
 export const SACK_XP = 250;
 /** XP for the first win of each day (item 24). */
 export const FIRST_WIN_XP = 300;
+/** Extra XP for a match played with a Roblox friend or party member, as a share (UX audit S18). */
+export const FRIENDS_XP = 0.1;
 /** The VIP pass's extra XP on every match, as a share (item 170). */
 export const VIP_XP = 0.1;
 
@@ -263,7 +265,7 @@ export const VIP_XP = 0.1;
  * A match's XP. `finished` is false for a player who left early (item 19): they keep what they
  * earned so far, without the finishing bonus.
  */
-export function roundXp(r: { knockouts: number; score: number; won: boolean; seconds: number; finished?: boolean; firstWin?: boolean; vip?: boolean }): { total: number; parts: [string, number][] } {
+export function roundXp(r: { knockouts: number; score: number; won: boolean; seconds: number; finished?: boolean; firstWin?: boolean; vip?: boolean; friends?: boolean }): { total: number; parts: [string, number][] } {
   const parts: [string, number][] = [];
   parts.push(['Played', 60 + math.floor(math.min(r.seconds, 900) / 15) * 4]);
   if (r.knockouts > 0) parts.push(['Knockouts', math.min(r.knockouts, 40) * 15]);
@@ -271,6 +273,12 @@ export function roundXp(r: { knockouts: number; score: number; won: boolean; sec
   if (r.finished !== false) parts.push(['Finished', FINISH_XP]);
   if (r.won) parts.push(['Victory', 150]);
   if (r.won && r.firstWin) parts.push(['First win today', FIRST_WIN_XP]);
+  // Played with a friend (UX audit S18): a small bonus on the match, before VIP.
+  if (r.friends) {
+    let base = 0;
+    for (const [, n] of parts) base += n;
+    parts.push(['Friends bonus', math.floor(base * FRIENDS_XP)]);
+  }
   if (r.vip) {
     let base = 0;
     for (const [, n] of parts) base += n;

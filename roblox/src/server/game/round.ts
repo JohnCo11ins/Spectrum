@@ -33,7 +33,7 @@ import { freshBreath } from '../world/breathe';
 import { fixFlicker } from '../world/zfix';
 import { ANIMAL_IDS } from 'shared/animals';
 import { spawnAIAnimal, spawnAnimal } from './characters';
-import { asFighter, asPlayer, fighterById, fighters, isAI, type Fighter } from 'shared/roster';
+import { aiPlayers, asFighter, asPlayer, fighterById, fighters, isAI, type Fighter } from 'shared/roster';
 import { AIDirector } from '../ai/director';
 import { Combat, CREDIT_SECONDS, inCombat } from './combat';
 import { MoveGuard } from './guard';
@@ -444,6 +444,21 @@ export class Rounds {
       (t) => this.match.teamCount(t),
       this.match.mode.teams,
     );
+    // Friends always together (UX audit S2): if their team is the bigger one, an AI animal on
+    // it moves to the smallest team to make room.
+    if (prefer !== undefined && !this.match.player(player.UserId)) {
+      let smallest = 0;
+      for (let t = 1; t < this.match.mode.teams; t++) if (this.match.teamCount(t) < this.match.teamCount(smallest)) smallest = t;
+      if (this.match.teamCount(prefer) > this.match.teamCount(smallest)) {
+        const bot = aiPlayers().find((a) => this.match.player(a.UserId)?.team === prefer);
+        const mb = bot && this.match.player(bot.UserId);
+        if (bot && mb) {
+          mb.team = smallest;
+          bot.SetAttribute('Team', smallest);
+          if (this.match.phase === 'live' && mb.alive) this.spawn(bot);
+        }
+      }
+    }
     const mp = this.match.join(player.UserId, prefer);
     if (!mp) {
       player.SetAttribute('Team', NO_TEAM);

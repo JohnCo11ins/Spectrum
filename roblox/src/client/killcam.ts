@@ -6,6 +6,7 @@ import { everyone, playerById } from 'shared/roster';
 import { isWeaponId, WEAPONS } from 'shared/weapons';
 import { C, button } from './ui/style';
 import { backToLobby } from './ui/menus';
+import { openReport } from './ops';
 import { usingPad } from './binds';
 
 /** Spectating with a view that wants the mouse pointer out, for its lobby button (hud.ts reads it). */
@@ -196,6 +197,30 @@ export function startKillCam(): void {
   const leave = button(band, { Text: 'BACK TO LOBBY', Position: UDim2.fromOffset(24, 16), Size: UDim2.fromOffset(190, 38), Visible: false }, C.secondary);
   new Instance('UITextSizeConstraint', leave).MaxTextSize = 18;
   leave.Activated.Connect(() => backToLobby());
+  // Report the animal you're watching (UX audit K19): real players only.
+  const report = button(band, { Text: 'REPORT', Position: UDim2.fromOffset(224, 16), Size: UDim2.fromOffset(110, 38), Visible: false }, C.secondary);
+  new Instance('UITextSizeConstraint', report).MaxTextSize = 18;
+  report.Activated.Connect(() => {
+    if (watching && watching.GetAttribute('AI') !== true && watching !== player) openReport(watching);
+  });
+  // Friends are watched first (UX audit S12).
+  const friendly = new Map<number, boolean>();
+  const isFriend = (p: Player) => {
+    if (!friendly.has(p.UserId)) {
+      friendly.set(p.UserId, false);
+      if (p.GetAttribute('AI') !== true)
+        task.spawn(() => {
+          const [ok, yes] = pcall(() => player.IsFriendsWithAsync(p.UserId as unknown as User));
+          friendly.set(p.UserId, ok && yes === true);
+        });
+    }
+    return friendly.get(p.UserId) === true;
+  };
+  /** How many are still in, for the spectator's header (UX audit K12). */
+  const stillIn = () => {
+    const n = everyone().filter((p) => alive(p.Character)).size();
+    return n > 0 ? `  ·  ${n} LEFT` : '';
+  };
 
   let mode: Mode = 'off';
   let session = 0;
@@ -285,7 +310,9 @@ export function startKillCam(): void {
     const list = everyone().filter((p) => p !== player && alive(p.Character));
     if (!typeIs(mine, 'number') || mine < 0) return list;
     const mates = list.filter((p) => p.GetAttribute('Team') === mine);
-    return mates.size() > 0 ? mates : list;
+    const pool = mates.size() > 0 ? mates : list;
+    // Friends at the front, so a fresh spectate starts on one.
+    return [...pool.filter((p) => isFriend(p)), ...pool.filter((p) => !isFriend(p))];
   };
 
   const spectate = (advance: boolean) => {
@@ -347,12 +374,12 @@ export function startKillCam(): void {
     if (view === 'free') {
       gui.Enabled = true;
       hpRow.Visible = false;
-      top.Text = `SPECTATING  ·  ${VIEW_NAME.free}`;
+      top.Text = `SPECTATING  ·  ${VIEW_NAME.free}${stillIn()}`;
       name.Text = 'Free fly';
       name.TextColor3 = new Color3(1, 1, 1);
       hint.Text = VIEW_HINT.free;
       // Which view is on, and the key that changes it, said plainly (UI audit D42).
-    } else if (watching) show(`SPECTATING  ·  ${VIEW_NAME[view]}`, watching, VIEW_HINT[view]);
+    } else if (watching) show(`SPECTATING  ·  ${VIEW_NAME[view]}${stillIn()}${isFriend(watching) ? '  ·  FRIEND' : ''}`, watching, VIEW_HINT[view]);
   };
 
   const startSpectating = () => {
@@ -534,6 +561,7 @@ export function startKillCam(): void {
   RunService.Heartbeat.Connect(() => {
     // The pointer is out while spectating (for the lobby button), except in free fly, which looks with the mouse.
     spectateStatus.pointer = mode === 'spectate' && view !== 'free' && leave.Visible;
+    report.Visible = mode === 'spectate' && view !== 'free' && watching !== undefined && watching.GetAttribute('AI') !== true;
     if (mode === 'spectate' && view !== 'free' && (!watching || !alive(watching.Character))) spectate(true);
   });
 }

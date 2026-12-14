@@ -11,7 +11,7 @@ import { heroStage } from '../pickerStage';
 import { glyphIcon, weaponCard, type GlyphId } from './icons';
 import { TIPS } from 'first/tips';
 import { BODY, C, DISPLAY, MOTION, TYPE, body, button, calmUi, corner, make, plate, popIn, screen, setDisabled, setSelected, slideIn, stroke, title, tween, LAYER } from './style';
-import { bar, keyCap, tooltip } from './kit';
+import { bar, keyCap, toast, tooltip } from './kit';
 import { NEWS } from 'shared/live';
 import { lockerStatus, settingsStatus } from './menus';
 import { usingPad } from '../binds';
@@ -327,7 +327,7 @@ export function startLobby(): void {
   showHero();
 
   // ---- right: what plays next and PLAY ------------------------------------------------------
-  const right = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 64), Size: new UDim2(0, 380, 1, -64) }, root);
+  const right = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 80), Size: new UDim2(0, 380, 1, -80) }, root);
   const nextCard = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, 550) }, right);
   corner(nextCard, 14);
   stroke(nextCard, C.cream, 2, 0.75);
@@ -468,21 +468,52 @@ export function startLobby(): void {
 
   // ---- top right: party ---------------------------------------------------------------
   // Your party on a plate with its invite button, so they read as one (UI audit C16).
-  const party = plate(root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 8), Size: UDim2.fromOffset(380, 52) }, undefined);
-  title(party, { Text: 'PARTY', Position: UDim2.fromOffset(18, 0), Size: UDim2.fromOffset(60, 52), TextSize: TYPE.small, TextScaled: false, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
-  const faces = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(70, 4), Size: new UDim2(1, -224, 1, -8) }, party);
+  const party = plate(root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 8), Size: UDim2.fromOffset(380, 68) }, undefined);
+  title(party, { Text: 'PARTY', Position: UDim2.fromOffset(18, 0), Size: UDim2.fromOffset(60, 50), TextSize: TYPE.small, TextScaled: false, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+  const faces = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(70, 4), Size: new UDim2(1, -224, 0, 44) }, party);
   make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6) }, faces);
-  const invite = button(party, { Text: '+ INVITE', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -6, 0.5, 0), Size: UDim2.fromOffset(140, 40) }, C.cream);
-  tooltip(invite, 'Ask your Roblox friends to join you');
+  const invite = button(party, { Text: '+ INVITE', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -6, 0, 26), Size: UDim2.fromOffset(140, 40) }, C.cream);
+  tooltip(invite, 'Ask your Roblox friends to join you. When one plays a match, you get a feed sack.');
   invite.Activated.Connect(() => {
+    // Say why when Roblox won't open invites (UX audit S3).
     const [ok, can] = pcall(() => SocialService.CanSendGameInviteAsync(player));
-    if (ok && can) pcall(() => SocialService.PromptGameInvite(player));
+    if (!ok) return toast("CAN'T INVITE RIGHT NOW", 'Roblox didn’t answer. Try again in a moment.', C.bad);
+    if (!can) return toast("INVITES ARE OFF", 'Roblox doesn’t allow invites from this account. A parent can change this in Roblox settings.', C.bad);
+    pcall(() => SocialService.PromptGameInvite(player));
   });
+  // Under the plate: what your party is doing, or what inviting earns (UX audit S4, S8, L16, L17).
+  const partyLine = body(party, {
+    Text: '', Position: UDim2.fromOffset(18, 48), Size: new UDim2(1, -30, 0, 16),
+    TextScaled: false, TextSize: TYPE.small, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Right, TextTruncate: Enum.TextTruncate.AtEnd,
+  });
+  const statusOf = (p: Player) => {
+    if (p.GetAttribute('InLobby') !== true) return 'in a match';
+    const pick = PLAYLISTS.find((x) => x.id === p.GetAttribute('Playlist'));
+    return pick ? `ready, picked ${pick.name}` : 'in the menu';
+  };
+  let partyNow: Player[] = [player];
+  const showPartyLine = () => {
+    const others = partyNow.filter((p) => p !== player);
+    partyLine.Text = others.size() === 0
+      ? 'Invite a friend: when they play a match, you get a feed sack'
+      : `${others.map((p) => `${p.DisplayName} ${statusOf(p)}`).join('  ·  ')}  ·  First to press PLAY takes the party`;
+  };
   const pictures = new Map<number, string>();
   const face = (p: Player, order: number) => {
     const holder = make('Frame', { BackgroundColor3: C.woodDark, BorderSizePixel: 0, Size: UDim2.fromOffset(40, 40), LayoutOrder: order }, faces);
     corner(holder, 20);
-    tooltip(holder, p === player ? 'You' : p.DisplayName);
+    // Their level, record and where they are (UX audit S15, L16).
+    tooltip(holder, () => {
+      if (p === player) return 'You';
+      const lv = p.GetAttribute('Level');
+      const rec = p.GetAttribute('Record');
+      return `${p.DisplayName}: ${statusOf(p)}${typeIs(lv, 'number') ? ` · Level ${lv}` : ''}${typeIs(rec, 'string') ? ` · ${rec}` : ''}`;
+    });
+    if (p !== player) {
+      const dot = make('Frame', { Name: 'Status', BackgroundColor3: p.GetAttribute('InLobby') === true ? C.hay : C.good, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(1, -4, 1, -4), Size: UDim2.fromOffset(12, 12), ZIndex: 4 }, holder);
+      corner(dot, 6);
+      stroke(dot, C.dark, 1.5);
+    }
     stroke(holder, p === player ? C.hay : C.cream, 2, p === player ? 0 : 0.3);
     const img = make('ImageLabel', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Image: pictures.get(p.UserId) ?? '' }, holder);
     corner(img, 22);
@@ -609,7 +640,12 @@ export function startLobby(): void {
     // Only rebuild the faces when who's shown changes (UI audit B22).
     const shownNow: Player[] = [player];
     for (const p of Players.GetPlayers()) {
-      if (p === player || shownNow.size() >= 5) continue;
+      if (p === player) continue;
+      // Came with you through an invite or by following: party too (UX audit L14).
+      if (p.GetAttribute('CameWith') === player.UserId || player.GetAttribute('CameWith') === p.UserId) {
+        shownNow.push(p);
+        continue;
+      }
       let f = friendCache.get(p.UserId);
       if (f === undefined) {
         friendCache.set(p.UserId, false);
@@ -620,13 +656,24 @@ export function startLobby(): void {
         });
         f = false;
       }
-      if (f && shownNow.size() < 5) shownNow.push(p);
+      if (f) shownNow.push(p);
     }
-    const key = shownNow.map((p) => p.UserId).join(',');
+    partyNow = shownNow;
+    showPartyLine();
+    const key = shownNow.map((p) => `${p.UserId}${p.GetAttribute('InLobby') === true ? 'm' : 'g'}`).join(',');
     if (key === shownFaces) return;
     shownFaces = key;
     faces.GetChildren().forEach((c) => c.IsA('Frame') && c.Destroy());
-    shownNow.forEach((p, i) => face(p, i));
+    // Room for five: four faces and a "+3" when there are more (UX audit L15).
+    const extra = shownNow.size() > 5 ? shownNow.size() - 4 : 0;
+    shownNow.filter((_, i) => extra === 0 || i < 4).forEach((p, i) => face(p, i));
+    if (extra > 0) {
+      const more = make('Frame', { BackgroundColor3: C.pill, BorderSizePixel: 0, Size: UDim2.fromOffset(40, 40), LayoutOrder: 10 }, faces);
+      corner(more, 20);
+      stroke(more, C.cream, 2, 0.3);
+      title(more, { Text: `+${extra}`, Size: UDim2.fromScale(1, 1), TextScaled: false, TextSize: 17, TextColor3: C.light });
+      tooltip(more, shownNow.filter((_, i) => i >= 4).map((p) => p.DisplayName).join(', '));
+    }
   };
   refresh();
   showGuns();

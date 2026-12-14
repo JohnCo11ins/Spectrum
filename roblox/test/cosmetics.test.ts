@@ -152,3 +152,13 @@ describe('challenge swap and outfits (UX phase 7)', () => {
     expect(p.outfits).toEqual(['hat=a', '', 'c']);
   });
 });
+
+describe('friends bonus (UX phase 8)', () => {
+  it('adds a tenth for playing with a friend', () => {
+    const alone = roundXp({ knockouts: 2, score: 0, won: false, seconds: 300 });
+    const together = roundXp({ knockouts: 2, score: 0, won: false, seconds: 300, friends: true });
+    const bonus = together.parts.find(([k]) => k === 'Friends bonus');
+    expect(bonus?.[1]).toBe(Math.floor(alone.total * 0.1));
+    expect(together.total).toBe(alone.total + bonus![1]);
+  });
+});

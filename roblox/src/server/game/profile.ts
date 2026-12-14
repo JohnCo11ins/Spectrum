@@ -5,7 +5,7 @@ import {
 } from 'shared/cosmetics';
 import { onKnockout, onLeaveMatch } from './events';
 import { startStore } from './store';
-import { startSocial } from './social';
+import { friendsHere, startSocial } from './social';
 import { startOps } from './ops';
 import { matchState, remote } from 'shared/net';
 import { Rng } from 'shared/rng';
@@ -442,7 +442,8 @@ export function startProfiles(): void {
       const won = (typeIs(winnerTeam, 'number') && winnerTeam >= 0 && team === winnerTeam) || winnerPlayer === p.UserId;
       const firstWin = won && prof.firstWinDay !== today();
       if (firstWin) prof.firstWinDay = today();
-      const xp = roundXp({ knockouts, score, won, seconds, firstWin, vip: p.GetAttribute('VIP') === true });
+      const withFriends = friendsHere(p.UserId).some((f) => f.GetAttribute('InLobby') !== true);
+      const xp = roundXp({ knockouts, score, won, seconds, firstWin, vip: p.GetAttribute('VIP') === true, friends: withFriends });
       // Lifetime numbers (item 25); knockouts are counted as they happen.
       prof.stats.matches++;
       if (won) prof.stats.wins++;

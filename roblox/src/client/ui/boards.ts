@@ -485,6 +485,12 @@ export class EndScreen {
       m.frame.ZIndex = 5;
       m.frame.Visible = false;
       title(podium, { Text: p.DisplayName, TextScaled: false, TextSize: 22, TextTruncate: Enum.TextTruncate.AtEnd, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), TextColor3: rank === 0 ? C.hay : C.light, ZIndex: 6 });
+      // Click a real player's name to add them as a friend (UX audit S13), or report or block.
+      if (p !== player && p.GetAttribute('AI') !== true) {
+        const hit = make('TextButton', { Text: '', BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), ZIndex: 7 }, podium);
+        tooltip(hit, `${p.DisplayName}: click to add as a friend, or report`);
+        hit.Activated.Connect(() => openReport(p));
+      }
       task.delay(rank === 2 ? 0.6 : rank === 1 ? 0.85 : 1.15, () => {
         if (!m.frame.Parent) return;
         m.frame.Visible = true;
