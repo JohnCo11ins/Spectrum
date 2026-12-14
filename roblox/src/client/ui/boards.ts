@@ -189,10 +189,19 @@ export class Scoreboard {
           title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(54, 24), TextColor3: C.light, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
         // Report or block another real player (launch phase 9, item 179): click their name, rather
         // than a flag on every row that's easy to hit by accident (UI audit D36).
+        // Hover a name for their level and record (UX audit P20).
+        const record = () => {
+          const lv = p.GetAttribute('Level');
+          const rec = p.GetAttribute('Record');
+          return `${typeIs(lv, 'number') ? `Level ${lv}` : ''}${typeIs(rec, 'string') ? ` · ${rec}` : ''}`;
+        };
         if (!me && p.GetAttribute('AI') !== true) {
           const hit = make('TextButton', { Text: '', BackgroundTransparency: 1, Position: UDim2.fromOffset(86, 4), Size: UDim2.fromOffset(236, 32), ZIndex: 5 }, row);
-          tooltip(hit, `${p.DisplayName}: click to report or block`);
+          tooltip(hit, () => `${p.DisplayName}: ${record()}${record() !== '' ? '. ' : ''}Click to report or block`);
           hit.Activated.Connect(() => openReport(p));
+        } else if (me) {
+          const hit = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(86, 4), Size: UDim2.fromOffset(236, 32), ZIndex: 5 }, row);
+          tooltip(hit, () => `You: ${record()}`);
         }
         this.rows.set(key, row);
       }
@@ -372,7 +381,16 @@ export class EndScreen {
     const extra = sacks > 0
       ? `+${sacks} feed sack${sacks === 1 ? '' : 's'}! Open in the LOCKER`
       : before !== undefined && knock > before ? `${knock - before} more knockouts than last match!` : '';
-    if (extra !== '') line(extra, 102, sacks > 0 ? C.hay : C.good);
+    const toOpen = v?.profile.sacks ?? 0;
+    if (toOpen > 0 && sacks > 0) {
+      // Open it right here (UX audit P4), not three steps into the Locker.
+      line(`+${sacks} feed sack${sacks === 1 ? '' : 's'}!`, 102, C.hay);
+      const go = button(box, { Text: 'OPEN NOW', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 96), Size: UDim2.fromOffset(110, 28), TextScaled: false, TextSize: 15, ZIndex: 7 }, C.hay);
+      go.Activated.Connect(() => {
+        remote('OpenSack').FireServer();
+        go.Visible = false;
+      });
+    } else if (extra !== '') line(extra, 102, sacks > 0 ? C.hay : C.good);
   }
 
   /**

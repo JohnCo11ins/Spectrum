@@ -446,7 +446,13 @@ function buildCard(parent: Instance, it: Item, col: Color3, z: number): Card {
  * every frame, closes it early: a sack opened in the lobby gets out of the way when the match
  * starts (UI audit C60), since the item is already in the Locker.
  */
-export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => boolean): void {
+/** Reveals played this visit: after the first, a click skips to the end (UX audit P6). */
+let revealsSeen = 0;
+
+export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => boolean, onSkip?: () => void): void {
+  const canSkip = revealsSeen > 0 && hold === 0;
+  revealsSeen++;
+  let finished = false;
   const col = rgbOf(RARITY_RGB[it.rarity]);
   const r = it.rarity;
   const Z = 60;
@@ -487,6 +493,18 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
   };
   // If the screen goes away some other way, stop everything with it.
   conns.push(root.Destroying.Connect(() => close(true)));
+  if (canSkip) {
+    const hint = make('TextLabel', {
+      BackgroundTransparency: 1, Text: 'Click to skip', Font: BODY, TextSize: 18, TextColor3: C.light, TextTransparency: 0.3,
+      AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -24), Size: UDim2.fromOffset(300, 24), ZIndex: Z + 40,
+    }, root);
+    outro.push(() => (hint.Visible = false));
+    conns.push(shade.Activated.Connect(() => {
+      if (finished) return;
+      close();
+      onSkip?.();
+    }));
+  }
   if (closeWhen) conns.push(RunService.Heartbeat.Connect(() => closeWhen() && close()));
   // Particles are placed in design pixels from the middle; the UI scale turns screen pixels into those.
   const probe = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(100, 100), Visible: false }, root);
@@ -780,6 +798,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
     task.delay(0.35 + word.size() * 0.05 + 0.1, () => alive && tween(sub, new TweenInfo(0.25), { TextTransparency: 0 }));
     task.delay(0.9 + word.size() * 0.05, () => {
       if (!alive) return;
+      finished = true;
       // EQUIP is the one main button; NICE! just closes, so it's the quiet one (UI audit C62).
       const equip = button(stage, { Text: 'EQUIP', Size: UDim2.fromOffset(170, 52), AnchorPoint: new Vector2(1, 0), Position: new UDim2(0.5, -8, 0.5, 278), ZIndex: Z + 22 }, C.hay);
       const ok = button(stage, { Text: 'NICE!', Size: UDim2.fromOffset(130, 44), Position: new UDim2(0.5, 8, 0.5, 282), ZIndex: Z + 22 }, C.secondary);

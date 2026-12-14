@@ -1,6 +1,6 @@
 import { AnalyticsService, Players, RunService, Workspace } from '@rbxts/services';
 import {
-  FIRST_WIN_XP, ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, SEASON, SEASON_ENDS, SEASON_ID, SLOTS, challengesFor, cleanProfile, item, levelOf, rollSack, roundXp,
+  FIRST_WIN_XP, ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, OUTFITS, SACK_XP, SEASON, SEASON_ENDS, SEASON_ID, SLOTS, cleanProfile, rerollFor, todaysChallenges, item, levelOf, rollSack, roundXp,
   slotAttr, tierAt, weekOf, weeklyFor, type ChallengeDef, type Profile, type ProfileView,
 } from 'shared/cosmetics';
 import { onKnockout, onLeaveMatch } from './events';
@@ -53,6 +53,7 @@ export function startProfiles(): void {
       xp: c.xp,
       progress: math.min(progress[c.id] ?? 0, c.goal),
       done: done.includes(c.id),
+      where: c.where,
     }));
   const view = (p: Player, prof: Profile): ProfileView => {
     const lv = levelOf(prof.xp);
@@ -61,7 +62,7 @@ export function startProfiles(): void {
       level: lv.level,
       into: lv.into,
       need: lv.need,
-      challenges: shown(challengesFor(prof.day), prof.progress, prof.done),
+      challenges: shown(todaysChallenges(prof), prof.progress, prof.done),
       weekly: shown(weeklyFor(prof.week), prof.wprogress, prof.wdone),
       seasonPass: p.GetAttribute('SeasonPass') === true,
       vip: p.GetAttribute('VIP') === true,
@@ -69,7 +70,10 @@ export function startProfiles(): void {
   };
   const push = (p: Player) => {
     const prof = profiles.get(p);
-    if (prof) net.FireClient(p, view(p, prof));
+    if (!prof) return;
+    net.FireClient(p, view(p, prof));
+    // A short record anyone can see on the scoreboard (UX audit P20).
+    p.SetAttribute('Record', `${prof.stats.wins} wins · ${prof.stats.knockouts} knockouts · ${prof.stats.matches} matches`);
   };
   // Safe while learning in a first match (UX audit O6), until the coach is done or skipped, the
   // match ends, or two minutes after their first spawn.
@@ -184,7 +188,7 @@ export function startProfiles(): void {
           reward.FireClient(p, 'cprogress', c.text, now, c.goal);
       }
     };
-    tick(challengesFor(prof.day), prof.progress, prof.done);
+    tick(todaysChallenges(prof), prof.progress, prof.done);
     tick(weeklyFor(prof.week), prof.wprogress, prof.wdone);
     if (changed) touch(p);
   };
@@ -290,13 +294,66 @@ export function startProfiles(): void {
     push(p);
   });
 
+  // Saved outfits (UX audit P17): save what you have on, or put a saved look back on.
+  remote('Outfit').OnServerEvent.Connect((p, action, index) => {
+    const prof = profiles.get(p);
+    if (!prof || !typeIs(index, 'number') || index < 1 || index > OUTFITS || index % 1 !== 0 || !allow(p, 'Outfit', 2, 4)) return;
+    if (action === 'save') {
+      while (prof.outfits.size() < index) prof.outfits.push('');
+      const parts: string[] = [];
+      for (const s of SLOTS) {
+        const id = prof.equipped[s];
+        if (id !== undefined) parts.push(`${s}=${id}`);
+      }
+      prof.outfits[index - 1] = parts.join(';');
+    } else if (action === 'wear') {
+      const saved = prof.outfits[index - 1];
+      if (saved === undefined || saved === '') return;
+      const want = new Map<string, string>();
+      for (const pair of saved.split(';')) {
+        const [s, id] = pair.split('=') as [string, string | undefined];
+        const it = id !== undefined ? item(id) : undefined;
+        if (it && it.slot === s && prof.owned.includes(it.id)) want.set(s, it.id);
+      }
+      for (const s of SLOTS) {
+        const id = want.get(s);
+        prof.equipped[s] = id;
+        p.SetAttribute(slotAttr(s), id);
+      }
+    } else return;
+    touch(p);
+    push(p);
+  });
+
+  // Swap one of today's challenges, once a day (UX audit P9).
+  remote('Reroll').OnServerEvent.Connect((p, id) => {
+    const prof = profiles.get(p);
+    if (!prof || !typeIs(id, 'string') || !allow(p, 'Reroll', 1, 2)) return;
+    roll(prof);
+    if (prof.rerollDay === prof.day || prof.done.includes(id)) return;
+    const swap = rerollFor(todaysChallenges(prof), id, prof.day);
+    if (!swap) return;
+    prof.rerollDay = prof.day;
+    prof.reroll = `${id}>${swap.id}`;
+    touch(p);
+    push(p);
+  });
+
   remote('OpenSack').OnServerEvent.Connect((p) => {
     const prof = profiles.get(p);
     if (!prof || prof.sacks <= 0 || !allow(p, 'OpenSack', 1, 2)) return;
     // In Studio everything is owned, so pretend only starters are, to show a real draw.
     const owned = new Set(studio ? ITEMS.filter((i) => i.starter).map((i) => i.id) : prof.owned);
     const got = rollSack(rng, owned);
-    if (!got) return;
+    if (!got) {
+      // Everything found: the sack turns into XP rather than doing nothing (UX audit P5).
+      prof.sacks--;
+      touch(p);
+      reward.FireClient(p, 'sackXp', SACK_XP);
+      addXp(p, prof, SACK_XP);
+      push(p);
+      return;
+    }
     prof.sacks--;
     if (!prof.owned.includes(got.id)) prof.owned.push(got.id);
     touch(p);
@@ -392,8 +449,10 @@ export function startProfiles(): void {
       prof.stats.assists += (p.GetAttribute('Assists') as number | undefined) ?? 0;
       const animal = p.GetAttribute('Animal');
       if (typeIs(animal, 'string')) prof.stats.animals[animal] = (prof.stats.animals[animal] ?? 0) + 1;
-      reward.FireClient(p, 'round', xp.parts, levelOf(prof.xp).level, levelOf(prof.xp).into, levelOf(prof.xp).need);
       addXp(p, prof, xp.total);
+      // Where this match leaves them, for the end screen's "N XP to level L" (UX audit E8).
+      const after = levelOf(prof.xp);
+      reward.FireClient(p, 'round', xp.parts, after.level, after.into, after.need);
       count(p, 'rounds', 1);
       count(p, 'knockouts', knockouts);
       count(p, 'objective', score);

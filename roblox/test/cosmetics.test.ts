@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CHALLENGES, FINISH_XP, FIRST_WIN_XP, GROUP_ITEM, ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, SEASON, SEASON_TIERS, SLOTS, WEEKLY, challengesFor, cleanProfile,
   defaultItem, favourite, item, itemsIn, levelOf, newProfile, resetTimes, rollSack, roundXp, weekOf, weeklyFor, xpToNext,
+  rerollFor, todaysChallenges,
 } from '../src/shared/cosmetics';
 import { PACKS, packById } from '../src/shared/store';
 import { Rng } from '../src/shared/rng';
@@ -125,5 +126,29 @@ describe('progress and the store (launch phase 8)', () => {
     for (const pack of PACKS) for (const id of pack.items) expect(item(id)).toBeDefined();
     expect(item(GROUP_ITEM)).toBeDefined();
     expect(packById(0)).toBeUndefined();
+  });
+});
+
+describe('challenge swap and outfits (UX phase 7)', () => {
+  it('swaps one of today\'s challenges for a different kind', () => {
+    const p = cleanProfile({});
+    p.day = 20000;
+    const list = challengesFor(p.day);
+    const swap = rerollFor(list, list[0].id, p.day)!;
+    expect(swap).toBeDefined();
+    expect(list.some((c) => c.stat === swap.stat)).toBe(false);
+    p.rerollDay = p.day;
+    p.reroll = `${list[0].id}>${swap.id}`;
+    const now = todaysChallenges(p);
+    expect(now[0].id).toBe(swap.id);
+    expect(now.length).toBe(3);
+    // A new day forgets the swap.
+    p.day++;
+    expect(todaysChallenges(p)).toEqual(challengesFor(p.day));
+  });
+
+  it('keeps up to three saved outfits', () => {
+    const p = cleanProfile({ outfits: ['hat=a', 5, 'c', 'd'] });
+    expect(p.outfits).toEqual(['hat=a', '', 'c']);
   });
 });

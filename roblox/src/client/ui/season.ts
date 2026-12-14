@@ -1,8 +1,9 @@
 import { Players, RunService } from '@rbxts/services';
-import { RARITY_NAMES, RARITY_RGB, SEASON, SEASON_ENDS, SEASON_NAME, SEASON_TIERS, item, tierAt, type Item, type ProfileView } from 'shared/cosmetics';
+import { PREMIUM_ROAD, RARITY_NAMES, RARITY_RGB, SEASON, SEASON_ENDS, SEASON_NAME, SEASON_TIERS, item, tierAt, type Item, type ProfileView } from 'shared/cosmetics';
 import { itemIcon } from '../cosmetics/icons';
 import { C, DISPLAY, body, calmUi, corner, make, stroke, title, tween } from './style';
 import { drawIcon } from './draw';
+import { PASSES } from 'shared/store';
 
 /**
  * The season road (plan 11.15), drawn as a farm at harvest-moon dusk. The sky fades from
@@ -440,6 +441,22 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
   // The picture: background layers that slide at their own speed, the scrolling road, and a frame on top.
   const view = box(parent, 0, 66, VW, H, rgb(40, 40, 90), { ClipsDescendants: true });
   corner(view, 12);
+  // The Golden Road's rewards beside the free ones (UX audit P24), once it's on sale.
+  if (PASSES.some((p) => p.key === 'seasonPass' && p.id !== 0)) {
+    const strip = box(parent, 0, 0, 0, 40, C.pill, { AutomaticSize: Enum.AutomaticSize.X, Position: UDim2.fromOffset(12, 74), ZIndex: 40, BackgroundTransparency: 0.15 });
+    corner(strip, 12);
+    stroke(strip, C.hay, 1.5, 0.3);
+    make('UIPadding', { PaddingLeft: new UDim(0, 12), PaddingRight: new UDim(0, 8) }, strip);
+    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6), SortOrder: Enum.SortOrder.LayoutOrder }, strip);
+    body(strip, { Text: v.seasonPass ? 'GOLDEN ROAD: YOURS' : 'GOLDEN ROAD ADDS', AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: 15, TextColor3: C.hay, ZIndex: 41, LayoutOrder: 0 });
+    PREMIUM_ROAD.forEach((r, i) => {
+      const it = r.item !== undefined ? item(r.item) : undefined;
+      if (!it) return;
+      const pic = box(strip, 0, 0, 30, 30, rgb(RARITY_RGB[it.rarity][0], RARITY_RGB[it.rarity][1], RARITY_RGB[it.rarity][2]).Lerp(C.pill, 0.5), { LayoutOrder: i + 1, ZIndex: 41 });
+      corner(pic, 6);
+      itemIcon(pic, it, 30);
+    });
+  }
   const layers: { f: Frame; k: number; drift?: number }[] = [];
   const layer = (k: number, z: number) => {
     const f = box(view, 0, 0, VW + k * W + 40, H, WHITE, { BackgroundTransparency: 1, ZIndex: z });

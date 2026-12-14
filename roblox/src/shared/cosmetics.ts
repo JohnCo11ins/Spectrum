@@ -250,6 +250,10 @@ export function levelOf(totalXp: number): { level: number; into: number; need: n
 /** What a round is worth. */
 /** XP for finishing a match, win or lose (launch phase 8, item 20). */
 export const FINISH_XP = 75;
+/** Saved outfits a player can keep (UX audit P17). */
+export const OUTFITS = 3;
+/** A feed sack opened once every item is owned turns into this much XP (UX audit P5). */
+export const SACK_XP = 250;
 /** XP for the first win of each day (item 24). */
 export const FIRST_WIN_XP = 300;
 /** The VIP pass's extra XP on every match, as a share (item 170). */
@@ -270,7 +274,7 @@ export function roundXp(r: { knockouts: number; score: number; won: boolean; sec
   if (r.vip) {
     let base = 0;
     for (const [, n] of parts) base += n;
-    parts.push(['VIP', math.floor(base * VIP_XP)]);
+    parts.push(['VIP bonus', math.floor(base * VIP_XP)]);
   }
   let total = 0;
   for (const [, n] of parts) total += n;
@@ -372,7 +376,11 @@ export interface ChallengeDef {
   goal: number;
   text: string;
   xp: number;
+  /** Where it can be done, when that isn't every mode (UX audit P10). */
+  where?: string;
 }
+
+const POINTS_WHERE = 'Points come from knockouts in the brawls and pen fights, and egg captures in the heist';
 
 export const CHALLENGES: ChallengeDef[] = [
   { id: 'ko10', stat: 'knockouts', goal: 10, text: 'Knock out 10 animals', xp: 300 },
@@ -380,7 +388,7 @@ export const CHALLENGES: ChallengeDef[] = [
   { id: 'win1', stat: 'wins', goal: 1, text: 'Win a round', xp: 300 },
   { id: 'win3', stat: 'wins', goal: 3, text: 'Win 3 rounds', xp: 700 },
   { id: 'play3', stat: 'rounds', goal: 3, text: 'Play 3 rounds', xp: 250 },
-  { id: 'obj100', stat: 'objective', goal: 100, text: 'Score 100 objective points', xp: 400 },
+  { id: 'obj100', stat: 'objective', goal: 100, text: 'Score 100 objective points', xp: 400, where: POINTS_WHERE },
   { id: 'jet60', stat: 'jetTime', goal: 60, text: 'Fly for 60 seconds', xp: 250 },
   { id: 'slide20', stat: 'slides', goal: 20, text: 'Slide 20 times', xp: 250 },
 ];
@@ -390,7 +398,7 @@ export const WEEKLY: ChallengeDef[] = [
   { id: 'w_ko75', stat: 'knockouts', goal: 75, text: 'Knock out 75 animals this week', xp: 1500 },
   { id: 'w_win8', stat: 'wins', goal: 8, text: 'Win 8 rounds this week', xp: 1500 },
   { id: 'w_play12', stat: 'rounds', goal: 12, text: 'Play 12 rounds this week', xp: 1200 },
-  { id: 'w_obj500', stat: 'objective', goal: 500, text: 'Score 500 objective points this week', xp: 1500 },
+  { id: 'w_obj500', stat: 'objective', goal: 500, text: 'Score 500 objective points this week', xp: 1500, where: POINTS_WHERE },
   { id: 'w_jet300', stat: 'jetTime', goal: 300, text: 'Fly for 5 minutes this week', xp: 1000 },
   { id: 'w_slide80', stat: 'slides', goal: 80, text: 'Slide 80 times this week', xp: 1000 },
 ];
@@ -411,6 +419,22 @@ export function weeklyFor(week: number): ChallengeDef[] {
 export function resetTimes(now: number): { daily: number; weekly: number } {
   const day = math.floor(now / 86400);
   return { daily: (day + 1) * 86400, weekly: ((weekOf(day) + 1) * 7 - 3) * 86400 };
+}
+
+/** Today's three for this player: the day's set, with their one swap if they made it (UX audit P9). */
+export function todaysChallenges(prof: Profile): ChallengeDef[] {
+  const list = challengesFor(prof.day);
+  if (prof.rerollDay !== prof.day) return list;
+  const [from, to] = prof.reroll.split('>') as [string, string | undefined];
+  const swap = CHALLENGES.find((c) => c.id === to);
+  return swap ? list.map((c) => (c.id === from ? swap : c)) : list;
+}
+
+/** What a challenge would be swapped for: one of a kind not already in today's three. */
+export function rerollFor(list: ChallengeDef[], from: string, day: number): ChallengeDef | undefined {
+  const pool = CHALLENGES.filter((c) => !list.some((o) => o.stat === c.stat));
+  if (!list.some((c) => c.id === from) || pool.size() === 0) return undefined;
+  return pool[day % pool.size()];
 }
 
 /** Three challenges for a day, the same for everyone on that day. */
@@ -458,6 +482,11 @@ export interface Profile {
   receipts: string[];
   /** Friends this player brought in who finished a match (item 162). */
   referrals: number;
+  /** One swapped daily challenge a day (UX audit P9): the day, and "from>to" challenge ids. */
+  rerollDay: number;
+  reroll: string;
+  /** Saved looks (UX audit P17): up to three, each "slot=id;slot=id". */
+  outfits: string[];
 }
 
 export interface LifetimeStats {
@@ -513,6 +542,9 @@ export function newProfile(): Profile {
     seasonSeen: 0,
     receipts: [],
     referrals: 0,
+    rerollDay: 0,
+    reroll: '',
+    outfits: [],
   };
 }
 
@@ -559,6 +591,10 @@ export function cleanProfile(raw: unknown): Profile {
   if (typeIs(r.receipts, 'table')) for (const id of r.receipts as unknown[]) if (typeIs(id, 'string')) p.receipts.push(id);
   while (p.receipts.size() > RECEIPTS_KEPT) p.receipts.remove(0);
   if (typeIs(r.referrals, 'number')) p.referrals = math.clamp(math.floor(r.referrals), 0, 1e6);
+  if (typeIs(r.rerollDay, 'number')) p.rerollDay = math.floor(r.rerollDay);
+  if (typeIs(r.reroll, 'string') && r.reroll.size() <= 40) p.reroll = r.reroll;
+  if (typeIs(r.outfits, 'table'))
+    for (const o of r.outfits as unknown[]) if (p.outfits.size() < OUTFITS) p.outfits.push(typeIs(o, 'string') && o.size() <= 600 ? o : '');
   return p;
 }
 
@@ -573,7 +609,7 @@ export interface ProfileView {
   level: number;
   into: number;
   need: number;
-  challenges: { id: string; text: string; goal: number; xp: number; progress: number; done: boolean }[];
+  challenges: { id: string; text: string; goal: number; xp: number; progress: number; done: boolean; where?: string }[];
   /** This week's challenges (item 23). */
   weekly: { id: string; text: string; goal: number; xp: number; progress: number; done: boolean }[];
   /** Season pass and VIP pass owned (items 168, 170). */

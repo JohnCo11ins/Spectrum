@@ -73,6 +73,8 @@ export class PickerStage {
   window?: GuiObject;
   /** In the window: 'head' zooms in on the face, for trying on hats and faces (UI audit C37). */
   windowFocus: 'head' | 'body' = 'body';
+  /** A move to show for a moment (the Locker's FLY and SLIDE, UX audit P18). */
+  pose?: { move: Move; until: number };
   private zoom = 0;
   private frameX = 0.12;
   /** In the lobby the hero plays a little emote now and then (launch phase 7, item 137). */
@@ -391,11 +393,12 @@ export class PickerStage {
     }
     // The hero wears what you have on, so the Locker's try-on and the lobby show your look.
     if (!a.wear) a.wear = Wear.forPlayer(a.mesh as MeshPart, a.id, Players.LocalPlayer);
+    const posed = this.pose && os.clock() < this.pose.until ? this.pose.move : undefined;
     a.rig.step({
       dt,
-      velocity: Vector3.zero,
-      move: k < 0.6 ? Move.Jet : Move.Walk,
-      grounded: k >= 0.6,
+      velocity: posed === Move.Slide ? new Vector3(0, 0, -30) : Vector3.zero,
+      move: posed ?? (k < 0.6 ? Move.Jet : Move.Walk),
+      grounded: posed === Move.Jet ? false : k >= 0.6,
       aimYaw: 0,
       aimPitch: 0,
       rootYaw: 0,

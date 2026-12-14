@@ -2,7 +2,7 @@ import { MarketplaceService, Players } from '@rbxts/services';
 import { PREMIUM_ROAD, RARITY_RGB, item, type ProfileView } from 'shared/cosmetics';
 import { PACKS, PASSES } from 'shared/store';
 import { C, TYPE, body, button, corner, make, stroke, ticket, title } from './style';
-import { scrollArea, tooltip } from './kit';
+import { scrollArea, toast, tooltip } from './kit';
 import { itemIcon } from '../cosmetics/icons';
 
 /**
@@ -13,6 +13,20 @@ import { itemIcon } from '../cosmetics/icons';
  */
 const player = Players.LocalPlayer;
 const prices = new Map<string, number | false>();
+
+// After Roblox's window closes, say plainly what happened (UX audit R7, R8).
+MarketplaceService.PromptGamePassPurchaseFinished.Connect((who, id, bought) => {
+  if (who !== player) return;
+  const pass = PASSES.find((p) => p.id === id);
+  if (bought) toast('THANK YOU!', `${pass?.name ?? 'Your pass'} is yours: it's on now`, C.reward);
+  else toast('NOT BOUGHT', 'Nothing was bought and no Robux were spent', C.muted);
+});
+MarketplaceService.PromptProductPurchaseFinished.Connect((userId, id, bought) => {
+  if (userId !== player.UserId) return;
+  const pack = PACKS.find((p) => p.id === id);
+  if (bought) toast('PAYMENT DONE', `Adding the ${pack?.name ?? 'pack'} to your locker...`, C.reward);
+  else toast('NOT BOUGHT', 'Nothing was bought and no Robux were spent', C.muted);
+});
 
 function priceOf(id: number, kind: Enum.InfoType): number | false | undefined {
   const key = `${kind.Name}${id}`;
@@ -83,6 +97,7 @@ export function storeTab(parent: Frame, v: ProfileView): void {
     return t;
   };
   for (const pass of PASSES) {
+    if (pass.id === 0) continue;
     const owned = pass.key === 'seasonPass' ? v.seasonPass : v.vip;
     const t = pass.key === 'seasonPass'
       ? card(pass.name.upper(), pass.blurb, PREMIUM_ROAD.map((r) => r.item!))
@@ -90,6 +105,7 @@ export function storeTab(parent: Frame, v: ProfileView): void {
     buyButton(t, pass.id, Enum.InfoType.GamePass, owned, new UDim2(1, -20, 0.5, -20));
   }
   for (const pack of PACKS) {
+    if (pack.id === 0) continue;
     const all = pack.items.every((id) => ownedSet.has(id));
     const have = pack.items.filter((id) => ownedSet.has(id)).size();
     const t = card(pack.name.upper(), `${pack.items.size()} cosmetics${have > 0 && !all ? `, ${have} of them already yours` : ''}.`, pack.items);

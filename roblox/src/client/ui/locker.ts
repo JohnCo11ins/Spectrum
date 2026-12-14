@@ -2,7 +2,7 @@ import { onProfile } from '../onboarding';
 import { Players, ReplicatedStorage, RunService, UserInputService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import {
-  GROUP_ITEM, PREMIUM_ROAD, RARITY_NAMES, RARITY_ODDS, RARITY_RGB, SEASON, SLOTS, SLOT_NAMES, defaultItem, item, itemsIn, resetTimes,
+  GROUP_ITEM, ITEMS, OUTFITS, PREMIUM_ROAD, RARITY_NAMES, RARITY_ODDS, RARITY_RGB, SACK_XP, SEASON, SLOTS, SLOT_NAMES, defaultItem, item, itemsIn, resetTimes, tierAt,
   type Item, type ProfileView, type Rarity, type Slot,
 } from 'shared/cosmetics';
 import { matchState, remote } from 'shared/net';
@@ -21,7 +21,7 @@ import { seasonRoad } from './season';
 import { lobbyStatus } from './lobby';
 import { C, TYPE, body, button, calmUi, corner, make, onScreen, plate, popIn, screen, setDisabled, setSelected, sign, stroke, ticket, title, tween, LAYER, MOTION } from './style';
 import { backdrop, badge, bar, closeButton, emptyState, keepScroll, scrollArea, tabBar, toast, toastHome, tooltip } from './kit';
-import { PACKS } from 'shared/store';
+import { GROUP_ID, PACKS, PASSES } from 'shared/store';
 import { drawIcon } from './draw';
 
 /**
@@ -61,26 +61,35 @@ function rarityFrame(f: GuiObject, r: Rarity): void {
   }
 }
 
+const goldenOnSale = () => PASSES.some((p) => p.key === 'seasonPass' && p.id !== 0);
+/** Anything in the store can be bought (UX audit P1): otherwise the tab stays hidden. */
+const storeOpen = () => PASSES.some((p) => p.id !== 0) || PACKS.some((p) => p.id !== 0);
+
 /** How a locked item is got (UI audit B15): the season road step, a store pack, the group, or feed sacks. */
 function unlockHint(id: string): string {
   const free = SEASON.find((t) => t.item === id);
-  if (free) return `season road, step ${free.tier}`;
+  // How close you are, not just where (UX audit P14).
+  const at = view ? tierAt(view.level) : undefined;
+  if (free) return `season road, step ${free.tier}${at !== undefined ? ` (you're on ${at})` : ''}`;
+  // Only ways that are open now (UX audit P2): a pass or pack not on sale yet, or a group that
+  // isn't set up, leaves feed sacks.
   const gold = PREMIUM_ROAD.find((t) => t.item === id);
-  if (gold) return `Golden Road, step ${gold.tier}`;
-  const pack = PACKS.find((p) => p.items.includes(id));
-  if (pack) return `in the ${pack.name}`;
-  if (id === GROUP_ITEM) return "join the game's Roblox group";
+  if (gold && goldenOnSale()) return `Golden Road, step ${gold.tier}${at !== undefined ? ` (you're on ${at})` : ''}`;
+  const pack = PACKS.find((p) => p.items.includes(id) && p.id !== 0);
+  if (pack) return `in the ${pack.name}, or found in feed sacks`;
+  if (id === GROUP_ITEM && GROUP_ID !== 0) return "join the game's Roblox group, or found in feed sacks";
   return 'found in feed sacks';
 }
+
 
 /** The short form for the card itself. */
 function unlockShort(id: string): string {
   const free = SEASON.find((t) => t.item === id);
   if (free) return `STEP ${free.tier}`;
   const gold = PREMIUM_ROAD.find((t) => t.item === id);
-  if (gold) return `GOLDEN ${gold.tier}`;
-  if (PACKS.some((p) => p.items.includes(id))) return 'STORE PACK';
-  if (id === GROUP_ITEM) return 'GROUP';
+  if (gold && goldenOnSale()) return `GOLDEN ${gold.tier}`;
+  if (PACKS.some((p) => p.items.includes(id) && p.id !== 0)) return 'STORE PACK';
+  if (id === GROUP_ITEM && GROUP_ID !== 0) return 'GROUP';
   return 'FEED SACK';
 }
 
@@ -170,6 +179,8 @@ class Preview {
   private rig?: AnimalRig;
   private animal?: AnimalId;
   private spin = 0;
+  /** A move to show for a moment (UX audit P18). */
+  pose?: { move: Move; until: number };
 
   constructor(parent: Instance, size: UDim2, pos: UDim2) {
     this.frame = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Size: size, Position: pos, ClipsDescendants: true }, parent);
@@ -195,7 +206,8 @@ class Preview {
     this.spin += dt * 0.5;
     const body = this.world.FindFirstChild('Body', true) as MeshPart | undefined;
     if (body) {
-      this.rig?.step({ dt, velocity: Vector3.zero, move: Move.Walk, grounded: true, aimYaw: 0, aimPitch: 0, rootYaw: 0, dead: false });
+      const posed = this.pose && os.clock() < this.pose.until ? this.pose.move : undefined;
+      this.rig?.step({ dt, velocity: posed === Move.Slide ? new Vector3(0, 0, -30) : Vector3.zero, move: posed ?? Move.Walk, grounded: posed !== Move.Jet, aimYaw: 0, aimPitch: 0, rootYaw: 0, dead: false });
       const pose = this.rig?.body ?? new CFrame();
       body.CFrame = new CFrame(0, body.Size.Y / 2, 0).mul(CFrame.Angles(0, math.pi + math.sin(this.spin) * 0.6, 0)).mul(pose);
       const cam = this.vp.CurrentCamera!;
@@ -238,10 +250,18 @@ function unbox(canvas: Frame, id: string, hold = 0): void {
   const it = item(id);
   // Opened in the lobby: it steps aside when PLAY takes you into the match.
   const fromLobby = lobbyStatus.open;
-  if (it) reveal(canvas, it, hold, fromLobby ? () => !lobbyStatus.open : undefined);
+  // Skipped: the item in a corner note instead, so it isn't missed.
+  if (it) reveal(canvas, it, hold, fromLobby ? () => !lobbyStatus.open : undefined, () => skipped(it));
 }
 
 // ---------------------------------------------------------------- pop-ups
+
+function skipped(it: Item): void {
+  toast(`NEW ${RARITY_NAMES[it.rarity].upper()}`, `${it.name}: wear it from the Locker`, rarityColor(it.rarity), (pic) => {
+    rarityFrame(pic, it.rarity);
+    itemIcon(pic, it, 48);
+  });
+}
 
 function popups(canvas: Frame): void {
   // Corner notes go through the shared queue (UI audit B7), with the item's picture when there is one.
@@ -257,7 +277,13 @@ function popups(canvas: Frame): void {
   const showLevel = (level: number, unlocked: string, sacks: number) => {
     const it = unlocked !== '' ? item(unlocked) : undefined;
     const tall = it !== undefined || sacks > 0;
-    const s = sign(canvas, { Size: UDim2.fromOffset(380, tall ? 196 : 130), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.3), ZIndex: 30 }, 2);
+    // What the next level brings (UX audit P19).
+    const nextTier = SEASON[tierAt(level + 1) - 1];
+    const nextIt = nextTier?.item !== undefined ? item(nextTier.item) : undefined;
+    const nextLine = nextTier && tierAt(level + 1) > tierAt(level)
+      ? `Next level: ${nextIt ? nextIt.name : `${nextTier.sacks ?? 1} feed sack${(nextTier.sacks ?? 1) === 1 ? '' : 's'}`}`
+      : '';
+    const s = sign(canvas, { Size: UDim2.fromOffset(380, (tall ? 196 : 130) + (nextLine !== '' ? 26 : 0)), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.3), ZIndex: 30 }, 2);
     title(s, { Text: 'LEVEL UP!', TextColor3: C.hay, Size: new UDim2(1, -20, 0, 48), Position: UDim2.fromOffset(10, 12), ZIndex: 31 });
     title(s, { Text: `${level}`, Size: new UDim2(1, -20, 0, 54), Position: UDim2.fromOffset(10, 62), ZIndex: 31 });
     if (tall) {
@@ -273,6 +299,8 @@ function popups(canvas: Frame): void {
         Position: UDim2.fromOffset(it ? 88 : 10, 138), ZIndex: 31,
       });
     }
+    if (nextLine !== '')
+      body(s, { Text: nextLine, TextColor3: C.hay, Size: new UDim2(1, -20, 0, 22), Position: new UDim2(0, 10, 1, -40), TextScaled: false, TextSize: 18, ZIndex: 31 });
     popIn(s);
     task.delay(tall ? 3.6 : 2.6, () => {
       tween(s, MOTION.FADE, { Position: UDim2.fromScale(0.5, 0.24) });
@@ -324,6 +352,7 @@ function popups(canvas: Frame): void {
     } else if (kind === 'group' && typeIs(a, 'string')) note('GROUP MEMBER', `${item(a)?.name ?? 'A name card'} unlocked. Thanks for joining!`, C.hayDark, item(a));
     else if (kind === 'invite' && typeIs(a, 'number')) note('FRIEND BROUGHT!', `A friend you invited played a match: +${a} feed sack${a === 1 ? '' : 's'}`, C.reward);
     else if (kind === 'challenge' && typeIs(a, 'string')) note('CHALLENGE DONE', `${a}  +${b} XP`, C.reward);
+    else if (kind === 'sackXp' && typeIs(a, 'number')) note('YOU HAVE EVERYTHING!', `No items left to find, so this sack gave +${a} XP`, C.reward);
     else if (kind === 'welcome')
       // Back on a new day (UX audit P22, P21): what's waiting.
       note('WELCOME BACK!', `New challenges are waiting${typeIs(a, 'number') && a > 0 ? `  ·  first win today: +${a} XP` : ''}`, C.reward);
@@ -377,9 +406,15 @@ function challengeList(parent: Frame, v: ProfileView): void {
   };
   title(parent, { Text: "TODAY'S CHALLENGES", TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(330, 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
   clockChip(`New ones at ${localTime(resets.daily, false)} (${timeTo(resets.daily)})`, 340, 2);
+  // Close to the reset with some unfinished: say so (UX audit P11).
+  const hoursLeft = (resets.daily - os.time()) / 3600;
+  const unfinished = v.challenges.filter((c) => !c.done).size();
+  const swapped = v.profile.rerollDay === v.profile.day;
   body(parent, {
-    Text: 'Each gives XP towards your level and the season road.',
-    TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(900, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.muted,
+    Text: hoursLeft <= 3 && unfinished > 0
+      ? `Under ${math.ceil(hoursLeft)}h left: finish ${unfinished === 1 ? 'the last one' : `these ${unfinished}`} before new ones arrive!`
+      : `Each gives XP towards your level and the season road.${swapped ? '' : ' Not keen on one? SWAP it, once a day.'}`,
+    TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(900, 20), Position: UDim2.fromOffset(4, 34), TextColor3: hoursLeft <= 3 && unfinished > 0 ? C.hay : C.muted,
   });
   // A picture for each kind of challenge, so the rows aren't all the same (UI audit C49).
   const glyphFor = (text: string): GlyphId => {
@@ -392,7 +427,7 @@ function challengeList(parent: Frame, v: ProfileView): void {
     if (t.find('play')[0] !== undefined || t.find('match')[0] !== undefined) return 'clock';
     return 'egg';
   };
-  const row = (c: ProfileView['challenges'][number], y: number) => {
+  const row = (c: ProfileView['challenges'][number], y: number, daily = false) => {
     // Gold while under way, green once done (UI audit C48).
     const t = ticket(parent, { Size: new UDim2(1, -20, 0, 70), Position: UDim2.fromOffset(10, y) }, c.done ? C.reward : C.hay);
     const ic = glyphIcon(glyphFor(c.text), 48, t, c.done ? C.reward : C.hay);
@@ -404,13 +439,24 @@ function challengeList(parent: Frame, v: ProfileView): void {
       drawIcon(tick, 'check', 14, C.light, C.good);
     }
     ic.Position = UDim2.fromOffset(22, 11);
-    title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light, TextStrokeTransparency: 1, Size: new UDim2(1, -260, 0, 28), Position: UDim2.fromOffset(84, 6) });
+    title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light, TextStrokeTransparency: 1, Size: new UDim2(1, -380, 0, c.where !== undefined ? 22 : 28), Position: UDim2.fromOffset(84, c.where !== undefined ? 4 : 6) });
+    // Where it can be done, when that's not everywhere (UX audit P10).
+    if (c.where !== undefined) {
+      body(t, { Text: c.where, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted, TextSize: 14, TextScaled: false, TextTruncate: Enum.TextTruncate.AtEnd, Size: new UDim2(1, -380, 0, 16), Position: UDim2.fromOffset(84, 26) });
+      tooltip(t, c.where);
+    }
+    // One swap a day for a challenge you don't fancy (UX audit P9).
+    if (daily && !c.done && !swapped) {
+      const swap = button(t, { Text: 'SWAP', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -150, 0, 8), Size: UDim2.fromOffset(84, 28), TextScaled: false, TextSize: 15 }, C.secondary);
+      tooltip(swap, 'Trade this one for a different challenge. You get one swap a day.');
+      swap.Activated.Connect(() => remote('Reroll').FireServer(c.id));
+    }
     // A track you can see even at nothing done (UI audit B5).
     bar(t, { Size: new UDim2(1, -260, 0, 14), Position: UDim2.fromOffset(84, 44) }, c.done ? C.reward : C.hay, c.progress / math.max(c.goal, 1));
     body(t, { Text: c.done ? 'Done!' : `${math.floor(c.progress)} / ${c.goal}`, Size: UDim2.fromOffset(120, 22), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 40), TextColor3: C.cream });
     title(t, { Text: `+${c.xp} XP`, Size: UDim2.fromOffset(120, 28), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 6), TextColor3: C.hay, TextStrokeTransparency: 1 });
   };
-  v.challenges.forEach((c, i) => row(c, 64 + i * 78));
+  v.challenges.forEach((c, i) => row(c, 64 + i * 78, true));
   // This week's (item 23): bigger goals for anyone who can't play every day.
   const wy = 64 + v.challenges.size() * 78 + 6;
   title(parent, { Text: "THIS WEEK'S CHALLENGES", TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(330, 28), Position: UDim2.fromOffset(4, wy), TextColor3: C.hay });
@@ -451,7 +497,9 @@ export function startLocker(): void {
     build();
   });
   // LB and RB step through the tabs on a controller (UI audit E24), starting on the open one (E22).
-  const TABS: Tab[] = ['LOCKER', 'SEASON', 'CHALLENGES', 'STATS', 'STORE'];
+  const TABS: Tab[] = storeOpen() ? ['LOCKER', 'SEASON', 'CHALLENGES', 'STATS', 'STORE'] : ['LOCKER', 'SEASON', 'CHALLENGES', 'STATS'];
+  const storeTabButton = tabs.buttons.get('STORE');
+  if (storeTabButton && !storeOpen()) storeTabButton.Visible = false;
   padTabs.set('Locker', (dir) => {
     tab = TABS[(TABS.indexOf(tab) + dir + TABS.size()) % TABS.size()];
     build();
@@ -471,10 +519,12 @@ export function startLocker(): void {
 
   // Feed sack odds, always on show (item 173): sacks are only earned, never sold, but the odds
   // are still printed.
-  body(panel, {
-    Text: `Sack odds: ${RARITY_NAMES.map((n, i) => `${n} ${RARITY_ODDS[i]}%`).join(' · ')}`,
-    Size: UDim2.fromOffset(420, 18), Position: UDim2.fromOffset(636, 64), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Right,
+  // What's left to find, and that a sack never repeats (UX audit P3, P5).
+  const odds = body(panel, {
+    Text: '',
+    Size: UDim2.fromOffset(700, 18), Position: UDim2.fromOffset(356, 64), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Right,
   });
+  tooltip(odds, `A sack only holds items you don't have yet. Once you have them all, a sack gives ${SACK_XP} XP instead.`);
   const content = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 86), Size: new UDim2(1, -40, 1, -104) }, panel);
 
   // Locker tab parts that live between rebuilds.
@@ -520,6 +570,9 @@ export function startLocker(): void {
     xpBar.set(view.into / math.max(view.need, 1));
     xpText.Text = `${view.into} / ${view.need} XP`;
     sacks.Text = `🌾 × ${view.profile.sacks}`;
+    const have = new Set(view.profile.owned);
+    const left = ITEMS.filter((i) => !i.starter && !have.has(i.id)).size();
+    odds.Text = `${left > 0 ? `${left} items left to find, never a repeat` : 'You have every item!'}  ·  Odds: ${RARITY_NAMES.map((n, i) => `${n} ${RARITY_ODDS[i]}%`).join(' · ')}`;
     // No sacks: the button is there but plainly off (UI audit A14).
     setDisabled(openSack, view.profile.sacks <= 0);
     tabs.select(tab);
@@ -533,6 +586,20 @@ export function startLocker(): void {
   let seen: Set<string> | undefined;
   // Show every item, or only the ones you own (UI audit C43).
   let ownedOnly = false;
+  // Picking which outfit to save into.
+  let saving = false;
+  // Something new somewhere in the Locker: a dot on its tab too (UX audit P15).
+  const lockerDot = () => {
+    const b = tabs.buttons.get('LOCKER');
+    if (!b) return;
+    b.FindFirstChild('NewDot')?.Destroy();
+    if (!view || !seen) return;
+    const known = seen;
+    if (!view.profile.owned.some((id) => !known.has(id))) return;
+    const dot = make('Frame', { Name: 'NewDot', BackgroundColor3: C.barn, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(1, -4, 0, 2), Size: UDim2.fromOffset(12, 12), ZIndex: b.ZIndex + 3 }, b);
+    corner(dot, 6);
+    stroke(dot, C.light, 1.5);
+  };
   const build = () => {
     header();
     // Keep the item list where it was when equipping rebuilds it (UI audit B21).
@@ -563,6 +630,17 @@ export function startLocker(): void {
       // Hats and faces: the window closes in on the head (UI audit C37).
       stage.windowFocus = slot === 'hat' || slot === 'face' ? 'head' : 'body';
     } else preview = new Preview(content, UDim2.fromOffset(300, 420), UDim2.fromOffset(0, 0));
+    // See your look in action, not just standing (UX audit P18).
+    const small = preview;
+    ([['FLY', Move.Jet], ['SLIDE', Move.Slide]] as const).forEach(([word, move], i) => {
+      const b = button(content, { Text: word, Size: UDim2.fromOffset(90, 30), Position: UDim2.fromOffset(10 + i * 98, 380), TextScaled: false, TextSize: 15, ZIndex: 8 }, C.secondary);
+      tooltip(b, `Show your look ${word === 'FLY' ? 'flying' : 'sliding'}`);
+      b.Activated.Connect(() => {
+        const pose = { move, until: os.clock() + 2.5 };
+        if (small) small.pose = pose;
+        else if (stage) stage.pose = pose;
+      });
+    });
     // Your player card, labelled so it doesn't read as an error box (UI audit C38).
     body(content, { Text: 'YOUR CARD', Position: UDim2.fromOffset(2, 424), Size: UDim2.fromOffset(200, 18), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
     const card = cardFrame(content, view.profile.equipped.card ?? defaultItem('card'), { Size: UDim2.fromOffset(300, 70), Position: UDim2.fromOffset(0, 444) });
@@ -595,7 +673,29 @@ export function startLocker(): void {
     });
     const all = itemsIn(slot);
     const mine = all.filter((it) => owned.has(it.id));
-    body(content, { Text: `${mine.size()} of ${all.size()} owned`, Position: UDim2.fromOffset(318, 84), Size: UDim2.fromOffset(300, 26), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+    // Saved looks (UX audit P17): click one to put it on; SAVE, then a number, keeps what you wear now.
+    const outfits = view.profile.outfits;
+    const saveBtn = button(content, { Text: saving ? 'CANCEL' : 'SAVE LOOK', Size: UDim2.fromOffset(100, 30), Position: UDim2.fromOffset(450, 82), TextScaled: false, TextSize: 14 }, saving ? C.hay : C.secondary);
+    tooltip(saveBtn, 'Save what you have on now as an outfit');
+    saveBtn.Activated.Connect(() => {
+      saving = !saving;
+      build();
+    });
+    for (let i = 1; i <= OUTFITS; i++) {
+      const has = (outfits[i - 1] ?? '') !== '';
+      const ob = button(content, { Text: saving ? `SAVE ${i}` : `OUTFIT ${i}`, Size: UDim2.fromOffset(92, 30), Position: UDim2.fromOffset(456 + i * 98, 82), TextScaled: false, TextSize: 14 }, saving ? C.hay : C.secondary);
+      if (!saving && !has) setDisabled(ob, true);
+      tooltip(ob, saving ? `Save your look as outfit ${i}` : has ? `Put on outfit ${i}` : 'Empty: use SAVE LOOK first');
+      ob.Activated.Connect(() => {
+        if (!saving && !has) return;
+        remote('Outfit').FireServer(saving ? 'save' : 'wear', i);
+        play('equip');
+        toast(saving ? 'LOOK SAVED' : 'OUTFIT ON', `Outfit ${i}`, C.hay);
+        saving = false;
+        build();
+      });
+    }
+    body(content, { Text: `${mine.size()} of ${all.size()} owned`, Position: UDim2.fromOffset(318, 84), Size: UDim2.fromOffset(126, 26), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
     const filter = tabBar<'all' | 'owned'>(content, new UDim2(1, -216, 0, 82), [{ key: 'all', label: 'ALL', width: 100 }, { key: 'owned', label: 'OWNED', width: 100 }], 30, (k) => {
       ownedOnly = k === 'owned';
       build();
@@ -637,6 +737,7 @@ export function startLocker(): void {
     });
     // Looking at a slot marks what's in it as seen (the NEW tags stay up while you look).
     for (const it of mine) known.add(it.id);
+    lockerDot();
   };
 
   const toggle = () => {
@@ -674,11 +775,20 @@ export function startLocker(): void {
       else build();
     });
 
+  let remindedDay = -1;
   remote('Profile').OnClientEvent.Connect((v: unknown) => {
     view = v as ProfileView;
     onProfile(view);
     header();
     if (lockerStatus.open) build();
+    else lockerDot();
+    // Unfinished challenges with under three hours to go: one reminder a day (UX audit P11).
+    const left = (resetTimes(os.time()).daily - os.time()) / 3600;
+    const todo = view.challenges.filter((c) => !c.done).size();
+    if (left <= 3 && todo > 0 && remindedDay !== view.profile.day) {
+      remindedDay = view.profile.day;
+      toast('CHALLENGES ENDING', `${todo} left today, new ones in ${math.max(1, math.ceil(left))}h`, C.reward);
+    }
     listeners.forEach((f) => f());
   });
   remote('Unboxed').OnClientEvent.Connect((id: unknown) => {
