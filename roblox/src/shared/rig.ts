@@ -1,19 +1,6 @@
 import type { AnimalId } from './animals';
 import { DEFAULT_LEGS, EMOTES, POSES, type LegShape, type MoveFrame } from './emotes';
 import { Jiggle } from './jiggle';
-import {
-  FLOURISH,
-  FLOURISH_MIN_SECONDS,
-  FLOURISH_SHARE,
-  HAND_FEEL,
-  INSPECT,
-  RELOADS,
-  buildTrack,
-  sampleTrack,
-  type HandFrame,
-  type HandTrack,
-} from './handwork';
-import type { WeaponArtId } from './weapons';
 
 /**
  * Procedural animation for the three animals: every pose is computed in code each frame and
@@ -81,18 +68,6 @@ export interface HeldWeapon {
   support: Vector3;
   /** Barrel length in studs. */
   length: number;
-  /** Which model it is, for its reload (shared/handwork.ts). */
-  art?: WeaponArtId;
-}
-
-/** Hand work under way (shared/handwork.ts): a reload, or an idle inspect. */
-interface HandWork {
-  kind: 'reload' | 'inspect';
-  track: HandTrack;
-  /** The hero's flourish over the end of a reload, when it's long enough for one. */
-  flourish?: HandTrack;
-  t: number;
-  len: number;
 }
 
 interface Style {
@@ -476,19 +451,8 @@ export class AnimalRig {
   private idleLen = 0;
   private idleSide = 1;
   private nextIdle = 2 + math.random() * 3;
-  /** Hand work playing, and the last frame of it, eased out when it's cut short. */
-  private work?: HandWork;
-  private workFrame?: HandFrame;
-  private wWork = 0;
-  /** Seconds standing still with the weapon until the next inspect. */
-  private nextInspect = 10 + math.random() * 8;
-  /**
-   * First person poses its copy standing still whatever the body does; the view says whether
-   * the player is really standing (so inspects wait for that).
-   */
-  standing?: boolean;
-  /** Where ammunition shows in the support hand (mesh space) during a reload, and nothing otherwise. */
-  ammo?: CFrame;
+  private reloadT = 0;
+  private reloadLen = 0;
   private launchT = 0;
   private tumbleT = 0;
   private tumbleAxis = 1;
@@ -622,7 +586,6 @@ export class AnimalRig {
   /** A shot: recoil scaled by the weapon's kick (about 0.5 light to 2 heavy). */
   fire(kick = 1): void {
     this.recoil.kick(6 * kick);
-    this.stopWork('inspect');
   }
 
   /** Took damage. `from` is the world direction the hit came from, if known. */
@@ -656,27 +619,6 @@ export class AnimalRig {
   /** Changed weapon: a quick holster-and-draw with the arms. */
   swap(): void {
     this.swapT = 0.45;
-    this.stopWork();
-  }
-
-  /** Ease out of the hand work under way (only if it's of `kind`, when given). */
-  private stopWork(kind?: HandWork['kind']): void {
-    if (this.work && (kind === undefined || this.work.kind === kind)) this.work = undefined;
-  }
-
-  /** Start a move from shared/handwork on the weapon in hand. */
-  private startWork(kind: HandWork['kind'], keys: HandWork['track'] | undefined, seconds: number, flourish?: HandTrack): void {
-    if (!keys) return;
-    this.work = { kind, track: keys, flourish, t: 0, len: math.max(seconds, 0.3) };
-    this.wWork = 1;
-  }
-
-  /** The held weapon's support hand as fractions of its length (handwork's 'S'). */
-  private supportFrac(): [number, number, number] {
-    const h = this.held;
-    if (!h || h.length <= 0) return [0, 0, 0];
-    const s = h.support.div(h.length);
-    return [s.X, s.Y, s.Z];
   }
 
   /** The weapon now in hand (undefined for none): the arms reach for it from now on. */
@@ -738,71 +680,10 @@ export class AnimalRig {
     this.cheerT = CHEER_SECONDS;
   }
 
-  /** Reload the weapon in hand over `seconds`: its own move from shared/handwork. */
   reload(seconds: number): void {
-    const art = this.held?.art;
-    if (!art) return;
-    const support = this.supportFrac();
-    const flourish = seconds >= FLOURISH_MIN_SECONDS ? buildTrack(FLOURISH[this.animal], support) : undefined;
-    this.startWork('reload', buildTrack(RELOADS[art], support), seconds, flourish);
+    this.reloadLen = math.max(seconds, 0.3);
+    this.reloadT = this.reloadLen;
   }
-
-  /** Look the weapon over now (the test room; in play it comes by itself while standing). */
-  inspect(): void {
-    if (!this.held) return;
-    const ins = INSPECT[this.animal];
-    this.startWork('inspect', buildTrack(ins.keys, this.supportFrac()), ins.seconds);
-  }
-
-  /** True while a reload is being played. */
-  reloading(): boolean {
-    return this.work?.kind === 'reload';
-  }
-
-  /**
-   * This frame of hand work, eased in and out: undefined when there is none. Called once a frame
-   * from step().
-   */
-  private stepWork(dt: number): HandFrame | undefined {
-    const w = this.work;
-    if (w) {
-      w.t += dt;
-      if (w.t >= w.len) {
-        this.work = undefined;
-        this.workFrame = undefined;
-        this.wWork = 0;
-        return undefined;
-      }
-      const p = w.t / w.len;
-      const cut = 1 - FLOURISH_SHARE;
-      this.workFrame = w.flourish
-        ? p < cut
-          ? sampleTrack(w.track, p / cut)
-          : sampleTrack(w.flourish, (p - cut) / FLOURISH_SHARE)
-        : sampleTrack(w.track, p);
-      this.wWork = 1;
-    } else {
-      this.wWork = approach(this.wWork, 0, 9, dt);
-      if (this.wWork < 0.01) this.workFrame = undefined;
-    }
-    const f = this.workFrame;
-    if (!f) return undefined;
-    const k = smooth(this.wWork);
-    const feel = HAND_FEEL[this.animal];
-    const size = feel.size * k;
-    // The chicken's hands never quite keep still while it works.
-    const shake = feel.jitter * k * math.sin(this.time * 37) * math.sin(this.time * 23 + 1);
-    const [sx, sy, sz] = this.supportFrac();
-    return {
-      gun: [f.gun[0] * size, f.gun[1] * size, f.gun[2] * size, f.gun[3] * size + shake, f.gun[4] * size, f.gun[5] * size + shake],
-      on: 1 - (1 - f.on) * k,
-      hand: [lerp(sx, f.hand[0], k), lerp(sy, f.hand[1], k), lerp(sz, f.hand[2], k)],
-      body: f.body,
-      ammo: f.ammo && k > 0.5,
-      look: f.look * k,
-    };
-  }
-  private frameWork?: HandFrame;
 
   /** Knocked back by an explosion: tumble until we land. */
   knock(): void {
@@ -1343,29 +1224,17 @@ export class AnimalRig {
       }
       add('Spine01', ry(math.max(0, -swing) * 0.15));
     }
-    // Reloads and inspects (shared/handwork): the weapon and the support hand move in holdPose
-    // below; here the head turns to watch the hands work and the chest leans in over them.
-    // Standing still with the weapon for a while, the hero gives it a look over.
-    const idleNow = this.standing ?? (move === Move.Walk && speed < 1 && input.grounded);
-    if (this.held && !input.dead && idleNow && !this.work && this.wMove < 0.05 && this.swapT <= 0) {
-      this.nextInspect -= dt;
-      if (this.nextInspect <= 0) {
-        const ins = INSPECT[this.animal];
-        this.startWork('inspect', buildTrack(ins.keys, this.supportFrac()), ins.seconds);
-        this.nextInspect = 14 + math.random() * 10;
+    if (this.reloadT > 0) {
+      this.reloadT -= dt;
+      const p = 1 - this.reloadT / this.reloadLen;
+      const env = math.sin(math.clamp(p, 0, 1) * math.pi);
+      for (const side of [-1, 1]) {
+        const pre = side < 0 ? 'Left' : 'Right';
+        // Both arms come in to the chest and fiddle.
+        add(`${pre}Arm` as BoneName, rx(env * (0.9 + math.sin(p * 22) * 0.15)).mul(ry(-side * env * 0.5)));
+        add(`${pre}ForeArm` as BoneName, ry(-side * env * 0.6));
       }
-    } else if (!idleNow || input.dead) {
-      this.nextInspect = math.max(this.nextInspect, 6 + math.random() * 4);
-      this.stopWork('inspect');
-    }
-    if (input.dead) this.stopWork();
-    this.frameWork = this.stepWork(dt);
-    if (this.frameWork && this.frameWork.look > 0.001) {
-      const look = this.frameWork.look;
-      const R = this.right;
-      add('neck', ry(-R * look * 0.35));
-      add('Head', ry(-R * look * 0.3));
-      add('Spine01', rx(-look * 0.08));
+      add('Head', rx(-env * 0.35));
     }
 
     if (this.cheerT > 0) {
@@ -1472,15 +1341,12 @@ export class AnimalRig {
 
     // The weapon's frame: the chest's turn, the rest of the aim pitch, the style's angle, then
     // a half turn so the barrel (+Z in the model) points forward (-Z).
-    // The swap eases in and out (a smoothstep over a half sine): the old sine started and stopped
-    // at full speed, a visible jolt on each end of the holster.
-    const swap = this.swapT > 0 ? math.sin(smooth(1 - this.swapT / 0.45) * math.pi) : 0;
-    const hw = this.frameWork;
-    const g = hw ? hw.gun : [0, 0, 0, 0, 0, 0];
+    const swap = this.swapT > 0 ? math.sin((1 - this.swapT / 0.45) * math.pi) : 0;
+    const reload = this.reloadT > 0 ? math.sin(math.clamp(1 - this.reloadT / this.reloadLen, 0, 1) * math.pi) : 0;
     const turn = chest.Rotation
-      .mul(rx(this.aimPitch * 0.6 + rec * 0.02 - swap * 0.9))
+      .mul(rx(this.aimPitch * 0.6 + rec * 0.02 - swap * 0.9 + reload * 0.35))
       .mul(rifle ? (this.viewmodel ? ry(R * 0.2) : ry(R * 0.55).mul(rx(-0.1))) : I)
-      .mul(hw ? rx(g[3]).mul(ry(R * g[4])).mul(rz(R * g[5])) : I)
+      .mul(rz(R * reload * 0.6))
       .mul(ry(math.pi));
     const mid = right.sh.add(left.sh).div(2);
     const reach = (right.a + right.b + left.a + left.b) / 2;
@@ -1498,25 +1364,16 @@ export class AnimalRig {
       : rifle
         ? new Vector3(R * half * HOLD_SIDE.rifle, -reach * HOLD_DROP.rifle, ahead - reach * HOLD_OUT.rifle)
         : new Vector3(R * half * HOLD_SIDE.pistol, -reach * HOLD_DROP.pistol, ahead - reach * HOLD_OUT.pistol);
-    const workAt = hw ? new Vector3(R * g[0], g[1], g[2]).mul(reach) : Vector3.zero;
-    let at = mid
-      .add(chest.Rotation.mul(startAt))
-      .add(chest.Rotation.mul(new Vector3(0, -swap * reach * 0.3, rec * 0.03).add(workAt)));
+    let at = mid.add(chest.Rotation.mul(startAt)).add(chest.Rotation.mul(new Vector3(0, -swap * reach * 0.3, rec * 0.03)));
     let W = new CFrame(at).mul(turn).mul(new CFrame(held.grip.mul(-1)));
-    // The support hand: on its usual hold, or wherever the hand work has it (a point on the
-    // weapon, or a pouch on the body: then `on` falls to 0 and it lets go of the weapon).
-    const supportAt = hw ? new Vector3(hw.hand[0], hw.hand[1], hw.hand[2]).mul(held.length) : held.support;
-    const on = hw ? hw.on : 1;
-    const bodyAt = hw
-      ? mid.add(chest.Rotation.mul(new Vector3(R * hw.body[0] * reach, hw.body[1] * reach, ahead + hw.body[2] * reach)))
-      : mid;
     // Pull the weapon toward any shoulder that can't reach its hold.
+    const supportAt = held.support.Lerp(new Vector3(held.grip.X, held.length * 0.15, 0), reload);
     for (let k = 0; k < 6; k++) {
       let shift = Vector3.zero;
-      for (const [side, point, weight] of [[right, held.grip, 1], [left, supportAt, on]] as const) {
+      for (const [side, point] of [[right, held.grip], [left, supportAt]] as const) {
         const target = W.mul(point);
         const off = target.sub(side.sh);
-        const over = (off.Magnitude - (side.a + side.b) * 0.96) * weight;
+        const over = off.Magnitude - (side.a + side.b) * 0.96;
         if (over > 0) shift = shift.sub(off.Unit.mul(over));
       }
       if (shift.Magnitude < 1e-3) break;
@@ -1532,7 +1389,7 @@ export class AnimalRig {
     const fwd = new Vector3(0, 0, -1);
     for (const pre of ['Right', 'Left'] as const) {
       const side = pre === 'Right' ? 1 : -1;
-      const target = pre === 'Right' ? W.mul(held.grip) : on >= 0.999 ? W.mul(supportAt) : bodyAt.Lerp(W.mul(supportAt), on);
+      const target = pre === 'Right' ? W.mul(held.grip) : W.mul(supportAt);
       const limb = pre === 'Right' ? right : left;
       const up = rot.get(`${pre}Shoulder` as BoneName);
       const restSh = this.restPos.get(`${pre}Arm` as BoneName)!;
@@ -1575,18 +1432,6 @@ export class AnimalRig {
 
     // Keep the weapon in the right hand, wherever the arms are now.
     const final = this.solve();
-    // Ammunition in the support hand: a little past the hand, along the forearm.
-    this.ammo = undefined;
-    if (hw && hw.ammo) {
-      const lh = final.pos.get('LeftHand');
-      const lf = final.pos.get('LeftForeArm');
-      const lr = final.rot.get('LeftHand');
-      if (lh && lf && lr) {
-        const along = lh.sub(lf);
-        const out = along.Magnitude > 1e-4 ? along.Unit : new Vector3(0, -1, 0);
-        this.ammo = new CFrame(lh.add(out.mul(left.b * 0.35))).mul(lr.Rotation);
-      }
-    }
     const handRot = final.rot.get('RightHand');
     const handPos = final.pos.get('RightHand');
     if (!handRot || !handPos) {

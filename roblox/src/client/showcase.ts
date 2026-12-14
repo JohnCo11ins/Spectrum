@@ -4,7 +4,7 @@ import { AnimalRig, Move, yawOf } from 'shared/rig';
 import { JetFx } from './jetfx';
 import { EyeLids } from './eyes';
 import { HeldProp } from './held';
-import { WEAPONS, WEAPON_IDS, type WeaponId } from 'shared/weapons';
+import type { WeaponId } from 'shared/weapons';
 
 /**
  * The animation test room (Studio only): press T (or F7) in a play test and the Chicken, Pig and Cow
@@ -79,18 +79,9 @@ const PROGRAM: Step[] = [
     },
   },
   { name: 'Corn Popper: aim up and down', seconds: 4, weapon: 'CornPopper', tick: (_rig, t) => ({ pitch: math.sin(t * 1.6) * 1.1 }) },
+  { name: 'Corn Popper: reload', seconds: 2.6, weapon: 'CornPopper', start: (rig) => rig.reload(2.4) },
   { name: 'Weapon switch back', seconds: 1.5, start: (rig) => rig.swap() },
-  { name: 'Inspect (each hero its own)', seconds: 3.8, tick: (rig, t, dt) => void (t >= 0.3 && t - dt < 0.3 && rig.inspect()) },
-  // Every weapon's own reload, with the hero's flourish at the end of the longer ones. They
-  // start a moment in, once the weapon has come up.
-  ...WEAPON_IDS.map(
-    (id): Step => ({
-      name: `${WEAPONS[id].displayName}: reload`,
-      seconds: WEAPONS[id].reloadSeconds + 0.9,
-      weapon: id,
-      tick: (rig, t, dt) => void (t >= 0.4 && t - dt < 0.4 && rig.reload(WEAPONS[id].reloadSeconds)),
-    }),
-  ),
+  { name: 'Reload', seconds: 2.2, start: (rig) => rig.reload(1.8) },
   { name: 'Hit from the front', seconds: 1.5, start: (rig) => rig.hit(new Vector3(0, 0, -1), true) },
   { name: 'Hit from the side', seconds: 1.5, start: (rig) => rig.hit(new Vector3(1, 0, 0), true) },
   {

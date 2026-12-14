@@ -186,50 +186,18 @@ export type WeaponSkinId =
   | 'ws_classic' | 'ws_mossy' | 'ws_tractor' | 'ws_candy' | 'ws_midnight'
   | 'ws_frost' | 'ws_bubblegum' | 'ws_lava' | 'ws_royal' | 'ws_golden';
 
-/**
- * Each skin's look. `paint` is the colour of the weapon's painted shell (none: the weapon's own,
- * WEAPON_PAINT), on models whose colour map marks the shell in alpha (TintMask, made by
- * art/roblox/retexture.py), so wood, brass and the ammunition keep their colours. `tint` is the
- * older look for models without that mask: a tint over the whole texture. `shine` adds a glint.
- */
-export const WEAPON_SKINS: Record<
-  WeaponSkinId,
-  { tint: readonly [number, number, number]; paint?: readonly [number, number, number]; shine?: boolean }
-> = {
+/** Each skin's tint over the paint, and whether it shines (metal sheen and a glint). */
+export const WEAPON_SKINS: Record<WeaponSkinId, { tint: readonly [number, number, number]; shine?: boolean }> = {
   ws_classic: { tint: [255, 255, 255] },
-  ws_mossy: { tint: [170, 210, 140], paint: [116, 150, 78] },
-  ws_tractor: { tint: [120, 200, 110], paint: [58, 150, 52] },
-  ws_candy: { tint: [255, 175, 150], paint: [255, 152, 48] },
-  ws_midnight: { tint: [130, 140, 190], paint: [44, 56, 118] },
-  ws_frost: { tint: [170, 225, 255], paint: [176, 224, 255] },
-  ws_bubblegum: { tint: [255, 150, 210], paint: [255, 128, 196] },
-  ws_lava: { tint: [255, 110, 60], paint: [255, 84, 24], shine: true },
-  ws_royal: { tint: [190, 120, 255], paint: [126, 64, 200], shine: true },
-  ws_golden: { tint: [255, 214, 110], paint: [240, 186, 52], shine: true },
-};
-
-/**
- * Each model's own shell colour, for the plain look on masked models (printed by
- * art/roblox/retexture.py; the colour map holds the shell's shading in grey under the mask).
- */
-export const WEAPON_PAINT: Record<WeaponArtId, readonly [number, number, number]> = {
-  BigThump: [101, 207, 235],
-  Bouncer: [255, 122, 11],
-  Buzzline: [251, 21, 28],
-  Grinder: [255, 15, 15],
-  Longshot: [249, 108, 80],
-  PatchBeam: [173, 255, 217],
-  Pip: [203, 137, 77],
-  Ringer: [235, 20, 13],
-  Seeker: [220, 111, 10],
-  Sizzler: [255, 16, 12],
-  Zapper: [249, 174, 62],
-};
-
-/** Shell colours for weapons that borrow another's model (masked models; see WEAPON_TINT). */
-export const WEAPON_OWN_PAINT: Partial<Record<WeaponId, readonly [number, number, number]>> = {
-  // The Haybaler: the pumpkin gun's model with a gourd-green shell.
-  Haybaler: [150, 196, 70],
+  ws_mossy: { tint: [170, 210, 140] },
+  ws_tractor: { tint: [120, 200, 110] },
+  ws_candy: { tint: [255, 175, 150] },
+  ws_midnight: { tint: [130, 140, 190] },
+  ws_frost: { tint: [170, 225, 255] },
+  ws_bubblegum: { tint: [255, 150, 210] },
+  ws_lava: { tint: [255, 110, 60], shine: true },
+  ws_royal: { tint: [190, 120, 255], shine: true },
+  ws_golden: { tint: [255, 214, 110], shine: true },
 };
 
 export interface WeaponDef {

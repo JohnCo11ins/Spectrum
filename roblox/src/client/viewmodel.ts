@@ -140,12 +140,6 @@ export class ViewModel {
     this.rig = new AnimalRig(animal, mesh, new CFrame(), 0);
     this.rig.viewmodel = true;
     this.held = new HeldProp(model, this.rig, Players.LocalPlayer);
-    // The framing changes with the weapon when it really changes hands (halfway through the swap),
-    // so the old weapon doesn't jump to the new one's spot first.
-    this.held.beforeSwitch = (id) => {
-      this.view = WEAPON_HOLD[WEAPON_ART[id]]?.style === 'rifle' ? VIEW.rifle : VIEW.pistol;
-      this.rig.propScale = this.view.scale;
-    };
     this.source = source;
     this.animal = animal;
   }
@@ -185,6 +179,8 @@ export class ViewModel {
   private view = VIEW.pistol;
   private readonly feel = new ViewFeel();
   setWeapon(id: WeaponId): void {
+    this.view = WEAPON_HOLD[WEAPON_ART[id]]?.style === 'rifle' ? VIEW.rifle : VIEW.pistol;
+    this.rig.propScale = this.view.scale;
     this.held.set(id);
   }
 
@@ -201,9 +197,6 @@ export class ViewModel {
     // Standing still, too: the walk cycle belongs to the body others see. The copy is drawn at a
     // third of the size, so its legs would step three times as fast and shake the weapon; the
     // view's own gentle bob (ViewFeel) shows the walking instead.
-    // Inspects wait for the player to really stand still (the copy always stands).
-    const flat = new Vector3(input.velocity.X, 0, input.velocity.Z).Magnitude;
-    this.rig.standing = flat < 1 && input.grounded && !moveStatus.thrusting;
     this.rig.step({
       ...input,
       velocity: Vector3.zero,
