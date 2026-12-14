@@ -29,7 +29,7 @@ export interface ModeDef {
   scoreLimit: number;
   /**
    * Seconds before the match ends on time. Kept short for Roblox sessions (UX audit G1, G2):
-   * about 10 minutes for a royale (the twister has closed by 6), 8 for pen fights and brawls.
+   * about 10 minutes for a royale (the twister has closed by 4.5), 8 for pen fights and brawls.
    */
   timeLimit: number;
   /** Seconds to respawn after a knockout; -1 means no respawn (eliminated). */

@@ -111,6 +111,14 @@ const MAX_PATHS = 4;
 let pathsRunning = 0;
 
 const UP = new Vector3(0, 1, 0);
+/** Seconds of calm at the start of a royale, for looting, before the AI build up to fighting. */
+const CALM_SECONDS = 45;
+/** Seconds from the calm to all-out fighting (the twister has closed in by about 4.5 minutes). */
+const BUILD_UP_SECONDS = 220;
+/** In the calm, how close an enemy must be to start a fight. */
+const LOOT_CLOSE = 18;
+/** Extra seconds between bursts at the calm start, easing off over the build-up. */
+const BUILD_UP_PAUSE = 1.6;
 
 function flat(v: Vector3): Vector3 {
   return new Vector3(v.X, 0, v.Z);
@@ -554,9 +562,12 @@ export class Brain {
       const coming = zone.closing ? this.world.zoneNext() : undefined;
       const cx = coming?.x ?? zone.x;
       const cz = coming?.z ?? zone.z;
-      const r = (coming?.radius ?? zone.radius) * 0.5;
-      const a = math.random() * math.pi * 2;
-      this.setGoal(this.spot(cx + math.cos(a) * r * math.random(), cz + math.sin(a) * r * math.random()), 12, true);
+      // Just inside, on their own side of it: in QA, all heading for the middle packed the whole
+      // farm into one spot as the twister closed, and most were knocked out within 15 seconds.
+      const r = (coming?.radius ?? zone.radius) * (0.55 + math.random() * 0.25);
+      const out = new Vector2(me.X - cx, me.Z - cz);
+      const a = (out.Magnitude > 1 ? math.atan2(out.Y, out.X) : math.random() * math.pi * 2) + (math.random() - 0.5) * 0.6;
+      this.setGoal(this.spot(cx + math.cos(a) * r, cz + math.sin(a) * r), 12, true);
       return;
     }
 
@@ -647,8 +658,8 @@ export class Brain {
       }
     }
 
-    // Battle royale: the first minute or so is for looting, not hunting.
-    const looting = mode.objective === 'survival' && now - this.born < 90;
+    // Battle royale: the start is for looting, not hunting (see buildUp).
+    const looting = this.looting(now);
     if (mode.objective === 'survival') {
       // Supply drops and weapon crates are worth a detour.
       const crate = this.nearestLoot(me, this.target ? 40 : looting ? 260 : 110, (kind) => kind === 'crate' || kind === 'drop');
@@ -659,12 +670,14 @@ export class Brain {
     }
 
     // Otherwise: after the last enemy seen, or toward the nearest one (they can be heard).
-    if (this.target && this.lastSeen && !this.healing) {
+    // While looting, only after someone who started it (else one shot pulled in the whole farm).
+    if (this.target && this.lastSeen && !this.healing && (!looting || this.hitRecently(now))) {
       this.setGoal(this.lastSeen, 8);
       return;
     }
     // Battle royale is about outlasting: they fight what they meet rather than hunt it down.
-    const hunt = this.nearestEnemy(me, looting ? 0 : mode.objective === 'survival' ? 90 : 900);
+    const ramp = this.buildUp(now);
+    const hunt = this.nearestEnemy(me, mode.objective === 'survival' ? (ramp < 0.4 ? 0 : 90 * ramp) : 900);
     if (hunt && this.safe(hunt.X, hunt.Z, 0.95)) {
       // Each comes at it from its own side (launch phase 5, item 68): a pack heading for one
       // enemy fans out to flank instead of all piling onto the same spot.
@@ -690,6 +703,26 @@ export class Brain {
       this.wanderUntil = now + 14 + math.random() * 12;
     }
     this.setGoal(this.wander, 8);
+  }
+
+  /**
+   * How far into a royale's build-up, 0 to 1: from a calm start for looting to all-out fighting
+   * once the twister has closed in. In QA, AI fighting from the first minute ended royales in
+   * 2 or 3 minutes, before the twister mattered; and holding them back then letting go all at
+   * once knocked out most of the farm in 15 seconds. So the ramp is gradual. 1 in other modes.
+   */
+  private buildUp(now: number): number {
+    if (this.world.mode().objective !== 'survival') return 1;
+    return math.clamp((now - this.born - CALM_SECONDS) / BUILD_UP_SECONDS, 0, 1);
+  }
+
+  private looting(now: number): boolean {
+    return this.buildUp(now) < 0.5;
+  }
+
+  private hitRecently(now: number): boolean {
+    const at = this.ai.GetAttribute('LastAttackedAt');
+    return typeIs(at, 'number') && now - at < 6;
   }
 
   /**
@@ -1070,9 +1103,15 @@ export class Brain {
     // still dropping from the crop-duster, eyes on the landing, not on fighting.
     if (d > sk.reach * this.k() && this.weapon !== 'PeaRailgun') return;
     if (this.root.AssemblyLinearVelocity.Y < -40 && !this.grounded()) return;
-    // Battle royale's first minute is for looting: only fight back or up close.
+    // Battle royale builds up (see buildUp): early on, only fight back or up close.
     const attacked = this.ai.GetAttribute('LastAttacker') === target!.UserId;
-    if (this.world.mode().objective === 'survival' && now - this.born < 90 && d > 30 && !attacked) return;
+    const ramp = this.buildUp(now);
+    // Fighting back reaches twice as far, but not across the farm (a shot from afar would set
+    // off a chain of fights).
+    const engage = LOOT_CLOSE + (hi * 1.4 - LOOT_CLOSE) * ramp;
+    if (ramp < 1 && d > engage * (attacked ? 2 : 1)) return;
+    // Running from the twister early on: eyes on the circle, not on picking fights.
+    if (ramp < 0.6 && this.urgent && !attacked && this.world.mode().objective === 'survival') return;
     // Homing turnips find their own way: only worth it when close enough to see where they land.
     if (this.weapon === 'TurnipSeeker' && d > sk.reach * 0.8 && !attacked) return;
     if (def.splashRadius > 0 && d < def.splashRadius * 0.7) return; // would catch itself
@@ -1081,7 +1120,7 @@ export class Brain {
     if (this.burstUntil === 0) this.burstUntil = now + 0.5 + math.random() * 0.9;
     if (now > this.burstUntil) {
       this.burstUntil = 0;
-      this.pauseUntil = now + 0.25 + math.random() * 0.5 * (sk.pause * 3);
+      this.pauseUntil = now + 0.25 + math.random() * 0.5 * (sk.pause * 3) + (1 - ramp) * BUILD_UP_PAUSE;
       return;
     }
     this.world.combat.fire(this.ai, this.weapon, origin, this.aim);

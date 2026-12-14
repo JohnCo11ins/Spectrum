@@ -12,14 +12,16 @@ import { eachFighter, everyone } from 'shared/roster';
  * Last Hen Standing (plan 10.01 to 10.05):
  * - a yellow crop-duster biplane crosses the farm at the start (everyone leaps out of it) and
  *   again with each supply drop,
- * - animals falling from it open parachutes sewn from feed sacks, which slow the fall,
+ * - the leap from it is a skydive at a steady speed, steered toward a landing spot (everyone has
+ *   a jetpack, so no parachute),
  * - the twister is a real tornado on the horizon, tearing up fence boards and hay as it goes,
  * - loot glows in its tier's colour and bobs; supply drops send up a red smoke flare where they
  *   will land,
  * - the final circle brings a deep sting and a darker, colder sky.
  */
 const player = Players.LocalPlayer;
-const CHUTE_FALL = 24;
+/** Top falling speed in the drop from the crop-duster, studs a second. */
+const SKYDIVE_FALL = 55;
 const tierColor = (t: number) => {
   const [r, g, b] = TIER_RGB[math.clamp(t, 0, 3)];
   return Color3.fromRGB(r, g, b);
@@ -118,53 +120,6 @@ function placePlane(p: Plane, cf: CFrame, spin: number): void {
     c.CFrame = c.GetAttribute('Spin') === true
       ? cf.mul(new CFrame(0, 0, -12.3)).mul(CFrame.Angles(0, 0, spin)).mul(new CFrame(0, 0, 12.3)).mul(off)
       : cf.mul(off);
-  }
-}
-
-// ---------------------------------------------------------------- sack parachutes
-
-interface Chute {
-  model: Model;
-  canopy: Part;
-  open: boolean;
-  amount: number;
-}
-
-function buildChute(): Chute {
-  const model = new Instance('Model');
-  model.Name = 'SackChute';
-  const canopy = deco(model, new Vector3(9, 3.2, 9), Color3.fromRGB(196, 164, 112), Enum.Material.Fabric);
-  const mesh = new Instance('SpecialMesh');
-  mesh.MeshType = Enum.MeshType.Sphere;
-  mesh.Parent = canopy;
-  canopy.SetAttribute('Offset', new CFrame(0, 9, 0));
-  // Sewn patches and a stencilled band, like the feed sacks.
-  const patch = deco(model, new Vector3(2.2, 0.3, 2.2), Color3.fromRGB(150, 118, 76), Enum.Material.Fabric);
-  patch.SetAttribute('Offset', new CFrame(1.5, 10.5, 0.6).mul(CFrame.Angles(0, 0, -0.25)));
-  const band = deco(model, new Vector3(9.05, 0.5, 9.05), Color3.fromRGB(210, 60, 50), Enum.Material.Fabric);
-  band.SetAttribute('Offset', new CFrame(0, 8.6, 0));
-  const bandMesh = mesh.Clone();
-  bandMesh.Scale = new Vector3(1, 0.2, 1);
-  bandMesh.Parent = band;
-  for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-    const from = new Vector3(x * 0.9, 1, z * 0.9);
-    const to = new Vector3(x * 3.6, 8, z * 3.6);
-    const rope = deco(model, new Vector3(0.1, 0.1, to.sub(from).Magnitude), Color3.fromRGB(235, 225, 200));
-    rope.SetAttribute('Offset', CFrame.lookAt(from.add(to).div(2), to));
-  }
-  model.Parent = Workspace;
-  return { model, canopy, open: false, amount: 0 };
-}
-
-function placeChute(c: Chute, root: BasePart, sway: number): void {
-  const base = new CFrame(root.Position).mul(CFrame.Angles(math.sin(sway) * 0.08, root.CFrame.ToEulerAnglesYXZ()[1], math.cos(sway * 0.8) * 0.08));
-  // Opening: the canopy grows out of the pack.
-  const k = c.amount;
-  for (const p of c.model.GetChildren()) {
-    if (!p.IsA('BasePart')) continue;
-    const off = p.GetAttribute('Offset') as CFrame;
-    p.CFrame = base.mul(new CFrame(off.Position.mul(0.3 + 0.7 * k))).mul(off.Rotation);
-    p.LocalTransparencyModifier = 1 - k;
   }
 }
 
@@ -297,7 +252,6 @@ function dressLoot(model: Model, all: Map<Model, LootFx>, tries = 0): void {
 export function startRoyale(): void {
   let plane: Plane | undefined;
   let tornado: Tornado | undefined;
-  const chutes = new Map<Model, Chute>();
   const spawnedAt = new Map<Model, number>();
   const loot = new Map<Model, LootFx>();
   let clock = 0;
@@ -350,38 +304,16 @@ export function startRoyale(): void {
       plane = undefined;
     }
 
-    // ---- sack parachutes
-    for (const p of everyone()) {
-      const c = p.Character;
-      const root = c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-      const hum = c?.FindFirstChildOfClass('Humanoid');
-      if (!c || !root || !hum) continue;
-      let chute = chutes.get(c);
-      const v = root.AssemblyLinearVelocity;
-      const height = root.Position.Y - ground(root.Position.X, root.Position.Z);
-      const fresh = os.clock() - (spawnedAt.get(c) ?? 0) < 30;
-      // Opens after a moment of free fall on the way down from the plane, closes near the ground.
-      const want = royale && fresh && hum.Health > 0 && height > 7 && (chute?.open || (height > 25 && v.Y < -18 && os.clock() - (spawnedAt.get(c) ?? 0) > 0.8));
-      if (want && !chute) {
-        chute = buildChute();
-        chutes.set(c, chute);
-      }
-      if (!chute) continue;
-      chute.open = want;
-      chute.amount = math.clamp(chute.amount + (want ? dt * 2.5 : -dt * 4), 0, 1);
-      placeChute(chute, root, clock * 1.3 + p.UserId);
-      if (p === player && want && !moveStatus.thrusting && v.Y < -CHUTE_FALL)
-        root.AssemblyLinearVelocity = new Vector3(v.X, -CHUTE_FALL, v.Z);
-      if (!want && chute.amount <= 0) {
-        chute.model.Destroy();
-        chutes.delete(c);
-      }
+    // ---- the skydive from the crop-duster: everyone has a jetpack, so no parachute, but the
+    // fall is held to a skydiver's speed so there's time to pick a landing spot.
+    const me = player.Character;
+    const myRoot = me?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    if (royale && me && myRoot && os.clock() - (spawnedAt.get(me) ?? 0) < 30) {
+      const v = myRoot.AssemblyLinearVelocity;
+      const height = myRoot.Position.Y - ground(myRoot.Position.X, myRoot.Position.Z);
+      if (height > 12 && !moveStatus.thrusting && v.Y < -SKYDIVE_FALL)
+        myRoot.AssemblyLinearVelocity = new Vector3(v.X, -SKYDIVE_FALL, v.Z);
     }
-    for (const [c, chute] of chutes)
-      if (!c.Parent) {
-        chute.model.Destroy();
-        chutes.delete(c);
-      }
 
     // ---- tornado on the twister's edge
     const zr = state.GetAttribute('zoneR');
