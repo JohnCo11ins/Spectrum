@@ -380,7 +380,15 @@ export class News {
     const icon = glyphIcon(glyph, 44, t, color);
     icon.Position = UDim2.fromOffset(22, 5);
     setSurround(icon, PILL);
-    title(t, { Text: text, Position: UDim2.fromOffset(74, 8), Size: new UDim2(1, -90, 1, -16), TextColor3: color === C.cream ? C.light : color.Lerp(C.light, 0.15), TextStrokeTransparency: 0.4 });
+    // Light letters with a firm dark edge, the colour on the bar, icon and rim: blue words on the
+    // dark plate over a blue sky couldn't be read (playtest #185).
+    title(t, { Text: text, Position: UDim2.fromOffset(74, 8), Size: new UDim2(1, -90, 1, -16), TextColor3: C.light, TextStrokeTransparency: 0.1 });
+    const rim = t.FindFirstChild('Rim') as UIStroke | undefined;
+    if (rim && color !== C.cream) {
+      rim.Color = color;
+      rim.Thickness = 2.5;
+      rim.Transparency = 0;
+    }
     popIn(t);
     task.delay(MOTION.HOLD, () => {
       this.fadeOut(t, 0);

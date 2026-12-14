@@ -200,7 +200,8 @@ function onPanel(inst: Instance | undefined): boolean {
  */
 export function title(parent: Instance, props: Props<TextLabel>): TextLabel {
   const label = make('TextLabel', {
-    BackgroundTransparency: 1, Font: DISPLAY, TextColor3: C.light, TextStrokeColor3: C.dark,
+    // Text: '' first, so a label filled in later never shows Roblox's own "Label" (playtest #13).
+    Text: '', BackgroundTransparency: 1, Font: DISPLAY, TextColor3: C.light, TextStrokeColor3: C.dark,
     TextStrokeTransparency: 0.35, TextScaled: true, ...props,
   }, parent);
   if (props.TextStrokeTransparency === undefined && onPanel(parent)) label.TextStrokeTransparency = 1;
@@ -214,7 +215,7 @@ export function title(parent: Instance, props: Props<TextLabel>): TextLabel {
  */
 export function body(parent: Instance, props: Props<TextLabel>): TextLabel {
   const label = make('TextLabel', {
-    BackgroundTransparency: 1, Font: BODY, TextColor3: C.light, TextScaled: true, TextWrapped: true, ...props,
+    Text: '', BackgroundTransparency: 1, Font: BODY, TextColor3: C.light, TextScaled: true, TextWrapped: true, ...props,
   }, parent);
   if (props.Font === undefined) label.FontFace = BODY_FACE;
   return label;

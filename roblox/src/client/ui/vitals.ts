@@ -162,7 +162,7 @@ export class Vitals {
     }
     // The number on its own: the ring and face already say it's health (UI audit D12).
     const x = SOCKET + 10;
-    this.hpText = title(this.root, { Position: UDim2.fromOffset(x, 34), Size: UDim2.fromOffset(104, 52), TextXAlignment: Enum.TextXAlignment.Left, Text: '100' });
+    this.hpText = title(this.root, { Position: UDim2.fromOffset(x, 34), Size: UDim2.fromOffset(104, 52), TextXAlignment: Enum.TextXAlignment.Left });
     this.hpScale = make('UIScale', {}, this.hpText);
     // Healing: a green pill over the number, plain to see (UI audit D14).
     this.healMark = make('Frame', { BackgroundColor3: C.good, BorderSizePixel: 0, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(0, 24), AutomaticSize: Enum.AutomaticSize.X, Visible: false }, this.root);
@@ -254,6 +254,16 @@ export class Vitals {
     }
     // No number (most players can't read "44"): the ring fills, with a speed mark in the middle (UI audit D18).
     drawIcon(this.speedo, 'slide', 34, C.light);
+  }
+
+  /**
+   * Shown only for a live animal of your own: not while the farm loads (it read "Label" and a
+   * red 100, playtest #13 and #14) and not while knocked out, where it sat under the spectate
+   * bar's buttons (#113).
+   */
+  show(on: boolean): void {
+    this.root.Visible = on;
+    this.ammoRoot.Visible = on;
   }
 
   step(ctx: HudContext): void {

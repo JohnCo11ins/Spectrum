@@ -112,7 +112,10 @@ export class ScoreBar {
     this.carryTip.BackgroundColor3 = C.light;
     this.carryTip.BackgroundTransparency = 0.25;
     corner(this.carryTip, 10);
-    this.place = title(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 200), Size: UDim2.fromOffset(500, 56), TextColor3: C.hay, Visible: false });
+    // On its own dark pill and above the markers, which were drawn over the number (playtest #114).
+    this.place = title(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 200), Size: UDim2.fromOffset(520, 60), TextColor3: C.hay, Visible: false, BackgroundColor3: C.dark, BackgroundTransparency: 0.2, ZIndex: 30 });
+    corner(this.place, 14);
+    make('UIPadding', { PaddingTop: new UDim(0, 8), PaddingBottom: new UDim(0, 8) }, this.place);
   }
 
   step(ctx: HudContext): void {

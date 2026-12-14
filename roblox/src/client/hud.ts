@@ -1,4 +1,4 @@
-import { Players, RunService, StarterGui, UserInputService } from '@rbxts/services';
+import { Players, RunService, StarterGui, UserInputService, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { matchState } from 'shared/net';
 import { actionDown, cursorStatus, inputGate, keyLabel, onAction } from './binds';
@@ -16,7 +16,8 @@ import { News } from './ui/news';
 import { startSaveNote } from './ui/savenote';
 import { Coach } from './ui/coach';
 import { Picker } from './ui/picker';
-import { C, guiOf, screen, title, LAYER } from './ui/style';
+import { C, guiOf, make, screen, title, LAYER } from './ui/style';
+import { lineupStatus } from './ui/lineup';
 import { Compass, Markers, ScoreBar } from './ui/top';
 import { startTouch } from './ui/touch';
 import { startPadNav } from './ui/padnav';
@@ -85,6 +86,22 @@ export function startHud(): void {
   let wasAlive = false;
   const hint = title(canvas, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -150), Size: UDim2.fromOffset(720, 24), Visible: false, TextColor3: C.cream });
 
+  // The loading veil (playtest #13, #39): while the farm is built and the ground streams in
+  // round you, a dark wash under the HUD covers the grey void, with "Building the farm..." on it.
+  const veilGui = make('ScreenGui', { Name: 'CluckstormVeil', ResetOnSpawn: false, IgnoreGuiInset: true, ScreenInsets: Enum.ScreenInsets.None, DisplayOrder: LAYER.hud - 1 }, gui.Parent);
+  const veil = make('Frame', { BackgroundColor3: C.dark, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1 }, veilGui);
+  const groundRay = new RaycastParams();
+  groundRay.FilterType = Enum.RaycastFilterType.Include;
+  groundRay.FilterDescendantsInstances = [Workspace.Terrain];
+  let builtAt = 0;
+  let wasBuilding = false;
+  /** The ground under you has streamed in (or it has been long enough to stop waiting). */
+  const grounded = (root: BasePart | undefined): boolean => {
+    if (os.clock() - builtAt > 4) return true;
+    if (!root) return false;
+    return Workspace.Raycast(root.Position.add(new Vector3(0, 4, 0)), new Vector3(0, -300, 0), groundRay) !== undefined;
+  };
+
   let pickerOpen = false;
   let lastPhase: unknown;
   // Mid-fight the full-screen picker would blind you (UX audit M1): it waits until you're knocked
@@ -149,9 +166,19 @@ export function startHud(): void {
     pickerShown = pickerUp;
 
     const ending = endScreen.step(ctx);
+    const building = typeIs(state.GetAttribute('building'), 'string');
+    if (wasBuilding && !building) builtAt = os.clock();
+    wasBuilding = building;
+    const loading = building || (os.clock() - builtAt < 4 && !grounded(ctx.root));
+    // The match HUD only once there is a match to show and an animal of your own in it.
+    const ready = !loading && ctx.mode !== undefined && ctx.character?.GetAttribute('Animal') !== undefined;
+    lineupStatus.hidden = pickerUp;
     // Photo mode (ui/photo.ts) sets the input gate and wants a clear screen.
     gui.Enabled = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked;
-    topGui.Enabled = gui.Enabled;
+    topGui.Enabled = gui.Enabled && ready;
+    const veilOn = loading && gui.Enabled;
+    veil.BackgroundTransparency = math.clamp(veil.BackgroundTransparency + (veilOn ? -dt * 4 : dt * 2), 0.05, 1);
+    vitals.show(ready && ctx.alive);
     if (gui.Enabled) {
       vitals.step(ctx);
       scoreBar.step(ctx);
@@ -177,8 +204,9 @@ export function startHud(): void {
     }
     else if (phase === 'countdown') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
     // The next farm going up (UX audit E16): everyone is held still for a moment, so say why.
-    const building = state.GetAttribute('building');
-    if (typeIs(building, 'string')) msg = `Building the farm for ${building}...`;
+    const buildName = state.GetAttribute('building');
+    if (typeIs(buildName, 'string')) msg = `Building the farm for ${buildName}...`;
+    else if (loading && phase !== 'waiting') msg = 'Loading the farm...';
     const going = phase === 'live' && os.clock() < goUntil;
     if (going) msg = 'GO!';
     big.Text = msg;
