@@ -43,8 +43,8 @@ import { clearBases, dressBases } from '../world/bases';
 import { allow } from './limits';
 import { BIG_MODES, avoidBigModes } from 'shared/onboarding';
 import { funnelStep } from './funnel';
-import { friendTeam } from './social';
-import { captured } from './events';
+import { friendTeam, friendsHere } from './social';
+import { captured, leavingMatch } from './events';
 import { PLAYLISTS, isPlaylistId, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
@@ -55,7 +55,9 @@ import { PLAYLISTS, isPlaylistId, shortened, tally, winningPlaylist, type Playli
 
 /** How far under the ground surface an animal must be before it is put back on top. */
 const UNDERGROUND = 20;
-const END_SCREEN_SECONDS = 9;
+// Long enough to read your match, XP and challenges and choose what's next (UX audit E1). It's
+// cut short once everyone has pressed PLAY AGAIN.
+const END_SCREEN_SECONDS = 20;
 const STATE_HZ = 10;
 const BR_DROP_HEIGHT = 260;
 /** The crop-duster (battle royale): height it flies at and its speed, studs a second. */
@@ -153,10 +155,30 @@ export class Rounds {
       admit: (ai) => this.admit(ai),
       leave: (ai) => this.leaveMatch(ai),
     });
+    // Made now, so lobby menus can listen for a friend's call before anyone presses PLAY.
+    remote('PartyGo');
     remote('Ready').OnServerEvent.Connect((player) => {
       if (!allow(player, 'Ready', 2)) return;
       if (this.match?.phase === 'ended' && player.GetAttribute('InLobby') !== true) this.playAgain(player);
       else this.onReady(player);
+    });
+    // Back to the lobby menu from a match, spectating or the end screen (UX audit K1, K2, E2).
+    remote('ToLobby').OnServerEvent.Connect((player) => {
+      if (!allow(player, 'ToLobby', 1, 2) || player.GetAttribute('InLobby') === true || !this.match) return;
+      leavingMatch(player);
+      this.again.delete(player.UserId);
+      this.leaveMatch(asFighter(player));
+      player.SetAttribute('InLobby', true);
+      player.SetAttribute('Spectating', false);
+      player.SetAttribute('RespawnAt', undefined);
+      const body = player.Character;
+      if (body) {
+        player.Character = undefined;
+        body.Destroy();
+      }
+      // Back on the list for this match (or the next), to spawn when they press PLAY again.
+      if (!this.building) this.admit(asFighter(player));
+      if (this.match.phase === 'ended') this.countAgain();
     });
     remote('Vote').OnServerEvent.Connect((player, playlist) => {
       if (!isPlaylistId(playlist) || !allow(player, 'Vote', 2, 4)) return;
@@ -317,6 +339,13 @@ export class Rounds {
     if (player.GetAttribute('Animal') === undefined) player.SetAttribute('Animal', 'Chicken');
     // New arrivals start in the lobby menu (client/ui/lobby.ts) and spawn once they press play.
     player.SetAttribute('InLobby', true);
+    // Joined through a friend's invite while that friend is already playing: offer to go
+    // straight in with them (once friendships are looked up, which takes a moment).
+    task.delay(6, () => {
+      if (!player.Parent || player.GetAttribute('InLobby') !== true) return;
+      const playing = friendsHere(player.UserId).find((f) => f.GetAttribute('InLobby') !== true);
+      if (playing) remote('PartyGo').FireClient(player, playing.UserId, playing.GetAttribute('Playlist'));
+    });
     // Joining while a farm is going up: the new round lets everyone in once it's built.
     if (this.match && !this.building) {
       // A full match: an AI animal steps aside for a real one.
@@ -332,6 +361,11 @@ export class Rounds {
    */
   private playAgain(player: Player): void {
     this.again.add(player.UserId);
+    this.countAgain();
+  }
+
+  /** How many of the players still in the match have pressed PLAY AGAIN; all of them starts it sooner. */
+  private countAgain(): void {
     const waiting = Players.GetPlayers().filter((p) => p.GetAttribute('InLobby') !== true);
     const ready = waiting.filter((p) => this.again.has(p.UserId)).size();
     this.state.SetAttribute('again', `${ready}/${waiting.size()}`);
@@ -373,6 +407,9 @@ export class Rounds {
     }
     player.SetAttribute('InLobby', false);
     funnelStep(player, 'play');
+    // Friends still in the lobby menu are asked to come along: a party goes in together.
+    for (const f of friendsHere(player.UserId))
+      if (f.GetAttribute('InLobby') === true) remote('PartyGo').FireClient(f, player.UserId, player.GetAttribute('Playlist'));
     const mp = this.match.player(player.UserId);
     const hum = player.Character?.FindFirstChildOfClass('Humanoid');
     if (mp && (this.match.phase !== 'live' || mp.alive) && (!hum || hum.Health <= 0)) this.spawn(asFighter(player));

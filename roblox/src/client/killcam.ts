@@ -4,6 +4,12 @@ import { cheer } from './animals';
 import { setCinematic } from './sky';
 import { everyone, playerById } from 'shared/roster';
 import { isWeaponId, WEAPONS } from 'shared/weapons';
+import { C, button } from './ui/style';
+import { backToLobby } from './ui/menus';
+import { usingPad } from './binds';
+
+/** Spectating with a view that wants the mouse pointer out, for its lobby button (hud.ts reads it). */
+export const spectateStatus = { pointer: false };
 
 /**
  * Kill cam and spectating.
@@ -185,6 +191,12 @@ export function startKillCam(): void {
   hpFill.Parent = hpTrack;
   new Instance('UICorner', hpFill).CornerRadius = new UDim(0, 5);
 
+  // Out for good, or waiting a while: back to the lobby menu rather than watching to the end
+  // (UX audit K2). On a controller the view (back) button does it.
+  const leave = button(band, { Text: 'BACK TO LOBBY', Position: UDim2.fromOffset(24, 16), Size: UDim2.fromOffset(190, 38), Visible: false }, C.secondary);
+  new Instance('UITextSizeConstraint', leave).MaxTextSize = 18;
+  leave.Activated.Connect(() => backToLobby());
+
   let mode: Mode = 'off';
   let session = 0;
   let watching: Player | undefined;
@@ -233,8 +245,16 @@ export function startKillCam(): void {
     gui.Enabled = true;
   };
 
+  /** The line under the name, with how to skip (UX audit K3). */
+  const withSkip = (line: string) => {
+    const skip = UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled ? 'Tap to skip' : usingPad() ? 'A to skip' : 'Space or click to skip';
+    return line !== '' ? `${line}  ·  ${skip}` : skip;
+  };
+
   const stop = () => {
     session++;
+    leave.Visible = false;
+    spectateStatus.pointer = false;
     RunService.UnbindFromRenderStep(BIND);
     gui.Enabled = false;
     watching = undefined;
@@ -336,12 +356,18 @@ export function startKillCam(): void {
   };
 
   const startSpectating = () => {
-    // The match is over: the end screen and victory camera take over, so no spectating.
-    if (state.GetAttribute('phase') === 'ended') return;
+    // The match is over: the end screen and victory camera take over, so no spectating. Nor in
+    // the lobby menu.
+    if (state.GetAttribute('phase') === 'ended' || player.GetAttribute('InLobby') === true) return;
     takeCamera();
     mode = 'spectate';
     watching = undefined;
     spectate(false);
+    // Only when you're out for a while: in modes that respawn you're back in a few seconds.
+    const back = player.GetAttribute('RespawnAt');
+    const wait = typeIs(back, 'number') ? back - Workspace.GetServerTimeNow() : -1;
+    leave.Visible = !(wait > 0 && wait <= 8);
+    leave.Text = usingPad() ? 'BACK TO LOBBY (VIEW)' : 'BACK TO LOBBY';
   };
 
   /** The last moments through the attacker's eyes, then the close-up. */
@@ -349,11 +375,14 @@ export function startKillCam(): void {
     const cam = Workspace.CurrentCamera;
     const theirs = history.get(killer);
     if (!cam || !theirs || theirs.size() < 2) return false;
+    // Coming back too soon to see it through: straight to the close-up instead (UX audit K4).
+    const back = player.GetAttribute('RespawnAt');
+    if (typeIs(back, 'number') && back - Workspace.GetServerTimeNow() < REPLAY_SECONDS + 1.5) return false;
     const mineList = history.get(player) ?? [];
     takeCamera();
     mode = 'replay';
     setCinematic(true);
-    show('REPLAY  ·  KNOCKED OUT BY', killer, how());
+    show('REPLAY  ·  KNOCKED OUT BY', killer, withSkip(how()));
     cam.CameraType = Enum.CameraType.Scriptable;
     const start = died - REPLAY_SECONDS;
     let t = 0;
@@ -383,7 +412,7 @@ export function startKillCam(): void {
     takeCamera();
     mode = 'kill';
     setCinematic(true);
-    show('KNOCKED OUT BY', killer, how());
+    show('KNOCKED OUT BY', killer, withSkip(how()));
     cheer(target);
     // Frame the animal's body (the whole model also holds tall things like the pennant).
     const body = target.FindFirstChild('AnimalPart', true);
@@ -457,7 +486,33 @@ export function startKillCam(): void {
     });
   });
 
+  // Back in the lobby menu: no more kill cam or spectating.
+  player.GetAttributeChangedSignal('InLobby').Connect(() => {
+    if (player.GetAttribute('InLobby') === true) {
+      if (mode !== 'off') stop();
+      return;
+    }
+    // Pressed WATCH on a battle royale under way: nothing to spawn as, so watch it (UX audit L19).
+    task.delay(2, () => {
+      if (mode === 'off' && !alive(player.Character) && state.GetAttribute('phase') === 'live' && player.GetAttribute('InLobby') !== true) startSpectating();
+    });
+  });
+
   UserInputService.InputBegan.Connect((input, processed) => {
+    // Skip the replay or close-up (UX audit K3).
+    if (!processed && (mode === 'replay' || mode === 'kill')) {
+      const t = input.UserInputType;
+      if (input.KeyCode === Enum.KeyCode.Space || input.KeyCode === Enum.KeyCode.Return || input.KeyCode === Enum.KeyCode.ButtonA || t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch) {
+        ghost?.Destroy();
+        ghost = undefined;
+        session++;
+        RunService.UnbindFromRenderStep(BIND);
+        setCinematic(false);
+        startSpectating();
+      }
+      return;
+    }
+    if (mode === 'spectate' && input.KeyCode === Enum.KeyCode.ButtonSelect) return backToLobby();
     if (processed || mode !== 'spectate') return;
     if (input.KeyCode === Enum.KeyCode.F || input.KeyCode === Enum.KeyCode.ButtonY) {
       view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.size()];
@@ -477,6 +532,8 @@ export function startKillCam(): void {
 
   // Keep spectating sensible: if the animal being watched goes down, move on.
   RunService.Heartbeat.Connect(() => {
+    // The pointer is out while spectating (for the lobby button), except in free fly, which looks with the mouse.
+    spectateStatus.pointer = mode === 'spectate' && view !== 'free' && leave.Visible;
     if (mode === 'spectate' && view !== 'free' && (!watching || !alive(watching.Character))) spectate(true);
   });
 }

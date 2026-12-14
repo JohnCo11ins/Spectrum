@@ -1,4 +1,5 @@
-import { Players, RunService, SocialService, Workspace } from '@rbxts/services';
+import { Players, RunService, SocialService, UserInputService, Workspace } from '@rbxts/services';
+import { NEW_AUTO_JOIN, isNewPlayer } from 'shared/onboarding';
 import { heroPortrait } from './portrait';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { MODES, type ModeId } from 'shared/modes';
@@ -111,7 +112,28 @@ function heading(parent: Instance, text: string, y: number, w: number): void {
   make('Frame', { BackgroundColor3: C.hay, BackgroundTransparency: 0.5, BorderSizePixel: 0, Position: UDim2.fromOffset(0, y + 24), Size: UDim2.fromOffset(w, 2) }, parent);
 }
 
+/** The pick PLAY uses when the player hasn't chosen (UX audit O2, L1): theirs, else Quick Matches
+ * for a new player, else whatever the server is playing. */
+function defaultPick(): PlaylistId {
+  const mine = player.GetAttribute('MyVote');
+  if (isPlaylistId(mine)) return mine;
+  const matches = player.GetAttribute('Matches');
+  if (typeIs(matches, 'number') && isNewPlayer(matches)) return 'quick';
+  const playing = state.GetAttribute('playlist');
+  return isPlaylistId(playing) ? playing : 'everything';
+}
+
+let watchingReturn = false;
+
 export function startLobby(): void {
+  // Sent back from a match (UX audit K1, K2, E2): the server marks you as in the lobby, and the
+  // menu opens again here.
+  if (!watchingReturn) {
+    watchingReturn = true;
+    player.GetAttributeChangedSignal('InLobby').Connect(() => {
+      if (player.GetAttribute('InLobby') === true && !lobbyStatus.open) startLobby();
+    });
+  }
   // Under the settings, locker and photo buttons (and their panels), which stay usable from here.
   // The panels sit in the safe area, clear of the Roblox buttons; the shading behind them runs
   // edge to edge in a screen of its own.
@@ -274,6 +296,9 @@ export function startLobby(): void {
   right.GetPropertyChangedSignal('AbsoluteSize').Connect(fitCard);
   task.defer(fitCard);
   heading(list, 'PICK A MODE', 0, 348);
+  // Your pick is filled in for you (UX audit O2, L1) and sent when you press PLAY, unless you choose.
+  let voted = false;
+  if (!isPlaylistId(player.GetAttribute('MyVote'))) player.SetAttribute('MyVote', defaultPick());
   const rows = new Map<PlaylistId, { row: TextButton; edge: UIStroke; votes: TextLabel; check: TextLabel }>();
   PLAYLISTS.forEach((pl, i) => {
     // House-style rows (UI audit C2): dark, lighter on hover, gold-edged when picked.
@@ -298,6 +323,7 @@ export function startLobby(): void {
     row.MouseEnter.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.15 }));
     row.MouseLeave.Connect(() => tween(row, MOTION.FADE, { BackgroundTransparency: 0.35 }));
     row.Activated.Connect(() => {
+      voted = true;
       remote('Vote').FireServer(pl.id);
       player.SetAttribute('MyVote', pl.id);
       popIn(row);
@@ -438,6 +464,8 @@ export function startLobby(): void {
     // A match already under way is joined as it is; otherwise the next one is built for the pick.
     const phase = state.GetAttribute('phase');
     const busy = (phase === 'live' || phase === 'countdown') && modeId !== undefined;
+    // A battle royale under way can't be joined: PLAY says you'll watch until the next (UX audit L19).
+    const watchOnly = phase === 'live' && modeId !== undefined && MODES[modeId].respawnSeconds < 0;
     const picked = PLAYLISTS.find((p) => p.id === player.GetAttribute('MyVote'));
     nextLine.Text = busy
       ? `IN PROGRESS: ${MODES[modeId].name.upper()}${typeIs(farm, 'string') ? `  ·  ${farm}` : ''}`
@@ -446,10 +474,13 @@ export function startLobby(): void {
         : 'NO MODE PICKED YET';
     countLine.Text = `${count} ${count === 1 ? 'PLAYER' : 'PLAYERS'} HERE`;
     const ready = picked !== undefined;
-    play.Text = ready ? 'PLAY' : '';
+    // WATCH sits above its line, like PICK A MODE does.
+    play.Text = ready && !watchOnly ? 'PLAY' : '';
+    playOff.Text = ready ? 'WATCH' : 'PICK A MODE';
     setDisabled(play, !ready);
-    playOff.Visible = !ready;
-    playHint.Visible = !ready;
+    playOff.Visible = !ready || watchOnly;
+    playHint.Text = ready ? 'You play in the next match' : 'Pick one from the list above';
+    playHint.Visible = !ready || watchOnly;
     const counts = new Map<string, number>();
     for (const part of ((state.GetAttribute('votes') as string | undefined) ?? '').split(',')) {
       const [id, n] = part.split(':');
@@ -489,13 +520,16 @@ export function startLobby(): void {
   };
   refresh();
   showGuns();
-  state.GetAttributeChangedSignal('votes').Connect(refresh);
-  state.GetAttributeChangedSignal('mode').Connect(refresh);
-  state.GetAttributeChangedSignal('phase').Connect(refresh);
-  state.GetAttributeChangedSignal('farm').Connect(refresh);
-  Players.PlayerAdded.Connect(refresh);
-  Players.PlayerRemoving.Connect(() => task.defer(refresh));
-  player.GetAttributeChangedSignal('Loadout').Connect(showGuns);
+  // Let go when the lobby closes, so opening it again (back from a match) doesn't double them up.
+  const links: RBXScriptConnection[] = [
+    state.GetAttributeChangedSignal('votes').Connect(refresh),
+    state.GetAttributeChangedSignal('mode').Connect(refresh),
+    state.GetAttributeChangedSignal('phase').Connect(refresh),
+    state.GetAttributeChangedSignal('farm').Connect(refresh),
+    Players.PlayerAdded.Connect(refresh),
+    Players.PlayerRemoving.Connect(() => task.defer(refresh)),
+    player.GetAttributeChangedSignal('Loadout').Connect(showGuns),
+  ];
 
   slideIn(left, 'left');
   slideIn(right, 'right');
@@ -549,6 +583,10 @@ export function startLobby(): void {
     }
     closed = true;
     conn.Disconnect();
+    for (const l of links) l.Disconnect();
+    // The filled-in pick counts as a vote once you play.
+    const pick = player.GetAttribute('MyVote');
+    if (!voted && isPlaylistId(pick)) remote('Vote').FireServer(pick);
     lobbyStatus.open = false;
     lobbyStatus.loadout = false;
     lobbyStatus.chose = true;
@@ -560,6 +598,83 @@ export function startLobby(): void {
     shadeGui.Destroy();
   };
   play.Activated.Connect(join);
+
+  // A friend in this server pressed PLAY: come along with them in a few seconds, or stay. The
+  // match is in this same server, so joining is just leaving the lobby menu with their pick.
+  // A holder inside the canvas, so clearing it keeps the canvas's own scale.
+  const call = make('Frame', { Name: 'Call', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, screen('PartyCall', LAYER.rewards));
+  // In its own thread: finding the message must never hold up the lobby.
+  task.spawn(() => links.push(remote('PartyGo').OnClientEvent.Connect((leaderId: unknown, playlist: unknown) => {
+    if (closed || !typeIs(leaderId, 'number')) return;
+    const leader = Players.GetPlayerByUserId(leaderId);
+    if (!leader) return;
+    call.ClearAllChildren();
+    const card = plate(call, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 90), Size: UDim2.fromOffset(460, 128) }, C.hay);
+    title(card, { Text: `${leader.DisplayName.upper()} STARTED A MATCH`, Position: UDim2.fromOffset(24, 12), Size: new UDim2(1, -48, 0, 28), TextScaled: false, TextSize: 22, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
+    const line = body(card, { Text: '', Position: UDim2.fromOffset(24, 44), Size: new UDim2(1, -48, 0, 22), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left });
+    const go = button(card, { Text: 'JOIN NOW', Position: new UDim2(0, 24, 1, -52), Size: UDim2.fromOffset(200, 40) }, C.hay);
+    go.SetAttribute('PadFirst', true);
+    const stay = button(card, { Text: 'STAY HERE', Position: new UDim2(1, -184, 1, -52), Size: UDim2.fromOffset(160, 40) }, C.secondary);
+    popIn(card);
+    let answered = false;
+    const come = () => {
+      if (answered || closed) return;
+      answered = true;
+      call.ClearAllChildren();
+      // Their playlist as your pick too, so the lobby lets you go.
+      const pick = isPlaylistId(playlist) ? playlist : isPlaylistId(player.GetAttribute('MyVote')) ? player.GetAttribute('MyVote') : PLAYLISTS[0].id;
+      remote('Vote').FireServer(pick);
+      player.SetAttribute('MyVote', pick);
+      join();
+    };
+    go.Activated.Connect(come);
+    stay.Activated.Connect(() => {
+      answered = true;
+      call.ClearAllChildren();
+    });
+    task.spawn(() => {
+      for (let left = 5; left > 0; left--) {
+        if (answered || closed) return;
+        line.Text = `Joining them in ${left}...`;
+        task.wait(1);
+      }
+      come();
+    });
+  })));
+
+  // A new player who hasn't touched anything goes in by themselves after a few seconds (UX audit
+  // O1), with the seconds on PLAY. Any click or press means they're choosing: the count stops.
+  let autoAt: number | undefined;
+  let engaged = false;
+  links.push(
+    UserInputService.InputBegan.Connect((input) => {
+      const t = input.UserInputType;
+      if (t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch || t === Enum.UserInputType.Keyboard || input.KeyCode === Enum.KeyCode.ButtonA) {
+        if (!engaged && autoAt !== undefined && autoAt > 0) {
+          engaged = true;
+          refresh();
+        }
+        engaged = true;
+      }
+    }),
+    RunService.Heartbeat.Connect((dt) => {
+      if (closed || engaged) return;
+      if (autoAt === undefined) {
+        const m = player.GetAttribute('Matches');
+        if (typeIs(m, 'number')) autoAt = isNewPlayer(m) ? os.clock() + NEW_AUTO_JOIN : -1;
+        return;
+      }
+      if (autoAt < 0) return;
+      // Waits while a menu is open over the lobby.
+      if (lobbyStatus.loadout || lockerStatus.open || settingsStatus.open) {
+        autoAt += dt;
+        return;
+      }
+      const left = autoAt - os.clock();
+      if (left <= 0) join();
+      else if (!playOff.Visible) play.Text = `PLAY  ·  ${math.ceil(left)}`;
+    }),
+  );
   // Studio play-tests can press PLAY from a script with the Workspace attribute DevJoin.
   if (RunService.IsStudio()) {
     const c = Workspace.GetAttributeChangedSignal('DevJoin').Connect(() => {

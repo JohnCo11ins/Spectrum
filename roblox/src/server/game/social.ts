@@ -32,6 +32,13 @@ function link(a: Player, b: Player): void {
   friends.set(b.UserId, fb);
 }
 
+/** The Roblox friends of a player who are in this server. */
+export function friendsHere(id: number): Player[] {
+  const mine = friends.get(id);
+  if (!mine) return [];
+  return Players.GetPlayers().filter((p) => mine.has(p.UserId));
+}
+
 /**
  * The team a joining player's friends are on, or undefined. `teamOf` gives each player's team in
  * the match; `count` a team's size, so friends never stack a team more than one over the others.

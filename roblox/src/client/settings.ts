@@ -108,7 +108,7 @@ function howToPlay(parent: Instance): void {
   cards(MODE_IDS.map((id) => ({ name: MODES[id].name.upper(), line: MODES[id].tagline, picture: (f: Frame) => modeIcon(id, 56, f) })));
 }
 
-import { cornerButtons, padTabs, settingsStatus } from './ui/menus';
+import { backToLobby, cornerButtons, padTabs, settingsStatus } from './ui/menus';
 export { settingsStatus };
 let current: PlayerSettings = cleanSettings(undefined);
 const listeners: ((s: PlayerSettings) => void)[] = [];
@@ -268,6 +268,15 @@ export function startSettings(): void {
   title(still, { Text: 'THE MATCH IS STILL GOING', Size: UDim2.fromScale(1, 1), TextScaled: false, TextSize: 16, TextColor3: C.light });
   backdrop(panel);
   closeButton(panel, { Position: new UDim2(1, -12, 0, 12) }, () => toggle());
+  // A way out of the match, back to the lobby menu (UX audit K1). Only shown while you're in one.
+  const leave = button(panel, { Text: 'BACK TO LOBBY', AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 24, 1, -18), Size: UDim2.fromOffset(184, 40), Visible: false }, C.secondary);
+  tooltip(leave, 'Leave this match for the menu. You keep the XP you have earned in it.');
+  leave.Activated.Connect(() =>
+    confirm('LEAVE THIS MATCH?', 'You go back to the menu and keep the XP you have earned so far. Your team plays on without you.', 'LEAVE', () => {
+      if (settingsStatus.open) toggle();
+      backToLobby();
+    }),
+  );
   // Scrolls when a tab holds more than fits (Controls does).
   const body0 = make('ScrollingFrame', {
     BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(232, 66), Size: new UDim2(1, -248, 1, -110),
@@ -502,6 +511,7 @@ export function startSettings(): void {
     if (settingsStatus.open) {
       const hum = player.Character?.FindFirstChildOfClass('Humanoid');
       still.Visible = matchState().GetAttribute('phase') === 'live' && hum !== undefined && hum.Health > 0;
+      leave.Visible = player.GetAttribute('InLobby') !== true;
       build();
       popIn(panel);
     }

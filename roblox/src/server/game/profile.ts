@@ -3,7 +3,7 @@ import {
   ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, SEASON, SEASON_ENDS, SEASON_ID, SLOTS, challengesFor, cleanProfile, item, levelOf, rollSack, roundXp,
   slotAttr, tierAt, weekOf, weeklyFor, type ChallengeDef, type Profile, type ProfileView,
 } from 'shared/cosmetics';
-import { onKnockout } from './events';
+import { onKnockout, onLeaveMatch } from './events';
 import { startStore } from './store';
 import { startSocial } from './social';
 import { startOps } from './ops';
@@ -341,6 +341,8 @@ export function startProfiles(): void {
     });
     addXp(p, prof, xp.total);
   }
+  // Going back to the lobby mid-match pays the same as leaving the game (UX audit K1).
+  onLeaveMatch(paidEarly);
   state.GetAttributeChangedSignal('phase').Connect(() => {
     const phase = state.GetAttribute('phase');
     if (phase === 'live') liveSince = os.clock();
