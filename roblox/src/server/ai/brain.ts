@@ -119,6 +119,8 @@ const BUILD_UP_SECONDS = 220;
 const LOOT_CLOSE = 18;
 /** Extra seconds between bursts at the calm start, easing off over the build-up. */
 const BUILD_UP_PAUSE = 1.6;
+/** Seconds pinned in one spot before an AI animal steps out to open ground (see stepOut). */
+const UNSTICK_SECONDS = 14;
 
 function flat(v: Vector3): Vector3 {
   return new Vector3(v.X, 0, v.Z);
@@ -707,6 +709,24 @@ export class Brain {
     this.setGoal(this.wander, 8);
   }
 
+  /** Move to open ground within about 20 studs: the first spot round about with terrain under it. */
+  private stepOut(me: Vector3): void {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * math.pi * 2;
+      const d = 14 + (i % 3) * 6;
+      const from = me.add(new Vector3(math.cos(a) * d, 40, math.sin(a) * d));
+      const hit = Workspace.Raycast(from, new Vector3(0, -120, 0), this.params);
+      if (!hit || !hit.Instance.IsA('Terrain') || hit.Position.Y > me.Y + 6) continue;
+      this.model.PivotTo(new CFrame(hit.Position.add(new Vector3(0, 3.5, 0))).mul(this.root.CFrame.Rotation));
+      this.root.AssemblyLinearVelocity = Vector3.zero;
+      this.stuck = 0;
+      this.stuckFor = 0;
+      this.wander = undefined;
+      this.pathFor = undefined;
+      return;
+    }
+  }
+
   /**
    * How far into a royale's build-up, 0 to 1: from a calm start for looting to all-out fighting
    * once the twister has closed in. In QA, AI fighting from the first minute ended royales in
@@ -950,6 +970,9 @@ export class Brain {
           const plan = this.world.plan();
           warn(`[ai-stuck] ${this.ai.DisplayName} stuck 10s at ${math.floor(me.X)}, ${math.floor(me.Y)}, ${math.floor(me.Z)} on ${plan?.name ?? '?'} (seed ${plan?.seed ?? '?'}), heading for ${this.goal ? `${math.floor(this.goal.X)}, ${math.floor(this.goal.Z)}` : '-'}`);
         }
+        // Still pinned after 14 seconds (in QA: inside a barn's loft, wedged by a coop): step out
+        // to open ground close by, the last resort, so it never stands there for the match.
+        if (this.stuckFor === UNSTICK_SECONDS) this.stepOut(me);
         this.checkAt = now;
         this.checkPos = me;
         if (this.stuck === 1) this.hum.Jump = true;
