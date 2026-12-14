@@ -127,23 +127,66 @@ function placePlane(p: Plane, cf: CFrame, spin: number): void {
 
 interface Tornado {
   model: Model;
-  rings: Part[];
+  /** The funnel: stacked rings of churning cloud, each an invisible disc that emits from its rim. */
+  levels: Part[];
+  wisps: ParticleEmitter[];
+  core: ParticleEmitter[];
   debris: Part[];
   dust: ParticleEmitter[];
   roar: Loop;
 }
 
+/** Rings of cloud up the funnel, its height, and its radius at the foot and the top. */
+const LEVELS = 26;
+const FUNNEL_HEIGHT = 330;
+const FOOT = 9;
+const CROWN = 75;
+
+function funnelRadius(t: number): number {
+  return FOOT + t * t * (CROWN - FOOT);
+}
+
+/**
+ * The twister: a funnel of churning grey-violet cloud, narrow at the ground and flaring at the
+ * top, with planks and hay whirling up it. Built from soft cloud particles rising off spinning
+ * rings, it used to be 16 stacked plastic discs that read as a wedding cake (playtest #105, #106).
+ */
 function buildTornado(): Tornado {
   const model = new Instance('Model');
   model.Name = 'Tornado';
-  const rings: Part[] = [];
-  const N = 16;
-  for (let i = 0; i < N; i++) {
-    const t = i / (N - 1);
-    const r = 8 + t * t * 120;
-    const ring = deco(model, new Vector3(22, r * 2, r * 2), Color3.fromRGB(96, 88, 104).Lerp(FX.twister, t * 0.35), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder);
-    ring.Transparency = 0.18 + t * 0.4;
-    rings.push(ring);
+  const levels: Part[] = [];
+  const wisps: ParticleEmitter[] = [];
+  const core: ParticleEmitter[] = [];
+  const dusk = Color3.fromRGB(92, 84, 104);
+  const pale = Color3.fromRGB(178, 170, 190);
+  for (let i = 0; i < LEVELS; i++) {
+    const t = i / (LEVELS - 1);
+    const r = funnelRadius(t);
+    const ring = deco(model, new Vector3(r * 2, 1, r * 2), dusk, Enum.Material.SmoothPlastic);
+    ring.Transparency = 1;
+    levels.push(ring);
+    // The wall of the funnel: puffs on the rim, swirling and lifting, a little bigger than the gap
+    // between rings so it reads as one body. Darker low down, paler where it flares.
+    // Locked to the spinning ring, so the cloud whirls round with it and holds the funnel's shape.
+    const puff = math.max(12, r * 1.4);
+    const e = emitter(ring, {
+      texture: TEX.smoke, color: new ColorSequence(dusk.Lerp(pale, 0.25 + t * 0.6), pale.Lerp(FX.twister, 0.2)),
+      size: grow(puff, puff * 1.25), transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.25, 0.32 + t * 0.2), new NumberSequenceKeypoint(1, 1)]),
+      lifetime: [1.3, 2], speed: [0, 1], spin: [-60, -20], locked: true,
+    });
+    e.Shape = Enum.ParticleEmitterShape.Cylinder;
+    e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface;
+    e.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward;
+    wisps.push(e);
+    // A darker, tighter core in the lower half, so the funnel has depth instead of being hollow.
+    if (t < 0.55) {
+      const c = emitter(ring, {
+        texture: TEX.smoke, color: dusk.Lerp(Color3.fromRGB(40, 36, 52), 0.35), size: grow(puff * 0.7, puff * 0.85),
+        transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.25, 0.3), new NumberSequenceKeypoint(1, 1)]),
+        lifetime: [0.8, 1.3], speed: [0, 1], spin: [-90, -40], locked: true,
+      });
+      core.push(c);
+    }
   }
   const debris: Part[] = [];
   const kinds: [Vector3, Color3, Enum.Material][] = [
@@ -156,20 +199,19 @@ function buildTornado(): Tornado {
     const [size, color, mat] = kinds[i % kinds.size()];
     debris.push(deco(model, size, color, mat));
   }
+  // A skirt of dust kicked up where it touches down.
   const dust: ParticleEmitter[] = [];
-  for (let i = 0; i < 3; i++) {
-    const at = new Instance('Attachment');
-    at.Parent = rings[i * 5];
-    const e = emitter(at, {
-      texture: TEX.smoke, color: new ColorSequence(FX.dust, Color3.fromRGB(110, 100, 120)), size: grow(20, 60), transparency: fade(0.35, 1),
-      lifetime: [3, 5], speed: [10, 30], spread: 180, spin: [-40, 40], drag: 0.5,
-    });
-    dust.push(e);
-  }
+  const at = new Instance('Attachment');
+  at.Parent = levels[0];
+  const skirt = emitter(at, {
+    texture: TEX.smoke, color: new ColorSequence(FX.dust, Color3.fromRGB(120, 108, 118)), size: grow(14, 40), transparency: fade(0.35, 1),
+    lifetime: [2, 3.5], speed: [14, 30], spread: 180, spin: [-40, 40], drag: 1, accel: new Vector3(0, 4, 0),
+  });
+  dust.push(skirt);
   model.Parent = Workspace;
   // Its roar rides on the middle of the funnel.
-  const roar = new Loop('twister', rings[math.floor(rings.size() / 2)], 2);
-  return { model, rings, debris, dust, roar };
+  const roar = new Loop('twister', levels[math.floor(levels.size() / 2)], 2);
+  return { model, levels, wisps, core, debris, dust, roar };
 }
 
 // ---------------------------------------------------------------- loot glow
@@ -326,14 +368,16 @@ export function startRoyale(): void {
       const fx = zx + math.cos(a) * (zr + 30);
       const fz = zz + math.sin(a) * (zr + 30);
       const gy = ground(fx, fz);
-      const n = tornado.rings.size();
-      tornado.rings.forEach((ring, i) => {
-        const t = i / (n - 1);
-        const sway = new Vector3(math.sin(clock * 0.7 + t * 3) * t * 25, 0, math.cos(clock * 0.5 + t * 2) * t * 25);
-        ring.CFrame = new CFrame(new Vector3(fx, gy + 6 + t * 320, fz).add(sway))
-          .mul(CFrame.Angles(0, clock * (2.2 - t * 1.2) + i, 0))
-          .mul(CFrame.Angles(0, 0, math.pi / 2));
+      const scale = fxScale();
+      tornado.levels.forEach((ring, i) => {
+        const t = i / (LEVELS - 1);
+        // The funnel leans and snakes with the wind, more the higher it goes.
+        const sway = new Vector3(math.sin(clock * 0.7 + t * 3) * t * t * 30, 0, math.cos(clock * 0.5 + t * 2) * t * t * 30);
+        ring.CFrame = new CFrame(new Vector3(fx, gy + 4 + t * FUNNEL_HEIGHT, fz).add(sway))
+          .mul(CFrame.Angles(0, clock * (2.4 - t * 1.4) + i, 0));
       });
+      tornado.wisps.forEach((e, i) => (e.Rate = (9 + (i / LEVELS) * 7) * scale));
+      for (const c of tornado.core) c.Rate = 6 * scale;
       tornado.debris.forEach((d, i) => {
         const t = ((i * 0.37 + clock * 0.04) % 1);
         const r = 14 + t * 90;
@@ -342,7 +386,7 @@ export function startRoyale(): void {
           CFrame.Angles(clock * (1 + (i % 3)), clock * 2 + i, clock * 0.7),
         );
       });
-      for (const e of tornado.dust) e.Rate = 4 * fxScale();
+      for (const e of tornado.dust) e.Rate = 6 * scale;
       tornado.roar.set(1, 1 / 60);
     } else if (tornado) {
       tornado.model.Destroy();

@@ -104,13 +104,66 @@ function dressEgg(part: BasePart): EggFx {
 // ---------------------------------------------------------------- hill
 
 /**
- * The twister wall: a ring of thin panels (thin, so they show from inside and out), built and
- * moved here on each client from the zone attributes rather than replicated from the server.
+ * The twister wall: a ring of panels standing on the ground round the safe circle, each a
+ * curtain of wind: violet and fairly solid at the foot, fading out by its top, with painted
+ * streaks blowing along it. Built and moved here on each client from the zone attributes rather
+ * than replicated from the server.
+ *
+ * It used to be 700-stud ForceField sheets, which read only as faint vertical lines across the
+ * sky with no clear inside or outside (playtest #107, John Dec 14 2026).
  */
 const WALL_PANELS = 64;
-const wall = { on: false, x: 0, z: 0, r: 0, parts: [] as Part[] };
+const WALL_HEIGHT = 120;
+/** How far each panel sinks into the ground, so slopes never show a gap under it. */
+const WALL_SINK = 14;
+const wall = { on: false, x: 0, z: 0, r: 0, parts: [] as Part[], streaks: [] as ImageLabel[], ground: [] as number[], groundAt: -1 };
 
-function placeWall(x: number, z: number, radius: number): void {
+/** One side of a panel: the glow gradient and a strip of streaks that the wind slides along. */
+function curtain(panel: Part, face: Enum.NormalId): ImageLabel {
+  const gui = new Instance('SurfaceGui');
+  gui.Face = face;
+  gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud;
+  gui.PixelsPerStud = 2;
+  gui.LightInfluence = 0;
+  gui.Brightness = 1.4;
+  gui.ClipsDescendants = true;
+  gui.Parent = panel;
+  const glow = new Instance('Frame');
+  glow.Size = UDim2.fromScale(1, 1);
+  glow.BackgroundColor3 = FX.twister;
+  glow.BorderSizePixel = 0;
+  glow.Parent = gui;
+  const g = new Instance('UIGradient');
+  g.Rotation = 90;
+  // Top of the panel (0) clear, the foot (1) a soft solid band.
+  g.Transparency = new NumberSequence([
+    new NumberSequenceKeypoint(0, 1),
+    new NumberSequenceKeypoint(0.4, 0.84),
+    new NumberSequenceKeypoint(0.8, 0.5),
+    new NumberSequenceKeypoint(1, 0.3),
+  ]);
+  g.Color = new ColorSequence(FX.twister.Lerp(new Color3(1, 1, 1), 0.35), FX.twister.Lerp(Color3.fromRGB(70, 40, 120), 0.3));
+  g.Parent = glow;
+  const streak = new Instance('ImageLabel');
+  streak.BackgroundTransparency = 1;
+  streak.Image = TEX.streak;
+  streak.ImageColor3 = new Color3(1, 1, 1);
+  streak.ImageTransparency = 0.35;
+  streak.ScaleType = Enum.ScaleType.Tile;
+  streak.TileSize = UDim2.fromOffset(60, 90);
+  // Twice as wide as the panel, so it can slide one tile and loop.
+  streak.Size = new UDim2(2, 0, 1, 0);
+  // Rain streaks stand up: lie them down along the wind.
+  streak.Rotation = 0;
+  streak.Parent = gui;
+  const sg = new Instance('UIGradient');
+  sg.Rotation = 90;
+  sg.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.6, 0.6), new NumberSequenceKeypoint(1, 0.3)]);
+  sg.Parent = streak;
+  return streak;
+}
+
+function placeWall(x: number, z: number, radius: number, clock: number): void {
   // The overtime closes the last circle right down (shared/zone.ts): keep the panels apart.
   const r = math.max(radius, 1);
   if (wall.parts.size() === 0) {
@@ -121,29 +174,44 @@ function placeWall(x: number, z: number, radius: number): void {
       p.CanQuery = false;
       p.CanTouch = false;
       p.CastShadow = false;
-      p.Material = Enum.Material.ForceField;
-      p.Color = Color3.fromRGB(170, 140, 255);
-      // The dust carries most of the look; the panels show a little less.
-      p.Transparency = 0.15;
-      p.LocalTransparencyModifier = 0.35;
+      p.Transparency = 1;
       p.Name = 'Twister';
       p.Parent = Workspace;
       wall.parts.push(p);
+      wall.streaks.push(curtain(p, Enum.NormalId.Front), curtain(p, Enum.NormalId.Back));
+      wall.ground.push(0);
     }
   }
-  const width = ((math.pi * 2 * r) / WALL_PANELS) * 1.05;
-  const centre = new Vector3(x, 150, z);
+  // The ground under each panel, twice a second (the wall glides between zone updates).
+  const regrade = wall.groundAt < 0 || clock - wall.groundAt > 0.5;
+  if (regrade) wall.groundAt = clock;
+  const width = ((math.pi * 2 * r) / WALL_PANELS) * 1.04;
+  const centre = new Vector3(x, 0, z);
   for (let i = 0; i < WALL_PANELS; i++) {
     const a = (i / WALL_PANELS) * math.pi * 2;
+    const px = x + math.cos(a) * r;
+    const pz = z + math.sin(a) * r;
+    if (regrade) wall.ground[i] = groundAt(px, pz);
+    const y = wall.ground[i] - WALL_SINK + WALL_HEIGHT / 2;
     const p = wall.parts[i];
-    p.Size = new Vector3(width, 700, 0.4);
-    p.CFrame = CFrame.lookAt(new Vector3(x + math.cos(a) * r, 150, z + math.sin(a) * r), centre);
+    p.Size = new Vector3(width, WALL_HEIGHT, 0.2);
+    p.CFrame = CFrame.lookAt(new Vector3(px, y, pz), new Vector3(centre.X, y, centre.Z));
   }
+  // The wind blows round the circle: slide the streaks one tile and loop.
+  const slide = (clock * 0.35) % 1;
+  wall.streaks.forEach((st, i) => {
+    // Front faces look inwards, back faces outwards: opposite ways round to agree.
+    const dir = i % 2 === 0 ? -1 : 1;
+    st.Position = new UDim2(dir < 0 ? -slide : slide - 1, 0, 0, 0);
+  });
 }
 
 function clearWall(): void {
   for (const p of wall.parts) p.Destroy();
   wall.parts = [];
+  wall.streaks = [];
+  wall.ground = [];
+  wall.groundAt = -1;
   wall.on = false;
 }
 
@@ -378,7 +446,7 @@ export function startObjectiveFx(): void {
       const zr = wall.r;
       const zx = wall.x;
       const zz = wall.z;
-      placeWall(zx, zz, zr);
+      placeWall(zx, zz, zr, clock);
       const want = budget(FUNNEL, 8);
       while (funnels.size() < want) funnels.push(funnel());
       for (let i = 0; i < funnels.size(); i++) {
