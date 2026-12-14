@@ -10,6 +10,7 @@ import { scrollArea, tooltip } from './kit';
 import { everyone, isAIId } from 'shared/roster';
 import { openReport } from '../ops';
 import { drawIcon } from './draw';
+import { backToLobby } from './menus';
 
 /**
  * Boards (plan 9.18, 9.19):
@@ -215,6 +216,12 @@ export class Scoreboard {
 /** The victory screen's podium column and side panel widths, in design pixels. */
 const COL = 190;
 const SIDE_W = 300;
+
+/** When this player last pressed anything: someone away at the end of a match goes back to the lobby (UX audit E4). */
+let lastInput = os.clock();
+UserInputService.InputBegan.Connect(() => (lastInput = os.clock()));
+/** Seconds without a press before the end screen sends you to the lobby instead of the next match. */
+const AWAY_SECONDS = 90;
 /** The middle of a house plate's dark glass, behind round badges on it. */
 const PLATE_MID = C.pill;
 
@@ -228,6 +235,10 @@ export class EndScreen {
   private againButton?: TextButton;
   private againFill?: Frame;
   private againFrom = 0;
+  /** Asked for the lobby, or went by being away. */
+  private leaving = false;
+  /** Pressed PLAY AGAIN this time. */
+  private pressedAgain = false;
 
   constructor() {
     const canvas = screen('EndScreen', LAYER.endScreen);
@@ -269,10 +280,19 @@ export class EndScreen {
 
     // Play again (item 148): everyone here plays the next match together; when they've all
     // pressed it, it starts sooner.
-    const again = button(this.root, { Text: 'PLAY AGAIN', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -44), Size: UDim2.fromOffset(SIDE_W, 58), ZIndex: 5 }, C.hay);
+    const again = button(this.root, { Text: 'PLAY AGAIN', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -44), Size: UDim2.fromOffset(SIDE_W - 120, 58), ZIndex: 5 }, C.hay);
+    // Or somewhere else: the lobby menu, to change mode or take a break (UX audit E2).
+    const lobby = button(this.root, { Text: 'LOBBY', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20 - (SIDE_W - 120) - 8, 1, -44), Size: UDim2.fromOffset(112, 58), ZIndex: 5 }, C.secondary);
+    tooltip(lobby, 'Back to the menu, to pick another mode or take a break');
+    lobby.Activated.Connect(() => {
+      this.leaving = true;
+      backToLobby();
+    });
+    task.delay(0.7, () => lobby.Parent && slideIn(lobby, 'right'));
     make('UIGradient', { Color: new ColorSequence(Color3.fromRGB(255, 236, 150), Color3.fromRGB(240, 170, 50)), Rotation: 90 }, again);
     again.Activated.Connect(() => {
       remote('Ready').FireServer();
+      this.pressedAgain = true;
       again.Text = 'READY!';
       again.BackgroundColor3 = C.good;
       popIn(again);
@@ -406,7 +426,17 @@ export class EndScreen {
 
   /** Returns true while the end screen is up (the game HUD hides for it). */
   step(ctx: HudContext): boolean {
-    const on = ctx.phase === 'ended' && ((state.GetAttribute('winner') as string | undefined) ?? '') !== '';
+    // Not once you've gone back to the lobby menu (it opens over the end of the match).
+    const on = ctx.phase === 'ended' && ((state.GetAttribute('winner') as string | undefined) ?? '') !== '' && player.GetAttribute('InLobby') !== true;
+    if (!on) {
+      this.leaving = false;
+      this.pressedAgain = false;
+    }
+    // Away for a while: back to the lobby rather than into a match you'd lose (UX audit E4).
+    if (on && this.shown && !this.leaving && !this.pressedAgain && ctx.timeLeft < 1.5 && os.clock() - lastInput > AWAY_SECONDS) {
+      this.leaving = true;
+      backToLobby();
+    }
     if (on && !this.shown) task.delay(2.2, () => this.shown && this.build());
     // The next match's XP is its own (it arrives as that match ends).
     if (!on && this.shown) this.xp = undefined;

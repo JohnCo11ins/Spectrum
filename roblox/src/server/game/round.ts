@@ -44,7 +44,7 @@ import { allow } from './limits';
 import { BIG_MODES, avoidBigModes } from 'shared/onboarding';
 import { funnelStep } from './funnel';
 import { friendTeam, friendsHere } from './social';
-import { captured } from './events';
+import { captured, leavingMatch } from './events';
 import { PLAYLISTS, isPlaylistId, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
@@ -55,7 +55,9 @@ import { PLAYLISTS, isPlaylistId, shortened, tally, winningPlaylist, type Playli
 
 /** How far under the ground surface an animal must be before it is put back on top. */
 const UNDERGROUND = 20;
-const END_SCREEN_SECONDS = 9;
+// Long enough to read your match, XP and challenges and choose what's next (UX audit E1). It's
+// cut short once everyone has pressed PLAY AGAIN.
+const END_SCREEN_SECONDS = 20;
 const STATE_HZ = 10;
 const BR_DROP_HEIGHT = 260;
 /** The crop-duster (battle royale): height it flies at and its speed, studs a second. */
@@ -159,6 +161,24 @@ export class Rounds {
       if (!allow(player, 'Ready', 2)) return;
       if (this.match?.phase === 'ended' && player.GetAttribute('InLobby') !== true) this.playAgain(player);
       else this.onReady(player);
+    });
+    // Back to the lobby menu from a match, spectating or the end screen (UX audit K1, K2, E2).
+    remote('ToLobby').OnServerEvent.Connect((player) => {
+      if (!allow(player, 'ToLobby', 1, 2) || player.GetAttribute('InLobby') === true || !this.match) return;
+      leavingMatch(player);
+      this.again.delete(player.UserId);
+      this.leaveMatch(asFighter(player));
+      player.SetAttribute('InLobby', true);
+      player.SetAttribute('Spectating', false);
+      player.SetAttribute('RespawnAt', undefined);
+      const body = player.Character;
+      if (body) {
+        player.Character = undefined;
+        body.Destroy();
+      }
+      // Back on the list for this match (or the next), to spawn when they press PLAY again.
+      if (!this.building) this.admit(asFighter(player));
+      if (this.match.phase === 'ended') this.countAgain();
     });
     remote('Vote').OnServerEvent.Connect((player, playlist) => {
       if (!isPlaylistId(playlist) || !allow(player, 'Vote', 2, 4)) return;
@@ -341,6 +361,11 @@ export class Rounds {
    */
   private playAgain(player: Player): void {
     this.again.add(player.UserId);
+    this.countAgain();
+  }
+
+  /** How many of the players still in the match have pressed PLAY AGAIN; all of them starts it sooner. */
+  private countAgain(): void {
     const waiting = Players.GetPlayers().filter((p) => p.GetAttribute('InLobby') !== true);
     const ready = waiting.filter((p) => this.again.has(p.UserId)).size();
     this.state.SetAttribute('again', `${ready}/${waiting.size()}`);

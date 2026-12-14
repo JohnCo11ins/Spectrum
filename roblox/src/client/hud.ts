@@ -3,6 +3,7 @@ import type { AnimalId } from 'shared/animals';
 import { matchState } from 'shared/net';
 import { actionDown, cursorStatus, inputGate, keyLabel, onAction } from './binds';
 import { cinemaStatus } from './cinema';
+import { spectateStatus } from './killcam';
 import { CombatFeedback } from './feedback';
 import { settingsStatus } from './settings';
 import { chatStatus } from './social';
@@ -68,11 +69,21 @@ export function startHud(): void {
   startSaveNote();
 
   const big = title(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0.36, 0), Size: UDim2.fromOffset(700, 50), Text: '' });
-  const hint = title(canvas, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -150), Size: UDim2.fromOffset(500, 24), Visible: false, TextColor3: C.cream });
+  const hint = title(canvas, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -150), Size: UDim2.fromOffset(720, 24), Visible: false, TextColor3: C.cream });
 
   let pickerOpen = false;
   let lastPhase: unknown;
-  onAction('hero', () => (pickerOpen = !pickerOpen));
+  // Mid-fight the full-screen picker would blind you (UX audit M1): it waits until you're knocked
+  // out or between matches, and says so.
+  let heroNoteUntil = 0;
+  onAction('hero', () => {
+    const alive = (player.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) > 0;
+    if (!pickerOpen && state.GetAttribute('phase') === 'live' && alive && !lobbyStatus.open) {
+      heroNoteUntil = os.clock() + 3;
+      return;
+    }
+    pickerOpen = !pickerOpen;
+  });
   news.onLoadout = () => (pickerOpen = true);
   let pickerShown = false;
   // Escape or B backs out of the hero and loadout picker (launch phase 4, item 155). Before a
@@ -98,9 +109,8 @@ export function startHud(): void {
       if (phase === 'live') pickerOpen = false;
     }
     lastPhase = phase;
-    // A hero settled in the lobby menu needs no second pick before this match (later rounds
-    // open the picker before they start as usual).
-    if (phase === 'live' && !lobbyStatus.open) lobbyStatus.chose = false;
+    // A hero chosen once is kept from round to round (UX audit E5): the picker only opens by
+    // itself for someone who hasn't chosen yet.
     const forced = !barnStart && !lobbyStatus.chose && (phase === 'waiting' || phase === 'countdown');
     const wantPicker = lobbyStatus.open ? lobbyStatus.loadout : phase !== 'ended' && (pickerOpen || forced);
     const stillOpen = picker.step(wantPicker, player.Character?.GetAttribute('Animal') as AnimalId | undefined, ctx.myTeam, ctx.alive && phase === 'live', lobbyStatus.open);
@@ -139,13 +149,16 @@ export function startHud(): void {
     }
     else if (phase === 'countdown') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
     big.Text = msg;
-    hint.Visible = barnStart && phase === 'countdown' && !pickerUp;
-    hint.Text = `Doors open in ${math.ceil(math.max(0, ctx.timeLeft))}  ·  ${keyLabel('hero')} for hero and loadout`;
+    const heroNote = os.clock() < heroNoteUntil;
+    hint.Visible = (barnStart && phase === 'countdown' && !pickerUp) || heroNote;
+    hint.Text = heroNote
+      ? 'Change hero and loadout when you are knocked out, or between matches'
+      : `Doors open in ${math.ceil(math.max(0, ctx.timeLeft))}  ·  ${keyLabel('hero')} for hero and loadout`;
 
     // Menus need the mouse free, and holding the free-mouse key (Alt) lets it out mid-match, so
     // the Locker and other buttons can be clicked with a mouse.
     // While waiting to respawn the pointer is out too, for the loadout, Locker and animal buttons.
-    const freeMouse = pickerUp || chatStatus.open || settingsStatus.open || lobbyStatus.open || lockerStatus.open || news.waiting || actionDown('cursor');
+    const freeMouse = pickerUp || chatStatus.open || settingsStatus.open || lobbyStatus.open || lockerStatus.open || news.waiting || spectateStatus.pointer || actionDown('cursor');
     cursorStatus.free = freeMouse;
     UserInputService.MouseBehavior = freeMouse ? Enum.MouseBehavior.Default : Enum.MouseBehavior.LockCenter;
     UserInputService.MouseIconEnabled = freeMouse;

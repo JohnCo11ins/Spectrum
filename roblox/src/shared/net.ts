@@ -23,6 +23,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Announce(kind, ...) (to all: knockouts and banners, see server/game/announcer.ts)
  *   Vote(playlist: PlaylistId) (from a client: the playlist they want next, see shared/playlists.ts)
  *   Ready() (from a client: they left the lobby menu and want to play)
+ *   ToLobby() (from a client: leave the match for the lobby menu; UX audit K1, K2, E2)
  *   PartyGo(leader: number, playlist: PlaylistId | undefined) (to a player still in the lobby menu:
  *     a friend in this server just started playing, so they can come along)
  *   Profile(view: ProfileView) (to a player: their cosmetics and progress, see server/game/profile.ts)
@@ -66,6 +67,7 @@ export const REMOTES = [
   'ClientError',
   'ModNote',
   'PartyGo',
+  'ToLobby',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

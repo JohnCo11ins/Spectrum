@@ -26,6 +26,17 @@ export function captured(playerId: number): void {
   for (const fn of captureFns) task.spawn(fn, playerId);
 }
 
+type LeaveFn = (player: Player) => void;
+const leaveFns: LeaveFn[] = [];
+/** A player is about to leave the match for the lobby menu (UX audit K1). */
+export function onLeaveMatch(fn: LeaveFn): void {
+  leaveFns.push(fn);
+}
+/** Called before the player is moved out, so listeners still see them in the match. */
+export function leavingMatch(player: Player): void {
+  for (const fn of leaveFns) fn(player);
+}
+
 /** What server/game/profile.ts hands the store and the social code. */
 export interface ProfileApi {
   onFinished: (fn: (p: Player, prof: Profile) => void) => void;
