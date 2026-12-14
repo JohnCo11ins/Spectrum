@@ -1066,6 +1066,10 @@ export class Rounds {
           // with 16 animals and over two seconds with 64. A few per frame, people first.
           const serial = this.roundSerial;
           const order = fighters().sort((a, b) => (isAI(a) ? 1 : 0) < (isAI(b) ? 1 : 0));
+          // A big match spreads them over about a second: each animal reaches every screen as
+          // hundreds of parts, and 16 landing in one client frame froze it for 0.7 s
+          // (playtest #146). Two per frame for 64 animals is just over half a second.
+          const per = order.size() > 24 ? 2 : SPAWNS_PER_FRAME;
           task.spawn(() => {
             let n = 0;
             for (const p of order) {
@@ -1075,7 +1079,7 @@ export class Rounds {
               const hum = p.Character?.FindFirstChildOfClass('Humanoid');
               if (this.mode.objective === 'flag' && hum && hum.Health > 0) this.combat.rearm(p);
               else this.spawn(p);
-              if (++n % SPAWNS_PER_FRAME === 0) RunService.Heartbeat.Wait();
+              if (++n % per === 0) RunService.Heartbeat.Wait();
             }
           });
         } else if (e.phase === 'countdown') {
@@ -1103,7 +1107,10 @@ export class Rounds {
         const p = fighterById(e.player);
         if (p) {
           p.SetAttribute('Place', e.place);
-          this.broadcast(`${p.DisplayName} is out. ${this.match.aliveCount()} left.`);
+          // The top bar already counts who's left, and the knockout line names them: a line for
+          // every one flooded the feed in Barnyard War (playtest #139). Only the last few count.
+          const left = this.match.aliveCount();
+          if (left <= 5) this.broadcast(`${p.DisplayName} is out. ${left} left.`);
         }
       } else if (e.kind === 'overtime') {
         // Tied at time (launch phase 5, item 51).

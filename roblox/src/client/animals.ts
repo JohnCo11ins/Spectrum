@@ -376,9 +376,20 @@ function track(character: Model): void {
     if (!animal) return;
     // Animals spawning now (not ones already in the match when we joined) drop in with a puff.
     const fresh = os.clock() - seen < 3 && humanoid.Health > 0;
-    tracked.set(character, new Tracked(character, root, mesh, humanoid, animal, character === player.Character, fresh));
+    // Dressing an animal (rig, cosmetics, gear, effects) is heavy: in Barnyard War 64 arrive at
+    // GO and froze the screen for up to 0.7 s at a time (playtest #146). A few a frame, yours first.
+    const make = () => {
+      if (!character.Parent || tracked.has(character)) return;
+      tracked.set(character, new Tracked(character, root, mesh, humanoid, animal, character === player.Character, fresh));
+    };
+    if (character === player.Character) make();
+    else queue.push(make);
   });
 }
+
+/** Animals waiting to be dressed, a few each frame (see track). */
+const queue: (() => void)[] = [];
+const PER_FRAME = 3;
 
 /** Have this animal celebrate (the kill cam shows the victim their attacker cheering). */
 /** Hold (or with undefined, drop) a victory pose on an animal. */
@@ -409,6 +420,7 @@ export function startAnimals(): void {
 
   // Each frame, after physics and before the frame is drawn.
   RunService.PreRender.Connect((dt) => {
+    for (let i = 0; i < PER_FRAME && queue.size() > 0; i++) queue.shift()!();
     const camPos = Workspace.CurrentCamera?.CFrame.Position ?? Vector3.zero;
     const camLook = Workspace.CurrentCamera?.CFrame.LookVector;
     for (const [character, t] of tracked) {

@@ -1,3 +1,4 @@
+import { Players } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { defaultItem, slotAttr, type Slot } from 'shared/cosmetics';
 import { FACES } from './faces';
@@ -85,6 +86,8 @@ export class Wear {
     private readonly animal: AnimalId,
     /** What the wearer has in a slot (undefined for the default). */
     private readonly source: (slot: Slot) => string | undefined,
+    /** Your own animal: its colourway is always painted, whatever the budget (patterns.ts). */
+    private readonly own = true,
   ) {
     this.folder = new Instance('Folder');
     this.folder.Name = 'Cosmetics';
@@ -102,10 +105,15 @@ export class Wear {
 
   /** For a player's animal: read what they wear from their attributes. */
   static forPlayer(mesh: MeshPart, animal: AnimalId, owner: Player | undefined): Wear {
-    return new Wear(mesh, animal, (slot) => {
-      const v = owner?.GetAttribute(slotAttr(slot));
-      return typeIs(v, 'string') ? v : undefined;
-    });
+    return new Wear(
+      mesh,
+      animal,
+      (slot) => {
+        const v = owner?.GetAttribute(slotAttr(slot));
+        return typeIs(v, 'string') ? v : undefined;
+      },
+      owner === undefined || owner === Players.LocalPlayer,
+    );
   }
 
   /** Mesh-space point (fraction of height) to a frame relative to a bone's rest pose. */
@@ -163,7 +171,7 @@ export class Wear {
       const id = this.source(slot) ?? defaultItem(slot);
       if (this.ids.get(slot) === id) continue;
       this.ids.set(slot, id);
-      if (slot === 'pattern') applyPattern(this.mesh, this.animal, id);
+      if (slot === 'pattern') applyPattern(this.mesh, this.animal, id, this.own);
       else this.wear(slot, id);
     }
   }

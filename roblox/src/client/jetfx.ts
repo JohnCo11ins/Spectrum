@@ -256,9 +256,11 @@ export class JetFx {
       Texture: SMOKE,
       // Rocket-launch smoke: billows out, slows, and hangs in the air as a trail.
       Color: new ColorSequence(Color3.fromRGB(245, 243, 240), Color3.fromRGB(190, 188, 185)),
-      Size: seq([0, 1], [0.3, 3.2], [1, 6.5]),
-      Transparency: seq([0, 0.12], [0.5, 0.45], [1, 1]),
-      Lifetime: new NumberRange(2.2, 3.2),
+      // Shorter-lived than it was (2 to 3 s): with 64 jetting animals the trails piled into a
+      // fog bank over the fight and columns over every hover (playtest #58, #78, #140).
+      Size: seq([0, 1], [0.3, 2.8], [1, 5]),
+      Transparency: seq([0, 0.12], [0.5, 0.5], [1, 1]),
+      Lifetime: new NumberRange(1.1, 1.7),
       Speed: new NumberRange(9, 13),
       SpreadAngle: new Vector2(10, 10),
       Drag: 2.4,
@@ -415,7 +417,7 @@ export class JetFx {
         z.flame.Rate = 120 * fire * scale;
         z.sparks.Rate = 18 * scale;
         // Thicker, lazier smoke while hovering; denser when moving so the trail stays unbroken.
-        z.smoke.Rate = (hovering ? 24 : 40) * fire * scale;
+        z.smoke.Rate = (hovering ? 16 : 30) * fire * scale;
         z.flame.Size = seq([0, 0.9 * this.flicker * (0.5 + 0.5 * fire)], [0.4, 1.3 * this.flicker], [1, 0.3]);
       }
       // The solid plume grows out of the nozzle with the flame, stretches with heat and flickers.

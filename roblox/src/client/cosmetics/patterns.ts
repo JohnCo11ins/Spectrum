@@ -43,6 +43,13 @@ const painted = new Map<string, SurfaceAppearance>();
 const wanted = new Map<MeshPart, string>();
 const pending = new Map<string, ((sa?: SurfaceAppearance) => void)[]>();
 let unavailable = false;
+/**
+ * At most this many colourways painted on one screen. Each is a full-size editable image, and a
+ * 64-animal Barnyard War with AI in every colourway ran past Roblox's image memory budget
+ * (playtest #153), which also added to its stutter. Your own animal is painted regardless; past
+ * the budget other animals keep their natural colours.
+ */
+const BUDGET = 3;
 const otherMaps = new Map<AnimalId, Record<string, Content>>();
 
 function hash(x: number, y: number): number {
@@ -88,7 +95,9 @@ function paint(source: SurfaceAppearance, animal: AnimalId, id: string): Surface
   const p = PATTERNS[id];
   const [ok, image] = pcall(() => AssetService.CreateEditableImageAsync(source.ColorMapContent));
   if (!ok || !image) {
-    unavailable = true;
+    // No image editing at all (the game setting is off), or out of image memory: only the
+    // first means never trying again.
+    if (painted.size() === 0) unavailable = true;
     return undefined;
   }
   const w = image.Size.X;
@@ -150,7 +159,7 @@ function paint(source: SurfaceAppearance, animal: AnimalId, id: string): Surface
 }
 
 /** Dress a mesh in a colourway ('pat_natural' puts the original skin back). */
-export function applyPattern(mesh: MeshPart, animal: AnimalId, id: string): void {
+export function applyPattern(mesh: MeshPart, animal: AnimalId, id: string, own = true): void {
   const current = mesh.FindFirstChildWhichIsA('SurfaceAppearance');
   if (!current) return;
   if (!originals.has(mesh)) {
@@ -187,6 +196,10 @@ export function applyPattern(mesh: MeshPart, animal: AnimalId, id: string): void
   const queue = pending.get(key);
   if (queue) {
     queue.push(want);
+    return;
+  }
+  if (!own && painted.size() + pending.size() >= BUDGET) {
+    swap(original);
     return;
   }
   pending.set(key, [want]);
