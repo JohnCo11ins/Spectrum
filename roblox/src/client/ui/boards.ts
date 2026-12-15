@@ -13,7 +13,7 @@ import { drawIcon } from './draw';
 import { backToLobby } from './menus';
 import { latestProfile, markTip, onboard } from '../onboarding';
 import { changeSettings } from '../settings';
-import { PLAYLISTS, isPlaylistId } from 'shared/playlists';
+import { PICKABLE, isPlaylistId } from 'shared/playlists';
 import { resetTimes } from 'shared/cosmetics';
 import { MODES, type Objective } from 'shared/modes';
 
@@ -560,15 +560,15 @@ export class EndScreen {
     // Vote for what's next from here (UX audit E3): click to go through the playlists.
     const pick = () => {
       const v = player.GetAttribute('MyVote');
-      return PLAYLISTS.find((p) => p.id === v) ?? PLAYLISTS[0];
+      return PICKABLE.find((p) => p.id === v) ?? PICKABLE[0];
     };
     const vote = button(this.root, { Text: '', AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 20, 1, -8), Size: UDim2.fromOffset(SIDE_W, 30), ZIndex: 5 }, C.secondary);
     const showVote = () => (vote.Text = `NEXT MODE VOTE: ${pick().name.upper()}  ›`);
     showVote();
     tooltip(vote, 'Click to vote for another playlist for the next match');
     vote.Activated.Connect(() => {
-      const i = PLAYLISTS.indexOf(pick());
-      const nxt = PLAYLISTS[(i + 1) % PLAYLISTS.size()];
+      const i = PICKABLE.indexOf(pick());
+      const nxt = PICKABLE[(i + 1) % PICKABLE.size()];
       player.SetAttribute('MyVote', nxt.id);
       remote('Vote').FireServer(nxt.id);
       if (isPlaylistId(nxt.id)) changeSettings({ playlist: nxt.id });

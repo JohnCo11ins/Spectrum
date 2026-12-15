@@ -46,7 +46,7 @@ import { funnelStep } from './funnel';
 import { friendTeam, friendsHere } from './social';
 import { captured, leavingMatch } from './events';
 import { LAST_NOUN, rankResults, type ResultRow } from 'shared/results';
-import { PLAYLISTS, isPlaylistId, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
+import { PLAYLISTS, isPickable, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
  * One round after another: pick a mode, grow a new farm from a fresh seed, run the match with
@@ -191,7 +191,7 @@ export class Rounds {
       if (this.match.phase === 'ended') this.countAgain();
     });
     remote('Vote').OnServerEvent.Connect((player, playlist) => {
-      if (!isPlaylistId(playlist) || !allow(player, 'Vote', 2, 4)) return;
+      if (!isPickable(playlist) || !allow(player, 'Vote', 2, 4)) return;
       const changed = player.GetAttribute('Playlist') !== playlist;
       player.SetAttribute('Playlist', playlist);
       this.publishVotes();
@@ -271,12 +271,12 @@ export class Rounds {
     if (game.PrivateServerId !== '' && game.PrivateServerOwnerId !== 0) {
       const owner = Players.GetPlayerByUserId(game.PrivateServerOwnerId);
       const v = owner?.GetAttribute('Playlist');
-      if (isPlaylistId(v)) return [v];
+      if (isPickable(v)) return [v];
     }
     const out: PlaylistId[] = [];
     for (const p of Players.GetPlayers()) {
       const v = p.GetAttribute('Playlist');
-      if (isPlaylistId(v)) out.push(v);
+      if (isPickable(v)) out.push(v);
     }
     return out;
   }

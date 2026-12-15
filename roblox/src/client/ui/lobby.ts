@@ -4,7 +4,7 @@ import { heroPortrait } from './portrait';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { MODES, type ModeId } from 'shared/modes';
 import { matchState, remote } from 'shared/net';
-import { PLAYLISTS, isPlaylistId, winningPlaylist, type PlaylistId } from 'shared/playlists';
+import { FIRST_PICK, PICKABLE, PLAYLISTS, isPickable, winningPlaylist, type PlaylistId } from 'shared/playlists';
 import { changeSettings, onSettings, playerSettings } from '../settings';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
@@ -120,14 +120,14 @@ function heading(parent: Instance, text: string, y: number, w: number): void {
  * for a new player, else whatever the server is playing. */
 function defaultPick(): PlaylistId {
   const mine = player.GetAttribute('MyVote');
-  if (isPlaylistId(mine)) return mine;
-  // Last visit's pick (UX audit L2).
+  if (isPickable(mine)) return mine;
+  // Last visit's pick (UX audit L2), unless it's one no longer offered.
   const saved = playerSettings().playlist;
-  if (isPlaylistId(saved)) return saved;
+  if (isPickable(saved)) return saved;
   const matches = player.GetAttribute('Matches');
-  if (typeIs(matches, 'number') && isNewPlayer(matches)) return 'quick';
+  if (typeIs(matches, 'number') && isNewPlayer(matches)) return FIRST_PICK;
   const playing = state.GetAttribute('playlist');
-  return isPlaylistId(playing) ? playing : 'everything';
+  return isPickable(playing) ? playing : FIRST_PICK;
 }
 
 let watchingReturn = false;
@@ -331,27 +331,32 @@ export function startLobby(): void {
 
   // ---- right: what plays next and PLAY ------------------------------------------------------
   const right = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 80), Size: new UDim2(0, 380, 1, -80) }, root);
-  const nextCard = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, 550) }, right);
+  // As tall as the modes on offer need, plus the AI level row under them.
+  const CARD_H = 36 + PICKABLE.size() * 62 + 80;
+  const nextCard = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, CARD_H) }, right);
   corner(nextCard, 14);
   stroke(nextCard, C.cream, 2, 0.75);
   const list = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 14), Size: new UDim2(1, -32, 1, -28) }, nextCard);
   // A short screen (phones draw everything bigger: launch phase 3): the vote card shrinks to
   // leave room for PLAY under it, rather than running into it.
   const cardFit = make('UIScale', {}, nextCard);
+  // PLAY sits right under the card (John): set once PLAY exists, below.
+  let placePlay: (() => void) | undefined;
   const fitCard = () => {
     const fit = canvas.FindFirstChild('Fit') as UIScale | undefined;
     const k = fit?.Scale ?? 1;
     const tall = right.AbsoluteSize.Y / math.max(0.01, k);
-    cardFit.Scale = math.clamp((tall - 158) / 550, 0.6, 1);
+    cardFit.Scale = math.clamp((tall - 158) / CARD_H, 0.6, 1);
+    placePlay?.();
   };
   right.GetPropertyChangedSignal('AbsoluteSize').Connect(fitCard);
   task.defer(fitCard);
   heading(list, 'PICK A MODE', 0, 348);
   // Your pick is filled in for you (UX audit O2, L1) and sent when you press PLAY, unless you choose.
   let voted = false;
-  if (!isPlaylistId(player.GetAttribute('MyVote'))) player.SetAttribute('MyVote', defaultPick());
+  if (!isPickable(player.GetAttribute('MyVote'))) player.SetAttribute('MyVote', defaultPick());
   const rows = new Map<PlaylistId, { row: TextButton; edge: UIStroke; votes: TextLabel; check: TextLabel }>();
-  PLAYLISTS.forEach((pl, i) => {
+  PICKABLE.forEach((pl, i) => {
     // House-style rows (UI audit C2): dark, lighter on hover, gold-edged when picked.
     const row = make('TextButton', { BackgroundColor3: C.pill, BackgroundTransparency: 0.35, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(0, 36 + i * 62), Size: UDim2.fromOffset(348, 58) }, list);
     corner(row, 10);
@@ -385,7 +390,7 @@ export function startLobby(): void {
   });
 
   // How good the AI animals that fill empty places are: the server plays the level most pick.
-  const skillY = 36 + PLAYLISTS.size() * 62 + 4;
+  const skillY = 36 + PICKABLE.size() * 62 + 4;
   // As plain to read as the buttons beside it (playtest #9).
   const skillLabel = title(list, { Text: 'AI ANIMALS', Position: UDim2.fromOffset(0, skillY + 8), Size: UDim2.fromOffset(96, 20), TextScaled: false, TextSize: TYPE.small + 2, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
   const skills = new Map<string, TextButton>();
@@ -436,7 +441,9 @@ export function startLobby(): void {
 
   // PLAY, with the round it joins above and the countdown under it.
   // What it joins and who's here on a plate of their own, PLAY under it (UI audit C4).
-  const playBox = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: UDim2.fromOffset(380, 150) }, right);
+  const playBox = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(380, 150) }, right);
+  placePlay = () => (playBox.Position = UDim2.fromOffset(0, CARD_H * cardFit.Scale + 12));
+  placePlay();
   const infoPlate = plate(playBox, { Size: UDim2.fromOffset(380, 36) }, undefined);
   const nextLine = title(infoPlate, { Text: '', Position: UDim2.fromOffset(18, 0), Size: new UDim2(1, -112, 1, 0), TextScaled: true, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
   // Shrinks to fit the mode and its playlist rather than cutting them off.
@@ -589,7 +596,7 @@ export function startLobby(): void {
     const busy = (phase === 'live' || phase === 'countdown') && modeId !== undefined;
     // A battle royale under way can't be joined: PLAY says you'll watch until the next (UX audit L19).
     const watchOnly = phase === 'live' && modeId !== undefined && MODES[modeId].respawnSeconds < 0;
-    const picked = PLAYLISTS.find((p) => p.id === player.GetAttribute('MyVote'));
+    const picked = PICKABLE.find((p) => p.id === player.GetAttribute('MyVote'));
     const counts = new Map<string, number>();
     for (const part of ((state.GetAttribute('votes') as string | undefined) ?? '').split(',')) {
       const [id, n] = part.split(':');
@@ -598,7 +605,7 @@ export function startLobby(): void {
     // The playlist that would win now, with your pick counted as it will be when you press PLAY,
     // and the mode it plays next (UX audit L3, L4, L5).
     const ballots: PlaylistId[] = [];
-    for (const pl of PLAYLISTS) for (let i = 0; i < (counts.get(pl.id) ?? 0); i++) ballots.push(pl.id);
+    for (const pl of PICKABLE) for (let i = 0; i < (counts.get(pl.id) ?? 0); i++) ballots.push(pl.id);
     if (!voted && picked) ballots.push(picked.id);
     const winner = winningPlaylist(ballots);
     const nextUp = new Map<string, string>();
@@ -621,7 +628,7 @@ export function startLobby(): void {
       : !picked
         ? 'NO MODE PICKED YET'
         : tie
-          ? `TIED VOTE: EVERYTHING${upNext ? ` · ${upNext}` : ''}`
+          ? `TIED VOTE: ALL MODES IN TURN${upNext ? ` · ${upNext}` : ''}`
           : winner === picked.id
             ? // Which mode, and that the playlist you picked chose it (playtest #8).
               upNext !== undefined && upNext !== picked.name.upper() ? `NEXT: ${upNext}  ·  FROM ${picked.name.upper()}` : `NEXT: ${upNext ?? picked.name.upper()}`
@@ -710,7 +717,7 @@ export function startLobby(): void {
   // Saved picks arrive a moment after the lobby opens: use them if nothing was chosen yet (L2).
   onSettings((saved) => {
     if (closed || voted) return;
-    if (isPlaylistId(saved.playlist) && saved.playlist !== player.GetAttribute('MyVote')) {
+    if (isPickable(saved.playlist) && saved.playlist !== player.GetAttribute('MyVote')) {
       player.SetAttribute('MyVote', saved.playlist);
       refresh();
     }
@@ -762,7 +769,7 @@ export function startLobby(): void {
 
   const join = () => {
     // Nothing is picked for the player: PLAY waits for a mode.
-    if (closed || !isPlaylistId(player.GetAttribute('MyVote'))) {
+    if (closed || !isPickable(player.GetAttribute('MyVote'))) {
       if (!closed) popIn(nextCard);
       return;
     }
@@ -771,8 +778,8 @@ export function startLobby(): void {
     for (const l of links) l.Disconnect();
     // The filled-in pick counts as a vote once you play.
     const pick = player.GetAttribute('MyVote');
-    if (!voted && isPlaylistId(pick)) remote('Vote').FireServer(pick);
-    if (isPlaylistId(pick) && playerSettings().playlist !== pick) changeSettings({ playlist: pick });
+    if (!voted && isPickable(pick)) remote('Vote').FireServer(pick);
+    if (isPickable(pick) && playerSettings().playlist !== pick) changeSettings({ playlist: pick });
     lobbyStatus.open = false;
     lobbyStatus.loadout = false;
     lobbyStatus.chose = true;
@@ -817,7 +824,7 @@ export function startLobby(): void {
       answered = true;
       call.ClearAllChildren();
       // Their playlist as your pick too, so the lobby lets you go.
-      const pick = isPlaylistId(playlist) ? playlist : isPlaylistId(player.GetAttribute('MyVote')) ? player.GetAttribute('MyVote') : PLAYLISTS[0].id;
+      const pick = isPickable(playlist) ? playlist : isPickable(player.GetAttribute('MyVote')) ? player.GetAttribute('MyVote') : FIRST_PICK;
       remote('Vote').FireServer(pick);
       player.SetAttribute('MyVote', pick);
       join();

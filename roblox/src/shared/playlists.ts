@@ -15,17 +15,24 @@ export interface Playlist {
   modes: ModeId[];
   /** Quick matches: half the score to win and five minutes on the clock (see `shortened`). */
   short?: boolean;
+  /**
+   * Kept but not offered (John, Dec 2026: Everything, Twister Season and Quick Matches cluttered
+   * a new player's first look). Hidden ones aren't in the lobby or end-screen pickers and their
+   * votes don't count; Everything still plays all the modes in turn when nobody has voted or the
+   * vote is tied. Remove `hidden` to offer one again.
+   */
+  hidden?: boolean;
 }
 
 export const PLAYLISTS: Playlist[] = [
-  { id: 'everything', name: 'Everything', blurb: 'All seven modes in turn.', modes: ['battle_royale', 'royale_teams', 'king_of_the_hill', 'free_for_all', 'team_4v4', 'team_8v8', 'capture_the_flag'] },
+  { id: 'everything', name: 'Everything', blurb: 'All seven modes in turn.', modes: ['battle_royale', 'royale_teams', 'king_of_the_hill', 'free_for_all', 'team_4v4', 'team_8v8', 'capture_the_flag'], hidden: true },
   { id: 'teams', name: 'Team Pens', blurb: 'Team modes: Red Barn against Blue Barn.', modes: ['team_4v4', 'team_8v8', 'king_of_the_hill', 'capture_the_flag', 'royale_teams'] },
   { id: 'solo', name: 'Every Bird for Itself', blurb: 'Solo modes: free-for-all and battle royale.', modes: ['free_for_all', 'battle_royale'] },
-  { id: 'storm', name: 'Twister Season', blurb: 'Battle royale: solo and 32 against 32.', modes: ['battle_royale', 'royale_teams'] },
+  { id: 'storm', name: 'Twister Season', blurb: 'Battle royale: solo and 32 against 32.', modes: ['battle_royale', 'royale_teams'], hidden: true },
   { id: 'war', name: 'Barnyard War', blurb: 'Team battle royale: 32 against 32.', modes: ['royale_teams'] },
   { id: 'heist', name: 'Egg Heists', blurb: 'Objective modes: steal the egg, hold the haystack.', modes: ['capture_the_flag', 'king_of_the_hill'] },
   // Launch phase 5, item 56: for players with only a few minutes.
-  { id: 'quick', name: 'Quick Matches', blurb: '5 minutes, half the score: 20 knockouts to win.', modes: ['team_4v4', 'free_for_all', 'king_of_the_hill'], short: true },
+  { id: 'quick', name: 'Quick Matches', blurb: '5 minutes, half the score: 20 knockouts to win.', modes: ['team_4v4', 'free_for_all', 'king_of_the_hill'], short: true, hidden: true },
 ];
 
 /** Seconds on the clock in a quick match. */
@@ -43,6 +50,17 @@ export function shortened(mode: ModeDef): ModeDef {
 export function isPlaylistId(v: unknown): v is PlaylistId {
   return PLAYLISTS.some((p) => p.id === v);
 }
+
+/** The playlists players can pick, in order. */
+export const PICKABLE: Playlist[] = PLAYLISTS.filter((p) => p.hidden !== true);
+
+/** A playlist players can pick now (not one of the hidden ones). */
+export function isPickable(v: unknown): v is PlaylistId {
+  return PICKABLE.some((p) => p.id === v);
+}
+
+/** A new player's first pick: team play, with AI animals filling the pens. */
+export const FIRST_PICK: PlaylistId = 'teams';
 
 /** The playlist that wins a vote: most votes; ties (and no votes) go to Everything. */
 export function winningPlaylist(votes: PlaylistId[]): PlaylistId {
