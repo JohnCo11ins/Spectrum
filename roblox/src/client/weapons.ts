@@ -82,6 +82,8 @@ export interface WeaponStatus {
   hurt: number;
   /** Called on each of our own shots (the crosshair kicks). */
   onFire?: (id: WeaponId) => void;
+  /** Called on each of our own shots for the weapon's kick, at once rather than on the server's echo. */
+  onKick?: (id: WeaponId) => void;
 }
 
 export const weaponStatus: WeaponStatus = {
@@ -238,16 +240,18 @@ function tryFire(): void {
       if (weaponStatus.current === id && (weaponStatus.ammo.get(id) ?? 0) <= 0 && !weaponStatus.reloading.get(id)) reloadRemote.FireServer(id);
     });
   fireRemote.FireServer(id, aim.origin, aim.dir);
-  shake(SHAKE.ownShot * math.clamp(def.directDamage / 30, 0.6, 2));
+  shake(SHAKE.ownShot * math.clamp(def.kick, 0.3, 2.6));
   for (let i = 0; i < shots; i++) {
     if (i === 0) {
       shootLocal(def);
       weaponStatus.onFire?.(id);
+      weaponStatus.onKick?.(id);
     } else
       task.delay(i * (def.burstGap ?? 0.1), () => {
         if (weaponStatus.current !== id) return;
         shootLocal(def);
         weaponStatus.onFire?.(id);
+        weaponStatus.onKick?.(id);
       });
   }
 }

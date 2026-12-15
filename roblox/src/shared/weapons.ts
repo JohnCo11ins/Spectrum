@@ -244,6 +244,8 @@ export interface WeaponDef {
   bounce?: number;
   /** Turn rate (degrees/s) towards the animal locked at launch, and the lock's reach and cone (half angle). */
   homing?: number;
+  /** Seconds a homing shot keeps steering; after that it flies straight, so a dodge shakes it. */
+  homingTime?: number;
   lockRange?: number;
   lockCone?: number;
   /** Shots per pull of the trigger, and seconds between them. */
@@ -253,6 +255,11 @@ export interface WeaponDef {
   spinUp?: number;
   /** Health given to a teammate per hit. */
   heal?: number;
+  /**
+   * How hard a shot kicks: the first-person weapon's shove and climb, the body's recoil and the
+   * camera's shake. About 0.25 for a sprayer's tick, 1 for a launcher, 3 and up for the railgun.
+   */
+  kick: number;
 }
 
 const base = {
@@ -286,6 +293,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     splashDamage: 40,
     splashRadius: 11,
     knockback: 95,
+    kick: 1.1,
   },
   CornPopper: {
     ...base,
@@ -303,6 +311,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     directDamage: 7,
     knockback: 6,
     spread: 2.5,
+    kick: 0.22,
   },
   Thresher: {
     ...base,
@@ -317,26 +326,32 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     magazine: 100,
     reloadSeconds: 3.2,
     range: 500,
-    directDamage: 8,
+    // 8 until the weapon balance pass (Dec 2026): 114 damage a second once spun, well past the
+    // Corn Popper's 78 (the one John called just right). Now about 93, for the spin-up's wait.
+    directDamage: 6.5,
     knockback: 4,
     spread: 3.5,
     spinUp: 0.6,
+    kick: 0.2,
   },
   PeaRailgun: {
     ...base,
     id: 'PeaRailgun',
     displayName: 'Pea Railgun',
-    role: 'Pierces a whole line',
-    description: 'A supercharged pea that goes straight through every animal in a line.',
+    role: 'One shot, one knockout',
+    description: 'One supercharged pea, then a reload. Knocks out a hen or a pig in one hit, and goes straight through every animal in a line.',
     damageType: 'energy',
     mode: 'hitscan',
-    fireInterval: 1.3,
-    magazine: 5,
-    reloadSeconds: 2.4,
+    // A sniper's rhythm (John, Dec 2026): one shot, a heavy kick, a reload, then the next. 130
+    // takes a chicken (85) or a pig (115, x1.15 energy) in one; a cow (170) needs two.
+    fireInterval: 0.4,
+    magazine: 1,
+    reloadSeconds: 2.1,
     range: 1500,
-    directDamage: 70,
-    knockback: 40,
+    directDamage: 130,
+    knockback: 70,
     pierce: true,
+    kick: 3.6,
   },
   TurnipSeeker: {
     ...base,
@@ -345,20 +360,25 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     role: 'Chases its target',
     description: 'Fire near an enemy to lock on, and the turnip chases them down.',
     damageType: 'explosive',
-    fireInterval: 1.2,
-    magazine: 4,
+    // Reworked in the weapon balance pass (Dec 2026): fun, but it did the aiming for you, and a
+    // turnip that follows you round corners for four seconds frustrates whoever it's chasing.
+    // Now it steers for its first 1.1 seconds only and then flies straight, so a sidestep or a
+    // jet hop at the right moment beats it; the lock needs a tighter aim and a shorter reach;
+    // and it hits a little softer (three hits for most animals), in return for its help.
+    fireInterval: 1.4,
+    magazine: 3,
     reloadSeconds: 2.6,
-    projectileSpeed: 95,
-    lifetime: 4,
-    directDamage: 25,
-    // Tuned after QA (Dec 2026): it scored 38% of knockouts from 1 in 16 AI loadout slots. Two
-    // hits now for any animal, and it turns wider, so a dodge or a jet hop can shake it.
-    splashDamage: 35,
-    splashRadius: 9,
-    knockback: 80,
-    homing: 90,
-    lockRange: 260,
-    lockCone: 10,
+    projectileSpeed: 90,
+    lifetime: 3.5,
+    directDamage: 20,
+    splashDamage: 30,
+    splashRadius: 8,
+    knockback: 70,
+    homing: 85,
+    homingTime: 1.1,
+    lockRange: 200,
+    lockCone: 7,
+    kick: 1.3,
   },
   PumpkinLobber: {
     ...base,
@@ -375,9 +395,12 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     gravityScale: 0.8,
     lifetime: 1.8,
     splashDamage: 65,
-    splashRadius: 13,
-    knockback: 100,
+    // 13 until the weapon balance pass (Dec 2026): a bouncing shell is hard to land, so it
+    // forgives a near miss more.
+    splashRadius: 16,
+    knockback: 105,
     bounce: 0.5,
+    kick: 1.3,
   },
   BigThump: {
     ...base,
@@ -394,9 +417,12 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     gravityScale: 0.8,
     lifetime: 5,
     directDamage: 50,
-    splashDamage: 85,
-    splashRadius: 18,
-    knockback: 170,
+    splashDamage: 90,
+    // 18 until the weapon balance pass (Dec 2026): the slowest, hardest shot to land in the
+    // game, so the biggest blast by far.
+    splashRadius: 25,
+    knockback: 180,
+    kick: 2.6,
   },
   ChiliSizzler: {
     ...base,
@@ -415,6 +441,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.6,
     burst: 3,
     burstGap: 0.08,
+    kick: 0.5,
   },
   SunflowerPip: {
     ...base,
@@ -431,6 +458,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     directDamage: 20,
     knockback: 10,
     spread: 0.4,
+    kick: 0.6,
   },
   BeeZapper: {
     ...base,
@@ -450,6 +478,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 22,
     pellets: 7,
     once: true,
+    kick: 1.5,
   },
   PatchCan: {
     ...base,
@@ -466,6 +495,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     range: 34,
     directDamage: 2,
     heal: 3,
+    kick: 0,
   },
   Haybaler: {
     ...base,
@@ -483,6 +513,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     knockback: 35,
     spread: 8,
     pellets: 9,
+    kick: 2,
   },
 };
 
@@ -544,7 +575,9 @@ export interface WeaponStats {
 export function weaponStats(def: WeaponDef): WeaponStats {
   const perShot = def.directDamage * (def.once ? 1 : (def.pellets ?? 1)) + def.splashDamage;
   const damage = math.floor(perShot * (def.burst ?? 1) + 0.5);
-  const rate = math.floor((1 / def.fireInterval) * 10 + 0.5) / 10;
+  // A one-shot weapon reloads after every shot, so its real pace is shot plus reload.
+  const cycle = def.magazine === 1 ? def.fireInterval + def.reloadSeconds : def.fireInterval;
+  const rate = math.floor((1 / cycle) * 10 + 0.5) / 10;
   // How far it reaches: a hitscan's range, or how far a shot flies before it pops.
   const reach = def.mode === 'projectile' ? def.projectileSpeed * def.lifetime : (def.range ?? 0);
   const range = reach < 60 ? 'Close' : reach < 250 ? 'Mid' : 'Long';

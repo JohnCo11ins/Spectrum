@@ -343,6 +343,7 @@ class Tracked {
   fire(kick: number): void {
     this.rig.fire(kick);
     this.view?.rig.fire(kick);
+    this.view?.kick(kick);
   }
 
   reload(seconds: number): void {
@@ -433,10 +434,18 @@ export function startAnimals(): void {
   });
 
   // Combat events: recoil on every shooter, reload on ours, hit direction when we know it.
-  remote('Projectile').OnClientEvent.Connect((shooter: unknown, weapon: unknown) => {
-    if (!isWeapon(weapon)) return;
-    trackedFor(shooter)?.fire(math.clamp(WEAPONS[weapon].directDamage / 30, 0.5, 2));
-  });
+  // Every shot kicks, the hitscan ones too (the railgun's recoil went missing: only flying shots
+  // came back with one). Our own shots kick at once, on the trigger, not when the server echoes.
+  const kickOf = (weapon: WeaponId) => WEAPONS[weapon].kick;
+  const kicked = (shooter: unknown, weapon: unknown) => {
+    if (!isWeapon(weapon) || shooter === player.UserId || kickOf(weapon) <= 0) return;
+    trackedFor(shooter)?.fire(math.clamp(kickOf(weapon), 0.3, 3));
+  };
+  remote('Projectile').OnClientEvent.Connect(kicked);
+  remote('Tracer').OnClientEvent.Connect(kicked);
+  weaponStatus.onKick = (id) => {
+    if (kickOf(id) > 0) trackedFor(player.UserId)?.fire(math.clamp(kickOf(id), 0.3, 3));
+  };
   remote('Ammo').OnClientEvent.Connect((weapon: unknown, _left: unknown, reloading: unknown) => {
     if (reloading !== true || !isWeapon(weapon)) return;
     trackedFor(player.UserId)?.reload(WEAPONS[weapon].reloadSeconds);

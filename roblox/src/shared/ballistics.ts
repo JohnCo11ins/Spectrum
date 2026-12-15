@@ -45,7 +45,7 @@ export function flyStep(
   target?: Vector3,
 ): RaycastResult | undefined {
   const g = GRAVITY * def.gravityScale;
-  if (def.homing !== undefined && target) {
+  if (def.homing !== undefined && target && f.t < (def.homingTime ?? math.huge)) {
     const want = target.sub(f.pos);
     if (want.Magnitude > 0.5) {
       const speed = f.vel.Magnitude;

@@ -45,6 +45,9 @@ class Spring {
   }
 }
 
+/** Seconds a shot's climb takes to come back down: a heavy one settles slower. */
+const SETTLE = { light: 0.06, heavy: 0.28 };
+
 /**
  * How the weapon moves in view (in arm-lengths and radians, camera space): it lags behind quick
  * looks (sway), bobs while walking, lifts and shakes while jetting, tilts while sliding and
@@ -58,8 +61,27 @@ class ViewFeel {
   private wasGrounded = true;
   private fallSpeed = 0;
 
+  /** Extra climb from a heavy shot, eased back down (radians, and arm-lengths back). */
+  private climb = 0;
+  private climbSettle = SETTLE.light;
+
+  /**
+   * A shot, `kick` from about 0.2 (a sprayer's tick) to 3.6 (the railgun). Light shots tap the
+   * weapon back and jitter it; heavy ones shove it back into the wing, throw the muzzle up and
+   * roll it, then let it settle: a sniper's jolt rather than a buzz.
+   */
+  fire(kick: number): void {
+    const heavy = math.clamp((kick - 1) / 2.5, 0, 1);
+    const side = (math.random() - 0.5) * 2;
+    this.move.kick(new Vector3(side * 0.12 * kick, 0.35 * kick, 1.1 * kick));
+    this.turn.kick(new Vector3(0.6 * kick, side * 0.25 * kick, (0.15 + 0.6 * heavy) * kick * (side < 0 ? -1 : 1)));
+    this.climb = math.max(this.climb, 0.07 * heavy * kick);
+    this.climbSettle = SETTLE.light + (SETTLE.heavy - SETTLE.light) * heavy;
+  }
+
   step(cam: CFrame, input: RigInput): CFrame {
     const dt = math.clamp(input.dt, 1 / 240, 1 / 20);
+    this.climb = math.max(0, this.climb - (this.climb / this.climbSettle) * dt);
     // Sway: the weapon trails a little behind the turn of the camera.
     let lookYaw = 0;
     let lookPitch = 0;
@@ -101,6 +123,9 @@ class ViewFeel {
     }
     this.wasGrounded = input.grounded;
 
+    // A heavy shot holds the muzzle up and the weapon back for a moment before it settles.
+    target = target.add(new Vector3(0, this.climb * 0.6, this.climb * 1.5));
+    tilt = tilt.add(new Vector3(this.climb * 1.0, 0, 0));
     const at = this.move.step(target, dt);
     const r = this.turn.step(tilt, dt);
     return new CFrame(at).mul(CFrame.fromEulerAnglesYXZ(r.X, r.Y, r.Z));
@@ -178,6 +203,11 @@ export class ViewModel {
 
   private view = VIEW.pistol;
   private readonly feel = new ViewFeel();
+
+  /** A shot's kick in view (the rig's own recoil runs alongside, in `rig.fire`). */
+  kick(kick: number): void {
+    this.feel.fire(kick);
+  }
   setWeapon(id: WeaponId): void {
     this.view = WEAPON_HOLD[WEAPON_ART[id]]?.style === 'rifle' ? VIEW.rifle : VIEW.pistol;
     this.rig.propScale = this.view.scale;
