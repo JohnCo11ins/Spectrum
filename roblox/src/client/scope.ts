@@ -39,6 +39,7 @@ const BORE = Color3.fromRGB(11, 10, 9);
 const PEA = Color3.fromRGB(150, 235, 90);
 /** The lock colour: red on an enemy. */
 const LOCK = Color3.fromRGB(255, 60, 40);
+const GLOW_RED = Color3.fromRGB(255, 40, 30);
 
 const ease = (x: number) => x * x * (3 - 2 * x);
 
@@ -225,9 +226,22 @@ export function startScope(): void {
   // enemy, with a pale edge like the hairlines.
   const loop = frame(reticle, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(0.16, 0.16), BackgroundTransparency: 1, ZIndex: 2 });
   round(loop);
+  // Its grey edge, as on the hairlines; on an enemy a bright red glow comes up over it (John):
+  // a wider band than the line, blurred by stacking soft rings, brightest in the middle.
   const loopEdge = frame(loop, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: new UDim2(1, 3, 1, 3), BackgroundTransparency: 1, ZIndex: 2 });
   round(loopEdge);
-  const loopGlow = make('UIStroke', { Color: C.cream, Thickness: 5, Transparency: 0.78 }, loopEdge);
+  make('UIStroke', { Color: C.cream, Thickness: 5, Transparency: 0.78 }, loopEdge);
+  const GLOW = [
+    { thick: 3, alpha: 0 },
+    { thick: 7, alpha: 0.45 },
+    { thick: 12, alpha: 0.72 },
+    { thick: 18, alpha: 0.86 },
+  ];
+  const glows = GLOW.map(({ thick, alpha }) => {
+    const g = frame(loop, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: new UDim2(1, 4, 1, 4), BackgroundTransparency: 1, ZIndex: 2 });
+    round(g);
+    return { stroke: make('UIStroke', { Color: GLOW_RED, Thickness: thick, Transparency: alpha }, g), alpha };
+  });
   const loopStroke = make('UIStroke', { Color: RET, Thickness: 2 }, loop);
   let lock = 0;
   const pea = frame(reticle, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(6, 6), BackgroundColor3: PEA, ZIndex: 3 });
@@ -344,8 +358,7 @@ export function startScope(): void {
     lock = math.clamp(lock + (over ? dt : -dt) * 10, 0, 1);
     loopStroke.Color = RET.Lerp(LOCK, lock);
     loopStroke.Thickness = 2 + lock;
-    loopGlow.Color = C.cream.Lerp(LOCK, lock);
-    loopGlow.Transparency = 0.78 - lock * 0.3;
+    for (const g of glows) g.stroke.Transparency = 1 - lock * (1 - g.alpha);
     const ringSize = 0.16 - lock * 0.035;
     loop.Size = UDim2.fromScale(ringSize, ringSize);
     hideSelf(k > 0.5);
