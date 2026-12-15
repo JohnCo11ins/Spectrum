@@ -118,10 +118,13 @@ export function terrainExtent(plan: FarmPlan): number {
 export function buildTerrain(plan: FarmPlan): void {
   const terrain = Workspace.Terrain;
   terrain.Clear();
-  terrain.WaterColor = Color3.fromRGB(70, 120, 110);
-  terrain.WaterTransparency = 0.6;
-  terrain.WaterWaveSize = 0.08;
-  terrain.WaterReflectance = 0.5;
+  // A deeper blue-green with a little more wave, so streams and ponds read as water rather
+  // than a flat grey strip in overcast light (playtest #142, #195).
+  terrain.WaterColor = Color3.fromRGB(45, 110, 120);
+  terrain.WaterTransparency = 0.45;
+  terrain.WaterWaveSize = 0.15;
+  pcall(() => (terrain.WaterWaveSpeed = 8));
+  terrain.WaterReflectance = 0.6;
   // Short grass, so it doesn't hide animals' feet and pickups (plan 5.04).
   pcall(() => (terrain.GrassLength = 0.35));
   for (const [m, c] of SHARED) terrain.SetMaterialColor(m, c);

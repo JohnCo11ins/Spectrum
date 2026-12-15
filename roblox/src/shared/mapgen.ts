@@ -825,8 +825,10 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
       plan.props.push({ kind: 'farmhouse', x, z, yaw, scale: 1 });
       level(plan, x, z, 24);
       taken.push({ x, z });
-      const gx = x + math.cos(yaw) * 42;
-      const gz = z - math.sin(yaw) * 42;
+      // Well clear of the house: the ready-made farmhouse's eaves and porch reach further than
+      // its walls, and at 42 the greenhouse's roof poked into them (playtest #92).
+      const gx = x + math.cos(yaw) * 54;
+      const gz = z - math.sin(yaw) * 54;
       if (featureGap(plan, gx, gz) > 20 && far(taken, gx, gz, 30)) {
         plan.props.push({ kind: 'greenhouse', x: gx, z: gz, yaw, scale: 1 });
         level(plan, gx, gz, 18);
