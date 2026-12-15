@@ -4,7 +4,7 @@ import { WEAPONS, type WeaponDef } from 'shared/weapons';
 import { pickerStatus } from './pickerStage';
 import { aimRay, weaponStatus } from './weapons';
 import { playerSettings } from './settings';
-import { SCOPE_FOV, scopeStatus } from './scopeState';
+import { SCOPE_FOV, scopeStatus, touchAim } from './scopeState';
 
 /**
  * Aiming the Egg Launcher: hold the right mouse button (or L1 on a gamepad) to zoom in a little
@@ -80,9 +80,20 @@ export function startAimArc(): void {
     latchedFor = weaponStatus.current;
   });
 
+  // The phone's AIM button: each tap turns aiming on or off, like the toggle setting.
+  let tapsSeen = touchAim.taps;
+  let tapped = false;
+  let tappedFor = weaponStatus.current;
+
   RunService.RenderStepped.Connect((dt) => {
     const cam = Workspace.CurrentCamera;
     const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+    if (touchAim.taps !== tapsSeen) {
+      tapsSeen = touchAim.taps;
+      tapped = !tapped;
+      tappedFor = weaponStatus.current;
+    }
+    if (tapped && (hum === undefined || hum.Health <= 0 || tappedFor !== weaponStatus.current)) tapped = false;
     // The left trigger aims, as in most shooters (UX audit C4).
     if (latched && (hum === undefined || hum.Health <= 0 || latchedFor !== weaponStatus.current)) latched = false;
     const held = playerSettings().aimToggle
@@ -90,7 +101,7 @@ export function startAimArc(): void {
       : UserInputService.IsMouseButtonPressed(Enum.UserInputType.MouseButton2) ||
         UserInputService.IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL2);
     const aiming =
-      held && !pickerStatus.open && zooms(WEAPONS[weaponStatus.current]) && hum !== undefined && hum.Health > 0;
+      (held || tapped) && !pickerStatus.open && zooms(WEAPONS[weaponStatus.current]) && hum !== undefined && hum.Health > 0;
 
     // A gentle zoom while aiming, eased in and out. The picker owns the camera while it's open.
     // client/camera.ts owns the field of view and blends this zoom in.

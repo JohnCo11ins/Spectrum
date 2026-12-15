@@ -11,6 +11,7 @@ import { C, button, corner, isPhone, make, screen, stroke, title, LAYER } from '
 import { confirm } from './kit';
 import { drawIcon, type DrawnIcon } from './draw';
 import { lobbyStatus } from './lobby';
+import { scopeStatus, touchAim } from '../scopeState';
 
 /**
  * Touch controls for phones and tablets (plan 9.22), in the game's style and placed for thumbs:
@@ -43,13 +44,16 @@ const SPECS: Spec[] = [
   { id: 'slide', label: 'SLIDE', size: 84, color: C.secondary, at: pad(130, 270), action: 'slide' },
   { id: 'reload', label: 'RELOAD', size: 60, color: C.wood, at: pad(150, 170), action: 'reload' },
   { id: 'cycle', label: 'SWAP', size: 60, color: C.wood, at: pad(60, 230), action: 'cycle' },
+  // Aim and scope (John, Dec 2026: on a phone the railgun could never scope): a tap turns it on
+  // and off. Up and left of FIRE, clear of every other button; only shown for weapons that aim.
+  { id: 'aim', label: 'AIM', size: 74, color: C.wood, at: pad(70, 95) },
   // Top left, beside CHAT and PING: at the top right they covered the knockout feed (UI audit D24).
   { id: 'view', label: 'VIEW', size: 54, color: C.wood, at: new UDim2(0, 212, 0, 80), action: 'view' },
   { id: 'hero', label: 'HERO', size: 54, color: C.wood, at: new UDim2(0, 272, 0, 80), action: 'hero' },
 ];
 
 const ICONS: Record<TouchButton, DrawnIcon> = {
-  fire: 'crosshair', jet: 'jet', slide: 'slide', reload: 'reload', cycle: 'swap', view: 'eye', hero: 'hero',
+  fire: 'crosshair', jet: 'jet', slide: 'slide', reload: 'reload', cycle: 'swap', view: 'eye', hero: 'hero', aim: 'eye',
 };
 
 function roundButton(parent: Instance, spec: Spec): ImageButton {
@@ -105,6 +109,8 @@ export function startTouch(): void {
       if (spec.id === 'fire') {
         touchStatus.fireHeld = down;
         setTrigger(down);
+      } else if (spec.id === 'aim') {
+        if (down) touchAim.taps++;
       } else if (spec.action) setHeld(spec.action, down);
     };
     b.InputBegan.Connect((input) => {
@@ -168,6 +174,13 @@ export function startTouch(): void {
     if (reloading && reloadFrom === 0) reloadFrom = os.clock();
     if (!reloading) reloadFrom = 0;
     reloadTrack.Visible = reloading;
+    // AIM only for weapons that aim (the railgun's scope, the lobbers' arc), and lit while on.
+    const def = WEAPONS[weaponStatus.current];
+    const aimBtn = buttons.get('aim')!;
+    aimBtn.Visible = touchStatus.editing || def.splashRadius > 0 || def.id === 'PeaRailgun';
+    const aimLabel = aimBtn.FindFirstChildOfClass('TextLabel');
+    if (aimLabel) aimLabel.Text = def.id === 'PeaRailgun' ? 'SCOPE' : 'AIM';
+    aimBtn.BackgroundColor3 = scopeStatus.wanted || scopeStatus.lens > 0.5 ? C.hay : C.wood;
     const time = WEAPONS[weaponStatus.current].reloadSeconds;
     if (reloading) reloadFill.Size = UDim2.fromScale(math.clamp((os.clock() - reloadFrom) / time, 0, 1), 1);
   });

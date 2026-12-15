@@ -88,7 +88,7 @@ export const DEFAULT_PAD: Record<string, string> = {
 export const PAD_BUTTONS = ['ButtonA', 'ButtonX', 'ButtonY', 'ButtonL1', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
 
 /** Touch buttons a player can move and resize (launch phase 3, item 99). */
-export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero'] as const;
+export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero', 'aim'] as const;
 export type TouchButton = (typeof TOUCH_BUTTONS)[number];
 /** A moved touch button: its centre as a share of the screen, and its size against the default. */
 export interface TouchPlace {

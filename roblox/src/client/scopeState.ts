@@ -7,3 +7,9 @@ export const scopeStatus = { raise: 0, lens: 0, wanted: false };
 
 /** The field of view once fully scoped; the scope tube is sized for it. */
 export const SCOPE_FOV = 14;
+
+/**
+ * Taps of the phone's SCOPE button (touch.ts): each one turns aiming on or off (aimarc.ts),
+ * since phones have no right mouse button and the fire button sits where a second finger would.
+ */
+export const touchAim = { taps: 0 };
