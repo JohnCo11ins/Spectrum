@@ -1,27 +1,44 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { C, DISPLAY, LAYER, make } from './ui/style';
 import { aimRay, weaponStatus } from './weapons';
+import { SCOPE_FOV, scopeStatus } from './scopeState';
+import { fighterFromPart } from 'shared/roster';
 
 /**
  * The Pea Railgun's scope (John, Dec 2026): aim with it and the gun comes up to the eye, then
- * the view goes into a round sight you look through, with a fine reticle; let go and it drops
- * back out. Like a sniper rifle in other shooters, it also drops out after every shot while the
- * next pea goes in, and comes back up by itself if aim is still held.
+ * you look down a real scope tube. Like a sniper rifle in other shooters, it drops out after
+ * every shot while the next pea goes in, and comes back up by itself if aim is still held.
  *
- * Quick on purpose: about 0.17 seconds in (the gun rises, then the lens snaps over it) and 0.12
- * out. aimarc.ts says when the player is aiming; this file drives the rest:
- * - `scopeStatus.raise` (0..1): the gun lifting toward the middle of the view (viewmodel.ts),
- * - `scopeStatus.lens` (0..1): the sight covering the screen, the deeper zoom (aimarc.ts) and
- *   the crosshair stepping aside (hud.ts),
- * and hides your own animal while the sight is up, so third person looks through it too.
+ * Built the way big shooters do it, in the railgun's own toy style (its scope is a chunky
+ * peach tube with a teal lens):
+ * - A real 3D eyepiece in front of the camera: a soft rubber eyecup, the dark inside of the
+ *   tube and a lit peach rim at the far end. It is a model, so the sun lights it.
+ * - Parallax: the tube sways with turning, moving and breathing while the world stays still,
+ *   so a shadow crescent creeps in on one side, as when your eye isn't centred on a real scope.
+ * - The eyecup sits so close it's blurred (depth of field, sky.ts), like the real thing.
+ * - The glass (a screen overlay drawn exactly over the tube's far opening): a teal tint, colour
+ *   fringing at the edge, a soft vignette, a glint, and an etched reticle with a green pea dot,
+ *   a target ring that turns red on an enemy, and the range to whatever it's on.
+ * - Scope-in: the gun rises (viewmodel.ts), then the tube comes up from below to the eye while
+ *   the zoom tightens (aimarc.ts), about 0.17 seconds; out in 0.12.
+ *
+ * `scopeStatus.raise` (0..1) drives the gun lift, `scopeStatus.lens` (0..1) the tube, the
+ * zoom, the depth of field and the crosshair stepping aside (hud.ts).
  */
-export const scopeStatus = { raise: 0, lens: 0, wanted: false };
+export { scopeStatus } from './scopeState';
 
 const IN_SECONDS = 0.17;
 const OUT_SECONDS = 0.12;
-/** The share of the way in at which the lens starts to cover the gun. */
-const LENS_FROM = 0.55;
+/** The share of the way in at which the tube starts to come up. */
+const LENS_FROM = 0.5;
 const INK = Color3.fromRGB(8, 8, 10);
+const TEAL = Color3.fromRGB(70, 205, 210);
+const PEACH = Color3.fromRGB(240, 170, 120);
+const RUBBER = Color3.fromRGB(20, 17, 15);
+const BORE = Color3.fromRGB(11, 10, 9);
+const PEA = Color3.fromRGB(150, 235, 90);
+/** The lock colour: red on an enemy. */
+const LOCK = Color3.fromRGB(255, 60, 40);
 
 const ease = (x: number) => x * x * (3 - 2 * x);
 
@@ -30,122 +47,205 @@ function frame(parent: Instance, props: Partial<WritableInstanceProperties<Frame
 }
 
 function round(f: GuiObject): void {
-  const c = new Instance('UICorner');
-  c.CornerRadius = new UDim(0.5, 0);
-  c.Parent = f;
+  make('UICorner', { CornerRadius: new UDim(0.5, 0) }, f);
+}
+
+// ---- The 3D eyepiece ----------------------------------------------------------------------
+// Sizes are in camera space, looking down -Z, for the scoped field of view: `h(d)` is half the
+// screen's height at depth d, so a radius of 1.2 h(d) sits just outside the screen's top edge.
+const HALF = math.tan(math.rad(SCOPE_FOV / 2));
+const h = (d: number) => d * HALF;
+const SIDES = 40;
+/** The eyecup, right at the eye. */
+const EYE_D = 0.2;
+/** The far opening: the glass. */
+const FAR_D = 1;
+/** The glass's radius, as a share of half the screen's height. */
+const GLASS_R = 0.84;
+
+interface Piece {
+  part: BasePart;
+  at: CFrame;
+}
+
+function slab(model: Model, color: Color3, at: CFrame, size: Vector3, material: Enum.Material = Enum.Material.SmoothPlastic): Piece {
+  const p = make('Part', {
+    Anchored: true,
+    CanCollide: false,
+    CanQuery: false,
+    CanTouch: false,
+    CastShadow: false,
+    Material: material,
+    Color: color,
+    Size: size,
+    TopSurface: Enum.SurfaceType.Smooth,
+    BottomSurface: Enum.SurfaceType.Smooth,
+  }, model);
+  return { part: p, at };
+}
+
+/** A flat ring at depth `d`, from radius `r0` to `r1`, as `SIDES` overlapping slabs. */
+function ring(model: Model, pieces: Piece[], d: number, r0: number, r1: number, color: Color3, material?: Enum.Material) {
+  const w = ((2 * math.pi * r1) / SIDES) * 1.2;
+  for (let i = 0; i < SIDES; i++) {
+    const a = (i / SIDES) * 2 * math.pi;
+    const r = (r0 + r1) / 2;
+    const at = CFrame.Angles(0, 0, a).mul(new CFrame(r, 0, -d));
+    pieces.push(slab(model, color, at, new Vector3(r1 - r0, w, 0.002), material));
+  }
+}
+
+/** The tube's inside: slats from radius `r0` at depth `d0` out to `r1` at `d1`. */
+function bore(model: Model, pieces: Piece[], d0: number, r0: number, d1: number, r1: number, color: Color3) {
+  const len = math.sqrt((d1 - d0) ** 2 + (r1 - r0) ** 2);
+  const w = ((2 * math.pi * math.max(r0, r1)) / SIDES) * 1.25;
+  const tilt = math.atan2(r1 - r0, d1 - d0);
+  for (let i = 0; i < SIDES; i++) {
+    const a = (i / SIDES) * 2 * math.pi;
+    const at = CFrame.Angles(0, 0, a)
+      .mul(new CFrame((r0 + r1) / 2, 0, -(d0 + d1) / 2))
+      .mul(CFrame.Angles(0, -tilt, 0));
+    // Lit by the sun: the light glancing off the inside, blurred by the depth of field, gives
+    // the warm soft surround John liked.
+    pieces.push(slab(model, color, at, new Vector3(0.002, w, len)));
+  }
+}
+
+function buildTube(): { model: Model; pieces: Piece[] } {
+  const model = new Instance('Model');
+  model.Name = 'ScopeEyepiece';
+  const pieces: Piece[] = [];
+  // The eyecup: soft dark rubber filling the whole screen round the tube.
+  ring(model, pieces, EYE_D, 1.25 * h(EYE_D), 3.2 * h(EYE_D), RUBBER, Enum.Material.Fabric);
+  // The bore, from the eyecup in to the glass, and a lit peach lip round the glass.
+  bore(model, pieces, EYE_D, 1.25 * h(EYE_D), FAR_D, GLASS_R * h(FAR_D), BORE);
+  // Machined ribs down the bore, catching a little light, for depth.
+  for (const f of [0.3, 0.55, 0.78]) {
+    const d = EYE_D + (FAR_D - EYE_D) * f;
+    const rr = (1.25 * h(EYE_D) + (GLASS_R * h(FAR_D) - 1.25 * h(EYE_D)) * f) * 0.995;
+    ring(model, pieces, d, rr * 0.97, rr, Color3.fromRGB(70, 52, 40));
+  }
+  // The peach lip just inside the end of the bore, round the glass.
+  ring(model, pieces, FAR_D - 0.01, (GLASS_R - 0.05) * h(FAR_D), (GLASS_R - 0.002) * h(FAR_D), PEACH);
+  return { model, pieces };
+}
+
+/** A small spring for the tube's sway. */
+class Sway {
+  at = Vector2.zero;
+  speed = Vector2.zero;
+  step(target: Vector2, dt: number): Vector2 {
+    const accel = target.sub(this.at).mul(160).sub(this.speed.mul(18));
+    this.speed = this.speed.add(accel.mul(dt));
+    this.at = this.at.add(this.speed.mul(dt));
+    return this.at;
+  }
 }
 
 export function startScope(): void {
   const player = Players.LocalPlayer;
-  const gui = new Instance('ScreenGui');
-  gui.Name = 'CluckstormScope';
-  gui.IgnoreGuiInset = true;
-  gui.ResetOnSpawn = false;
-  gui.ScreenInsets = Enum.ScreenInsets.None;
-  gui.DisplayOrder = LAYER.hud - 1;
-  gui.Enabled = false;
-  gui.Parent = player.WaitForChild('PlayerGui');
+  const gui = make('ScreenGui', {
+    Name: 'CluckstormScope',
+    IgnoreGuiInset: true,
+    ResetOnSpawn: false,
+    ScreenInsets: Enum.ScreenInsets.None,
+    DisplayOrder: LAYER.hud - 1,
+    Enabled: false,
+  }, player.WaitForChild('PlayerGui'));
 
-  // The lens: a round hole in black, made as a circle whose outline is wide enough to cover the
-  // rest of the screen. Its size follows the screen's short side.
-  const lens = frame(gui, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), BackgroundTransparency: 1 });
+  const { model: tube, pieces } = buildTube();
+
+  // ---- The glass, drawn over the tube's far opening ----
+  const lens = frame(gui, { AnchorPoint: new Vector2(0.5, 0.5), BackgroundTransparency: 1 });
   round(lens);
-  const outer = make('UIStroke', { Color: INK, Thickness: 4000 }, lens);
-
-  // The glass: a faint green-gold tint, darker toward one edge, and a soft vignette made of
-  // rings that fade inward, so the view looks like it's down a tube rather than cut out.
-  const glass = frame(lens, { Size: UDim2.fromScale(1, 1), BackgroundColor3: Color3.fromRGB(190, 230, 170), BackgroundTransparency: 0.9 });
+  const glass = frame(lens, { Size: UDim2.fromScale(1, 1), BackgroundColor3: TEAL, BackgroundTransparency: 0.9 });
   round(glass);
   make('UIGradient', {
-    Rotation: 125,
-    Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.5), new NumberSequenceKeypoint(0.5, 1), new NumberSequenceKeypoint(1, 0.35)]),
+    Rotation: 120,
+    Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.55), new NumberSequenceKeypoint(0.5, 1), new NumberSequenceKeypoint(1, 0.45)]),
   }, glass);
+  // A soft vignette: rings fading inward from the rim.
   const vignette: UIStroke[] = [];
-  for (let i = 0; i < 16; i++) {
-    const v = frame(lens, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: new UDim2(1, -i * 8, 1, -i * 8), BackgroundTransparency: 1 });
+  for (let i = 0; i < 14; i++) {
+    const v = frame(lens, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: new UDim2(1, -i * 7, 1, -i * 7), BackgroundTransparency: 1 });
     round(v);
-    vignette.push(make('UIStroke', { Color: INK, Thickness: 4.5, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, v));
+    vignette.push(make('UIStroke', { Color: INK, Thickness: 4, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, v));
   }
-  // A curved glint on the glass, top left, like light catching the front lens.
-  const glint = frame(lens, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.3, 0.26), Size: UDim2.fromScale(0.34, 0.1), Rotation: -38, BackgroundColor3: C.cream, BackgroundTransparency: 0.8, ZIndex: 2 });
-  round(glint);
-  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.2), new NumberSequenceKeypoint(1, 1)]) }, glint);
-
-  // The housing: a polished brass ring with a walnut band outside it, studded with rivets, a
-  // sight notch on top and a little brass plate at the bottom with the range on it. It twists
-  // a few degrees into place as the scope comes up, like a turned focus ring.
-  const housing = frame(lens, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1, ZIndex: 3 });
-  const band = (inset: number, thick: number, colors: Color3[], rot: number) => {
-    const f = frame(housing, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: new UDim2(1, inset, 1, inset), BackgroundTransparency: 1, ZIndex: 3 });
+  // Colour fringing at the rim: a warm edge and a teal edge, pulled apart the further the eye is
+  // off centre.
+  const fringe = (color: Color3) => {
+    const f = frame(lens, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1 });
     round(f);
-    const st = make('UIStroke', { Color: new Color3(1, 1, 1), Thickness: thick, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, f);
-    make('UIGradient', { Rotation: rot, Color: new ColorSequence(colors.map((c, i) => new ColorSequenceKeypoint(i / (colors.size() - 1), c))) }, st);
-    return st;
+    make('UIStroke', { Color: color, Thickness: 3, Transparency: 0.45, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, f);
+    return f;
   };
-  const BRASS = [Color3.fromRGB(255, 226, 140), Color3.fromRGB(196, 140, 48), Color3.fromRGB(120, 78, 26), Color3.fromRGB(230, 180, 80), Color3.fromRGB(150, 100, 34)];
-  band(64, 26, [C.woodDark, C.wood, C.woodDark, C.wood, C.woodDark], 30); // walnut
-  band(26, 14, BRASS, 45); // brass
-  band(6, 3, [Color3.fromRGB(40, 28, 12), INK], 90); // dark lip against the glass
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * math.pi * 2;
-    const r = frame(housing, {
-      AnchorPoint: new Vector2(0.5, 0.5),
-      Position: new UDim2(0.5 + math.cos(a) * 0.5, math.cos(a) * 20, 0.5 + math.sin(a) * 0.5, math.sin(a) * 20),
-      Size: UDim2.fromOffset(7, 7),
-      BackgroundColor3: Color3.fromRGB(255, 232, 160),
-      ZIndex: 4,
-    });
-    round(r);
-    make('UIStroke', { Color: Color3.fromRGB(90, 58, 18), Thickness: 1.5 }, r);
-  }
-  const notch = frame(housing, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 0, -14), Size: UDim2.fromOffset(22, 12), BackgroundColor3: Color3.fromRGB(230, 180, 80), ZIndex: 4 });
-  make('UICorner', { CornerRadius: new UDim(0, 3) }, notch);
-  make('UIStroke', { Color: Color3.fromRGB(90, 58, 18), Thickness: 2 }, notch);
-  const plate = frame(housing, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 1, 8), Size: UDim2.fromOffset(132, 30), BackgroundColor3: new Color3(1, 1, 1), ZIndex: 5 });
-  make('UICorner', { CornerRadius: new UDim(0, 8) }, plate);
-  make('UIStroke', { Color: Color3.fromRGB(90, 58, 18), Thickness: 2 }, plate);
-  make('UIGradient', { Rotation: 90, Color: new ColorSequence([new ColorSequenceKeypoint(0, BRASS[0]), new ColorSequenceKeypoint(1, BRASS[1])]) }, plate);
-  const range = make('TextLabel', {
-    BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Font: DISPLAY, TextScaled: true, TextColor3: C.woodDark, Text: '', ZIndex: 6,
-  }, plate);
-  make('UIPadding', { PaddingTop: new UDim(0, 5), PaddingBottom: new UDim(0, 5) }, plate);
+  const warm = fringe(Color3.fromRGB(255, 120, 60));
+  const cool = fringe(TEAL);
+  // A curved glint, top left, as light catches the glass.
+  const glint = frame(lens, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.28, 0.24), Size: UDim2.fromScale(0.36, 0.07), Rotation: -40, BackgroundColor3: C.cream, BackgroundTransparency: 0.82 });
+  round(glint);
+  make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.15), new NumberSequenceKeypoint(1, 1)]) }, glint);
 
-  // The reticle: hairlines with a pale edge so they read on dark ground too, tapered posts in
-  // from the edge, mil dots along the lines, drop marks under the middle and a glowing red dot.
+  // ---- The etched reticle ----
   const reticle = frame(lens, { Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1, ZIndex: 2 });
-  const RET = Color3.fromRGB(16, 14, 10);
+  const RET = Color3.fromRGB(18, 16, 12);
   const line = (pos: UDim2, size: UDim2, color = RET, alpha = 0) =>
     frame(reticle, { AnchorPoint: new Vector2(0.5, 0.5), Position: pos, Size: size, BackgroundColor3: color, BackgroundTransparency: alpha, ZIndex: 2 });
-  // Pale shadows first, then the lines over them.
-  line(UDim2.fromScale(0.5, 0.5), new UDim2(0.64, 0, 0, 3), C.cream, 0.75);
-  line(UDim2.fromScale(0.5, 0.5), new UDim2(0, 3, 0.64, 0), C.cream, 0.75);
-  line(UDim2.fromScale(0.5, 0.5), new UDim2(0.64, 0, 0, 1));
-  line(UDim2.fromScale(0.5, 0.5), new UDim2(0, 1, 0.64, 0));
-  for (const [x, y, w, h] of [[0.09, 0.5, 0.18, 0], [0.91, 0.5, 0.18, 0], [0.5, 0.09, 0, 0.18], [0.5, 0.91, 0, 0.18]] as const) {
-    const horiz = h === 0;
-    line(UDim2.fromScale(x, y), horiz ? new UDim2(w, 0, 0, 7) : new UDim2(0, 7, h, 0));
-    // A thinner step where the post meets the hairline: a tapered look.
-    const sx = horiz ? (x < 0.5 ? x + 0.105 : x - 0.105) : x;
-    const sy = horiz ? y : y < 0.5 ? y + 0.105 : y - 0.105;
-    line(UDim2.fromScale(sx, sy), horiz ? new UDim2(0.03, 0, 0, 3) : new UDim2(0, 3, 0.03, 0));
+  // Hairlines with a pale edge, so they read on dark ground too.
+  for (const [color, wide, alpha] of [[C.cream, 3, 0.78], [RET, 1, 0]] as const) {
+    line(UDim2.fromScale(0.5, 0.5), new UDim2(0.66, 0, 0, wide), color, alpha);
+    line(UDim2.fromScale(0.5, 0.5), new UDim2(0, wide, 0.66, 0), color, alpha);
   }
-  for (let k = 1; k <= 4; k++)
+  // Heavy posts in from the rim, rounded at the tip like the railgun's chunky parts.
+  for (const [x, y, horiz] of [[0.085, 0.5, true], [0.915, 0.5, true], [0.5, 0.915, false], [0.5, 0.085, false]] as const) {
+    const post = line(UDim2.fromScale(x, y), horiz ? new UDim2(0.17, 0, 0, 8) : new UDim2(0, 8, 0.17, 0));
+    make('UICorner', { CornerRadius: new UDim(0, 4) }, post);
+  }
+  // Hash marks along the lines, longer every other one.
+  for (let k = 1; k <= 6; k++) {
+    const len = k % 2 === 0 ? 12 : 7;
     for (const s of [-1, 1]) {
-      const mx = frame(reticle, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5 + s * k * 0.05, 0.5), Size: UDim2.fromOffset(4, 4), BackgroundColor3: RET, ZIndex: 2 });
-      round(mx);
-      if (s < 0) continue;
-      const my = frame(reticle, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5 - k * 0.05), Size: UDim2.fromOffset(4, 4), BackgroundColor3: RET, ZIndex: 2 });
-      round(my);
+      line(UDim2.fromScale(0.5 + s * k * 0.04, 0.5), UDim2.fromOffset(1, len));
+      if (s > 0) line(UDim2.fromScale(0.5, 0.5 - k * 0.04), UDim2.fromOffset(len, 1));
     }
-  for (const k of [1, 2, 3, 4]) line(UDim2.fromScale(0.5, 0.5 + k * 0.05), new UDim2(0, 18 - k * 3, 0, 2));
-  const glow = frame(reticle, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(16, 16), BackgroundColor3: Color3.fromRGB(255, 70, 50), BackgroundTransparency: 0.75, ZIndex: 2 });
-  round(glow);
-  const pip = frame(reticle, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(6, 6), BackgroundColor3: Color3.fromRGB(255, 90, 60), ZIndex: 2 });
-  round(pip);
-  make('UIStroke', { Color: Color3.fromRGB(120, 20, 10), Thickness: 1 }, pip);
+  }
+  // Drop marks below the middle, narrowing, numbered like a real ranging scope.
+  for (const k of [1, 2, 3, 4]) {
+    line(UDim2.fromScale(0.5, 0.5 + k * 0.045), new UDim2(0, 26 - k * 4, 0, 2));
+    make('TextLabel', {
+      BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0.5, 18 - k * 2, 0.5 + k * 0.045, 0),
+      Size: UDim2.fromOffset(20, 10), Font: DISPLAY, TextSize: 10, TextColor3: RET, TextTransparency: 0.2, Text: tostring(k * 50),
+      TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 2,
+    }, reticle);
+  }
+  // The pea: a glowing green dot in a thin ring, red over an animal.
+  const halo = frame(reticle, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(18, 18), BackgroundColor3: PEA, BackgroundTransparency: 0.8, ZIndex: 2 });
+  round(halo);
+  // The target ring (John): a circle round the pea that turns red and tightens when it's on an
+  // enemy, with a pale edge like the hairlines.
+  const loop = frame(reticle, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(0.16, 0.16), BackgroundTransparency: 1, ZIndex: 2 });
+  round(loop);
+  const loopEdge = frame(loop, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: new UDim2(1, 3, 1, 3), BackgroundTransparency: 1, ZIndex: 2 });
+  round(loopEdge);
+  const loopGlow = make('UIStroke', { Color: C.cream, Thickness: 5, Transparency: 0.78 }, loopEdge);
+  const loopStroke = make('UIStroke', { Color: RET, Thickness: 2 }, loop);
+  let lock = 0;
+  const pea = frame(reticle, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(6, 6), BackgroundColor3: PEA, ZIndex: 3 });
+  round(pea);
+  make('UIStroke', { Color: Color3.fromRGB(30, 80, 20), Thickness: 1 }, pea);
+  // Range and zoom, etched into the glass's lower right.
+  const range = make('TextLabel', {
+    BackgroundTransparency: 1, Position: UDim2.fromScale(0.6, 0.6), Size: UDim2.fromOffset(120, 22),
+    Font: DISPLAY, TextSize: 20, TextColor3: C.cream, TextStrokeColor3: RET, TextStrokeTransparency: 0.4, Text: '',
+    TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 2,
+  }, reticle);
+  make('TextLabel', {
+    BackgroundTransparency: 1, Position: new UDim2(0.6, 0, 0.6, 22), Size: UDim2.fromOffset(120, 14), Font: DISPLAY, TextSize: 12,
+    TextColor3: C.cream, TextStrokeColor3: RET, TextStrokeTransparency: 0.5, TextTransparency: 0.25, Text: '8x  STUDS',
+    TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 2,
+  }, reticle);
 
-  // The dark wash that the view passes through on the way in, so the cut from gun to lens is
-  // one quick blink rather than a pop.
+  // A quick dark wash as the tube reaches the eye, so the cut is one blink, not a pop.
   const blink = frame(gui, { Size: UDim2.fromScale(1, 1), BackgroundColor3: INK, BackgroundTransparency: 1, ZIndex: 5 });
 
   let t = 0;
@@ -159,6 +259,9 @@ export function startScope(): void {
   };
   player.CharacterAdded.Connect(() => (hidden = false));
 
+  const sway = new Sway();
+  let lastLook: Vector3 | undefined;
+
   RunService.RenderStepped.Connect((dt) => {
     const id = weaponStatus.current;
     // Out while the next pea goes in, and back up by itself once it's ready.
@@ -168,48 +271,83 @@ export function startScope(): void {
     scopeStatus.raise = ease(math.min(1, t / LENS_FROM));
     const l = math.clamp((t - LENS_FROM) / (1 - LENS_FROM), 0, 1);
     scopeStatus.lens = ease(l);
-    gui.Enabled = t > LENS_FROM * 0.7;
-    if (!gui.Enabled) {
+    const k = scopeStatus.lens;
+    const cam = Workspace.CurrentCamera;
+    const on = k > 0.01 && cam !== undefined;
+    gui.Enabled = on;
+    tube.Parent = on ? cam : undefined;
+    if (!on || !cam) {
       hideSelf(false);
+      lastLook = undefined;
       return;
     }
-    const cam = Workspace.CurrentCamera;
-    const view = cam ? cam.ViewportSize : new Vector2(1280, 720);
-    // The lens grows into place from a little bigger, and its black closes in as it does.
-    const short = math.min(view.X, view.Y) * 0.84;
-    const grow = 1 + (1 - scopeStatus.lens) * 0.35;
-    // A slow breathing drift, so a held scope feels held.
-    const clock = os.clock();
-    const drift = new Vector2(math.noise(clock * 0.35, 1) * 6, math.noise(clock * 0.35, 2) * 5).mul(scopeStatus.lens);
-    lens.Size = UDim2.fromOffset(short * grow, short * grow);
-    lens.Position = new UDim2(0.5, drift.X, 0.5, drift.Y);
-    const k = scopeStatus.lens;
-    outer.Transparency = 1 - k;
-    reticle.Visible = k > 0.35;
-    glass.Visible = k > 0.2;
-    glint.Visible = k > 0.5;
-    for (const [i, v] of ipairs(vignette)) v.Transparency = 1 - k * 0.32 * (1 - (i - 1) / 16) ** 2;
-    housing.Rotation = (1 - k) * 14;
-    housing.Visible = k > 0.15;
 
-    // The range to whatever is under the dot, and the dot pulses over an animal.
-    const aim = cam && aimRay();
+    // Sway: turning drags the tube behind the view, moving bobs it, breathing drifts it.
+    const look = cam.CFrame.LookVector;
+    const turn = lastLook ? cam.CFrame.VectorToObjectSpace(look.sub(lastLook)).div(math.max(dt, 1 / 240)) : Vector3.zero;
+    lastLook = look;
+    const vel = player.Character?.PrimaryPart?.AssemblyLinearVelocity ?? Vector3.zero;
+    const side = cam.CFrame.VectorToObjectSpace(vel);
+    const clock = os.clock();
+    const breathe = new Vector2(math.noise(clock * 0.3, 1) * 0.05, math.noise(clock * 0.3, 2) * 0.04 + math.sin(clock * 1.4) * 0.015);
+    const target = new Vector2(
+      math.clamp(-turn.X * 0.05 - side.X * 0.004, -0.14, 0.14),
+      math.clamp(-turn.Y * 0.05 + math.abs(side.Z) * 0.002 * math.sin(clock * 9), -0.14, 0.14),
+    ).add(breathe);
+    const s = sway.step(target, dt);
+
+    // The tube: comes up from below and a little away as the zoom tightens, then pivots about
+    // the eyecup with the sway, so its far end slides and a crescent of tube shows.
+    const rise = 1 - k;
+    const pose = cam.CFrame.mul(new CFrame(0, -rise * 0.5 * h(FAR_D), -rise * 0.4)).mul(CFrame.Angles(s.Y * HALF, -s.X * HALF, 0));
+    for (const piece of pieces) piece.part.CFrame = pose.mul(piece.at);
+
+    // The glass sits exactly over the tube's far opening.
+    const [mid] = cam.WorldToViewportPoint(pose.PointToWorldSpace(new Vector3(0, 0, -FAR_D)));
+    const [edge] = cam.WorldToViewportPoint(pose.PointToWorldSpace(new Vector3((GLASS_R - 0.045) * h(FAR_D), 0, -FAR_D)));
+    const radius = math.abs(edge.X - mid.X);
+    lens.Size = UDim2.fromOffset(radius * 2, radius * 2);
+    lens.Position = UDim2.fromOffset(mid.X, mid.Y);
+    const off = new Vector2(mid.X, mid.Y).sub(cam.ViewportSize.div(2));
+    const spread = math.clamp(off.Magnitude * 0.04, 1, 5);
+    const dir = off.Magnitude > 0.5 ? off.Unit : new Vector2(1, 0);
+    warm.Position = new UDim2(0.5, dir.X * spread, 0.5, dir.Y * spread);
+    cool.Position = new UDim2(0.5, -dir.X * spread, 0.5, -dir.Y * spread);
+    for (const [i, v] of ipairs(vignette)) v.Transparency = 1 - k * 0.4 * (1 - (i - 1) / 14) ** 2;
+    glass.Visible = k > 0.3;
+    glint.Visible = k > 0.5;
+    reticle.Visible = k > 0.5;
+    warm.Visible = k > 0.5;
+    cool.Visible = k > 0.5;
+    blink.BackgroundTransparency = 1 - math.sin(l * math.pi) * 0.45;
+
+    // The range to whatever is under the pea, and the ring and pea turn red over an enemy.
     let over = false;
-    if (aim && cam) {
+    if (reticle.Visible && aimRay()) {
       const params = new RaycastParams();
       params.FilterType = Enum.RaycastFilterType.Exclude;
       params.FilterDescendantsInstances = player.Character ? [player.Character, cam] : [cam];
       const hit = Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(1500), params);
-      range.Text = hit ? `${math.floor(hit.Distance + 0.5)} STUDS` : '---';
-      const model = hit?.Instance.FindFirstAncestorOfClass('Model');
-      over = model?.FindFirstChildOfClass('Humanoid') !== undefined;
+      range.Text = hit ? tostring(math.floor(hit.Distance + 0.5)) : '---';
+      // Only an enemy: not ourselves, and not a teammate in a team mode.
+      const f = fighterFromPart(hit?.Instance);
+      const mine = player.GetAttribute('Team');
+      const mate = typeIs(mine, 'number') && mine >= 0 && f?.GetAttribute('Team') === mine;
+      over = f !== undefined && f.UserId !== player.UserId && !mate;
     }
     const pulse = over ? 0.5 + 0.5 * math.sin(clock * 14) : 0;
-    glow.Size = UDim2.fromOffset(16 + pulse * 10, 16 + pulse * 10);
-    glow.BackgroundTransparency = over ? 0.45 : 0.78;
-    range.TextColor3 = over ? Color3.fromRGB(170, 30, 20) : C.woodDark;
-    // The blink: peaks as the lens arrives, gone by the time it's settled.
-    blink.BackgroundTransparency = 1 - math.sin(math.clamp(l, 0, 1) * math.pi) * 0.55;
-    hideSelf(scopeStatus.lens > 0.5);
+    const dot = over ? LOCK : PEA;
+    pea.BackgroundColor3 = dot;
+    halo.BackgroundColor3 = dot;
+    halo.Size = UDim2.fromOffset(18 + pulse * 10, 18 + pulse * 10);
+    halo.BackgroundTransparency = over ? 0.5 : 0.8;
+    lock = math.clamp(lock + (over ? dt : -dt) * 10, 0, 1);
+    loopStroke.Color = RET.Lerp(LOCK, lock);
+    loopStroke.Thickness = 2 + lock;
+    loopGlow.Color = C.cream.Lerp(LOCK, lock);
+    loopGlow.Transparency = 0.78 - lock * 0.3;
+    const ringSize = 0.16 - lock * 0.035;
+    loop.Size = UDim2.fromScale(ringSize, ringSize);
+    hideSelf(k > 0.5);
   });
 }

@@ -4,6 +4,7 @@ import { type Look, NIGHT_CONTRAST, type RGB, WEATHER_LOOKS, airDensity, airHaze
 import { matchState } from 'shared/net';
 import { qualityLevel } from './fxbudget';
 import { play } from './sound';
+import { scopeStatus } from './scopeState';
 import { everyone } from 'shared/roster';
 
 /**
@@ -516,7 +517,14 @@ export function startSky(): void {
     grade.Contrast = look.contrast;
     grade.Brightness = 0.01 - look.wet * 0.03;
     grade.TintColor = color(look.tint);
-    dof.Enabled = cinematic;
+    // Through the railgun's scope the eyecup, a hand's width from the eye, is out of focus and
+    // the world through the glass is sharp (scope.ts).
+    const scoped = scopeStatus.lens > 0.3;
+    dof.Enabled = cinematic || scoped;
+    dof.FocusDistance = scoped ? 200 : 14;
+    dof.InFocusRadius = scoped ? 199.4 : 12;
+    dof.NearIntensity = scoped ? 1 : 0;
+    dof.FarIntensity = scoped ? 0 : 0.35;
     // Wind in gusts: the strength breathes by about a sixth and the direction wanders a little
     // round the prevailing one, so grass, clouds and rain never move like a machine.
     const gust = 1 + math.noise(now * 0.13, 3.7) * 0.34;

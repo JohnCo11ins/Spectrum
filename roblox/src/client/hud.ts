@@ -1,4 +1,4 @@
-import { scopeStatus } from './scope';
+import { scopeStatus } from './scopeState';
 import { Players, RunService, StarterGui, UserInputService, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { matchState } from 'shared/net';

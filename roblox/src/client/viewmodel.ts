@@ -4,7 +4,7 @@ import { AnimalRig, type RigInput } from 'shared/rig';
 import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
 import { HeldProp } from './held';
-import { scopeStatus } from './scope';
+import { scopeStatus } from './scopeState';
 
 /**
  * First-person arms: in first person the real body is hidden, so this poses an invisible copy of
