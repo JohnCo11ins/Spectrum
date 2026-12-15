@@ -164,8 +164,10 @@ export function startLobby(): void {
 
   // ---- left: sign and hero card ---------------------------------------------------------
   const left = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 64), Size: new UDim2(0, 340, 1, -64) }, root);
-  // The loading screen's gold logo (UI audit C10), so the two screens belong together.
-  const logo = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(340, 82) }, left);
+  // The loading screen's gold logo (UI audit C10), so the two screens belong together. Centred
+  // over the hero (John), with the party plate in its old place at the top of the left column.
+  const logo = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 10), Size: UDim2.fromOffset(340, 82) }, root);
+  make('UIScale', { Scale: 1.25 }, logo);
   const word = make('TextLabel', {
     BackgroundTransparency: 1, Font: DISPLAY, Text: 'CLUCKSTORM', TextScaled: true, TextColor3: new Color3(1, 1, 1),
     Size: new UDim2(1, 0, 0, 58),
@@ -177,7 +179,7 @@ export function startLobby(): void {
   stroke(strap, C.hay, 2, 0.3);
   title(strap, { Text: 'JETPACK FARMYARD SHOWDOWN', Position: UDim2.fromOffset(12, 3), Size: new UDim2(1, -24, 1, -6), TextColor3: C.hay, TextStrokeTransparency: 1 });
 
-  const card = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 96), Size: UDim2.fromOffset(340, 426) }, left);
+  const card = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 80), Size: UDim2.fromOffset(340, 426) }, left);
   corner(card, 14);
   stroke(card, C.cream, 2, 0.75);
   const inner = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(18, 14), Size: new UDim2(1, -36, 1, -28) }, card);
@@ -330,7 +332,8 @@ export function startLobby(): void {
   showHero();
 
   // ---- right: what plays next and PLAY ------------------------------------------------------
-  const right = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 80), Size: new UDim2(0, 380, 1, -80) }, root);
+  // Level with the party plate on the left (John: balanced menus).
+  const right = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 64), Size: new UDim2(0, 380, 1, -64) }, root);
   // As tall as the modes on offer need, plus the AI level row under them.
   const CARD_H = 36 + PICKABLE.size() * 62 + 80;
   const nextCard = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: UDim2.fromOffset(380, CARD_H) }, right);
@@ -479,9 +482,10 @@ export function startLobby(): void {
     body(padHints, { Text: word, LayoutOrder: i * 2 + 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), TextSize: TYPE.small, TextColor3: C.light });
   });
 
-  // ---- top right: party ---------------------------------------------------------------
-  // Your party on a plate with its invite button, so they read as one (UI audit C16).
-  const party = plate(root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 0, 0, 8), Size: UDim2.fromOffset(380, 68) }, undefined);
+  // ---- top left: party ----------------------------------------------------------------
+  // Your party on a plate with its invite button, so they read as one (UI audit C16); above the
+  // hero card (John), where the logo was.
+  const party = plate(left, { Size: UDim2.fromOffset(340, 68) }, undefined);
   title(party, { Text: 'PARTY', Position: UDim2.fromOffset(18, 0), Size: UDim2.fromOffset(60, 50), TextSize: TYPE.small, TextScaled: false, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
   const faces = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(70, 4), Size: new UDim2(1, -224, 0, 44) }, party);
   make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6) }, faces);
