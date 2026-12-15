@@ -41,7 +41,10 @@ export function startShield(): void {
         continue;
       }
       const flicker = left < 0.5 && math.floor(clock * 16) % 2 === 0;
-      h.FillTransparency = flicker ? 1 : 0.55 + math.sin(clock * 8) * 0.1;
+      // Only a hint of gold: a heavy fill turned the animal and its jetpack into a pale
+      // see-through ghost (playtest #22). Your own animal has no outline (outlines.ts), so the
+      // SHIELD pill by your health says it for you.
+      h.FillTransparency = flicker ? 1 : 0.8 + math.sin(clock * 8) * 0.06;
     }
   });
 }

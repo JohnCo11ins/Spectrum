@@ -238,13 +238,14 @@ function bolt(a: Vector3, b: Vector3, color: Color3): void {
 export function tracer(id: WeaponId, from: Vector3, stops: Vector3[]): void {
   for (const to of stops) {
     if (id === 'PeaRailgun') {
-      // A bright pea-green rail with a soft glow around it, lingering a moment.
-      bar(from, to, 0.35, Color3.fromRGB(190, 255, 140), 0.6);
-      bar(from, to, 1.1, Color3.fromRGB(120, 230, 80), 0.8, 0.6, Enum.Material.ForceField);
+      // A bright pea-green rail with a soft glow around it, gone in a blink: a full second
+      // left a line hanging across the whole screen (playtest #82, #173).
+      bar(from, to, 0.35, Color3.fromRGB(190, 255, 140), 0.3);
+      bar(from, to, 1.1, Color3.fromRGB(120, 230, 80), 0.4, 0.6, Enum.Material.ForceField);
       // Peas left hanging along the line.
       const len = to.sub(from).Magnitude;
       for (let d = 6; d < math.min(len, 120); d += 6) {
-        const pea = bar(from.Lerp(to, d / len), from.Lerp(to, (d + 0.5) / len), 0.5, Color3.fromRGB(130, 220, 80), 0.9);
+        const pea = bar(from.Lerp(to, d / len), from.Lerp(to, (d + 0.5) / len), 0.5, Color3.fromRGB(130, 220, 80), 0.5);
         pea.Shape = Enum.PartType.Ball;
       }
     } else if (id === 'BeeZapper') bolt(from, to, Color3.fromRGB(255, 235, 90));

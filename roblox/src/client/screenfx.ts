@@ -24,7 +24,9 @@ function edge(parent: Instance, side: 'top' | 'bottom' | 'left' | 'right'): Fram
   f.BorderSizePixel = 0;
   f.BackgroundColor3 = new Color3(1, 1, 1);
   const vertical = side === 'left' || side === 'right';
-  f.Size = vertical ? new UDim2(0.22, 0, 1, 0) : new UDim2(1, 0, 0.22, 0);
+  // Kept to the rim: wider glows met in the middle and washed the whole view orange just when
+  // enemies need to stand out most (playtest #28).
+  f.Size = vertical ? new UDim2(0.14, 0, 1, 0) : new UDim2(1, 0, 0.14, 0);
   f.AnchorPoint = new Vector2(side === 'right' ? 1 : 0, side === 'bottom' ? 1 : 0);
   f.Position = new UDim2(side === 'right' ? 1 : 0, 0, side === 'bottom' ? 1 : 0, 0);
   const g = new Instance('UIGradient');
@@ -144,7 +146,7 @@ export function startScreenFx(): void {
       const zz = (state.GetAttribute('zoneZ') as number | undefined) ?? 0;
       if (new Vector2(root.Position.X - zx, root.Position.Z - zz).Magnitude > zr) storm = 0.4 + (math.sin(os.clock() * 3) + 1) * 0.12;
     }
-    const strength = math.clamp(math.max(h, pulse, storm), 0, 0.85);
+    const strength = math.clamp(math.max(h, pulse, storm), 0, 0.6);
     // Blend the colours by their share instead of flipping between them.
     let color = h + pulse > 0 ? PULSE.Lerp(HURT, h / (h + pulse)) : HURT;
     if (storm > math.max(h, pulse)) color = STORM;

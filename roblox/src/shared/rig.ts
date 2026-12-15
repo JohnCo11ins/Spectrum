@@ -806,8 +806,10 @@ export class AnimalRig {
     let dropTarget = 0;
     if (move === Move.Walk && speed > 3 && !backwards) pitchTarget -= math.min(speed / 60, 0.2);
     if (move === Move.Jet) {
-      pitchTarget = -math.clamp(speed / 70, 0.1, 0.55);
-      rollTarget *= 1.5;
+      // Leaning into the flight, but upright enough to read as flying, not a ragdoll lying flat
+      // or on its side in the air (playtest #55).
+      pitchTarget = -math.clamp(speed / 80, 0.1, 0.4);
+      rollTarget = math.clamp(rollTarget * 1.2, -0.35, 0.35);
     } else if (move === Move.Air) {
       pitchTarget = math.clamp(-v.Y / 300, -0.25, 0.25);
     } else if (move === Move.Slide) {
@@ -825,7 +827,8 @@ export class AnimalRig {
     if (input.grounded && input.normal && move !== Move.Air) {
       const n = facing.VectorToObjectSpace(input.normal);
       // Walking leaves slopes to foot placement; a slide lies along the slope.
-      const k = move === Move.Slide ? 0.9 : 0.1;
+      // Knocked out, it lies along the hill too, rather than half sunk into the uphill side (playtest #54).
+      const k = move === Move.Slide || input.dead ? 0.9 : 0.1;
       sp = math.atan2(n.Z, n.Y) * -k;
       sr = math.atan2(-n.X, n.Y) * k;
     }
@@ -980,7 +983,8 @@ export class AnimalRig {
         deathDrop = 1.5 * this.wDead;
       } else {
         deathRoll = 1.5 * this.deathStyle * this.wDead; // topples onto a side
-        deathDrop = (this.animal === 'Cow' ? 1.8 : 1.6) * this.wDead;
+        // Onto its side and resting on it: a deeper drop sank big animals into the ground (playtest #54).
+        deathDrop = (this.animal === 'Cow' ? 1.35 : 1.25) * this.wDead;
       }
     }
     const tumble = this.tumbleT > 0 ? smooth(1 - this.tumbleT / 0.75) * TAU * this.tumbleAxis : 0;

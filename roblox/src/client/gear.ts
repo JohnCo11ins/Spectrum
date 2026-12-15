@@ -9,7 +9,8 @@ import type { AnimalId } from 'shared/animals';
 
 /** Distance from the spine bone back to the jetpack, in studs. */
 const BACK: Record<AnimalId, number> = { Chicken: 2, Pig: 2.1, Cow: 2.2 };
-const POLE = 2.4;
+/** A shorter pole and a smaller pennant: from behind, a big one covered a teammate's head (playtest #81). */
+const POLE = 2;
 
 /** An anchored, non-colliding display part. */
 export function piece(size: Vector3, color: Color3, material: Enum.Material, parent: Instance): Part {
@@ -47,7 +48,7 @@ export class Gear {
     this.folder.Name = 'TeamGear';
     if (color) {
       this.pole = piece(new Vector3(0.12, POLE, 0.12), Color3.fromRGB(70, 70, 75), Enum.Material.Metal, this.folder);
-      this.flag = piece(new Vector3(0.06, 0.85, 1.25), color, Enum.Material.Fabric, this.folder);
+      this.flag = piece(new Vector3(0.06, 0.6, 0.9), color, Enum.Material.Fabric, this.folder);
       // Your own pennant sits right beside the crosshair from behind: show it faintly
       // (QA, Dec 2026). Others see it in full.
       if (own) {
@@ -69,9 +70,9 @@ export class Gear {
     // The pennant streams back harder the faster the animal goes.
     const stream = math.clamp(speed / 50, 0, 1);
     this.flag.CFrame = pole
-      .mul(new CFrame(0, POLE / 2 - 0.45, 0))
+      .mul(new CFrame(0, POLE / 2 - 0.32, 0))
       .mul(CFrame.Angles(0, math.sin(this.t) * (0.35 - stream * 0.2), 0))
-      .mul(new CFrame(0, 0, 0.62));
+      .mul(new CFrame(0, 0, 0.45));
   }
 
   destroy(): void {
