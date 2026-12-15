@@ -4,6 +4,7 @@ import { AnimalRig, type RigInput } from 'shared/rig';
 import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
 import { HeldProp } from './held';
+import { scopeStatus } from './scope';
 
 /**
  * First-person arms: in first person the real body is hidden, so this poses an invisible copy of
@@ -25,6 +26,9 @@ const VIEW = {
   pistol: { at: new Vector3(0.6, -0.45, -1.6), scale: 1.5, wingDrop: 0 },
   rifle: { at: new Vector3(0.8, -0.8, -2.0), scale: 1.8, wingDrop: 1 },
 };
+
+/** Where the railgun is held when it's brought up to the scope: centred, high and close. */
+const SCOPE_AT = new Vector3(0, -0.42, -1.25);
 
 /** A value that chases a target like a damped spring. */
 class Spring {
@@ -248,7 +252,12 @@ export class ViewModel {
     const feel = this.feel.step(cam.CFrame, input);
     const sway = new CFrame().Lerp(this.rig.body.Rotation, 0.25);
     const shake = new CFrame(feel.Position.mul(reach)).mul(feel.Rotation);
-    this.mesh.CFrame = cam.CFrame.mul(new CFrame(this.view.at.mul(reach))).mul(shake).mul(sway).mul(new CFrame(this.anchor.mul(-1)));
+    // Scoping (the railgun): the gun comes up to the middle of the view and in toward the eye,
+    // levelled, before the lens covers it; hidden once the lens is up.
+    const up = scopeStatus.raise;
+    const at = this.view.at.Lerp(SCOPE_AT, up);
+    this.model.Parent = scopeStatus.lens > 0.6 ? undefined : cam;
+    this.mesh.CFrame = cam.CFrame.mul(new CFrame(at.mul(reach))).mul(new CFrame().Lerp(shake, 1 - up * 0.7)).mul(new CFrame().Lerp(sway, 1 - up)).mul(new CFrame(this.anchor.mul(-1)));
     this.held.step(this.mesh.CFrame);
     // Each forearm piece turns with its bone, about the body's frame.
     // Dropped below the weapon (in view): the Corn Popper hides its wings off the bottom edge.

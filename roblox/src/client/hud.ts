@@ -1,3 +1,4 @@
+import { scopeStatus } from './scope';
 import { Players, RunService, StarterGui, UserInputService, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { matchState } from 'shared/net';
@@ -189,7 +190,7 @@ export function startHud(): void {
       markers.step(ctx);
       news.step(ctx);
       coach.update(ctx);
-      feedback.step(dt, weaponStatus.current, ctx.alive);
+      feedback.step(dt, weaponStatus.current, ctx.alive && scopeStatus.lens < 0.3);
     }
     // With the HUD off (lobby, hero picker, end screen) the crosshair and its jet fuel bar go too:
     // they live on their own layer, which used to stay up over the hero on the stage.

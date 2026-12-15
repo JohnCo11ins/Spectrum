@@ -411,7 +411,8 @@ export class Vitals {
     this.countOf.Text = reloading ? '' : `/${w.magazine}`;
     if (reloading) this.weaponName.Text = 'RELOADING…';
     this.count.Font = DISPLAY;
-    const lowAmmo = !reloading && left <= math.max(1, math.floor(w.magazine / 4));
+    // A one-shot gun (the railgun) is always on its last shot: no low-ammo nag for it.
+    const lowAmmo = !reloading && left <= (w.magazine === 1 ? 0 : math.max(1, math.floor(w.magazine / 4)));
     const beat = lowAmmo ? (math.sin(os.clock() * (left === 0 ? 10 : 6)) + 1) / 2 : 0;
     this.count.TextColor3 = lowAmmo ? (left === 0 ? C.bad : C.warn).Lerp(C.light, beat * 0.35) : C.light;
     this.hint.Visible = lowAmmo && ctx.alive;

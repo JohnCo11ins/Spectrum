@@ -8,6 +8,7 @@ import { startHaptics } from './haptics';
 import { startKillCam } from './killcam';
 import { startWeapons } from './weapons';
 import { startAimArc } from './aimarc';
+import { startScope } from './scope';
 import { startScreenFx } from './screenfx';
 import { startObjectiveFx } from './objectivefx';
 import { startWorldFx } from './worldfx';
@@ -49,6 +50,7 @@ startShowcase();
 startTags();
 startWeapons();
 startAimArc();
+startScope();
 // Landscape only on phones (launch phase 3, item 112): the HUD and touch buttons are laid out for it.
 (Players.LocalPlayer.WaitForChild('PlayerGui') as PlayerGui).ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor;
 startHud();

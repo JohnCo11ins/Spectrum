@@ -4,6 +4,7 @@ import { WEAPONS, type WeaponDef } from 'shared/weapons';
 import { pickerStatus } from './pickerStage';
 import { aimRay, weaponStatus } from './weapons';
 import { playerSettings } from './settings';
+import { scopeStatus } from './scope';
 
 /**
  * Aiming the Egg Launcher: hold the right mouse button (or L1 on a gamepad) to zoom in a little
@@ -96,8 +97,10 @@ export function startAimArc(): void {
     if (!pickerStatus.open) {
       zoom = math.clamp(zoom + (aiming ? dt : -dt) * 6, 0, 1);
       aimZoom.amount = zoom * zoom * (3 - 2 * zoom);
-      aimZoom.fov = weaponStatus.current === 'PeaRailgun' ? 30 : ZOOM_FOV;
+      // The railgun's scope (scope.ts) takes it deeper once the lens is up.
+      aimZoom.fov = weaponStatus.current === 'PeaRailgun' ? 34 - 20 * scopeStatus.lens : ZOOM_FOV;
     }
+    scopeStatus.wanted = aiming && weaponStatus.current === 'PeaRailgun';
 
     const aim = aiming && lobbed(WEAPONS[weaponStatus.current]) ? aimRay() : undefined;
     if (!aim || !cam) {
