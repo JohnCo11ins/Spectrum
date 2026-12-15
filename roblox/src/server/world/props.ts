@@ -337,9 +337,13 @@ function slopeFit(plan: FarmPlan, p: Prop, halfW: number, halfL: number): CFrame
   const back = at(0, halfL);
   const left = at(-halfW, 0);
   const right = at(halfW, 0);
-  const pitch = math.clamp(math.atan2(front - back, halfL * 2), -0.35, 0.35);
-  const roll = math.clamp(math.atan2(right - left, halfW * 2), -0.35, 0.35);
-  const y = (front + back + left + right) / 4 - 0.35;
+  // At most about 12 degrees: tilted 20 to 30 degrees they looked about to slide off, with a
+  // wheel in the air on the downhill side (playtest #56, #131, #167). On a steeper spot the
+  // frame sits lower, so its downhill wheels meet the ground and the uphill ones sink a little.
+  const pitch = math.clamp(math.atan2(front - back, halfL * 2), -0.21, 0.21);
+  const roll = math.clamp(math.atan2(right - left, halfW * 2), -0.21, 0.21);
+  const spread = math.max(front, back, left, right) - math.min(front, back, left, right);
+  const y = (front + back + left + right) / 4 - 0.35 - math.max(0, spread - 2) * 0.3;
   return new CFrame(p.x, y, p.z).mul(yaw).mul(CFrame.Angles(pitch, 0, roll));
 }
 

@@ -302,7 +302,8 @@ export function startSky(): void {
   bloom.Size = 18;
   bloom.Threshold = 2.2;
   const rays = own('SunRaysEffect', 'CluckSunRays');
-  rays.Spread = 0.5;
+  // A tighter spread: at 0.5 the rays bloomed over a quarter of the screen facing the sun (playtest #111).
+  rays.Spread = 0.3;
   const grade = own('ColorCorrectionEffect', 'CluckGrade');
   const flash = own('ColorCorrectionEffect', 'CluckFlash');
   const dof = own('DepthOfFieldEffect', 'CluckFocus');

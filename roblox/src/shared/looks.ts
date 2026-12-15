@@ -245,7 +245,7 @@ export function resolveLook(clock: number, from: Weather, to: Weather, blend: nu
     cloud: mul(w.cloud, night ? 0.45 : 1),
     wind: w.wind,
     wet: winter ? 0 : w.wet,
-    rays: night ? 0 : w.rays * (time.sunSize > 15 ? 1.6 : 1),
+    rays: night ? 0 : w.rays * (time.sunSize > 15 ? 1.25 : 1),
     gloom: math.clamp((2.6 - brightness) / 1.8, 0, 1),
     night,
   };
