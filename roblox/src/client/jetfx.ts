@@ -37,7 +37,9 @@ const FLAP_METAL = Color3.fromRGB(118, 112, 104);
 /** Flaps per nozzle, their hinge radius and length in studs, and closed/open angles in radians. */
 const FLAPS = 5;
 const FLAP_RING = 0.24;
-const FLAP_LEN = 0.42;
+// Shorter and narrower: from behind, the longer flaps hung below the pack like two loose
+// boxes (playtest #25).
+const FLAP_LEN = 0.3;
 const FLAP_SHUT = -0.32;
 const FLAP_OPEN = 0.6;
 const DUST_REACH = 16;
@@ -330,7 +332,7 @@ export class JetFx {
     const flaps: Part[] = [];
     const flapWelds: Weld[] = [];
     for (let k = 0; k < FLAPS; k++) {
-      const f = piece(new Vector3(0.05, FLAP_LEN, 0.27), FLAP_METAL, Enum.Material.Metal, this.folder);
+      const f = piece(new Vector3(0.05, FLAP_LEN, 0.2), FLAP_METAL, Enum.Material.Metal, this.folder);
       f.Name = 'Flap';
       flaps.push(f);
       flapWelds.push(this.weld(f));
