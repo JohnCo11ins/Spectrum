@@ -86,24 +86,29 @@ def card(c, out, w, h, mat='leafcard', twist=0.0):
     bm.faces.new(list(reversed(vb)))
     return kit._obj(bm, mat)
 
-def strip(top, length, width, out, mat='leafcard', segs=4, curl=0.25):
-    """A hanging willow strand: a double-sided ribbon falling from `top`, curving out a little."""
+def strip(top, length, width, out, mat='leafcard', segs=4, curl=0.25, cross=False, sway=0.0):
+    """A hanging willow strand: a double-sided ribbon falling from `top`, curving out a little.
+    It tapers to a point (a square-cut end read as a flat card, playtest #141); `cross` adds a
+    second ribbon at right angles so the strand has body from the side, and `sway` bends it a
+    little sideways along its length so neighbours don't hang ruler-straight."""
     out = V(out[0], 0, out[2]).normalized()
-    side = V(0, 1, 0).cross(out).normalized()
+    side0 = V(0, 1, 0).cross(out).normalized()
     bm = bmesh.new()
-    left, right = [], []
-    for s in range(segs + 1):
-        t = s / segs
-        c = V(*top) + V(0, -length * t, 0) + out * curl * length * t * t
-        wv = width * (1 - 0.5 * t)
-        left.append(c - side * wv / 2); right.append(c + side * wv / 2)
-    for flip in (False, True):
-        o = out * (0.01 if flip else 0)
-        L = [bm.verts.new(rb(p.x + o.x, p.y + o.y, p.z + o.z)) for p in left]
-        R = [bm.verts.new(rb(p.x + o.x, p.y + o.y, p.z + o.z)) for p in right]
-        for s in range(segs):
-            f = (L[s], R[s], R[s + 1], L[s + 1])
-            bm.faces.new(tuple(reversed(f)) if flip else f)
+    for k, side in enumerate((side0, out) if cross else (side0,)):
+        nrm = out if k == 0 else side0
+        left, right = [], []
+        for s in range(segs + 1):
+            t = s / segs
+            c = V(*top) + V(0, -length * t, 0) + out * curl * length * t * t + side0 * sway * length * math.sin(t * 2.2)
+            wv = width * (1 - 0.92 * t ** 1.3) * (1 if k == 0 else 0.7)
+            left.append(c - side * wv / 2); right.append(c + side * wv / 2)
+        for flip in (False, True):
+            o = nrm * (0.01 if flip else 0)
+            L = [bm.verts.new(rb(p.x + o.x, p.y + o.y, p.z + o.z)) for p in left]
+            R = [bm.verts.new(rb(p.x + o.x, p.y + o.y, p.z + o.z)) for p in right]
+            for s in range(segs):
+                f = (L[s], R[s], R[s + 1], L[s + 1])
+                bm.faces.new(tuple(reversed(f)) if flip else f)
     return kit._obj(bm, mat)
 
 def roots(r, n=5, seed=0):

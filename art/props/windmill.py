@@ -140,6 +140,11 @@ for (x0, z0, x1, z1) in ((-6.3, 1.65, -6.3, 10.35), (6.3, 1.65, 6.3, 10.35), (-6
 for (x, z) in ((-6.3, 1.65), (-6.3, 10.35), (6.3, 1.65), (6.3, 10.35), (1.5, 10.35)):
     box((0.35, 3.2, 0.35), (x, DECK_Y + 1.6, z), 'timber_dark', rot=(random.uniform(-0.04, 0.04), 0, random.uniform(-0.04, 0.04)), bevel=0.06)
 LH = DECK_Y + 2
+# A landing between the deck's edge and the ladder, so the ladder's top meets boards rather than
+# a gap in the air (playtest #95).
+for x in (2.6, 3.5, 4.4):
+    plank((x, DECK_Y, 10.3), (x, DECK_Y, 11.5), 0.85, 0.4, 'boards_raw', up=(1, 0, 0), wobble=0.03, bevel=0.06)
+plank((2.2, DECK_Y - 0.55, 11.3), (4.8, DECK_Y - 0.55, 11.3), 0.5, 0.5, 'timber_dark', up=(0, 1, 0), bevel=0.06)
 for sx in (-1.1, 1.1):
     box((0.35, LH, 0.35), (3.5 + sx, LH / 2, 11.6), 'timber_dark', bevel=0.08)
 y = 1.0

@@ -102,7 +102,7 @@ def willow(winter):
         a = k / 56 * math.pi * 2 + rnd.uniform(-0.05, 0.05)
         r = rnd.uniform(6.2, 8.9)
         top = (math.cos(a) * r, 14.5 - (r - 6) * 0.5 + rnd.uniform(-0.3, 0.3), math.sin(a) * r)
-        strip(top, rnd.uniform(7, 12.5), rnd.uniform(1.0, 1.6), (math.cos(a), 0, math.sin(a)), segs=4, curl=0.08)
+        strip(top, rnd.uniform(7, 12.5), rnd.uniform(1.2, 1.9), (math.cos(a), 0, math.sin(a)), segs=6, curl=0.08, cross=True, sway=rnd.uniform(-0.04, 0.04))
     kit.export('willowtree', OUT)
 
 def rim():
