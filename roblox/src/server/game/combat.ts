@@ -198,6 +198,20 @@ export class Combat {
     for (const id of loadout) this.ammo(player, id, WEAPONS[id].magazine, false);
   }
 
+  /**
+   * The battle royales: each weapon starts a third full (the Egg Launcher with 2 of its 6), so
+   * the first loot matters; a reload still fills it (John's call on playtest #91, Dec 2026).
+   */
+  lightStart(player: Fighter): void {
+    const a = this.arsenals.get(player);
+    if (!a) return;
+    for (const id of a.loadout) {
+      const n = math.max(1, math.floor(WEAPONS[id].magazine / 3));
+      a.mag.set(id, n);
+      this.ammo(player, id, n, false);
+    }
+  }
+
   /** Loot (battle royale): put `weapon` in the hand, full, swapping out the one held. */
   /** The weapon `give` would swap out for `weapon`, if any (UX audit M22). */
   swappedFor(player: Fighter, weapon: WeaponId): WeaponId | undefined {

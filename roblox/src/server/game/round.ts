@@ -732,6 +732,7 @@ export class Rounds {
       }
       if (real) funnelStep(real, 'spawned');
       this.combat.rearm(player);
+      if (this.mode.objective === 'survival') this.combat.lightStart(player);
       player.SetAttribute('SpawnedAt', os.clock());
       // Spawn protection (item 60): no damage for a moment, shown with a glow; firing ends it.
       // Not in the battle royales, where everyone drops in at once from the crop-duster.

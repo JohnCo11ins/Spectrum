@@ -152,6 +152,9 @@ export function startHud(): void {
       goalShown = true;
       goalUntil = os.clock() + 5;
     }
+    // Back in after a knockout: a quick dip through dark, so the camera doesn't just snap from
+    // the knockout to the new spawn (playtest #23).
+    if (ctx.alive && !wasAlive && phase === 'live' && sawStart) veil.BackgroundTransparency = 0.2;
     wasAlive = ctx.alive;
     // A hero chosen once is kept from round to round (UX audit E5): the picker only opens by
     // itself for someone who hasn't chosen yet.

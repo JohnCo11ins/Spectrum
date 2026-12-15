@@ -184,11 +184,15 @@ export function startHaystack(): void {
     held += dt;
     const fill = h >= 0 ? math.clamp(held / FILL_SECONDS, 0, 1) : 0;
     layRing(ring!, x, z, HILL_RADIUS, heights);
+    // On snow, pale butter and cream vanish: a deep straw orange instead (playtest #164).
+    const snowy = state.GetAttribute('biome') === 'winter';
+    const idle = snowy ? Color3.fromRGB(232, 140, 40) : FX.butter;
+    const empty = snowy ? Color3.fromRGB(190, 120, 50) : FX.cream;
     ring!.forEach((s, i) => {
       const t = i / SEGMENTS;
       if (h >= 0) {
         const lit = t < fill;
-        s.Color = lit ? TEAM_COLORS[h] : FX.cream;
+        s.Color = lit ? TEAM_COLORS[h] : empty;
         s.Transparency = lit ? 0 : 0.4;
       } else if (h === -2) {
         // Contested: flicker between the two teams' colours.
@@ -196,8 +200,8 @@ export function startHaystack(): void {
         s.Color = flip ? TEAM_COLORS[0] : TEAM_COLORS[1];
         s.Transparency = 0.15;
       } else {
-        s.Color = FX.butter;
-        s.Transparency = 0.2 + math.sin(clock * 2 + t * math.pi * 4) * 0.15;
+        s.Color = idle;
+        s.Transparency = (snowy ? 0.05 : 0.2) + math.sin(clock * 2 + t * math.pi * 4) * 0.15;
       }
     });
 

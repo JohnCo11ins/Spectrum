@@ -173,7 +173,9 @@ const HOP_TIME = 0.26;
 function takeBird(at: Vector3): Bird {
   let b = spareBirds.pop();
   if (!b) {
-    const dark = Color3.fromRGB(60 + math.random(0, 30), 55, 50 + math.random(0, 20));
+    // Brown-grey rather than near-black: on snow and at dusk the dark ones read as holes in the
+    // ground or as flat red damage marks in the sky (playtest #119, #172).
+    const dark = Color3.fromRGB(98 + math.random(0, 26), 88 + math.random(0, 14), 78 + math.random(0, 14));
     // The sculpted bird with feathered wing cards once uploaded, else blocks.
     const look = artBits('birdbody', dark.Lerp(new Color3(1, 1, 1), 0.15));
     const wl = look ? artBits('birdwingl', dark) : undefined;

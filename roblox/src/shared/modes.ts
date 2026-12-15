@@ -56,7 +56,7 @@ export const MODES: Record<ModeId, ModeDef> = {
   battle_royale: {
     id: 'battle_royale',
     name: 'Last Hen Standing',
-    tagline: 'Drop in, loot the farm, outlast the twister.',
+    tagline: 'Loot the farm, outlast the twister.',
     teams: 0,
     teamSize: 1,
     minPlayers: 2,

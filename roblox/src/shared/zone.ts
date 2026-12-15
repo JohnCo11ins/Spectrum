@@ -32,7 +32,8 @@ export interface ZoneCircle {
 const RADIUS_FACTORS = [0.62, 0.4, 0.24, 0.12, 0.04];
 // Closed by about 4.5 minutes (it was 6): in QA, royales were over by 3 to 4 minutes, so the
 // twister rarely got the chance to matter.
-const WAITS = [45, 40, 30, 22, 15];
+/** The first wait is long enough to loot before the circle first closes (playtest #98, John's call Dec 2026). */
+const WAITS = [75, 40, 30, 22, 15];
 const SHRINKS = [40, 30, 25, 20, 15];
 const DPS = [2, 4, 8, 14, 25];
 
