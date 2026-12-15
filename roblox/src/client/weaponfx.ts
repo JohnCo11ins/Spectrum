@@ -509,6 +509,9 @@ export function stain(hit: RaycastResult, d: number, color: Color3, lift: number
   p.Material = glossy ? Enum.Material.Glass : Enum.Material.SmoothPlastic;
   p.Reflectance = glossy ? 0.15 : 0;
   p.Color = color;
+  // Matt marks a little see-through, so a dark one on grass reads as a mark, not a hole
+  // in the ground (playtest #51).
+  p.Transparency = glossy ? 0 : 0.3;
   p.Size = new Vector3(0.05, d, d);
   p.CFrame = flat.mul(CFrame.Angles(spin, 0, 0)).mul(new CFrame(lift, off.X, off.Y));
   p.Parent = Workspace;

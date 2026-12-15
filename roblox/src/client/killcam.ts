@@ -386,12 +386,13 @@ export function startKillCam(): void {
     if (view === 'free') {
       gui.Enabled = true;
       hpRow.Visible = false;
-      top.Text = `SPECTATING  ·  ${VIEW_NAME.free}${stillIn()}`;
+      top.Text = `SPECTATING  ·  ${VIEW_NAME.free}`;
       name.Text = 'Free fly';
       name.TextColor3 = new Color3(1, 1, 1);
       hint.Text = VIEW_HINT.free;
       // Which view is on, and the key that changes it, said plainly (UI audit D42).
-    } else if (watching) show(`SPECTATING  ·  ${VIEW_NAME[view]}${stillIn()}${isFriend(watching) ? '  ·  FRIEND' : ''}`, watching, VIEW_HINT[view]);
+    // The count is in the top bar already (playtest #116).
+    } else if (watching) show(`SPECTATING  ·  ${VIEW_NAME[view]}${isFriend(watching) ? '  ·  FRIEND' : ''}`, watching, VIEW_HINT[view]);
   };
 
   const startSpectating = () => {

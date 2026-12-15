@@ -412,7 +412,13 @@ export function startRoyale(): void {
       fx.last = m.GetPivot().Position;
       fx.beam.CFrame = new CFrame(fx.last.add(new Vector3(0, fx.beam.Size.X / 2, 0))).mul(CFrame.Angles(0, 0, math.pi / 2));
       // A faint column, only once it's on the ground (not through a falling drop's parachute).
-      fx.beam.Transparency = landed ? 0.84 + math.sin(clock * 3 + fx.phase) * 0.06 : 1;
+      // It fades out close up, where it read as a solid grey post, and far off, where half a
+      // dozen stripes stood up across the horizon like lines on the sky (playtest #19, #30, #97).
+      const cam = Workspace.CurrentCamera;
+      const far = cam ? fx.last.sub(cam.CFrame.Position).Magnitude : 60;
+      const seen = math.clamp((far - 14) / 16, 0, 1) * math.clamp((170 - far) / 50, 0, 1);
+      const base = 0.84 + math.sin(clock * 3 + fx.phase) * 0.06;
+      fx.beam.Transparency = landed ? 1 - (1 - base) * seen : 1;
     }
 
     // ---- final circle

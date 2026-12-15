@@ -116,10 +116,12 @@ function carrierFx(character: Model, root: BasePart): CarrierFx {
   light.Brightness = 2.5;
   light.Parent = a0;
   const sparkle = emitter(a1, {
-    texture: TEX.glint, color: GOLD, size: grow(1.1, 0), transparency: fade(0, 1), lifetime: [0.5, 1], speed: [2, 5], spread: 180, light: 1,
+    texture: TEX.glint, color: GOLD, size: grow(0.6, 0), transparency: fade(0.2, 1), lifetime: [0.4, 0.8], speed: [2, 5], spread: 180, light: 1,
   });
   sparkle.Shape = Enum.ParticleEmitterShape.Sphere;
-  sparkle.Rate = 14 * fxScale() + 3;
+  // Fewer and smaller: big white stars covered the carrier and the egg in a fight at the barn
+  // door (playtest #187, #188).
+  sparkle.Rate = 6 * fxScale() + 2;
   return { glow, trail, holders: [a0, a1] };
 }
 
