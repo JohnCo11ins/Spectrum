@@ -122,8 +122,42 @@ const BUILD_UP_PAUSE = 1.6;
 /** Seconds pinned in one spot before an AI animal steps out to open ground (see stepOut). */
 const UNSTICK_SECONDS = 14;
 
+/**
+ * Personal space (playtest #80): within this many studs of another animal, an AI animal eases
+ * away from it, so teammates no longer walk into one another and stand as one lump.
+ */
+const SPACING = 7;
+/** How far a wander spot may move to sit beside cover (playtest #145). */
+const COVER_SEARCH = 26;
+
+/** How far out from the barn doors an egg carrier lines up before walking in. */
+const DOOR_YARD = 12;
+
 function flat(v: Vector3): Vector3 {
   return new Vector3(v.X, 0, v.Z);
+}
+
+/**
+ * The yard just outside a home barn's doors, at the egg base's height: where an egg carrier
+ * heads first, so it walks in through the doorway. Found from the barn's two door leaves (their
+ * closed places), the base being inside the barn behind them.
+ */
+export function barnDoorYard(home: Vector3): Vector3 | undefined {
+  let sum = Vector3.zero;
+  let n = 0;
+  for (const door of CollectionService.GetTagged('BarnDoor')) {
+    if (!door.IsA('BasePart') || !door.IsDescendantOf(Workspace)) continue;
+    const closed = door.GetAttribute('Closed');
+    if (!typeIs(closed, 'CFrame') || flat(closed.Position.sub(home)).Magnitude > 90) continue;
+    sum = sum.add(closed.Position);
+    n++;
+  }
+  if (n === 0) return undefined;
+  const doorway = sum.div(n);
+  const out = flat(doorway.sub(home));
+  if (out.Magnitude < 1) return undefined;
+  const yard = doorway.add(out.Unit.mul(DOOR_YARD));
+  return new Vector3(yard.X, home.Y, yard.Z);
 }
 
 function rootOf(f: Fighter | undefined): BasePart | undefined {
@@ -210,6 +244,8 @@ export class Brain {
   private stuckFor = 0;
   /** Carrying the enemy's golden egg home (it jets when it can, item 63). */
   private carrying = false;
+  /** Carrying the egg: past the barn doors, walking in to the base. */
+  private inDoor = false;
   /** Low on health: where it is taking cover, and until when (item 69). */
   private cover?: Vector3;
   private hideUntil = 0;
@@ -233,6 +269,9 @@ export class Brain {
   private strafeUntil = 0;
   private wander?: Vector3;
   private wanderUntil = 0;
+  /** The push away from animals too close by, worked out a few times a second. */
+  private spread = Vector3.zero;
+  private spreadAt = 0;
   private pitchAt = 0;
   private nextThink: number;
   private nextPlan: number;
@@ -529,7 +568,59 @@ export class Brain {
       z = math.clamp(around.Z + math.sin(a) * r, -lim, lim);
       if (this.safe(x, z, 0.8)) break;
     }
-    return this.spot(x, z);
+    return this.besideCover(this.spot(x, z)) ?? this.spot(x, z);
+  }
+
+  /**
+   * A spot near `at` with something solid beside it to put between itself and the fight: a
+   * wall, a bale, a tree, a rock (playtest #145: groups of three or four stood out in the open
+   * mid-field). Tries a few points round about and takes the first with cover within reach at
+   * chest height; undefined if there's none.
+   */
+  private besideCover(at: Vector3): Vector3 | undefined {
+    const probe = (p: Vector3) => this.hasCover(p);
+    if (probe(at)) return at;
+    for (let i = 0; i < 8; i++) {
+      const a = math.random() * math.pi * 2;
+      const d = 8 + math.random() * (COVER_SEARCH - 8);
+      const x = at.X + math.cos(a) * d;
+      const z = at.Z + math.sin(a) * d;
+      if (!this.safe(x, z, 0.8)) continue;
+      const p = this.spot(x, z);
+      if (probe(p)) return p;
+    }
+    return undefined;
+  }
+
+  /** Something solid within a few studs of `p` at chest height (not another animal). */
+  private hasCover(p: Vector3): boolean {
+    const chest = p.add(new Vector3(0, 1.5, 0));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * math.pi * 2;
+      const hit = Workspace.Raycast(chest, new Vector3(math.cos(a) * 7, 0, math.sin(a) * 7), this.params);
+      if (hit && hit.Normal.Y < 0.5 && fighterFromPart(hit.Instance) === undefined) return true;
+    }
+    return false;
+  }
+
+  /** A push away from any animal closer than SPACING, stronger the closer it is. */
+  private spacing(me: Vector3, now: number): Vector3 {
+    if (now < this.spreadAt) return this.spread;
+    this.spreadAt = now + 0.2 + math.random() * 0.1;
+    let push = Vector3.zero;
+    for (const f of this.world.others()) {
+      if (f === this.ai || !aliveOf(f)) continue;
+      const r = rootOf(f);
+      if (!r) continue;
+      const away = flat(me.sub(r.Position));
+      const d = away.Magnitude;
+      if (d >= SPACING || math.abs(me.Y - r.Position.Y) > 6) continue;
+      // Exactly on top of each other: split by id so the two go opposite ways.
+      const dir = d > 0.2 ? away.Unit : new Vector3(this.ai.UserId % 2 === 0 ? 1 : -1, 0, 0);
+      push = push.add(dir.mul((SPACING - d) / SPACING));
+    }
+    this.spread = push;
+    return push;
   }
 
   /** Inside the twister's circle (and the one it is closing to), with `margin` of its radius spare. */
@@ -581,7 +672,21 @@ export class Brain {
         // Carrying their egg: run it home.
         if (theirs.status === 'carried' && theirs.carrier === this.ai.UserId) {
           this.carrying = true;
-          this.setGoal(new Vector3(mine.homeX, mine.homeY, mine.homeZ), 3, true);
+          // In through the doors: straight for the base, its jet hops landed it on the barn
+          // roof, right over the base and "there", for the rest of the match (playtest, Dec 14
+          // 2026). So it lines up in the yard first, and goes back there if it ends up above.
+          const home = new Vector3(mine.homeX, mine.homeY, mine.homeZ);
+          const yard = barnDoorYard(home);
+          if (yard) {
+            const above = me.Y - home.Y > 8;
+            if (above || flat(home.sub(me)).Magnitude > 60) this.inDoor = false;
+            if (!this.inDoor && flat(yard.sub(me)).Magnitude < 6 && math.abs(me.Y - yard.Y) < 8) this.inDoor = true;
+            if (!this.inDoor) {
+              this.setGoal(yard, 4, true);
+              return;
+            }
+          }
+          this.setGoal(home, 3, true);
           return;
         }
         // Our egg on the ground: touch it to send it home.
@@ -692,7 +797,8 @@ export class Brain {
       return;
     }
     // Battle royale: on reaching a spot, hold it a while and watch (others come to them).
-    if (mode.objective === 'survival' && this.wander && this.wander.sub(me).Magnitude < 10 && now < this.wanderUntil) {
+    // Only where it has cover: holding out in the open made it a free target (playtest #145).
+    if (mode.objective === 'survival' && this.wander && this.wander.sub(me).Magnitude < 10 && now < this.wanderUntil && this.hasCover(me)) {
       // Not for long: in QA whole groups stood still for 20 seconds and more.
       this.wanderUntil = math.min(this.wanderUntil, now + 8);
       this.setGoal(undefined);
@@ -955,6 +1061,12 @@ export class Brain {
       }
       dir = flat(this.goal.sub(me)).add(this.root.CFrame.RightVector.mul(this.strafeSign * 2));
       dir = dir.Magnitude > 0.1 ? dir.Unit.mul(0.5) : undefined;
+    }
+    // Personal space: ease away from animals too close, moving or standing (playtest #80). Not
+    // while carrying the egg or pushing onto the haystack, where being in the spot matters most.
+    if (live && !this.carrying && this.world.mode().objective !== 'hill') {
+      const push = this.spacing(me, now);
+      if (push.Magnitude > 0.05) dir = (dir ?? Vector3.zero).add(push.mul(1.2));
     }
     if (dir && dir.Magnitude > 1) dir = dir.Unit;
 
