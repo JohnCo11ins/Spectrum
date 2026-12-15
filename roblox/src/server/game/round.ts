@@ -899,8 +899,8 @@ export class Rounds {
         mesh.Parent = egg;
         const light = new Instance('PointLight');
         light.Color = TEAM_COLORS[t];
-        light.Range = 18;
-        light.Brightness = 3;
+        light.Range = 12;
+        light.Brightness = 1;
         light.Parent = egg;
         const tag = new Instance('Highlight');
         tag.FillTransparency = 1;

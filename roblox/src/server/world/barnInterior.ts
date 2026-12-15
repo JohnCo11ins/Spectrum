@@ -102,7 +102,9 @@ function lantern(b: Builder, x: number, top: number, z: number, drop: number): v
   for (const dx of [-0.5, 0.5]) for (const dz of [-0.5, 0.5]) soft(b.part(new Vector3(0.1, 1.6, 0.1), new CFrame(x + dx, y, z + dz), IRON, Enum.Material.Metal));
   soft(b.part(new Vector3(1.2, 0.25, 1.2), new CFrame(x, y - 0.85, z), IRON, Enum.Material.Metal));
   const flame = soft(b.part(new Vector3(0.22, 0.45, 0.22), new CFrame(x, y - 0.25, z), GLOW, Enum.Material.Neon));
-  glow(flame, 26, 0.7);
+  // Softer than they were: a dozen of these overlap inside a barn, and together with the egg's
+  // lights they blew the animals out to glowing white (John, Dec 15 2026).
+  glow(flame, 22, 0.3);
 }
 
 /** A ring of short blocks: a hoop that is only an edge, not a disc. */
@@ -172,7 +174,7 @@ function stage(b: Builder, col: Color3): void {
   const dish = soft(b.part(new Vector3(0.28, 3.6, 3.6), new CFrame(0, top + 1.18, 0).mul(UP), C.gold, Enum.Material.Metal, 'Cylinder'), true);
   dish.Reflectance = 0.2;
   CollectionService.AddTag(dish, 'EggBase');
-  glow(dish, 12, 0.6);
+  glow(dish, 10, 0.3);
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * math.pi * 2;
     soft(
@@ -218,7 +220,7 @@ function chandelier(b: Builder): void {
     flame.Transparency = 0.1;
   }
   const hub = soft(b.part(new Vector3(0.8, 1.2, 1.2), new CFrame(0, y, 0).mul(UP), IRON, Enum.Material.Metal, 'Cylinder'));
-  glow(hub, 40, 1.1);
+  glow(hub, 32, 0.5);
 }
 
 export function barnInterior(b: Builder, team: number): void {

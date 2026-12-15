@@ -371,7 +371,7 @@ function beacon(): Beacon {
   beam.Transparency = 1;
   beam.Parent = Workspace;
   const light = new Instance('PointLight');
-  light.Range = 30;
+  light.Range = 20;
   light.Shadows = false;
   light.Parent = beam;
   return { beam, light };
@@ -389,7 +389,7 @@ function placeBeacon(b: Beacon, base: Vector3 | undefined, color: Color3, pulse:
   b.beam.Transparency = 0.82 - gloom * 0.3 - pulse * 0.05;
   b.light.Enabled = gloom > 0.2;
   b.light.Color = color;
-  b.light.Brightness = 1 + gloom * 2;
+  b.light.Brightness = 0.4 + gloom * 0.6;
 }
 
 export function startObjectiveFx(): void {
