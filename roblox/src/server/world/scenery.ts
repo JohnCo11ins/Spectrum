@@ -74,6 +74,10 @@ const SEASONS: Record<Biome, Season> = {
 const SNOW = Color3.fromRGB(238, 243, 248);
 /** Tree variant for the far tree line. */
 const RIM = 9;
+/** Far tree silhouettes (art/props/trees.py): round broadleaf, layered pine, tall poplar. */
+const RIMS = ['rimtree', 'rimpine', 'rimpoplar'];
+/** Bush shapes (art/props/hedges.py): round, low and spreading, upright. */
+const BUSHES = ['bush', 'bush2', 'bush3'];
 
 function plain(p: BasePart): BasePart {
   p.CanCollide = false;
@@ -110,7 +114,7 @@ export function tree(b: Builder, variant: number, seed: number, season: Season):
   const leaf2 = season.leaf[(seed + 1) % season.leaf.size()];
   const blossom = variant === TREE.apple && season.blossom && seed % 3 !== 0 ? season.blossom : undefined;
   const name =
-    variant === RIM ? 'rimtree' : (variant === TREE.oak ? 'oaktree' : variant === TREE.willow ? 'willowtree' : 'appletree') + (season.snow ? 'w' : '');
+    variant === RIM ? RIMS[seed % RIMS.size()] : (variant === TREE.oak ? 'oaktree' : variant === TREE.willow ? 'willowtree' : 'appletree') + (season.snow ? 'w' : '');
   // A bare winter tree has no crown to stop shots, so neither do its hidden leaf balls.
   if (season.snow && variant !== RIM && ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(name))
     for (const p of b.model.GetDescendants())
@@ -366,7 +370,19 @@ function buildBorder(parent: Instance, plan: FarmPlan, x1: number, z1: number, x
       p.Anchored = true;
       p.Parent = m;
       // A leafy hedge model over the block, which stays as the (now invisible) cover.
-      const leafy = artFit(m, 'hedge', p.CFrame, p.Size, { leaves: season.hedge, leafcard: season.hedge }).size() > 0;
+      const hedgeArt = artFit(m, 'hedge', p.CFrame, p.Size, { leaves: season.hedge, leafcard: season.hedge });
+      for (const a of hedgeArt) if (a.Name === 'snow' && !season.snow) a.Destroy();
+      const leafy = hedgeArt.size() > 0;
+      // Rounded ends where the run starts and stops, so it doesn't end in a cut-off block.
+      if (leafy && (i === 0 || i === n - 1)) {
+        const ex = i === 0 ? x1 : x2;
+        const ez = i === 0 ? z1 : z2;
+        const endCap = placeArt(m, 'hedgeend', new CFrame(ex, heightAt(plan, ex, ez) - 0.4, ez).mul(CFrame.Angles(0, yaw, 0)), {
+          leaves: season.hedge,
+          leafcard: season.hedge,
+        }, (5 + k * 0.3) / 5.4);
+        if (endCap && !season.snow) endCap.FindFirstChild('snow')?.Destroy();
+      }
       if (leafy) p.Transparency = 1;
       if (season.snow && !leafy) {
         const cap = new Instance('Part');
@@ -468,7 +484,18 @@ function buildFlowers(parent: Instance, plan: FarmPlan, x: number, z: number, i:
   const color = season.flowers[i % season.flowers.size()];
   const g = heightAt(plan, x, z);
   // Now and then a low bush or a ring of toadstools instead, for variety along the edges.
-  if (i % 6 === 0 && placeArt(parent, 'bush', new CFrame(x, g - 0.3, z).mul(CFrame.Angles(0, i, 0)), { leaves: season.hedge, leafcard: season.hedge })) return;
+  if (i % 6 === 0) {
+    // Flowers in spring and summer, berries in autumn (there are no bushes in winter).
+    const bush = placeArt(parent, BUSHES[math.floor(i / 6) % BUSHES.size()], new CFrame(x, g - 0.3, z).mul(CFrame.Angles(0, i, 0)), {
+      leaves: season.hedge,
+      leafcard: season.hedge,
+      petals: color,
+    });
+    if (bush) {
+      bush.FindFirstChild(season === SEASONS.autumn ? 'petals' : 'apple')?.Destroy();
+      return;
+    }
+  }
   if (i % 9 === 4 && placeArt(parent, 'mushrooms', new CFrame(x, g - 0.05, z).mul(CFrame.Angles(0, i, 0)))) return;
   if (season !== SEASONS.autumn && placeArt(parent, 'flowers', new CFrame(x, g - 0.1, z).mul(CFrame.Angles(0, i * 1.7, 0)), { petals: color, stem: season.hedge })) return;
   for (let k = 0; k < 4; k++) {
