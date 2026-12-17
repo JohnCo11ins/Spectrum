@@ -36,7 +36,7 @@ export type Crop = 'wheat' | 'corn' | 'sunflower' | 'pumpkin';
 export type Surface = 'grass' | 'lush' | 'worn' | 'soil' | 'path' | 'gravel' | 'mud' | 'rock' | 'slide';
 
 /** Tree kinds (Prop.variant for 'tree'). */
-export const TREE = { apple: 0, oak: 1, willow: 2 } as const;
+export const TREE = { apple: 0, oak: 1, willow: 2, spruce: 3, pine: 4 } as const;
 /** Fence styles (Prop.variant for 'fence'). */
 export const FENCE = { rail: 0, picket: 1, wire: 2 } as const;
 /** Hay (Prop.variant for small 'haystack' cover). */
@@ -1046,6 +1046,30 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
       plan.props.push({ kind: 'tree', variant: TREE.willow, x, z, yaw: rng.range(0, math.pi * 2), scale: rng.range(0.9, 1.2) });
       taken.push({ x, z });
       willows++;
+    }
+  }
+  {
+    // Groves of tall evergreens (spruce, with the odd Scots pine): a skyline in every season
+    // and the only green left in winter, so winter maps get more of them. A separate random
+    // stream, so the rest of the farm comes out the same as before they were added.
+    const er = new Rng(seed * 7 + 13);
+    const groves = biome === 'winter' ? er.int(4, 5) : er.int(2, 3);
+    for (const g of scatter(er, taken, groves, inner * 0.92, 70, (x, z) => featureGap(plan, x, z) > 20 && pathGap(plan, x, z) > 14 && clearOfFields(x, z, 12))) {
+      const count = er.int(3, 5);
+      let placed = 0;
+      for (let t = 0; t < 30 && placed < count; t++) {
+        const a = er.range(0, math.pi * 2);
+        const d = placed === 0 ? 0 : er.range(9, 17);
+        const x = g.x + math.cos(a) * d;
+        const z = g.z + math.sin(a) * d;
+        if (math.abs(x) > inner || math.abs(z) > inner) continue;
+        if (featureGap(plan, x, z) < 10 || pathGap(plan, x, z) < 9 || !clearOfFields(x, z, 8)) continue;
+        if (placed > 0 && !far(taken, x, z, 9)) continue;
+        const variant = er.next() < 0.3 ? TREE.pine : TREE.spruce;
+        plan.props.push({ kind: 'tree', variant, x, z, yaw: er.range(0, math.pi * 2), scale: er.range(0.85, 1.2) });
+        taken.push({ x, z });
+        placed++;
+      }
     }
   }
 

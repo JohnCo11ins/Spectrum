@@ -501,6 +501,43 @@ def leafcard(name, seed=211):
     write_png(os.path.join(OUT, f'{name}_rough.png'), np.full((N, N, 3), 0.75))
     print('wrote', name)
 
+def needles(name, seed=291):
+    """Conifer needles for the evergreens' fronds (tinted in game like "leaves"): feathered
+    twigs scattered at all angles, each with short needles off both sides, light at the tips,
+    layered over a dark shadowed base so the gaps read as depth."""
+    rng2 = np.random.default_rng(seed)
+    val = np.zeros((N, N)); hgt = np.zeros((N, N))
+    for layer, (count, lit) in enumerate(((620, 0.5), (520, 0.78), (400, 1.0))):
+        acc = np.zeros((N, N)); hh = np.zeros((N, N))
+        for _ in range(count):
+            x0, y0 = rng2.random(2) * N
+            ang = rng2.uniform(0, 2 * np.pi)
+            L = rng2.uniform(40, 90)
+            d = np.array([np.cos(ang), np.sin(ang)]); nrm = np.array([-d[1], d[0]])
+            t = np.linspace(0, L, int(L))
+            pts = [np.stack([x0 + d[0] * t, y0 + d[1] * t], -1)]
+            w = []
+            w.append(np.full(len(t), 0.5))
+            for k in np.arange(2, L, 3.2):
+                for sgn in (-1, 1):
+                    nd = d * 0.55 + nrm * sgn * 0.83
+                    nl = rng2.uniform(9, 15) * (1 - 0.5 * k / L)
+                    u = np.linspace(0, nl, int(nl) + 1)
+                    pts.append(np.stack([x0 + d[0] * k + nd[0] * u, y0 + d[1] * k + nd[1] * u], -1))
+                    w.append(0.45 + 0.55 * u / nl)
+            P = np.concatenate(pts).astype(int) % N; W = np.concatenate(w)
+            np.maximum.at(acc, (P[:, 1], P[:, 0]), W * rng2.uniform(0.8, 1.1))
+            np.maximum.at(hh, (P[:, 1], P[:, 0]), 1.0)
+        acc = blur(acc, 1) * 1.6
+        hh = blur(hh, 1)
+        m = np.clip(hh * 2.2, 0, 1)
+        val = val * (1 - m) + np.clip(acc, 0, 1) * lit * m
+        hgt = hgt * (1 - m) + (layer + 1) / 3 * m
+    tone = noise(6, seed + 3, 3)
+    v = 0.1 + 0.85 * val * (0.85 + 0.3 * tone)
+    c = np.stack([v * 0.8, v, v * 0.76], -1)
+    save(name, np.clip(c, 0, 1), normal_from_height(blur(hgt, 1), 5.0), 0.8 - 0.15 * val)
+
 def snow(name, seed=221):
     """Soft packed snow: gentle lumps, blue in the hollows, a few glints."""
     h = noise(8, seed, 4)
@@ -779,6 +816,7 @@ LIBRARY = {
     'bark': lambda: bark('bark', rgb('6b5a48')),
     'leaves': lambda: leaves('leaves'),
     'leafcard': lambda: leafcard('leafcard'),
+    'needles': lambda: needles('needles'),
     'snow': lambda: snow('snow'),
     'apple': lambda: fruit('apple', rgb('b8282a')),
     'rock': lambda: rock('rock', rgb('9a968e')),

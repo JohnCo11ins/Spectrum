@@ -113,16 +113,23 @@ export function tree(b: Builder, variant: number, seed: number, season: Season):
   const leaf = season.leaf[seed % season.leaf.size()];
   const leaf2 = season.leaf[(seed + 1) % season.leaf.size()];
   const blossom = variant === TREE.apple && season.blossom && seed % 3 !== 0 ? season.blossom : undefined;
+  const evergreen = variant === TREE.spruce || variant === TREE.pine;
   const name =
-    variant === RIM ? RIMS[seed % RIMS.size()] : (variant === TREE.oak ? 'oaktree' : variant === TREE.willow ? 'willowtree' : 'appletree') + (season.snow ? 'w' : '');
-  // A bare winter tree has no crown to stop shots, so neither do its hidden leaf balls.
-  if (season.snow && variant !== RIM && ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(name))
+    variant === RIM
+      ? RIMS[seed % RIMS.size()]
+      : (variant === TREE.oak ? 'oaktree' : variant === TREE.willow ? 'willowtree' : variant === TREE.spruce ? 'spruce' : variant === TREE.pine ? 'tallpine' : 'appletree') +
+        (season.snow ? 'w' : '');
+  // A bare winter tree has no crown to stop shots, so neither do its hidden leaf balls
+  // (evergreens keep their needles, so theirs still do).
+  if (season.snow && variant !== RIM && !evergreen && ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(name))
     for (const p of b.model.GetDescendants())
       if (p.IsA('BasePart') && CollectionService.HasTag(p, 'Leaves')) {
         p.CanCollide = false;
         p.CanQuery = false;
       }
-  if (!dress(b.model, name, b.origin, b.s, { leaves: blossom ?? leaf, leafcard: leaf2 })) return;
+  // Needles stay dark green whatever the season (a little lighter or bluer from tree to tree).
+  const needles = Color3.fromRGB(196 + (seed % 3) * 12, 214 + (seed % 2) * 10, 196 + (seed % 4) * 8);
+  if (!dress(b.model, name, b.origin, b.s, { leaves: blossom ?? leaf, leafcard: leaf2, needles })) return;
   const art = b.model.FindFirstChild('Art');
   if (!art) return;
   const ground = b.origin.Position;
@@ -133,12 +140,12 @@ export function tree(b: Builder, variant: number, seed: number, season: Season):
     placeArt(b.model, 'tuft', b.origin.mul(CFrame.Angles(0, seed, 0)), { stem: season.hedge }, b.s);
     if (variant === TREE.oak && seed % 3 === 0) placeArt(b.model, 'mushrooms', b.origin.mul(new CFrame(2.4, 0, 1.2)), undefined, b.s);
     // Fallen leaves round the trunk in autumn, in the crown's colours.
-    if (season === SEASONS.autumn) placeArt(b.model, 'leaflitter', b.origin.mul(CFrame.Angles(0, seed * 0.7, 0)), { leafcard: seed % 2 === 0 ? leaf : leaf2 }, b.s);
+    if (season === SEASONS.autumn && !evergreen) placeArt(b.model, 'leaflitter', b.origin.mul(CFrame.Angles(0, seed * 0.7, 0)), { leafcard: seed % 2 === 0 ? leaf : leaf2 }, b.s);
   }
   for (const p of art.GetChildren()) {
     if (!p.IsA('BasePart')) continue;
     if ((p.Name === 'snow' && !season.snow) || (p.Name === 'apple' && (season.snow || season.blossom))) p.Destroy();
-    else if (variant !== RIM && (p.Name === 'leaves' || p.Name === 'leafcard' || p.Name === 'apple')) sway(p, ground, 'Leaves');
+    else if (variant !== RIM && (p.Name === 'leaves' || p.Name === 'leafcard' || p.Name === 'apple' || p.Name === 'needles')) sway(p, ground, 'Leaves');
   }
 }
 
@@ -171,6 +178,19 @@ function treeParts(b: Builder, variant: number, seed: number, season: Season): v
     leaves(new Vector3(20, 15, 20), new CFrame(0, 21, 0), leaf);
     leaves(new Vector3(13, 11, 13), new CFrame(6, 18, 3), season.leaf[(seed + 1) % season.leaf.size()]);
     leaves(new Vector3(12, 10, 12), new CFrame(-5, 19, -4), leaf);
+    return;
+  }
+  if (variant === TREE.spruce) {
+    // A tall cone: trunk, then three stacked balls narrowing upward (hidden under the model).
+    b.part(new Vector3(48, 2.6, 2.6), new CFrame(0, 24, 0).mul(UP), C.darkWood, Enum.Material.Wood, 'Cylinder');
+    leaves(new Vector3(20, 14, 20), new CFrame(0, 15, 0), leaf);
+    leaves(new Vector3(14, 13, 14), new CFrame(0, 27, 0), leaf);
+    leaves(new Vector3(8, 12, 8), new CFrame(0, 39, 0), leaf);
+    return;
+  }
+  if (variant === TREE.pine) {
+    b.part(new Vector3(42, 2.4, 2.4), new CFrame(1, 21, 0.3).mul(UP), C.darkWood, Enum.Material.Wood, 'Cylinder');
+    leaves(new Vector3(20, 10, 18), new CFrame(1, 38, 0), leaf);
     return;
   }
   if (variant === TREE.willow) {
