@@ -326,7 +326,7 @@ export class Combat {
       const human = asPlayer(player);
       const lag = human ? this.lagComp.lagOf(human) : undefined;
       this.shots.push({ shooter: player, def, id: def.id, pos: origin, vel: d.mul(def.projectileSpeed), t: 0, target, lag });
-      this.projectileRemote.FireAllClients(player.UserId, def.id, origin, d, target?.UserId ?? 0);
+      this.projectileRemote.FireAllClients(player.UserId, def.id, origin, d, target?.UserId ?? 0, Workspace.GetServerTimeNow());
       return;
     }
     // Hitscan and beams: trace every pellet now, then deal each animal its share at once.
@@ -541,7 +541,7 @@ export class Combat {
   /** Returns whether the blast hurt any animal but the shooter. */
   private explode(at: Vector3, s: Shot): boolean {
     let landed = false;
-    this.explosionRemote.FireAllClients(at, s.id);
+    this.explosionRemote.FireAllClients(at, s.id, s.shooter.UserId);
     this.props.blast(at, s.def.splashRadius * 0.8, s.shooter);
     for (const p of fighters()) {
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;

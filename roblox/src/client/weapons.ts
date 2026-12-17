@@ -2,7 +2,7 @@ import { Players, RunService, UserInputService, Workspace } from '@rbxts/service
 import { bounceOff, characterOf, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
 import { remote } from 'shared/net';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponDef, type WeaponId } from 'shared/weapons';
-import { blast, releaseShot, shotPart, shotHit, tracer, wakeShot } from './arsenalfx';
+import { blast, placeShot, releaseShot, shotPart, shotHit, tracer, wakeShot } from './arsenalfx';
 import { pickerStatus } from './pickerStage';
 import { muzzleFlash, muzzlePoint } from './weaponfx';
 import { startle } from './worldfx';
@@ -11,6 +11,7 @@ import { cursorStatus, inputGate, onAction } from './binds';
 import { SHAKE } from 'shared/camerafeel';
 import { Loop, play, type CueName } from './sound';
 import { playerById } from 'shared/roster';
+import { track } from './fxstats';
 
 /** Each weapon's shot, and the burst of the ones that explode. */
 const FIRE: Record<WeaponId, CueName> = {
@@ -111,6 +112,23 @@ interface Visual extends Flight {
   spin: number;
   /** Its trail is switched on after it is first placed (pooled shots). */
   awake?: boolean;
+  /** Who fired it (UserId or AI id), and from where, to match it with its burst. */
+  shooterId: number;
+  from: Vector3;
+  /** Its collision filter, built once rather than every frame (weapon effects plan 1.06). */
+  params: RaycastParams;
+}
+
+/** A collision filter that skips the shooter's own body and the camera. */
+function flightParams(ignore?: Instance): RaycastParams {
+  const params = new RaycastParams();
+  params.FilterType = Enum.RaycastFilterType.Exclude;
+  const cam = Workspace.CurrentCamera;
+  const skip: Instance[] = [];
+  if (ignore) skip.push(ignore);
+  if (cam) skip.push(cam);
+  params.FilterDescendantsInstances = skip;
+  return params;
 }
 
 const visuals: Visual[] = [];
@@ -123,7 +141,12 @@ export function setTrigger(on: boolean): void {
   if (on) tryFire();
 }
 
-function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, target?: Player): void {
+/**
+ * Others' shots reach us a moment after the server fired them, so they would fly behind where
+ * the server has them and burst before they are drawn landing. They start `ahead` seconds along
+ * their path instead (weapon effects plan 1.11).
+ */
+function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, target?: Player, shooterId = 0, ahead = 0): void {
   const def = WEAPONS[id];
   // The server fires from the animal's shoulder; the shot is drawn leaving the gun's barrel.
   const barrel = muzzlePoint(shooter, id);
@@ -132,7 +155,7 @@ function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, t
   fireSound(shooter, id, origin);
   const part = shotPart(def, shooter);
   flying(part, def);
-  visuals.push({
+  const v: Visual = {
     part,
     def,
     pos: origin,
@@ -142,7 +165,59 @@ function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, t
     target,
     offset,
     spin: math.random() * 6,
-  });
+    shooterId: shooter?.UserId ?? shooterId,
+    from: origin,
+    params: flightParams(shooter?.Character),
+  };
+  visuals.push(v);
+  if (ahead > 0) catchUp(v, ahead);
+}
+
+/** Fly a shot `ahead` seconds along its path at once, in small steps. */
+function catchUp(v: Visual, ahead: number): void {
+  let left = ahead;
+  while (left > 0) {
+    const step = math.min(left, 1 / 30);
+    left -= step;
+    if (flight(v, step)) {
+      finish(v);
+      return;
+    }
+  }
+}
+
+/** How long ago the server fired a shot it stamped `sent`, up to a third of a second. */
+function lateBy(sent: unknown): number {
+  return typeIs(sent, 'number') ? math.clamp(Workspace.GetServerTimeNow() - sent, 0, 0.33) : 0;
+}
+
+/** Take a shot out of the air: its trail, its whoosh and its place in the list. */
+function finish(v: Visual): void {
+  const i = visuals.indexOf(v);
+  if (i < 0) return;
+  landed(v.part);
+  releaseShot(v.part);
+  visuals.remove(i);
+}
+
+/**
+ * The server's burst for an exploding shot has arrived: take that shot out of the air, so an egg
+ * never flies on for a moment past its own burst (weapon effects plan 1.10).
+ */
+function burstLanded(at: Vector3, id: WeaponId, shooterId: unknown): void {
+  let best: Visual | undefined;
+  let bestD = 40 + WEAPONS[id].splashRadius;
+  for (const v of visuals) {
+    if (v.def.id !== id || (typeIs(shooterId, 'number') && v.shooterId !== shooterId)) continue;
+    // Only a shot that has been flying long enough to reach the burst (not the next one fired).
+    if (at.sub(v.from).Magnitude > v.t * v.def.projectileSpeed * 1.2 + 12) continue;
+    const d = v.pos.sub(at).Magnitude;
+    if (d < bestD) {
+      best = v;
+      bestD = d;
+    }
+  }
+  if (best) finish(best);
 }
 
 /** A hitscan shot: lines from the barrel to where each pellet stopped. */
@@ -290,42 +365,41 @@ function readArmed(): void {
   }
 }
 
-function stepVisuals(dt: number): void {
-  const cam = Workspace.CurrentCamera;
-  for (let i = visuals.size() - 1; i >= 0; i--) {
-    const v = visuals[i];
-    const params = new RaycastParams();
-    params.FilterType = Enum.RaycastFilterType.Exclude;
-    params.FilterDescendantsInstances = v.ignore && cam ? [v.ignore, cam] : cam ? [cam] : [];
-    const chase = v.target?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-    const hit = flyStep(v, v.def, dt, params, chase?.Position);
-    let stop = v.t >= v.def.lifetime;
-    if (hit) {
-      if (v.def.bounce !== undefined && !characterOf(hit.Instance) && v.t < v.def.lifetime) {
-        bounceOff(v, hit, v.def);
-        play('bounceLob', { at: v.pos, vol: math.clamp(v.vel.Magnitude / 60, 0.2, 1) });
-        // Lose the barrel offset once it has bounced: it's on its true path now.
-        v.offset = Vector3.zero;
-      } else {
-        stop = true;
-        // Exploding shots burst where the server says; the others mark where they land.
-        if (v.def.splashRadius <= 0) {
-          shotHit(v.def.id, hit);
-          impactAt(hit.Position, hit.Material);
-        }
+/** One step of a shot's flight; true once it has landed or run out of time. */
+function flight(v: Visual, dt: number): boolean {
+  const chase = v.target?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  const hit = flyStep(v, v.def, dt, v.params, chase?.Position);
+  let stop = v.t >= v.def.lifetime;
+  if (hit) {
+    if (v.def.bounce !== undefined && !characterOf(hit.Instance) && v.t < v.def.lifetime) {
+      bounceOff(v, hit, v.def);
+      play('bounceLob', { at: v.pos, vol: math.clamp(v.vel.Magnitude / 60, 0.2, 1) });
+      // Lose the barrel offset once it has bounced: it's on its true path now.
+      v.offset = Vector3.zero;
+    } else {
+      stop = true;
+      // Exploding shots burst where the server says; the others mark where they land.
+      if (v.def.splashRadius <= 0) {
+        shotHit(v.def.id, hit);
+        impactAt(hit.Position, hit.Material);
       }
     }
-    if (stop) {
-      landed(v.part);
-      releaseShot(v.part);
-      visuals.remove(i);
+  }
+  return stop;
+}
+
+function stepVisuals(dt: number): void {
+  for (let i = visuals.size() - 1; i >= 0; i--) {
+    const v = visuals[i];
+    if (flight(v, dt)) {
+      finish(v);
       continue;
     }
     const settle = math.max(0, 1 - v.t / 0.12);
     const pos = v.pos.add(v.offset.mul(settle * settle));
     v.spin += dt * (v.def.splashRadius > 0 ? 9 : 25);
     // Lobbed shots wobble end over end a little as they fly; small rounds tumble.
-    v.part.CFrame = CFrame.lookAt(pos, pos.add(v.vel)).mul(CFrame.Angles(math.sin(v.spin) * 0.35, 0, v.spin));
+    placeShot(v.part, CFrame.lookAt(pos, pos.add(v.vel)).mul(CFrame.Angles(math.sin(v.spin) * 0.35, 0, v.spin)));
     if (!v.awake) {
       wakeShot(v.part);
       v.awake = true;
@@ -333,9 +407,11 @@ function stepVisuals(dt: number): void {
   }
 }
 
+track('shots', () => visuals.size());
+
 export function startWeapons(): void {
   remote('Projectile').OnClientEvent.Connect(
-    (shooter: unknown, id: unknown, origin: unknown, dir: unknown, target: unknown) => {
+    (shooter: unknown, id: unknown, origin: unknown, dir: unknown, target: unknown, sent: unknown) => {
       if (!typeIs(origin, 'Vector3') || !typeIs(dir, 'Vector3') || !isWeaponId(id)) return;
       const homing = WEAPONS[id].homing !== undefined;
       if (shooter === player.UserId && !homing) return;
@@ -346,9 +422,12 @@ export function startWeapons(): void {
         const def = WEAPONS[id];
         const part = shotPart(def, player);
         flying(part, def);
-        visuals.push({ part, def, pos: origin, vel: dir.mul(def.projectileSpeed), t: 0,
-          ignore: player.Character, target: chasing, offset: Vector3.zero, spin: 0 });
-      } else launch(id, origin, dir, who, chasing);
+        const v: Visual = { part, def, pos: origin, vel: dir.mul(def.projectileSpeed), t: 0,
+          ignore: player.Character, target: chasing, offset: Vector3.zero, spin: 0,
+          shooterId: player.UserId, from: origin, params: flightParams(player.Character) };
+        visuals.push(v);
+        catchUp(v, lateBy(sent));
+      } else launch(id, origin, dir, who, chasing, typeIs(shooter, 'number') ? shooter : 0, lateBy(sent));
     },
   );
   remote('Tracer').OnClientEvent.Connect((shooter: unknown, id: unknown, origin: unknown, stops: unknown) => {
@@ -359,8 +438,10 @@ export function startWeapons(): void {
     drawTrace(id, origin, ends, who);
     if (ends.size() > 0) impactAt(ends[0], undefined, 0.7);
   });
-  remote('Explosion').OnClientEvent.Connect((at: unknown, id: unknown) => {
-    if (typeIs(at, 'Vector3') && isWeaponId(id)) splat(at, id);
+  remote('Explosion').OnClientEvent.Connect((at: unknown, id: unknown, shooterId: unknown) => {
+    if (!typeIs(at, 'Vector3') || !isWeaponId(id)) return;
+    burstLanded(at, id, shooterId);
+    splat(at, id);
   });
   remote('Ammo').OnClientEvent.Connect((id: unknown, left: unknown, reloading: unknown) => {
     if (!isWeaponId(id) || !typeIs(left, 'number')) return;

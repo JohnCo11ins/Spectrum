@@ -1,7 +1,9 @@
 import { skinEgg, wearing } from './cosmetics/fx';
-import { Debris, TweenService, Workspace } from '@rbxts/services';
+import { Workspace } from '@rbxts/services';
 import type { WeaponDef, WeaponId } from 'shared/weapons';
-import { eggBurst, farmBlast, popHit, smallHit } from './weaponfx';
+import { TEX, detail, eggBurst, emitter, fade, farmBlast, grow, popHit, share, smallHit } from './weaponfx';
+import { line } from './beams';
+import { fxScale } from './fxbudget';
 
 /**
  * What each weapon's shots look like in flight and where they land: eggs, popcorn, pumpkins,
@@ -55,6 +57,16 @@ const LOOKS: Partial<Record<WeaponId, Look>> = {
   },
 };
 
+/** Leafy tops and stalks, and where they sit on their shot. */
+const tops = new Map<BasePart, [BasePart, CFrame]>();
+
+/** Put a shot (and its top, if it has one) at `cf`. */
+export function placeShot(p: BasePart, cf: CFrame): void {
+  p.CFrame = cf;
+  const top = tops.get(p);
+  if (top) top[0].CFrame = cf.mul(top[1]);
+}
+
 /** The part drawn for a projectile in flight. */
 /**
  * Shots are pooled (plan 12.05): a finished shot goes back on a shelf for its weapon and egg
@@ -72,6 +84,7 @@ export function releaseShot(p: BasePart): void {
   const key = p.GetAttribute('Shelf');
   const shelf = typeIs(key, 'string') ? shelves.get(key) : undefined;
   if (!shelf || shelf.size() >= SHELF) {
+    tops.delete(p);
     p.Destroy();
     return;
   }
@@ -125,23 +138,21 @@ function buildShot(def: WeaponDef, shooter?: Player): BasePart {
     mesh.Parent = p;
   }
   if (def.id === 'TurnipSeeker' || def.id === 'PumpkinLobber') {
-    // A green leafy top (turnip) or stalk (pumpkin) at the back.
+    // A green leafy top (turnip) or stalk (pumpkin) at the back. It is a separate anchored part
+    // moved with the shot (`placeShot`), not welded on, so the engine has no assembly to
+    // rebuild every frame (weapon effects plan 1.12).
     const leaf = new Instance('Part');
+    leaf.Name = 'Top';
     leaf.Anchored = true;
     leaf.CanCollide = false;
     leaf.CanQuery = false;
     leaf.CanTouch = false;
+    leaf.CastShadow = false;
     leaf.Size = def.id === 'TurnipSeeker' ? new Vector3(0.7, 0.15, 0.6) : new Vector3(0.2, 0.2, 0.35);
     leaf.Color = Color3.fromRGB(90, 160, 60);
     leaf.Material = Enum.Material.SmoothPlastic;
-    const weld = new Instance('WeldConstraint');
     leaf.Parent = p;
-    leaf.CFrame = p.CFrame.mul(new CFrame(0, def.id === 'PumpkinLobber' ? 0.7 : 0, def.id === 'TurnipSeeker' ? 0.85 : 0));
-    weld.Part0 = p;
-    weld.Part1 = leaf;
-    weld.Parent = p;
-    leaf.Anchored = false;
-    leaf.Massless = true;
+    tops.set(p, [leaf, new CFrame(0, def.id === 'PumpkinLobber' ? 0.7 : 0, def.id === 'TurnipSeeker' ? 0.85 : 0)]);
   }
   const half = math.max(look.size.X, look.size.Y) * 0.25;
   const a0 = new Instance('Attachment');
@@ -198,38 +209,31 @@ export function blast(at: Vector3, id: WeaponId, radius: number): void {
   else farmBlast(at, radius, BLAST[id] ?? Color3.fromRGB(255, 200, 80));
 }
 
-/** A straight glowing bar from `a` to `b` that fades out. */
-function bar(a: Vector3, b: Vector3, width: number, color: Color3, life: number, transparency = 0, material: Enum.Material = Enum.Material.Neon): Part {
-  const len = b.sub(a).Magnitude;
-  const p = new Instance('Part');
-  p.Anchored = true;
-  p.CanCollide = false;
-  p.CanQuery = false;
-  p.CanTouch = false;
-  p.CastShadow = false;
-  p.Material = material;
-  p.Color = color;
-  p.Transparency = transparency;
-  p.Size = new Vector3(width, width, math.max(len, 0.05));
-  p.CFrame = CFrame.lookAt(a.add(b).div(2), b);
-  p.Parent = Workspace;
-  TweenService.Create(p, new TweenInfo(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-    Transparency: 1,
-    Size: new Vector3(width * 0.3, width * 0.3, math.max(len, 0.05)),
-  }).Play();
-  Debris.AddItem(p, life + 0.05);
-  return p;
+/** Peas left hanging along a rail: one reused emitter moved down the line (weapon effects plan 1.03). */
+let peaAt: Attachment | undefined;
+let peaEmitter: ParticleEmitter | undefined;
+function pea(at: Vector3): void {
+  if (!peaAt || !peaEmitter) {
+    peaAt = new Instance('Attachment');
+    peaAt.Name = 'Peas';
+    peaAt.Parent = Workspace.Terrain;
+    peaEmitter = emitter(peaAt, { texture: TEX.smoke, color: Color3.fromRGB(130, 220, 80), size: grow(0.55, 0.4),
+      transparency: fade(0, 1), lifetime: [0.45, 0.55], light: 0.6, accel: new Vector3(0, -4, 0) });
+  }
+  peaAt.WorldPosition = at;
+  peaEmitter.Emit(share(1, 1));
 }
 
 /** A jagged bolt of lightning from `a` to `b`. */
 function bolt(a: Vector3, b: Vector3, color: Color3): void {
-  const steps = math.max(3, math.floor(b.sub(a).Magnitude / 2.5));
+  // A kink every 4 studs: enough to crackle, a third fewer pieces than before.
+  const steps = math.max(3, math.floor(b.sub(a).Magnitude / 4));
   let prev = a;
   for (let i = 1; i <= steps; i++) {
     const k = i / steps;
-    const jitter = i === steps ? Vector3.zero : new Vector3(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).mul(1.6);
+    const jitter = i === steps ? Vector3.zero : new Vector3(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).mul(2);
     const p = a.Lerp(b, k).add(jitter);
-    bar(prev, p, 0.12, color, 0.14);
+    line(prev, p, { width: 0.14, color, life: 0.14, brightness: 2 });
     prev = p;
   }
 }
@@ -237,20 +241,21 @@ function bolt(a: Vector3, b: Vector3, color: Color3): void {
 /** The lines of a hitscan shot, from the barrel to where each pellet stopped. */
 export function tracer(id: WeaponId, from: Vector3, stops: Vector3[]): void {
   for (const to of stops) {
+    // Lines far off screen at both ends and in the middle are left out (weapon effects plan 1.02).
+    if (detail(from, 3) <= 0 && detail(to, 3) <= 0 && detail(from.Lerp(to, 0.5), 3) <= 0) continue;
     if (id === 'PeaRailgun') {
       // A bright pea-green rail with a soft glow around it, gone in a blink: a full second
       // left a line hanging across the whole screen (playtest #82, #173).
-      bar(from, to, 0.35, Color3.fromRGB(190, 255, 140), 0.3);
-      bar(from, to, 1.1, Color3.fromRGB(120, 230, 80), 0.4, 0.6, Enum.Material.ForceField);
-      // Peas left hanging along the line.
+      line(from, to, { width: 0.35, color: Color3.fromRGB(190, 255, 140), life: 0.3, brightness: 2 });
+      line(from, to, { width: 1.1, color: Color3.fromRGB(120, 230, 80), life: 0.4, transparency: 0.6, thin: 0.5 });
+      // Peas left hanging along the line, fewer on weaker devices.
       const len = to.sub(from).Magnitude;
-      for (let d = 6; d < math.min(len, 120); d += 6) {
-        const pea = bar(from.Lerp(to, d / len), from.Lerp(to, (d + 0.5) / len), 0.5, Color3.fromRGB(130, 220, 80), 0.5);
-        pea.Shape = Enum.PartType.Ball;
-      }
+      const gap = 6 / math.max(fxScale(), 0.35);
+      for (let d = gap; d < math.min(len, 120); d += gap) pea(from.Lerp(to, d / len));
     } else if (id === 'BeeZapper') bolt(from, to, Color3.fromRGB(255, 235, 90));
-    else if (id === 'PatchCan') bar(from, to, 0.3, Color3.fromRGB(150, 210, 255), 0.14, 0.35, Enum.Material.Glass);
-    else if (id === 'Haybaler') bar(from, to, 0.06, Color3.fromRGB(255, 220, 130), 0.07);
-    else bar(from, to, 0.07, Color3.fromRGB(255, 210, 120), 0.06);
+    else if (id === 'PatchCan')
+      line(from, to, { width: 0.3, color: Color3.fromRGB(150, 210, 255), life: 0.14, transparency: 0.35, glow: 0.3 });
+    else if (id === 'Haybaler') line(from, to, { width: 0.06, color: Color3.fromRGB(255, 220, 130), life: 0.07, brightness: 1.2 });
+    else line(from, to, { width: 0.07, color: Color3.fromRGB(255, 210, 120), life: 0.06, brightness: 1.2 });
   }
 }

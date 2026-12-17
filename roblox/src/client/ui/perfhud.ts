@@ -4,6 +4,7 @@ import { BODY, C, corner, make, screen, stroke, title, LAYER } from './style';
 import { matchState } from 'shared/net';
 import { playerSettings } from '../settings';
 import { toast } from './kit';
+import { fxStats } from '../fxstats';
 
 /**
  * A performance overlay for testing (plan 12.12), shown and hidden with F3. It shows frames a
@@ -45,14 +46,14 @@ export function frameStats(): { avg: number; worst: number; fps: number } {
 export function startPerfHud(): void {
   const canvas = screen('PerfHud', LAYER.perfHud);
   const panel = make('Frame', {
-    BackgroundColor3: C.dark, BackgroundTransparency: 0.15, Size: UDim2.fromOffset(300, 272),
+    BackgroundColor3: C.dark, BackgroundTransparency: 0.15, Size: UDim2.fromOffset(300, 293),
     Position: new UDim2(1, -316, 0, 70), Visible: false,
   }, canvas);
   corner(panel, 10);
   stroke(panel, C.hay, 2);
   title(panel, { Text: 'PERFORMANCE', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(200, 22), Position: UDim2.fromOffset(12, 8), TextColor3: C.hay });
   const lines: TextLabel[] = [];
-  for (let i = 0; i < 11; i++)
+  for (let i = 0; i < 12; i++)
     lines.push(make('TextLabel', {
       BackgroundTransparency: 1, Font: BODY, TextSize: 15, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream,
       Size: new UDim2(1, -24, 0, 20), Position: UDim2.fromOffset(12, 34 + i * 21), Text: '', RichText: true,
@@ -89,6 +90,8 @@ export function startPerfHud(): void {
   let statsAt = 0;
   let checkAt = 0;
   let since = 0;
+  let fxAt = os.clock();
+  let fxRate = 0;
   RunService.Heartbeat.Connect((dt) => {
     const s = playerSettings();
     corner0.Visible = s.showStats;
@@ -125,6 +128,15 @@ export function startPerfHud(): void {
     const show = (v: number | undefined, unit: string, limit?: number) =>
       v === undefined ? 'n/a' : limit !== undefined ? `<font color="${col(v, limit)}">${math.floor(v + 0.5)}${unit}</font>` : `${math.floor(v + 0.5)}${unit}`;
     const t = tier();
+    // Weapon effects (weapon effects plan 1.13): particles a second, and what is alive now.
+    const now = os.clock();
+    if (now - fxAt >= 1) {
+      fxRate = fxStats.emitted / (now - fxAt);
+      fxStats.emitted = 0;
+      fxAt = now;
+    }
+    const live: string[] = [];
+    fxStats.counters.forEach((read, name) => live.push(`${name} ${read()}`));
     const rows = [
       `Tier <b>${t.upper()}</b> · budget ${math.floor(BUDGETS[t].frameMs * 10) / 10} ms (${math.floor(1000 / BUDGETS[t].frameMs + 0.5)} fps)`,
       `FPS ${show(f.fps, '')} · avg ${show(f.avg, ' ms', b.frameMs)}`,
@@ -137,6 +149,7 @@ export function startPerfHud(): void {
       `Network in ${show(stat('DataReceiveKbps'), ' kb/s')} · out ${show(stat('DataSendKbps'), ' kb/s')}`,
       `Heartbeat ${show(stat('HeartbeatTimeMs'), ' ms')} · physics ${show(stat('PhysicsStepTimeMs'), ' ms')}`,
       // The server's own frame rate (server/game/health.ts), for live checks (launch phase 6, item 120).
+      `Weapon fx ${math.floor(fxRate + 0.5)} bits/s · ${live.join(' · ')}`,
       `Server ${show(matchState().GetAttribute('serverHz') as number | undefined, '/s')} · ping ${show(Players.LocalPlayer.GetAttribute('Ping') as number | undefined, ' ms')}`,
     ];
     rows.forEach((r, i) => (lines[i].Text = r));

@@ -1,5 +1,7 @@
-import { Debris, Players, RunService, TweenService, Workspace } from '@rbxts/services';
+import { Players, RunService, Workspace } from '@rbxts/services';
 import { perf } from './perf';
+import { fxScale } from './fxbudget';
+import { counted, track } from './fxstats';
 import { GRAVITY } from 'shared/movement';
 import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
 import { everyone } from 'shared/roster';
@@ -10,8 +12,10 @@ import { everyone } from 'shared/roster';
  * starburst, a wisp of steam and spent kernel husks flicked out of the side. Shots land as a
  * yolk splat (shell shards, a yolk puddle left on the ground) or a little burst of popcorn and dust.
  *
- * Particles use Roblox's own built-in textures (rbxasset://, shipped with every client), and the
- * impact emitters are pooled: a handful of holders moved to each hit rather than built per shot.
+ * Particles use the game's own painted textures (TEX), and the impact emitters are pooled: a
+ * handful of holders moved to each hit rather than built per shot. Every effect asks `detail()`
+ * how much of it is worth drawing (weapon effects plan 1.01, 1.02): the device's effects budget,
+ * less far away, and nothing off screen.
  */
 
 export const TEX = {
@@ -100,6 +104,130 @@ export function emitter(parent: Instance, spec: Spec, scale = 1): ParticleEmitte
   e.Parent = parent;
   return e;
 }
+
+/**
+ * How much of an effect at `at` is worth drawing, 0 to 1 (weapon effects plan 1.01, 1.02): the
+ * device's effects budget, less with distance, and nothing off screen. `size` is the effect's
+ * reach in studs, so a big blast just past the edge of the screen still counts (its debris flies
+ * into view) and one close by always does.
+ */
+export function detail(at: Vector3, size = 2): number {
+  const scale = fxScale();
+  const cam = Workspace.CurrentCamera;
+  if (!cam) return scale;
+  const d = at.sub(cam.CFrame.Position).Magnitude;
+  if (d < size * 2 + 12) return scale;
+  const near = 90 + size * 4;
+  const far = 650 + size * 20;
+  if (d > far) return 0;
+  const [p] = cam.WorldToViewportPoint(at);
+  if (p.Z <= 0) return 0; // behind the camera
+  const vp = cam.ViewportSize;
+  const margin = (size * 1.5 * vp.Y) / (2 * math.tan(math.rad(cam.FieldOfView) / 2) * p.Z);
+  if (p.X < -margin || p.X > vp.X + margin || p.Y < -margin || p.Y > vp.Y + margin) return 0;
+  return scale * math.clamp(1 - (d - near) / (far - near), 0.3, 1);
+}
+
+/** How many of `n` particles to emit at detail `k`: flashes and rings (1 or 2) always go off whole. */
+export function share(n: number, k: number): number {
+  return counted(n <= 2 ? n : math.max(1, math.floor(n * k + 0.5)));
+}
+
+/** A raycast filter that skips every animal and the camera, rebuilt twice a second. */
+let skipAt = -1;
+let skipParams = new RaycastParams();
+export function fxParams(): RaycastParams {
+  if (os.clock() - skipAt < 0.5) return skipParams;
+  skipAt = os.clock();
+  skipParams = new RaycastParams();
+  skipParams.FilterType = Enum.RaycastFilterType.Exclude;
+  const skip: Instance[] = [];
+  for (const p of everyone()) if (p.Character) skip.push(p.Character);
+  const cam = Workspace.CurrentCamera;
+  if (cam) skip.push(cam);
+  skipParams.FilterDescendantsInstances = skip;
+  return skipParams;
+}
+
+// ---------------------------------------------------------------- lights
+
+/**
+ * Flash lights fade on the render step (weapon effects plan 1.08). A light switched off after a
+ * fixed 0.035 s could miss a whole frame on a 30 fps phone and never show; a fade over a few
+ * frames always shows, and looks softer.
+ */
+interface Glow {
+  light: PointLight;
+  peak: number;
+  life: number;
+  t: number;
+  muzzle: boolean;
+  /** Skips the first step, so the frame it was lit shows it at full brightness. */
+  fresh: boolean;
+}
+
+const glows: Glow[] = [];
+
+function glow(light: PointLight, peak: number, life: number, muzzle: boolean): void {
+  let g = glows.find((x) => x.light === light);
+  if (!g) {
+    g = { light, peak, life, t: 0, muzzle, fresh: true };
+    glows.push(g);
+  }
+  g.peak = peak;
+  g.life = life;
+  g.t = 0;
+  g.fresh = true;
+  light.Brightness = peak;
+  light.Enabled = true;
+}
+
+function muzzleLights(): number {
+  let n = 0;
+  for (const g of glows) if (g.muzzle) n++;
+  return n;
+}
+
+RunService.RenderStepped.Connect((dt) => {
+  for (let i = glows.size() - 1; i >= 0; i--) {
+    const g = glows[i];
+    if (g.fresh) {
+      g.fresh = false;
+      continue;
+    }
+    g.t += dt;
+    const k = g.t / g.life;
+    if (k >= 1 || !g.light.Parent) {
+      g.light.Enabled = false;
+      glows.remove(i);
+    } else g.light.Brightness = g.peak * (1 - k) * (1 - k);
+  }
+});
+
+/** Reused lights for blasts (weapon effects plan 1.04), rather than a new one built for each. */
+const blastLights: PointLight[] = [];
+let nextBlastLight = 0;
+const BLAST_LIGHTS = 6;
+
+function blastLight(at: Vector3, color: Color3, range: number, peak: number, life: number): void {
+  let light: PointLight;
+  if (blastLights.size() < BLAST_LIGHTS) {
+    const holder = new Instance('Attachment');
+    holder.Name = 'BlastLight';
+    holder.Parent = Workspace.Terrain;
+    light = new Instance('PointLight');
+    light.Shadows = false;
+    light.Enabled = false;
+    light.Parent = holder;
+    blastLights.push(light);
+  } else light = blastLights[nextBlastLight++ % BLAST_LIGHTS];
+  (light.Parent as Attachment).WorldPosition = at;
+  light.Color = color;
+  light.Range = math.min(range, 60);
+  glow(light, peak, life, false);
+}
+
+track('lights', () => glows.size());
 
 export const fade = (a: number, b = 1) => new NumberSequence([new NumberSequenceKeypoint(0, a), new NumberSequenceKeypoint(1, b)]);
 export const grow = (a: number, b: number) => new NumberSequence([new NumberSequenceKeypoint(0, a), new NumberSequenceKeypoint(1, b)]);
@@ -217,15 +345,22 @@ export function muzzleFlash(shooter: Player | undefined, id: WeaponId): void {
   const part = weaponPart(shooter);
   if (!part) return;
   const m = muzzles.get(part) ?? buildMuzzle(part, id);
-  for (const [e, n] of m.bursts) e.Emit(n);
+  const own = shooter === player;
+  const at = m.at.WorldPosition;
+  // Our own flash always shows; others' are trimmed with distance and skipped off screen.
+  const k = own ? fxScale() : detail(at, 1.5);
+  if (k <= 0) return;
+  for (const [e, n] of m.bursts) e.Emit(share(n, k));
   // A spent husk flicked out of the Corn Popper, if it's near enough to see.
   const eject = part.FindFirstChild('Eject');
   const cam = Workspace.CurrentCamera;
-  if (eject && eject.IsA('Attachment') && cam && eject.WorldPosition.sub(cam.CFrame.Position).Magnitude < 60)
-    husk(eject.WorldCFrame);
-  m.light.Brightness = id === 'EggLauncher' || id === 'BigThump' ? 3 : id === 'PatchCan' ? 0.5 : 2;
-  m.light.Enabled = true;
-  task.delay(id === 'EggLauncher' ? 0.07 : 0.035, () => (m.light.Enabled = false));
+  const d = cam ? at.sub(cam.CFrame.Position).Magnitude : 0;
+  if (eject && eject.IsA('Attachment') && d < 60) husk(eject.WorldCFrame);
+  // A light only for the nearest few shooters: dozens of lights in a big fight cost frames.
+  const cap = math.max(2, math.floor(perf().lights / 4));
+  if (own || (d < 150 && muzzleLights() < cap))
+    glow(m.light, id === 'EggLauncher' || id === 'BigThump' ? 3 : id === 'PatchCan' ? 0.5 : 2.2,
+      id === 'EggLauncher' ? 0.11 : 0.065, true);
 }
 
 // ---------------------------------------------------------------- husks
@@ -282,7 +417,6 @@ function husk(from: CFrame): void {
 
 RunService.RenderStepped.Connect((dt) => {
   if (husks.size() === 0) return;
-  let params: RaycastParams | undefined;
   for (const h of husks) {
     if (!h.part.Parent) continue;
     if (h.rest >= 0) {
@@ -291,15 +425,7 @@ RunService.RenderStepped.Connect((dt) => {
       if (h.rest > HUSK_REST + 1) h.part.Parent = undefined;
       continue;
     }
-    if (!params) {
-      params = new RaycastParams();
-      params.FilterType = Enum.RaycastFilterType.Exclude;
-      const skip: Instance[] = [];
-      for (const p of everyone()) if (p.Character) skip.push(p.Character);
-      const cam = Workspace.CurrentCamera;
-      if (cam) skip.push(cam);
-      params.FilterDescendantsInstances = skip;
-    }
+    const params = fxParams();
     h.vel = h.vel.add(new Vector3(0, -GRAVITY * 0.6 * dt, 0));
     const from = h.part.Position;
     const step = h.vel.mul(dt);
@@ -329,44 +455,56 @@ RunService.RenderStepped.Connect((dt) => {
 
 interface Burst {
   at: Attachment;
-  emit: (scale: number, color?: Color3) => void;
+  emit: (scale: number, color?: Color3, k?: number) => void;
 }
 
-/** A few holders for one kind of impact, reused round-robin. */
+/**
+ * A few holders for one kind of impact, reused round-robin. `size` may follow the device tier
+ * (weapon effects plan 1.09): a strong computer keeps more bursts going at once in a big fight.
+ */
 export class Pool {
   private readonly items: Burst[] = [];
   private next = 0;
   constructor(
     private readonly make: (at: Attachment) => Burst['emit'],
-    private readonly size: number,
+    private readonly size: number | (() => number),
   ) {}
-  fire(where: CFrame, scale: number, color?: Color3): void {
-    if (this.items.size() < this.size) {
+  /** `k` is how much of it to draw (see `detail`); nothing at 0. */
+  fire(where: CFrame, scale: number, color?: Color3, k = 1): void {
+    if (k <= 0) return;
+    const cap = math.max(1, typeIs(this.size, 'number') ? this.size : this.size());
+    if (this.items.size() < cap) {
       const at = new Instance('Attachment');
       at.Parent = Workspace.Terrain;
       this.items.push({ at, emit: this.make(at) });
     }
-    const b = this.items[this.next % this.items.size()];
+    const b = this.items[this.next % math.min(cap, this.items.size())];
     this.next++;
     b.at.WorldCFrame = where;
-    b.emit(scale, color);
+    b.emit(scale, color, k);
   }
 }
 
 /** Builds a set of emitters once and returns how to fire them at a scale. */
 export function kit(at: Attachment, specs: [Spec, number][], tinted?: number[]): Burst['emit'] {
   const built = specs.map(([spec, n]) => [emitter(at, spec), n, spec] as const);
-  return (scale, color) => {
+  let lastScale = 1;
+  return (scale, color, k = 1) => {
+    // Sizes and speeds are only rebuilt when the scale changes (most hits reuse the last one).
+    const rescale = scale !== lastScale;
+    lastScale = scale;
     built.forEach(([e, n, spec], i) => {
-      e.Size = new NumberSequence(
-        (typeIs(spec.size, 'number') ? new NumberSequence(spec.size) : spec.size).Keypoints.map(
-          (k) => new NumberSequenceKeypoint(k.Time, k.Value * scale, k.Envelope * scale),
-        ),
-      );
-      const sp = spec.speed ?? [0, 0];
-      e.Speed = new NumberRange(sp[0] * scale, sp[1] * scale);
+      if (rescale) {
+        e.Size = new NumberSequence(
+          (typeIs(spec.size, 'number') ? new NumberSequence(spec.size) : spec.size).Keypoints.map(
+            (p) => new NumberSequenceKeypoint(p.Time, p.Value * scale, p.Envelope * scale),
+          ),
+        );
+        const sp = spec.speed ?? [0, 0];
+        e.Speed = new NumberRange(sp[0] * scale, sp[1] * scale);
+      }
       if (color && tinted?.includes(i)) e.Color = new ColorSequence(color);
-      e.Emit(n);
+      e.Emit(share(n, k));
     });
   };
 }
@@ -393,7 +531,7 @@ const eggPool = new Pool(
         lifetime: [0.7, 1.1], speed: [4, 9], spread: 90, drag: 2.5, accel: new Vector3(0, 2, 0),
         spin: [-25, 25] }, 10],
     ]),
-  4,
+  () => perf().bursts,
 );
 
 const popPool = new Pool(
@@ -414,7 +552,7 @@ const popPool = new Pool(
       ],
       [2],
     ),
-  12,
+  () => perf().bursts * 2 + 4,
 );
 
 const WOOD = new Set<Enum.Material>([Enum.Material.Wood, Enum.Material.WoodPlanks]);
@@ -458,13 +596,15 @@ export const splashPool = new Pool(
   6,
 );
 
+
 /** The bits that suit the surface. `scale` is bigger for an egg than a kernel. */
-function surfaceBits(hit: RaycastResult, scale: number): void {
+function surfaceBits(hit: RaycastResult, scale: number, k = 1): void {
+  if (k <= 0) return;
   const at = hit.Position.add(hit.Normal.mul(0.1));
   const facing = CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0));
-  if (hit.Material === Enum.Material.Water) splashPool.fire(facing, scale);
-  else if (WOOD.has(hit.Material)) splinterPool.fire(facing, scale);
-  else if (METAL.has(hit.Material)) sparkPool.fire(facing, scale);
+  if (hit.Material === Enum.Material.Water) splashPool.fire(facing, scale, undefined, k);
+  else if (WOOD.has(hit.Material)) splinterPool.fire(facing, scale, undefined, k);
+  else if (METAL.has(hit.Material)) sparkPool.fire(facing, scale, undefined, k);
 }
 
 /** The colour of the surface a shot hit, for its dust. */
@@ -477,35 +617,89 @@ export function surfaceColor(hit: RaycastResult): Color3 {
   return inst.IsA('BasePart') ? inst.Color : Color3.fromRGB(140, 120, 90);
 }
 
-const stains: BasePart[] = [];
+const SEARCH = [
+  new Vector3(0, -1, 0),
+  new Vector3(1, 0, 0),
+  new Vector3(-1, 0, 0),
+  new Vector3(0, 0, 1),
+  new Vector3(0, 0, -1),
+  new Vector3(0, 1, 0),
+];
 
 /** The nearest surface to a point (ground first, then walls), ignoring animals. */
 function surfaceNear(at: Vector3, reach: number): RaycastResult | undefined {
-  const params = new RaycastParams();
-  params.FilterType = Enum.RaycastFilterType.Exclude;
-  const skip: Instance[] = [];
-  for (const p of everyone()) if (p.Character) skip.push(p.Character);
-  const cam = Workspace.CurrentCamera;
-  if (cam) skip.push(cam);
-  params.FilterDescendantsInstances = skip;
+  const params = fxParams();
   let best: RaycastResult | undefined;
-  for (const d of [new Vector3(0, -1, 0), new Vector3(1, 0, 0), new Vector3(-1, 0, 0), new Vector3(0, 0, 1), new Vector3(0, 0, -1), new Vector3(0, 1, 0)]) {
+  for (const d of SEARCH) {
     const r = Workspace.Raycast(at.sub(d.mul(0.5)), d.mul(reach), params);
     if (r && (!best || r.Distance < best.Distance)) best = r;
+    // Ground right underneath is as near as it gets: no need to look at the walls.
+    if (best && best.Distance < 1) break;
   }
   return best;
 }
 
-/** A flat mark lying on a surface that stays a while, then fades. */
-export function stain(hit: RaycastResult, d: number, color: Color3, lift: number, off: Vector2, spin: number, hold: number, glossy: boolean): void {
-  const flat = CFrame.lookAt(hit.Position, hit.Position.add(hit.Normal)).mul(CFrame.Angles(0, math.pi / 2, 0));
+// ---------------------------------------------------------------- marks
+
+/**
+ * Lasting marks (splats, scorches, kernel marks) are pooled discs faded on the render step
+ * (weapon effects plan 1.07), rather than a new part, tween and Debris timer for every hit:
+ * the Corn Popper alone used to build 22 parts a second.
+ */
+interface Mark {
+  part: Part;
+  t: number;
+  /** Seconds before it starts to fade, and how long the fade takes. */
+  hold: number;
+  fadeFor: number;
+  /** Its transparency before fading. */
+  base: number;
+  /** Counts against the device's budget (not yet sent off early). */
+  counted: boolean;
+}
+
+const marks: Mark[] = [];
+const spareMarks: Part[] = [];
+let countedMarks = 0;
+
+function markPart(): Part {
+  const spare = spareMarks.pop();
+  if (spare) return spare;
   const p = new Instance('Part');
+  p.Name = 'Mark';
   p.Shape = Enum.PartType.Cylinder;
   p.Anchored = true;
   p.CanCollide = false;
   p.CanQuery = false;
   p.CanTouch = false;
   p.CastShadow = false;
+  return p;
+}
+
+RunService.RenderStepped.Connect((dt) => {
+  for (let i = marks.size() - 1; i >= 0; i--) {
+    const m = marks[i];
+    m.t += dt;
+    if (m.t <= m.hold) continue;
+    const k = (m.t - m.hold) / m.fadeFor;
+    if (k < 1) {
+      m.part.Transparency = m.base + (1 - m.base) * k * k; // eases in, like the old Quad In tween
+      continue;
+    }
+    m.part.Parent = undefined;
+    if (spareMarks.size() < 64) spareMarks.push(m.part);
+    else m.part.Destroy();
+    if (m.counted) countedMarks--;
+    marks.remove(i);
+  }
+});
+
+track('marks', () => marks.size());
+
+/** A flat mark lying on a surface that stays a while, then fades. */
+export function stain(hit: RaycastResult, d: number, color: Color3, lift: number, off: Vector2, spin: number, hold: number, glossy: boolean): void {
+  const flat = CFrame.lookAt(hit.Position, hit.Position.add(hit.Normal)).mul(CFrame.Angles(0, math.pi / 2, 0));
+  const p = markPart();
   p.Material = glossy ? Enum.Material.Glass : Enum.Material.SmoothPlastic;
   p.Reflectance = glossy ? 0.15 : 0;
   p.Color = color;
@@ -515,24 +709,44 @@ export function stain(hit: RaycastResult, d: number, color: Color3, lift: number
   p.Size = new Vector3(0.05, d, d);
   p.CFrame = flat.mul(CFrame.Angles(spin, 0, 0)).mul(new CFrame(lift, off.X, off.Y));
   p.Parent = Workspace;
-  TweenService.Create(p, new TweenInfo(2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, hold), {
-    Transparency: 1,
-  }).Play();
-  Debris.AddItem(p, hold + 2.2);
-  stains.push(p);
+  marks.push({ part: p, t: 0, hold, fadeFor: 2, base: p.Transparency, counted: true });
+  countedMarks++;
   // Keep the count to the device's budget in long fights (12.07): the oldest marks fade out first.
   const cap = perf().stains;
-  while (stains.size() > cap) {
-    const old = stains.shift();
-    if (old && old.Parent) TweenService.Create(old, new TweenInfo(0.4), { Transparency: 1 }).Play();
-    if (old) Debris.AddItem(old, 0.45);
+  for (const m of marks) {
+    if (countedMarks <= cap) break;
+    if (!m.counted) continue;
+    m.counted = false;
+    countedMarks--;
+    // Fade out over 0.4 s from where it is now.
+    m.base = m.t > m.hold ? m.part.Transparency : m.base;
+    m.hold = m.t;
+    m.fadeFor = 0.4;
   }
 }
 
-/** A yolk splat left on the nearest ground or wall where an egg burst. */
-function yolkSplat(at: Vector3): void {
-  const hit = surfaceNear(at, 5);
-  if (!hit || hit.Material === Enum.Material.Water) return;
+/**
+ * Marks that would land on top of a recent one are skipped (weapon effects plan 1.07): a spray
+ * of popcorn at one wall used to stack dozens of identical discs in the same spot.
+ */
+const recentMarks: [Vector3, number][] = [];
+function crowded(at: Vector3, gap: number): boolean {
+  const now = os.clock();
+  for (const [p, t] of recentMarks) if (now - t < 5 && p.sub(at).Magnitude < gap) return true;
+  recentMarks.push([at, now]);
+  if (recentMarks.size() > 24) recentMarks.shift();
+  return false;
+}
+
+/** Whether a mark at `at` is near enough to the camera to be worth leaving. */
+function markable(at: Vector3): boolean {
+  const cam = Workspace.CurrentCamera;
+  return !cam || at.sub(cam.CFrame.Position).Magnitude < 220;
+}
+
+/** A yolk splat left on the ground or wall `hit`, where an egg burst. */
+function yolkSplat(hit: RaycastResult): void {
+  if (hit.Material === Enum.Material.Water) return;
   const spin = math.random() * math.pi * 2;
   // Egg white in a lumpy spill, the yolk sitting off-centre on top.
   stain(hit, 4.2, Color3.fromRGB(250, 248, 240), 0.03, Vector2.zero, spin, 12, true);
@@ -543,30 +757,24 @@ function yolkSplat(at: Vector3): void {
 
 /** An egg bursting: flash, ring, shards, yolk, dust, and a puddle if it was near the ground. */
 export function eggBurst(at: Vector3, radius: number): void {
-  eggPool.fire(new CFrame(at), radius / 11);
+  const k = detail(at, radius);
+  eggPool.fire(new CFrame(at), radius / 11, undefined, k);
   const near = surfaceNear(at, 5);
-  if (near) surfaceBits(near, 2);
-  yolkSplat(at);
-  const light = new Instance('PointLight');
-  light.Color = Color3.fromRGB(255, 210, 120);
-  light.Range = radius * 2.2;
-  light.Brightness = 5;
-  light.Shadows = false;
-  const holder = new Instance('Attachment');
-  holder.WorldPosition = at;
-  holder.Parent = Workspace.Terrain;
-  light.Parent = holder;
-  TweenService.Create(light, new TweenInfo(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Brightness: 0 }).Play();
-  Debris.AddItem(holder, 0.5);
+  if (near) {
+    surfaceBits(near, 2, k);
+    if (markable(at)) yolkSplat(near);
+  }
+  if (k > 0) blastLight(at, Color3.fromRGB(255, 210, 120), radius * 2.2, 5, 0.4);
 }
 
 /** A popcorn round striking a surface. */
 export function popHit(hit: RaycastResult): void {
   const at = hit.Position.add(hit.Normal.mul(0.1));
-  popPool.fire(CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1, surfaceColor(hit));
-  surfaceBits(hit, 1);
+  const k = detail(at, 1);
+  popPool.fire(CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1, surfaceColor(hit), k);
+  surfaceBits(hit, 1, k);
   // A small toasted kernel mark with a buttery edge, on anything but water.
-  if (hit.Material !== Enum.Material.Water) {
+  if (hit.Material !== Enum.Material.Water && markable(at) && !crowded(at, 0.45)) {
     const spin = math.random() * math.pi * 2;
     stain(hit, 0.7, Color3.fromRGB(235, 190, 80), 0.02, Vector2.zero, spin, 6, false);
     stain(hit, 0.45, Color3.fromRGB(120, 72, 30), 0.03, Vector2.zero, spin, 6, false);
@@ -577,7 +785,7 @@ export function popHit(hit: RaycastResult): void {
 export function bodyHit(at: Vector3): void {
   const cam = Workspace.CurrentCamera;
   const toward = cam ? cam.CFrame.Position.sub(at).Unit : new Vector3(0, 1, 0);
-  popPool.fire(CFrame.lookAt(at, at.add(toward)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1.3, Color3.fromRGB(255, 220, 120));
+  popPool.fire(CFrame.lookAt(at, at.add(toward)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1.3, Color3.fromRGB(255, 220, 120), detail(at, 1.5));
 }
 
 /**
@@ -605,32 +813,25 @@ const blastPool = new Pool(
       ],
       [0, 2, 3],
     ),
-  4,
+  () => perf().bursts,
 );
 
 /** One of the other weapons going off: `color` tints the flash, chunks and blobs. */
 export function farmBlast(at: Vector3, radius: number, color: Color3): void {
-  blastPool.fire(new CFrame(at), radius / 11, color);
+  const k = detail(at, radius);
+  blastPool.fire(new CFrame(at), radius / 11, color, k);
+  if (k <= 0) return;
   const near = surfaceNear(at, 5);
-  if (near) surfaceBits(near, 2);
-  const light = new Instance('PointLight');
-  light.Color = color;
-  light.Range = radius * 2.2;
-  light.Brightness = 5;
-  light.Shadows = false;
-  const holder = new Instance('Attachment');
-  holder.WorldPosition = at;
-  holder.Parent = Workspace.Terrain;
-  light.Parent = holder;
-  TweenService.Create(light, new TweenInfo(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Brightness: 0 }).Play();
-  Debris.AddItem(holder, 0.5);
+  if (near) surfaceBits(near, 2, k);
+  blastLight(at, color, radius * 2.2, 5, 0.4);
 }
 
 /** A small round striking a surface: a puff tinted like the surface, and a mark if `mark` is given. */
 export function smallHit(hit: RaycastResult, scale: number, mark?: Color3): void {
   const at = hit.Position.add(hit.Normal.mul(0.1));
-  popPool.fire(CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), scale, surfaceColor(hit));
-  surfaceBits(hit, scale);
-  if (mark && hit.Material !== Enum.Material.Water)
+  const k = detail(at, scale);
+  popPool.fire(CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), scale, surfaceColor(hit), k);
+  surfaceBits(hit, scale, k);
+  if (mark && hit.Material !== Enum.Material.Water && markable(at) && !crowded(at, 0.4 * scale))
     stain(hit, 0.6 * scale, mark, 0.02, Vector2.zero, math.random() * math.pi * 2, 5, false);
 }

@@ -31,6 +31,8 @@ export interface Budget {
   /** Most lasting marks on the ground (weaponfx stains, footprints) and spent husks (12.07). */
   stains: number;
   husks: number;
+  /** Big weapon bursts (eggs, blasts) that can play at once; small hits get twice that and 4 (weapon effects plan 1.09). */
+  bursts: number;
   /** Most prop lamps switched on at night (propfx). */
   lights: number;
   /** Foliage sway and grass rustle reach (foliage.ts). */
@@ -43,17 +45,17 @@ export const BUDGETS: Record<Tier, Budget> = {
   low: {
     frameMs: 33.3, trianglesK: 300, drawCalls: 600, memoryMb: 1200,
     animFull: 45, animHalf: 110, animUnseen: 30, animalDetail: 70, propDetail: 90,
-    stains: 14, husks: 10, lights: 6, sway: 60, groundShade: false,
+    stains: 14, husks: 10, bursts: 3, lights: 6, sway: 60, groundShade: false,
   },
   medium: {
     frameMs: 16.7, trianglesK: 900, drawCalls: 1500, memoryMb: 1800,
     animFull: 90, animHalf: 200, animUnseen: 60, animalDetail: 140, propDetail: 180,
-    stains: 28, husks: 24, lights: 14, sway: 110, groundShade: true,
+    stains: 28, husks: 24, bursts: 5, lights: 14, sway: 110, groundShade: true,
   },
   high: {
     frameMs: 16.7, trianglesK: 2500, drawCalls: 3000, memoryMb: 2500,
     animFull: 130, animHalf: 260, animUnseen: 90, animalDetail: 220, propDetail: 320,
-    stains: 48, husks: 40, lights: 30, sway: 160, groundShade: true,
+    stains: 48, husks: 40, bursts: 8, lights: 30, sway: 160, groundShade: true,
   },
 };
 
