@@ -13,7 +13,7 @@ import sys, os, math, random
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 import kit
-from kit import box, cylinder, plank, deform
+from kit import box, cylinder, plank, prism, deform
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out')
 
@@ -159,16 +159,39 @@ for pose in range(4):
     build(pose)
 
 # ---------------------------------------------------------------- crow (centred on its body)
+# Map objects plan 7.01: a perched crow with layered feathers, a hooked beak, glossy eyes,
+# a fanned tail and gripping toes, head turned a little to watch the field.
 random.seed(131)
 kit.reset()
-ball(0.45, (0, 0, 0.1), 'rubber', sx=0.9, sy=0.9, sz=1.5)
-ball(0.3, (0, 0.3, -0.55), 'rubber')
-box((0.12, 0.12, 0.45), (0, 0.27, -0.95), 'brass', rot=(0.15, 0, 0), bevel=0.03)
-for x in (-0.12, 0.12):
-    cylinder(0.05, 0.04, (x, 0.38, -0.77), 'canvas', axis='Z', verts=8)
+ball(0.45, (0, 0.02, 0.12), 'rubber', sx=0.88, sy=0.85, sz=1.45, segs=18)
+ball(0.17, (0, -0.12, -0.35), 'rubber', sx=1.6, sy=1.2, sz=1.3)                     # puffed chest
+head = [ball(0.3, (0, 0.36, -0.55), 'rubber', sx=0.95, sy=1.0, sz=1.15, segs=16)]
+# Beak: two tapering halves, the upper one hooking down over the lower.
+for (y0, dy, hook) in ((0.36, 0.09, 0.07), (0.3, -0.06, 0.0)):
+    prism([(-0.1, 0), (0.1, 0), (0.02, 0.48), (-0.02, 0.48)], -0.06, 0.06, 'iron', bevel=0.02)
+    b_ = last()
+    deform([b_], lambda x, y, z, y0=y0, dy=dy, hook=hook: (x * (1 - y * 1.2), y0 + z + dy * (1 - y * 2) - hook * (y / 0.48) ** 3, -0.8 - y))
+    head.append(b_)
 for sx in (-1, 1):
-    box((0.12, 0.45, 1.1), (sx * 0.42, 0.05, 0.2), 'rubber', rot=(0.15, 0, sx * 0.25), bevel=0.05)
-box((0.4, 0.08, 0.6), (0, 0.1, 0.95), 'rubber', rot=(-0.3, 0, 0), bevel=0.03)
-for x in (-0.15, 0.15):
-    box((0.05, 0.35, 0.05), (x, -0.45, 0.05), 'brass')
+    head.append(ball(0.065, (sx * 0.17, 0.43, -0.7), 'glass', segs=10))
+    head.append(ball(0.02, (sx * 0.2, 0.46, -0.73), 'canvas', segs=6))
+deform(head, lambda x, y, z: (x * math.cos(0.35) - (z + 0.55) * math.sin(0.35), y, x * math.sin(0.35) + (z + 0.55) * math.cos(0.35) - 0.55))
+# Wings: three overlapping rows of feathers each side, longest at the back.
+for sx in (-1, 1):
+    for row in range(3):
+        for k in range(4 + row):
+            L = 0.45 + row * 0.22 + k * 0.03
+            z0 = -0.15 + row * 0.12 + k * 0.05
+            y0 = 0.2 - row * 0.08 - k * 0.03
+            box((0.05, 0.16 - row * 0.02, L), (sx * (0.37 - row * 0.02), y0, z0 + L / 2), 'rubber', rot=(0.25 + k * 0.03, -sx * 0.04, sx * 0.12), bevel=0.02)
+# Tail fan.
+for k in range(5):
+    a = (k - 2) * 0.16
+    box((0.12, 0.04, 0.75), (math.sin(a) * 0.35, -0.05 + abs(k - 2) * 0.01, 0.85 + math.cos(a) * 0.2), 'rubber', rot=(-0.35, a, 0), bevel=0.02)
+# Legs and toes, gripping the hat brim.
+for x in (-0.13, 0.13):
+    box((0.05, 0.32, 0.05), (x, -0.42, 0.02), 'iron', bevel=0)
+    for a in (-0.5, 0.0, 0.5):
+        box((0.035, 0.035, 0.22), (x + math.sin(a) * 0.1, -0.58, 0.02 - math.cos(a) * 0.1), 'iron', rot=(0, a, 0), bevel=0)
+    box((0.035, 0.035, 0.14), (x, -0.58, 0.1), 'iron', bevel=0)
 kit.export('crow', OUT)

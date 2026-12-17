@@ -1147,6 +1147,10 @@ export function clutter(b: Builder, variant: number): void {
     b.shell = false;
     return;
   }
+  if (variant >= CLUTTER.toolrack) {
+    newClutter(b, variant);
+    return;
+  }
   // Milk cans and a crate to stand them by.
   b.shell = true;
   for (const [x, z] of [[0, 0], [1.6, 0.4], [0.7, 1.6], [-1, 1.2]] as const) {
@@ -1155,6 +1159,44 @@ export function clutter(b: Builder, variant: number): void {
   }
   b.shell = false;
   piece(breakable(b.part(new Vector3(3.4, 3, 3.4), new CFrame(-2.8, 1.5, -1.6).mul(CFrame.Angles(0, 0.3, 0)), C.wood, Enum.Material.WoodPlanks), 'crate', 2), 'cratebox', (b.s * 3.2) / 3.8);
+}
+
+/**
+ * The six newer clutter kinds (map objects plan 7.05). All shell under one ready-made model
+ * each (art/props/clutter2.py): plain boxes that block shots and players where the model is.
+ */
+function newClutter(b: Builder, variant: number): void {
+  b.shell = true;
+  const box = (size: Vector3, at: CFrame, color = C.wood, mat: Enum.Material = Enum.Material.Wood) => b.part(size, at, color, mat);
+  if (variant === CLUTTER.toolrack) {
+    box(new Vector3(7.2, 5.8, 1.2), new CFrame(0, 2.9, 0.5), C.darkWood);
+    box(new Vector3(1.2, 1.3, 1.2), new CFrame(2.6, 0.65, -1), C.metal, Enum.Material.Metal);
+  } else if (variant === CLUTTER.bucketstool) {
+    box(new Vector3(1.8, 1.7, 1.8), new CFrame(-1.2, 0.85, 0.2));
+    box(new Vector3(1.6, 1.4, 1.6), new CFrame(1, 0.7, 0.6), C.metal, Enum.Material.Metal);
+    box(new Vector3(1.6, 1.6, 1.6), new CFrame(-0.1, 0.8, -2.3), C.metal, Enum.Material.Metal);
+  } else if (variant === CLUTTER.cratestack) {
+    box(new Vector3(5.6, 3.1, 5.6), new CFrame(0, 1.55, 0));
+    box(new Vector3(2.6, 2.5, 2.6), new CFrame(-0.3, 4.35, -0.2), K.cream, Enum.Material.Fabric);
+  } else if (variant === CLUTTER.farmsign) {
+    for (const x of [-3.4, 3.4]) box(new Vector3(0.6, 6.4, 0.6), new CFrame(x, 3.2, 0), C.darkWood);
+    // The painted words sit on this board, hidden under the model's own board.
+    const board = box(new Vector3(7, 2.4, 0.3), new CFrame(0, 4, 0), K.cream, Enum.Material.WoodPlanks);
+    sign(board, 'FRESH EGGS', Enum.NormalId.Front);
+    sign(board, 'FRESH EGGS', Enum.NormalId.Back);
+    box(new Vector3(8.2, 0.7, 2.2), new CFrame(0, 6.7, 0), C.darkWood);
+    box(new Vector3(1.6, 1.9, 1.2), new CFrame(2.2, 0.95, -1.2));
+  } else if (variant === CLUTTER.haycart) {
+    const tip = new CFrame(0, 1.9, 0.6).mul(CFrame.Angles(-0.14, 0, 0)).mul(new CFrame(0, -1.9, -0.6));
+    box(new Vector3(4.8, 1.9, 7), tip.mul(new CFrame(0, 3.4, 0)));
+    box(new Vector3(4.4, 1.6, 6.4), tip.mul(new CFrame(0, 5, 0)), C.hay, Enum.Material.Fabric);
+    for (const x of [-2.6, 2.6]) box(new Vector3(0.5, 3.8, 3.8), new CFrame(x, 1.9, 0.6), C.darkWood);
+  } else {
+    box(new Vector3(2.9, 1.4, 2.9), new CFrame(0, 0.7, 0.8), K.stone, Enum.Material.Cobblestone);
+    box(new Vector3(1.2, 3.2, 1.2), new CFrame(0, 2.9, 0.8), C.metal, Enum.Material.Metal);
+    box(new Vector3(3.7, 1.3, 1.8), new CFrame(0, 0.65, -1.6));
+  }
+  b.shell = false;
 }
 
 // ---------------------------------------------------------------- scarecrow (6.13)

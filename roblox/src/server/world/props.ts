@@ -239,7 +239,7 @@ export function buildProps(plan: FarmPlan): Folder {
     }
     else if (p.kind === 'clutter') {
       clutter(new Builder(model, b.origin, 1), v);
-      const whole = ['trough', 'watertank', undefined, undefined, 'wheelbarrow', 'milkcans'][v];
+      const whole = ['trough', 'watertank', undefined, undefined, 'wheelbarrow', 'milkcans', 'toolrack', 'bucketstool', 'cratestack', 'farmsign', 'haycart', 'waterpump'][v];
       if (whole !== undefined) dress(model, whole, b.origin, 1, { body: Color3.fromRGB(60, 110, 70) });
     }
     // Pivot on the prop's own ground point and facing, not its bounding box.

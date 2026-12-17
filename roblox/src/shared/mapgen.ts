@@ -42,7 +42,22 @@ export const FENCE = { rail: 0, picket: 1, wire: 2 } as const;
 /** Hay (Prop.variant for small 'haystack' cover). */
 export const BALE = { round: 0, square: 1 } as const;
 /** Small cover (Prop.variant for 'clutter'). */
-export const CLUTTER = { trough: 0, tank: 1, barrels: 2, crates: 3, wheelbarrow: 4, milk: 5 } as const;
+export const CLUTTER = {
+  trough: 0,
+  tank: 1,
+  barrels: 2,
+  crates: 3,
+  wheelbarrow: 4,
+  milk: 5,
+  // Map objects plan 7.05: six more kinds so the farm repeats less.
+  toolrack: 6,
+  bucketstool: 7,
+  cratestack: 8,
+  farmsign: 9,
+  haycart: 10,
+  waterpump: 11,
+} as const;
+export const CLUTTER_KINDS = 12;
 
 /** Ground levelled for a building: flat at `y` within `r`, blending back over 20 studs. */
 export interface Pad {
@@ -989,7 +1004,7 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
         const x = p.x + math.cos(a) * r;
         const z = p.z + math.sin(a) * r;
         if (featureGap(plan, x, z) < 8 || pathGap(plan, x, z) < 5 || !clearOfFields(x, z, 4)) continue;
-        plan.props.push({ kind: 'clutter', variant: rng.int(0, 5), x, z, yaw: rng.range(0, math.pi * 2), scale: 1 });
+        plan.props.push({ kind: 'clutter', variant: rng.int(0, CLUTTER_KINDS - 1), x, z, yaw: rng.range(0, math.pi * 2), scale: 1 });
       }
 
   // Cover spread evenly over the open ground (plan 6.22): every piece keeps a fair gap from the
@@ -999,7 +1014,7 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
     const roll = rng.next();
     const kind: PropKind =
       roll < 0.3 ? 'haystack' : roll < 0.4 ? 'tractor' : roll < 0.46 ? 'combine' : roll < 0.54 ? 'truck' : roll < 0.74 ? 'fence' : 'clutter';
-    const variant = kind === 'haystack' ? rng.int(0, 1) : kind === 'fence' ? rng.int(0, 2) : kind === 'clutter' ? rng.int(0, 5) : undefined;
+    const variant = kind === 'haystack' ? rng.int(0, 1) : kind === 'fence' ? rng.int(0, 2) : kind === 'clutter' ? rng.int(0, CLUTTER_KINDS - 1) : undefined;
     const scale = kind === 'clutter' ? 1 : rng.range(0.85, 1.15);
     plan.props.push({ kind, variant, x: s.x, z: s.z, yaw: rng.range(0, math.pi * 2), scale });
     // Stacked bales are flat-bottomed blocks: give them level ground instead of half-burying them.
