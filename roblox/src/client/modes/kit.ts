@@ -1,4 +1,4 @@
-import { Workspace } from '@rbxts/services';
+import { ReplicatedStorage, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
 
 /** Small helpers shared by the mode effects (client/modes). */
@@ -47,15 +47,38 @@ export function ground(x: number, z: number): number {
   return hit ? hit.Position.Y : 0;
 }
 
+/**
+ * One segment of a ring: a painted board (the library's "ringplank", map objects plan 2.06) that
+ * the game stretches and colours, or a plain neon bar if the board isn't uploaded.
+ */
+function segment(parent: Instance, size: Vector3, color: Color3): BasePart {
+  const art = ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild('ringplank');
+  const mesh = art?.FindFirstChildWhichIsA('MeshPart');
+  if (!mesh) return deco(parent, size, color, Enum.Material.Neon);
+  const p = mesh.Clone();
+  // Painted by the game: its colour is the progress, so no fixed texture over it.
+  for (const c of p.GetChildren()) c.Destroy();
+  p.Material = Enum.Material.Wood;
+  p.Size = size;
+  p.Color = color;
+  p.Anchored = true;
+  p.CanCollide = false;
+  p.CanQuery = false;
+  p.CanTouch = false;
+  p.CastShadow = false;
+  p.Parent = parent;
+  return p;
+}
+
 /** A ring of flat segments lying on the ground, for capture rings and timers. */
-export function segmentRing(parent: Instance, n: number, color: Color3, thick = 1.2): Part[] {
-  const out: Part[] = [];
-  for (let i = 0; i < n; i++) out.push(deco(parent, new Vector3(thick, 0.25, 1), color, Enum.Material.Neon));
+export function segmentRing(parent: Instance, n: number, color: Color3, thick = 1.2): BasePart[] {
+  const out: BasePart[] = [];
+  for (let i = 0; i < n; i++) out.push(segment(parent, new Vector3(thick, 0.25, 1), color));
   return out;
 }
 
 /** Lay `segs` in a circle of `radius` round (x, z), each on the ground. `heights` caches the ground. */
-export function layRing(segs: Part[], x: number, z: number, radius: number, heights?: number[], y?: number): void {
+export function layRing(segs: BasePart[], x: number, z: number, radius: number, heights?: number[], y?: number): void {
   const n = segs.size();
   const len = ((math.pi * 2 * radius) / n) * 0.7;
   segs.forEach((s, i) => {

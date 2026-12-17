@@ -48,8 +48,8 @@ function sleepSites(x: number, z: number, clock: number): void {
     const live = new Vector2(at.X - x, at.Z - z).Magnitude < 30;
     for (const d of site.GetDescendants()) {
       if (!d.IsA('BasePart')) continue;
-      // The pennant is the one plain part left showing; the ball is the brass mesh.
-      const flag = (d.ClassName === 'Part' && d.Transparency < 1) || d.Name === 'brass';
+      // The pennant (cloth mesh, or the plain part before it) and the brass ball show only on the live hill.
+      const flag = (d.ClassName === 'Part' && d.Transparency < 1) || d.Name === 'brass' || d.Name === 'teamcloth';
       if (flag) d.LocalTransparencyModifier = live ? 0 : 1;
       if (d.Name === 'straw' && d.IsA('MeshPart')) {
         const was = d.GetAttribute('LiveColor');
@@ -65,9 +65,9 @@ export function startHaystack(): void {
   const folder = new Instance('Folder');
   folder.Name = 'HaystackFx';
   folder.Parent = Workspace;
-  let ring: Part[] | undefined;
+  let ring: BasePart[] | undefined;
   let heights: number[] = [];
-  let upcoming: Part[] | undefined;
+  let upcoming: BasePart[] | undefined;
   let nextHeights: number[] = [];
   let sign: BillboardGui | undefined;
   let mark: Part | undefined;

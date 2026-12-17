@@ -1,13 +1,13 @@
 import { CollectionService, Workspace } from '@rbxts/services';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
-import { hideShell, placeArt } from './dress';
+import { hideShell, placeArt, weldArt } from './dress';
 
 /**
  * Team bases (plan 10.11): in the team modes each side's home (its coop, or its home barn in the
  * Golden Egg Heist) is dressed for its team: tall banner poles in a ring round the yard, painted
  * fence boards in the team colour, bunting strung between the poles and coloured lanterns that
- * light up at dusk.
+ * light up at dusk. Each piece is a ready-made model from art/props/basedress.py when uploaded.
  */
 const POLE = Color3.fromRGB(110, 76, 46);
 const CREAM = Color3.fromRGB(245, 236, 214);
@@ -62,6 +62,13 @@ function banner(parent: Instance, foot: Vector3, facing: number, color: Color3):
   cloth.SetAttribute('Hinge', top.mul(CFrame.Angles(0, 0, math.pi / 2)));
   CollectionService.AddTag(cloth, 'Flag');
   for (const bit of [stripe, ...tails]) weldTo(cloth, bit);
+  // The cloth model (folds, crest, fringe) welded on so it swings with the part (plan 2.01);
+  // the plain cloth stays as the invisible part the clients swing.
+  if (weldArt(cloth, 'basebanner', 1, { teamcloth: color })) {
+    cloth.Transparency = 1;
+    stripe.Destroy();
+    for (const t of tails) t.Destroy();
+  }
   // A lantern at head height.
   // A lantern at head height, against the pole; tagged "Lamp" so clients light it at dusk.
   const lamp = part(parent, new Vector3(1, 1.4, 1), new CFrame(foot.add(new Vector3(0, 7, 0))).mul(turn).mul(new CFrame(0.84, 0, 0)), color, Enum.Material.Glass);
@@ -82,6 +89,10 @@ function banner(parent: Instance, foot: Vector3, facing: number, color: Color3):
 
 /** Bunting: little flags hung from a string that dips between two pole tops. */
 function bunting(parent: Instance, a: Vector3, b: Vector3, color: Color3): void {
+  // The ready-made run (rope and nine cloth pennants, plan 2.02) is 18.7 long along its X:
+  // turned to run from a to b and scaled to the gap.
+  const span = b.sub(a).Magnitude;
+  if (placeArt(parent, 'bunting', CFrame.lookAt(a, b).mul(CFrame.Angles(0, math.pi / 2, 0)), { teamcloth: color }, span / 18.7)) return;
   const n = math.max(4, math.floor(a.sub(b).Magnitude / 3));
   const along = b.sub(a).Unit;
   const at = (t: number) => a.Lerp(b, t).sub(new Vector3(0, math.sin(t * math.pi) * 3, 0));

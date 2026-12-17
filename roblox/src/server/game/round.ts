@@ -17,6 +17,7 @@ import { COUNTDOWN_SECONDS, Match, NO_TEAM, SHIELD_ATTR, SPAWN_SHIELD_SECONDS, t
 import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS, TEAM_NAMES } from 'shared/net';
 import { weldArt } from '../world/dress';
+import { plantHillStakes, tintHillStakes } from '../world/hillring';
 import { Rng } from 'shared/rng';
 import {
   outsideZone,
@@ -863,6 +864,7 @@ export class Rounds {
       m.Material = Enum.Material.Neon;
       m.Transparency = 0.55;
       m.Size = new Vector3(0.6, HILL_RADIUS * 2, HILL_RADIUS * 2);
+      m.Color = Color3.fromRGB(255, 210, 60);
       const beam = new Instance('Part');
       beam.Name = 'HillBeacon';
       beam.Anchored = true;
@@ -958,6 +960,14 @@ export class Rounds {
     );
     const beam = this.hillMarker.FindFirstChild('HillBeacon') as BasePart | undefined;
     if (beam) beam.CFrame = new CFrame(base.add(new Vector3(0, 200, 0)));
+    // Stakes and rope round the haystack (map objects plan 2.05) in place of the neon disc; the
+    // clients draw their own beacon, so the server's column hides with it.
+    this.hillMarker.FindFirstChild('HillStakes')?.Destroy();
+    const site = this.plan.hillSites[this.hill.active];
+    const stack = this.plan.props.find((p) => p.kind === 'haystack' && p.x === site.x && p.z === site.z);
+    const stakes = plantHillStakes(this.hillMarker, this.plan, site.x, site.z, stack?.yaw ?? 0, this.hillMarker.Color);
+    this.hillMarker.Transparency = stakes ? 1 : 0.55;
+    if (beam) beam.Transparency = stakes ? 1 : 0.7;
     this.state.SetAttribute('hillX', base.X);
     this.state.SetAttribute('hillZ', base.Z);
     this.state.SetAttribute('hillY', base.Y + 20);
@@ -1038,6 +1048,7 @@ export class Rounds {
               : Color3.fromRGB(255, 210, 60);
         const beam = this.hillMarker.FindFirstChild('HillBeacon') as BasePart | undefined;
         if (beam) beam.Color = this.hillMarker.Color;
+        tintHillStakes(this.hillMarker.FindFirstChild('HillStakes'), this.hillMarker.Color);
       }
       this.state.SetAttribute('hillHolder', this.hill.holder);
       const coming = this.plan.hillSites[this.hill.next];

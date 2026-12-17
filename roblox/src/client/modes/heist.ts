@@ -23,7 +23,7 @@ const GOLD = Color3.fromRGB(255, 205, 50);
 interface EggDress {
   egg: BasePart;
   halo: Part;
-  ring: Part[];
+  ring: BasePart[];
   heights: number[];
   timer: BillboardGui;
   timerText: TextLabel;
