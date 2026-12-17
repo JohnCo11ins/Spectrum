@@ -3,6 +3,7 @@ import { remote } from 'shared/net';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
 import { bodyHit } from './weaponfx';
+import { playerById } from 'shared/roster';
 import { playerSettings } from './settings';
 import type { CrossColor } from 'shared/settings';
 
@@ -186,8 +187,9 @@ export class CombatFeedback {
         const direct = kind === 'direct';
         this.hit(direct, ko === true);
         if (typeIs(at, 'Vector3') && damage > 0) this.float(at, damage, direct, ko === true, dtype === 'explosive', typeIs(victim, 'number') ? victim : -1);
-        // Eggs already burst on the spot; popcorn needs its own pop on the body.
-        if (typeIs(at, 'Vector3') && direct && dtype === 'bullet') bodyHit(at);
+        // Every direct hit shows on the body: feathers or hair, and popcorn for bullets (plan 2.05).
+        if (typeIs(at, 'Vector3') && direct)
+          bodyHit(at, typeIs(victim, 'number') ? playerById(victim)?.Character?.GetAttribute('Animal') : undefined, dtype === 'bullet');
       },
     );
   }

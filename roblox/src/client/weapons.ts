@@ -1,10 +1,10 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { bounceOff, characterOf, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
-import { remote } from 'shared/net';
+import { TEAM_COLORS, remote } from 'shared/net';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponDef, type WeaponId } from 'shared/weapons';
-import { blast, placeShot, releaseShot, shotPart, shotHit, tracer, wakeShot } from './arsenalfx';
+import { blast, placeShot, releaseShot, shotPart, shotHit, tintShot, tracer, wakeShot } from './arsenalfx';
 import { pickerStatus } from './pickerStage';
-import { muzzleFlash, muzzlePoint } from './weaponfx';
+import { muzzleFlash, muzzlePoint, warnLanding } from './weaponfx';
 import { startle } from './worldfx';
 import { shake } from './camshake';
 import { cursorStatus, inputGate, onAction } from './binds';
@@ -117,6 +117,53 @@ interface Visual extends Flight {
   from: Vector3;
   /** Its collision filter, built once rather than every frame (weapon effects plan 1.06). */
   params: RaycastParams;
+  /** Takes away its landing warning, if it has one (plan 2.13). */
+  unwarn?: () => void;
+}
+
+/**
+ * The team colour of `id`'s shots if they are an enemy in a team mode, for the thin edge on their
+ * trails and tracers (plan 2.14); nothing for our own team, in free-for-all, or for ourselves.
+ */
+function enemyColor(id: number): Color3 | undefined {
+  if (id === player.UserId) return undefined;
+  const mine = player.GetAttribute('Team');
+  const theirs = playerById(id)?.GetAttribute('Team');
+  if (!typeIs(mine, 'number') || !typeIs(theirs, 'number') || mine < 0 || theirs < 0 || mine === theirs) return undefined;
+  return TEAM_COLORS[theirs];
+}
+
+/** Whether `id` is someone who can hurt us: anyone but ourselves and our team. */
+function hostile(id: number): boolean {
+  if (id === player.UserId) return false;
+  const mine = player.GetAttribute('Team');
+  return !(typeIs(mine, 'number') && mine >= 0 && playerById(id)?.GetAttribute('Team') === mine);
+}
+
+/**
+ * For a big lobbed shot from someone who can hurt us (pumpkins, milk churns): fly a copy of it
+ * ahead to where it will burst, and if we are standing inside the blast, ring the spot (plan 2.13).
+ */
+function warnIfComing(v: Visual): void {
+  if (v.def.splashRadius < 14 || !hostile(v.shooterId)) return;
+  const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  if (!root || root.Position.sub(v.pos).Magnitude > 300) return;
+  const f: Flight = { pos: v.pos, vel: v.vel, t: v.t };
+  let land: RaycastResult | undefined;
+  while (f.t < v.def.lifetime) {
+    const hit = flyStep(f, v.def, 1 / 20, v.params);
+    if (!hit) continue;
+    if (v.def.bounce !== undefined && !characterOf(hit.Instance) && f.t < v.def.lifetime) bounceOff(f, hit, v.def);
+    else {
+      land = hit;
+      break;
+    }
+  }
+  const burst = land ? land.Position : f.pos;
+  if (root.Position.sub(burst).Magnitude > v.def.splashRadius * 1.1) return;
+  // The ground under a burst in the air.
+  const ground = land ?? Workspace.Raycast(burst.add(new Vector3(0, 1, 0)), new Vector3(0, -40, 0), v.params);
+  if (ground) v.unwarn = warnLanding(ground, v.def.splashRadius, f.t - v.t);
 }
 
 /** A collision filter that skips the shooter's own body and the camera. */
@@ -154,6 +201,7 @@ function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, t
   muzzleFlash(shooter, id);
   fireSound(shooter, id, origin);
   const part = shotPart(def, shooter);
+  tintShot(part, def, enemyColor(shooter?.UserId ?? shooterId));
   flying(part, def);
   const v: Visual = {
     part,
@@ -171,6 +219,7 @@ function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, t
   };
   visuals.push(v);
   if (ahead > 0) catchUp(v, ahead);
+  if (visuals.includes(v)) warnIfComing(v);
 }
 
 /** Fly a shot `ahead` seconds along its path at once, in small steps. */
@@ -195,6 +244,7 @@ function lateBy(sent: unknown): number {
 function finish(v: Visual): void {
   const i = visuals.indexOf(v);
   if (i < 0) return;
+  v.unwarn?.();
   landed(v.part);
   releaseShot(v.part);
   visuals.remove(i);
@@ -225,7 +275,7 @@ function drawTrace(id: WeaponId, origin: Vector3, stops: Vector3[], shooter?: Pl
   const barrel = muzzlePoint(shooter, id) ?? origin;
   muzzleFlash(shooter, id);
   fireSound(shooter, id, origin);
-  tracer(id, barrel, stops);
+  tracer(id, barrel, stops, shooter ? enemyColor(shooter.UserId) : undefined);
   startle(barrel, 25);
   for (const s of stops) startle(s, 20);
 }
@@ -421,6 +471,7 @@ export function startWeapons(): void {
         // Our own flash already went off when we pulled the trigger.
         const def = WEAPONS[id];
         const part = shotPart(def, player);
+        tintShot(part, def);
         flying(part, def);
         const v: Visual = { part, def, pos: origin, vel: dir.mul(def.projectileSpeed), t: 0,
           ignore: player.Character, target: chasing, offset: Vector3.zero, spin: 0,

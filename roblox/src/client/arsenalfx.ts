@@ -1,7 +1,7 @@
 import { skinEgg, wearing } from './cosmetics/fx';
 import { Workspace } from '@rbxts/services';
 import type { WeaponDef, WeaponId } from 'shared/weapons';
-import { TEX, detail, eggBurst, emitter, fade, farmBlast, grow, popHit, share, smallHit } from './weaponfx';
+import { TEX, detail, eggBurst, emitter, fade, farmBlast, grow, popHit, share, smallHit, surfaceColor } from './weaponfx';
 import { line } from './beams';
 import { fxScale } from './fxbudget';
 
@@ -56,6 +56,17 @@ const LOOKS: Partial<Record<WeaponId, Look>> = {
     trail: [Color3.fromRGB(255, 235, 120), Color3.fromRGB(255, 200, 40), 0.08, 0.8],
   },
 };
+
+/**
+ * Set a shot's trail colours for this flight: an enemy's shot (team modes) fades into a thin edge
+ * of their team colour, so incoming fire stands out from your team's (plan 2.14).
+ */
+export function tintShot(p: BasePart, def: WeaponDef, enemy?: Color3): void {
+  const look = LOOKS[def.id] ?? LOOKS.CornPopper!;
+  const [head, tail] = look.trail;
+  const trail = p.FindFirstChildOfClass('Trail');
+  if (trail) trail.Color = new ColorSequence(head, enemy ? tail.Lerp(enemy, 0.55) : tail);
+}
 
 /** Leafy tops and stalks, and where they sit on their shot. */
 const tops = new Map<BasePart, [BasePart, CFrame]>();
@@ -193,9 +204,20 @@ export function shotHit(id: WeaponId, hit: RaycastResult): void {
   else if (id === 'SunflowerPip') smallHit(hit, 0.7, Color3.fromRGB(60, 45, 30));
   else if (id === 'PeaRailgun') smallHit(hit, 1.6, Color3.fromRGB(110, 200, 70));
   else if (id === 'Haybaler') smallHit(hit, 0.6, Color3.fromRGB(200, 170, 90));
-  else if (id === 'PatchCan') smallHit(hit, 0.5);
+  else if (id === 'PatchCan') {
+    // A wet, darker patch where the water lands (plan 2.07).
+    const c = surfaceColor(hit);
+    smallHit(hit, 0.5, new Color3(c.R * 0.55, c.G * 0.55, c.B * 0.6));
+  } else if (id === 'BeeZapper') smallHit(hit, 0.8, Color3.fromRGB(45, 38, 30)); // a singe
   else smallHit(hit, 0.8);
 }
+
+/** The splat each exploding weapon leaves, and whether it is glossy (plan 2.07). */
+const MARK: Partial<Record<WeaponId, [Color3, boolean]>> = {
+  TurnipSeeker: [Color3.fromRGB(70, 45, 70), false], // a purple-black scorch
+  PumpkinLobber: [Color3.fromRGB(235, 120, 30), true], // orange goo
+  BigThump: [Color3.fromRGB(252, 252, 248), true], // a milk puddle
+};
 
 const BLAST: Partial<Record<WeaponId, Color3>> = {
   TurnipSeeker: Color3.fromRGB(215, 130, 230),
@@ -206,7 +228,7 @@ const BLAST: Partial<Record<WeaponId, Color3>> = {
 /** An exploding shot going off. */
 export function blast(at: Vector3, id: WeaponId, radius: number): void {
   if (id === 'EggLauncher') eggBurst(at, radius);
-  else farmBlast(at, radius, BLAST[id] ?? Color3.fromRGB(255, 200, 80));
+  else farmBlast(at, radius, BLAST[id] ?? Color3.fromRGB(255, 200, 80), MARK[id]);
 }
 
 /** Peas left hanging along a rail: one reused emitter moved down the line (weapon effects plan 1.03). */
@@ -239,23 +261,25 @@ function bolt(a: Vector3, b: Vector3, color: Color3): void {
 }
 
 /** The lines of a hitscan shot, from the barrel to where each pellet stopped. */
-export function tracer(id: WeaponId, from: Vector3, stops: Vector3[]): void {
+export function tracer(id: WeaponId, from: Vector3, stops: Vector3[], enemy?: Color3): void {
+  // An enemy's lines lean a little toward their team colour (plan 2.14).
+  const c = (base: Color3) => (enemy ? base.Lerp(enemy, 0.3) : base);
   for (const to of stops) {
     // Lines far off screen at both ends and in the middle are left out (weapon effects plan 1.02).
     if (detail(from, 3) <= 0 && detail(to, 3) <= 0 && detail(from.Lerp(to, 0.5), 3) <= 0) continue;
     if (id === 'PeaRailgun') {
       // A bright pea-green rail with a soft glow around it, gone in a blink: a full second
       // left a line hanging across the whole screen (playtest #82, #173).
-      line(from, to, { width: 0.35, color: Color3.fromRGB(190, 255, 140), life: 0.3, brightness: 2 });
+      line(from, to, { width: 0.35, color: c(Color3.fromRGB(190, 255, 140)), life: 0.3, brightness: 2 });
       line(from, to, { width: 1.1, color: Color3.fromRGB(120, 230, 80), life: 0.4, transparency: 0.6, thin: 0.5 });
       // Peas left hanging along the line, fewer on weaker devices.
       const len = to.sub(from).Magnitude;
       const gap = 6 / math.max(fxScale(), 0.35);
       for (let d = gap; d < math.min(len, 120); d += gap) pea(from.Lerp(to, d / len));
-    } else if (id === 'BeeZapper') bolt(from, to, Color3.fromRGB(255, 235, 90));
+    } else if (id === 'BeeZapper') bolt(from, to, c(Color3.fromRGB(255, 235, 90)));
     else if (id === 'PatchCan')
       line(from, to, { width: 0.3, color: Color3.fromRGB(150, 210, 255), life: 0.14, transparency: 0.35, glow: 0.3 });
-    else if (id === 'Haybaler') line(from, to, { width: 0.06, color: Color3.fromRGB(255, 220, 130), life: 0.07, brightness: 1.2 });
-    else line(from, to, { width: 0.07, color: Color3.fromRGB(255, 210, 120), life: 0.06, brightness: 1.2 });
+    else if (id === 'Haybaler') line(from, to, { width: 0.06, color: c(Color3.fromRGB(255, 220, 130)), life: 0.07, brightness: 1.2 });
+    else line(from, to, { width: 0.07, color: c(Color3.fromRGB(255, 210, 120)), life: 0.06, brightness: 1.2 });
   }
 }

@@ -1,4 +1,4 @@
-import { Players, RunService, Workspace } from '@rbxts/services';
+import { CollectionService, Lighting, Players, RunService, Workspace } from '@rbxts/services';
 import { perf } from './perf';
 import { fxScale } from './fxbudget';
 import { counted, track } from './fxstats';
@@ -73,7 +73,21 @@ export interface Spec {
   locked?: boolean;
   zoff?: number;
   direction?: Enum.NormalId;
+  /** How each particle faces: FLAT lies across its path (rings on the ground), STREAK along it. */
+  orient?: Enum.ParticleOrientation;
+  /** Stretch along the particle's height (with STREAK: along its path); 0 is round. */
+  squash?: NumberSequence | number;
+  /** Smoke and dust that drift with the game's wind (needs some drag). */
+  wind?: boolean;
+  /** When a burst tints this emitter, it starts in the tint and cools to this colour. */
+  fadeTo?: Color3;
 }
+
+/** Particles that lie flat across their path: with a tiny push along a surface's normal, flat on it. */
+export const FLAT = Enum.ParticleOrientation.VelocityPerpendicular;
+/** Particles stretched along their path, so sparks and blobs read as fast streaks (plan 2.03). */
+export const STREAK = Enum.ParticleOrientation.VelocityParallel;
+const kp = (t: number, v: number) => new NumberSequenceKeypoint(t, v);
 
 export function emitter(parent: Instance, spec: Spec, scale = 1): ParticleEmitter {
   const e = new Instance('ParticleEmitter');
@@ -100,6 +114,9 @@ export function emitter(parent: Instance, spec: Spec, scale = 1): ParticleEmitte
   e.LockedToPart = spec.locked ?? false;
   e.ZOffset = spec.zoff ?? 0;
   e.EmissionDirection = spec.direction ?? Enum.NormalId.Top;
+  if (spec.orient) e.Orientation = spec.orient;
+  if (spec.squash !== undefined) e.Squash = typeIs(spec.squash, 'number') ? new NumberSequence(spec.squash) : spec.squash;
+  if (spec.wind) e.WindAffectsDrag = true;
   e.Rate = 0;
   e.Parent = parent;
   return e;
@@ -277,7 +294,7 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
     light.Range = 10 * s;
     // A soft flour-white poof that rolls forward and hangs for a moment.
     bursts.push([emitter(at, { texture: TEX.smoke, color: CREAM, size: grow(0.5, 2.4), transparency: fade(0.25),
-      lifetime: [0.45, 0.8], speed: [5, 10], spread: 22, drag: 6, accel: new Vector3(0, 1.5, 0), spin: [-40, 40] }, s), 6]);
+      lifetime: [0.45, 0.8], speed: [5, 10], spread: 22, drag: 6, accel: new Vector3(0, 1.5, 0), spin: [-40, 40], wind: true }, s), 6]);
     // The pop itself: a warm white core, gone in a blink.
     bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 250, 225), Color3.fromRGB(255, 196, 90)), size: grow(2, 0.4),
       transparency: fade(0.1), lifetime: [0.07, 0.1], light: 1, locked: true, zoff: 0.5 }, s), 1]);
@@ -293,10 +310,10 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
     bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 252, 235), c),
       size: grow(1.2, 0.4), transparency: fade(0, 1), lifetime: [0.06, 0.09], light: 1, locked: true, zoff: 0.3 }, s), 1]);
     bursts.push([emitter(at, { texture: TEX.sparks, color: c, size: 0.22, transparency: fade(0, 1),
-      lifetime: [0.08, 0.16], speed: [14, 26], spread: 22, light: 1 }, s), 2]);
+      lifetime: [0.08, 0.16], speed: [14, 26], spread: 22, light: 1, orient: STREAK, squash: 1.6 }, s), 2]);
     bursts.push([emitter(at, { texture: TEX.smoke, color: Color3.fromRGB(240, 236, 228), size: grow(0.3, 1.2),
       transparency: fade(0.6), lifetime: [0.4, 0.7], speed: [1, 3], spread: 30, drag: 2,
-      accel: new Vector3(0, 3, 0), spin: [-30, 30] }, s), 1]);
+      accel: new Vector3(0, 3, 0), spin: [-30, 30], wind: true }, s), 1]);
     if (id === 'Thresher' || id === 'Haybaler') {
       const eject = new Instance('Attachment');
       eject.Name = 'Eject';
@@ -314,11 +331,11 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
     bursts.push([emitter(at, { texture: TEX.glint, color: Color3.fromRGB(255, 252, 230), size: grow(1, 0.2),
       transparency: fade(0, 1), lifetime: [0.05, 0.07], light: 1, locked: true, zoff: 0.35 }, s), 1]);
     bursts.push([emitter(at, { texture: TEX.sparks, color: BUTTER, size: 0.25, transparency: fade(0, 1),
-      lifetime: [0.08, 0.16], speed: [18, 30], spread: 18, light: 1 }, s), 2]);
+      lifetime: [0.08, 0.16], speed: [18, 30], spread: 18, light: 1, orient: STREAK, squash: 1.6 }, s), 2]);
     // A thin wisp of steam off the hot barrel.
     bursts.push([emitter(at, { texture: TEX.smoke, color: Color3.fromRGB(245, 240, 230), size: grow(0.3, 1.4),
       transparency: fade(0.5), lifetime: [0.5, 0.8], speed: [1, 3], spread: 30, drag: 2,
-      accel: new Vector3(0, 3, 0), spin: [-30, 30] }, s), 1]);
+      accel: new Vector3(0, 3, 0), spin: [-30, 30], wind: true }, s), 1]);
     // Spent husks flicked out to the right side and tumbling down.
     const eject = new Instance('Attachment');
     eject.Name = 'Eject';
@@ -503,11 +520,34 @@ export function kit(at: Attachment, specs: [Spec, number][], tinted?: number[]):
         const sp = spec.speed ?? [0, 0];
         e.Speed = new NumberRange(sp[0] * scale, sp[1] * scale);
       }
-      if (color && tinted?.includes(i)) e.Color = new ColorSequence(color);
+      if (color && tinted?.includes(i)) e.Color = spec.fadeTo ? new ColorSequence(color, spec.fadeTo) : new ColorSequence(color);
       e.Emit(share(n, k));
     });
   };
 }
+
+/** A shockwave ring lying flat on the surface (its holder's up axis) and racing outward (plan 2.01). */
+const flatRing = (color: Color3, to: number, life = 0.38): Spec => ({
+  texture: TEX.ring, color, size: grow(2, to), transparency: new NumberSequence([kp(0, 0.1), kp(0.55, 0.5), kp(1, 1)]),
+  lifetime: [life, life], speed: [0.05, 0.05], orient: FLAT, light: 0.3,
+});
+
+/**
+ * A billowing puff (plan 2.02, until painted flipbooks are uploaded): it swells fast then slows,
+ * turning as it goes, and blasts stack two of them turning opposite ways, so the cloud seems to
+ * roll rather than just grow. `fadeTo` is the colour it cools to.
+ */
+const billow = (from: Color3, fadeTo: Color3, big: number, spin: [number, number], life: [number, number], light = 0): Spec => ({
+  texture: TEX.smoke, color: new ColorSequence(from, fadeTo), fadeTo,
+  size: new NumberSequence([kp(0, big * 0.25), kp(0.25, big * 0.75), kp(1, big)]),
+  transparency: new NumberSequence([kp(0, 0.15), kp(0.5, 0.4), kp(1, 1)]),
+  lifetime: life, speed: [3, 8], spread: 80, drag: 3, accel: new Vector3(0, 2.5, 0), spin, light, wind: true,
+});
+
+/** Blobs (yolk, pumpkin) stretched along their path as they fly, rounding off as they slow (plan 2.03). */
+const blobSquash = new NumberSequence([kp(0, 0.9), kp(1, 0.1)]);
+
+const SMOKE_GREY = Color3.fromRGB(205, 198, 186);
 
 const eggPool = new Pool(
   (at) =>
@@ -515,21 +555,20 @@ const eggPool = new Pool(
       // Yolk-gold flash at the heart of it.
       [{ texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 245, 200), YOLK), size: grow(5, 13),
         transparency: fade(0, 1), lifetime: [0.18, 0.22], light: 0.8, zoff: 1 }, 2],
-      // A ring of egg white racing out along the ground.
-      [{ texture: TEX.ring, color: CREAM, size: grow(2, 22), transparency: fade(0.2, 1), lifetime: [0.3, 0.3],
-        rot: [0, 360], light: 0.3 }, 1],
+      // A soft ring of air facing the camera, and a ring of egg white racing out along the ground.
+      [{ texture: TEX.ring, color: CREAM, size: grow(2, 16), transparency: fade(0.55, 1), lifetime: [0.25, 0.25], light: 0.3 }, 1],
+      [flatRing(CREAM, 26), 1],
       // Shell shards: bright white chips that tumble and fall.
       [{ texture: TEX.chip, color: Color3.fromRGB(255, 253, 245), size: new NumberSequence([new NumberSequenceKeypoint(0, 0.5, 0.2), new NumberSequenceKeypoint(1, 0.3, 0.1)]), transparency: fade(0, 0.2),
         lifetime: [0.6, 1.0], speed: [22, 45], spread: 75, accel: new Vector3(0, -GRAVITY * 0.55, 0),
         spin: [-400, 400] }, 22],
-      // Yolk blobs, heavier and slower.
+      // Yolk blobs, heavier and slower, stretched as they fly.
       [{ texture: TEX.smoke, color: new ColorSequence(Color3.fromRGB(255, 205, 40), Color3.fromRGB(240, 150, 10)), size: grow(1.6, 0.7),
         transparency: new NumberSequence(0), lifetime: [0.45, 0.75], speed: [12, 26], spread: 70,
-        accel: new Vector3(0, -GRAVITY * 0.55, 0), spin: [-90, 90] }, 18],
-      // A cloud of cream dust that lingers.
-      [{ texture: TEX.smoke, color: Color3.fromRGB(250, 240, 215), size: grow(3, 9), transparency: fade(0.55),
-        lifetime: [0.7, 1.1], speed: [4, 9], spread: 90, drag: 2.5, accel: new Vector3(0, 2, 0),
-        spin: [-25, 25] }, 10],
+        accel: new Vector3(0, -GRAVITY * 0.55, 0), orient: STREAK, squash: blobSquash }, 18],
+      // A cloud of cream dust that rolls and lingers, two layers turning opposite ways.
+      [billow(Color3.fromRGB(252, 244, 222), SMOKE_GREY, 10, [20, 50], [0.7, 1.1]), 6],
+      [billow(Color3.fromRGB(250, 238, 210), SMOKE_GREY, 8, [-50, -20], [0.6, 0.95]), 5],
     ]),
   () => perf().bursts,
 );
@@ -548,11 +587,30 @@ const popPool = new Pool(
           light: 1, zoff: 0.5 }, 1],
         // Dust in the colour of whatever was hit.
         [{ texture: TEX.smoke, color: Color3.fromRGB(160, 140, 110), size: grow(0.5, 1.5), transparency: fade(0.7),
-          lifetime: [0.4, 0.7], speed: [3, 6], spread: 40, drag: 3, spin: [-30, 30] }, 2],
+          lifetime: [0.4, 0.7], speed: [3, 6], spread: 40, drag: 3, spin: [-30, 30], wind: true }, 2],
+        // The hit itself: a one-frame hot pop, sized with the round (plan 2.04).
+        [{ texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 252, 235), BUTTER), size: grow(1.4, 0.3),
+          transparency: fade(0, 1), lifetime: [0.05, 0.07], light: 1, zoff: 0.6 }, 1],
       ],
       [2],
     ),
   () => perf().bursts * 2 + 4,
+);
+
+/** A blast seen from far away (plan 2.11): a flash, a ring and three big puffs that read across the map. */
+const farPool = new Pool(
+  (at) =>
+    kit(
+      at,
+      [
+        [{ texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 245, 210), YOLK), size: grow(8, 16),
+          transparency: fade(0, 1), lifetime: [0.2, 0.25], light: 0.8, zoff: 1 }, 1],
+        [flatRing(CREAM, 26, 0.45), 1],
+        [billow(Color3.fromRGB(250, 238, 210), SMOKE_GREY, 14, [20, 40], [0.9, 1.3]), 3],
+      ],
+      [0, 2],
+    ),
+  4,
 );
 
 const WOOD = new Set<Enum.Material>([Enum.Material.Wood, Enum.Material.WoodPlanks]);
@@ -562,8 +620,16 @@ const METAL = new Set<Enum.Material>([
   Enum.Material.DiamondPlate,
   Enum.Material.Foil,
 ]);
+const GRASS = new Set<Enum.Material>([Enum.Material.Grass, Enum.Material.LeafyGrass]);
+const SOIL = new Set<Enum.Material>([Enum.Material.Ground, Enum.Material.Mud]);
+const STONE = new Set<Enum.Material>([
+  Enum.Material.Rock, Enum.Material.Slate, Enum.Material.Cobblestone, Enum.Material.Brick, Enum.Material.Concrete,
+  Enum.Material.Granite, Enum.Material.Basalt, Enum.Material.Pavement, Enum.Material.Limestone, Enum.Material.Sandstone,
+  Enum.Material.Marble, Enum.Material.Asphalt, Enum.Material.Sand, Enum.Material.Salt, Enum.Material.Pebble,
+]);
+const SNOW = new Set<Enum.Material>([Enum.Material.Snow, Enum.Material.Glacier, Enum.Material.Ice]);
 
-/** Extra bits that depend on what was hit: splinters, sparks or a splash. */
+/** Extra bits that depend on what was hit: splinters, sparks, a splash, grass, mud, stone, snow, straw (plan 2.06). */
 const splinterPool = new Pool(
   (at) =>
     kit(at, [
@@ -579,7 +645,7 @@ export const sparkPool = new Pool(
     kit(at, [
       [{ texture: TEX.sparks, color: new ColorSequence(Color3.fromRGB(255, 250, 220), Color3.fromRGB(255, 170, 60)),
         size: grow(0.35, 0.1), transparency: fade(0, 1), lifetime: [0.15, 0.35], speed: [25, 45], spread: 60,
-        accel: new Vector3(0, -GRAVITY * 0.6, 0), light: 1 }, 7],
+        accel: new Vector3(0, -GRAVITY * 0.6, 0), light: 1, orient: STREAK, squash: new NumberSequence([kp(0, 2), kp(1, 0.5)]) }, 7],
     ]),
   8,
 );
@@ -588,23 +654,125 @@ export const splashPool = new Pool(
     kit(at, [
       // Droplets thrown up and falling back.
       [{ texture: TEX.smoke, color: Color3.fromRGB(225, 240, 255), size: grow(0.5, 0.25), transparency: fade(0.1, 0.6),
-        lifetime: [0.5, 0.8], speed: [14, 24], spread: 25, accel: new Vector3(0, -GRAVITY * 0.6, 0) }, 10],
-      // A ripple ring on the surface.
-      [{ texture: TEX.ring, color: Color3.fromRGB(235, 245, 255), size: grow(0.5, 6), transparency: fade(0.3, 1),
-        lifetime: [0.6, 0.6] }, 1],
+        lifetime: [0.5, 0.8], speed: [14, 24], spread: 25, accel: new Vector3(0, -GRAVITY * 0.6, 0), orient: STREAK, squash: 0.5 }, 10],
+      // A ripple ring lying on the water.
+      [{ ...flatRing(Color3.fromRGB(235, 245, 255), 6, 0.6), transparency: fade(0.3, 1) }, 1],
+    ]),
+  6,
+);
+const grassPool = new Pool(
+  (at) =>
+    kit(at, [
+      // Torn blades and a couple of clods of earth.
+      [{ texture: TEX.chip, color: new ColorSequence(Color3.fromRGB(120, 170, 75), Color3.fromRGB(85, 125, 55)), size: 0.24,
+        transparency: fade(0, 0.3), lifetime: [0.5, 0.9], speed: [10, 18], spread: 45, drag: 1.5,
+        accel: new Vector3(0, -GRAVITY * 0.4, 0), spin: [-500, 500] }, 5],
+      [{ texture: TEX.chip, color: Color3.fromRGB(105, 80, 55), size: 0.3, transparency: fade(0, 0.2), lifetime: [0.4, 0.7],
+        speed: [10, 16], spread: 40, accel: new Vector3(0, -GRAVITY * 0.6, 0), spin: [-300, 300] }, 3],
+    ]),
+  8,
+);
+const mudPool = new Pool(
+  (at) =>
+    kit(at, [
+      [{ texture: TEX.smoke, color: new ColorSequence(Color3.fromRGB(105, 78, 55), Color3.fromRGB(75, 55, 38)), size: grow(0.6, 0.3),
+        transparency: new NumberSequence(0), lifetime: [0.4, 0.7], speed: [10, 20], spread: 50,
+        accel: new Vector3(0, -GRAVITY * 0.6, 0), orient: STREAK, squash: 0.6 }, 6],
+    ]),
+  8,
+);
+const stonePool = new Pool(
+  (at) =>
+    kit(
+      at,
+      [
+        [{ texture: TEX.chip, color: Color3.fromRGB(150, 145, 135), size: 0.2, transparency: fade(0, 0.2), lifetime: [0.4, 0.7],
+          speed: [14, 26], spread: 55, accel: new Vector3(0, -GRAVITY * 0.6, 0), spin: [-600, 600] }, 6],
+        [{ texture: TEX.smoke, color: Color3.fromRGB(170, 165, 155), size: grow(0.6, 2), transparency: fade(0.6),
+          lifetime: [0.5, 0.8], speed: [2, 5], spread: 50, drag: 3, spin: [-30, 30], wind: true }, 2],
+      ],
+      [0, 1],
+    ),
+  8,
+);
+const snowPool = new Pool(
+  (at) =>
+    kit(at, [
+      [{ texture: TEX.smoke, color: Color3.fromRGB(245, 250, 255), size: grow(0.8, 2.5), transparency: fade(0.3),
+        lifetime: [0.6, 1.0], speed: [4, 10], spread: 70, drag: 3, accel: new Vector3(0, -2, 0), spin: [-40, 40], wind: true }, 5],
+      [{ texture: TEX.flake, color: Color3.fromRGB(255, 255, 255), size: 0.2, transparency: fade(0, 0.4), lifetime: [0.7, 1.2],
+        speed: [6, 12], spread: 60, drag: 2, accel: new Vector3(0, -GRAVITY * 0.15, 0), spin: [-200, 200], wind: true }, 6],
+    ]),
+  6,
+);
+const strawPool = new Pool(
+  (at) =>
+    kit(at, [
+      [{ texture: TEX.chip, color: new ColorSequence(Color3.fromRGB(240, 210, 125), Color3.fromRGB(214, 170, 80)), size: 0.3,
+        transparency: fade(0, 0.3), lifetime: [0.8, 1.3], speed: [8, 16], spread: 70, drag: 2.5,
+        accel: new Vector3(0, -8, 0), spin: [-300, 300], wind: true }, 7],
+      [{ texture: TEX.smoke, color: Color3.fromRGB(236, 205, 120), size: grow(0.6, 2), transparency: fade(0.65),
+        lifetime: [0.5, 0.8], speed: [2, 5], spread: 60, drag: 3, spin: [-30, 30], wind: true }, 2],
     ]),
   6,
 );
 
+/** What a hit on an animal throws off (plan 2.05): feathers, or tufts of hair in its colours, and a pop. */
+const featherPool = new Pool(
+  (at) =>
+    kit(at, [
+      [{ texture: TEX.feather, color: Color3.fromRGB(255, 253, 245), size: 0.35, transparency: fade(0, 0.5),
+        lifetime: [0.9, 1.5], speed: [8, 16], spread: 80, drag: 4, accel: new Vector3(0, -5, 0), spin: [-260, 260], wind: true }, 6],
+      [{ texture: TEX.smoke, color: Color3.fromRGB(255, 252, 240), size: grow(0.6, 1.8), transparency: fade(0.5),
+        lifetime: [0.3, 0.5], speed: [2, 4], spread: 80, drag: 3 }, 2],
+    ]),
+  6,
+);
+const hairPool = new Pool(
+  (at) =>
+    kit(
+      at,
+      [
+        [{ texture: TEX.chip, color: Color3.fromRGB(240, 170, 165), size: 0.18, transparency: fade(0, 0.3), lifetime: [0.5, 0.9],
+          speed: [8, 14], spread: 70, drag: 3, accel: new Vector3(0, -10, 0), spin: [-400, 400] }, 5],
+        [{ texture: TEX.smoke, color: Color3.fromRGB(240, 170, 165), size: grow(0.5, 1.6), transparency: fade(0.55),
+          lifetime: [0.3, 0.5], speed: [2, 4], spread: 80, drag: 3 }, 2],
+      ],
+      [0, 1],
+    ),
+  8,
+);
+const bodyFlashPool = new Pool(
+  (at) =>
+    kit(at, [
+      [{ texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 252, 240), Color3.fromRGB(255, 205, 110)), size: grow(2, 0.4),
+        transparency: fade(0, 1), lifetime: [0.06, 0.08], light: 1, zoff: 1 }, 1],
+    ]),
+  6,
+);
+
+/** Hay bales and straw props (tagged by the farm builder), which throw straw when hit. */
+function isHay(inst: Instance): boolean {
+  return CollectionService.HasTag(inst, 'Hay') || (inst.Parent !== undefined && CollectionService.HasTag(inst.Parent, 'Hay'));
+}
 
 /** The bits that suit the surface. `scale` is bigger for an egg than a kernel. */
 function surfaceBits(hit: RaycastResult, scale: number, k = 1): void {
   if (k <= 0) return;
   const at = hit.Position.add(hit.Normal.mul(0.1));
   const facing = CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0));
-  if (hit.Material === Enum.Material.Water) splashPool.fire(facing, scale, undefined, k);
-  else if (WOOD.has(hit.Material)) splinterPool.fire(facing, scale, undefined, k);
-  else if (METAL.has(hit.Material)) sparkPool.fire(facing, scale, undefined, k);
+  const m = hit.Material;
+  if (m === Enum.Material.Water) splashPool.fire(facing, scale, undefined, k);
+  else if (isHay(hit.Instance)) strawPool.fire(facing, scale, undefined, k);
+  else if (WOOD.has(m)) splinterPool.fire(facing, scale, undefined, k);
+  else if (METAL.has(m)) sparkPool.fire(facing, scale, undefined, k);
+  else if (GRASS.has(m)) grassPool.fire(facing, scale, undefined, k);
+  else if (SOIL.has(m)) mudPool.fire(facing, scale, undefined, k);
+  else if (SNOW.has(m)) snowPool.fire(facing, scale, undefined, k);
+  else if (STONE.has(m)) {
+    const c = surfaceColor(hit);
+    stonePool.fire(facing, scale, new Color3(math.min(1, c.R * 1.1), math.min(1, c.G * 1.1), math.min(1, c.B * 1.1)), k);
+  }
 }
 
 /** The colour of the surface a shot hit, for its dust. */
@@ -744,27 +912,67 @@ function markable(at: Vector3): boolean {
   return !cam || at.sub(cam.CFrame.Position).Magnitude < 220;
 }
 
+/**
+ * A splat: one main disc and a few smaller ones scattered round its edge at random, so it reads
+ * as a splash rather than a coin (plan 2.08, until painted splat pictures are uploaded).
+ */
+export function splat(hit: RaycastResult, d: number, color: Color3, lift: number, hold: number, glossy: boolean, bits = 3): void {
+  const spin = math.random() * math.pi * 2;
+  stain(hit, d, color, lift, Vector2.zero, spin, hold, glossy);
+  const n = math.max(1, math.floor(bits * fxScale() + 0.5));
+  for (let i = 1; i <= n; i++) {
+    const a = math.random() * math.pi * 2;
+    const r = d * (0.42 + math.random() * 0.3);
+    stain(hit, d * (0.15 + math.random() * 0.22), color, lift + 0.004 * i, new Vector2(math.cos(a) * r, math.sin(a) * r), spin, hold, glossy);
+  }
+}
+
 /** A yolk splat left on the ground or wall `hit`, where an egg burst. */
 function yolkSplat(hit: RaycastResult): void {
   if (hit.Material === Enum.Material.Water) return;
-  const spin = math.random() * math.pi * 2;
   // Egg white in a lumpy spill, the yolk sitting off-centre on top.
-  stain(hit, 4.2, Color3.fromRGB(250, 248, 240), 0.03, Vector2.zero, spin, 12, true);
-  stain(hit, 2.6, Color3.fromRGB(252, 250, 244), 0.035, new Vector2(1.2, 0.7), spin, 12, true);
-  stain(hit, 1.2, Color3.fromRGB(252, 250, 244), 0.035, new Vector2(-1.5, -0.9), spin, 12, true);
-  stain(hit, 1.6, YOLK, 0.07, new Vector2(0.3, 0.2), spin, 12, true);
+  splat(hit, 4.2, Color3.fromRGB(250, 248, 240), 0.03, 12, true, 4);
+  const a = math.random() * math.pi * 2;
+  stain(hit, 1.6, YOLK, 0.07, new Vector2(math.cos(a) * 0.5, math.sin(a) * 0.5), 0, 12, true);
+}
+
+/** How bright a blast's light should be here (plan 2.10): stronger at night, softer under a roof. */
+function lightFor(at: Vector3): number {
+  const t = Lighting.ClockTime;
+  const time = t < 6 || t > 18.5 ? 1.4 : t < 7.5 || t > 17 ? 1.15 : 0.85;
+  const up = Workspace.Raycast(at.add(new Vector3(0, 1, 0)), new Vector3(0, 30, 0), fxParams());
+  return time * (up && !up.Instance.IsA('Terrain') ? 0.6 : 1);
+}
+
+/** Past this a blast swaps to its far version (plan 2.11). */
+const FAR = 220;
+
+/** Whether `at` is far enough from the camera for the far version of a blast. */
+function farOff(at: Vector3): boolean {
+  const cam = Workspace.CurrentCamera;
+  return cam !== undefined && at.sub(cam.CFrame.Position).Magnitude > FAR;
+}
+
+/**
+ * Where a blast's burst sits: at `at`, turned so its up axis is the nearest surface's normal, so
+ * the shockwave lies on the ground or wall it went off against and debris flies off it.
+ */
+function blastFrame(at: Vector3, near: RaycastResult | undefined): CFrame {
+  if (!near || near.Distance > 4) return new CFrame(at);
+  return CFrame.lookAt(at, at.add(near.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0));
 }
 
 /** An egg bursting: flash, ring, shards, yolk, dust, and a puddle if it was near the ground. */
 export function eggBurst(at: Vector3, radius: number): void {
   const k = detail(at, radius);
-  eggPool.fire(new CFrame(at), radius / 11, undefined, k);
   const near = surfaceNear(at, 5);
-  if (near) {
-    surfaceBits(near, 2, k);
-    if (markable(at)) yolkSplat(near);
+  if (k > 0 && farOff(at)) farPool.fire(new CFrame(at), radius / 11, YOLK, k);
+  else {
+    eggPool.fire(blastFrame(at, near), radius / 11, undefined, k);
+    if (near) surfaceBits(near, 2, k);
   }
-  if (k > 0) blastLight(at, Color3.fromRGB(255, 210, 120), radius * 2.2, 5, 0.4);
+  if (near && markable(at)) yolkSplat(near);
+  if (k > 0) blastLight(at, Color3.fromRGB(255, 210, 120), radius * 2.2, 5 * lightFor(at), 0.4);
 }
 
 /** A popcorn round striking a surface. */
@@ -781,16 +989,32 @@ export function popHit(hit: RaycastResult): void {
   }
 }
 
-/** A popcorn round striking an animal: a burst of popcorn and butter right on the body. */
-export function bodyHit(at: Vector3): void {
+const PIG_HAIR = Color3.fromRGB(240, 170, 165);
+const COW_LIGHT = Color3.fromRGB(245, 243, 236);
+const COW_DARK = Color3.fromRGB(45, 40, 38);
+
+/**
+ * A shot striking an animal (plan 2.05): a hot pop, and feathers off a chicken or tufts of hair
+ * off a pig or cow in its own colours. `popcorn` adds the Corn Popper's burst of popcorn.
+ */
+export function bodyHit(at: Vector3, animal?: unknown, popcorn = false): void {
+  const k = detail(at, 1.5);
+  if (k <= 0) return;
   const cam = Workspace.CurrentCamera;
   const toward = cam ? cam.CFrame.Position.sub(at).Unit : new Vector3(0, 1, 0);
-  popPool.fire(CFrame.lookAt(at, at.add(toward)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1.3, Color3.fromRGB(255, 220, 120), detail(at, 1.5));
+  const cf = CFrame.lookAt(at, at.add(toward)).mul(CFrame.Angles(-math.pi / 2, 0, 0));
+  bodyFlashPool.fire(cf, 1, undefined, k);
+  if (animal === 'Pig') hairPool.fire(cf, 1, PIG_HAIR, k);
+  else if (animal === 'Cow') {
+    hairPool.fire(cf, 1, COW_LIGHT, k * 0.6);
+    hairPool.fire(cf, 1, COW_DARK, k * 0.5);
+  } else featherPool.fire(cf, 1, undefined, k);
+  if (popcorn) popPool.fire(cf, 1.3, Color3.fromRGB(255, 220, 120), k);
 }
 
 /**
- * A blast for the other exploding weapons, in their own colours: a flash, a ring, chunks of
- * whatever it was (pumpkin, turnip, milk churn) and a cloud of dust.
+ * A blast for the other exploding weapons, in their own colours: a flash, rings, chunks of
+ * whatever it was (pumpkin, turnip, milk churn) and a rolling cloud.
  */
 const blastPool = new Pool(
   (at) =>
@@ -799,31 +1023,39 @@ const blastPool = new Pool(
       [
         [{ texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 245, 210), YOLK), size: grow(5, 13),
           transparency: fade(0, 1), lifetime: [0.18, 0.22], light: 0.8, zoff: 1 }, 2],
-        [{ texture: TEX.ring, color: CREAM, size: grow(2, 22), transparency: fade(0.2, 1), lifetime: [0.3, 0.3],
-          light: 0.3 }, 1],
+        [{ texture: TEX.ring, color: CREAM, size: grow(2, 16), transparency: fade(0.55, 1), lifetime: [0.25, 0.25], light: 0.3 }, 1],
+        [flatRing(CREAM, 26), 1],
         [{ texture: TEX.chip, color: Color3.fromRGB(255, 150, 50), size: new NumberSequence([new NumberSequenceKeypoint(0, 0.7, 0.3), new NumberSequenceKeypoint(1, 0.45, 0.15)]),
           transparency: fade(0, 0.2), lifetime: [0.6, 1.0], speed: [20, 42], spread: 75,
           accel: new Vector3(0, -GRAVITY * 0.55, 0), spin: [-400, 400] }, 20],
         [{ texture: TEX.smoke, color: Color3.fromRGB(255, 150, 50), size: grow(1.6, 0.7), transparency: new NumberSequence(0),
           lifetime: [0.45, 0.75], speed: [12, 26], spread: 70, accel: new Vector3(0, -GRAVITY * 0.55, 0),
-          spin: [-90, 90] }, 12],
-        [{ texture: TEX.smoke, color: Color3.fromRGB(235, 225, 205), size: grow(3, 9), transparency: fade(0.55),
-          lifetime: [0.7, 1.1], speed: [4, 9], spread: 90, drag: 2.5, accel: new Vector3(0, 2, 0),
-          spin: [-25, 25] }, 10],
+          orient: STREAK, squash: blobSquash }, 12],
+        // A warm billow in the blast's colour, cooling to grey, and a cooler one turning the other way.
+        [billow(Color3.fromRGB(255, 200, 120), SMOKE_GREY, 9, [30, 70], [0.5, 0.8], 0.15), 5],
+        [billow(Color3.fromRGB(238, 228, 208), SMOKE_GREY, 10, [-60, -25], [0.7, 1.1]), 6],
       ],
-      [0, 2, 3],
+      [0, 3, 4, 5],
     ),
   () => perf().bursts,
 );
 
-/** One of the other weapons going off: `color` tints the flash, chunks and blobs. */
-export function farmBlast(at: Vector3, radius: number, color: Color3): void {
+/**
+ * One of the other weapons going off: `color` tints the flash, chunks and blobs. `mark` is the
+ * splat it leaves (pumpkin goo, a milk puddle, a turnip scorch) and whether it is glossy (plan 2.07).
+ */
+export function farmBlast(at: Vector3, radius: number, color: Color3, mark?: [Color3, boolean]): void {
   const k = detail(at, radius);
-  blastPool.fire(new CFrame(at), radius / 11, color, k);
-  if (k <= 0) return;
   const near = surfaceNear(at, 5);
-  if (near) surfaceBits(near, 2, k);
-  blastLight(at, color, radius * 2.2, 5, 0.4);
+  if (near && mark && markable(at) && near.Material !== Enum.Material.Water)
+    splat(near, math.clamp(radius * 0.3, 2.5, 7.5), mark[0], 0.03, 12, mark[1], 4);
+  if (k <= 0) return;
+  if (farOff(at)) farPool.fire(new CFrame(at), radius / 11, color, k);
+  else {
+    blastPool.fire(blastFrame(at, near), radius / 11, color, k);
+    if (near) surfaceBits(near, 2, k);
+  }
+  blastLight(at, color, radius * 2.2, 5 * lightFor(at), 0.4);
 }
 
 /** A small round striking a surface: a puff tinted like the surface, and a mark if `mark` is given. */
@@ -832,6 +1064,66 @@ export function smallHit(hit: RaycastResult, scale: number, mark?: Color3): void
   const k = detail(at, scale);
   popPool.fire(CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), scale, surfaceColor(hit), k);
   surfaceBits(hit, scale, k);
-  if (mark && hit.Material !== Enum.Material.Water && markable(at) && !crowded(at, 0.4 * scale))
-    stain(hit, 0.6 * scale, mark, 0.02, Vector2.zero, math.random() * math.pi * 2, 5, false);
+  if (mark && hit.Material !== Enum.Material.Water && markable(at) && !crowded(at, 0.4 * scale)) {
+    // Bigger rounds splash a little; small ones leave a neat mark.
+    if (scale >= 1.2) splat(hit, 0.6 * scale, mark, 0.02, 5, false, 2);
+    else stain(hit, 0.6 * scale, mark, 0.02, Vector2.zero, math.random() * math.pi * 2, 5, false);
+  }
+}
+
+// ---------------------------------------------------------------- landing warnings
+
+/**
+ * A pulsing ring on the ground where a big lobbed shot (a pumpkin, a milk churn) is going to burst,
+ * shown to the players standing inside it (plan 2.13). Each warning has its own holder, so it can
+ * be cleared the moment the shot bursts.
+ */
+interface Warning {
+  at: Attachment;
+  ring: ParticleEmitter;
+  glow: ParticleEmitter;
+}
+const warnings: Warning[] = [];
+let nextWarning = 0;
+const WARN = Color3.fromRGB(255, 95, 55);
+
+/** Transparency that pulses about every third of a second over a life of `life` seconds. */
+function pulse(life: number): NumberSequence {
+  const n = math.clamp(math.floor(life / 0.33), 1, 8);
+  const keys = [kp(0, 1)];
+  for (let i = 0; i < n; i++) {
+    keys.push(kp((i + 0.2) / n, 0.05));
+    keys.push(kp((i + 0.7) / n, 0.45));
+  }
+  keys.push(kp(1, 1));
+  return new NumberSequence(keys);
+}
+
+/** Show a warning of `radius` on the surface `hit` for `seconds`; returns how to take it away. */
+export function warnLanding(hit: RaycastResult, radius: number, seconds: number): () => void {
+  if (warnings.size() < 4) {
+    const at = new Instance('Attachment');
+    at.Name = 'LandingWarning';
+    at.Parent = Workspace.Terrain;
+    const ring = emitter(at, { texture: TEX.ring, color: WARN, size: 1, lifetime: [1, 1], speed: [0.02, 0.02], orient: FLAT, light: 0.9 });
+    const glow = emitter(at, { texture: TEX.core, color: WARN, size: 1, lifetime: [1, 1], speed: [0.02, 0.02], orient: FLAT, light: 0.4 });
+    warnings.push({ at, ring, glow });
+  }
+  const w = warnings[nextWarning++ % warnings.size()];
+  const life = math.clamp(seconds, 0.3, 4);
+  w.ring.Clear();
+  w.glow.Clear();
+  w.at.WorldCFrame = CFrame.lookAt(hit.Position.add(hit.Normal.mul(0.9)), hit.Position.add(hit.Normal.mul(2))).mul(CFrame.Angles(-math.pi / 2, 0, 0));
+  w.ring.Size = new NumberSequence(radius * 2.1);
+  w.glow.Size = new NumberSequence(radius * 1.7);
+  w.ring.Lifetime = new NumberRange(life, life);
+  w.glow.Lifetime = new NumberRange(life, life);
+  w.ring.Transparency = pulse(life);
+  w.glow.Transparency = new NumberSequence([kp(0, 1), kp(0.2, 0.82), kp(0.85, 0.7), kp(1, 1)]);
+  w.ring.Emit(1);
+  w.glow.Emit(1);
+  return () => {
+    w.ring.Clear();
+    w.glow.Clear();
+  };
 }
