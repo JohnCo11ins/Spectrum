@@ -246,6 +246,9 @@ export function blastLight(at: Vector3, color: Color3, range: number, peak: numb
 
 track('lights', () => glows.size());
 
+/** A size from `a` to `b` that differs a little each time (plan 4.02: no two flashes alike). */
+const vary = (a: number, b: number) => new NumberSequence([new NumberSequenceKeypoint(0, a, a * 0.18), new NumberSequenceKeypoint(1, b, b * 0.18)]);
+
 export const fade = (a: number, b = 1) => new NumberSequence([new NumberSequenceKeypoint(0, a), new NumberSequenceKeypoint(1, b)]);
 export const grow = (a: number, b: number) => new NumberSequence([new NumberSequenceKeypoint(0, a), new NumberSequenceKeypoint(1, b)]);
 
@@ -318,7 +321,7 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
     bursts.push([emitter(at, { texture: TEX.smoke, color: CREAM, size: grow(0.5, 2.4), transparency: fade(0.25),
       lifetime: [0.45, 0.8], speed: [5, 10], spread: 22, drag: 6, accel: new Vector3(0, 1.5, 0), spin: [-40, 40], wind: true }, s), 6]);
     // The pop itself: a warm white core, gone in a blink.
-    bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 250, 225), Color3.fromRGB(255, 196, 90)), size: grow(2, 0.4),
+    bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 250, 225), Color3.fromRGB(255, 196, 90)), size: vary(2, 0.4),
       transparency: fade(0.1), lifetime: [0.07, 0.1], light: 1, locked: true, zoff: 0.5 }, s), 1]);
     // A couple of feathers knocked loose, fluttering down.
     bursts.push([emitter(at, { texture: TEX.feather, color: Color3.fromRGB(255, 255, 250), size: 0.3,
@@ -329,13 +332,34 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
     const c = FLASH[id] ?? BUTTER;
     light.Color = c;
     light.Range = 8 * s;
-    bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 252, 235), c),
-      size: grow(1.2, 0.4), transparency: fade(0, 1), lifetime: [0.06, 0.09], light: 1, locked: true, zoff: 0.3 }, s), 1]);
-    bursts.push([emitter(at, { texture: TEX.sparks, color: c, size: 0.22, transparency: fade(0, 1),
-      lifetime: [0.08, 0.16], speed: [14, 26], spread: 22, light: 1, orient: STREAK, squash: 1.6 }, s), 2]);
-    bursts.push([emitter(at, { texture: TEX.smoke, color: Color3.fromRGB(240, 236, 228), size: grow(0.3, 1.2),
-      transparency: fade(0.6), lifetime: [0.4, 0.7], speed: [1, 3], spread: 30, drag: 2,
-      accel: new Vector3(0, 3, 0), spin: [-30, 30], wind: true }, s), 1]);
+    // Each gun's own flash (plan 4.01): a starburst for most, none for the watering can (its
+    // spray is the flash), sparks only where something hot comes out.
+    if (id !== 'PatchCan')
+      bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 252, 235), c),
+        size: vary(id === 'Haybaler' ? 0.8 : 1.2, 0.4), transparency: fade(0, 1), lifetime: [0.06, 0.09], light: 1, locked: true, zoff: 0.3 }, s), 1]);
+    if (id !== 'PatchCan' && id !== 'Haybaler' && id !== 'SunflowerPip' && id !== 'Thresher')
+      bursts.push([emitter(at, { texture: TEX.sparks, color: c, size: 0.22, transparency: fade(0, 1),
+        lifetime: [0.08, 0.16], speed: [14, 26], spread: 22, light: 1, orient: STREAK, squash: 1.6 }, s), 2]);
+    if (id !== 'PatchCan')
+      bursts.push([emitter(at, { texture: TEX.smoke, color: Color3.fromRGB(240, 236, 228), size: grow(0.3, 1.2),
+        transparency: fade(0.6), lifetime: [0.4, 0.7], speed: [1, 3], spread: 30, drag: 2,
+        accel: new Vector3(0, 3, 0), spin: [-30, 30], wind: true }, s), 1]);
+    if (id === 'Thresher')
+      // Three hot prongs flaring out of the barrels.
+      bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 245, 210), c), size: 0.5,
+        transparency: fade(0, 1), lifetime: [0.04, 0.06], speed: [22, 30], spread: 32, light: 1, orient: STREAK, squash: 3.2, zoff: 0.3 }, s), 3]);
+    else if (id === 'PeaRailgun')
+      // A green ring blown off the muzzle, round the line of the shot.
+      bursts.push([emitter(at, { texture: TEX.ring, color: Color3.fromRGB(170, 255, 130), size: grow(0.6, 3.2),
+        transparency: fade(0.05, 1), lifetime: [0.18, 0.22], speed: [3, 3], light: 1, orient: FLAT }, s), 1]);
+    else if (id === 'ChiliSizzler')
+      // A tongue of flame licking forward.
+      bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 225, 130), Color3.fromRGB(255, 70, 20)),
+        size: grow(0.7, 0.2), transparency: fade(0.05, 1), lifetime: [0.1, 0.16], speed: [9, 15], spread: 8, light: 1, orient: STREAK, squash: 1.4 }, s), 3]);
+    else if (id === 'BeeZapper')
+      // A crackle of yellow glints round the barrel.
+      bursts.push([emitter(at, { texture: TEX.glint, color: Color3.fromRGB(255, 240, 120), size: vary(0.8, 0), transparency: fade(0, 1),
+        lifetime: [0.08, 0.12], speed: [4, 8], spread: 60, light: 1, spin: [-300, 300] }, s), 3]);
     if (id === 'ChiliSizzler') {
       // Three flashes, each a size up, so a burst's rhythm reads (plan 3.28).
       bursts.shift()?.[0].Destroy();
@@ -383,19 +407,31 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
       eject.Position = new Vector3(-0.1 * L, 0.04 * L, -0.05 * L);
       eject.Orientation = new Vector3(0, 0, 70);
       eject.Parent = part;
-      // Chaff and straw shreds spat out of the side (plan 3.10).
-      chaff = emitter(eject, { texture: TEX.chip, color: new ColorSequence(Color3.fromRGB(228, 198, 122), Color3.fromRGB(170, 135, 75)),
-        size: 0.16, transparency: fade(0, 0.3), lifetime: [0.5, 0.8], speed: [7, 11], spread: 30, drag: 1.5,
-        accel: new Vector3(0, -GRAVITY * 0.35, 0), spin: [-500, 500] }, s);
+      // Chaff and straw shreds out of the Thresher (plan 3.10); bits of baling twine out of the Haybaler (4.04).
+      chaff =
+        id === 'Thresher'
+          ? emitter(eject, { texture: TEX.chip, color: new ColorSequence(Color3.fromRGB(228, 198, 122), Color3.fromRGB(170, 135, 75)),
+              size: 0.16, transparency: fade(0, 0.3), lifetime: [0.5, 0.8], speed: [7, 11], spread: 30, drag: 1.5,
+              accel: new Vector3(0, -GRAVITY * 0.35, 0), spin: [-500, 500] }, s)
+          : emitter(eject, { texture: TEX.chip, color: new ColorSequence(Color3.fromRGB(205, 130, 70), Color3.fromRGB(160, 95, 50)),
+              size: 0.14, transparency: fade(0, 0.3), lifetime: [0.6, 0.9], speed: [6, 9], spread: 25, drag: 1.5,
+              accel: new Vector3(0, -GRAVITY * 0.35, 0), spin: [-400, 400], squash: 2 }, s);
+    } else if (id === 'SunflowerPip') {
+      // Split seed husks flicked out of the side (4.04).
+      const eject = new Instance('Attachment');
+      eject.Name = 'Eject';
+      eject.Position = new Vector3(-0.1 * L, 0.04 * L, -0.05 * L);
+      eject.Orientation = new Vector3(0, 0, 70);
+      eject.Parent = part;
     }
   } else {
     light.Color = Color3.fromRGB(255, 205, 110);
     light.Range = 8 * s;
     // A butter-yellow starburst, a different turn every shot.
     bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 250, 220), BUTTER),
-      size: grow(1.3, 0.5), transparency: fade(0, 1), lifetime: [0.06, 0.08], light: 1, locked: true, zoff: 0.3 }, s), 1]);
+      size: vary(1.3, 0.5), transparency: fade(0, 1), lifetime: [0.06, 0.08], light: 1, locked: true, zoff: 0.3 }, s), 1]);
     // A bright four-point glint on top, like a kernel bursting open.
-    bursts.push([emitter(at, { texture: TEX.glint, color: Color3.fromRGB(255, 252, 230), size: grow(1, 0.2),
+    bursts.push([emitter(at, { texture: TEX.glint, color: Color3.fromRGB(255, 252, 230), size: vary(1, 0.2),
       transparency: fade(0, 1), lifetime: [0.05, 0.07], light: 1, locked: true, zoff: 0.35 }, s), 1]);
     bursts.push([emitter(at, { texture: TEX.sparks, color: BUTTER, size: 0.25, transparency: fade(0, 1),
       lifetime: [0.08, 0.16], speed: [18, 30], spread: 18, light: 1, orient: STREAK, squash: 1.6 }, s), 2]);
@@ -409,6 +445,21 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
     eject.Position = new Vector3(-0.08 * L, 0.04 * L, 0.05 * L);
     eject.Orientation = new Vector3(0, 0, 70); // up axis tipped to the holder's right
     eject.Parent = part;
+  }
+  // Smoke curling off the barrel once it stops after sustained fire (plan 4.03); the Thresher's is steam.
+  if (!steam && id !== 'PatchCan')
+    steam = emitter(at, { texture: TEX.smoke, color: new ColorSequence(Color3.fromRGB(225, 220, 212), Color3.fromRGB(190, 186, 180)),
+      size: grow(0.25, 1.4), transparency: fade(0.55), lifetime: [0.9, 1.4], speed: [0.5, 2], spread: 25, drag: 2,
+      accel: new Vector3(0, 3.5, 0), spin: [-50, 50], wind: true }, s);
+  // Our own gun in first person: its flash kept small, so it never covers the crosshair (plan 4.05).
+  if (part.Parent?.Name === 'ViewModel') {
+    const shrink = (e: ParticleEmitter) => {
+      if (e.Texture !== TEX.core && e.Texture !== TEX.glint && e.Texture !== TEX.ring) return;
+      e.Size = new NumberSequence(e.Size.Keypoints.map((k) => new NumberSequenceKeypoint(k.Time, k.Value * 0.6, k.Envelope * 0.6)));
+    };
+    for (const [e] of bursts) shrink(e);
+    for (const e of steps ?? []) shrink(e);
+    light.Range *= 0.7;
   }
   const m: Muzzle = { part, at, bursts, light, steps, step: 0, last: 0, hot, steam, heat: 0, shade: -1, steamed: true, charge, chaff };
   muzzles.set(part, m);
@@ -436,8 +487,8 @@ export function muzzleFlash(shooter: Player | undefined, id: WeaponId): void {
   const now = os.clock();
   m.step = now - m.last < 0.35 ? math.min(m.step + 1, 3) : 1;
   m.last = now;
-  if (m.hot) {
-    m.heat = math.min(1, m.heat + 0.035);
+  if (m.steam) {
+    m.heat = math.min(1, m.heat + (m.hot ? 0.035 : 0.05));
     m.steamed = false;
   }
   if (k <= 0) return;
@@ -453,12 +504,25 @@ export function muzzleFlash(shooter: Player | undefined, id: WeaponId): void {
   const d = cam ? at.sub(cam.CFrame.Position).Magnitude : 0;
   if (m.chaff) {
     if (d < 60) m.chaff.Emit(share(2, k));
-  } else if (eject && eject.IsA('Attachment') && d < 60) husk(eject.WorldCFrame);
+  } else if (eject && eject.IsA('Attachment') && d < 60) {
+    if (id === 'SunflowerPip') {
+      const out = eject.WorldCFrame.UpVector.mul(6 + math.random() * 3).add(new Vector3(0, 4, 0));
+      debris('seed', eject.WorldPosition, out);
+    } else husk(eject.WorldCFrame);
+  }
   // A light only for the nearest few shooters: dozens of lights in a big fight cost frames.
   const cap = math.max(2, math.floor(perf().lights / 4));
   if (own || (d < 150 && muzzleLights() < cap))
     glow(m.light, id === 'EggLauncher' || id === 'BigThump' ? 3 : id === 'PatchCan' ? 0.5 : 2.2,
       id === 'EggLauncher' ? 0.11 : 0.065, true);
+}
+
+/** The last shot of a magazine: a little puff of smoke out of the barrel (plan 4.06). */
+export function emptyPuff(shooter: Player | undefined, id: WeaponId): void {
+  const part = weaponPart(shooter);
+  if (!part) return;
+  const m = muzzles.get(part) ?? buildMuzzle(part, id);
+  m.steam?.Emit(share(3, fxScale()));
 }
 
 /** How far our own spin-up weapon has wound up, for its barrel glow (weapons.ts sets it). */
@@ -478,11 +542,13 @@ const HOT_TO = Color3.fromRGB(255, 175, 70);
 RunService.RenderStepped.Connect((dt) => {
   const mine = ownSpin > 0 ? weaponPart(player) : undefined;
   muzzles.forEach((m, part) => {
-    if (!m.hot) return;
+    if (!m.steam || (m.heat <= 0 && m.steamed && !m.hot)) return;
     m.heat = math.max(0, m.heat - dt * 0.3);
     // The longer it fires, the hotter the barrels glow; winding up warms them a little.
     const level = math.max(m.heat, part === mine ? ownSpin * 0.45 : 0);
-    if (level < 0.04) {
+    if (!m.hot) {
+      // Other guns: no glow, only the smoke below.
+    } else if (level < 0.04) {
       if (m.hot.Rate !== 0) m.hot.Rate = 0;
     } else {
       m.hot.Rate = 10 + 30 * level;
@@ -494,7 +560,7 @@ RunService.RenderStepped.Connect((dt) => {
       }
     }
     // Let go after a long burst: the barrels steam, more the hotter they got.
-    if (!m.steamed && m.heat > 0.3 && os.clock() - m.last > 0.25) {
+    if (!m.steamed && m.heat > 0.3 && os.clock() - m.last > 0.25 + (m.hot ? 0 : 0.1)) {
       m.steamed = true;
       m.steam?.Emit(share(math.floor(2 + m.heat * 5), fxScale()));
     }

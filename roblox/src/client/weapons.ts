@@ -5,7 +5,7 @@ import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponDef, type WeaponId } f
 import { blast, bounced, placeShot, releaseShot, shotHit, shotPart, shotPose, shotTick, tintShot, tracer, wakeShot } from './arsenalfx';
 import { hitFx, lockMarker } from './weaponhits';
 import { pickerStatus } from './pickerStage';
-import { muzzleFlash, muzzlePoint, spinGlow, warnLanding } from './weaponfx';
+import { emptyPuff, muzzleFlash, muzzlePoint, spinGlow, warnLanding } from './weaponfx';
 import { startle } from './worldfx';
 import { shake } from './camshake';
 import { cursorStatus, inputGate, onAction } from './binds';
@@ -368,6 +368,8 @@ function tryFire(): void {
   // A beep as the magazine runs low (UX audit M7), and a reload by itself once it's empty (M6).
   const low = math.max(1, math.floor(def.magazine / 4));
   if (left > low && left - shots <= low && left - shots > 0) play('lowAmmo');
+  // Run dry: a puff of smoke out of the barrel after the last shot (plan 4.06).
+  if (left - shots <= 0) task.delay((shots - 1) * (def.burstGap ?? 0.1) + 0.06, () => emptyPuff(player, id));
   if (left - shots <= 0)
     task.delay(def.fireInterval + 0.05, () => {
       if (weaponStatus.current === id && (weaponStatus.ammo.get(id) ?? 0) <= 0 && !weaponStatus.reloading.get(id)) reloadRemote.FireServer(id);
