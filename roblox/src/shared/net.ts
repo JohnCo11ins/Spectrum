@@ -81,6 +81,7 @@ export const REMOTES = [
   'Rejoin',
   'ServerClosing',
   'Slowed',
+  'Scope',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

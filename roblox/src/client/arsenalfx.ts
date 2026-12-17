@@ -1,8 +1,30 @@
 import { skinEgg, wearing } from './cosmetics/fx';
-import { Workspace } from '@rbxts/services';
+import { Players, RunService, Workspace } from '@rbxts/services';
 import type { WeaponDef, WeaponId } from 'shared/weapons';
-import { TEX, detail, eggBurst, emitter, fade, farmBlast, grow, popHit, share, smallHit, surfaceColor } from './weaponfx';
-import { line } from './beams';
+import { GRAVITY } from 'shared/movement';
+import {
+  BUTTER,
+  Pool,
+  TEX,
+  debris,
+  detail,
+  eggBurst,
+  emitter,
+  fade,
+  farmBlast,
+  grow,
+  kit,
+  kp,
+  muzzlePoint,
+  popHit,
+  scuff,
+  share,
+  smallHit,
+  surfaceColor,
+  type Spec,
+} from './weaponfx';
+import { chiliHit, bees, hayHit, lidOff, milkPool, peaHit, pumpkinPool, seedHit, turnipPool, waterHit } from './weaponhits';
+import { line, travel } from './beams';
 import { fxScale } from './fxbudget';
 
 /**
@@ -18,13 +40,15 @@ interface Look {
   material: Enum.Material;
   /** Mesh stretch (for egg and turnip shapes). */
   stretch?: Vector3;
+  /** A soft shine. */
+  shine?: number;
   trail: [Color3, Color3, number, number]; // head colour, tail colour, lifetime, glow
 }
 
 const LOOKS: Partial<Record<WeaponId, Look>> = {
   EggLauncher: {
     shape: Enum.PartType.Ball, size: new Vector3(1.4, 1.4, 1.4), color: Color3.fromRGB(250, 243, 226),
-    material: Enum.Material.SmoothPlastic, stretch: new Vector3(0.85, 0.85, 1.15),
+    material: Enum.Material.SmoothPlastic, stretch: new Vector3(0.8, 0.8, 1.12), shine: 0.12,
     trail: [Color3.fromRGB(255, 252, 240), Color3.fromRGB(255, 205, 110), 0.3, 0.35],
   },
   CornPopper: {
@@ -42,13 +66,14 @@ const LOOKS: Partial<Record<WeaponId, Look>> = {
     trail: [Color3.fromRGB(255, 190, 110), Color3.fromRGB(255, 140, 40), 0.2, 0.2],
   },
   BigThump: {
-    shape: Enum.PartType.Cylinder, size: new Vector3(2.4, 1.8, 1.8), color: Color3.fromRGB(150, 205, 235),
-    material: Enum.Material.SmoothPlastic,
+    // A steel milk churn (plan 3.23): lid, knob, neck band and handles are added in buildShot.
+    shape: Enum.PartType.Cylinder, size: new Vector3(2.4, 1.8, 1.8), color: Color3.fromRGB(206, 213, 222),
+    material: Enum.Material.SmoothPlastic, shine: 0.15,
     trail: [Color3.fromRGB(255, 255, 255), Color3.fromRGB(220, 235, 245), 0.35, 0.2],
   },
   ChiliSizzler: {
     shape: Enum.PartType.Ball, size: new Vector3(0.6, 0.6, 0.6), color: Color3.fromRGB(255, 90, 30),
-    material: Enum.Material.Neon, trail: [Color3.fromRGB(255, 230, 120), Color3.fromRGB(255, 50, 20), 0.12, 1],
+    material: Enum.Material.Neon, stretch: new Vector3(0.7, 0.7, 1.6), trail: [Color3.fromRGB(255, 230, 120), Color3.fromRGB(255, 50, 20), 0.12, 1],
   },
   SunflowerPip: {
     shape: Enum.PartType.Ball, size: new Vector3(0.35, 0.35, 0.35), color: Color3.fromRGB(60, 45, 30),
@@ -63,20 +88,154 @@ const LOOKS: Partial<Record<WeaponId, Look>> = {
  */
 export function tintShot(p: BasePart, def: WeaponDef, enemy?: Color3): void {
   const look = LOOKS[def.id] ?? LOOKS.CornPopper!;
-  const [head, tail] = look.trail;
+  let [head, tail] = look.trail;
   const trail = p.FindFirstChildOfClass('Trail');
+  // Every third popcorn round is a tracer: a longer butter-gold streak, so a stream of fire reads
+  // as a stream (plan 3.06).
+  if (def.id === 'CornPopper') {
+    cornRounds++;
+    const tracerRound = cornRounds % 3 === 0;
+    if (trail) trail.Lifetime = tracerRound ? 0.2 : look.trail[2];
+    if (tracerRound) [head, tail] = [Color3.fromRGB(255, 245, 200), BUTTER];
+    const w = tracerRound ? 0.17 : 0.11;
+    const a0 = p.FindFirstChild('TrailA') as Attachment | undefined;
+    const a1 = p.FindFirstChild('TrailB') as Attachment | undefined;
+    if (a0 && a1) {
+      a0.Position = new Vector3(0, w, 0);
+      a1.Position = new Vector3(0, -w, 0);
+    }
+    // A kernel until it pops partway out (plan 3.04).
+    p.Size = look.size;
+    p.Color = look.color;
+    p.Material = look.material;
+  }
   if (trail) trail.Color = new ColorSequence(head, enemy ? tail.Lerp(enemy, 0.55) : tail);
+  popped.delete(p);
 }
 
-/** Leafy tops and stalks, and where they sit on their shot. */
-const tops = new Map<BasePart, [BasePart, CFrame]>();
+let cornRounds = 0;
+/** Popcorn rounds that have popped this flight. */
+const popped = new Set<BasePart>();
 
-/** Put a shot (and its top, if it has one) at `cf`. */
+/** A kernel bursting open in flight: a butter glint and a couple of flakes of husk. */
+const kernelPop = new Pool(
+  (at) =>
+    kit(at, [
+      [{ texture: TEX.glint, color: Color3.fromRGB(255, 250, 225), size: grow(1.1, 0), transparency: fade(0, 1), lifetime: [0.06, 0.09], light: 1, zoff: 0.5 }, 1],
+      [{ texture: TEX.chip, color: Color3.fromRGB(214, 150, 52), size: 0.12, transparency: fade(0, 0.4), lifetime: [0.3, 0.5],
+        speed: [4, 8], spread: 180, accel: new Vector3(0, -GRAVITY * 0.4, 0), spin: [-500, 500] }, 2],
+    ]),
+  6,
+);
+
+/**
+ * Called every frame a shot flies (weapons.ts): popcorn pops partway out (plan 3.04), and the
+ * pumpkin's carved face flickers, faster as its fuse runs down (plan 3.20).
+ */
+export function shotTick(p: BasePart, id: WeaponId, t: number, life: number): void {
+  if (id === 'CornPopper') {
+    if (t > 0.05 && !popped.has(p)) {
+      popped.add(p);
+      p.Size = new Vector3(0.72, 0.72, 0.72);
+      p.Color = Color3.fromRGB(255, 248, 228);
+      p.Material = Enum.Material.SmoothPlastic;
+      const cam = Workspace.CurrentCamera;
+      if (cam && p.Position.sub(cam.CFrame.Position).Magnitude < 120) kernelPop.fire(new CFrame(p.Position), 1, undefined, detail(p.Position, 1));
+    }
+  } else if (id === 'PumpkinLobber') {
+    const glow = p.FindFirstChildOfClass('PointLight');
+    const k = math.clamp(t / life, 0, 1);
+    const rate = 5 + 28 * k * k;
+    const flick = 0.5 + 0.5 * math.sin(os.clock() * rate * math.pi);
+    if (glow) glow.Brightness = 0.8 + 1.6 * flick * (0.5 + k * 0.5);
+    for (const [face] of tops.get(p) ?? []) if (face.Name === 'Face') face.Transparency = 0.35 * (1 - flick);
+  }
+}
+
+/**
+ * How a shot turns as it flies, given its running `spin`: the turnip spirals along its length
+ * (plan 3.18), the churn tumbles end over end (3.23), other lobbed shots wobble, small rounds tumble.
+ */
+export function shotPose(id: WeaponId, spin: number): CFrame {
+  if (id === 'TurnipSeeker') return CFrame.Angles(0, 0, spin * 2.4);
+  if (id === 'BigThump') return CFrame.Angles(spin * 0.8, 0, 0).mul(CFrame.Angles(0, math.pi / 2, 0));
+  return CFrame.Angles(math.sin(spin) * 0.35, 0, spin);
+}
+
+/** A shot touching down and bouncing on (plan 3.21). */
+export function bounced(id: WeaponId, hit: RaycastResult): void {
+  scuff(hit, id === 'PumpkinLobber' ? 1 : 0.8);
+}
+
+/**
+ * The pieces carried on a shot (leafy tops, stalks, a pumpkin's carved face, a churn's lid and
+ * handles) and where each sits on it. `flutter` pieces flap as they fly (the turnip's leaves).
+ */
+const tops = new Map<BasePart, [BasePart, CFrame, boolean][]>();
+
+/** Put a shot (and the pieces it carries) at `cf`. */
 export function placeShot(p: BasePart, cf: CFrame): void {
   p.CFrame = cf;
-  const top = tops.get(p);
-  if (top) top[0].CFrame = cf.mul(top[1]);
+  const list = tops.get(p);
+  if (!list) return;
+  const flap = math.sin(os.clock() * 32) * 0.35;
+  for (const [piece, off, flutter] of list) piece.CFrame = flutter ? cf.mul(off).mul(CFrame.Angles(flap, 0, 0)) : cf.mul(off);
 }
+
+/** Add a piece to shot `p`, at `off` from its centre. */
+function piece(p: BasePart, name: string, shape: Enum.PartType, size: Vector3, color: Color3, material: Enum.Material, off: CFrame, flutter = false): BasePart {
+  const part = new Instance('Part');
+  part.Name = name;
+  part.Shape = shape;
+  part.Anchored = true;
+  part.CanCollide = false;
+  part.CanQuery = false;
+  part.CanTouch = false;
+  part.CastShadow = false;
+  part.Size = size;
+  part.Color = color;
+  part.Material = material;
+  part.Parent = p;
+  const list = tops.get(p) ?? [];
+  list.push([part, off, flutter]);
+  tops.set(p, list);
+  return part;
+}
+
+/**
+ * What streams off each shot as it flies (plan 3.16, 3.24, 3.27, 3.30): emitters on the shot that
+ * run while it flies, at `rate` a second on the best devices.
+ */
+const FLYING: Partial<Record<WeaponId, [Spec, number][]>> = {
+  TurnipSeeker: [
+    // A puffy rocket trail, with clods of earth and bits of leaf.
+    [{ texture: TEX.smoke, color: new ColorSequence(Color3.fromRGB(250, 246, 240), Color3.fromRGB(190, 185, 180)), size: grow(0.5, 2.6),
+      transparency: new NumberSequence([kp(0, 0.25), kp(0.6, 0.6), kp(1, 1)]), lifetime: [0.7, 1.0], speed: [0.5, 1.5], spread: 180,
+      drag: 2, spin: [-60, 60], wind: true }, 40],
+    [{ texture: TEX.chip, color: Color3.fromRGB(110, 85, 60), size: 0.18, transparency: fade(0, 0.3), lifetime: [0.5, 0.8], speed: [1, 3],
+      spread: 180, accel: new Vector3(0, -GRAVITY * 0.5, 0), spin: [-400, 400] }, 5],
+    [{ texture: TEX.chip, color: Color3.fromRGB(100, 170, 65), size: 0.2, transparency: fade(0, 0.4), lifetime: [0.6, 0.9], speed: [1, 3],
+      spread: 180, drag: 2, accel: new Vector3(0, -5, 0), spin: [-300, 300] }, 3],
+  ],
+  BigThump: [
+    // Milk sloshing out as it tumbles.
+    [{ texture: TEX.smoke, color: Color3.fromRGB(252, 252, 248), size: grow(0.4, 0.2), transparency: fade(0, 0.3), lifetime: [0.5, 0.8],
+      speed: [3, 6], spread: 180, accel: new Vector3(0, -GRAVITY * 0.5, 0) }, 16],
+  ],
+  ChiliSizzler: [
+    // Little flames licking off it, and a trail of embers.
+    [{ texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 230, 130), Color3.fromRGB(255, 60, 20)), size: grow(0.7, 0.1),
+      transparency: fade(0.1, 1), lifetime: [0.12, 0.2], speed: [1, 3], spread: 180, accel: new Vector3(0, 6, 0), light: 1 }, 45],
+    [{ texture: TEX.sparks, color: new ColorSequence(Color3.fromRGB(255, 200, 90), Color3.fromRGB(255, 70, 20)), size: 0.14,
+      transparency: fade(0, 1), lifetime: [0.5, 0.9], speed: [0.5, 2], spread: 180, drag: 1, accel: new Vector3(0, -3, 0), light: 1 }, 16],
+  ],
+  SunflowerPip: [
+    // A few yellow petals shed along the way.
+    [{ texture: TEX.chip, color: new ColorSequence(Color3.fromRGB(255, 226, 60), Color3.fromRGB(245, 185, 35)), size: 0.22,
+      transparency: fade(0, 0.4), lifetime: [0.5, 0.8], speed: [1, 3], spread: 180, drag: 3, accel: new Vector3(0, -4, 0),
+      spin: [-300, 300], wind: true }, 10],
+  ],
+};
 
 /** The part drawn for a projectile in flight. */
 /**
@@ -99,7 +258,10 @@ export function releaseShot(p: BasePart): void {
     p.Destroy();
     return;
   }
-  for (const d of p.GetDescendants()) if (d.IsA('Trail')) d.Enabled = false;
+  for (const d of p.GetDescendants()) {
+    if (d.IsA('Trail')) d.Enabled = false;
+    else if (d.IsA('ParticleEmitter')) d.Enabled = false;
+  }
   p.Parent = undefined;
   shelf.push(p);
 }
@@ -110,6 +272,13 @@ export function wakeShot(p: BasePart): void {
     if (d.IsA('Trail') && !d.Enabled) {
       d.Clear();
       d.Enabled = true;
+    } else if (d.IsA('ParticleEmitter')) {
+      // What streams off it, fewer on weaker devices and none far off.
+      const rate = d.GetAttribute('Rate');
+      const k = detail(p.Position, 4);
+      d.Rate = typeIs(rate, 'number') ? rate * k : 0;
+      d.Clear();
+      d.Enabled = k > 0;
     }
 }
 
@@ -163,13 +332,51 @@ function buildShot(def: WeaponDef, shooter?: Player): BasePart {
     leaf.Color = Color3.fromRGB(90, 160, 60);
     leaf.Material = Enum.Material.SmoothPlastic;
     leaf.Parent = p;
-    tops.set(p, [leaf, new CFrame(0, def.id === 'PumpkinLobber' ? 0.7 : 0, def.id === 'TurnipSeeker' ? 0.85 : 0)]);
+    tops.set(p, [[leaf, new CFrame(0, def.id === 'PumpkinLobber' ? 0.7 : 0, def.id === 'TurnipSeeker' ? 0.85 : 0), def.id === 'TurnipSeeker']]);
   }
+  if (def.id === 'TurnipSeeker') {
+    // A second leaf, crossed, so the top reads as a tuft from any side.
+    piece(p, 'Top', Enum.PartType.Block, new Vector3(0.15, 0.7, 0.6), Color3.fromRGB(110, 175, 70), Enum.Material.SmoothPlastic, new CFrame(0, 0, 0.85), true);
+  } else if (def.id === 'PumpkinLobber') {
+    // A carved face glowing from inside, on both sides as it rolls (plan 3.20).
+    const glowColor = Color3.fromRGB(255, 200, 80);
+    for (const side of [1, -1]) {
+      const x = 0.8 * side;
+      for (const z of [-0.24, 0.24])
+        piece(p, 'Face', Enum.PartType.Block, new Vector3(0.08, 0.2, 0.2), glowColor, Enum.Material.Neon,
+          new CFrame(x, 0.16, z).mul(CFrame.Angles(math.pi / 4, 0, 0)));
+      piece(p, 'Face', Enum.PartType.Block, new Vector3(0.08, 0.12, 0.56), glowColor, Enum.Material.Neon, new CFrame(x * 0.98, -0.2, 0));
+    }
+    const light = new Instance('PointLight');
+    light.Color = Color3.fromRGB(255, 150, 50);
+    light.Range = 7;
+    light.Brightness = 1.2;
+    light.Shadows = false;
+    light.Parent = p;
+  } else if (def.id === 'BigThump') {
+    // A churn: a lid with a knob at one end, a band round its neck and two handles (plan 3.23).
+    const steel = Color3.fromRGB(160, 170, 182);
+    piece(p, 'Lid', Enum.PartType.Cylinder, new Vector3(0.22, 1.95, 1.95), steel, Enum.Material.Metal, new CFrame(1.22, 0, 0));
+    piece(p, 'Knob', Enum.PartType.Ball, new Vector3(0.45, 0.45, 0.45), steel, Enum.Material.Metal, new CFrame(1.38, 0, 0));
+    piece(p, 'Band', Enum.PartType.Cylinder, new Vector3(0.18, 1.86, 1.86), steel, Enum.Material.Metal, new CFrame(0.65, 0, 0));
+    for (const z of [-0.97, 0.97])
+      piece(p, 'Handle', Enum.PartType.Block, new Vector3(0.5, 0.32, 0.14), steel, Enum.Material.Metal, new CFrame(0.45, 0, z));
+  } else if (def.id === 'ChiliSizzler') {
+    // A green stalk at the back.
+    piece(p, 'Top', Enum.PartType.Block, new Vector3(0.12, 0.12, 0.32), Color3.fromRGB(80, 150, 50), Enum.Material.SmoothPlastic, new CFrame(0, 0.04, 0.48));
+  }
+  for (const [spec, rate] of FLYING[def.id] ?? []) {
+    const e = emitter(p, spec);
+    e.SetAttribute('Rate', rate);
+  }
+  if (look.shine !== undefined) p.Reflectance = look.shine;
   const half = math.max(look.size.X, look.size.Y) * 0.25;
   const a0 = new Instance('Attachment');
+  a0.Name = 'TrailA';
   a0.Position = new Vector3(0, half, 0);
   a0.Parent = p;
   const a1 = new Instance('Attachment');
+  a1.Name = 'TrailB';
   a1.Position = new Vector3(0, -half, 0);
   a1.Parent = p;
   const trail = new Instance('Trail');
@@ -200,14 +407,15 @@ function buildShot(def: WeaponDef, shooter?: Player): BasePart {
 export function shotHit(id: WeaponId, hit: RaycastResult): void {
   if (id === 'CornPopper') popHit(hit);
   else if (id === 'Thresher') smallHit(hit, 0.9, Color3.fromRGB(90, 70, 50));
-  else if (id === 'ChiliSizzler') smallHit(hit, 1, Color3.fromRGB(70, 30, 20));
-  else if (id === 'SunflowerPip') smallHit(hit, 0.7, Color3.fromRGB(60, 45, 30));
-  else if (id === 'PeaRailgun') smallHit(hit, 1.6, Color3.fromRGB(110, 200, 70));
-  else if (id === 'Haybaler') smallHit(hit, 0.6, Color3.fromRGB(200, 170, 90));
+  else if (id === 'ChiliSizzler') chiliHit(hit);
+  else if (id === 'SunflowerPip') seedHit(hit);
+  else if (id === 'PeaRailgun') peaHit(hit);
+  else if (id === 'Haybaler') hayHit(hit);
   else if (id === 'PatchCan') {
-    // A wet, darker patch where the water lands (plan 2.07).
+    // A wet, darker patch where the water lands (plan 2.07), and droplets thrown off (3.36).
     const c = surfaceColor(hit);
     smallHit(hit, 0.5, new Color3(c.R * 0.55, c.G * 0.55, c.B * 0.6));
+    waterHit(hit);
   } else if (id === 'BeeZapper') smallHit(hit, 0.8, Color3.fromRGB(45, 38, 30)); // a singe
   else smallHit(hit, 0.8);
 }
@@ -226,44 +434,221 @@ const BLAST: Partial<Record<WeaponId, Color3>> = {
 };
 
 /** An exploding shot going off. */
+const OWN: Partial<Record<WeaponId, Pool>> = {
+  TurnipSeeker: turnipPool,
+  PumpkinLobber: pumpkinPool,
+  BigThump: milkPool,
+};
+
 export function blast(at: Vector3, id: WeaponId, radius: number): void {
   if (id === 'EggLauncher') eggBurst(at, radius);
-  else farmBlast(at, radius, BLAST[id] ?? Color3.fromRGB(255, 200, 80), MARK[id]);
+  else farmBlast(at, radius, BLAST[id] ?? Color3.fromRGB(255, 200, 80), MARK[id], OWN[id]);
+  if (id === 'BigThump') lidOff(at);
 }
 
-/** Peas left hanging along a rail: one reused emitter moved down the line (weapon effects plan 1.03). */
-let peaAt: Attachment | undefined;
-let peaEmitter: ParticleEmitter | undefined;
-function pea(at: Vector3): void {
-  if (!peaAt || !peaEmitter) {
-    peaAt = new Instance('Attachment');
-    peaAt.Name = 'Peas';
-    peaAt.Parent = Workspace.Terrain;
-    peaEmitter = emitter(peaAt, { texture: TEX.smoke, color: Color3.fromRGB(130, 220, 80), size: grow(0.55, 0.4),
-      transparency: fade(0, 1), lifetime: [0.45, 0.55], light: 0.6, accel: new Vector3(0, -4, 0) });
+/** Leaves shaken off the vine: one reused emitter moved down the line (weapon effects plan 1.03). */
+let leafAt: Attachment | undefined;
+let leafEmitter: ParticleEmitter | undefined;
+function leaf(at: Vector3): void {
+  if (!leafAt || !leafEmitter) {
+    leafAt = new Instance('Attachment');
+    leafAt.Name = 'Peas';
+    leafAt.Parent = Workspace.Terrain;
+    leafEmitter = emitter(leafAt, { texture: TEX.chip, color: new ColorSequence(Color3.fromRGB(120, 195, 75), Color3.fromRGB(85, 150, 50)),
+      size: 0.28, transparency: fade(0, 0.5), lifetime: [0.8, 1.3], speed: [1, 3], spread: 180, drag: 2.5,
+      accel: new Vector3(0, -5, 0), spin: [-260, 260], wind: true });
   }
-  peaAt.WorldPosition = at;
-  peaEmitter.Emit(share(1, 1));
+  leafAt.WorldPosition = at;
+  leafEmitter.Emit(share(1, 1));
 }
 
-/** A jagged bolt of lightning from `a` to `b`. */
-function bolt(a: Vector3, b: Vector3, color: Color3): void {
+const VINE = Color3.fromRGB(95, 185, 60);
+
+/**
+ * A pea vine curling round the rail (plan 3.13), unwinding from the barrel to the target as it
+ * fades, with leaves shaken off it; and peas dropping off the line to bounce on the ground (3.14).
+ */
+function vine(from: Vector3, to: Vector3): void {
+  const d = to.sub(from);
+  const len = math.min(d.Magnitude, 110 * math.max(fxScale(), 0.4));
+  if (len < 3) return;
+  const dir = d.Unit;
+  const ref = math.abs(dir.Y) < 0.95 ? new Vector3(0, 1, 0) : new Vector3(1, 0, 0);
+  const u = dir.Cross(ref).Unit;
+  const w = dir.Cross(u).Unit;
+  const seg = 1.5;
+  const n = math.floor(len / seg);
+  const r = 0.42;
+  let prev = from.add(u.mul(r));
+  for (let i = 1; i <= n; i++) {
+    const along = seg * i;
+    const turn = along * 0.4;
+    const p = from.add(dir.mul(along)).add(u.mul(math.cos(turn) * r)).add(w.mul(math.sin(turn) * r));
+    line(prev, p, { width: 0.11, color: VINE, life: 0.22 + 0.5 * (i / n), glow: 0.3, brightness: 1, thin: 0.3 });
+    if (i % 6 === 3) leaf(p);
+    prev = p;
+  }
+  // Peas along the line, dropping and bouncing.
+  const gap = 10 / math.max(fxScale(), 0.35);
+  for (let s = gap * 0.6; s < len; s += gap)
+    debris('pea', from.add(dir.mul(s)), new Vector3(math.random() - 0.5, 0.4 + math.random() * 0.5, math.random() - 0.5).mul(6), 20);
+}
+
+/** One jagged path of lightning from `a` to `b`, with a short fork off one of its kinks. */
+function jag(a: Vector3, b: Vector3, color: Color3, life: number, fork: boolean): void {
   // A kink every 4 studs: enough to crackle, a third fewer pieces than before.
   const steps = math.max(3, math.floor(b.sub(a).Magnitude / 4));
+  const forkAt = fork ? math.random(1, steps - 1) : -1;
   let prev = a;
   for (let i = 1; i <= steps; i++) {
     const k = i / steps;
     const jitter = i === steps ? Vector3.zero : new Vector3(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).mul(2);
     const p = a.Lerp(b, k).add(jitter);
-    line(prev, p, { width: 0.14, color, life: 0.14, brightness: 2 });
+    line(prev, p, { width: 0.14, color, life, brightness: 2, thin: 0.3 });
+    if (i === forkAt) {
+      const off = b.sub(a).Unit.add(new Vector3(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).mul(1.6)).Unit;
+      const mid = p.add(off.mul(1.5 + math.random()));
+      line(p, mid, { width: 0.08, color, life, brightness: 1.6 });
+      line(mid, mid.add(off.add(new Vector3(0, -0.4, 0)).Unit.mul(1.5 + math.random() * 1.5)), { width: 0.05, color, life, brightness: 1.4 });
+    }
     prev = p;
   }
 }
 
+/** A bolt of lightning that re-jags a couple of times in its short life, so it crackles (plan 3.32). */
+function bolt(a: Vector3, b: Vector3, color: Color3): void {
+  jag(a, b, color, 0.06, true);
+  if (detail(b, 2) < 0.5) return;
+  task.delay(0.045, () => jag(a, b, color, 0.06, false));
+  task.delay(0.09, () => jag(a, b, color, 0.07, true));
+}
+
+// ---------------------------------------------------------------- the Patch Can's stream
+
+/**
+ * One smooth, gently arcing stream of water for each Patch Can while its trigger is held (plan
+ * 3.35), rather than a new glass bar ten times a second. Each new spray moves its far end; the
+ * near end follows the spout every frame, and it fades a moment after the spraying stops.
+ */
+interface Stream {
+  who: Player;
+  a0: Attachment;
+  a1: Attachment;
+  core: Beam;
+  body: Beam;
+  to: Vector3;
+  from: Vector3;
+  last: number;
+}
+const streams = new Map<Player, Stream>();
+
+function streamBeam(a0: Attachment, a1: Attachment, width: [number, number], color: Color3, transparency: NumberSequence): Beam {
+  const b = new Instance('Beam');
+  b.Attachment0 = a0;
+  b.Attachment1 = a1;
+  b.FaceCamera = true;
+  b.Segments = 14;
+  b.Width0 = width[0];
+  b.Width1 = width[1];
+  b.Color = new ColorSequence(color);
+  b.Transparency = transparency;
+  b.LightEmission = 0.25;
+  b.LightInfluence = 0.5;
+  b.Parent = a0;
+  return b;
+}
+
+/** Point attachment `a` at `pos`, its axis (which the beam curves along) along `axis`. */
+function aim(a: Attachment, pos: Vector3, axis: Vector3): void {
+  let side = axis.Cross(new Vector3(0, 1, 0));
+  if (side.Magnitude < 0.01) side = new Vector3(1, 0, 0);
+  const up = side.Unit.Cross(axis).Unit;
+  a.WorldCFrame = CFrame.fromMatrix(pos, axis, up);
+}
+
+function shapeStream(s: Stream, from: Vector3): void {
+  const d = s.to.sub(from);
+  const len = d.Magnitude;
+  if (len < 0.5) return;
+  const dir = d.Unit;
+  // Leaves the spout tipped up a little and falls onto its target: a gentle arc.
+  aim(s.a0, from, dir.add(new Vector3(0, 0.22, 0)).Unit);
+  aim(s.a1, s.to, dir.add(new Vector3(0, -0.3, 0)).Unit);
+  s.core.CurveSize0 = len * 0.3;
+  s.core.CurveSize1 = len * 0.25;
+  s.body.CurveSize0 = len * 0.3;
+  s.body.CurveSize1 = len * 0.25;
+}
+
+function stream(who: Player, from: Vector3, to: Vector3): void {
+  let s = streams.get(who);
+  if (!s) {
+    const a0 = new Instance('Attachment');
+    a0.Name = 'StreamA';
+    a0.Parent = Workspace.Terrain;
+    const a1 = new Instance('Attachment');
+    a1.Name = 'StreamB';
+    a1.Parent = Workspace.Terrain;
+    const core = streamBeam(a0, a1, [0.16, 0.3], Color3.fromRGB(225, 242, 255), new NumberSequence([kp(0, 0.1), kp(0.8, 0.25), kp(1, 0.7)]));
+    const body = streamBeam(a0, a1, [0.32, 0.75], Color3.fromRGB(140, 200, 250), new NumberSequence([kp(0, 0.5), kp(0.7, 0.6), kp(1, 0.9)]));
+    s = { who, a0, a1, core, body, to, from, last: 0 };
+    streams.set(who, s);
+  }
+  s.to = to;
+  s.from = from;
+  s.last = os.clock();
+  s.core.Enabled = true;
+  s.body.Enabled = true;
+  shapeStream(s, from);
+}
+
+RunService.RenderStepped.Connect(() => {
+  if (streams.size() === 0) return;
+  const now = os.clock();
+  streams.forEach((s, who) => {
+    if (!who.Parent) {
+      s.a0.Destroy();
+      s.a1.Destroy();
+      streams.delete(who);
+      return;
+    }
+    if (!s.core.Enabled) return;
+    const age = now - s.last;
+    if (age > 0.3) {
+      s.core.Enabled = false;
+      s.body.Enabled = false;
+      return;
+    }
+    shapeStream(s, muzzlePoint(who, 'PatchCan') ?? s.from);
+    // Thins out from the spout once the spraying stops.
+    const k = math.clamp((age - 0.14) / 0.16, 0, 1);
+    s.core.Width0 = 0.16 * (1 - k);
+    s.body.Width0 = 0.32 * (1 - k);
+  });
+});
+
+Players.PlayerRemoving.Connect((p) => {
+  const s = streams.get(p);
+  if (s) {
+    s.a0.Destroy();
+    s.a1.Destroy();
+    streams.delete(p);
+  }
+});
+
 /** The lines of a hitscan shot, from the barrel to where each pellet stopped. */
-export function tracer(id: WeaponId, from: Vector3, stops: Vector3[], enemy?: Color3): void {
+export function tracer(id: WeaponId, from: Vector3, stops: Vector3[], enemy?: Color3, who?: Player): void {
   // An enemy's lines lean a little toward their team colour (plan 2.14).
   const c = (base: Color3) => (enemy ? base.Lerp(enemy, 0.3) : base);
+  if (id === 'PatchCan' && who && stops.size() > 0) {
+    stream(who, from, stops[0]);
+    return;
+  }
+  if (id === 'BeeZapper' && stops.size() > 0) {
+    // Bees along a couple of the zaps.
+    bees(from, stops[0]);
+    if (stops.size() > 3) bees(from, stops[3]);
+  }
   for (const to of stops) {
     // Lines far off screen at both ends and in the middle are left out (weapon effects plan 1.02).
     if (detail(from, 3) <= 0 && detail(to, 3) <= 0 && detail(from.Lerp(to, 0.5), 3) <= 0) continue;
@@ -272,14 +657,17 @@ export function tracer(id: WeaponId, from: Vector3, stops: Vector3[], enemy?: Co
       // left a line hanging across the whole screen (playtest #82, #173).
       line(from, to, { width: 0.35, color: c(Color3.fromRGB(190, 255, 140)), life: 0.3, brightness: 2 });
       line(from, to, { width: 1.1, color: Color3.fromRGB(120, 230, 80), life: 0.4, transparency: 0.6, thin: 0.5 });
-      // Peas left hanging along the line, fewer on weaker devices.
-      const len = to.sub(from).Magnitude;
-      const gap = 6 / math.max(fxScale(), 0.35);
-      for (let d = gap; d < math.min(len, 120); d += gap) pea(from.Lerp(to, d / len));
+      vine(from, to);
     } else if (id === 'BeeZapper') bolt(from, to, c(Color3.fromRGB(255, 235, 90)));
     else if (id === 'PatchCan')
       line(from, to, { width: 0.3, color: Color3.fromRGB(150, 210, 255), life: 0.14, transparency: 0.35, glow: 0.3 });
-    else if (id === 'Haybaler') line(from, to, { width: 0.06, color: c(Color3.fromRGB(255, 220, 130)), life: 0.07, brightness: 1.2 });
-    else line(from, to, { width: 0.07, color: c(Color3.fromRGB(255, 210, 120)), life: 0.06, brightness: 1.2 });
+    else if (id === 'Haybaler')
+      // Short straw streaks flying out (plan 3.38).
+      travel(from, to, { width: 0.13, color: c(Color3.fromRGB(245, 215, 125)), life: 0, glow: 0.45, brightness: 1.1 }, 360, 2.4);
+    else if (id === 'Thresher') {
+      // A bright tracer round racing down a faint line (plan 3.09).
+      travel(from, to, { width: 0.13, color: c(Color3.fromRGB(255, 215, 130)), life: 0, brightness: 2 }, 800, 9);
+      line(from, to, { width: 0.05, color: c(Color3.fromRGB(255, 210, 120)), life: 0.05, transparency: 0.75, brightness: 1.2 });
+    } else line(from, to, { width: 0.07, color: c(Color3.fromRGB(255, 210, 120)), life: 0.06, brightness: 1.2 });
   }
 }

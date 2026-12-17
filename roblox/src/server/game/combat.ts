@@ -129,6 +129,11 @@ export class Combat {
       // The fastest weapon fires about 12 times a second; anything far past that is junk.
       if (allow(player, 'Fire', 30, 40)) this.onFire(asFighter(player), weapon, origin, direction);
     });
+    // Scoped in with the railgun or not, for the glint others see on the scope (weapon effects plan 3.12).
+    remote('Scope').OnServerEvent.Connect((player, on) => {
+      if (!allow(player, 'Scope', 6, 10)) return;
+      player.Character?.SetAttribute('Scoped', on === true ? true : undefined);
+    });
     remote('Reload').OnServerEvent.Connect((player, weapon) => {
       if (isWeaponId(weapon) && allow(player, 'Reload', 4)) this.reload(asFighter(player), weapon);
     });
@@ -380,7 +385,7 @@ export class Combat {
     let landed = false;
     for (const [victim, s] of struck) {
       if (def.heal !== undefined && this.rules.isAlly(player, victim)) {
-        this.healOne(player, victim, def.heal * s.n, s.at);
+        this.healOne(player, victim, def.heal * s.n, s.at, def.id);
         continue;
       }
       const amount = def.directDamage * (def.once ? 1 : s.n);
@@ -423,12 +428,12 @@ export class Combat {
     return best;
   }
 
-  private healOne(healer: Fighter, ally: Fighter, amount: number, at: Vector3): void {
+  private healOne(healer: Fighter, ally: Fighter, amount: number, at: Vector3, weapon: WeaponId): void {
     const hum = ally.Character?.FindFirstChildOfClass('Humanoid');
     if (!hum || hum.Health <= 0 || hum.Health >= hum.MaxHealth) return;
     const gain = math.min(amount, hum.MaxHealth - hum.Health);
     hum.Health += gain;
-    const args = [healer.UserId, ally.UserId, math.floor(gain + 0.5), 'heal', false, at, 'energy'] as const;
+    const args = [healer.UserId, ally.UserId, math.floor(gain + 0.5), 'heal', false, at, 'energy', weapon] as const;
     this.tellHit(healer, ...args);
     this.tellHit(ally, ...args);
   }
@@ -634,7 +639,7 @@ export class Combat {
     const kind = dir ? 'direct' : 'splash';
     const ko = hum.Health <= 0;
     const where = at ?? (victim.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position;
-    const args = [attacker.UserId, victim.UserId, rounded, kind, ko, where, def.damageType] as const;
+    const args = [attacker.UserId, victim.UserId, rounded, kind, ko, where, def.damageType, def.id] as const;
     this.tellHit(attacker, ...args);
     if (attacker !== victim) this.tellHit(victim, ...args);
     return attacker !== victim ? dealt : 0;

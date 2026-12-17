@@ -1,3 +1,4 @@
+import { remote } from 'shared/net';
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { C, DISPLAY, LAYER, make } from './ui/style';
 import { aimRay, weaponStatus } from './weapons';
@@ -274,6 +275,8 @@ export function startScope(): void {
   player.CharacterAdded.Connect(() => (hidden = false));
 
   const sway = new Sway();
+  const scopeRemote = remote('Scope');
+  let sentScoped = false;
   let lastLook: Vector3 | undefined;
 
   RunService.RenderStepped.Connect((dt) => {
@@ -286,6 +289,12 @@ export function startScope(): void {
     const l = math.clamp((t - LENS_FROM) / (1 - LENS_FROM), 0, 1);
     scopeStatus.lens = ease(l);
     const k = scopeStatus.lens;
+    // Tell the server when we're scoped in, so others see the glint on our scope (plan 3.12).
+    const scoped = k > 0.5;
+    if (scoped !== sentScoped) {
+      sentScoped = scoped;
+      scopeRemote.FireServer(scoped);
+    }
     const cam = Workspace.CurrentCamera;
     const on = k > 0.01 && cam !== undefined;
     gui.Enabled = on;

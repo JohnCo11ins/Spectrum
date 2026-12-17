@@ -3,7 +3,7 @@ import { perf } from './perf';
 import { fxScale } from './fxbudget';
 import { counted, track } from './fxstats';
 import { GRAVITY } from 'shared/movement';
-import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
+import { WEAPONS, WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
 import { everyone } from 'shared/roster';
 
 /**
@@ -36,9 +36,9 @@ export const TEX = {
   flake: 'rbxassetid://76595681946452',
 };
 
-const CREAM = Color3.fromRGB(255, 249, 232);
-const YOLK = Color3.fromRGB(255, 186, 28);
-const BUTTER = Color3.fromRGB(255, 214, 90);
+export const CREAM = Color3.fromRGB(255, 249, 232);
+export const YOLK = Color3.fromRGB(255, 186, 28);
+export const BUTTER = Color3.fromRGB(255, 214, 90);
 const HUSK = Color3.fromRGB(214, 150, 52);
 
 const player = Players.LocalPlayer;
@@ -87,7 +87,7 @@ export interface Spec {
 export const FLAT = Enum.ParticleOrientation.VelocityPerpendicular;
 /** Particles stretched along their path, so sparks and blobs read as fast streaks (plan 2.03). */
 export const STREAK = Enum.ParticleOrientation.VelocityParallel;
-const kp = (t: number, v: number) => new NumberSequenceKeypoint(t, v);
+export const kp = (t: number, v: number) => new NumberSequenceKeypoint(t, v);
 
 export function emitter(parent: Instance, spec: Spec, scale = 1): ParticleEmitter {
   const e = new Instance('ParticleEmitter');
@@ -226,7 +226,7 @@ const blastLights: PointLight[] = [];
 let nextBlastLight = 0;
 const BLAST_LIGHTS = 6;
 
-function blastLight(at: Vector3, color: Color3, range: number, peak: number, life: number): void {
+export function blastLight(at: Vector3, color: Color3, range: number, peak: number, life: number): void {
   let light: PointLight;
   if (blastLights.size() < BLAST_LIGHTS) {
     const holder = new Instance('Attachment');
@@ -256,12 +256,29 @@ interface Muzzle {
   at: Attachment;
   bursts: [ParticleEmitter, number][];
   light: PointLight;
+  /** The Chili Sizzler's flash for each shot of a burst, growing a step each time (plan 3.28). */
+  steps?: ParticleEmitter[];
+  step: number;
+  /** When it last fired. */
+  last: number;
+  /** The Thresher's barrel glow and the steam off it when it stops (plan 3.07, 3.08). */
+  hot?: ParticleEmitter;
+  steam?: ParticleEmitter;
+  heat: number;
+  shade: number;
+  steamed: boolean;
+  /** The railgun's glow gathering for the next shot (plan 3.11). */
+  charge?: ParticleEmitter;
+  /** The railgun scope's twinkle while its holder is scoped in (plan 3.12). */
+  glint?: ParticleEmitter;
+  /** Chaff and straw thrown out of the side, instead of corn husks (plan 3.10). */
+  chaff?: ParticleEmitter;
 }
 
 const muzzles = new Map<BasePart, Muzzle>();
 
 /** The weapon model this shooter is drawn holding: in first person our own is the camera's copy. */
-function weaponPart(shooter: Player | undefined): BasePart | undefined {
+export function weaponPart(shooter: Player | undefined): BasePart | undefined {
   if (!shooter) return undefined;
   if (shooter === player) {
     const vm = Workspace.CurrentCamera?.FindFirstChild('ViewModel');
@@ -285,6 +302,11 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
   at.Parent = part;
   const s = L / 2.5; // effects sized to the gun, so the small first-person copy gets small ones
   const bursts: [ParticleEmitter, number][] = [];
+  let steps: ParticleEmitter[] | undefined;
+  let hot: ParticleEmitter | undefined;
+  let steam: ParticleEmitter | undefined;
+  let charge: ParticleEmitter | undefined;
+  let chaff: ParticleEmitter | undefined;
   const light = new Instance('PointLight');
   light.Shadows = false;
   light.Enabled = false;
@@ -314,12 +336,57 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
     bursts.push([emitter(at, { texture: TEX.smoke, color: Color3.fromRGB(240, 236, 228), size: grow(0.3, 1.2),
       transparency: fade(0.6), lifetime: [0.4, 0.7], speed: [1, 3], spread: 30, drag: 2,
       accel: new Vector3(0, 3, 0), spin: [-30, 30], wind: true }, s), 1]);
+    if (id === 'ChiliSizzler') {
+      // Three flashes, each a size up, so a burst's rhythm reads (plan 3.28).
+      bursts.shift()?.[0].Destroy();
+      steps = [1, 1.3, 1.65].map((g) =>
+        emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 240, 170), c), size: grow(1.2 * g, 0.4 * g),
+          transparency: fade(0, 1), lifetime: [0.06, 0.09], light: 1, locked: true, zoff: 0.3 }, s),
+      );
+    } else if (id === 'PeaRailgun') {
+      // A green glow that gathers in the barrel while the next pea goes in, brightest just as
+      // it's ready to fire again (plan 3.11).
+      const def = WEAPONS[id];
+      const cycle = math.max(0.3, (def.magazine === 1 ? def.fireInterval + def.reloadSeconds : def.fireInterval) - 0.1);
+      charge = emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(90, 200, 60), Color3.fromRGB(200, 255, 160)),
+        size: new NumberSequence([kp(0, 0.05), kp(0.8, 0.7), kp(0.94, 1.2), kp(1, 0.3)]),
+        transparency: new NumberSequence([kp(0, 1), kp(0.5, 0.75), kp(0.92, 0.1), kp(1, 1)]),
+        lifetime: [cycle, cycle], light: 1, locked: true, zoff: 0.2 }, s);
+    } else if (id === 'Thresher') {
+      // A glow at the barrels that climbs from dull red to hot orange as it spins and fires,
+      // and steam when it stops after a long burst (plan 3.07, 3.08).
+      hot = emitter(at, { texture: TEX.core, color: Color3.fromRGB(120, 30, 20), size: grow(0.8, 0.35), transparency: fade(0.7, 1),
+        lifetime: [0.12, 0.18], light: 1, locked: true, zoff: 0.15 }, s);
+      steam = emitter(at, { texture: TEX.smoke, color: Color3.fromRGB(236, 236, 236), size: grow(0.3, 1.7), transparency: fade(0.5),
+        lifetime: [0.8, 1.3], speed: [1, 3], spread: 25, drag: 2, accel: new Vector3(0, 4, 0), spin: [-40, 40], wind: true }, s);
+    } else if (id === 'SunflowerPip') {
+      // A ring of petals blown off the barrel.
+      bursts.push([emitter(at, { texture: TEX.chip, color: new ColorSequence(Color3.fromRGB(255, 226, 60), Color3.fromRGB(245, 180, 30)),
+        size: 0.22, transparency: fade(0, 0.4), lifetime: [0.3, 0.45], speed: [8, 12], spread: 80, drag: 8, spin: [-300, 300] }, s), 5]);
+    } else if (id === 'PatchCan') {
+      // A fine spray and a few drops off the spout (plan 3.36).
+      bursts.push([emitter(at, { texture: TEX.smoke, color: Color3.fromRGB(215, 236, 255), size: grow(0.2, 1.1), transparency: fade(0.45),
+        lifetime: [0.25, 0.4], speed: [10, 16], spread: 14, drag: 5, accel: new Vector3(0, -6, 0) }, s), 1]);
+      bursts.push([emitter(at, { texture: TEX.drop, color: Color3.fromRGB(200, 230, 255), size: 0.14, transparency: fade(0.1, 0.5),
+        lifetime: [0.3, 0.5], speed: [14, 22], spread: 10, accel: new Vector3(0, -GRAVITY * 0.5, 0), orient: STREAK, squash: 1 }, s), 2]);
+    } else if (id === 'Haybaler') {
+      // A puff of hay dust and loose stalks blown out with the pellets (plan 3.38).
+      bursts.push([emitter(at, { texture: TEX.smoke, color: Color3.fromRGB(236, 205, 120), size: grow(0.4, 1.8), transparency: fade(0.45),
+        lifetime: [0.5, 0.8], speed: [4, 8], spread: 30, drag: 4, spin: [-40, 40], wind: true }, s), 2]);
+      bursts.push([emitter(at, { texture: TEX.chip, color: new ColorSequence(Color3.fromRGB(240, 212, 125), Color3.fromRGB(205, 165, 80)),
+        size: 0.2, transparency: fade(0, 0.3), lifetime: [0.5, 0.8], speed: [10, 18], spread: 25, accel: new Vector3(0, -GRAVITY * 0.5, 0),
+        spin: [-400, 400], squash: 1.2 }, s), 4]);
+    }
     if (id === 'Thresher' || id === 'Haybaler') {
       const eject = new Instance('Attachment');
       eject.Name = 'Eject';
       eject.Position = new Vector3(-0.1 * L, 0.04 * L, -0.05 * L);
       eject.Orientation = new Vector3(0, 0, 70);
       eject.Parent = part;
+      // Chaff and straw shreds spat out of the side (plan 3.10).
+      chaff = emitter(eject, { texture: TEX.chip, color: new ColorSequence(Color3.fromRGB(228, 198, 122), Color3.fromRGB(170, 135, 75)),
+        size: 0.16, transparency: fade(0, 0.3), lifetime: [0.5, 0.8], speed: [7, 11], spread: 30, drag: 1.5,
+        accel: new Vector3(0, -GRAVITY * 0.35, 0), spin: [-500, 500] }, s);
     }
   } else {
     light.Color = Color3.fromRGB(255, 205, 110);
@@ -343,7 +410,7 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
     eject.Orientation = new Vector3(0, 0, 70); // up axis tipped to the holder's right
     eject.Parent = part;
   }
-  const m = { part, at, bursts, light };
+  const m: Muzzle = { part, at, bursts, light, steps, step: 0, last: 0, hot, steam, heat: 0, shade: -1, steamed: true, charge, chaff };
   muzzles.set(part, m);
   part.Destroying.Connect(() => muzzles.delete(part));
   return m;
@@ -366,13 +433,27 @@ export function muzzleFlash(shooter: Player | undefined, id: WeaponId): void {
   const at = m.at.WorldPosition;
   // Our own flash always shows; others' are trimmed with distance and skipped off screen.
   const k = own ? fxScale() : detail(at, 1.5);
+  const now = os.clock();
+  m.step = now - m.last < 0.35 ? math.min(m.step + 1, 3) : 1;
+  m.last = now;
+  if (m.hot) {
+    m.heat = math.min(1, m.heat + 0.035);
+    m.steamed = false;
+  }
   if (k <= 0) return;
   for (const [e, n] of m.bursts) e.Emit(share(n, k));
-  // A spent husk flicked out of the Corn Popper, if it's near enough to see.
+  m.steps?.[m.step - 1].Emit(1);
+  if (m.charge) {
+    m.charge.Clear();
+    m.charge.Emit(1);
+  }
+  // A spent husk flicked out of the Corn Popper, or chaff out of the Thresher, if it's near enough to see.
   const eject = part.FindFirstChild('Eject');
   const cam = Workspace.CurrentCamera;
   const d = cam ? at.sub(cam.CFrame.Position).Magnitude : 0;
-  if (eject && eject.IsA('Attachment') && d < 60) husk(eject.WorldCFrame);
+  if (m.chaff) {
+    if (d < 60) m.chaff.Emit(share(2, k));
+  } else if (eject && eject.IsA('Attachment') && d < 60) husk(eject.WorldCFrame);
   // A light only for the nearest few shooters: dozens of lights in a big fight cost frames.
   const cap = math.max(2, math.floor(perf().lights / 4));
   if (own || (d < 150 && muzzleLights() < cap))
@@ -380,82 +461,216 @@ export function muzzleFlash(shooter: Player | undefined, id: WeaponId): void {
       id === 'EggLauncher' ? 0.11 : 0.065, true);
 }
 
-// ---------------------------------------------------------------- husks
+/** How far our own spin-up weapon has wound up, for its barrel glow (weapons.ts sets it). */
+let ownSpin = 0;
 
-interface Husk {
+/** Our Thresher is `spin` (0 to 1) wound up: its barrels glow as it winds (plan 3.07). */
+export function spinGlow(spin: number, id: WeaponId): void {
+  ownSpin = spin;
+  if (spin <= 0) return;
+  const part = weaponPart(player);
+  if (part && !muzzles.has(part)) buildMuzzle(part, id);
+}
+
+const HOT_FROM = Color3.fromRGB(120, 30, 20);
+const HOT_TO = Color3.fromRGB(255, 175, 70);
+
+RunService.RenderStepped.Connect((dt) => {
+  const mine = ownSpin > 0 ? weaponPart(player) : undefined;
+  muzzles.forEach((m, part) => {
+    if (!m.hot) return;
+    m.heat = math.max(0, m.heat - dt * 0.3);
+    // The longer it fires, the hotter the barrels glow; winding up warms them a little.
+    const level = math.max(m.heat, part === mine ? ownSpin * 0.45 : 0);
+    if (level < 0.04) {
+      if (m.hot.Rate !== 0) m.hot.Rate = 0;
+    } else {
+      m.hot.Rate = 10 + 30 * level;
+      const q = math.floor(level * 10) / 10;
+      if (q !== m.shade) {
+        m.shade = q;
+        m.hot.Color = new ColorSequence(HOT_FROM.Lerp(HOT_TO, q));
+        m.hot.Transparency = fade(0.75 - 0.5 * q, 1);
+      }
+    }
+    // Let go after a long burst: the barrels steam, more the hotter they got.
+    if (!m.steamed && m.heat > 0.3 && os.clock() - m.last > 0.25) {
+      m.steamed = true;
+      m.steam?.Emit(share(math.floor(2 + m.heat * 5), fxScale()));
+    }
+  });
+});
+
+/**
+ * A green twinkle on the scope of anyone scoped in with the railgun (the server sets their
+ * character's Scoped attribute), so the animal it's aimed at gets fair warning (plan 3.12).
+ */
+let glintCheck = 0;
+RunService.Heartbeat.Connect(() => {
+  const now = os.clock();
+  if (now - glintCheck < 0.25) return;
+  glintCheck = now;
+  for (const p of Players.GetPlayers()) {
+    if (p === player) continue;
+    const on = p.Character?.GetAttribute('Scoped') === true;
+    const part = weaponPart(p);
+    if (!part) continue;
+    let m = muzzles.get(part);
+    if (!m && !on) continue;
+    m = m ?? buildMuzzle(part, 'PeaRailgun');
+    if (on && !m.glint) {
+      const at = new Instance('Attachment');
+      at.Name = 'Glint';
+      at.Position = m.at.Position.mul(0.45).add(new Vector3(0, 0.06 * part.Size.Z, 0));
+      at.Parent = part;
+      m.glint = emitter(at, { texture: TEX.glint, color: Color3.fromRGB(200, 255, 160),
+        size: new NumberSequence([kp(0, 0), kp(0.45, 2.4), kp(1, 0)]), transparency: new NumberSequence(0.05),
+        lifetime: [0.35, 0.35], light: 1, locked: true, zoff: 1, spin: [80, 120] });
+    }
+    if (m.glint) m.glint.Rate = on ? 2.2 : 0;
+  }
+});
+
+// ---------------------------------------------------------------- debris
+
+/**
+ * Small solid bits that fly, bounce, lie a moment and fade: spent kernel husks, peas dropped by
+ * the railgun (plan 3.14), popped popcorn (3.05), split sunflower husks (3.31), the milk churn's
+ * lid (3.26) and straw stalks stuck in the ground (3.39). One shared pool of parts, restyled as
+ * each is handed out, capped by the device's budget.
+ */
+export type DebrisKind = 'husk' | 'pea' | 'popcorn' | 'seed' | 'lid' | 'stalk';
+
+interface DebrisLook {
+  size: Vector3;
+  color: Color3;
+  material: Enum.Material;
+  mesh: Enum.MeshType;
+  /** Share of speed kept on a bounce. */
+  bounce: number;
+  /** Seconds it lies before fading. */
+  rest: number;
+  /** Share of gravity. */
+  fall: number;
+}
+
+const DEBRIS: Record<DebrisKind, DebrisLook> = {
+  husk: { size: new Vector3(0.22, 0.1, 0.18), color: HUSK, material: Enum.Material.SmoothPlastic, mesh: Enum.MeshType.Sphere, bounce: 0.3, rest: 3, fall: 0.6 },
+  pea: { size: new Vector3(0.36, 0.36, 0.36), color: Color3.fromRGB(120, 205, 70), material: Enum.Material.SmoothPlastic, mesh: Enum.MeshType.Sphere, bounce: 0.45, rest: 1.6, fall: 0.8 },
+  popcorn: { size: new Vector3(0.42, 0.34, 0.4), color: Color3.fromRGB(255, 248, 225), material: Enum.Material.SmoothPlastic, mesh: Enum.MeshType.Sphere, bounce: 0.35, rest: 4, fall: 0.7 },
+  seed: { size: new Vector3(0.16, 0.06, 0.3), color: Color3.fromRGB(70, 55, 40), material: Enum.Material.SmoothPlastic, mesh: Enum.MeshType.Sphere, bounce: 0.35, rest: 2, fall: 0.7 },
+  lid: { size: new Vector3(1.9, 0.28, 1.9), color: Color3.fromRGB(176, 186, 196), material: Enum.Material.Metal, mesh: Enum.MeshType.Sphere, bounce: 0.3, rest: 4, fall: 0.8 },
+  stalk: { size: new Vector3(0.07, 0.07, 0.9), color: Color3.fromRGB(226, 190, 100), material: Enum.Material.SmoothPlastic, mesh: Enum.MeshType.Brick, bounce: 0.2, rest: 1.4, fall: 0.6 },
+};
+
+interface Debris {
   part: Part;
+  mesh: SpecialMesh;
+  look: DebrisLook;
   vel: Vector3;
   spin: Vector3;
   rest: number; // seconds lying on the ground so far, or -1 while flying
 }
 
-const husks: Husk[] = [];
-let nextHusk = 0;
-const HUSK_REST = 3;
+const bits: Debris[] = [];
+let nextBit = 0;
 
-function huskPart(): Part {
+function bitPart(): [Part, SpecialMesh] {
   const p = new Instance('Part');
+  p.Name = 'Debris';
   p.Anchored = true;
   p.CanCollide = false;
   p.CanQuery = false;
   p.CanTouch = false;
   p.CastShadow = false;
-  p.Size = new Vector3(0.22, 0.1, 0.18);
-  p.Color = HUSK;
-  p.Material = Enum.Material.SmoothPlastic;
   const mesh = new Instance('SpecialMesh');
-  mesh.MeshType = Enum.MeshType.Sphere; // a flattened kernel hull
   mesh.Parent = p;
-  return p;
+  return [p, mesh];
 }
 
-/** Throw a husk out of the ejector: it tumbles, lands, lies a few seconds and fades. */
-function husk(from: CFrame): void {
-  let h: Husk;
-  const cap = perf().husks;
-  if (husks.size() < cap) {
-    h = { part: huskPart(), vel: Vector3.zero, spin: Vector3.zero, rest: -1 };
-    husks.push(h);
+/** A bit of `kind` to hand out: a spare one, or the oldest once the budget is used up. */
+function takeBit(kind: DebrisKind): Debris {
+  let h: Debris;
+  const cap = math.floor(perf().husks * 1.5);
+  if (bits.size() < cap) {
+    const [part, mesh] = bitPart();
+    h = { part, mesh, look: DEBRIS[kind], vel: Vector3.zero, spin: Vector3.zero, rest: -1 };
+    bits.push(h);
   } else {
-    h = husks[nextHusk % husks.size()];
-    nextHusk++;
+    h = bits[nextBit % bits.size()];
+    nextBit++;
   }
-  // Out along the ejector's up axis (the holder's right), up a bit, with some scatter.
-  const out = from.UpVector.mul(7 + math.random() * 4)
-    .add(new Vector3(0, 4 + math.random() * 3, 0))
-    .add(new Vector3(math.random() - 0.5, 0, math.random() - 0.5).mul(3));
-  h.vel = out;
-  h.spin = new Vector3(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).mul(30);
-  h.rest = -1;
+  const look = DEBRIS[kind];
+  h.look = look;
+  h.part.Size = look.size;
+  h.part.Color = look.color;
+  h.part.Material = look.material;
+  h.part.Reflectance = kind === 'lid' ? 0.2 : 0;
+  h.mesh.MeshType = look.mesh;
   h.part.Transparency = 0;
-  h.part.CFrame = new CFrame(from.Position);
+  return h;
+}
+
+/** Whether a bit at `at` is near enough, and on screen, to be worth throwing. */
+function bitWorth(at: Vector3): boolean {
+  const cam = Workspace.CurrentCamera;
+  return cam !== undefined && at.sub(cam.CFrame.Position).Magnitude < 90 && detail(at, 2) > 0;
+}
+
+/** Throw a bit of `kind` from `at` at `vel`: it tumbles, bounces, lies a moment and fades. */
+export function debris(kind: DebrisKind, at: Vector3, vel: Vector3, spin = 30): void {
+  if (!bitWorth(at)) return;
+  const h = takeBit(kind);
+  h.vel = vel;
+  h.spin = new Vector3(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).mul(spin);
+  h.rest = -1;
+  h.part.CFrame = new CFrame(at).mul(CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6));
   h.part.Parent = Workspace;
 }
 
+/** Leave a bit of `kind` lying (or stuck) at `cf` at once: straw stalks poking out of the ground. */
+export function lay(kind: DebrisKind, cf: CFrame): void {
+  if (!bitWorth(cf.Position)) return;
+  const h = takeBit(kind);
+  h.rest = 0;
+  h.part.CFrame = cf;
+  h.part.Parent = Workspace;
+}
+
+/** Throw a husk out of the ejector: out to the holder's right and up a bit, with some scatter. */
+function husk(from: CFrame): void {
+  const out = from.UpVector.mul(7 + math.random() * 4)
+    .add(new Vector3(0, 4 + math.random() * 3, 0))
+    .add(new Vector3(math.random() - 0.5, 0, math.random() - 0.5).mul(3));
+  debris('husk', from.Position, out);
+}
+
 RunService.RenderStepped.Connect((dt) => {
-  if (husks.size() === 0) return;
-  for (const h of husks) {
+  if (bits.size() === 0) return;
+  for (const h of bits) {
     if (!h.part.Parent) continue;
     if (h.rest >= 0) {
       h.rest += dt;
-      if (h.rest > HUSK_REST) h.part.Transparency = math.min(1, (h.rest - HUSK_REST) / 1);
-      if (h.rest > HUSK_REST + 1) h.part.Parent = undefined;
+      const r = h.look.rest;
+      if (h.rest > r) h.part.Transparency = math.min(1, h.rest - r);
+      if (h.rest > r + 1) h.part.Parent = undefined;
       continue;
     }
     const params = fxParams();
-    h.vel = h.vel.add(new Vector3(0, -GRAVITY * 0.6 * dt, 0));
+    h.vel = h.vel.add(new Vector3(0, -GRAVITY * h.look.fall * dt, 0));
     const from = h.part.Position;
     const step = h.vel.mul(dt);
     const hit = Workspace.Raycast(from, step, params);
     if (hit) {
+      const lift = h.look.size.Y * 0.5;
       if (h.vel.Y < -6 && h.vel.Magnitude > 8) {
-        // A little bounce off the first touch, then it settles.
-        h.vel = h.vel.sub(hit.Normal.mul(2 * h.vel.Dot(hit.Normal))).mul(0.3);
-        h.part.Position = hit.Position.add(hit.Normal.mul(0.06));
+        // A bounce off the touch, losing most of its speed, then it settles.
+        h.vel = h.vel.sub(hit.Normal.mul(2 * h.vel.Dot(hit.Normal))).mul(h.look.bounce);
+        h.part.Position = hit.Position.add(hit.Normal.mul(lift + 0.02));
       } else {
         // Lie flat on the surface at a random turn.
         const flat = CFrame.lookAt(hit.Position, hit.Position.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0));
-        h.part.CFrame = flat.mul(new CFrame(0, 0.05, 0)).mul(CFrame.Angles(0, math.random() * math.pi * 2, 0));
+        h.part.CFrame = flat.mul(new CFrame(0, lift, 0)).mul(CFrame.Angles(0, math.random() * math.pi * 2, 0));
         h.rest = 0;
       }
       continue;
@@ -466,6 +681,12 @@ RunService.RenderStepped.Connect((dt) => {
     // Give up on one that falls out of the world.
     if (from.Y < -500) h.part.Parent = undefined;
   }
+});
+
+track('bits', () => {
+  let n = 0;
+  for (const h of bits) if (h.part.Parent) n++;
+  return n;
 });
 
 // ---------------------------------------------------------------- impacts
@@ -527,7 +748,7 @@ export function kit(at: Attachment, specs: [Spec, number][], tinted?: number[]):
 }
 
 /** A shockwave ring lying flat on the surface (its holder's up axis) and racing outward (plan 2.01). */
-const flatRing = (color: Color3, to: number, life = 0.38): Spec => ({
+export const flatRing = (color: Color3, to: number, life = 0.38): Spec => ({
   texture: TEX.ring, color, size: grow(2, to), transparency: new NumberSequence([kp(0, 0.1), kp(0.55, 0.5), kp(1, 1)]),
   lifetime: [life, life], speed: [0.05, 0.05], orient: FLAT, light: 0.3,
 });
@@ -537,7 +758,7 @@ const flatRing = (color: Color3, to: number, life = 0.38): Spec => ({
  * turning as it goes, and blasts stack two of them turning opposite ways, so the cloud seems to
  * roll rather than just grow. `fadeTo` is the colour it cools to.
  */
-const billow = (from: Color3, fadeTo: Color3, big: number, spin: [number, number], life: [number, number], light = 0): Spec => ({
+export const billow = (from: Color3, fadeTo: Color3, big: number, spin: [number, number], life: [number, number], light = 0): Spec => ({
   texture: TEX.smoke, color: new ColorSequence(from, fadeTo), fadeTo,
   size: new NumberSequence([kp(0, big * 0.25), kp(0.25, big * 0.75), kp(1, big)]),
   transparency: new NumberSequence([kp(0, 0.15), kp(0.5, 0.4), kp(1, 1)]),
@@ -545,9 +766,9 @@ const billow = (from: Color3, fadeTo: Color3, big: number, spin: [number, number
 });
 
 /** Blobs (yolk, pumpkin) stretched along their path as they fly, rounding off as they slow (plan 2.03). */
-const blobSquash = new NumberSequence([kp(0, 0.9), kp(1, 0.1)]);
+export const blobSquash = new NumberSequence([kp(0, 0.9), kp(1, 0.1)]);
 
-const SMOKE_GREY = Color3.fromRGB(205, 198, 186);
+export const SMOKE_GREY = Color3.fromRGB(205, 198, 186);
 
 const eggPool = new Pool(
   (at) =>
@@ -573,7 +794,7 @@ const eggPool = new Pool(
   () => perf().bursts,
 );
 
-const popPool = new Pool(
+export const popPool = new Pool(
   (at) =>
     kit(
       at,
@@ -757,7 +978,7 @@ function isHay(inst: Instance): boolean {
 }
 
 /** The bits that suit the surface. `scale` is bigger for an egg than a kernel. */
-function surfaceBits(hit: RaycastResult, scale: number, k = 1): void {
+export function surfaceBits(hit: RaycastResult, scale: number, k = 1): void {
   if (k <= 0) return;
   const at = hit.Position.add(hit.Normal.mul(0.1));
   const facing = CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0));
@@ -795,7 +1016,7 @@ const SEARCH = [
 ];
 
 /** The nearest surface to a point (ground first, then walls), ignoring animals. */
-function surfaceNear(at: Vector3, reach: number): RaycastResult | undefined {
+export function surfaceNear(at: Vector3, reach: number): RaycastResult | undefined {
   const params = fxParams();
   let best: RaycastResult | undefined;
   for (const d of SEARCH) {
@@ -898,7 +1119,7 @@ export function stain(hit: RaycastResult, d: number, color: Color3, lift: number
  * of popcorn at one wall used to stack dozens of identical discs in the same spot.
  */
 const recentMarks: [Vector3, number][] = [];
-function crowded(at: Vector3, gap: number): boolean {
+export function crowded(at: Vector3, gap: number): boolean {
   const now = os.clock();
   for (const [p, t] of recentMarks) if (now - t < 5 && p.sub(at).Magnitude < gap) return true;
   recentMarks.push([at, now]);
@@ -907,7 +1128,7 @@ function crowded(at: Vector3, gap: number): boolean {
 }
 
 /** Whether a mark at `at` is near enough to the camera to be worth leaving. */
-function markable(at: Vector3): boolean {
+export function markable(at: Vector3): boolean {
   const cam = Workspace.CurrentCamera;
   return !cam || at.sub(cam.CFrame.Position).Magnitude < 220;
 }
@@ -934,10 +1155,41 @@ function yolkSplat(hit: RaycastResult): void {
   splat(hit, 4.2, Color3.fromRGB(250, 248, 240), 0.03, 12, true, 4);
   const a = math.random() * math.pi * 2;
   stain(hit, 1.6, YOLK, 0.07, new Vector2(math.cos(a) * 0.5, math.sin(a) * 0.5), 0, 12, true);
+  // A gloss of runny yolk at its edge, and broken shell lying on top (plan 3.03).
+  stain(hit, 0.9, Color3.fromRGB(255, 200, 60), 0.075, new Vector2(math.cos(a) * 1.1, math.sin(a) * 1.1), 0, 12, true);
+  for (let i = 0; i < math.max(1, math.floor(4 * fxScale() + 0.5)); i++) {
+    const b = math.random() * math.pi * 2;
+    const r = 0.6 + math.random() * 1.4;
+    stain(hit, 0.28 + math.random() * 0.2, Color3.fromRGB(255, 253, 246), 0.09 + i * 0.003, new Vector2(math.cos(b) * r, math.sin(b) * r), b, 12, false);
+  }
+}
+
+/** Yolk running down a wall: a few drops slide off the splat, one after another (plan 3.02). */
+let dripAt: Attachment | undefined;
+let dripper: ParticleEmitter | undefined;
+function drips(hit: RaycastResult, width: number): void {
+  if (!dripAt || !dripper) {
+    dripAt = new Instance('Attachment');
+    dripAt.Name = 'Drips';
+    dripAt.Parent = Workspace.Terrain;
+    dripper = emitter(dripAt, { texture: TEX.drop, color: new ColorSequence(Color3.fromRGB(255, 205, 50), Color3.fromRGB(240, 160, 20)),
+      size: grow(0.35, 0.25), transparency: new NumberSequence([kp(0, 0), kp(0.8, 0), kp(1, 1)]), lifetime: [1.2, 1.8],
+      accel: new Vector3(0, -2.5, 0), orient: STREAK, squash: new NumberSequence([kp(0, 0), kp(1, 1.4)]), speed: [0.02, 0.05], zoff: 0.3 });
+  }
+  const e = dripper;
+  const a = dripAt;
+  // Down the wall from somewhere along the splat's lower edge.
+  const across = hit.Normal.Cross(new Vector3(0, 1, 0)).Unit;
+  for (const t of [0.15, 0.6, 1.2, 1.9]) {
+    task.delay(t, () => {
+      a.WorldPosition = hit.Position.add(hit.Normal.mul(0.12)).add(across.mul((math.random() - 0.5) * width)).add(new Vector3(0, -width * 0.3, 0));
+      e.Emit(1);
+    });
+  }
 }
 
 /** How bright a blast's light should be here (plan 2.10): stronger at night, softer under a roof. */
-function lightFor(at: Vector3): number {
+export function lightFor(at: Vector3): number {
   const t = Lighting.ClockTime;
   const time = t < 6 || t > 18.5 ? 1.4 : t < 7.5 || t > 17 ? 1.15 : 0.85;
   const up = Workspace.Raycast(at.add(new Vector3(0, 1, 0)), new Vector3(0, 30, 0), fxParams());
@@ -948,7 +1200,7 @@ function lightFor(at: Vector3): number {
 const FAR = 220;
 
 /** Whether `at` is far enough from the camera for the far version of a blast. */
-function farOff(at: Vector3): boolean {
+export function farOff(at: Vector3): boolean {
   const cam = Workspace.CurrentCamera;
   return cam !== undefined && at.sub(cam.CFrame.Position).Magnitude > FAR;
 }
@@ -957,7 +1209,7 @@ function farOff(at: Vector3): boolean {
  * Where a blast's burst sits: at `at`, turned so its up axis is the nearest surface's normal, so
  * the shockwave lies on the ground or wall it went off against and debris flies off it.
  */
-function blastFrame(at: Vector3, near: RaycastResult | undefined): CFrame {
+export function blastFrame(at: Vector3, near: RaycastResult | undefined): CFrame {
   if (!near || near.Distance > 4) return new CFrame(at);
   return CFrame.lookAt(at, at.add(near.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0));
 }
@@ -971,7 +1223,10 @@ export function eggBurst(at: Vector3, radius: number): void {
     eggPool.fire(blastFrame(at, near), radius / 11, undefined, k);
     if (near) surfaceBits(near, 2, k);
   }
-  if (near && markable(at)) yolkSplat(near);
+  if (near && markable(at)) {
+    yolkSplat(near);
+    if (math.abs(near.Normal.Y) < 0.6 && k > 0) drips(near, 3);
+  }
   if (k > 0) blastLight(at, Color3.fromRGB(255, 210, 120), radius * 2.2, 5 * lightFor(at), 0.4);
 }
 
@@ -981,11 +1236,11 @@ export function popHit(hit: RaycastResult): void {
   const k = detail(at, 1);
   popPool.fire(CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1, surfaceColor(hit), k);
   surfaceBits(hit, 1, k);
-  // A small toasted kernel mark with a buttery edge, on anything but water.
+  // A buttery smudge, and a popped piece bounced off where it struck (plan 3.05), on anything but water.
   if (hit.Material !== Enum.Material.Water && markable(at) && !crowded(at, 0.45)) {
-    const spin = math.random() * math.pi * 2;
-    stain(hit, 0.7, Color3.fromRGB(235, 190, 80), 0.02, Vector2.zero, spin, 6, false);
-    stain(hit, 0.45, Color3.fromRGB(120, 72, 30), 0.03, Vector2.zero, spin, 6, false);
+    stain(hit, 0.6, Color3.fromRGB(235, 190, 80), 0.02, Vector2.zero, math.random() * math.pi * 2, 6, false);
+    const out = hit.Normal.mul(5 + math.random() * 4).add(new Vector3(math.random() - 0.5, 0.6, math.random() - 0.5).mul(5));
+    debris('popcorn', at.add(hit.Normal.mul(0.3)), out, 20);
   }
 }
 
@@ -1044,7 +1299,7 @@ const blastPool = new Pool(
  * One of the other weapons going off: `color` tints the flash, chunks and blobs. `mark` is the
  * splat it leaves (pumpkin goo, a milk puddle, a turnip scorch) and whether it is glossy (plan 2.07).
  */
-export function farmBlast(at: Vector3, radius: number, color: Color3, mark?: [Color3, boolean]): void {
+export function farmBlast(at: Vector3, radius: number, color: Color3, mark?: [Color3, boolean], own?: Pool): void {
   const k = detail(at, radius);
   const near = surfaceNear(at, 5);
   if (near && mark && markable(at) && near.Material !== Enum.Material.Water)
@@ -1052,7 +1307,7 @@ export function farmBlast(at: Vector3, radius: number, color: Color3, mark?: [Co
   if (k <= 0) return;
   if (farOff(at)) farPool.fire(new CFrame(at), radius / 11, color, k);
   else {
-    blastPool.fire(blastFrame(at, near), radius / 11, color, k);
+    (own ?? blastPool).fire(blastFrame(at, near), radius / 11, color, k);
     if (near) surfaceBits(near, 2, k);
   }
   blastLight(at, color, radius * 2.2, 5 * lightFor(at), 0.4);
@@ -1069,6 +1324,32 @@ export function smallHit(hit: RaycastResult, scale: number, mark?: Color3): void
     if (scale >= 1.2) splat(hit, 0.6 * scale, mark, 0.02, 5, false, 2);
     else stain(hit, 0.6 * scale, mark, 0.02, Vector2.zero, math.random() * math.pi * 2, 5, false);
   }
+}
+
+/** A dust puff in the colour of the ground, and the ring it kicks up. */
+const dustPool = new Pool(
+  (at) =>
+    kit(
+      at,
+      [
+        [{ texture: TEX.smoke, color: Color3.fromRGB(170, 150, 120), size: grow(0.8, 2.6), transparency: fade(0.45),
+          lifetime: [0.5, 0.8], speed: [3, 7], spread: 70, drag: 3, spin: [-40, 40], wind: true }, 3],
+        [{ ...flatRing(Color3.fromRGB(170, 150, 120), 7, 0.35), transparency: fade(0.5, 1), light: 0 }, 1],
+      ],
+      [0, 1],
+    ),
+  6,
+);
+
+/** A shot touching down and bouncing on (plan 3.21): a puff of dust and a scuff on the ground. */
+export function scuff(hit: RaycastResult, scale = 1): void {
+  const at = hit.Position.add(hit.Normal.mul(0.1));
+  const k = detail(at, 2 * scale);
+  const c = surfaceColor(hit);
+  dustPool.fire(CFrame.lookAt(at, at.add(hit.Normal)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), scale, c.Lerp(CREAM, 0.25), k);
+  surfaceBits(hit, scale, k * 0.6);
+  if (hit.Material !== Enum.Material.Water && markable(at) && !crowded(at, 1))
+    stain(hit, 1.1 * scale, new Color3(c.R * 0.6, c.G * 0.55, c.B * 0.5), 0.02, Vector2.zero, math.random() * math.pi * 2, 5, false);
 }
 
 // ---------------------------------------------------------------- landing warnings

@@ -2,9 +2,10 @@ import { Players, RunService, UserInputService, Workspace } from '@rbxts/service
 import { bounceOff, characterOf, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
 import { TEAM_COLORS, remote } from 'shared/net';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponDef, type WeaponId } from 'shared/weapons';
-import { blast, placeShot, releaseShot, shotPart, shotHit, tintShot, tracer, wakeShot } from './arsenalfx';
+import { blast, bounced, placeShot, releaseShot, shotHit, shotPart, shotPose, shotTick, tintShot, tracer, wakeShot } from './arsenalfx';
+import { hitFx, lockMarker } from './weaponhits';
 import { pickerStatus } from './pickerStage';
-import { muzzleFlash, muzzlePoint, warnLanding } from './weaponfx';
+import { muzzleFlash, muzzlePoint, spinGlow, warnLanding } from './weaponfx';
 import { startle } from './worldfx';
 import { shake } from './camshake';
 import { cursorStatus, inputGate, onAction } from './binds';
@@ -119,6 +120,8 @@ interface Visual extends Flight {
   params: RaycastParams;
   /** Takes away its landing warning, if it has one (plan 2.13). */
   unwarn?: () => void;
+  /** Takes away its lock-on marker, if it has one (plan 3.17). */
+  unlock?: () => void;
 }
 
 /**
@@ -219,7 +222,11 @@ function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, t
   };
   visuals.push(v);
   if (ahead > 0) catchUp(v, ahead);
-  if (visuals.includes(v)) warnIfComing(v);
+  if (visuals.includes(v)) {
+    warnIfComing(v);
+    // A turnip coming for us: a warning ring on it (plan 3.17).
+    if (target === player) v.unlock = lockMarker(part, true);
+  }
 }
 
 /** Fly a shot `ahead` seconds along its path at once, in small steps. */
@@ -245,6 +252,7 @@ function finish(v: Visual): void {
   const i = visuals.indexOf(v);
   if (i < 0) return;
   v.unwarn?.();
+  v.unlock?.();
   landed(v.part);
   releaseShot(v.part);
   visuals.remove(i);
@@ -275,7 +283,7 @@ function drawTrace(id: WeaponId, origin: Vector3, stops: Vector3[], shooter?: Pl
   const barrel = muzzlePoint(shooter, id) ?? origin;
   muzzleFlash(shooter, id);
   fireSound(shooter, id, origin);
-  tracer(id, barrel, stops, shooter ? enemyColor(shooter.UserId) : undefined);
+  tracer(id, barrel, stops, shooter ? enemyColor(shooter.UserId) : undefined, shooter);
   startle(barrel, 25);
   for (const s of stops) startle(s, 20);
 }
@@ -424,6 +432,7 @@ function flight(v: Visual, dt: number): boolean {
     if (v.def.bounce !== undefined && !characterOf(hit.Instance) && v.t < v.def.lifetime) {
       bounceOff(v, hit, v.def);
       play('bounceLob', { at: v.pos, vol: math.clamp(v.vel.Magnitude / 60, 0.2, 1) });
+      bounced(v.def.id, hit);
       // Lose the barrel offset once it has bounced: it's on its true path now.
       v.offset = Vector3.zero;
     } else {
@@ -448,8 +457,9 @@ function stepVisuals(dt: number): void {
     const settle = math.max(0, 1 - v.t / 0.12);
     const pos = v.pos.add(v.offset.mul(settle * settle));
     v.spin += dt * (v.def.splashRadius > 0 ? 9 : 25);
-    // Lobbed shots wobble end over end a little as they fly; small rounds tumble.
-    placeShot(v.part, CFrame.lookAt(pos, pos.add(v.vel)).mul(CFrame.Angles(math.sin(v.spin) * 0.35, 0, v.spin)));
+    // Lobbed shots wobble, the turnip spirals, the churn tumbles end over end; small rounds tumble.
+    placeShot(v.part, CFrame.lookAt(pos, pos.add(v.vel)).mul(shotPose(v.def.id, v.spin)));
+    shotTick(v.part, v.def.id, v.t, v.def.lifetime);
     if (!v.awake) {
       wakeShot(v.part);
       v.awake = true;
@@ -477,6 +487,9 @@ export function startWeapons(): void {
           ignore: player.Character, target: chasing, offset: Vector3.zero, spin: 0,
           shooterId: player.UserId, from: origin, params: flightParams(player.Character) };
         visuals.push(v);
+        // Brackets on the animal our turnip is chasing (plan 3.17).
+        const chased = chasing?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+        if (chased) v.unlock = lockMarker(chased, false);
         catchUp(v, lateBy(sent));
       } else launch(id, origin, dir, who, chasing, typeIs(shooter, 'number') ? shooter : 0, lateBy(sent));
     },
@@ -502,7 +515,8 @@ export function startWeapons(): void {
     weaponStatus.ammo.set(id, left);
     weaponStatus.reloading.set(id, reloading === true);
   });
-  remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown, damage: unknown, kind: unknown) => {
+  remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown, damage: unknown, kind: unknown, _ko: unknown, at: unknown, _dtype: unknown, weapon: unknown) => {
+    if (typeIs(damage, 'number') && damage > 0) hitFx(victim, kind, at, weapon);
     if (!typeIs(damage, 'number') || kind === 'heal') return;
     if (attacker === player.UserId && victim !== player.UserId) {
       weaponStatus.hitmarker = 0.25;
@@ -553,6 +567,7 @@ export function startWeapons(): void {
   RunService.RenderStepped.Connect((dt) => {
     const def = WEAPONS[weaponStatus.current];
     spinLoop.set(def.spinUp !== undefined ? weaponStatus.spin : 0, dt, 0.6 + weaponStatus.spin * 0.7);
+    spinGlow(def.spinUp !== undefined ? weaponStatus.spin : 0, def.id);
     // Spin-up weapons wind up while the trigger is held and wind down when it's let go.
     if (def.spinUp !== undefined) {
       const holding = triggerHeld && !pickerStatus.open;

@@ -20,6 +20,8 @@ interface Line {
   from: number;
   /** How much thinner it gets as it fades, 0 to 1. */
   thin: number;
+  /** A short streak sliding from `a` to `b` (travelling tracers), rather than a still line. */
+  run?: { a: Vector3; dir: Vector3; dist: number; speed: number; len: number };
 }
 
 export interface LineLook {
@@ -77,8 +79,24 @@ export function line(a: Vector3, b: Vector3, look: LineLook): void {
   l.life = math.max(look.life, 0.02);
   l.width = look.width;
   l.thin = look.thin ?? 0.7;
+  l.run = undefined;
   beam.Enabled = true;
   live.push(l);
+}
+
+/**
+ * A short bright streak, `len` studs long, that races from `a` to `b` at `speed` studs a second
+ * and fades as it arrives, like a real tracer round (plan 3.09) rather than a whole line blinking.
+ */
+export function travel(a: Vector3, b: Vector3, look: LineLook, speed: number, len: number): void {
+  const d = b.sub(a);
+  const dist = d.Magnitude;
+  if (dist < 0.5) return;
+  const dir = d.Unit;
+  const tail = a;
+  const head = a.add(dir.mul(math.min(len, dist)));
+  line(tail, head, { ...look, life: math.max(dist / speed + 0.03, 0.04), thin: look.thin ?? 0 });
+  live[live.size() - 1].run = { a, dir, dist, speed, len };
 }
 
 RunService.RenderStepped.Connect((dt) => {
@@ -90,6 +108,17 @@ RunService.RenderStepped.Connect((dt) => {
       l.beam.Enabled = false;
       live.remove(i);
       spare.push(l);
+      continue;
+    }
+    if (l.run) {
+      // Slide the streak along; it fades only over its last stretch.
+      const r = l.run;
+      const head = math.min(r.dist, l.t * r.speed + r.len);
+      const tail = math.max(0, head - r.len);
+      l.a0.WorldPosition = r.a.add(r.dir.mul(tail));
+      l.a1.WorldPosition = r.a.add(r.dir.mul(head));
+      const arrive = math.clamp((k - 0.7) / 0.3, 0, 1);
+      l.beam.Transparency = new NumberSequence(l.from + (1 - l.from) * arrive);
       continue;
     }
     const e = 1 - (1 - k) * (1 - k); // eases out, like the old Quad Out tween
