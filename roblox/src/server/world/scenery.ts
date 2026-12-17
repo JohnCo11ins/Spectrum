@@ -78,6 +78,8 @@ const RIM = 9;
 const RIMS = ['rimtree', 'rimpine', 'rimpoplar'];
 /** Bush shapes (art/props/hedges.py): round, low and spreading, upright. */
 const BUSHES = ['bush', 'bush2', 'bush3'];
+/** Pumpkin shapes (art/props/smallplants.py): round, tall, squat. */
+const PUMPKINS = ['pumpkin', 'pumpkin2', 'pumpkin3'];
 
 function plain(p: BasePart): BasePart {
   p.CanCollide = false;
@@ -254,7 +256,8 @@ function buildField(parent: Instance, plan: FarmPlan, f: Field, season: Season, 
         const art = artFit(m, corn ? 'cornrow' : 'wheatrow', cf, new Vector3(corn ? 1.3 : 1.8, tall, seg - 0.4), {
           wheat: season.wheat,
           corn: season.corn,
-          tassel: season.tassel,
+          // Corn's tassels, or wheat's ears (which take the wheat's own colour).
+          tassel: corn ? season.tassel : season.wheat,
           cob: season.snow ? season.corn : Color3.fromRGB(240, 205, 90),
         });
         if (art.size() > 0) {
@@ -333,7 +336,10 @@ function buildField(parent: Instance, plan: FarmPlan, f: Field, season: Season, 
     let leafy = false;
     for (let i = 0; i < segs; i++) {
       const at0 = new CFrame(a).mul(yawCf).mul(new CFrame(0, 0.35, -len / 2 + (i + 0.5) * (len / segs)));
-      if (artFit(m, 'vine', at0, new Vector3(1.4, 1.2, len / segs), { vine: season.snow ? SNOW : Color3.fromRGB(80, 125, 52) }).size() > 0) leafy = true;
+      const vineArt = artFit(m, 'vine', at0, new Vector3(1.4, 1.2, len / segs), { vine: season.snow ? SNOW : Color3.fromRGB(80, 125, 52), petals: Color3.fromRGB(250, 200, 50) });
+      if (vineArt.size() > 0) leafy = true;
+      // No flowers on the vines in autumn or winter.
+      if (season === SEASONS.autumn || season.snow) for (const a of vineArt) if (a.Name === 'petals') a.Destroy();
     }
     if (leafy) vine.Destroy();
     for (let lz = -f.d / 2 + 3; lz < f.d / 2 - 2; lz += 4.5) {
@@ -349,7 +355,8 @@ function buildField(parent: Instance, plan: FarmPlan, f: Field, season: Season, 
       breakable(p, 'pumpkin');
       p.Parent = m;
       // A ribbed pumpkin model welded to the ball, so it breaks with it.
-      if (weldArt(p, 'pumpkin', size / 2.2)) {
+      // Three shapes (round, tall, squat), picked by where it sits.
+      if (weldArt(p, PUMPKINS[math.floor(math.abs(lx * 3 + lz * 7)) % PUMPKINS.size()], size / 2.2, { vine: Color3.fromRGB(110, 140, 70) })) {
         p.Transparency = 1;
         continue;
       }
