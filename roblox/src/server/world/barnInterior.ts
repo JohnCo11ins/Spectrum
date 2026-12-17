@@ -2,6 +2,7 @@ import { CollectionService } from '@rbxts/services';
 import { HOME_BARN } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
 import { Builder, C, UP } from './builder';
+import { hideShell, placeArt } from './dress';
 
 /**
  * The inside of a team's home barn in the egg mode: the first thing a team sees when a round
@@ -11,6 +12,11 @@ import { Builder, C, UP } from './builder';
  * bands, and the egg's gold pedestal with a straw nest. Team banners on the side walls, a woven
  * runner from the doors, barrels by the doors. Same frame as homeBarn (props.ts): origin at the
  * egg on the floor, doors at the front (-Z).
+ *
+ * Map objects plan, phase 1: ready-made models (art/props/barninterior.py) now show the bales,
+ * barrels, stage, lanterns, chandelier, banners, tack walls and feed bin. The plain parts below
+ * stay as their invisible collisions (or go, where nothing collides with them), and are what
+ * shows if the models aren't in the library yet.
  */
 
 const HAY = Color3.fromRGB(224, 188, 102);
@@ -61,6 +67,11 @@ function bale(b: Builder, at: CFrame, seed: number): void {
   const centre = at.mul(new CFrame(0, H / 2, 0));
   const body = b.part(new Vector3(L, H, D), centre, HAY.Lerp(HAY_DARK, 0.1 + jitter(seed) * 0.4), Enum.Material.Fabric);
   CollectionService.AddTag(body, 'Hay');
+  // The ready-made bale (turned end for end on odd seeds so the stack doesn't repeat).
+  if (placeArt(b.model, 'bale', b.origin.mul(centre).mul(CFrame.Angles(0, seed % 2 === 0 ? 0 : math.pi, 0)))) {
+    hideShell([body]);
+    return;
+  }
   // The cut ends: rougher and a shade darker.
   for (const side of [-1, 1])
     soft(b.part(new Vector3(0.14, H - 0.2, D - 0.2), centre.mul(new CFrame((side * L) / 2, 0, 0)), HAY_DARK.Lerp(HAY, jitter(seed + side) * 0.4), Enum.Material.Grass));
@@ -90,9 +101,17 @@ function baleStack(b: Builder, x: number, z0: number, n: number, rows: number, s
   }
 }
 
-/** A lantern: iron cap and base, warm glass, hanging from a chain at `top`. */
-function lantern(b: Builder, x: number, top: number, z: number, drop: number): void {
+/**
+ * A lantern: iron cap and base, warm glass, hanging from a chain at `top`. `framed` is set where
+ * a ready-made model already draws the lantern's ironwork (the stage's posts): only the glass
+ * and the flame are made here.
+ */
+function lantern(b: Builder, x: number, top: number, z: number, drop: number, framed = false): void {
   const y = top - drop;
+  if (framed || placeArt(b.model, 'hanglantern', b.origin.mul(new CFrame(x, y, z)))) {
+    lanternGlow(b, x, y, z);
+    return;
+  }
   soft(b.part(new Vector3(0.15, drop - 1.2, 0.15), new CFrame(x, top - (drop - 1.2) / 2, z), IRON, Enum.Material.Metal));
   soft(b.part(new Vector3(1.2, 0.25, 1.2), new CFrame(x, y + 0.95, z), IRON, Enum.Material.Metal));
   soft(b.part(new Vector3(0.5, 0.35, 0.5), new CFrame(x, y + 1.2, z), IRON, Enum.Material.Metal));
@@ -107,6 +126,14 @@ function lantern(b: Builder, x: number, top: number, z: number, drop: number): v
   glow(flame, 22, 0.3);
 }
 
+/** A lantern's smoked glass and flame, inside a ready-made cage. */
+function lanternGlow(b: Builder, x: number, y: number, z: number): void {
+  const glass = soft(b.part(new Vector3(1.05, 1.5, 1.05), new CFrame(x, y, z), Color3.fromRGB(196, 140, 70), Enum.Material.Glass));
+  glass.Transparency = 0.55;
+  const flame = soft(b.part(new Vector3(0.22, 0.45, 0.22), new CFrame(x, y - 0.25, z), GLOW, Enum.Material.Neon));
+  glow(flame, 22, 0.3);
+}
+
 /** A ring of short blocks: a hoop that is only an edge, not a disc. */
 function hoop(b: Builder, y: number, r: number, n: number, size: Vector3, color: Color3, material: Enum.Material): void {
   for (let i = 0; i < n; i++) {
@@ -118,7 +145,12 @@ function hoop(b: Builder, y: number, r: number, n: number, size: Vector3, color:
 /** A barrel: oak staves, iron hoops and a darker lid. */
 function barrel(b: Builder, x: number, z: number): void {
   const h = 3.4;
-  b.part(new Vector3(h, 2.6, 2.6), new CFrame(x, FLOOR + h / 2, z).mul(UP), OAK, Enum.Material.WoodPlanks, 'Cylinder');
+  const body = b.part(new Vector3(h, 2.6, 2.6), new CFrame(x, FLOOR + h / 2, z).mul(UP), OAK, Enum.Material.WoodPlanks, 'Cylinder');
+  // The farm's barrel model (made 4 long, r 1.5, along X like this part), stood up the same way.
+  if (placeArt(b.model, 'barrel', body.CFrame.mul(CFrame.Angles(jitter(x + z) * 6.28, 0, 0)), undefined, 0.86)) {
+    hideShell([body]);
+    return;
+  }
   // Hoops: slightly wider discs set inside, so only their edge shows round the side.
   for (const y of [0.5, h / 2, h - 0.5])
     soft(b.part(new Vector3(0.28, 2.7, 2.7), new CFrame(x, FLOOR + y, z).mul(UP), IRON, Enum.Material.Metal, 'Cylinder'));
@@ -131,6 +163,8 @@ function banner(b: Builder, side: number, z: number, col: Color3): void {
   const top = 23;
   const w = 5.4;
   const h = 11;
+  // The ready-made banner hangs in folds with a crest and fringe, its face into the barn.
+  if (placeArt(b.model, 'barnbanner', b.origin.mul(new CFrame(x, top, z)).mul(CFrame.Angles(0, (side * math.pi) / 2, 0)), { teamcloth: col })) return;
   soft(b.part(new Vector3(w + 1.4, 0.35, 0.35), new CFrame(x, top, z).mul(CFrame.Angles(0, math.pi / 2, 0)), BRASS, Enum.Material.Metal));
   for (const e of [-1, 1]) soft(b.part(new Vector3(0.6, 0.6, 0.6), new CFrame(x, top, z + e * (w / 2 + 0.7)), BRASS, Enum.Material.Metal, 'Ball'));
   const turn = CFrame.Angles(0, math.pi / 2, 0);
@@ -149,6 +183,21 @@ function banner(b: Builder, side: number, z: number, col: Color3): void {
 function stage(b: Builder, col: Color3): void {
   const top = FLOOR + HOME_BARN.stage - 0.2; // the stage's walking surface (3.2 over the origin)
   const mid = FLOOR + 1.2; // the lower tier's top
+  const first = b.model.GetChildren().size();
+  // The ready-made stage (tiers, skirt, inlay, steps, pedestal, nest, lantern posts) goes on
+  // after these parts; then the parts are hidden, apart from the egg's lit dish.
+  const art = placeArt(b.model, 'eggstage', b.origin, { teamcloth: col });
+  if (art) {
+    // The steps at the front, so you can walk up instead of hopping.
+    for (const [w, y0, y1, z] of [
+      [7, FLOOR, FLOOR + 0.6, -11.62],
+      [5.2, mid, mid + 0.8, -9.62],
+    ] as const) {
+      const step = b.part(new Vector3(w, y1 - y0, 1.5), new CFrame(0, (y0 + y1) / 2, z), OAK, Enum.Material.WoodPlanks);
+      step.Transparency = 1;
+      step.CastShadow = false;
+    }
+  }
   // Lower tier: dark oak, a brass band round its edge.
   b.part(new Vector3(mid - FLOOR, 22, 22), new CFrame(0, (mid + FLOOR) / 2, 0).mul(UP), OAK_DARK, Enum.Material.WoodPlanks, 'Cylinder');
   soft(b.part(new Vector3(0.3, 22.3, 22.3), new CFrame(0, mid - 0.2, 0).mul(UP), BRASS, Enum.Material.Metal, 'Cylinder'));
@@ -193,16 +242,46 @@ function stage(b: Builder, col: Color3): void {
     const a = math.pi / 4 + (i * math.pi) / 2;
     const x = math.cos(a) * 10.1;
     const z = math.sin(a) * 10.1;
+    if (art) {
+      lantern(b, x, mid + 6.4, z, 1.5, true);
+      continue;
+    }
     soft(b.part(new Vector3(0.35, 4.6, 0.35), new CFrame(x, mid + 2.3, z), IRON, Enum.Material.Metal), true);
     soft(b.part(new Vector3(0.8, 0.3, 0.8), new CFrame(x, mid + 0.15, z), IRON, Enum.Material.Metal));
     lantern(b, x, mid + 6.4, z, 1.5);
   }
+  if (!art) return;
+  const kit: BasePart[] = [];
+  b.model.GetChildren().forEach((c, i) => {
+    if (i < first || c === art || !c.IsA('BasePart') || c.Transparency === 1) return;
+    if (c.Material === Enum.Material.Glass || c.Material === Enum.Material.Neon) return; // the lanterns' glow
+    if (CollectionService.HasTag(c, 'EggBase')) {
+      // The dish keeps its tag and light (the egg's spot); the model draws it.
+      c.Transparency = 1;
+      c.CastShadow = false;
+      return;
+    }
+    kit.push(c);
+  });
+  hideShell(kit);
 }
 
 /** A wagon-wheel chandelier hung from the ridge beam over the stage, with candles. */
 function chandelier(b: Builder): void {
   const y = 17;
   const ridge = HOME_BARN.wall - 1.6;
+  if (placeArt(b.model, 'chandelier', b.origin.mul(new CFrame(0, y, 0)))) {
+    // The model's candles stand where these flames burn; a hidden hub carries the light.
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * math.pi * 2;
+      const flame = soft(b.part(new Vector3(0.2, 0.36, 0.2), new CFrame(math.cos(a) * 4, y + 1.45, math.sin(a) * 4), GLOW, Enum.Material.Neon));
+      flame.Transparency = 0.1;
+    }
+    const hub = soft(b.part(new Vector3(1, 1, 1), new CFrame(0, y, 0), IRON, Enum.Material.Metal));
+    hub.Transparency = 1;
+    glow(hub, 32, 0.5);
+    return;
+  }
   soft(b.part(new Vector3(0.22, ridge - y - 0.6, 0.22), new CFrame(0, (ridge + y) / 2 + 0.3, 0), IRON, Enum.Material.Metal));
   for (const a of [0, math.pi / 2, math.pi, (3 * math.pi) / 2])
     soft(b.part(new Vector3(0.1, 4.6, 0.1), new CFrame(math.cos(a) * 1.8, y + 2.3, math.sin(a) * 1.8).mul(CFrame.Angles(math.sin(a) * 0.62, 0, -math.cos(a) * 0.62)), IRON, Enum.Material.Metal));
@@ -298,7 +377,24 @@ export function barnInterior(b: Builder, team: number): void {
   for (const z of [front + 10, front + 40, front + 55]) for (const x of [-14, 14]) lantern(b, x, h - 1.6, z, 7);
   chandelier(b);
   stage(b, col);
+  backWall(b);
   sunlight(b);
+}
+
+/**
+ * The back wall behind the stage (phase 1.07): two peg rails hung with rope, horseshoes, a
+ * bucket and a bridle, tools leaning below, and a feed bin between them with sacks by it. The
+ * bin is solid (cover); the rest is looks. Nothing here if the models aren't in the library.
+ */
+function backWall(b: Builder): void {
+  const wall = HOME_BARN.back - 0.3; // the panelling's face
+  for (const x of [-13, 13]) placeArt(b.model, 'tackwall', b.origin.mul(new CFrame(x, FLOOR + 5, wall - 0.3)));
+  const z = wall - 2.3;
+  if (placeArt(b.model, 'feedbin', b.origin.mul(new CFrame(0, FLOOR, z)))) {
+    const bin = b.part(new Vector3(5.2, 2.7, 2.8), new CFrame(0, FLOOR + 1.35, z), OAK, Enum.Material.WoodPlanks);
+    bin.Transparency = 1;
+    bin.CastShadow = false;
+  }
 }
 
 /**
