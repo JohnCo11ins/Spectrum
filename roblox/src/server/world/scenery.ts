@@ -392,7 +392,11 @@ function buildBorder(parent: Instance, plan: FarmPlan, x1: number, z1: number, x
     } else {
       // Dry stone: two courses of slightly jumbled stones, under a stone wall model.
       const wallCf = new CFrame(x, g + 1.25, z).mul(CFrame.Angles(0, yaw, 0));
-      const stones = artFit(m, 'stonewall', wallCf, new Vector3(2.8, 3.1, len / n + 0.4)).size() > 0;
+      const stones =
+        artFit(m, 'stonewall', wallCf, new Vector3(2.8, 3.1, len / n + 0.4), {
+          rock: Color3.fromRGB(214 - k * 6, 208 - k * 6, 196 - k * 5),
+          moss: season.snow ? SNOW : season.hedge,
+        }).size() > 0;
       for (let c = 0; c < 2; c++) {
         const p = new Instance('Part');
         p.Size = new Vector3(2.8 - c * 0.5, 1.6, len / n + 0.4 - c * 0.3);
@@ -404,7 +408,8 @@ function buildBorder(parent: Instance, plan: FarmPlan, x1: number, z1: number, x
         if (stones) p.Transparency = 1;
         p.Parent = m;
       }
-      if (season.snow) {
+      // The stone model has its own snow (its moss turns white); the slab is only for the blocks.
+      if (season.snow && !stones) {
         const cap = new Instance('Part');
         cap.Size = new Vector3(2.4, 0.4, len / n + 0.4);
         cap.CFrame = new CFrame(x, g + 2.9, z).mul(CFrame.Angles(0, yaw, 0));
@@ -416,6 +421,11 @@ function buildBorder(parent: Instance, plan: FarmPlan, x1: number, z1: number, x
     }
   }
 }
+
+/** The rock shapes in the props library (art/props/rocks.py). */
+const BOULDERS = ['boulder', 'boulder2', 'boulder3', 'boulder4'];
+const PEBBLES = ['pebbles', 'pebbles2', 'pebbles3'];
+const SHORE = ['shorestones', 'shorestones2', 'shorestones3'];
 
 function buildRock(parent: Instance, plan: FarmPlan, x: number, z: number, size: number, yaw: number, season: Season): void {
   const g = heightAt(plan, x, z);
@@ -434,9 +444,11 @@ function buildRock(parent: Instance, plan: FarmPlan, x: number, z: number, size:
     p.Parent = parent;
     // The chiselled, mossy boulder, stretched over the block; the block stays as its collision.
     const stone = Color3.fromRGB(205 - i * 10, 200 - i * 10, 190 - i * 8);
-    if (artFit(parent, i % 2 === 0 ? 'boulder' : 'boulder2', p.CFrame, p.Size.mul(1.08), { rock: stone, moss: season.snow ? SNOW : season.hedge }).size() > 0) {
+    // Four shapes (rounded, bedded, split, slab), picked by where the rock stands so a cluster mixes them.
+    const kind = BOULDERS[(i + math.floor(math.abs(x * 0.37 + z * 0.61))) % BOULDERS.size()];
+    if (artFit(parent, kind, p.CFrame, p.Size.mul(1.08), { rock: stone, moss: season.snow ? SNOW : season.hedge }).size() > 0) {
       p.Transparency = 1;
-      if (i === 0) placeArt(parent, 'pebbles', new CFrame(x, g, z).mul(CFrame.Angles(0, yaw * 2, 0)), { rock: stone }, base / 5);
+      if (i === 0) placeArt(parent, PEBBLES[math.floor(math.abs(x + z)) % PEBBLES.size()], new CFrame(x, g, z).mul(CFrame.Angles(0, yaw * 2, 0)), { rock: stone }, base / 5);
       continue;
     }
     if (season.snow && i === 0) {
@@ -550,7 +562,7 @@ function buildPond(parent: Instance, plan: FarmPlan, season: Season): void {
     const x = pond.x + math.cos(a) * r;
     const z = pond.z + math.sin(a) * r;
     const y = level - 0.5;
-    placeArt(m, 'shorestones', CFrame.lookAt(new Vector3(x, y, z), new Vector3(pond.x, y, pond.z)), {
+    placeArt(m, SHORE[i % SHORE.size()], CFrame.lookAt(new Vector3(x, y, z), new Vector3(pond.x, y, pond.z)), {
       rock: Color3.fromRGB(190, 182, 168),
       moss: season.snow ? SNOW : season.hedge.Lerp(Color3.fromRGB(120, 120, 100), 0.45),
     }, 1.5);
@@ -843,7 +855,7 @@ function buildPathStones(parent: Instance, plan: FarmPlan): void {
       const z = s.z + rng.range(-2, 2);
       if (waterLevel(plan, x, z) !== undefined) return;
       for (const q of plan.props) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 12 * 12) return;
-      if (placeArt(m, 'pebbles', new CFrame(x, heightAt(plan, x, z) - 0.05, z).mul(CFrame.Angles(0, rng.range(0, 6.28), 0)), { rock: Color3.fromRGB(196, 186, 170) }, rng.range(0.6, 1))) made++;
+      if (placeArt(m, PEBBLES[rng.int(0, PEBBLES.size() - 1)], new CFrame(x, heightAt(plan, x, z) - 0.05, z).mul(CFrame.Angles(0, rng.range(0, 6.28), 0)), { rock: Color3.fromRGB(196, 186, 170) }, rng.range(0.6, 1))) made++;
     });
 }
 

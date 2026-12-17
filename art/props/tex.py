@@ -557,19 +557,57 @@ def wheatcard(name, seed=251):
     write_png(os.path.join(OUT, f'{name}_rough.png'), np.full((N, N, 3), 0.85))
     print('wrote', name)
 
+def voronoi(cells, seed, warp=0.0, wseed=0):
+    """Tileable Worley noise: (F1, F2 - F1) in units of a cell, `cells` jittered points across.
+    `warp` pushes the lookup around with value noise so cell edges come out ragged, not ruled."""
+    r = np.random.default_rng(seed)
+    pts = r.random((cells, cells, 2))
+    v = np.arange(N) * cells / N
+    gy, gx = np.meshgrid(v, v, indexing='ij')
+    if warp:
+        gx = gx + (noise(cells * 3, wseed, 3) - 0.5) * warp
+        gy = gy + (noise(cells * 3, wseed + 1, 3) - 0.5) * warp
+    iy = np.floor(gy).astype(int); ix = np.floor(gx).astype(int)
+    f1 = np.full((N, N), 9.0); f2 = np.full((N, N), 9.0)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            cy = iy + dy; cx = ix + dx
+            p = pts[cy % cells, cx % cells]
+            d = np.hypot(cx + p[..., 0] - gx, cy + p[..., 1] - gy)
+            f2 = np.where(d < f1, f1, np.minimum(f2, d))
+            f1 = np.minimum(f1, d)
+    return f1, f2 - f1
+
 def rock(name, base, seed=261):
-    """Stylised boulder stone: broad soft tone patches, faint strata, a web of dark cracks with
-    light lips, and lichen spots. Neutral grey so the game can warm or cool it."""
+    """Stylised boulder stone (map objects plan 3.05): broad soft tone patches, angular cracks
+    along broken cell edges (some wide, many hairline) with a soft shadow round them and a
+    weathered light lip, small round pits, and lichen in two colours (sage crusts and a few
+    rusty-orange spots) that keeps out of the cracks. Neutral grey so the game can warm or cool it."""
     tone = noise(4, seed, 3)
-    strata = stretched(3, 26, seed + 1, 3)
-    cells = noise(10, seed + 2, 1)
-    crack = np.clip(1 - np.abs(blur(cells, 2) - 0.5) * 22, 0, 1) * (noise(6, seed + 3, 2) > 0.45)
-    h = 0.5 + 0.25 * (tone - 0.5) + 0.12 * (strata - 0.5) - 0.5 * crack
-    c = base * (0.82 + 0.35 * (tone - 0.5) + 0.12 * (strata - 0.5))[..., None]
-    c = lerp(c, base * 0.35, crack * 0.8)
-    lichen = (noise(22, seed + 4, 3) > 0.74)
-    c = lerp(c, rgb('a6a874'), lichen * 0.35)
-    save(name, c, normal_from_height(blur(h, 1), 5.0), 0.9 - 0.05 * tone)
+    _, e1 = voronoi(5, seed + 2, warp=0.5, wseed=seed + 20)
+    _, e2 = voronoi(11, seed + 3, warp=0.35, wseed=seed + 21)
+    big = np.clip(1 - e1 / 0.05, 0, 1) * (noise(5, seed + 4, 2) > 0.46)
+    hair = np.clip(1 - e2 / 0.025, 0, 1) * (noise(7, seed + 5, 2) > 0.66)
+    cracks = np.maximum(big, hair * 0.75)
+    halo = np.clip(blur(cracks, 7) * 2.4, 0, 1)
+    f1, _ = voronoi(46, seed + 6)
+    pits = np.clip(1 - f1 / 0.16, 0, 1) * (noise(46, seed + 7, 1) > 0.72)
+    facets = noise(9, seed + 8, 1)
+    h = 0.5 + 0.25 * (tone - 0.5) + 0.1 * (facets - 0.5) - 0.65 * cracks - 0.2 * pits
+    c = base * (0.86 + 0.48 * (tone - 0.5) + 0.12 * (facets - 0.5))[..., None]
+    c = lerp(c, base * 0.66, halo * 0.5)
+    c = lerp(c, base * 0.22, cracks * 0.92)
+    c = lerp(c, base * 0.55, pits * 0.6)
+    lip = np.clip(np.roll(cracks, 3, axis=0) - cracks, 0, 1)
+    c = lerp(c, base * 1.22, lip * 0.4)
+    open_ = 1 - halo
+    sage = np.clip((noise(10, seed + 9, 4) - 0.58) * 7, 0, 1) * open_
+    c = lerp(c, rgb('a2a86e'), sage * 0.72)
+    fleck = np.clip(1 - voronoi(80, seed + 10)[0] / 0.25, 0, 1)
+    c = lerp(c, rgb('cdd0a6'), fleck * sage * 0.55)
+    rust = np.clip(1 - voronoi(34, seed + 11)[0] / 0.22, 0, 1) * (noise(6, seed + 12, 2) > 0.74) * open_
+    c = lerp(c, rgb('c98a4b'), rust * 0.6)
+    save(name, np.clip(c, 0, 1), normal_from_height(blur(h, 1), 6.5), 0.92 - 0.06 * tone + 0.05 * cracks)
 
 def _alpha_save(name, c, a, h, rough=0.7):
     os.makedirs(OUT, exist_ok=True)
