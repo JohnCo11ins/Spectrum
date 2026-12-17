@@ -168,5 +168,16 @@ def roof_uv(p, n):
     if y < 13.5 and z < -HD:  # porch roof: rows along X, V down to the eave
         return (x / 12.0, (-HD - z) / 12.0)
     return (x / 12.0, math.hypot(abs(z), RIDGE + TH - y) / 12.0)
+# ---- wear (map objects plan 8.03): moss at the foot, chipped paint, rust under the gutters
+import wear, random as _r
+wear.moss_rect(0, 0, HW, HD, 34, 801, gaps=((-3.5, 3.5, -1), (-3.5, 3.5, 1)))
+_rnd = _r.Random(802)
+pts = []
+for side in (-1, 1):
+    pts += wear.scatter_face(_rnd, 9, -HW + 1.5, HW - 1.5, 2.0, H2 - 2.0, side * (HD + 0.02), 'x', side)
+    pts += wear.scatter_face(_rnd, 6, -HD + 1.5, HD - 1.5, 2.0, H2 - 2.0, side * (HW + 0.02), 'z', side)
+wear.chips(pts, 803)
+wear.rust_runs([(x, H2 - 0.4, side * (HD + 0.02), 0, side) for side in (-1, 1) for x in (-HW + 2, -4, 6, HW - 3)], 804)
+
 kit.export('farmhouse', OUT, roof_uv={'shingle_wood': roof_uv,
            'grime': lambda p, n: ((p[0] + p[2]) / 12.0, 1 - (p[1] - 1.0) / 2.4)})

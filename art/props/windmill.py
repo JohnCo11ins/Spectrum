@@ -153,6 +153,19 @@ while y < LH:
     y += 1.6
 box((1.5, 0.25, 1.5), (0, DECK_Y + 3, r4 + 0.55), 'iron', bevel=0.05)
 
+# ---- wear (map objects plan 8.03): moss at the foot, chipped paint up the clapboard tiers
+import wear, random as _r
+wear.moss_circle(radius(0) + 0.5, 26, 821, gap=(-math.pi / 2, 0.45))
+_rnd = _r.Random(822)
+pts = []
+for i in range(1, 5):
+    for k in range(7):
+        a = _rnd.uniform(0, math.pi * 2)
+        y = _rnd.uniform(i * TIER + 1.0, (i + 1) * TIER - 1.0)
+        r = radius(i) * (1 - 0.035 * (y - i * TIER) / TIER) + 0.03
+        pts.append((math.cos(a) * r, y, math.sin(a) * r, math.cos(a), math.sin(a), _rnd.uniform(0.3, 0.6)))
+wear.chips(pts, 823)
+
 kit.export('windmill', OUT, roof_uv={
     'fieldstone': wrap_uv(8.0, 8.0, 6.5), 'clapboard_white': wrap_uv(8.0, 8.0, 5.0),
     'timber_dark': wrap_uv(6.0, 6.0, 5.0) if False else None,

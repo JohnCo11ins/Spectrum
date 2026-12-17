@@ -851,7 +851,8 @@ export function planFarm(seed: number, opts: FarmOptions = {}): FarmPlan {
       }
       const ax = x - math.sin(yaw) * 55;
       const az = z - math.cos(yaw) * 55;
-      if (featureGap(plan, ax, az) > 14) {
+      // Clear of the barns too, or the arch can stand right against a barn wall (map objects 8).
+      if (featureGap(plan, ax, az) > 14 && far(taken, ax, az, 48)) {
         plan.props.push({ kind: 'arch', x: ax, z: az, yaw, scale: 1 });
         // Level under the sign, so both posts stand on the ground rather than one sunk in it.
         level(plan, ax, az, 12);

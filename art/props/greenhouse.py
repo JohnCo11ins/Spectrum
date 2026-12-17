@@ -115,4 +115,12 @@ for side in (-1, 1):
         box((3.6, 0.35, 0.4), (bx, 3.25, zz), 'timber_dark', bevel=0.06)
         box((3.2, 0.25, 0.3), (bx, 1.4, zz), 'timber_dark', bevel=0.05)
 
+# ---- wear (map objects plan 8.03): moss round the base and along the curbs, rust runs
+import wear
+wear.moss_rect(0, 0, HW + 0.5, HD + 0.5, 30, 831, gaps=((-3.5, 3.5, -1),))
+for k, z in enumerate((-HD + 3, -6, 2, 9, HD - 3)):
+    for side in (-1, 1):
+        wear._blob(side * HW, KNEE + 0.35, z + k * 0.3, 0.45, 'moss', flat=0.4)
+wear.rust_runs([(side * (HW + 0.4), KNEE - 0.1, z, side, 0) for side in (-1, 1) for z in (-HD + 4, 0, HD - 4)], 832, length=(0.8, 1.6))
+
 kit.export('greenhouse', OUT)

@@ -213,5 +213,16 @@ def plate_uv(p, n):
     x, y, z = p
     return (x / 6.0, z / 6.0) if abs(n[1]) > 0.5 else kit._project_uv(p, n, 'plate')
 
+# ---- wear (map objects plan 8.03): moss round the plinth, rust bleeding from the seams
+import wear, random as _r
+wear.moss_circle(R + 1.4, 30, 811)
+_rnd = _r.Random(812)
+runs = []
+for k in range(16):
+    a = _rnd.uniform(0, math.pi * 2)
+    y = _rnd.choice((H - 0.8, H * 0.66, H * 0.4))
+    runs.append((math.cos(a) * (R + 0.02), y, math.sin(a) * (R + 0.02), math.cos(a), math.sin(a)))
+wear.rust_runs(runs, 813, length=(2.0, 6.0))
+
 kit.export('silo', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out'),
            roof_uv={'galv': galv_uv, 'sheet_steel': steel_uv, 'rust': rust_uv, 'grime': grime_uv, 'plate': plate_uv})

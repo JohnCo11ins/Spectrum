@@ -58,6 +58,20 @@ function piece(model: Model, size: Vector3, cf: CFrame, color: Color3, material:
   return p;
 }
 
+/**
+ * Up onto a low pad or platform a loot spot sits on (a coop's egg pad, a step), so the sack
+ * or crate rests on it rather than sunk into it. Only a short lift: nothing lands on a roof.
+ */
+function onTop(at: Vector3): Vector3 {
+  const farm = Workspace.FindFirstChild('Farm');
+  if (!farm) return at;
+  const params = new RaycastParams();
+  params.FilterType = Enum.RaycastFilterType.Include;
+  params.FilterDescendantsInstances = [farm];
+  const hit = Workspace.Raycast(at.add(new Vector3(0, 4, 0)), new Vector3(0, -8, 0), params);
+  return hit && hit.Position.Y > at.Y ? new Vector3(at.X, hit.Position.Y, at.Z) : at;
+}
+
 function tierColor(tier: number): Color3 {
   const [r, g, b] = TIER_RGB[tier];
   return Color3.fromRGB(r, g, b);
@@ -149,7 +163,7 @@ export class Loot {
     this.folder.Name = 'Loot';
     this.folder.Parent = Workspace;
     for (const spot of plan.loot) {
-      const at = new Vector3(spot.x, heightAt(plan, spot.x, spot.z), spot.z);
+      const at = onTop(new Vector3(spot.x, heightAt(plan, spot.x, spot.z), spot.z));
       this.place(rollLoot(rng), at);
     }
   }

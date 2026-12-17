@@ -140,6 +140,8 @@ export function buildProps(plan: FarmPlan): Folder {
   Workspace.FindFirstChild('Farm')?.Destroy();
   clearBaseplate();
   const season = seasonOf(plan);
+  // The weathering moss at the foot of the big buildings (map objects 8.03): green, or snowed over.
+  const moss = season.snow ? Color3.fromRGB(236, 240, 244) : K.moss;
   const folder = new Instance('Folder');
   folder.Name = 'Farm';
   // In the world from the start, so the farm streams to players piece by piece as it is built.
@@ -174,11 +176,11 @@ export function buildProps(plan: FarmPlan): Folder {
     if (p.kind === 'barn') {
       const size = p.scale < 0.98 ? 0 : p.scale < 1.1 ? 1 : 2;
       barn(new Builder(model, b.origin, 1), size, index);
-      dress(model, `barn${size}`, b.origin);
+      dress(model, `barn${size}`, b.origin, 1, { moss });
       farLod(model);
     } else if (p.kind === 'silo') {
       silo(b, index);
-      dress(model, 'silo', b.origin, b.s);
+      dress(model, 'silo', b.origin, b.s, { moss });
       farLod(model);
     } else if (p.kind === 'coop') {
       coop(b, coopTeam);
@@ -197,7 +199,7 @@ export function buildProps(plan: FarmPlan): Folder {
       }
     } else if (p.kind === 'windmill') {
       windmill(b);
-      dress(model, 'windmill', b.origin, b.s);
+      dress(model, 'windmill', b.origin, b.s, { moss });
       farLod(model);
     } else if (p.kind === 'tree') tree(b, p.variant ?? TREE.apple, index, season);
     else if (p.kind === 'fence') {
@@ -218,11 +220,11 @@ export function buildProps(plan: FarmPlan): Folder {
     }
     else if (p.kind === 'farmhouse') {
       farmhouse(new Builder(model, b.origin, 1), plan.seed);
-      dress(model, 'farmhouse', b.origin, 1, { walls: farmhouseWall(plan.seed), paint: SHUTTER_BLUE });
+      dress(model, 'farmhouse', b.origin, 1, { walls: farmhouseWall(plan.seed), paint: SHUTTER_BLUE, moss });
       farLod(model);
     } else if (p.kind === 'greenhouse') {
       greenhouse(new Builder(model, b.origin, 1));
-      dress(model, 'greenhouse', b.origin);
+      dress(model, 'greenhouse', b.origin, 1, { moss });
     }
     else if (p.kind === 'scarecrow') {
       // Scarecrows stand in the crop, on the ground where they are rather than the lowest corner.
