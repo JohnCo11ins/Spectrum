@@ -42,10 +42,46 @@ def ball(r, at, mat, sx=1.0, sy=1.0, sz=1.0, segs=16):
     smooth(o)
     return o
 
-def tufts(x, y, z, dirx, n=5):
-    for k in range(n):
-        a = random.uniform(-0.6, 0.6)
-        box((0.7, 0.08, 0.12), (x + dirx * 0.3, y + random.uniform(-0.2, 0.2), z + random.uniform(-0.2, 0.2)), 'straw', rot=(random.uniform(-1, 1), 0, a))
+def tufts(x, y, z, dirx, n=5, down=False):
+    """Straw bursting out of a cuff: thin stalks fanned out from the opening."""
+    for k in range(n * 2):
+        a = random.uniform(-0.7, 0.7)
+        L = random.uniform(0.5, 1.0)
+        if down:
+            box((0.05, L, 0.05), (x + random.uniform(-0.35, 0.35), y - L * 0.4, z + random.uniform(-0.35, 0.35)), 'straw', rot=(random.uniform(-0.5, 0.5), 0, random.uniform(-0.5, 0.5)), bevel=0)
+        else:
+            box((L, 0.05, 0.06), (x + dirx * L * 0.4, y + random.uniform(-0.3, 0.3), z + random.uniform(-0.3, 0.3)), 'straw', rot=(random.uniform(-1, 1), random.uniform(-0.5, 0.5), a), bevel=0)
+
+def tube(x0, x1, r0, r1, at, mat, lumps=0.08, axis='X', seed=0):
+    """A stuffed sleeve or trouser leg: a round tube that bulges and creases like cloth."""
+    rnd = random.Random(seed)
+    ph = rnd.uniform(0, 6)
+    L = abs(x1 - x0)
+    o = cylinder(1.0, L, (0, 0, 0), mat, axis='X', verts=14, bevel=0.0)
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    long = [e for e in bm.edges if abs((e.verts[0].co - e.verts[1].co).normalized().x) > 0.99]
+    bmesh.ops.subdivide_edges(bm, edges=long, cuts=6, use_grid_fill=False)
+    bm.to_mesh(o.data); bm.free()
+    def f(x, y, z):
+        u = x / L + 0.5
+        r = (r0 + (r1 - r0) * u) * (1 + 0.14 * math.sin(math.pi * u) + lumps * math.sin(u * 9 + ph) + 0.07 * math.sin(math.atan2(z, y) * 3 + u * 5))
+        X, Y, Z = x0 + u * (x1 - x0), y * r, z * r
+        if axis == 'Y':
+            return (at[0] + Y, at[1] + X, at[2] + Z)
+        return (at[0] + X, at[1] + Y, at[2] + Z)
+    deform([o], f)
+    smooth(o)
+    return o
+
+def patch(cx, cy, cz, w, h, mat, rot=0.0):
+    """A sewn-on patch with big cross stitches round it."""
+    box((w, h, 0.05), (cx, cy, cz), mat, rot=(0, 0, rot), bevel=0.015)
+    for k in range(4):
+        u = (k + 0.5) / 4 - 0.5
+        for (px, py) in ((u * w, h / 2), (u * w, -h / 2), (w / 2, u * h), (-w / 2, u * h)):
+            c, s_ = math.cos(rot), math.sin(rot)
+            box((0.14, 0.03, 0.03), (cx + px * c - py * s_, cy + px * s_ + py * c, cz - 0.04), 'canvas', rot=(0, 0, rot + 0.8), bevel=0)
 
 def build(pose):
     random.seed(101 + pose)
@@ -56,16 +92,17 @@ def build(pose):
         cylinder(0.25, 9, (0, 4.5, 0), 'timber_dark', verts=8, bevel=0.04)
         box((6.6, 0.4, 0.4), (0, 8.1, -0.15), 'timber_dark', bevel=0.06)            # crossbar
         # Shirt: a stuffed, slightly lumpy torso with a collar and two patches.
-        t = box((2.8, 3, 1.4), (0, 7, 0), 'shirt', bevel=0.5, segs=2)
-        deform([t], lambda x, y, z: (x * (1 + 0.05 * math.sin(y * 3)), y, z * (1 + 0.1 * (1 - abs(y - 7) / 1.5))))
-        smooth(t)
-        box((0.8, 0.8, 0.06), (0.6, 7.3, -0.78), 'burlap', rot=(0, 0, 0.2), bevel=0.02)
-        box((0.6, 0.5, 0.06), (-0.7, 6.4, -0.76), 'canvas_red', rot=(0, 0, -0.3), bevel=0.02)
+        t = ball(1.0, (0, 7.05, 0), 'shirt', sx=1.5, sy=1.65, sz=0.85, segs=20)
+        deform([t], lambda x, y, z: (x * (1 + 0.05 * math.sin(y * 4 + z)), y, z))
+        patch(0.75, 7.5, -0.84, 0.75, 0.7, 'burlap', 0.2)
+        patch(-0.85, 6.5, -0.8, 0.55, 0.5, 'canvas_red', -0.3)
+        patch(0.2, 7.2, 0.84, 0.9, 0.8, 'canvas', 0.1)
+        for k in range(3):
+            cylinder(0.1, 0.06, (0.0, 8.0 - k * 0.42, -0.86 - 0.02 * k), 'brass', axis='Z', verts=8)
         for sx in (-1, 1):
             box((0.9, 0.35, 1.5), (sx * 0.4, 8.45, 0), 'shirt', rot=(0, 0, sx * 0.4), bevel=0.1)
         # Dungarees: seat, bib, straps, legs stuffed full; a rope belt with straw at the waist.
-        d = box((2.6, 1.6, 1.3), (0, 5, 0), 'pants', bevel=0.35, segs=2)
-        smooth(d)
+        d = ball(1.0, (0, 5.25, 0), 'pants', sx=1.45, sy=1.15, sz=0.82, segs=18)
         box((1.4, 1.1, 0.1), (0, 6.2, -0.72), 'pants', bevel=0.04)
         for sx in (-1, 1):
             box((0.25, 2.2, 0.08), (sx * 0.55, 7.2, -0.74), 'pants', bevel=0.02)
@@ -73,17 +110,16 @@ def build(pose):
         cylinder(0.85, 0.2, (0, 5.75, 0), 'burlap', verts=14)
         tufts(0, 5.75, -0.6, 0, 6)
         for x in (-0.7, 0.7):
-            lg = box((0.9, 3, 0.9), (x, 3.2, 0), 'pants', rot=(0, 0, x * -0.1), bevel=0.3, segs=2)
-            smooth(lg)
-            tufts(x, 1.6, 0, 0, 5)
+            tube(4.4, 1.9, 0.55, 0.48, (x, 0, 0), 'pants', axis='Y', seed=int(x * 10) + pose)
+            cylinder(0.5, 0.15, (x, 1.95, 0), 'boards_raw', verts=10)        # twine tying the cuff
+            tufts(x, 1.8, 0, 0, 6, down=True)
+        patch(0.75, 3.4, -0.55, 0.5, 0.6, 'canvas_red', 0.15)
     objs = group(body)
     # Arms.
     for side in (-1, 1):
         tilt = 1.0 if (pose == 1 and side > 0) else (-0.6 if pose == 2 else 0.0)
         def arm(side=side):
-            a = box((3.2, 0.8, 0.8), (side * 3.0, 8.1, 0), 'shirt', bevel=0.3, segs=2)
-            deform([a], lambda x, y, z: (x, y + 0.08 * math.sin(x * 2), z))
-            smooth(a)
+            tube(side * 0.9, side * 4.5, 0.52, 0.42, (0, 8.1, 0), 'shirt', seed=side + 5 + pose)
             cylinder(0.45, 0.25, (side * 4.55, 8.1, 0), 'burlap', axis='X', verts=12)   # cuff
             tufts(side * 4.8, 8.1, 0, side, 7)
         parts = group(arm)

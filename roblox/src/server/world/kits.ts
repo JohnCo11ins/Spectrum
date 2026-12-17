@@ -974,6 +974,13 @@ export function fence(b: Builder, style: number): void {
   b.shell = true;
   const rail = (p: BasePart, name: string) => {
     if (weldArt(p, name, b.s)) p.Transparency = 1;
+    // A shot rail leaves a splintered stub on each post (breakables.ts), not a clean gap.
+    const stub = name === 'raillog' ? 'railstub' : name === 'picketrail' ? 'picketstub' : undefined;
+    if (stub !== undefined) {
+      p.SetAttribute('Stub', stub);
+      p.SetAttribute('StubSpan', bay * b.s);
+      p.SetAttribute('StubScale', b.s);
+    }
   };
   if (style === FENCE.wire) {
     for (let i = 0; i <= 4; i++) {

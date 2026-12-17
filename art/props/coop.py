@@ -120,4 +120,51 @@ for y in (20.5, 25.5):
 ring(6.6, 8.0, 0.0, 0.8, 'fieldstone', verts=40)
 ring(6.5, 7.5, 0.8, 1.05, 'brass', verts=48)
 
+
+# ---- map objects plan 6.02: the lived-in details
+# Straw spilling from each nest box's opening, and an egg on the lip of the middle one.
+for i in range(3):
+    z = 13 + i * 5
+    for k in range(7):
+        a = random.uniform(-0.6, 0.6)
+        box((0.9, 0.08, 0.14), (15.3 + random.uniform(-0.1, 0.3), 5.75 + random.uniform(0, 0.15), z + random.uniform(-1.2, 1.2)), 'straw', rot=(0, a, random.uniform(-0.4, 0.1)), bevel=0)
+bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=10, v_segments=6, radius=0.32)
+egg = kit._obj(bm, 'canvas'); deform([egg], lambda x, y, z: (15.2 + x, 6.05 + y * 1.3, 18 + z))
+# Diagonal braces between the legs, so it stands rather than balances.
+for z in (11, 25):
+    plank((-10, 0.6, z), (10, 3.0, z), 0.5, 0.35, 'timber_dark', up=(0, 1, 0), bevel=0.05)
+for x in (-10, 10):
+    plank((x, 0.6, 11), (x, 3.0, 25), 0.5, 0.35, 'timber_dark', up=(0, 1, 0), bevel=0.05)
+# A louvred vent in each gable.
+for z in (9.95, 26.05):
+    box((3.2, 2.0, 0.25), (0, 16.4, z), 'trim_white', bevel=0.05)
+    for k in range(4):
+        box((2.6, 0.2, 0.35), (0, 15.75 + k * 0.42, z + (-0.08 if z < 18 else 0.08)), 'timber_dark', rot=(0.5 if z < 18 else -0.5, 0, 0), bevel=0)
+# A window box of flowers under the window, painted the team's colour.
+box((5.4, 0.9, 0.9), (wx, wy - 2.65, wz - 0.55), 'team', bevel=0.08)
+for k in range(9):
+    fx = wx - 2.3 + k * 0.58
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.32)
+    f = kit._obj(bm, 'canvas_red' if k % 2 else 'brass'); deform([f], lambda x, y, z, fx=fx, k=k: (fx + x, wy - 2.0 + (k % 3) * 0.08 + y, wz - 0.55 + z))
+# Feeder and waterer under the house, in its shade.
+cylinder(0.9, 1.6, (4, 0.8, 16), 'galv', verts=14, bevel=0.06)
+cylinder(1.5, 0.25, (4, 0.12, 16), 'galv', verts=16, bevel=0.04)
+cylinder(0.7, 2.0, (-4, 1.0, 21), 'galv', verts=14, bevel=0.06)
+cylinder(1.3, 0.3, (-4, 0.15, 21), 'galv', verts=16, bevel=0.04)
+cylinder(0.25, 0.35, (-4, 2.15, 21), 'iron', verts=8)
+# A rooster weathervane on the ridge: post, compass arms with letters' arms, arrow, rooster.
+vx, vy, vz = 0, 21.4, 22
+cylinder(0.12, 3.2, (vx, vy + 1.6, vz), 'iron', verts=8)
+for (dx, dz) in ((1, 0), (0, 1)):
+    box((2.4 * dx + 0.08, 0.08, 2.4 * dz + 0.08), (vx, vy + 1.6, vz), 'iron', bevel=0)
+plank((vx - 1.6, vy + 2.6, vz), (vx + 1.6, vy + 2.6, vz), 0.12, 0.12, 'iron', bevel=0)
+prism([(1.6, -0.35), (2.2, 0), (1.6, 0.35)], -0.05, 0.05, 'iron', bevel=0)
+deform([kit.bpy.context.scene.objects[-1]], lambda x, y, z: (vx + x, vy + 2.6 + y, vz + z))
+prism([(-2.0, -0.45), (-1.4, 0), (-2.0, 0.45), (-1.6, 0)], -0.05, 0.05, 'iron', bevel=0)
+deform([kit.bpy.context.scene.objects[-1]], lambda x, y, z: (vx + x, vy + 2.6 + y, vz + z))
+ROOSTER = [(-0.9, 0.0), (0.5, 0.0), (0.8, 0.5), (1.0, 1.25), (1.25, 1.45), (1.05, 1.55), (1.15, 1.75), (0.95, 1.7),
+           (0.8, 1.85), (0.7, 1.55), (0.55, 1.0), (0.1, 0.75), (-0.5, 0.9), (-0.8, 1.6), (-1.1, 1.3), (-1.0, 0.6)]
+prism(ROOSTER, -0.06, 0.06, 'iron', bevel=0)
+deform([kit.bpy.context.scene.objects[-1]], lambda x, y, z: (vx + x, vy + 3.25 + y, vz + z))
+
 kit.export('coop', OUT, roof_uv={'fieldstone': None})

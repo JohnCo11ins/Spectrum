@@ -1,4 +1,4 @@
-import { CollectionService, Workspace } from '@rbxts/services';
+import { CollectionService, ReplicatedStorage, Workspace } from '@rbxts/services';
 import { fighters, type Fighter } from 'shared/roster';
 import { remote } from 'shared/net';
 
@@ -71,8 +71,34 @@ export class Breakables {
       return;
     }
     this.remote.FireAllClients('break', part.Position, part.Size, part.Color, kind);
+    this.leaveStubs(part);
     part.Destroy();
     void attacker;
+  }
+
+  /** A fence rail breaks off at the posts: leave a splintered stub on each one (plan 6.01). */
+  private leaveStubs(part: BasePart): void {
+    const name = part.GetAttribute('Stub') as string | undefined;
+    const span = part.GetAttribute('StubSpan') as number | undefined;
+    if (name === undefined || span === undefined) return;
+    const art = ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(name);
+    if (!art || !art.IsA('Model')) return;
+    const scale = (part.GetAttribute('StubScale') as number | undefined) ?? 1;
+    for (const side of [-1, 1]) {
+      const stub = art.Clone();
+      if (scale !== 1) stub.ScaleTo(scale);
+      // The stub's splinters point along its +X, so the far end's is turned round.
+      stub.PivotTo(part.CFrame.mul(new CFrame((side * span) / 2, 0, 0)).mul(CFrame.Angles(0, side > 0 ? math.pi : 0, 0)));
+      for (const p of stub.GetChildren())
+        if (p.IsA('BasePart')) {
+          p.Anchored = true;
+          p.CanCollide = false;
+          p.CanQuery = false;
+          p.CanTouch = false;
+        }
+      stub.Name = 'RailStub';
+      stub.Parent = part.Parent;
+    }
   }
 
   private hiveOf(part: Instance): Model | undefined {

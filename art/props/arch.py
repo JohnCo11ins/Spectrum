@@ -75,4 +75,51 @@ for i in range(3):
     yaw([arrow], a, (sx, sz))
     box((0.3, 0.3, 0.3), (sx, y, sz), 'iron', bevel=0.05)
 
+
+# ---- map objects plan 6.03: carved and painted sign, lanterns, cart wheel
+# A painted red border inset on both faces of the board, brass rosettes at its corners, and
+# carved scroll brackets at each end of the frame.
+for zf in (-0.19, 0.19):
+    for (cx, cy, w, h) in ((0, 14.55, span - 3.2, 0.18), (0, 11.85, span - 3.2, 0.18), (-(span - 3.2) / 2, 13.2, 0.18, 2.88), ((span - 3.2) / 2, 13.2, 0.18, 2.88)):
+        box((w, h, 0.04), (cx, cy, zf), 'barn_red', bevel=0)
+    for (cx, cy) in ((-(span - 3.2) / 2, 14.55), ((span - 3.2) / 2, 14.55), (-(span - 3.2) / 2, 11.85), ((span - 3.2) / 2, 11.85)):
+        cylinder(0.22, 0.08, (cx, cy, zf * 1.15), 'brass', axis='Z', verts=10)
+for sx in (-1, 1):
+    SCROLL = [(0, 0), (0.9, 0.25), (1.4, 0.9), (1.3, 1.6), (0.9, 1.9), (0.55, 1.6), (0.8, 1.2), (0.5, 0.8), (0, 0.9)]
+    prism([(sx * (x + (span - 1.0) / 2), y + 11.6) for x, y in SCROLL], -0.25, 0.25, 'timber_dark', bevel=0.05)
+# A carved crest on top of the beam: an arched board with a red border and a painted rooster.
+CREST = [(-3.2, 16.6), (3.2, 16.6), (3.0, 17.6), (2.2, 18.5), (1.0, 19.0), (0, 19.15), (-1.0, 19.0), (-2.2, 18.5), (-3.0, 17.6)]
+prism(CREST, -0.2, 0.2, 'trim_white', bevel=0.05)
+prism([(x * 1.08, 16.6 + (y - 16.6) * 1.1 - 0.05) for x, y in CREST], -0.16, 0.16, 'barn_red', bevel=0.03)
+ROOSTER = [(-0.9, 0.0), (0.5, 0.0), (0.8, 0.5), (1.0, 1.25), (1.25, 1.45), (1.05, 1.55), (1.15, 1.75), (0.95, 1.7),
+           (0.8, 1.85), (0.7, 1.55), (0.55, 1.0), (0.1, 0.75), (-0.5, 0.9), (-0.8, 1.6), (-1.1, 1.3), (-1.0, 0.6)]
+for zf in (-0.23, 0.23):
+    prism([(x * 0.9, y * 0.9 + 17.0) for x, y in ROOSTER], zf - 0.03, zf + 0.03, 'barn_red', bevel=0)
+# Lantern housings round the kit's glowing lamps on the post tops: a base, four corner bars,
+# a peaked cap and a ring to hang it by.
+for x in (-span / 2, span / 2):
+    box((1.5, 0.25, 1.5), (x, 16.55, 0), 'iron', bevel=0.04)
+    for (dx, dz) in ((-0.6, -0.6), (0.6, -0.6), (-0.6, 0.6), (0.6, 0.6)):
+        box((0.12, 1.4, 0.12), (x + dx, 17.3, dz), 'iron', bevel=0)
+    box((1.6, 0.2, 1.6), (x, 18.05, 0), 'iron', bevel=0.04)
+    prism([(-0.85, 0), (0.85, 0), (0, 0.7)], -0.85, 0.85, 'iron', bevel=0.03)
+    cap = last()
+    deform([cap], lambda px, py, pz, x=x: (x + px * (1 - py / 0.75), 18.15 + py, pz * (1 - py / 0.75)))
+    cylinder(0.25, 0.08, (x, 19.0, 0), 'iron', axis='Z', verts=10)
+# A cart wheel leaning on the right-hand post's foot: hub, twelve spokes, felloes, iron tyre.
+def wheel(cx, cy, cz, R, lean):
+    before = set(bpy.context.scene.objects)
+    from kit import ring
+    for (r0, r1, d, m) in ((R - 0.15, R, 0.36, 'iron'), (R - 0.6, R - 0.12, 0.5, 'boards_raw')):
+        ring(r0, r1, -d / 2, d / 2, m, verts=28)
+        deform([last()], lambda x, y, z: (x, z, y))
+    cylinder(0.55, 0.9, (0, 0, 0), 'timber_dark', axis='Z', verts=12, bevel=0.08)
+    cylinder(0.62, 0.15, (0, 0, 0.42), 'iron', axis='Z', verts=12)
+    for k in range(12):
+        a = k / 12 * 6.283
+        plank((math.cos(a) * 0.5, math.sin(a) * 0.5, 0), (math.cos(a) * (R - 0.5), math.sin(a) * (R - 0.5), 0), 0.22, 0.18, 'boards_raw', up=(0, 0, 1), bevel=0.03)
+    new = [o for o in bpy.context.scene.objects if o not in before]
+    deform(new, lambda x, y, z: (cx + x, cy + y * math.cos(lean) - z * math.sin(lean), cz + y * math.sin(lean) + z * math.cos(lean)))
+wheel(span / 2 + 2.0, 2.2, 1.0, 2.3, 0.22)
+
 kit.export('arch', OUT)
