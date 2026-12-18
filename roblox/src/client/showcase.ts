@@ -100,6 +100,10 @@ const PROGRAM: Step[] = [
   { name: 'Knocked out by a blast', seconds: 2.5, dead: true, start: (rig) => (rig.fall = 'launch') },
   { name: 'Up again', seconds: 1 },
   { name: 'Knocked out by a heavy hit', seconds: 2.5, dead: true, start: (rig) => (rig.fall = 'spin') },
+  { name: 'Up again', seconds: 1 },
+  { name: 'Crouch', seconds: 2, move: Move.Crouch },
+  { name: 'Crouch and creep', seconds: 3, move: Move.Crouch, vel: new Vector3(0, 0, -10) },
+  { name: 'Sprint', seconds: 3, vel: new Vector3(0, 0, -24) },
 ];
 
 interface Actor {

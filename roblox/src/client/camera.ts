@@ -254,6 +254,12 @@ export function startCamera(): void {
       cam.FieldOfView = punched + (aimZoom.fov - punched) * aimZoom.amount;
     }
 
+    // Nothing here ever asks for a Fixed camera, but a match has started with one now and then: the
+    // view stuck in the sky and the keys steering nothing. Hand it back to the player.
+    if (cam.CameraType === Enum.CameraType.Fixed && alive) {
+      cam.CameraType = Enum.CameraType.Custom;
+      cam.CameraSubject = hum;
+    }
     if (cam.CameraType !== Enum.CameraType.Custom || pickerStatus.open || !alive) {
       smoothDist = -1;
       smoothRoot = undefined;

@@ -9,7 +9,7 @@ import { C, LAYER, make, screen, stroke, title } from './ui/style';
 
 /**
  * The farm run (AAA audit 3.20): the hoops near the farm's edge, drawn and timed on this screen
- * only. Going through the first one starts the clock; each next one lights up in turn. Your best
+ * only. Going through the first one starts the clock; each next one shows in turn. Your best
  * time is kept with your settings and shown over the start.
  */
 const SEE = 420;
@@ -141,17 +141,19 @@ export function startCourse(): void {
     const best = playerSettings().courseBest;
     bestText.Text = best > 0 ? `Your best: ${clock(best)}` : 'Go through to start';
     rings.forEach((r, i) => {
-      const near = cam !== undefined && r.cf.Position.sub(cam.CFrame.Position).Magnitude < SEE;
+      // Only the way in shows until you take it, then the next two: nine hoops across every fight was clutter.
+      const due = at === 0 ? i === 0 : i === at || i === at + 1;
+      const near = due && cam !== undefined && r.cf.Position.sub(cam.CFrame.Position).Magnitude < SEE;
       const want = near ? home : undefined;
       if (r.model.Parent !== want) r.model.Parent = want;
       // The one to head for glows gold; the rest wait, faint.
-      const look = i === at ? 'next' : at > 0 && i < at ? 'done' : 'wait';
+      const look = i === at ? 'next' : 'wait';
       if (!near || look === r.look) return;
       r.look = look;
       for (const p of r.parts) {
         p.Material = look === 'next' ? Enum.Material.Neon : Enum.Material.SmoothPlastic;
-        p.Color = look === 'next' ? Color3.fromRGB(255, 200, 70) : Color3.fromRGB(226, 186, 92);
-        p.Transparency = look === 'next' ? 0.1 : look === 'wait' ? 0.6 : 0.88;
+        p.Color = look === 'next' ? Color3.fromRGB(240, 165, 45) : Color3.fromRGB(226, 186, 92);
+        p.Transparency = look === 'next' ? 0.1 : 0.5;
       }
     });
   });

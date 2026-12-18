@@ -103,11 +103,14 @@ class Controller {
   /** When a jump was last pressed (early presses count on landing: 3.1), and the moment after leaping out of a slide. */
   private jumpAt = -math.huge;
   private leapT = 0;
+  private touchAt = -math.huge;
   private riding = false;
   /** Falling speed while in the air, for landings that turn into a slide (3.10). */
   private airFall = 0;
   private slideAt = -math.huge;
   private pushAt = -math.huge;
+  private pushSpeed = 0;
+  private pushUntil = 0;
   private wasRideSlide = false;
   private burstAt = -math.huge;
   private steerUntil = 0;
@@ -368,9 +371,13 @@ class Controller {
 
   /** The first moment of a slide: a landing timed right turns the fall into speed (3.10), otherwise a short push (3.4). */
   private slideStart(sv: Vector3, mdir: Vector3, root: BasePart): Vector3 {
-    if (this.wasRideSlide) return sv;
     const now = os.clock();
     const flat = new Vector3(sv.X, 0, sv.Z);
+    if (this.wasRideSlide) {
+      // The Humanoid lets go a frame or two after it's told to, and until then brakes to a walk: hold the push through that.
+      if (now < this.pushUntil && flat.Magnitude > 3 && flat.Magnitude < this.pushSpeed) return sv.add(flat.Unit.mul(this.pushSpeed - flat.Magnitude));
+      return sv;
+    }
     const way = flat.Magnitude > 3 ? flat.Unit : mdir.Magnitude > 0.3 ? new Vector3(mdir.X, 0, mdir.Z).Unit : undefined;
     if (!way) return sv;
     let speed = flat.Magnitude;
@@ -381,6 +388,8 @@ class Controller {
       speed = slidePush(flat.Magnitude, this.def.walkSpeed);
       this.pushAt = now;
     }
+    this.pushSpeed = speed;
+    this.pushUntil = now + 0.08;
     return sv.add(way.mul(speed - flat.Magnitude));
   }
 
@@ -425,7 +434,10 @@ class Controller {
     // Toggle mode: the jetpack stays on until pressed again, landing or running dry.
     const landed = grounded && this.airTime > 0.3;
     // Pressed jump a moment too early: it jumps as the feet touch (3.1).
-    if (grounded && this.airTime > 0.1 && this.leapT <= 0 && !this.thrusting && os.clock() - this.jumpAt < JUMP_BUFFER) {
+    // The jet may have sputtered for the same press, so it counts for the moment after landing too.
+    if (grounded && this.airTime > 0.1) this.touchAt = os.clock();
+    if (grounded && this.leapT <= 0 && os.clock() - this.touchAt < 0.1 && this.jumpAt <= this.touchAt && this.touchAt - this.jumpAt < JUMP_BUFFER) {
+      this.touchAt = -math.huge;
       this.leap(hum, root);
       if (!this.free) hum.ChangeState(Enum.HumanoidStateType.Jumping);
     }
@@ -489,6 +501,7 @@ class Controller {
       }
     }
     this.riding = false;
+    if (!this.free) this.wasRideSlide = false;
     if (this.free) {
       if (this.align) this.align.CFrame = facing;
       // Riding the ground while sliding: the Humanoid no longer holds the body up, so keep the

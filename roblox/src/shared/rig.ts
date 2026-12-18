@@ -1265,7 +1265,8 @@ export class AnimalRig {
       lerp(lerp(sample(GAITS.walk[part], u, col), sample(GAITS.run[part], u, col), runs), sample(GAITS.sprint[part], u, col), this.sprint);
     const striding = this.wStride * math.clamp(g / 0.3, 0, 1);
     const strideY =
-      this.mesh.Size.Y * (lerp(lerp(GAITS.walk.hips, GAITS.run.hips, runs), GAITS.sprint.hips, this.sprint) + (striding > 0 ? stride('body', cycle, 0) : 0));
+      this.mesh.Size.Y * (lerp(lerp(GAITS.walk.hips, GAITS.run.hips, runs), GAITS.sprint.hips, this.sprint) + (striding > 0 ? stride('body', cycle, 0) : 0)) -
+      crouchDrop;
     const stepY = strut
       ? -this.legLength * (0.012 + (0.035 + 0.055 * runs) * math.min(g, 1)) - this.legLength * (0.012 + 0.022 * runs) * g * math.cos(2 * this.phase - math.pi * (1.24 - 0.48 * runs)) - crouchDrop
       : -plant + s.bob * g * (math.cos(this.phase) ** 2 - 0.5) - crouchDrop;
