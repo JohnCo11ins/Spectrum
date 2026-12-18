@@ -10,7 +10,8 @@ import type { WeaponId } from 'shared/weapons';
  * The animation test room (Studio only): press T (or F7) in a play test and the Chicken, Pig and Cow
  * line up in front of you and run through every animation side by side, with a caption for
  * each. Press it again to put them away. To hold one step on repeat, set a number attribute
- * Step on Workspace.AnimationTestRoom (1 is the first step). Bodies come from ReplicatedStorage.AnimalBodies, which
+ * Step on Workspace.AnimationTestRoom (1 is the first step); a number attribute Hold beside it
+ * freezes the step that many seconds in. Bodies come from ReplicatedStorage.AnimalBodies, which
  * the server fills in Studio.
  */
 
@@ -93,6 +94,12 @@ const PROGRAM: Step[] = [
   { name: 'Badly hurt: limping', seconds: 3.5, vel: new Vector3(0, 0, -9), health: 0.15 },
   { name: 'Spawn in', seconds: 1.5, start: (rig) => rig.spawnIn() },
   { name: 'Knocked out', seconds: 3.5, dead: true },
+  // On their feet between falls, so each starts fresh.
+  { name: 'Bonk', seconds: 1, start: (rig) => rig.melee() },
+  { name: 'Corn Popper: bonk', seconds: 1, weapon: 'CornPopper', start: (rig) => rig.melee() },
+  { name: 'Knocked out by a blast', seconds: 2.5, dead: true, start: (rig) => (rig.fall = 'launch') },
+  { name: 'Up again', seconds: 1 },
+  { name: 'Knocked out by a heavy hit', seconds: 2.5, dead: true, start: (rig) => (rig.fall = 'spin') },
 ];
 
 interface Actor {
@@ -190,7 +197,9 @@ function open(): void {
   let index = 0;
   let t = 0;
   let started = false;
-  conn = RunService.PreRender.Connect((dt) => {
+  conn = RunService.PreRender.Connect((frame) => {
+    const hold = folder?.GetAttribute('Hold');
+    const dt = typeIs(hold, 'number') ? math.clamp(hold - t, 0, frame) : frame;
     // A Step attribute on the room's folder (set from the command bar) holds one step on repeat.
     const pin = folder?.GetAttribute('Step');
     if (typeIs(pin, 'number') && pin >= 1 && pin <= PROGRAM.size() && index !== pin - 1) {

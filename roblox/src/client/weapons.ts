@@ -410,7 +410,6 @@ function tryFire(fresh = false): boolean {
   if (!hum || hum.Health <= 0) return false;
   const now = os.clock();
   if (now < nextFire) return false;
-  if (def.spinUp !== undefined && weaponStatus.spin < 1) return false;
   const left = weaponStatus.ammo.get(id) ?? 0;
   if (weaponStatus.reloading.get(id)) {
     // Shots still in it: a press calls the reload off (2.8), here and on the server. Holding doesn't,
@@ -418,6 +417,7 @@ function tryFire(fresh = false): boolean {
     if (!fresh || left <= 0) return false;
     weaponStatus.reloading.set(id, false);
   }
+  if (def.spinUp !== undefined && weaponStatus.spin < 1) return false;
   if (left <= 0) {
     if (fresh || def.auto) play('dryFire');
     askReload(id);
