@@ -2,6 +2,7 @@ import { Players, RunService, Workspace } from '@rbxts/services';
 import { eachFighter, everyone } from 'shared/roster';
 import { sideColor } from './ui/style';
 import { matchState } from 'shared/net';
+import { characterOf } from 'shared/ballistics';
 
 /**
  * Name tags over other players' animals (and the AI animals'): small, in the player's colour,
@@ -28,6 +29,8 @@ interface Tag {
   bar: Frame;
   fill: Frame;
   barUntil: number;
+  /** The crosshair is (or just was) on them: name and health show at any range (AAA audit 2.11). */
+  aimUntil: number;
 }
 
 /** Teammates' markers show this far, past where names fade. */
@@ -38,6 +41,9 @@ const MATE_RANGE = 600;
  */
 const MATE_MARKERS = 6;
 const BAR_SECONDS = 3;
+/** How far the crosshair picks out an enemy, and how long they stay picked out after it moves off. */
+const AIM_RANGE = 400;
+const AIM_SECONDS = 0.35;
 
 function sameTeam(p: Player): boolean {
   const mine = player.GetAttribute('Team');
@@ -103,7 +109,7 @@ function add(p: Player, character: Model): void {
     fill.Parent = bar;
     bar.Parent = gui;
     gui.Parent = player.WaitForChild('PlayerGui');
-    const tag: Tag = { character, root, gui, label, blocked: false, mate: sameTeam(p), own: label.TextColor3, team: false, marker, bar, fill, barUntil: 0 };
+    const tag: Tag = { character, root, gui, label, blocked: false, mate: sameTeam(p), own: label.TextColor3, team: false, marker, bar, fill, barUntil: 0, aimUntil: 0 };
     tags.set(character, tag);
     const hum = character.FindFirstChildOfClass('Humanoid');
     hum?.HealthChanged.Connect((hp) => {
@@ -125,6 +131,8 @@ export function startTags(): void {
   const params = new RaycastParams();
   params.FilterType = Enum.RaycastFilterType.Exclude;
   let check = 0;
+  const aim = new RaycastParams();
+  aim.FilterType = Enum.RaycastFilterType.Exclude;
   RunService.RenderStepped.Connect((dt) => {
     const cam = Workspace.CurrentCamera;
     if (!cam) return;
@@ -136,6 +144,12 @@ export function startTags(): void {
       for (const p of everyone()) if (p.Character) ignore.push(p.Character);
       params.FilterDescendantsInstances = ignore;
     }
+    // Who the crosshair is on. Walls stop the ray, so it never gives away someone hidden.
+    aim.FilterDescendantsInstances = player.Character ? [player.Character, cam] : [cam];
+    const seen = Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(AIM_RANGE), aim);
+    const onto = seen && characterOf(seen.Instance);
+    const target = onto && tags.get(onto);
+    if (target && !target.mate) target.aimUntil = os.clock() + AIM_SECONDS;
     const ended = matchState().GetAttribute('phase') === 'ended';
     const mine = player.GetAttribute('Team');
     const teams = typeIs(mine, 'number') && mine >= 0;
@@ -164,7 +178,8 @@ export function startTags(): void {
       }
       const fade = math.clamp((dist - FADE_START) / (FADE_END - FADE_START), 0, 1);
       // A name and its health bar fade with distance and hide behind walls; a teammate's marker doesn't.
-      const named = !tag.blocked && fade < 1;
+      const aimed = os.clock() < tag.aimUntil;
+      const named = aimed || (!tag.blocked && fade < 1);
       const marked = tag.mate && (named || near.has(character));
       // None over the results: markers and the winner's own tag showed through the panels and
       // behind the title (playtest #86, #150, #32, #125).
@@ -173,10 +188,10 @@ export function startTags(): void {
       const color = teams ? (tag.mate ? ally : foe).Lerp(new Color3(1, 1, 1), 0.25) : tag.own;
       tag.label.TextColor3 = color;
       tag.marker.BackgroundColor3 = ally;
-      tag.label.TextTransparency = named ? fade : 1;
-      tag.label.TextStrokeTransparency = named ? 0.5 + fade * 0.5 : 1;
+      tag.label.TextTransparency = aimed ? 0 : named ? fade : 1;
+      tag.label.TextStrokeTransparency = aimed ? 0.5 : named ? 0.5 + fade * 0.5 : 1;
       tag.marker.Visible = marked;
-      const showBar = named && !tag.mate && os.clock() < tag.barUntil && humanoid !== undefined;
+      const showBar = named && !tag.mate && (aimed || os.clock() < tag.barUntil) && humanoid !== undefined;
       tag.bar.Visible = showBar;
       if (showBar && humanoid) {
         const k = math.clamp(humanoid.Health / math.max(1, humanoid.MaxHealth), 0, 1);

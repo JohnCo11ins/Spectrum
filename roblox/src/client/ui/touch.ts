@@ -47,13 +47,15 @@ const SPECS: Spec[] = [
   // Aim and scope (John, Dec 2026: on a phone the railgun could never scope): a tap turns it on
   // and off. Up and left of FIRE, clear of every other button; only shown for weapons that aim.
   { id: 'aim', label: 'AIM', size: 74, color: C.wood, at: pad(70, 95) },
+  // A quick hit up close (AAA audit 2.16), above RELOAD and clear of JET.
+  { id: 'melee', label: 'BONK', size: 60, color: C.wood, at: pad(158, 72), action: 'melee' },
   // Top left, beside CHAT and PING: at the top right they covered the knockout feed (UI audit D24).
   { id: 'view', label: 'VIEW', size: 54, color: C.wood, at: new UDim2(0, 212, 0, 80), action: 'view' },
   { id: 'hero', label: 'HERO', size: 54, color: C.wood, at: new UDim2(0, 272, 0, 80), action: 'hero' },
 ];
 
 const ICONS: Record<TouchButton, DrawnIcon> = {
-  fire: 'crosshair', jet: 'jet', slide: 'slide', reload: 'reload', cycle: 'swap', view: 'eye', hero: 'hero', aim: 'eye',
+  fire: 'crosshair', jet: 'jet', slide: 'slide', reload: 'reload', cycle: 'swap', view: 'eye', hero: 'hero', aim: 'eye', melee: 'star',
 };
 
 function roundButton(parent: Instance, spec: Spec): ImageButton {
@@ -277,7 +279,7 @@ export function startTouch(): void {
     if (want !== autoOn) {
       autoOn = want;
       // The fire button wins: letting go of auto-fire doesn't stop a held trigger.
-      if (!touchStatus.fireHeld) setTrigger(want);
+      if (!touchStatus.fireHeld) setTrigger(want, false);
     }
   });
 

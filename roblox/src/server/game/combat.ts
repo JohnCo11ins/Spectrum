@@ -9,10 +9,13 @@ import { COMBAT_AT, recoverAmount } from 'shared/recovery';
 import { Players, Workspace } from '@rbxts/services';
 import { ANIMALS } from 'shared/animals';
 import { bounceOff, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
+import { fallStyle, headBox, lineMeets, rangeShare } from 'shared/hits';
 import { remote } from 'shared/net';
 import {
   DEFAULT_LOADOUT,
   LOADOUT_SIZE,
+  MELEE,
+  MELEE_CONE,
   WEAPONS,
   damageTo,
   isWeaponId,
@@ -22,7 +25,7 @@ import {
   type WeaponId,
 } from 'shared/weapons';
 import { Breakables } from './breakables';
-import { animalOf } from './characters';
+import { NECK_ATTR, animalOf } from './characters';
 import { LagComp } from './lagcomp';
 import { allow, finiteVector } from './limits';
 import { funnelStep } from './funnel';
@@ -45,6 +48,8 @@ interface Shot extends Flight {
   target?: Fighter;
   /** A player's shot: how far in the past that player sees AI animals (see lagcomp.ts). */
   lag?: number;
+  /** Where it was fired from, for damage over distance. */
+  from: Vector3;
 }
 
 interface Arsenal {
@@ -76,6 +81,8 @@ export interface CombatRules {
 const SELF_DAMAGE = 0.5;
 /** How close (studs) a thrown shot must pass to an animal's hit box to hit it. */
 const SHOT_RADIUS = 1.1;
+/** How much bigger than the head a flying shot's target is (it is a ball, not a line). */
+const SHOT_HEAD = 0.3;
 /** Seconds after a hit during which a knockout still credits the attacker. */
 export const CREDIT_SECONDS = 8;
 
@@ -112,6 +119,8 @@ export class Combat {
   /** Who has hurt each animal lately, by UserId, and when: for assists (launch phase 4, item 79). */
   private readonly recentHits = new Map<Fighter, Map<number, number>>();
   private readonly reloadCount = new Map<Fighter, number>();
+  /** When each animal may bonk again, and how many times it has (stamped on the body for everyone to see). */
+  private readonly bonks = new Map<Fighter, { next: number; n: number }>();
   private arsenals = new Map<Fighter, Arsenal>();
   private readonly projectileRemote = remote('Projectile');
   private readonly tracerRemote = remote('Tracer');
@@ -134,6 +143,9 @@ export class Combat {
       if (!allow(player, 'Scope', 6, 10)) return;
       player.Character?.SetAttribute('Scoped', on === true ? true : undefined);
     });
+    remote('Melee').OnServerEvent.Connect((player, direction) => {
+      if (typeIs(direction, 'Vector3') && allow(player, 'Melee', 3, 4)) this.melee(asFighter(player), direction);
+    });
     remote('Reload').OnServerEvent.Connect((player, weapon) => {
       if (isWeaponId(weapon) && allow(player, 'Reload', 4)) this.reload(asFighter(player), weapon);
     });
@@ -147,6 +159,7 @@ export class Combat {
     const forget = (f: Fighter) => {
       this.arsenals.delete(f);
       this.reloadCount.delete(f);
+      this.bonks.delete(f);
       this.recentHits.delete(f);
     };
     Players.PlayerRemoving.Connect((p) => forget(asFighter(p)));
@@ -267,6 +280,71 @@ export class Combat {
     player.Character?.SetAttribute('Reload', `${id}:${n}`);
   }
 
+  private stopReload(player: Fighter, a: Arsenal): void {
+    a.reloading = undefined;
+    const n = (this.reloadCount.get(player) ?? 0) + 1;
+    this.reloadCount.set(player, n);
+    player.Character?.SetAttribute('Reload', `none:${n}`);
+  }
+
+  /** Anything that hurts ends the attacker's own spawn protection (item 60). */
+  private dropShield(player: Fighter): void {
+    if (player.Character?.GetAttribute(SHIELD_ATTR) !== undefined) player.Character.SetAttribute(SHIELD_ATTR, undefined);
+  }
+
+  /**
+   * A quick bonk at close range (AAA audit 2.16): the nearest enemy in front takes it. Players' bonks
+   * meet animals where the player saw them, like their shots.
+   */
+  melee(who: Fighter, direction: Vector3): void {
+    if (!finiteVector(direction) || direction.Magnitude < 0.5 || direction.Magnitude > 1.5) return;
+    const root = who.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const hum = who.Character?.FindFirstChildOfClass('Humanoid');
+    if (!root || !hum || hum.Health <= 0 || !this.arsenals.has(who)) return;
+    const now = os.clock();
+    const b = this.bonks.get(who) ?? { next: 0, n: 0 };
+    if (now < b.next - 0.05) return;
+    b.next = math.max(now, b.next) + MELEE.fireInterval;
+    b.n++;
+    this.bonks.set(who, b);
+    who.Character!.SetAttribute('Melee', b.n);
+    inCombat(who);
+    this.dropShield(who);
+    const human = asPlayer(who);
+    const lag = human ? this.lagComp.lagOf(human) : undefined;
+    const dir = direction.Unit;
+    let best: Fighter | undefined;
+    let bestAt: Vector3 | undefined;
+    let bestD = MELEE.range!;
+    for (const f of fighters()) {
+      if (f === who || !this.rules.canHurt(who, f)) continue;
+      const box = f.Character?.FindFirstChild('Hitbox');
+      if (!box || !box.IsA('BasePart')) continue;
+      const at = (lag !== undefined ? this.lagComp.pastPosition(f, lag) : undefined) ?? box.Position;
+      const to = at.sub(root.Position);
+      // Measured to their side rather than their middle, so a cow is no harder to reach than a chicken.
+      const d = to.Magnitude - box.Size.X / 2;
+      if (d >= bestD) continue;
+      if (to.Magnitude > 2 && math.acos(math.clamp(to.Unit.Dot(dir), -1, 1)) > math.rad(MELEE_CONE)) continue;
+      if (to.Magnitude > 1 && this.walled(root.Position, at)) continue;
+      best = f;
+      bestAt = at;
+      bestD = d;
+    }
+    if (best && bestAt) this.hurt(who, best, MELEE.directDamage, MELEE, dir, bestAt.add(new Vector3(0, 1, 0)));
+  }
+
+  /** Does a shot from `from` along `dir` go through `victim`'s head? `seen`: where the shooter saw its hit box. */
+  private headshot(victim: Fighter, def: WeaponDef, from: Vector3, dir: Vector3, seen?: CFrame, grow = 0): boolean {
+    if (def.crit === undefined) return false;
+    const box = victim.Character?.FindFirstChild('Hitbox');
+    if (!box || !box.IsA('BasePart')) return false;
+    const neck = box.GetAttribute(NECK_ATTR);
+    if (!typeIs(neck, 'Vector3')) return false;
+    const cf = seen ?? box.CFrame;
+    return lineMeets(cf.PointToObjectSpace(from), cf.VectorToObjectSpace(dir), headBox(animalOf(victim), neck, box.Size), grow);
+  }
+
   private onFire(player: Fighter, weapon: unknown, origin: unknown, direction: unknown): void {
     if (!isWeaponId(weapon) || !typeIs(origin, 'Vector3') || !typeIs(direction, 'Vector3')) return;
     if (!finiteVector(origin) || !finiteVector(direction)) return;
@@ -287,8 +365,12 @@ export class Combat {
     if (now < ready - 0.05) return;
     // Only the weapon being reloaded is out of action: the other one in hand still fires
     // (the player's screen lets it, so refusing here would swallow shots they saw leave).
-    if (a.reloading === id) return;
     const left = a.mag.get(id) ?? 0;
+    if (a.reloading === id) {
+      // Shots still in it: firing calls the reload off (AAA audit 2.8).
+      if (left <= 0) return;
+      this.stopReload(player, a);
+    }
     if (left <= 0) {
       this.startReload(player, id);
       return;
@@ -323,14 +405,14 @@ export class Combat {
       bump(player, 'Shots', 1);
       tallyShot(this.balance.tally, def.id, isAI(player));
       // Firing ends spawn protection (item 60).
-      if (player.Character?.GetAttribute(SHIELD_ATTR) !== undefined) player.Character.SetAttribute(SHIELD_ATTR, undefined);
+      this.dropShield(player);
     }
     if (def.mode === 'projectile') {
       const d = spreadDir(dir, def.spread);
       const target = def.homing !== undefined ? this.lockOn(player, def, origin, d) : undefined;
       const human = asPlayer(player);
       const lag = human ? this.lagComp.lagOf(human) : undefined;
-      this.shots.push({ shooter: player, def, id: def.id, pos: origin, vel: d.mul(def.projectileSpeed), t: 0, target, lag });
+      this.shots.push({ shooter: player, def, id: def.id, pos: origin, vel: d.mul(def.projectileSpeed), t: 0, target, lag, from: origin });
       this.projectileRemote.FireAllClients(player.UserId, def.id, origin, d, target?.UserId ?? 0, Workspace.GetServerTimeNow());
       return;
     }
@@ -347,26 +429,26 @@ export class Combat {
       this.lagComp.rewind(this.lagComp.lagOf(human));
     }
     const stops: Vector3[] = [];
-    const struck = new Map<Fighter, { n: number; at: Vector3 }>();
-    const count = (victim: Fighter, at: Vector3) => {
+    const struck = new Map<Fighter, { n: number; at: Vector3; crit: boolean }>();
+    const count = (victim: Fighter, at: Vector3, crit: boolean) => {
       const prev = struck.get(victim);
-      struck.set(victim, { n: (prev?.n ?? 0) + 1, at: prev?.at ?? at });
+      struck.set(victim, { n: (prev?.n ?? 0) + 1, at: prev?.at ?? at, crit: crit || prev?.crit === true });
     };
     for (let i = 0; i < (def.pellets ?? 1); i++) {
       const d = spreadDir(dir, def.spread);
       const tr = traceLine(origin, d, def, skip);
       let stop = tr.stop;
       let surface = tr.surface;
-      let hits = tr.hits.map((h) => ({ victim: fighterFromCharacter(h.model), at: h.at }));
+      let hits: { victim: Fighter | undefined; at: Vector3; seen?: CFrame }[] = tr.hits.map((h) => ({ victim: fighterFromCharacter(h.model), at: h.at }));
       if (human) {
         // Animal copies along the line, up to where it stopped (a wall).
         const reach = tr.stop.sub(origin).Magnitude;
-        const ghostHits: { victim: Fighter; at: Vector3 }[] = [];
+        const ghostHits: { victim: Fighter; at: Vector3; seen: CFrame }[] = [];
         const done: Instance[] = this.lagComp.ghostsOf([...friends, player]);
         for (let k = 0; k < 7; k++) {
           const g = this.lagComp.cast(origin, d.mul(reach), 0, done);
           if (!g) break;
-          ghostHits.push({ victim: g.ai, at: g.at });
+          ghostHits.push({ victim: g.ai, at: g.at, seen: (g.part as BasePart).CFrame });
           done.push(g.part);
           if (!def.pierce) break;
         }
@@ -379,7 +461,7 @@ export class Combat {
       }
       stops.push(stop);
       if (surface) this.props.strike(surface.Instance, surface.Position, player);
-      for (const h of hits) if (h.victim) count(h.victim, h.at);
+      for (const h of hits) if (h.victim) count(h.victim, h.at, this.headshot(h.victim, def, origin, d, h.seen));
     }
     this.tracerRemote.FireAllClients(player.UserId, def.id, origin, stops);
     let landed = false;
@@ -388,8 +470,8 @@ export class Combat {
         this.healOne(player, victim, def.heal * s.n, s.at, def.id);
         continue;
       }
-      const amount = def.directDamage * (def.once ? 1 : s.n);
-      if (amount > 0 && this.hurt(player, victim, amount, def, dir, s.at) > 0) landed = true;
+      const amount = def.directDamage * (def.once ? 1 : s.n) * rangeShare(def, s.at.sub(origin).Magnitude) * (s.crit ? def.crit! : 1);
+      if (amount > 0 && this.hurt(player, victim, amount, def, dir, s.at, s.crit) > 0) landed = true;
     }
     if (landed) bump(player, 'ShotsHit', 1);
   }
@@ -484,6 +566,7 @@ export class Combat {
       let hit: RaycastResult | undefined = flyStep(s, s.def, dt, params, chase?.Position);
       let victim = hit ? this.playerFromPart(hit.Instance) : undefined;
       let at = hit?.Position;
+      let seen: CFrame | undefined;
       // Eggs, pumpkins and turnips are big and round, not thin lines: one that passes within
       // SHOT_RADIUS of an animal's hit box hits it, as it looks like it did on screen.
       if (!victim) {
@@ -494,6 +577,7 @@ export class Combat {
           if (g) {
             victim = g.ai;
             at = g.at;
+            seen = (g.part as BasePart).CFrame;
           }
         }
         // Other animals' copies were already tested for a player's shot: only AI shots graze the real ones.
@@ -518,7 +602,9 @@ export class Combat {
           continue;
         }
         if (!victim && hit) this.props.strike(hit.Instance, hit.Position, s.shooter);
-        let landed = victim !== undefined && s.def.directDamage > 0 && this.hurt(s.shooter, victim, s.def.directDamage, s.def, s.vel.Unit, where) > 0;
+        const crit = victim !== undefined && this.headshot(victim, s.def, from, s.vel, seen, SHOT_HEAD);
+        const direct = s.def.directDamage * rangeShare(s.def, where.sub(s.from).Magnitude) * (crit ? s.def.crit! : 1);
+        let landed = victim !== undefined && direct > 0 && this.hurt(s.shooter, victim, direct, s.def, s.vel.Unit, where, crit) > 0;
         if (s.def.splashRadius > 0 && this.explode(where, s)) landed = true;
         if (landed) bump(s.shooter, 'ShotsHit', 1);
         continue;
@@ -592,6 +678,7 @@ export class Combat {
     def: WeaponDef,
     dir: Vector3 | undefined,
     at?: Vector3,
+    crit = false,
   ): number {
     if (!this.rules.canHurt(attacker, victim)) return 0;
     const hum = victim.Character?.FindFirstChildOfClass('Humanoid');
@@ -601,11 +688,18 @@ export class Combat {
     if (attacker !== victim && attacker.GetAttribute(LEARNING_ATTR) === true && !isAI(victim)) return 0;
     // Just spawned (item 60): nothing gets through until the shield runs out or they fire.
     const shield = victim.Character?.GetAttribute(SHIELD_ATTR);
-    if (attacker !== victim && typeIs(shield, 'number') && Workspace.GetServerTimeNow() < shield) return 0;
+    if (attacker !== victim && typeIs(shield, 'number') && Workspace.GetServerTimeNow() < shield) {
+      // Say so, rather than nothing at all, which looks like a miss (AAA audit 2.19).
+      const body = victim.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      this.tellHit(attacker, attacker.UserId, victim.UserId, 0, 'shield', false, at ?? body?.Position, def.damageType, def.id, false, 1);
+      return 0;
+    }
     const before = hum.Health;
     let dmg = damageTo(ANIMALS[animalOf(victim)], def.damageType, amount);
     const guard = victim.GetAttribute(EGG_GUARD_ATTR);
     if (typeIs(guard, 'number') && os.clock() < guard) dmg *= EGG_GUARD_SHARE;
+    // How they go down (shared/hits.ts), on the body before the health runs out so every screen has it in time.
+    if (dmg >= hum.Health) victim.Character?.SetAttribute('KnockedHow', fallStyle(def));
     hum.Health = math.max(0, hum.Health - dmg);
     if (dmg > 0) inCombat(victim);
     const dealt = before - hum.Health;
@@ -639,7 +733,7 @@ export class Combat {
     const kind = dir ? 'direct' : 'splash';
     const ko = hum.Health <= 0;
     const where = at ?? (victim.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position;
-    const args = [attacker.UserId, victim.UserId, rounded, kind, ko, where, def.damageType, def.id] as const;
+    const args = [attacker.UserId, victim.UserId, rounded, kind, ko, where, def.damageType, def.id, crit, hum.Health / math.max(1, hum.MaxHealth)] as const;
     this.tellHit(attacker, ...args);
     if (attacker !== victim) this.tellHit(victim, ...args);
     return attacker !== victim ? dealt : 0;

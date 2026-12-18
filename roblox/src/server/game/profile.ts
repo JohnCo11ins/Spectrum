@@ -11,6 +11,7 @@ import { matchState, remote } from 'shared/net';
 import { Rng } from 'shared/rng';
 import { allow } from './limits';
 import { LEARNING_ATTR, LEARNING_SECONDS, isNewPlayer, isTipId } from 'shared/onboarding';
+import { isWeaponId } from 'shared/weapons';
 import { forgetFunnel, funnelStep } from './funnel';
 import { SaveStore } from './saves';
 
@@ -259,7 +260,8 @@ export function startProfiles(): void {
     const prof = p && profiles.get(p);
     if (!prof) return;
     prof.stats.knockouts++;
-    prof.stats.weapons[weapon] = (prof.stats.weapons[weapon] ?? 0) + 1;
+    // A bonk isn't one of the weapons in the career list.
+    if (isWeaponId(weapon)) prof.stats.weapons[weapon] = (prof.stats.weapons[weapon] ?? 0) + 1;
   });
 
   Players.PlayerAdded.Connect((p) => {

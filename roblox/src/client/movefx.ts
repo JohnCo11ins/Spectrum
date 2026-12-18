@@ -242,6 +242,7 @@ export class MoveFx {
   private knockout(): void {
     if (this.dist > NEAR) return;
     knockoutCry(this.animal, this.root.Position);
+    if (this.root.Parent?.GetAttribute('KnockedHow') === 'launch') play('koLaunch', { at: this.root });
     const at = holder(this.root.Position, 3);
     if (this.animal === 'Chicken') {
       emitter(at, { texture: TEX.feather, color: Color3.fromRGB(255, 255, 250), size: new NumberSequence([new NumberSequenceKeypoint(0, 0.7, 0.2), new NumberSequenceKeypoint(1, 0.5)]),

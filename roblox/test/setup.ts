@@ -35,6 +35,7 @@ const luauMath = {
   floor: Math.floor,
   ceil: Math.ceil,
   sqrt: Math.sqrt,
+  exp: Math.exp,
   sin: Math.sin,
   cos: Math.cos,
   atan: Math.atan,

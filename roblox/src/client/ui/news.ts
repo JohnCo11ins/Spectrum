@@ -12,6 +12,7 @@ import { inputKind, usingPad, keyLabel } from '../binds';
 import type { BindAction } from 'shared/settings';
 import { sideWords } from 'shared/sides';
 import { playerSettings } from '../settings';
+import { DAMAGE_INK, SILVER } from '../damagelook';
 import { lineupStatus } from './lineup';
 
 /** The middle of a house plate's warm dark glass, behind the faces in the feed. */
@@ -46,6 +47,8 @@ function respawnTip(): string {
   const kind = inputKind();
   if (kind === 'keys') extra.push(`Swap weapons with 1 and 2, or ${keyLabel('cycle')} for the last one.`);
   else if (kind === 'pad') extra.push(`Swap weapons with ${keyLabel('cycle')}.`);
+  if (kind !== 'touch') extra.push(`Right up close, ${keyLabel('melee')} bonks for 30 damage.`);
+  else extra.push('Right up close, tap BONK for 30 damage.');
   const all = [...tipsFor(kind, (a) => keyLabel(a as BindAction)), ...extra];
   return all[math.random(0, all.size() - 1)];
 }
@@ -266,7 +269,7 @@ export class News {
       task.delay(0.7, () => (this.myStreak = 0));
       this.lastFall = this.whyFell(attacker, weapon);
     }
-    if (helped) this.banner('ASSIST', C.cream, 'crackedEgg', true);
+    if (helped) this.banner('+ASSIST', SILVER, 'crackedEgg', true);
     // The feed filter (Settings): only knockouts you were part of, or none at all.
     const filter = playerSettings().killFeed;
     const mine = attacker === player.UserId || victim === player.UserId || helped;
@@ -299,7 +302,15 @@ export class News {
     }
     // The weapon as a flat silhouette in the attacker's colour (UI audit D22).
     if (isWeaponId(weapon)) weaponSilhouette(weapon, 48, 22, row, attacker >= 0 ? nameColor(attacker) : C.light).LayoutOrder = n++;
+    else if (weapon === 'Melee') word('BONK!', attacker >= 0 ? nameColor(attacker) : C.light);
     else glyphIcon('crackedEgg', 26, row, C.hay).LayoutOrder = n++;
+    // What kind of hit (AAA audit 2.13), by shape as well as colour: a round dot for a blast, a diamond for energy.
+    const kind = isWeaponId(weapon) ? WEAPONS[weapon].damageType : 'bullet';
+    if (kind !== 'bullet') {
+      const slot = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(12, 12), LayoutOrder: n++, ZIndex: 3 }, row);
+      const dot = make('Frame', { BackgroundColor3: DAMAGE_INK[kind], BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(9, 9), Rotation: kind === 'energy' ? 45 : 0, ZIndex: 3 }, slot);
+      if (kind === 'explosive') corner(dot, 5);
+    }
     face(victim);
     word(nameOf(victim), victim === player.UserId ? C.hay : C.light);
     // Helpers (launch phase 4, item 79): "+1", or "+ you" when you were one of them.
@@ -313,7 +324,7 @@ export class News {
 
     if (first) this.banner(`FIRST CLUCK: ${nameOf(attacker).upper()}`, C.hay, 'crackedEgg');
     if (attacker === player.UserId && streak >= 2) this.banner(STREAKS[math.min(streak, 5)], C.hay, 'crown');
-    if (attacker === player.UserId && isWeaponId(weapon) && victim !== player.UserId && streak < 2 && !first) {
+    if (attacker === player.UserId && (isWeaponId(weapon) || weapon === 'Melee') && victim !== player.UserId && streak < 2 && !first) {
       // A quiet line for your own knockouts.
       this.banner(`KNOCKED OUT ${nameOf(victim).upper()}`, C.cream, 'crackedEgg', true);
     }
@@ -334,7 +345,8 @@ export class News {
     const me = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     const hum = who?.Character?.FindFirstChildOfClass('Humanoid');
     let line = `${nameOf(attacker, 18)} got you`;
-    if (isWeaponId(weapon)) line += ` with the ${WEAPONS[weapon].displayName}`;
+    if (weapon === 'Melee') line += ' with a bonk';
+    else if (isWeaponId(weapon)) line += ` with the ${WEAPONS[weapon].displayName}`;
     if (them && me) line += ` from ${math.floor(them.Position.sub(me.Position).Magnitude)} studs`;
     if (hum && hum.Health > 0) line += `. They had ${math.ceil(hum.Health)} health left`;
     return `${line}.`;

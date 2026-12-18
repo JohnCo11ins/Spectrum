@@ -238,6 +238,12 @@ export interface WeaponDef {
   /** Pellets per shot; `once` counts a target hit by several pellets only once. */
   pellets?: number;
   once?: boolean;
+  /** Head hits do this many times the damage: precise weapons only, never sprays or splash (AAA audit 2.1). */
+  crit?: number;
+  /** Damage over distance: full up to the first (studs), down to the share in the third by the second (2.5). */
+  falloff?: readonly [number, number, number];
+  /** Degrees the view climbs with each shot, for sprayed weapons (2.20; shared/recoil.ts). */
+  climb?: number;
   /** A hitscan shot that carries on through animals. */
   pierce?: boolean;
   /** Share of speed kept on each bounce; the shot bursts when its lifetime runs out or it hits an animal. */
@@ -333,6 +339,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 3.5,
     spinUp: 0.6,
     kick: 0.2,
+    falloff: [80, 240, 0.5],
+    climb: 0.15,
   },
   PeaRailgun: {
     ...base,
@@ -352,6 +360,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     knockback: 70,
     pierce: true,
     kick: 3.6,
+    crit: 1.5,
   },
   TurnipSeeker: {
     ...base,
@@ -442,6 +451,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     burst: 3,
     burstGap: 0.08,
     kick: 0.5,
+    crit: 1.5,
+    falloff: [90, 240, 0.6],
   },
   SunflowerPip: {
     ...base,
@@ -459,6 +470,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     knockback: 10,
     spread: 0.4,
     kick: 0.6,
+    crit: 1.5,
+    falloff: [110, 300, 0.6],
   },
   BeeZapper: {
     ...base,
@@ -479,6 +492,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     pellets: 7,
     once: true,
     kick: 1.5,
+    falloff: [14, 30, 0.6],
   },
   PatchCan: {
     ...base,
@@ -514,8 +528,32 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 8,
     pellets: 9,
     kick: 2,
+    falloff: [25, 90, 0.4],
   },
 };
+
+/**
+ * The close-range bonk every animal has (AAA audit 2.16). Not one of the weapons to carry, so it isn't in
+ * WEAPON_IDS, but it's credited like one: by its own id, 'Melee'.
+ */
+export const MELEE: WeaponDef = {
+  ...base,
+  id: 'Melee' as WeaponId,
+  displayName: 'Bonk',
+  role: 'Close-range bonk',
+  description: 'A quick bonk with whatever is in hand.',
+  damageType: 'bullet',
+  mode: 'hitscan',
+  fireInterval: 0.8,
+  magazine: 1,
+  reloadSeconds: 0,
+  kick: 0,
+  range: 8,
+  directDamage: 30,
+  knockback: 45,
+};
+/** How far off the aim (degrees) a bonk still lands. */
+export const MELEE_CONE = 50;
 
 /** Splash damage at `distance` from the blast: full at the centre, zero at the radius. */
 export function splashAt(def: WeaponDef, distance: number): number {

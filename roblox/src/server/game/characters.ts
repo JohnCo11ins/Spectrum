@@ -277,6 +277,8 @@ const FACE_MESH_ID: Partial<Record<AnimalId, string>> = { Violet: 'rbxassetid://
  * Each animal's hit box (width, height, depth in studs), fitted to the visible body rather than
  * the hidden human-sized rig, so a hit lands where a player sees the animal.
  */
+/** On a hit box: its animal's neck joint, in the box's own space. */
+export const NECK_ATTR = 'Neck';
 const HITBOX: Record<AnimalId, Vector3> = {
   Chicken: new Vector3(2.8, 4.4, 2.5),
   Pig: new Vector3(4.3, 5, 3.3),
@@ -560,7 +562,7 @@ export function dress(character: Model, animal: AnimalId, team: number, color: C
     tintGear(mesh, color);
     teamOutline(mesh, color);
     mesh.Parent = character;
-    addHitbox(character, root, humanoid, animal);
+    addHitbox(character, root, humanoid, animal, mesh);
     return;
   }
   const body = new Instance('Model');
@@ -572,7 +574,7 @@ export function dress(character: Model, animal: AnimalId, team: number, color: C
 }
 
 /** The fitted hit box: invisible, massless, welded to the root with its base on the ground. */
-function addHitbox(character: Model, root: BasePart, humanoid: Humanoid, animal: AnimalId): void {
+function addHitbox(character: Model, root: BasePart, humanoid: Humanoid, animal: AnimalId, mesh: Instance): void {
   const size = HITBOX[animal];
   const box = new Instance('Part');
   box.Name = 'Hitbox';
@@ -584,6 +586,9 @@ function addHitbox(character: Model, root: BasePart, humanoid: Humanoid, animal:
   box.Massless = true;
   const groundY = -(humanoid.HipHeight + root.Size.Y / 2);
   box.CFrame = root.CFrame.mul(new CFrame(0, groundY + size.Y / 2, 0));
+  // Where the neck is, for head hits (shared/hits.ts headBox).
+  const neck = mesh.FindFirstChild('Head', true);
+  if (neck && neck.IsA('Bone')) box.SetAttribute(NECK_ATTR, box.CFrame.PointToObjectSpace(neck.WorldPosition));
   const weld = new Instance('WeldConstraint');
   weld.Part0 = root;
   weld.Part1 = box;
