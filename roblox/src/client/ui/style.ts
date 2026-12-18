@@ -168,6 +168,20 @@ export function teamColor(team: number): Color3 {
   return team >= 0 && team < 2 ? set[team] : C.hay;
 }
 
+/**
+ * A team's colour in a match: friend or foe for someone on a side, so the score, banners and
+ * markers agree with the names over heads; the barns' own colours for anyone watching.
+ */
+export function matchColor(team: number, mine: number): Color3 {
+  return mine >= 0 && team >= 0 ? sideColor(team === mine) : teamColor(team);
+}
+
+/** The team of whoever's at this screen, -1 for none (the solo modes, or watching). */
+export function mySide(): number {
+  const t = Players.LocalPlayer.GetAttribute('Team');
+  return typeIs(t, 'number') ? t : -1;
+}
+
 type Props<T extends Instance> = Partial<WritableInstanceProperties<T>>;
 
 export function make<T extends keyof CreatableInstances>(

@@ -3,7 +3,7 @@ import { matchState } from 'shared/net';
 import { clockText, toCanvas, type HudContext } from './context';
 import { glyphIcon, modeIcon } from './icons';
 import { REQUIRE_OWN_EGG } from 'shared/flag';
-import { C, corner, make, sideColor, stroke, teamColor, plate, title } from './style';
+import { C, corner, make, matchColor, sideColor, stroke, teamColor, plate, title } from './style';
 import { everyone, playerById } from 'shared/roster';
 import { LAST_NOUN } from 'shared/results';
 
@@ -112,7 +112,7 @@ export class ScoreBar {
     // Just under the compass, in the top strip's own column (UI audit D9).
     this.carryTip = title(top, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, TOP_Y + 126), Size: UDim2.fromOffset(620, 30), TextColor3: C.hay, Visible: false });
     // On a dark pill, so it reads against bright barn walls and sky.
-    this.carryTip.BackgroundColor3 = C.light;
+    this.carryTip.BackgroundColor3 = C.dark;
     this.carryTip.BackgroundTransparency = 0.25;
     corner(this.carryTip, 10);
     // On its own dark pill and above the markers, which were drawn over the number (playtest #114).
@@ -158,16 +158,18 @@ export class ScoreBar {
     if (mode.teams > 0 && showRace && ctx.myTeam >= 0) (ctx.myTeam === 0 ? sideA : sideB).Text = 'YOU';
 
     let obj = '';
+    // Something to act on now: the line turns gold.
+    let urgent = false;
     if (mode.objective === 'knockouts' && mode.teams > 0) {
       const limit = math.max(1, mode.scoreLimit);
       a.Size = UDim2.fromScale(math.clamp(scores[0] / limit, 0, 1) * 0.5, 1);
       b.Size = UDim2.fromScale(math.clamp(scores[1] / limit, 0, 1) * 0.5, 1);
-      a.BackgroundColor3 = teamColor(0);
-      b.BackgroundColor3 = teamColor(1);
+      a.BackgroundColor3 = matchColor(0, ctx.myTeam);
+      b.BackgroundColor3 = matchColor(1, ctx.myTeam);
       la.Text = `${scores[0]}`;
       lb.Text = `${scores[1]}`;
-      la.TextColor3 = teamColor(0);
-      lb.TextColor3 = teamColor(1);
+      la.TextColor3 = matchColor(0, ctx.myTeam);
+      lb.TextColor3 = matchColor(1, ctx.myTeam);
       // Your place on your team, without opening the scoreboard (UX audit M15).
       const mates = everyone().filter((p) => p.GetAttribute('Team') === ctx.myTeam);
       // Only once you have a knockout: at 0 the place was a meaningless tie that kept changing (playtest #46, #50, #84).
@@ -196,24 +198,28 @@ export class ScoreBar {
       const limit = math.max(1, mode.scoreLimit);
       a.Size = UDim2.fromScale(math.clamp(scores[0] / limit, 0, 1) * 0.5, 1);
       b.Size = UDim2.fromScale(math.clamp(scores[1] / limit, 0, 1) * 0.5, 1);
-      a.BackgroundColor3 = teamColor(0);
-      b.BackgroundColor3 = teamColor(1);
+      a.BackgroundColor3 = matchColor(0, ctx.myTeam);
+      b.BackgroundColor3 = matchColor(1, ctx.myTeam);
       la.Text = `${scores[0]}`;
       lb.Text = `${scores[1]}`;
-      la.TextColor3 = teamColor(0);
-      lb.TextColor3 = teamColor(1);
+      la.TextColor3 = matchColor(0, ctx.myTeam);
+      lb.TextColor3 = matchColor(1, ctx.myTeam);
       const h = num('hillHolder', -1);
+      urgent = h !== -1;
       // Says what the numbers are: points for holding it, not knockouts (playtest #158).
       obj = h >= 0 ? (h === ctx.myTeam ? `Your team holds it: scoring! · first to ${limit}` : 'They hold the haystack!') : h === -2 ? 'Haystack contested!' : `Hold the haystack to score · first to ${limit}`;
       // The last 10 seconds before it moves (launch phase 5, item 47); the marker for where it
       // goes shows at the same time (targets(), item 48).
       const moveIn = num('hillMoveIn', 99);
       // From 20 seconds out, so a team can get there first (UX audit G7).
-      if (moveIn <= 20 && ctx.phase === 'live') obj = `Haystack moves in ${clockText(math.max(1, math.ceil(moveIn)))}! Follow the grey marker`;
+      if (moveIn <= 20 && ctx.phase === 'live') {
+        urgent = true;
+        obj = `Haystack moves in ${clockText(math.max(1, math.ceil(moveIn)))}! Follow the grey marker`;
+      }
       // Pulse the holder's side.
       const beat = (math.sin(os.clock() * 6) + 1) / 2;
-      if (h === 0) a.BackgroundColor3 = teamColor(0).Lerp(C.light, beat * 0.35);
-      if (h === 1) b.BackgroundColor3 = teamColor(1).Lerp(C.light, beat * 0.35);
+      if (h === 0) a.BackgroundColor3 = matchColor(0, ctx.myTeam).Lerp(C.light, beat * 0.35);
+      if (h === 1) b.BackgroundColor3 = matchColor(1, ctx.myTeam).Lerp(C.light, beat * 0.35);
     } else if (mode.objective === 'flag') {
       for (let i = 0; i < 2; i++) {
         const status = (state.GetAttribute(`egg${i}`) as string | undefined) ?? 'home';
@@ -222,7 +228,7 @@ export class ScoreBar {
         // Whose egg, not HOME and HOME (playtest #181).
         const whose = ctx.myTeam < 0 ? '' : i === ctx.myTeam ? 'OURS ' : 'THEIRS ';
         this.eggText[i].Text = i === 0 ? `${whose}${status.upper()}  ${pipsText}` : `${pipsText}  ${whose}${status.upper()}`;
-        this.eggText[i].TextColor3 = teamColor(i);
+        this.eggText[i].TextColor3 = matchColor(i, ctx.myTeam);
         const away = status !== 'home';
         this.eggIcons[i].BackgroundColor3 = away ? C.bad.Lerp(C.cream, (math.sin(os.clock() * 8) + 1) / 4) : C.cream;
       }
@@ -235,6 +241,7 @@ export class ScoreBar {
         : mine !== 'home' ? (thief !== undefined ? `${thief} has your egg! Get it back!` : 'Your egg is gone! Get it back!')
         : runner !== undefined && runner !== player ? `${runner.DisplayName} has their egg! Cover them home`
         : 'Steal their egg and bring it home';
+      urgent = mine !== 'home' || (runner !== undefined && runner !== player);
       // Carrying their egg: say plainly what scores it, and (if REQUIRE_OWN_EGG is on) that your
       // own egg must be home too, which was easy to miss when it had been taken as well.
       const enemy = 1 - ctx.myTeam;
@@ -253,15 +260,15 @@ export class ScoreBar {
       const side = math.max(1, mode.teamSize);
       a.Size = UDim2.fromScale(math.clamp((left[0] ?? 0) / side, 0, 1) * 0.5, 1);
       b.Size = UDim2.fromScale(math.clamp((left[1] ?? 0) / side, 0, 1) * 0.5, 1);
-      a.BackgroundColor3 = teamColor(0);
-      b.BackgroundColor3 = teamColor(1);
+      a.BackgroundColor3 = matchColor(0, ctx.myTeam);
+      b.BackgroundColor3 = matchColor(1, ctx.myTeam);
       la.Text = `${left[0] ?? 0}`;
       lb.Text = `${left[1] ?? 0}`;
-      la.TextColor3 = teamColor(0);
-      lb.TextColor3 = teamColor(1);
+      la.TextColor3 = matchColor(0, ctx.myTeam);
+      lb.TextColor3 = matchColor(1, ctx.myTeam);
       // The numbers are animals still in, not points (playtest #130).
       obj = ctx.myTeam >= 0 ? `Last team standing wins · ${left[ctx.myTeam] ?? 0} of yours still in` : 'Last team standing wins';
-      obj = twisterLine(ctx, obj);
+      [obj, urgent] = twisterLine(ctx, obj);
     } else if (mode.objective === 'survival') {
       const alive = num('alive');
       const total = math.max(alive, num('players'));
@@ -274,40 +281,41 @@ export class ScoreBar {
         this.place.Text = p === 1 ? `LAST ${noun.upper()} STANDING!` : `YOU PLACED #${p} OF ${total}`;
       }
       obj = 'Outlast the twister';
-      obj = twisterLine(ctx, obj);
+      [obj, urgent] = twisterLine(ctx, obj);
     }
     // Tied at time (item 51): the next point wins.
     if (ctx.phase === 'live' && state.GetAttribute('overtime') === true) {
+      urgent = true;
       obj = `SUDDEN DEATH! The next ${mode.objective === 'flag' ? 'capture' : mode.objective === 'hill' ? 'point' : 'knockout'} wins`;
       this.time.TextColor3 = C.bad;
     }
     if (ctx.phase === 'countdown') obj = mode.tagline;
     this.objective.Text = obj;
-    this.objective.TextColor3 = obj.find('!')[0] !== undefined && ctx.phase === 'live' ? C.hay : C.cream;
+    this.objective.TextColor3 = urgent && ctx.phase === 'live' ? C.hay : C.cream;
   }
 }
 
 /**
  * The twister in words (UX audit G11, G12): when it next closes, and outside it, how far to
- * safety against how long your health lasts at its damage.
+ * safety against how long your health lasts at its damage. Also whether it's urgent.
  */
-function twisterLine(ctx: HudContext, otherwise: string): string {
-  if (ctx.phase !== 'live') return otherwise;
+function twisterLine(ctx: HudContext, otherwise: string): [string, boolean] {
+  if (ctx.phase !== 'live') return [otherwise, false];
   if (ctx.root) {
     const d = new Vector2(ctx.root.Position.X - num('zoneX'), ctx.root.Position.Z - num('zoneZ')).Magnitude - num('zoneR', 1e6);
     if (d > 0) {
       const dps = num('zoneDps', 0);
       const hp = ctx.hum?.Health ?? 0;
       const lasts = dps > 0 ? `  ·  health lasts ${math.max(1, math.floor(hp / dps))}s` : '';
-      return `OUTSIDE THE TWISTER! ${math.floor(d)} studs to safety${lasts}`;
+      return [`OUTSIDE THE TWISTER! ${math.floor(d)} studs to safety${lasts}`, true];
     }
   }
   const at = state.GetAttribute('zoneAt');
-  if (!typeIs(at, 'number')) return otherwise;
+  if (!typeIs(at, 'number')) return [otherwise, false];
   const left = math.max(0, math.ceil(at - Workspace.GetServerTimeNow()));
   // Short enough for the line: the goal most of the time, the twister's timing when it matters.
-  if (state.GetAttribute('zoneClosing') === true) return `Twister closing! ${clockText(left)}`;
-  return state.GetAttribute('zoneFinal') === true || left > 30 ? otherwise : `Twister closes in ${clockText(left)}`;
+  if (state.GetAttribute('zoneClosing') === true) return [`Twister closing! ${clockText(left)}`, true];
+  return [state.GetAttribute('zoneFinal') === true || left > 30 ? otherwise : `Twister closes in ${clockText(left)}`, false];
 }
 
 interface Mark {
@@ -337,7 +345,7 @@ function targets(ctx: HudContext): Target[] {
   const hx = state.GetAttribute('hillX');
   if (typeIs(hx, 'number')) {
     const h = num('hillHolder', -1);
-    out.push({ key: 'hill', at: new Vector3(hx, num('hillY', 50), num('hillZ')), glyph: 'haystack', color: h >= 0 ? teamColor(h) : C.hay, marker: true });
+    out.push({ key: 'hill', at: new Vector3(hx, num('hillY', 50), num('hillZ')), glyph: 'haystack', color: h >= 0 ? matchColor(h, ctx.myTeam) : C.hay, marker: true });
     // Where it goes next, for its last 10 seconds here (launch phase 5, item 48).
     if (num('hillMoveIn', 99) <= 20)
       out.push({ key: 'hillNext', at: new Vector3(num('hillNextX'), num('hillY', 50), num('hillNextZ')), glyph: 'haystack', color: C.creamDark, marker: true, label: 'NEXT', dim: true });
@@ -347,7 +355,7 @@ function targets(ctx: HudContext): Target[] {
     // Ours or theirs, in friend-or-foe colours and words: two gold eggs looked the same (playtest #182, #198).
     const mate = i === ctx.myTeam;
     if (typeIs(pos, 'Vector3'))
-      out.push({ key: `egg${i}`, at: pos.add(new Vector3(0, 6, 0)), glyph: 'egg', color: ctx.myTeam >= 0 ? sideColor(mate) : teamColor(i), marker: true, label: ctx.myTeam >= 0 ? (mate ? 'OURS' : 'THEIRS') : undefined });
+      out.push({ key: `egg${i}`, at: pos.add(new Vector3(0, 6, 0)), glyph: 'egg', color: matchColor(i, ctx.myTeam), marker: true, label: ctx.myTeam >= 0 ? (mate ? 'OURS' : 'THEIRS') : undefined });
   }
   if (ctx.mode.objective === 'survival')
     out.push({ key: 'zone', at: new Vector3(num('zoneX'), 0, num('zoneZ')), glyph: 'twister', color: C.sky, marker: false });

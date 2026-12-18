@@ -5,7 +5,7 @@ import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround } from './icons';
 import { medallion } from './portrait';
-import { C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sideColor, sign, slideIn, stroke, sunburst, teamColor, title, tween, LAYER } from './style';
+import { C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sideColor, sign, slideIn, stroke, sunburst, matchColor, title, tween, LAYER } from './style';
 import { scrollArea, tooltip } from './kit';
 import { everyone, isAIId } from 'shared/roster';
 import { openReport } from '../ops';
@@ -154,13 +154,13 @@ export class Scoreboard {
     if (teams) {
       const scores = ((state.GetAttribute('scores') as string | undefined) ?? '').split(',').map((v) => tonumber(v) ?? 0);
       for (let t = 0; t < (ctx.mode?.teams ?? 2); t++) {
-        const key = `team:${t}`;
+        const key = `team:${t}:${ctx.myTeam}`;
         keep.add(key);
         let head = this.rows.get(key);
         if (!head) {
-          head = make('Frame', { Name: key, BackgroundColor3: teamColor(t), BackgroundTransparency: 0.55, BorderSizePixel: 0, Size: new UDim2(1, -10, 0, 30) }, this.list);
+          head = make('Frame', { Name: key, BackgroundColor3: matchColor(t, ctx.myTeam), BackgroundTransparency: 0.55, BorderSizePixel: 0, Size: new UDim2(1, -10, 0, 30) }, this.list);
           corner(head, 8);
-          title(head, { Text: (TEAM_NAMES[t] ?? `Team ${t + 1}`).upper(), Position: UDim2.fromOffset(14, 4), Size: UDim2.fromOffset(300, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
+          title(head, { Text: `${(TEAM_NAMES[t] ?? `Team ${t + 1}`).upper()}${t === ctx.myTeam ? ' (YOURS)' : ''}`, Position: UDim2.fromOffset(14, 4), Size: UDim2.fromOffset(300, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
           title(head, { Name: 'Total', Position: UDim2.fromOffset(556, 4), Size: UDim2.fromOffset(100, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
           this.rows.set(key, head);
         }
@@ -174,7 +174,7 @@ export class Scoreboard {
     people.forEach((p, i) => {
       const team = numAttr(p, 'Team');
       const cardId = p.GetAttribute('Cos_card');
-      const key = `${p.UserId}:${animalOf(p)}:${teams ? team : 0}:${cardId}`;
+      const key = `${p.UserId}:${animalOf(p)}:${teams ? `${team}/${ctx.myTeam}` : 0}:${cardId}`;
       keep.add(key);
       let row = this.rows.get(key);
       if (!row) {
@@ -184,7 +184,7 @@ export class Scoreboard {
         corner(row, 10);
         stroke(row, C.hay, me ? 3 : 1, me ? 0 : 0.7);
         // Team colour in team modes; in free-for-all a quiet stripe, gold for you (UI audit D29).
-        make('Frame', { BackgroundColor3: teams ? teamColor(team) : me ? C.hay : C.muted, BorderSizePixel: 0, Size: new UDim2(0, 6, 1, -8), Position: UDim2.fromOffset(4, 4) }, row);
+        make('Frame', { BackgroundColor3: teams ? matchColor(team, ctx.myTeam) : me ? C.hay : C.muted, BorderSizePixel: 0, Size: new UDim2(0, 6, 1, -8), Position: UDim2.fromOffset(4, 4) }, row);
         const pic = make('ImageLabel', { Name: 'Avatar', BackgroundColor3: Color3.fromRGB(84, 58, 38), Position: UDim2.fromOffset(14, 4), Size: UDim2.fromOffset(32, 32) }, row);
         corner(pic, 16);
         // AI animals have no Roblox avatar: a tag in its place.
@@ -436,7 +436,7 @@ export class EndScreen {
     } else if (m <= 1 && !onboard.tips.has('firstmatch')) {
       markTip('firstmatch');
       head = 'FIRST MATCH DONE!';
-      line = 'Next: PLAY AGAIN, or try another mode from the LOBBY. Your coins and XP unlock looks in the LOCKER.';
+      line = 'Next: PLAY AGAIN, or try another mode from the LOBBY. Your XP and feed sacks unlock looks in the LOCKER.';
     }
     if (head === undefined) return;
     const card = plate(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 132), Size: UDim2.fromOffset(560, 64), ZIndex: 5 }, C.hay);

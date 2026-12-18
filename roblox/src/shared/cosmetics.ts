@@ -396,8 +396,8 @@ export interface ChallengeDef {
 const POINTS_WHERE = 'Points come from knockouts in the brawls and pen fights, and egg captures in the heist';
 
 export const CHALLENGES: ChallengeDef[] = [
-  { id: 'ko10', stat: 'knockouts', goal: 10, text: 'Knock out 10 animals', xp: 300 },
-  { id: 'ko25', stat: 'knockouts', goal: 25, text: 'Knock out 25 animals', xp: 600 },
+  { id: 'ko10', stat: 'knockouts', goal: 10, text: 'Knock out 10 opponents', xp: 300 },
+  { id: 'ko25', stat: 'knockouts', goal: 25, text: 'Knock out 25 opponents', xp: 600 },
   { id: 'win1', stat: 'wins', goal: 1, text: 'Win a round', xp: 300 },
   { id: 'win3', stat: 'wins', goal: 3, text: 'Win 3 rounds', xp: 700 },
   { id: 'play3', stat: 'rounds', goal: 3, text: 'Play 3 rounds', xp: 250 },
@@ -408,7 +408,7 @@ export const CHALLENGES: ChallengeDef[] = [
 
 /** Weekly challenges (item 23): bigger goals, a week to finish them, for anyone who can't play daily. */
 export const WEEKLY: ChallengeDef[] = [
-  { id: 'w_ko75', stat: 'knockouts', goal: 75, text: 'Knock out 75 animals this week', xp: 1500 },
+  { id: 'w_ko75', stat: 'knockouts', goal: 75, text: 'Knock out 75 opponents this week', xp: 1500 },
   { id: 'w_win8', stat: 'wins', goal: 8, text: 'Win 8 rounds this week', xp: 1500 },
   { id: 'w_play12', stat: 'rounds', goal: 12, text: 'Play 12 rounds this week', xp: 1200 },
   { id: 'w_obj500', stat: 'objective', goal: 500, text: 'Score 500 objective points this week', xp: 1500, where: POINTS_WHERE },

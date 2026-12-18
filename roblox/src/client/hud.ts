@@ -203,8 +203,8 @@ export function startHud(): void {
       // Item 154: say how many more are needed, not just a count.
       const have = (state.GetAttribute('players') as number | undefined) ?? 0;
       const need = math.max(1, ((state.GetAttribute('minPlayers') as number | undefined) ?? 2) - have);
-      // AI animals fill the empty places (UX audit R1), so nobody really waits for people.
-      msg = have >= 1 ? 'Starting soon. AI animals fill the empty places' : `Waiting for ${need} more animal${need === 1 ? '' : 's'} to join`;
+      // AI players fill the empty places (UX audit R1), so nobody really waits for people.
+      msg = have >= 1 ? 'Starting soon. AI players fill the empty places' : `Waiting for ${need} more player${need === 1 ? '' : 's'} to join`;
     }
     else if (phase === 'countdown') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
     // The next farm going up (UX audit E16): everyone is held still for a moment, so say why.

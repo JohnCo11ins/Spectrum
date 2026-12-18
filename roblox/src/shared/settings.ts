@@ -20,6 +20,13 @@ export const AIM_ASSISTS: AimAssist[] = ['off', 'low', 'normal', 'strong'];
 export const AIM_ASSIST_SCALE: Record<AimAssist, number> = { off: 0, low: 0.5, normal: 1, strong: 1.4 };
 /** How the look stick answers: as it came, finer near the middle, or straight (UX audit C3). */
 export type StickCurve = 'standard' | 'precise' | 'linear';
+/** Tilt's own invert (AAA audit 1.17). */
+export type GyroInvert = 'match' | 'on' | 'off';
+export const GYRO_INVERTS: GyroInvert[] = ['match', 'on', 'off'];
+/** Does tilting turn the view the other way up? */
+export function gyroFlips(s: { invertY: boolean; gyroInvert: GyroInvert }): boolean {
+  return s.gyroInvert === 'match' ? s.invertY : s.gyroInvert === 'on';
+}
 export const STICK_CURVES: StickCurve[] = ['standard', 'precise', 'linear'];
 /** Crosshair look (UX audit C8). */
 export type CrossColor = 'white' | 'yellow' | 'green' | 'pink' | 'cyan';
@@ -166,6 +173,8 @@ export interface PlayerSettings {
   alertVolume: number;
   /** Phones: tilt the phone to fine-tune aim (C13). */
   gyroAim: boolean;
+  /** Which way tilting up and down goes: the same as Invert look, or its own choice. */
+  gyroInvert: GyroInvert;
   /** Frames a second and ping in a corner (C16). */
   showStats: boolean;
   /** The first-time comfort check has been answered (C23). */
@@ -209,6 +218,7 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   crossSize: 1,
   alertVolume: 0.6,
   gyroAim: false,
+  gyroInvert: 'match',
   showStats: false,
   comfortDone: false,
 };
@@ -252,6 +262,7 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   out.killFeed = oneOf(r.killFeed, ['all', 'team', 'mine', 'off'] as KillFeed[]) ?? out.killFeed;
   out.uiSize = oneOf(r.uiSize, UI_SIZES) ?? out.uiSize;
   out.aimAssist = oneOf(r.aimAssist, AIM_ASSISTS) ?? out.aimAssist;
+  out.gyroInvert = oneOf(r.gyroInvert, GYRO_INVERTS) ?? out.gyroInvert;
   out.stickCurve = oneOf(r.stickCurve, STICK_CURVES) ?? out.stickCurve;
   out.crossColor = oneOf(r.crossColor, CROSS_COLORS) ?? out.crossColor;
   out.crossShape = oneOf(r.crossShape, CROSS_SHAPES) ?? out.crossShape;

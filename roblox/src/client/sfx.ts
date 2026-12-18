@@ -121,7 +121,8 @@ function round(): void {
         const wt = state.GetAttribute('winnerTeam');
         const wp = state.GetAttribute('winnerPlayer');
         const won = (typeIs(wt, 'number') && wt >= 0 && wt === team) || wp === player.UserId;
-        play(won ? 'win' : 'lose');
+        const draw = (!typeIs(wt, 'number') || wt < 0) && (!typeIs(wp, 'number') || wp < 0);
+        play(draw ? 'draw' : won ? 'win' : 'lose');
       });
     }
   });

@@ -285,15 +285,14 @@ export class CombatFeedback {
     // Pixels per degree at the current field of view, so the ticks sit at the real spread.
     const cam = Workspace.CurrentCamera;
     const pxPerDeg = cam ? cam.ViewportSize.Y / cam.FieldOfView : 10;
-    const move = math.clamp((moveStatus.speed - 4) / 40, 0, 1);
     this.kick = math.max(0, this.kick - dt * (egg ? 4 : 5));
     this.ring.Visible = egg && s.crossShape === 'standard';
     (this.ring.FindFirstChildOfClass('UIStroke') as UIStroke).Color = ink;
-    const ringSize = 26 + this.kick * 10 + move * 6;
+    const ringSize = 26 + this.kick * 10;
     this.ring.Size = new UDim2(0, ringSize, 0, ringSize);
     // The Corn Popper keeps the gap it was tuned with; wider weapons show their real cone.
     const spread = weapon === 'CornPopper' ? def.spread : def.spread / 2;
-    const gap = spread * pxPerDeg + 4 + move * 10 + this.kick * 10;
+    const gap = spread * pxPerDeg + 4 + this.kick * 10;
     const offsets = [new Vector2(0, -gap), new Vector2(gap, 0), new Vector2(0, gap), new Vector2(-gap, 0)];
     // Plus: the ticks close in round the dot, fixed. Dot: the dot alone.
     const plus = s.crossShape === 'plus';

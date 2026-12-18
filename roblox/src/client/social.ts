@@ -6,7 +6,7 @@ import { fighterFromPart, playerById } from 'shared/roster';
 import { toast } from './ui/kit';
 import { CHAT_SECONDS, PHRASES, PING_RANGE, PING_SECONDS } from 'shared/social';
 import { lobbyStatus } from './ui/lobby';
-import { BODY, C, DISPLAY, body, button, corner, isPhone, make, screen, stroke, teamColor, title, LAYER } from './ui/style';
+import { BODY, C, DISPLAY, body, button, corner, isPhone, make, screen, stroke, matchColor, mySide, title, LAYER } from './ui/style';
 
 /**
  * Friends and team talk on this screen (launch phase 8, items 161, 163 and 164).
@@ -22,7 +22,7 @@ const player = Players.LocalPlayer;
 
 function colorOf(p: Player | undefined): Color3 {
   const t = p?.GetAttribute('Team');
-  return typeIs(t, 'number') && t >= 0 ? teamColor(t) : C.hay;
+  return typeIs(t, 'number') && t >= 0 ? matchColor(t, mySide()) : C.hay;
 }
 
 function rootOf(p: Player | undefined): BasePart | undefined {

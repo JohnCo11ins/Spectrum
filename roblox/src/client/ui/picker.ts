@@ -2,6 +2,7 @@ import { padTabs } from './menus';
 import { Players } from '@rbxts/services';
 import { heroPortrait } from './portrait';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
+import { HEROES_FOOT, HEROES_TOP, heroRows } from 'shared/layout';
 import { remote } from 'shared/net';
 import { DEFAULT_LOADOUT, WEAPONS, WEAPON_IDS, isWeaponId, weaponStats, type WeaponDef, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
@@ -90,13 +91,16 @@ export class Picker {
     closeButton(this.root, { Position: new UDim2(1, -30, 0, 18), Size: UDim2.fromOffset(48, 48) }, () => this.close());
 
     // Animals: seed packets down the left.
+    // They share the height between the top of the screen and the loadout strip, however many there are.
+    const column = make('Frame', { Name: 'Heroes', BackgroundTransparency: 1, Position: UDim2.fromOffset(30, HEROES_TOP), Size: new UDim2(0, 250, 1, -HEROES_TOP - HEROES_FOOT) }, this.root);
+    const [pitch, tall] = heroRows(ANIMAL_IDS.size());
     ANIMAL_IDS.forEach((id, i) => {
-      const p = glass('TextButton', this.root, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 30, 0.45, (i - (ANIMAL_IDS.size() - 1) / 2) * 100), Size: UDim2.fromOffset(250, 92) });
-      const icon = heroPortrait(id, 76, p, C.dark);
+      const p = glass('TextButton', column, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 0, 0.5, (i - (ANIMAL_IDS.size() - 1) / 2) * pitch), Size: UDim2.fromOffset(250, tall) });
+      const icon = heroPortrait(id, tall - 16, p, C.dark);
       icon.frame.Position = UDim2.fromOffset(12, 8);
       this.portraits.set(id, icon);
-      title(p, { Text: ANIMALS[id].displayName.upper(), Position: UDim2.fromOffset(100, 24), Size: UDim2.fromOffset(140, 28), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
-      body(p, { Text: ANIMALS[id].role.split(':')[0].upper(), Position: UDim2.fromOffset(100, 54), Size: UDim2.fromOffset(140, 16), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
+      title(p, { Text: ANIMALS[id].displayName.upper(), AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 100, 0.5, 6), Size: UDim2.fromOffset(140, math.min(28, tall / 2 - 4)), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
+      body(p, { Text: ANIMALS[id].role.split(':')[0].upper(), Position: new UDim2(0, 100, 0.5, 8), Size: UDim2.fromOffset(140, 16), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
       // Which hero you're playing now: a gold tag on the packet's top edge (UI audit C23).
       const star = make('Frame', { Name: 'Star', BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -12, 0, 0), Size: UDim2.fromOffset(112, 26), Visible: false, ZIndex: 5 }, p);
       corner(star, 999);

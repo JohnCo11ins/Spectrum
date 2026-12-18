@@ -1,5 +1,5 @@
 import { Players, RunService, TweenService, Workspace } from '@rbxts/services';
-import { TEAM_COLORS } from 'shared/net';
+import { matchColor, mySide } from '../ui/style';
 import { shake } from '../camshake';
 import { fxScale } from '../fxbudget';
 import { FX } from '../fxstyle';
@@ -127,7 +127,7 @@ function carrierFx(character: Model, root: BasePart): CarrierFx {
 
 /** The capture moment: a flash dome in the team's colour over the coop, a boom, slow motion. */
 function celebrate(at: Vector3, team: number): void {
-  const color = TEAM_COLORS[team] ?? GOLD;
+  const color = team >= 0 ? matchColor(team, mySide()) : GOLD;
   const dome = deco(Workspace, new Vector3(4, 4, 4), color, Enum.Material.Neon, Enum.PartType.Ball);
   dome.CFrame = new CFrame(at);
   dome.Transparency = 0.2;

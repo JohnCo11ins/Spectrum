@@ -34,6 +34,14 @@ export function usingPad(): boolean {
 }
 
 
+/** What the player is holding: keyboard and mouse, a controller, or a touch screen. Hints speak its words. */
+export function inputKind(): 'keys' | 'pad' | 'touch' {
+  const t = UserInputService.GetLastInputType();
+  if (t === Enum.UserInputType.Touch) return 'touch';
+  if (usingPad()) return 'pad';
+  return UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled ? 'touch' : 'keys';
+}
+
 /** Does this input press `action`? */
 export function isAction(input: InputObject, action: BindAction): boolean {
   if (input.KeyCode === Enum.KeyCode.Unknown) return false;

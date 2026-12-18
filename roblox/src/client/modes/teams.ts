@@ -1,5 +1,5 @@
 import { RunService, Workspace } from '@rbxts/services';
-import { TEAM_COLORS } from 'shared/net';
+import { matchColor, mySide } from '../ui/style';
 import { fxScale } from '../fxbudget';
 import { FX } from '../fxstyle';
 import { TEX, emitter, fade, grow } from '../weaponfx';
@@ -76,6 +76,6 @@ export function startTeams(): void {
     const x = num(`base${team}X`);
     const z = num(`base${team}Z`);
     const base = new Vector3(x, ground(x, z), z);
-    for (let i = 0; i < 6; i++) rocket(base.add(new Vector3(math.random(-15, 15), 2, math.random(-15, 15))), 70 + math.random(0, 30), i % 2 === 0 ? TEAM_COLORS[team] : FX.gold, i * 0.35);
+    for (let i = 0; i < 6; i++) rocket(base.add(new Vector3(math.random(-15, 15), 2, math.random(-15, 15))), 70 + math.random(0, 30), i % 2 === 0 ? matchColor(team, mySide()) : FX.gold, i * 0.35);
   });
 }

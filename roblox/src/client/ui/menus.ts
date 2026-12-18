@@ -5,7 +5,8 @@ import { remote } from 'shared/net';
  * importing the menu itself (the lobby steps aside for them: UI audit C21).
  */
 export const lockerStatus = { open: false };
-export const settingsStatus = { open: false };
+/** `comfort`: the one-time comfort card is up over the lobby, so nothing may start behind it. */
+export const settingsStatus = { open: false, comfort: false };
 
 /**
  * The menu buttons in the top-left corner (settings, Locker, photo). In a match they step aside

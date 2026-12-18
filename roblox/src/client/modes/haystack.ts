@@ -1,6 +1,6 @@
 import { CollectionService, Players, RunService, Workspace } from '@rbxts/services';
 import { HILL_RADIUS } from 'shared/hill';
-import { TEAM_COLORS } from 'shared/net';
+import { matchColor, mySide } from '../ui/style';
 import { fxScale } from '../fxbudget';
 import { FX } from '../fxstyle';
 import { TEX, emitter, fade, grow } from '../weaponfx';
@@ -192,12 +192,12 @@ export function startHaystack(): void {
       const t = i / SEGMENTS;
       if (h >= 0) {
         const lit = t < fill;
-        s.Color = lit ? TEAM_COLORS[h] : empty;
+        s.Color = lit ? matchColor(h, mySide()) : empty;
         s.Transparency = lit ? 0 : 0.4;
       } else if (h === -2) {
         // Contested: flicker between the two teams' colours.
         const flip = math.floor(clock * 8 + i * 0.5) % 2 === 0;
-        s.Color = flip ? TEAM_COLORS[0] : TEAM_COLORS[1];
+        s.Color = flip ? matchColor(0, mySide()) : matchColor(1, mySide());
         s.Transparency = 0.15;
       } else {
         s.Color = idle;

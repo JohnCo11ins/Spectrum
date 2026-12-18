@@ -7,7 +7,7 @@ import { isWeaponId, WEAPONS } from 'shared/weapons';
 import { C, button, sideColor } from './ui/style';
 import { backToLobby } from './ui/menus';
 import { openReport } from './ops';
-import { usingPad } from './binds';
+import { inputKind, usingPad } from './binds';
 import { playerSettings } from './settings';
 
 /** Spectating with a view that wants the mouse pointer out, for its lobby button (hud.ts reads it). */
@@ -45,11 +45,20 @@ type Mode = 'off' | 'replay' | 'kill' | 'spectate';
 type View = 'follow' | 'free' | 'top';
 const VIEWS: View[] = ['follow', 'free', 'top'];
 const VIEW_NAME: Record<View, string> = { follow: 'FOLLOW VIEW', free: 'FREE FLY', top: 'TOP-DOWN VIEW' };
-const VIEW_HINT: Record<View, string> = {
-  follow: 'Click or tap to watch someone else  ·  F for free fly',
-  free: 'WASD to fly, E up, Q down  ·  F for top-down',
-  top: 'Click or tap to watch someone else  ·  F to follow',
+/** The views on offer: free fly needs keys or a stick, so a touch screen goes without it. */
+const viewsNow = (): View[] => (inputKind() === 'touch' ? ['follow', 'top'] : VIEWS);
+const viewAfter = (v: View): View => {
+  const list = viewsNow();
+  return list[(list.indexOf(v) + 1) % list.size()];
 };
+/** How to use a view, in the words of what the player is holding. */
+function viewHint(v: View): string {
+  const kind = inputKind();
+  // A touch screen has the button for the next view, and no key to name.
+  const nextUp = kind === 'touch' ? '' : `  ·  ${kind === 'pad' ? 'Y' : 'F'} for ${viewAfter(v) === 'free' ? 'free fly' : viewAfter(v) === 'top' ? 'top-down' : 'follow view'}`;
+  if (v === 'free') return `${kind === 'pad' ? 'Sticks to fly and look' : 'WASD to fly, E up, Q down'}${nextUp}`;
+  return `${kind === 'touch' ? 'Tap' : kind === 'pad' ? 'A' : 'Click'} to watch someone else${nextUp}`;
+}
 
 /** A recorded moment: where an animal's eyes were and where it looked. */
 interface Sample {
@@ -202,7 +211,7 @@ export function startKillCam(): void {
   const report = button(band, { Text: 'REPORT', Position: UDim2.fromOffset(224, 16), Size: UDim2.fromOffset(110, 38), Visible: false }, C.secondary);
   new Instance('UITextSizeConstraint', report).MaxTextSize = 18;
   // The views as a button, not only a key in small print (UX audit K10).
-  const viewButton = button(band, { Text: 'CHANGE VIEW (F)', Position: new UDim2(1, -244, 0, 16), Size: UDim2.fromOffset(220, 38), Visible: false }, C.secondary);
+  const viewButton = button(band, { Text: 'CHANGE VIEW', Position: new UDim2(1, -244, 0, 16), Size: UDim2.fromOffset(220, 38), Visible: false }, C.secondary);
   new Instance('UITextSizeConstraint', viewButton).MaxTextSize = 18;
   viewButton.Activated.Connect(() => nextView());
   report.Activated.Connect(() => {
@@ -336,8 +345,9 @@ export function startKillCam(): void {
   };
 
   /** Point the camera for the chosen spectator view. */
+  let hintKind = inputKind();
   const nextView = () => {
-    view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.size()];
+    view = viewAfter(view);
     applyView();
   };
   const applyView = () => {
@@ -389,10 +399,10 @@ export function startKillCam(): void {
       top.Text = `SPECTATING  ·  ${VIEW_NAME.free}`;
       name.Text = 'Free fly';
       name.TextColor3 = new Color3(1, 1, 1);
-      hint.Text = VIEW_HINT.free;
+      hint.Text = viewHint('free');
       // Which view is on, and the key that changes it, said plainly (UI audit D42).
     // The count is in the top bar already (playtest #116).
-    } else if (watching) show(`SPECTATING  ·  ${VIEW_NAME[view]}${isFriend(watching) ? '  ·  FRIEND' : ''}`, watching, VIEW_HINT[view]);
+    } else if (watching) show(`SPECTATING  ·  ${VIEW_NAME[view]}${isFriend(watching) ? '  ·  FRIEND' : ''}`, watching, viewHint(view));
   };
 
   const startSpectating = () => {
@@ -582,7 +592,13 @@ export function startKillCam(): void {
     spectateStatus.pointer = mode === 'spectate' && view !== 'free' && leave.Visible;
     report.Visible = mode === 'spectate' && view !== 'free' && watching !== undefined && watching.GetAttribute('AI') !== true;
     viewButton.Visible = mode === 'spectate';
-    if (viewButton.Visible) viewButton.Text = `${VIEW_NAME[VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.size()]]} (${usingPad() ? 'Y' : 'F'})`;
+    const kind = inputKind();
+    if (viewButton.Visible) viewButton.Text = `${VIEW_NAME[viewAfter(view)]}${kind === 'touch' ? '' : kind === 'pad' ? ' (Y)' : ' (F)'}`;
+    // Picked up a controller, or put it down: the hint follows.
+    if (kind !== hintKind) {
+      hintKind = kind;
+      if (mode === 'spectate') hint.Text = viewHint(view);
+    }
     if (mode === 'spectate' && view !== 'free' && (!watching || !alive(watching.Character))) spectate(true);
   });
 }

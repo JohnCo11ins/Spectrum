@@ -2,13 +2,14 @@ import { Players, UserInputService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS, ANIMALS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
 import { DEFAULT_LOADOUT, isWeaponId, WEAPON_IDS, WEAPONS, type WeaponId } from 'shared/weapons';
-import { TIPS as SHARED_TIPS } from 'first/tips';
+import { tipsFor } from 'first/tips';
 import { play } from '../sound';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround, weaponSilhouette } from './icons';
-import { C, MOTION, body, button, corner, guiOf, isPhone, make, plate, popIn, sideColor, slideIn, stroke, teamColor, ticket, title, tween } from './style';
+import { C, MOTION, body, button, corner, guiOf, isPhone, make, plate, popIn, sideColor, slideIn, stroke, matchColor, mySide, ticket, title, tween } from './style';
 import { fighterById, playerById } from 'shared/roster';
-import { usingPad, keyLabel } from '../binds';
+import { inputKind, usingPad, keyLabel } from '../binds';
+import type { BindAction } from 'shared/settings';
 import { playerSettings } from '../settings';
 import { lineupStatus } from './lineup';
 
@@ -40,14 +41,12 @@ function respawnTip(): string {
     'Mud is slick when sliding but slow on foot.',
     'Teammates with a Patch Can can water you back to health.',
     'Fences and haybales break: cover is never safe for long.',
-    `Swap weapons with 1 and 2, or ${keyLabel('cycle')} for the last one.`,
   ];
-  const all = [...SHARED_TIPS, ...extra];
-  let tip = all[math.random(0, all.size() - 1)];
-  tip = tip.gsub('Press H ', `Press ${keyLabel('hero')} `)[0];
-  tip = tip.gsub('Press K ', `Press ${keyLabel('photo')} `)[0];
-  tip = tip.gsub('Hold Alt %(Option on a Mac%)', `Hold ${keyLabel('cursor')}`)[0];
-  return tip;
+  const kind = inputKind();
+  if (kind === 'keys') extra.push(`Swap weapons with 1 and 2, or ${keyLabel('cycle')} for the last one.`);
+  else if (kind === 'pad') extra.push(`Swap weapons with ${keyLabel('cycle')}.`);
+  const all = [...tipsFor(kind, (a) => keyLabel(a as BindAction)), ...extra];
+  return all[math.random(0, all.size() - 1)];
 }
 
 function animalOfId(userId: number): AnimalId {
@@ -179,7 +178,7 @@ export class News {
       else if (kind === 'banner') {
         const [style, text, team] = args as [string, string, number];
         const glyph = style === 'egg' || style === 'gold' ? 'egg' : style === 'hill' ? 'haystack' : 'twister';
-        this.banner(text, team >= 0 ? teamColor(team) : C.hay, glyph);
+        this.banner(text, team >= 0 ? matchColor(team, mySide()) : C.hay, glyph);
       }
     });
     remote('Feed').OnClientEvent.Connect((text: unknown) => {
@@ -492,7 +491,7 @@ export class News {
       // Keys only where there are keys: a phone gets the buttons alone (UI audit D37).
       const phone = isPhone();
       this.loadoutButton.Text = !phone && (UserInputService.KeyboardEnabled || usingPad()) ? `CHANGE LOADOUT  (${keyLabel('hero')})` : 'CHANGE LOADOUT';
-      this.respawnKeys.Text = !phone && UserInputService.MouseEnabled ? `${keyLabel('locker')}: Locker  ·  click an animal to swap` : '';
+      this.respawnKeys.Text = !phone && UserInputService.MouseEnabled ? `${keyLabel('locker')}: Locker  ·  click a hero to swap` : '';
       this.respawnFrom = math.max(left, 0.1);
       slideIn(this.respawn, 'left');
     }

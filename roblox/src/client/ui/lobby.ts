@@ -9,15 +9,20 @@ import { changeSettings, onSettings, playerSettings } from '../settings';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { heroStage } from '../pickerStage';
 import { glyphIcon, weaponCard, type GlyphId } from './icons';
-import { TIPS } from 'first/tips';
+import { tipsFor } from 'first/tips';
 import { BODY, C, DISPLAY, MOTION, TYPE, body, button, calmUi, corner, make, plate, popIn, screen, setDisabled, setSelected, slideIn, stroke, title, tween, LAYER } from './style';
 import { bar, keyCap, toast, tooltip } from './kit';
 import { NEWS } from 'shared/live';
 import { lockerStatus, settingsStatus } from './menus';
-import { usingPad } from '../binds';
+import { inputKind, keyLabel, usingPad } from '../binds';
+import type { BindAction } from 'shared/settings';
+import type { CueName } from '../sound';
 import { latestProfile } from '../onboarding';
 import { FIRST_WIN_XP, SEASON_ENDS } from 'shared/cosmetics';
 import { play as playCue } from '../sound';
+
+/** What each hero says when picked. */
+const PICKED: Record<AnimalId, CueName> = { Chicken: 'pickChicken', Pig: 'pickPig', Cow: 'pickCow', Violet: 'pickViolet', Flint: 'pickFlint' };
 
 /**
  * The lobby menu (plan 9.17), the first screen after loading. Your hero stands lit on the barn
@@ -194,7 +199,7 @@ export function startLobby(): void {
     const m = player.GetAttribute('Matches');
     return typeIs(m, 'number') && isNewPlayer(m);
   };
-  const FIRST_PICK: AnimalId = 'Pig';
+  const FIRST_HERO: AnimalId = 'Pig';
   const freshFns: (() => void)[] = [];
   const badges = new Map<AnimalId, [TextButton, UIStroke, TextLabel]>();
   const portraits = new Map<AnimalId, ReturnType<typeof heroPortrait>>();
@@ -217,14 +222,14 @@ export function startLobby(): void {
       remote('ChooseAnimal').FireServer(id);
       player.SetAttribute('HeroPick', id);
       // A cluck, oink or moo as the hero steps up (UX audit L10).
-      playCue(id === 'Chicken' ? 'hurtChicken' : id === 'Pig' ? 'hurtPig' : id === 'Cow' ? 'hurtCow' : id === 'Violet' ? 'hurtViolet' : 'hurtFlint');
+      playCue(PICKED[id]);
       stage.show(id);
       popIn(b);
       showHero();
     });
     // What each hero is like, on hover (UX audit O17).
     tooltip(b, ANIMALS[id].role);
-    if (id === FIRST_PICK) {
+    if (id === FIRST_HERO) {
       const tag = make('TextLabel', { BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 4, 0, -6), Size: UDim2.fromOffset(40, 18), Font: DISPLAY, TextScaled: true, TextColor3: C.dark, Text: 'TRY', Visible: false, ZIndex: 3 }, b);
       corner(tag, 9);
       tooltip(tag, 'A good first hero: balanced, and easy to play');
@@ -321,7 +326,7 @@ export function startLobby(): void {
   const showHero = () => {
     const d = ANIMALS[hero];
     heroName.Text = d.displayName.upper();
-    heroRole.Text = d.role.split(':')[0].upper() + (fresh() && hero === FIRST_PICK ? '  ·  GOOD FIRST PICK' : '');
+    heroRole.Text = d.role.split(':')[0].upper() + (fresh() && hero === FIRST_HERO ? '  ·  GOOD FIRST PICK' : '');
     values.forEach((v, i) => (v.Text = numbers[i]()));
     for (const [id, [b, edge, name]] of badges) {
       const on = id === hero;
@@ -397,7 +402,7 @@ export function startLobby(): void {
   // How good the AI animals that fill empty places are: the server plays the level most pick.
   const skillY = 36 + PICKABLE.size() * 62 + 4;
   // As plain to read as the buttons beside it (playtest #9).
-  const skillLabel = title(list, { Text: 'AI ANIMALS', Position: UDim2.fromOffset(0, skillY + 8), Size: UDim2.fromOffset(96, 20), TextScaled: false, TextSize: TYPE.small + 2, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
+  const skillLabel = title(list, { Text: 'AI PLAYERS', Position: UDim2.fromOffset(0, skillY + 8), Size: UDim2.fromOffset(96, 20), TextScaled: false, TextSize: TYPE.small + 2, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
   const skills = new Map<string, TextButton>();
   const skillNote = body(list, { Text: '', Position: UDim2.fromOffset(0, skillY + 40), Size: UDim2.fromOffset(348, 16), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
   // Hidden until a player has a few matches behind them (UX audit O3).
@@ -425,7 +430,7 @@ export function startLobby(): void {
     make('UITextSizeConstraint', { MaxTextSize: 16 }, b);
     const dot = make('Frame', { Name: 'Playing', BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 1.2, 0), Size: UDim2.fromOffset(6, 6), Visible: false }, b);
     corner(dot, 3);
-    tooltip(b, () => (id === 'easy' ? 'AI animals that miss more and react slowly' : id === 'normal' ? 'AI animals about as good as most players' : 'AI animals that aim well and use cover'));
+    tooltip(b, () => (id === 'easy' ? 'AI players that miss more and react slowly' : id === 'normal' ? 'AI players about as good as most people' : 'AI players that aim well and use cover'));
     b.Activated.Connect(() => {
       remote('AISkill').FireServer(id, true);
       player.SetAttribute('MyAISkill', id);
@@ -560,7 +565,7 @@ export function startLobby(): void {
   // Numbered, so it's plain they're one update's list taking turns, not a new message each visit (playtest #205).
   if (latest && !fresh())
     latest.lines.forEach((line, i) => notes.push([`WHAT'S NEW IN ${latest.version}  ·  ${i + 1} OF ${latest.lines.size()}`, line]));
-  for (const t of TIPS) notes.push(['TIP', t]);
+  for (const t of tipsFor(inputKind(), (a) => keyLabel(a as BindAction))) notes.push(['TIP', t]);
   let note = 0;
   const showNote = () => {
     let [head, line] = notes[note % notes.size()];
@@ -699,7 +704,7 @@ export function startLobby(): void {
   };
   refresh();
   showGuns();
-  tooltip(countLine, 'AI animals fill the empty places, so a match starts even with few people here');
+  tooltip(countLine, 'AI players fill the empty places, so a match starts even with few people here');
   // Let go when the lobby closes, so opening it again (back from a match) doesn't double them up.
   const links: RBXScriptConnection[] = [
     player.GetAttributeChangedSignal('Matches').Connect(applyFresh),
@@ -802,7 +807,7 @@ export function startLobby(): void {
   links.push(
     UserInputService.InputBegan.Connect((input, typing) => {
       if (typing || input.KeyCode !== Enum.KeyCode.Return) return;
-      if (lobbyStatus.loadout || lockerStatus.open || settingsStatus.open) return;
+      if (lobbyStatus.loadout || lockerStatus.open || settingsStatus.open || settingsStatus.comfort) return;
       join();
     }),
   );
@@ -874,7 +879,7 @@ export function startLobby(): void {
       }
       if (autoAt < 0) return;
       // Waits while a menu is open over the lobby.
-      if (lobbyStatus.loadout || lockerStatus.open || settingsStatus.open) {
+      if (lobbyStatus.loadout || lockerStatus.open || settingsStatus.open || settingsStatus.comfort) {
         autoAt += dt;
         return;
       }
