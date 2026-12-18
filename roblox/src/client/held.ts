@@ -14,6 +14,7 @@ export class HeldProp {
   private id?: WeaponId;
 
   private skin?: string;
+  private away = false;
 
   constructor(
     private readonly character: Model,
@@ -75,6 +76,7 @@ export class HeldProp {
     part.Massless = true;
     part.Parent = this.character;
     this.part = part;
+    this.away = false;
     this.applySkin(true);
     const [gx, gy, gz] = hold.grip;
     const [sx, sy, sz] = hold.support;
@@ -93,6 +95,13 @@ export class HeldProp {
     const at = this.rig.weapon;
     if (!this.part || !at) return;
     this.part.CFrame = body.mul(at);
+    // Put away while its owner dances.
+    if (this.rig.stowed !== this.away) {
+      this.away = this.rig.stowed;
+      this.part.Transparency = this.away ? 1 : 0;
+      const glint = this.part.FindFirstChild('SkinGlint');
+      if (glint && glint.IsA('Sparkles')) glint.Enabled = !this.away;
+    }
     this.applySkin();
   }
 

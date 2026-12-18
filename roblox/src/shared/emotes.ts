@@ -20,6 +20,7 @@
  * out from rest, and looping parts are periodic, so nothing snaps at the start, at a loop seam
  * or when the rig fades the move out.
  */
+import { CLIPS, type ClipId } from './clips';
 
 export interface MoveFrame {
   bones: [string, CFrame][];
@@ -30,6 +31,8 @@ export interface MoveFrame {
   roll: number;
   /** Violet's free hand: which place it goes to (the rig's VIOLET_HAND), how far, and its extra turn. */
   hand?: { to: string; w: number; turn?: CFrame };
+  /** A captured move (shared/clips) to play in place of the bones: which, how far in, and its weight. */
+  clip?: { id: ClipId; t: number; w: number };
 }
 
 /**
@@ -51,6 +54,11 @@ export const DEFAULT_LEGS: LegShape = { thigh: 0.28, thighRest: 0.27, shin: 0.2,
 
 type MoveFn = (t: number, k: number, armDown: number, shape: LegShape) => MoveFrame;
 type Bones = [string, CFrame][];
+/** An emote that plays a captured move. */
+const captured = (id: ClipId) => ({
+  seconds: CLIPS[id].seconds,
+  fn: (t: number, k: number): MoveFrame => ({ bones: [], lift: 0, yaw: 0, pitch: 0, roll: 0, clip: { id, t, w: envelope(k) } }),
+});
 /** One leg's own move on top of the planted stance: thigh forward, thigh out, knee bend. */
 type Leg = [number, number, number];
 
@@ -619,6 +627,16 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       return { ...frame(b, legs(shape, b, pitch, 0, 0, 0.04 * shake), 0, pitch, 0), hand: { to: 'chest', w: on } };
     },
   },
+  // A lap of the stage, rifle on her shoulder, flicking her hair: for hero select, not matches (she
+  // walks a circle, so in a match she'd leave her own hitbox behind).
+  vi_catwalk: captured('catwalk'),
+  // ---- the people's dances (captured, so only the human heroes can do them: see PEOPLE_ONLY)
+  em_allnight: captured('allnight'),
+  em_crystal: captured('crystal'),
+  em_denim: captured('denim'),
+  // A leap and a fist into the ground.
+  em_pound: captured('pound'),
+
   // ---- Flint: calm and unimpressed, Violet's opposite. Slow, small and unhurried.
 
   // Settles his scarf with one hand, then lets the hand fall and looks at you.
@@ -982,6 +1000,9 @@ export const POSES: Record<string, MoveFn> = {
   },
 };
 
+/** Emotes only a person's body can do, and what an animal does instead. The weapon's put away for them. */
+export const PEOPLE_ONLY: Record<string, string> = { em_allnight: 'em_disco', em_crystal: 'em_shuffle', em_denim: 'em_disco', em_pound: 'em_moo' };
+
 /** The face Violet wears through each of her moves. */
 export const EMOTE_FACE: Record<string, 'laugh' | 'smirk' | 'surprised'> = {
   vi_eyeroll: 'smirk',
@@ -990,5 +1011,9 @@ export const EMOTE_FACE: Record<string, 'laugh' | 'smirk' | 'surprised'> = {
   vi_flip: 'smirk',
   vi_dismiss: 'smirk',
   vi_scoff: 'laugh',
+  vi_catwalk: 'smirk',
+  em_allnight: 'smirk',
+  em_crystal: 'smirk',
+  em_denim: 'laugh',
   po_vi_smug: 'smirk',
 };

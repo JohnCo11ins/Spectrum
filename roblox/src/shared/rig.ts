@@ -1,5 +1,6 @@
 import type { AnimalId } from './animals';
-import { armAt, DEFAULT_LEGS, EMOTE_FACE, EMOTES, FLINT_HAND, foreAt, POSES, type LegShape, type MoveFrame } from './emotes';
+import { CLIP_BONES, CLIP_DIGITS, CLIP_RATE, CLIPS, GAITS, type ClipId } from './clips';
+import { armAt, DEFAULT_LEGS, EMOTE_FACE, EMOTES, FLINT_HAND, foreAt, PEOPLE_ONLY, POSES, type LegShape, type MoveFrame } from './emotes';
 import { Coat } from './coat';
 import { Jiggle } from './jiggle';
 
@@ -512,6 +513,58 @@ class Spring {
   }
 }
 
+/** A captured move, unpacked: the hips' place (mesh heights from rest) and each bone's turn, per frame. */
+interface ClipFrame {
+  hips: Vector3;
+  bones: CFrame[];
+}
+const unpacked = new Map<ClipId, ClipFrame[]>();
+
+/** Unpack a clip the first time it's played (see bake.py for how it's written). */
+function decode(id: ClipId): ClipFrame[] {
+  const had = unpacked.get(id);
+  if (had) return had;
+  const digit = new Map<number, number>();
+  for (let i = 1; i <= CLIP_DIGITS.size(); i++) digit.set(CLIP_DIGITS.byte(i)[0], i - 1);
+  const base = CLIP_DIGITS.size();
+  const data = CLIPS[id].data;
+  let at = 1;
+  const one = () => digit.get(data.byte(at++)[0])!;
+  const num = (reach: number) => {
+    const hi = one();
+    return ((hi * base + one()) / (base * base - 1)) * 2 * reach - reach;
+  };
+  const frames: ClipFrame[] = [];
+  while (at <= data.size()) {
+    const hips = new Vector3(num(2), num(2), num(2));
+    const bones: CFrame[] = [];
+    for (let b = 0; b < CLIP_BONES.size(); b++) {
+      // The largest of w, x, y, z is left out and worked back from the other three.
+      const big = one();
+      const q = [0, 0, 0, 0];
+      let sum = 0;
+      for (let i = 0; i < 4; i++) {
+        if (i === big) continue;
+        q[i] = num(0.7072);
+        sum += q[i] * q[i];
+      }
+      q[big] = math.sqrt(math.max(0, 1 - sum));
+      bones.push(new CFrame(0, 0, 0, q[1], q[2], q[3], q[0]));
+    }
+    frames.push({ hips, bones });
+  }
+  unpacked.set(id, frames);
+  return frames;
+}
+
+/** A looping table of samples read at `u` (0 to 1 round the loop), one column of it. */
+function sample(rows: number[][], u: number, col: number): number {
+  const n = rows.size();
+  const x = (u - math.floor(u)) * n;
+  const i = math.floor(x) % n;
+  return lerp(rows[i][col], rows[(i + 1) % n][col], x - math.floor(x));
+}
+
 export class AnimalRig {
   private readonly style: Style;
   private readonly bones = new Map<BoneName, Bone>();
@@ -557,8 +610,15 @@ export class AnimalRig {
   private phase = 0;
   /** Where the walk cycle is, 0 to 2π: a foot comes down at 0 and at π. */
   stride(): number {
-    return this.phase;
+    // Violet's feet land a quarter of a cycle later than the animals' swinging legs do.
+    const placed = this.style.human && !this.style.calm && !this.viewmodel;
+    return placed ? (this.phase + 1.5 * math.pi) % TAU : this.phase;
   }
+  /** Violet's captured stride: how much of it shows (it's for going forwards), and how far into a hard sprint she is. */
+  private wStride = 0;
+  private sprint = 0;
+  /** True while an emote has the weapon put away. */
+  stowed = false;
   private gait = 0;
   private lastVel = Vector3.zero;
   private wasAir = false;
@@ -807,6 +867,7 @@ export class AnimalRig {
 
   /** A shot: recoil scaled by the weapon's kick (about 0.5 light to 2 heavy). */
   fire(kick = 1): void {
+    if (this.stowed) this.emoteId = undefined; // straight back to business
     this.recoil.kick(6 * kick);
     this.sinceFire = 0;
   }
@@ -873,7 +934,8 @@ export class AnimalRig {
 
   /** Celebrating a knockout (seen in the victim's kill cam): arms up, pumping, chest out. */
   /** Play an emote from shared/emotes (stops any held pose). */
-  emote(id: string): void {
+  emote(want: string): void {
+    const id = this.style.human ? want : (PEOPLE_ONLY[want] ?? want);
     if (!EMOTES[id]) return;
     this.emoteId = id;
     this.emoteT = 0;
@@ -916,6 +978,7 @@ export class AnimalRig {
       pitch: last.pitch * k,
       roll: last.roll * k,
       hand: last.hand && { to: last.hand.to, w: last.hand.w * k, turn: last.hand.turn },
+      clip: last.clip && { id: last.clip.id, t: last.clip.t, w: last.clip.w * k },
     };
   }
   private lastMove?: MoveFrame;
@@ -1054,6 +1117,7 @@ export class AnimalRig {
     let pitchTarget = math.clamp(-forwardAccel * 0.0025 * s.lean, -0.3, 0.3);
     let dropTarget = 0;
     if (move === Move.Walk && speed > 3 && !backwards) pitchTarget -= math.min(speed / 60, 0.2);
+    pitchTarget -= 0.14 * this.sprint;
     if (move === Move.Jet) {
       // Leaning into the flight, but upright enough to read as flying, not a ragdoll lying flat
       // or on its side in the air (playtest #55).
@@ -1110,6 +1174,13 @@ export class AnimalRig {
 
     // ---- gait ---------------------------------------------------------------------------
     const moving = move === Move.Walk && speed > 0.8;
+    const placed = s.human === true && !s.calm && !this.viewmodel;
+    if (placed) {
+      this.wStride = approach(this.wStride, smooth((-dir.Z - 0.3) / 0.45), 8, dt);
+      // Flat out with nobody to shoot at, she puts her head down and sprints.
+      const flatOut = moving && input.grounded && speed > s.runSpeed * 0.9 && -dir.Z > 0.85 && this.sinceFire > 2.5 && this.reloadT <= 0 && this.hurt < 0.1;
+      this.sprint = approach(this.sprint, flatOut ? 1 : 0, flatOut ? 1.8 : this.sinceFire < 0.3 ? 14 : 5, dt);
+    }
     // Turning on the spot shuffles the feet a step or two instead of spinning on them.
     const shuffle =
       move === Move.Walk && !moving && input.grounded && !input.dead ? math.clamp((math.abs(yawRate) - 1.5) / 4, 0, 1) : 0;
@@ -1119,7 +1190,12 @@ export class AnimalRig {
       // allowing each animal a little slip; short steps at a walk come quicker.
       const reach = 4 * this.legLength * math.sin(s.thigh * math.max(this.gait, 0.2));
       // Never faster than the animal's cadence (two steps a cycle), however short the legs.
-      const strideNow = math.max(math.min(s.stride, reach * s.slip), (2 * speed) / s.cadence, 0.5);
+      let strideNow = math.max(math.min(s.stride, reach * s.slip), (2 * speed) / s.cadence, 0.5);
+      if (placed) {
+        // Her captured strides cover their own ground, so her feet stay put on it.
+        const own = this.mesh.Size.Y * lerp(lerp(GAITS.walk.cycle, GAITS.run.cycle, this.runs), GAITS.sprint.cycle, this.sprint);
+        strideNow = lerp(strideNow, math.max(own, speed / 2.1), this.wStride);
+      }
       this.strideNow = strideNow;
       this.phase = (this.phase + (speed / strideNow) * TAU * dt) % TAU;
     } else if (shuffle > 0) {
@@ -1131,7 +1207,7 @@ export class AnimalRig {
     }
     const g = this.gait * wWalk;
     // Slow movement crouches a little (a sneak).
-    this.crouch = approach(this.crouch, moving && speed < s.runSpeed * 0.45 ? 1 : 0, 5, dt);
+    this.crouch = approach(this.crouch, moving && !placed && speed < s.runSpeed * 0.45 ? 1 : 0, 5, dt);
     const crouchDrop = this.crouch * 0.25 * wWalk;
     // The hips ride as low as the standing leg's swing needs, so that foot stays on the ground
     // through the stride (a straight leg at an angle reaches less far down), plus each animal's
@@ -1139,14 +1215,22 @@ export class AnimalRig {
     const plant = this.legLength * (1 - math.cos(s.thigh * g * math.abs(math.sin(this.phase))));
     // The bounce is a smooth wave (cos squared, not a folded cosine): no sharp kink at the
     // bottom of each step, which read as a jolt every footfall.
-    const strut = s.human === true && !s.calm && !this.viewmodel;
+    const strut = placed;
     // Violet's feet are placed, not swung (feet): her hips ride just low enough to reach them,
     // sinking as each foot takes her weight and rising as she pushes off it.
     this.runs = approach(this.runs, math.clamp((speed - 8) / 10, 0, 1), 5, dt);
     const runs = this.runs;
-    const bobY = strut
+    const cycle = (this.phase / TAU + 0.75) % 1; // how far round from her left foot's landing
+    /** Violet's captured stride: one column of her feet or body, blended from a walk to a sprint. */
+    const stride = (part: 'foot' | 'body', u: number, col: number) =>
+      lerp(lerp(sample(GAITS.walk[part], u, col), sample(GAITS.run[part], u, col), runs), sample(GAITS.sprint[part], u, col), this.sprint);
+    const striding = this.wStride * math.clamp(g / 0.3, 0, 1);
+    const strideY =
+      this.mesh.Size.Y * (lerp(lerp(GAITS.walk.hips, GAITS.run.hips, runs), GAITS.sprint.hips, this.sprint) + (striding > 0 ? stride('body', cycle, 0) : 0));
+    const stepY = strut
       ? -this.legLength * (0.012 + (0.035 + 0.055 * runs) * math.min(g, 1)) - this.legLength * (0.012 + 0.022 * runs) * g * math.cos(2 * this.phase - math.pi * (1.24 - 0.48 * runs)) - crouchDrop
       : -plant + s.bob * g * (math.cos(this.phase) ** 2 - 0.5) - crouchDrop;
+    const bobY = strut ? lerp(stepY, strideY, striding) : stepY;
 
     // ---- foot placement --------------------------------------------------------------------
     // Probe the ground under each foot. The hips drop to the lower foot and the other leg bends
@@ -1285,7 +1369,7 @@ export class AnimalRig {
           this.settle * this.legLength * 0.06,
         0,
       ),
-    );
+    ).add(mv?.clip ? ry(angleDiff(this.yaw, rootYaw)).mul(this.clipHips(mv.clip)) : Vector3.zero);
     // Tips about the feet rather than the middle of the body, so they don't lift the feet.
     const feet = this.mesh.Size.Y / 2;
     const tip =
@@ -1350,8 +1434,14 @@ export class AnimalRig {
       }
       // Violet's hips go with her legs, the way a person's do: the hip swings forward with its foot
       // and rises over the one she's standing on.
-      const hipRoll = strut ? s.sway * g * (1 - 0.45 * runs) * math.cos(this.phase) : s.sway * g * math.sin(this.phase);
-      const hipTwist = s.twist * g * math.sin(this.phase) * (strut ? -1.2 : 1);
+      let hipRoll = strut ? s.sway * g * (1 - 0.45 * runs) * math.cos(this.phase) : s.sway * g * math.sin(this.phase);
+      let hipTwist = s.twist * g * math.sin(this.phase) * (strut ? -1.2 : 1);
+      if (striding > 0) {
+        hipRoll = lerp(hipRoll, stride('body', cycle, 2), striding);
+        hipTwist = lerp(hipTwist, stride('body', cycle, 1) * (1 - 0.35 * this.sprint), striding);
+        // Her shoulders swing against her hips, held in by both hands on the weapon.
+        add('Spine01', ry(stride('body', cycle, 3) * 0.3 * striding));
+      }
       if (strut) {
         // The shoulders counter the hips, so her head and weapon stay quiet.
         add('Spine01', rz(-hipRoll * 0.75).mul(ry(-hipTwist * 0.6)));
@@ -1589,7 +1679,21 @@ export class AnimalRig {
         this.eased.set(name, now);
         this.pose.set(name, now);
       }
-      this.feet(dt, dir, speed, runs, g, standing, input.dead);
+      this.feet(dt, dir, speed, runs, g, standing, input.dead, cycle, stride);
+    }
+    this.stowed = false;
+    if (mv?.clip && mv.clip.w > 0.001) {
+      // A captured move takes over her whole body; walking the stage, her right arm keeps the rifle.
+      const { id, t: ct, w } = mv.clip;
+      const carry = id === 'catwalk' && this.held !== undefined;
+      this.stowed = !carry && w > 0.2;
+      const frames = decode(id);
+      const f = math.clamp(ct * CLIP_RATE, 0, frames.size() - 1);
+      const i = math.min(math.floor(f), frames.size() - 2);
+      CLIP_BONES.forEach((name, b) => {
+        if (carry && (name === 'RightShoulder' || name === 'RightArm' || name === 'RightForeArm' || name === 'RightHand')) return;
+        this.pose.set(name, this.pose.get(name)!.Lerp(frames[i].bones[b].Lerp(frames[i + 1].bones[b], f - i), w));
+      });
     }
     if (this.held) this.holdPose(this.held, dt, input.dead, rec, add);
     if (strut) {
@@ -1653,7 +1757,7 @@ export class AnimalRig {
     const taunt = own && this.cheerT > 0;
     const relaxWant = taunt ? 1 : this.idle && RELAXED[this.idle] ? this.wIdle : 0;
     this.relax = approach(this.relax, this.sinceFire < 2 && !taunt ? 0 : relaxWant, taunt ? 7 : !own ? 4 : this.sinceFire < 0.3 ? 16 : 4.5, dt);
-    const posing = (this.emoteId !== undefined && EMOTE_FACE[this.emoteId] !== undefined) || (this.poseId !== undefined && EMOTE_FACE[this.poseId] !== undefined) || (this.emoteId === undefined && this.poseId === undefined && this.wMove > 0.05 && this.sling > 0.5);
+    const posing = !this.stowed && (this.emoteId === undefined || PEOPLE_ONLY[this.emoteId] === undefined) && ((this.emoteId !== undefined && EMOTE_FACE[this.emoteId] !== undefined) || (this.poseId !== undefined && EMOTE_FACE[this.poseId] !== undefined) || (this.emoteId === undefined && this.poseId === undefined && this.wMove > 0.05 && this.sling > 0.5));
     this.sling = input.dead ? approach(this.sling, 0, 10, dt) : approach(this.sling, math.max(this.relax, posing ? 1 : 0), this.sinceFire < 0.3 ? 16 : 6, dt);
     // Low ready on the run, unless she's just been shooting.
     const running = move === Move.Walk && speed > this.style.runSpeed * 0.6 && this.sinceFire > 1.2;
@@ -1685,8 +1789,8 @@ export class AnimalRig {
     // Running: a little more forward lean, head level with the horizon.
     if (g > 0.01) {
       const run = math.clamp((speed - 8) / 14, 0, 1) * g;
-      add('Spine02', rx(-0.1 * run));
-      add('Head', rx(0.06 * run));
+      add('Spine02', rx((-0.1 - (own ? 0.2 * this.sprint : 0)) * run));
+      add('Head', rx((0.06 + (own ? 0.16 * this.sprint : 0)) * run));
     }
 
     // Jetpack: hovering, a hero's float (one knee drawn up, the other leg hanging, toes
@@ -2024,6 +2128,14 @@ export class AnimalRig {
     add('Head', rx(0.25 * env + laugh * 0.06).mul(rz(-0.12 * env)));
   }
 
+  /** Where a captured move has taken the hips, in studs from where they stand, facing forward. */
+  private clipHips(clip: { id: ClipId; t: number; w: number }): Vector3 {
+    const frames = decode(clip.id);
+    const f = math.clamp(clip.t * CLIP_RATE, 0, frames.size() - 1);
+    const i = math.min(math.floor(f), frames.size() - 2);
+    return frames[i].hips.Lerp(frames[i + 1].hips, f - i).mul(this.mesh.Size.Y * clip.w);
+  }
+
   /** Ask for Violet's free hand at one of its places (VIOLET_HAND) this frame. */
   private reachTo(to: string, w: number, turn = I): void {
     if (w <= 0.001) return;
@@ -2111,7 +2223,7 @@ export class AnimalRig {
    * standing, it steps to a new stance rather than sliding; on a slide the lead leg lies out along
    * the ground with the other tucked under.
    */
-  private feet(dt: number, dir: Vector3, speed: number, runs: number, g: number, standing: number, dead: boolean): void {
+  private feet(dt: number, dir: Vector3, speed: number, runs: number, g: number, standing: number, dead: boolean, cycle: number, stride: (part: 'foot' | 'body', u: number, col: number) => number): void {
     const want = dead || this.wTumble > 0.05 ? 0 : 1;
     this.wFeet = approach(this.wFeet, want, want > 0 ? 9 : 20, dt);
     const w = this.wFeet * (1 - this.wJet) * (1 - this.wAir) * (1 - this.wMove);
@@ -2188,6 +2300,19 @@ export class AnimalRig {
         y += (lift * n - y) * walk;
         pitch += (tip * n * (0.35 + 0.65 * math.abs(d.Z)) * (1 - 1.4 * smooth(d.Z / 0.6)) - pitch) * walk;
         out *= 1 - 0.7 * walk;
+        // Going forwards, the captured stride.
+        const k = walk * this.wStride;
+        if (k > 0.001) {
+          const H = this.mesh.Size.Y;
+          const cu = cycle + (i === 0 ? 0 : 0.5);
+          const own = H * lerp(lerp(GAITS.walk.cycle, GAITS.run.cycle, runs), GAITS.sprint.cycle, this.sprint);
+          const ahead = stride('foot', cu, 0) * H * math.min(this.strideNow / own, 1.25) * limp;
+          const hip = this.restPos.get('Hips')!;
+          x += (d.X * ahead + side * (stride('foot', cu, 3) * H - math.abs(ankle0.X - hip.X)) - x) * k;
+          z += (d.Z * ahead - (ankle0.Z - hip.Z) - z) * k;
+          y += (stride('foot', cu, 1) * H - y) * k;
+          pitch += (stride('foot', cu, 2) - pitch) * k;
+        }
       }
       // Sliding.
       if (this.wSlide > 0.001) {
@@ -2233,7 +2358,7 @@ export class AnimalRig {
       set(`${pre}Leg` as BoneName, upper.Inverse().mul(lower));
       set(`${pre}Foot` as BoneName, lower.Inverse().mul(foot));
     }
-    this.limit(['LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot'], 19, dt);
+    this.limit(['LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot'], lerp(19, 30, this.wStride * runs * walk * math.min(1, dir.Magnitude) ** 4), dt);
   }
 
   /** Where every bone's joint is and how it's turned in mesh space, for the current pose. */

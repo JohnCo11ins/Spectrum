@@ -30,7 +30,7 @@ const IDLE: Record<AnimalId, string[]> = {
   Pig: ['em_shuffle', 'em_wave', 'em_laugh', 'em_disco'],
   Cow: ['em_moo', 'em_wave', 'em_flex', 'em_salute'],
   // Arrogant and annoyed, with her own moves (John, Dec 18).
-  Violet: ['vi_eyeroll', 'vi_nails', 'vi_tap', 'vi_flip', 'vi_dismiss', 'vi_scoff'],
+  Violet: ['vi_eyeroll', 'vi_nails', 'vi_tap', 'vi_flip', 'vi_dismiss', 'vi_scoff', 'vi_catwalk', 'vi_catwalk', 'em_allnight', 'em_crystal', 'em_denim'],
   // Calm and unimpressed, with his own.
   Flint: ['fl_scarf', 'fl_leave', 'fl_dust', 'fl_wait', 'fl_yawn', 'fl_salute'],
 };
