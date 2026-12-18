@@ -175,12 +175,12 @@ const IDLE_LEN: Record<Idle, number> = {
   shake: 0.9,
   rest: 3.5,
   hip: 4.5,
-  nails: 3.6,
-  eyeroll: 2.6,
-  tap: 3.2,
-  flip: 1.8,
-  scan: 3.4,
-  sigh: 2.4,
+  nails: 4.2,
+  eyeroll: 3,
+  tap: 3.6,
+  flip: 2.4,
+  scan: 4.2,
+  sigh: 2.8,
   pocket: 5.5,
   scarf: 3,
   dust: 2.8,
@@ -188,6 +188,8 @@ const IDLE_LEN: Record<Idle, number> = {
   crick: 3,
   stifle: 3.2,
 };
+/** Violet's in her own first-person view. */
+const VIEW_IDLE_LEN: Partial<Record<Idle, number>> = { nails: 3.6, eyeroll: 2.6, tap: 3.2, flip: 1.8, scan: 3.4, sigh: 2.4 };
 /** The idles that lower a person's weapon to a one-handed carry, and Violet's face while each plays. */
 const RELAXED: Partial<Record<Idle, boolean>> = {
   hip: true,
@@ -307,10 +309,10 @@ const STYLE: Record<AnimalId, Style> = {
     lean: 0.7,
     belly: false,
     slidePitch: -26,
-    slideDrop: 1.5,
+    slideDrop: 2.4,
     bob: 0.06,
     // A strut: the hips swing more than they bounce.
-    sway: 0.1,
+    sway: 0.085,
     twist: 0.16,
     thigh: 0.8,
     knee: 1.05,
@@ -382,7 +384,7 @@ const LOOK_MAX = 1.1;
 /** How long a flinch from a hard hit lasts. */
 const FLINCH_SECONDS = 0.55;
 /** Violet's hero landing (a big drop or spawning in): down on one knee, then up. */
-const HERO_LAND = 1.0;
+const HERO_LAND = 1.25;
 /** Violet shaking off a hard hit, annoyed, after the flinch. */
 const SHAKE_OFF = 0.7;
 /** Flint looking back at whoever hit him, after the flinch. */
@@ -472,6 +474,20 @@ function across(v: Vector3, u: Vector3, fallback: Vector3): Vector3 {
   const p = v.sub(u.mul(v.Dot(u)));
   return p.Magnitude > 1e-4 ? p.Unit : fallback;
 }
+
+/**
+ * Where Violet's free hand goes: the bone it's measured from, the wrist's offset from it (fractions
+ * of her height: left, up, forward), which way the elbow points, and how the hand turns.
+ */
+const VIOLET_HAND: Record<string, { from: BoneName; at: [number, number, number]; elbow: [number, number, number]; hand: CFrame }> = {
+  hip: { from: 'Hips', at: [0.106, 0.008, 0.0], elbow: [1, -0.1, -0.5], hand: rz(-0.5).mul(rx(0.3)) },
+  nails: { from: 'Head', at: [0.03, -0.085, 0.165], elbow: [0.5, -1, 0.1], hand: rx(0.5) },
+  hair: { from: 'Head', at: [0.1, 0.055, -0.05], elbow: [1, 0.25, 0.3], hand: rz(0.5) },
+  palm: { from: 'Spine', at: [0.13, 0.04, 0.2], elbow: [0.6, -1, 0.1], hand: rz(-1.1) },
+  flick: { from: 'Spine', at: [0.19, 0.06, 0.13], elbow: [0.7, -1, 0], hand: rz(-0.7) },
+  chest: { from: 'Spine', at: [0.03, -0.01, 0.115], elbow: [1, -0.7, 0.1], hand: rx(0.2) },
+  brow: { from: 'Head', at: [0.05, 0.0, 0.14], elbow: [0.8, -0.8, 0.2], hand: rx(0.3) },
+};
 
 /** A damped spring, for reactions that overshoot and settle (hits, recoil). */
 class Spring {
@@ -649,7 +665,7 @@ export class AnimalRig {
         }
       }
     }
-    if (this.style.calm && !this.viewmodel) {
+    if (this.style.human && !this.viewmodel) {
       const finger = new Map<string, number>();
       for (const side of ['Left', 'Right'])
         for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (const j of ['1', '2', '3']) finger.set(`${side}Hand${f}${j}`, side === 'Left' ? -1 : 1);
@@ -765,6 +781,24 @@ export class AnimalRig {
   private grasp = { left: 0, right: 0 };
   /** Flint's stepping direction, eased (shorter while it turns, so the stride shortens too). */
   private stepDir = new Vector3(0, 0, -1);
+  // Violet only.
+  /** Her rifle resting on her right shoulder (attitude idles, a taunt), 0..1. */
+  private sling = 0;
+  /** Her free hand's places this frame, by weight (VIOLET_HAND). */
+  private readonly free = new Map<string, number>();
+  /** Where her weapon wants her left hand, and how much. */
+  private support?: { at: Vector3; w: number };
+  /** Extra turn of her free hand, and of her tapping foot (toes up). */
+  private handTurn = I;
+  private toeTap = 0;
+  /** Where each foot stands (studs from its rest spot: right, back), stepping to a new stance. */
+  private stood = [new Vector3(), new Vector3()];
+  private strideNow = 7;
+  private runs = 0;
+  private dropTo = 0;
+  /** Her trunk and head follow their poses a moment behind, so nothing snaps. */
+  private readonly eased = new Map<BoneName, CFrame>();
+  private wFeet = 1;
   private shakeT = 0;
   /** A scan idle sweeps the shouldered weapon with the chest. */
   private scanYaw = 0;
@@ -793,7 +827,7 @@ export class AnimalRig {
     this.heroLanding();
   }
   private heroLanding(): void {
-    if (this.style.human) this.heroT = this.style.calm ? CALM_LAND : HERO_LAND;
+    if (this.style.human) this.heroT = this.style.calm ? CALM_LAND : this.viewmodel ? 1 : HERO_LAND;
   }
 
   /** Took damage. `from` is the world direction the hit came from, if known. */
@@ -881,6 +915,7 @@ export class AnimalRig {
       yaw: last.yaw * k,
       pitch: last.pitch * k,
       roll: last.roll * k,
+      hand: last.hand && { to: last.hand.to, w: last.hand.w * k, turn: last.hand.turn },
     };
   }
   private lastMove?: MoveFrame;
@@ -1005,8 +1040,8 @@ export class AnimalRig {
     // Movement direction in body space, for directional stepping.
     const facing = ry(this.yaw);
     let dir = speed > 0.5 ? facing.VectorToObjectSpace(flat.Unit) : new Vector3(0, 0, -1);
-    if (s.calm) {
-      // Changing direction swings his legs round over a few frames instead of flicking them across.
+    if (s.human && (s.calm || !this.viewmodel)) {
+      // Changing direction swings the legs round over a few frames instead of flicking them across.
       this.stepDir = this.stepDir.Lerp(dir, 1 - math.exp(-11 * dt));
       dir = this.stepDir;
     }
@@ -1033,7 +1068,9 @@ export class AnimalRig {
     }
     this.roll = approach(this.roll, rollTarget, 8, dt);
     this.pitch = approach(this.pitch, pitchTarget, move === Move.Slide ? 10 : 6, dt);
-    this.drop = approach(this.drop, dropTarget, 10, dt);
+    // A person's hips start down gently (their legs are nearly straight, so the knees would jerk).
+    this.dropTo = approach(this.dropTo, dropTarget, s.human && !s.calm ? 20 : 1000, dt);
+    this.drop = approach(this.drop, this.dropTo, s.human && !s.calm ? 16 : 10, dt);
 
     // Lie along the slope a little when on the ground, so feet sit on hillsides.
     let sp = 0;
@@ -1083,6 +1120,7 @@ export class AnimalRig {
       const reach = 4 * this.legLength * math.sin(s.thigh * math.max(this.gait, 0.2));
       // Never faster than the animal's cadence (two steps a cycle), however short the legs.
       const strideNow = math.max(math.min(s.stride, reach * s.slip), (2 * speed) / s.cadence, 0.5);
+      this.strideNow = strideNow;
       this.phase = (this.phase + (speed / strideNow) * TAU * dt) % TAU;
     } else if (shuffle > 0) {
       this.phase = (this.phase + TAU * 2.5 * shuffle * dt) % TAU;
@@ -1101,7 +1139,14 @@ export class AnimalRig {
     const plant = this.legLength * (1 - math.cos(s.thigh * g * math.abs(math.sin(this.phase))));
     // The bounce is a smooth wave (cos squared, not a folded cosine): no sharp kink at the
     // bottom of each step, which read as a jolt every footfall.
-    const bobY = -plant + s.bob * g * (math.cos(this.phase) ** 2 - 0.5) - crouchDrop;
+    const strut = s.human === true && !s.calm && !this.viewmodel;
+    // Violet's feet are placed, not swung (feet): her hips ride just low enough to reach them,
+    // sinking as each foot takes her weight and rising as she pushes off it.
+    this.runs = approach(this.runs, math.clamp((speed - 8) / 10, 0, 1), 5, dt);
+    const runs = this.runs;
+    const bobY = strut
+      ? -this.legLength * (0.012 + (0.035 + 0.055 * runs) * math.min(g, 1)) - this.legLength * (0.012 + 0.022 * runs) * g * math.cos(2 * this.phase - math.pi * (1.24 - 0.48 * runs)) - crouchDrop
+      : -plant + s.bob * g * (math.cos(this.phase) ** 2 - 0.5) - crouchDrop;
 
     // ---- foot placement --------------------------------------------------------------------
     // Probe the ground under each foot. The hips drop to the lower foot and the other leg bends
@@ -1129,6 +1174,10 @@ export class AnimalRig {
     for (const name of BONES) {
       this.pose.set(name, I);
     }
+    this.free.clear();
+    this.support = undefined;
+    this.handTurn = I;
+    this.toeTap = 0;
     const add = (name: BoneName, cf: CFrame) => this.pose.set(name, this.pose.get(name)!.mul(cf));
     /** Turn a bone after everything else on it: about the mesh's axes where the bone now points. */
     const pre_ = (name: BoneName, cf: CFrame) => this.pose.set(name, cf.mul(this.pose.get(name)!));
@@ -1141,7 +1190,7 @@ export class AnimalRig {
       this.nextIdle -= dt;
       if (this.nextIdle <= 0) {
         this.idle = s.idles[math.random(0, s.idles.size() - 1)];
-        this.idleLen = IDLE_LEN[this.idle];
+        this.idleLen = (this.viewmodel && VIEW_IDLE_LEN[this.idle]) || IDLE_LEN[this.idle];
         this.idleT = 0;
         this.idleSide = math.random() < 0.5 ? -1 : 1;
         this.wIdle = 1; // each idle eases itself in and out; this weight only cuts one short
@@ -1157,7 +1206,8 @@ export class AnimalRig {
         this.wIdle = 0;
         this.nextIdle = 3 + math.random() * 4;
       } else {
-        [tipPitch, tipRoll] = this.idlePose(this.idle, this.idleT / this.idleLen, this.wIdle, add);
+        if (!this.viewmodel || !this.viewIdle(this.idle, this.idleT / this.idleLen, this.wIdle, add))
+          [tipPitch, tipRoll] = this.idlePose(this.idle, this.idleT / this.idleLen, this.wIdle, add);
       }
     }
 
@@ -1298,8 +1348,15 @@ export class AnimalRig {
         pre_(`${pre}Arm` as BoneName, rx(-s.armSwing * g * math.sin(ph)));
         if (s.flap > 0) add(`${pre}Arm` as BoneName, rz(side * s.flap * g * math.max(0, math.sin(this.phase * 2))));
       }
-      const hipRoll = s.sway * g * math.sin(this.phase);
-      const hipTwist = s.twist * g * math.sin(this.phase);
+      // Violet's hips go with her legs, the way a person's do: the hip swings forward with its foot
+      // and rises over the one she's standing on.
+      const hipRoll = strut ? s.sway * g * (1 - 0.45 * runs) * math.cos(this.phase) : s.sway * g * math.sin(this.phase);
+      const hipTwist = s.twist * g * math.sin(this.phase) * (strut ? -1.2 : 1);
+      if (strut) {
+        // The shoulders counter the hips, so her head and weapon stay quiet.
+        add('Spine01', rz(-hipRoll * 0.75).mul(ry(-hipTwist * 0.6)));
+        add('Head', ry(hipTwist * 0.3));
+      }
       add('Hips', rz(hipRoll).mul(ry(hipTwist)));
       add('Spine02', ry(-hipTwist));
       // The legs hang from the hips: take the hips' roll back out of them, so the body waddles
@@ -1424,6 +1481,11 @@ export class AnimalRig {
     if (s.calm) this.calmLayers(dt, input, move, speed, v, g, standing, add);
     else if (s.human) this.humanLayers(dt, input, move, speed, v, g, standing, add);
 
+    if (strut) {
+      // Set up again each frame: the idles above, emotes and taunts ask for the free hand.
+      if (mv?.hand) this.reachTo(mv.hand.to, mv.hand.w, mv.hand.turn);
+    }
+
     // Upper body on top of everything: aim up and down, twist toward the aim, recoil, reload,
     // hit reactions. Spine pitch partly counters body tilt so the head stays up.
     const counter = -(this.pitch + this.slopePitch) * (move === Move.Slide ? 0.35 : 0.25);
@@ -1470,7 +1532,7 @@ export class AnimalRig {
         add(`${pre}ForeArm` as BoneName, ry(-side * env * 0.6));
       }
       // Flint reloads by feel, eyes up; the others look down at their hands.
-      add('Head', rx(-env * (s.calm ? 0.08 : 0.35)));
+      add('Head', rx(-env * (s.calm ? 0.08 : strut ? 0.2 : 0.35)));
     }
 
     if (this.cheerT > 0 && s.human) {
@@ -1507,6 +1569,11 @@ export class AnimalRig {
           add(`${pre}UpLeg` as BoneName, rx(w * (0.9 * kneel * (1 - fall * (s.calm ? 1 : 0.55)) + (side < 0 && !s.calm ? 0.25 : 0) * fall)));
           add(`${pre}Leg` as BoneName, rx(-w * 1.5 * kneel * (1 - fall * straight)));
           add(`${pre}Foot` as BoneName, rx(w * 0.5 * kneel));
+          if (strut) {
+            // Her arms fall loosely in front of her.
+            pre_(`${pre}Arm` as BoneName, rx(w * (side < 0 ? 0.75 : 1.05) * fall));
+            pre_(`${pre}ForeArm` as BoneName, rx(w * (side < 0 ? 0.8 : 0.45) * fall));
+          }
           continue;
         }
         add(`${pre}UpLeg` as BoneName, rx(w * (this.animal === 'Chicken' ? 0.3 : 0.6) + twitch));
@@ -1516,11 +1583,25 @@ export class AnimalRig {
       add('Head', rx(-w * 0.3));
     }
 
+    if (strut) {
+      for (const name of ['Spine02', 'Spine01', 'Spine', 'neck', 'Head'] as const) {
+        const now = (this.eased.get(name) ?? this.pose.get(name)!).Lerp(this.pose.get(name)!, 1 - math.exp(-24 * dt));
+        this.eased.set(name, now);
+        this.pose.set(name, now);
+      }
+      this.feet(dt, dir, speed, runs, g, standing, input.dead);
+    }
     if (this.held) this.holdPose(this.held, dt, input.dead, rec, add);
-    if (this.fingers.size() > 0) {
-      // The gun stays in his right hand at all times; the left lets go when the hold does.
-      this.grasp.right = this.held && !input.dead ? 1 : 0.25;
-      this.grasp.left = this.held && !input.dead ? 0.25 + 0.6 * this.wHold : 0.25;
+    if (strut) {
+      this.placeHand();
+      this.limit(['LeftArm', 'LeftForeArm', 'LeftHand'], 13, dt);
+    }
+    if (this.fingers.size() > 0 && (s.calm || strut)) {
+      // The gun stays in the right hand at all times; the left lets go when the hold does.
+      const hold = this.held && !input.dead;
+      const ease = strut ? 14 : 1000;
+      this.grasp.right = approach(this.grasp.right, hold ? 1 : 0.25, ease, dt);
+      this.grasp.left = approach(this.grasp.left, hold ? 0.25 + 0.6 * this.wHold : 0.25, ease, dt);
     }
 
     // The face is skinned across the neck and head, so tipping either bone up or down squashes
@@ -1567,31 +1648,39 @@ export class AnimalRig {
     const t = this.time;
     const R = this.right;
     this.sinceFire += dt;
-    // Weapon down to a one-handed carry while an attitude idle plays.
-    const relaxWant = this.idle && RELAXED[this.idle] ? this.wIdle : 0;
-    this.relax = approach(this.relax, this.sinceFire < 2 ? 0 : relaxWant, 4, dt);
+    // The rifle goes up on her shoulder while an attitude idle plays, or for her taunt.
+    const own = !this.viewmodel;
+    const taunt = own && this.cheerT > 0;
+    const relaxWant = taunt ? 1 : this.idle && RELAXED[this.idle] ? this.wIdle : 0;
+    this.relax = approach(this.relax, this.sinceFire < 2 && !taunt ? 0 : relaxWant, taunt ? 7 : !own ? 4 : this.sinceFire < 0.3 ? 16 : 4.5, dt);
+    const posing = (this.emoteId !== undefined && EMOTE_FACE[this.emoteId] !== undefined) || (this.poseId !== undefined && EMOTE_FACE[this.poseId] !== undefined) || (this.emoteId === undefined && this.poseId === undefined && this.wMove > 0.05 && this.sling > 0.5);
+    this.sling = input.dead ? approach(this.sling, 0, 10, dt) : approach(this.sling, math.max(this.relax, posing ? 1 : 0), this.sinceFire < 0.3 ? 16 : 6, dt);
     // Low ready on the run, unless she's just been shooting.
     const running = move === Move.Walk && speed > this.style.runSpeed * 0.6 && this.sinceFire > 1.2;
-    this.lowReady = approach(this.lowReady, running ? 1 : 0, 6, dt);
+    this.lowReady = approach(this.lowReady, running ? 1 : 0, own ? 5 : 6, dt);
 
     // Chin up, chest out: she looks down on everyone. The head follows the aim a little more.
     const calm = input.dead ? 0 : 1 - this.wTumble;
     add('Spine01', rx(0.04 * calm));
-    add('Head', rx((0.09 + this.aimPitch * 0.3) * calm));
+    add('Head', rx((0.07 + this.aimPitch * 0.3) * calm));
 
     // Bladed stance with the weapon up: hips turned to the gun side, chest square to the aim,
-    // lead foot forward, knees soft.
+    // weight a little forward. Her feet find the stance themselves (feet).
     const stance = standing * this.wHold * (1 - this.relax) * calm;
     if (stance > 0.01) {
       add('Hips', ry(-R * 0.3 * stance));
       add('Spine02', ry(R * 0.17 * stance));
-      add('Spine01', ry(R * 0.1 * stance).mul(rx(-0.06 * stance)));
-      add('LeftUpLeg', rx(0.2 * stance));
-      add('LeftLeg', rx(-0.24 * stance));
-      add('LeftFoot', rx(0.04 * stance));
-      add('RightUpLeg', rx(-0.1 * stance));
-      add('RightLeg', rx(-0.14 * stance));
-      add('RightFoot', rx(0.24 * stance));
+      add('Spine01', ry(R * 0.1 * stance).mul(rx((own ? -0.07 : -0.06) * stance)));
+      add('Head', rx(0.03 * stance).mul(rz(-R * 0.05 * stance)));
+    }
+    // Each shot goes through her: the gun shoulder gives and she leans back into it.
+    if (own && !input.dead) {
+      const kick = math.clamp(this.recoil.x * 6, -0.35, 1.5);
+      add('Spine02', rx(0.06 * kick).mul(ry(-R * 0.08 * kick)));
+      add('Head', rx(-0.03 * kick).mul(ry(R * 0.05 * kick)));
+      this.settle = approach(this.settle, this.sinceFire < 1.2 && move === Move.Walk ? 1 : 0, this.sinceFire < 1.2 ? 10 : 3, dt);
+      add('Spine02', rx(-0.08 * this.settle));
+      add('Head', rx(0.05 * this.settle));
     }
     // Running: a little more forward lean, head level with the horizon.
     if (g > 0.01) {
@@ -1640,8 +1729,9 @@ export class AnimalRig {
       add('LeftFoot', rx(w * 0.25));
       add('RightUpLeg', rx(w * 0.55));
       add('RightLeg', rx(-w * 1.75));
-      add('Spine02', rx(-w * 0.3));
-      add('Head', rx(w * 0.15));
+      add('Spine02', rx(-w * (own ? 0.34 : 0.3)));
+      if (own) add('Spine01', rx(-w * 0.12));
+      add('Head', rx(-w * 0.02));
     }
 
     // Blown off her feet: tucked into a roll.
@@ -1658,8 +1748,8 @@ export class AnimalRig {
     // Hero landing: down on the right knee, left foot planted ahead, then straight back up.
     if (this.heroT > 0) {
       this.heroT = math.max(0, this.heroT - dt);
-      const p = 1 - this.heroT / HERO_LAND;
-      this.heroW = smooth(p / 0.08) * (1 - smooth((p - 0.5) / 0.4));
+      const p = 1 - this.heroT / (own ? HERO_LAND : 1);
+      this.heroW = own ? smooth(p / 0.13) * (1 - smooth((p - 0.42) / 0.5)) : smooth(p / 0.08) * (1 - smooth((p - 0.5) / 0.4));
     } else this.heroW = 0;
     if (this.heroW > 0.01) {
       const h = this.heroW;
@@ -1682,10 +1772,7 @@ export class AnimalRig {
       const p = 1 - math.max(this.flinchT, 0) / FLINCH_SECONDS;
       const k = math.sin(math.min(p * 3, 1) * math.pi * 0.5) * (1 - smooth((p - 0.35) / 0.65));
       add('Spine02', rx(0.2 * k).mul(ry(this.flinchSide * 0.25 * k)));
-      add('RightUpLeg', rx(-0.3 * k));
-      add('RightLeg', rx(-0.3 * k));
-      add('RightFoot', rx(0.3 * k));
-      add('Head', rz(this.flinchSide * 0.2 * k));
+      add('Head', rz(this.flinchSide * 0.2 * k).mul(rx(-0.12 * k)));
       if (this.flinchT - dt <= 0) this.shakeT = SHAKE_OFF;
     }
     if (this.shakeT > 0) {
@@ -1930,12 +2017,223 @@ export class AnimalRig {
     const flick = math.sin(math.clamp((p - 0.15) * 3, 0, 1) * math.pi);
     const laugh = math.abs(math.sin(p * TAU * 3)) * env;
     const R = this.right;
-    // Left hand comes up to shoulder height, palm out, and flicks away.
-    add('LeftArm', rz(-0.9 * env).mul(ry(-0.6 * env)));
-    add('LeftForeArm', rz(-1.1 * env).mul(ry(-0.4 * flick)));
-    add('LeftHand', rz(0.5 * flick));
+    // Rifle on her shoulder; the free hand comes up and flicks them away, twice.
+    const again = math.sin(math.clamp((p - 0.42) * 3.6, 0, 1) * math.pi);
+    this.reachTo('flick', env, rz(1.0 * math.max(flick, again)));
     add('Spine01', rx(0.12 * env + laugh * 0.04).mul(ry(R * 0.12 * env)));
     add('Head', rx(0.25 * env + laugh * 0.06).mul(rz(-0.12 * env)));
+  }
+
+  /** Ask for Violet's free hand at one of its places (VIOLET_HAND) this frame. */
+  private reachTo(to: string, w: number, turn = I): void {
+    if (w <= 0.001) return;
+    this.free.set(to, math.max(w, this.free.get(to) ?? 0));
+    this.handTurn = this.handTurn.mul(I.Lerp(turn, math.min(w, 1)));
+  }
+
+  /**
+   * Violet's left arm: the hand travels between hanging at her side, the weapon and its other
+   * places, and the arm bends to follow it. (Blending whole arm poses instead swung it out stiff.)
+   */
+  private placeHand(): void {
+    const R = this.right;
+    const { rot, pos } = this.solve();
+    const sh = pos.get('LeftArm');
+    const up = rot.get('LeftShoulder');
+    const hang = pos.get('LeftHand');
+    const hangEl = pos.get('LeftForeArm');
+    const chest = rot.get('Spine');
+    const restSh = this.restPos.get('LeftArm');
+    const restEl = this.restPos.get('LeftForeArm');
+    const restHd = this.restPos.get('LeftHand');
+    if (!sh || !up || !hang || !hangEl || !chest || !restSh || !restEl || !restHd) return;
+    const H = this.mesh.Size.Y;
+    const place = (v: [number, number, number]) => new Vector3(-R * v[0], v[1], -v[2]);
+    let at = hang;
+    let elbow = hangEl.sub(sh).add(chest.mul(new Vector3(-R * 0.02, 0, 0.05).mul(H))).Unit;
+    let hand = this.pose.get('LeftHand')!;
+    let asked = 0;
+    const go = (to: Vector3, pole: Vector3, turn: CFrame, w: number) => {
+      // Round the front of her rather than through her.
+      const away = chest.mul(new Vector3(-R * 0.05, 0, -0.06).mul(H * math.sin(w * math.pi)));
+      at = at.Lerp(to, w).add(away);
+      // ...and never close past the shoulder, where the arm would have to flip over.
+      const off = at.sub(sh);
+      const near = H * 0.11;
+      if (off.Magnitude < near) at = sh.add(across(off, chest.mul(new Vector3(0, 1, 0)), chest.mul(new Vector3(-R, 0, 0))).mul(math.sqrt(math.max(0, near * near - off.Y * off.Y)))).add(new Vector3(0, off.Y, 0));
+      elbow = elbow.Lerp(pole, w);
+      hand = hand.Lerp(turn, w);
+      asked = math.max(asked, w);
+    };
+    if (this.support) go(this.support.at, chest.mul(new Vector3(-R * 0.2, -1, 0.05)), rx(1.2), this.support.w);
+    for (const [to, weight] of this.free) {
+      const spot = VIOLET_HAND[to];
+      const from = pos.get(spot.from);
+      if (!from) continue;
+      // Places on the head follow only its position, so a nod doesn't drag the hand about.
+      const frame = spot.from === 'Head' ? chest : rot.get(spot.from)!;
+      go(from.add(frame.mul(place(spot.at).mul(H))), chest.mul(place(spot.elbow)), spot.hand.mul(this.handTurn), smooth(weight));
+    }
+    if (asked < 0.001) return;
+    const a = restEl.sub(restSh).Magnitude;
+    const b = restHd.sub(restEl).Magnitude;
+    const toward = at.sub(sh);
+    const dist = math.clamp(toward.Magnitude, math.abs(a - b) + 0.25 * a, (a + b) * 0.995);
+    const dir = toward.Unit;
+    const x = (a * a - b * b + dist * dist) / (2 * dist);
+    const h = math.sqrt(math.max(0, a * a - x * x));
+    const u1 = dir.mul(x).add(across(elbow, dir, new Vector3(0, -1, 0)).mul(h)).Unit;
+    const l1 = dir.mul(dist).sub(u1.mul(a)).Unit;
+    const upper = arc(up.mul(restEl.sub(restSh).Unit), u1).mul(up);
+    const lower = arc(upper.mul(restHd.sub(restEl).Unit), l1).mul(upper);
+    // The first touch eases in from the hanging pose, which is nearly the same one.
+    const w = smooth(asked * 5) * (1 - this.wDead);
+    this.pose.set('LeftArm', this.pose.get('LeftArm')!.Lerp(up.Inverse().mul(upper), w));
+    this.pose.set('LeftForeArm', this.pose.get('LeftForeArm')!.Lerp(upper.Inverse().mul(lower), w));
+    this.pose.set('LeftHand', this.pose.get('LeftHand')!.Lerp(hand, w));
+  }
+
+  /** Violet's limbs turn no faster than a person could (`rate` radians a second), so nothing flicks. */
+  private limit(names: BoneName[], rate: number, dt: number): void {
+    for (const name of names) {
+      const want = this.pose.get(name)!;
+      const was = this.eased.get(name) ?? want;
+      const [, angle] = was.Inverse().mul(want).ToAxisAngle();
+      const now = angle > rate * dt ? was.Lerp(want, (rate * dt) / angle) : want;
+      this.eased.set(name, now);
+      this.pose.set(name, now);
+    }
+  }
+
+  /**
+   * Violet's feet. Each one is put somewhere on the ground and the leg bends to reach it: running,
+   * a foot lands, stays put while she passes over it, peels off the toe and swings through;
+   * standing, it steps to a new stance rather than sliding; on a slide the lead leg lies out along
+   * the ground with the other tucked under.
+   */
+  private feet(dt: number, dir: Vector3, speed: number, runs: number, g: number, standing: number, dead: boolean): void {
+    const want = dead || this.wTumble > 0.05 ? 0 : 1;
+    this.wFeet = approach(this.wFeet, want, want > 0 ? 9 : 20, dt);
+    const w = this.wFeet * (1 - this.wJet) * (1 - this.wAir) * (1 - this.wMove);
+    const R = this.right;
+    const leg = this.legLength;
+    const inv = this.body.Inverse();
+    const facing = this.body.Rotation; // replaced below by the body's turn without its leans
+    const flat = facing.mul(this.restBody.Rotation.Inverse()).mul(new Vector3(0, 0, -1));
+    const turn = ry(yawOf(new Vector3(flat.X, 0, flat.Z)));
+    const upright = inv.Rotation.mul(turn).mul(this.restBody.Rotation);
+    const { rot, pos } = this.solve();
+    const hips = rot.get('Hips');
+    if (!hips) return;
+    // How much of her weight the stance takes: weapon up, or relaxed on one leg.
+    const ready = this.wHold * (1 - this.relax);
+    const stagger = this.flinchT > 0 ? math.sin(math.min((1 - this.flinchT / FLINCH_SECONDS) * 2.5, 1) * math.pi * 0.5) : 0;
+    const duty = 0.62 - 0.24 * runs;
+    const reach = math.min((duty * this.strideNow) / 2, leg * (0.34 + 0.12 * runs));
+    const walk = math.clamp(g / 0.3, 0, 1);
+    for (const i of [0, 1]) {
+      const pre = i === 0 ? 'Left' : 'Right';
+      const side = i === 0 ? -R : R;
+      const at = pos.get(`${pre}UpLeg` as BoneName);
+      const hip0 = this.restPos.get(`${pre}UpLeg` as BoneName);
+      const knee0 = this.restPos.get(`${pre}Leg` as BoneName);
+      const ankle0 = this.restPos.get(`${pre}Foot` as BoneName);
+      if (!at || !hip0 || !knee0 || !ankle0) return;
+
+      // Standing: left foot leading, right foot back and turned out; relaxed, closer together.
+      const to =
+        i === 0
+          ? new Vector3(side * leg * 0.03, 0, -leg * (0.13 * ready + 0.1 * this.relax))
+          : new Vector3(side * leg * (0.05 * ready - 0.02 * this.relax), 0, leg * (0.15 * ready + 0.02 * this.relax + 0.26 * stagger));
+      const was = this.stood[i];
+      const now = was.Lerp(to, 1 - math.exp(-9 * dt));
+      this.stood[i] = now;
+      let x = now.X;
+      let z = now.Z;
+      let y = math.min(to.sub(now).Magnitude * 0.45, leg * 0.07); // a step, not a slide
+      let pitch = 0; // toes up
+      let out = side * R * (i === 0 ? 0.1 : 0.2 + 0.2 * ready);
+      if (i === 0) pitch += 0.32 * this.toeTap;
+
+      // Stepping.
+      if (walk > 0.001) {
+        const u = ((this.phase + (i === 0 ? 0 : math.pi) - math.pi / 2 + TAU * 2) / TAU) % 1;
+        let along: number;
+        let lift = 0;
+        let tip = 0;
+        const peel = 0.75; // how far the heel's up as the toe leaves
+        const toe = leg * 0.13; // ankle to ball of the foot
+        if (u < duty) {
+          const k = u / duty;
+          along = reach * (1 - 2 * k);
+          tip = 0.22 * (1 - smooth(k / 0.16)) - peel * smooth((k - 0.55) / 0.45);
+        } else {
+          const k = (u - duty) / (1 - duty);
+          // Through the air: carries on back a moment, comes through, and is already moving back as it lands.
+          const m = (-2 * reach * (1 - duty)) / duty;
+          const k2 = k * k;
+          const k3 = k2 * k;
+          along = (2 * k3 - 3 * k2 + 1) * -reach + (k3 - 2 * k2 + k) * m + (-2 * k3 + 3 * k2) * reach + (k3 - k2) * m;
+          tip = -peel * (1 - smooth(k / 0.6)) + 0.22 * smooth((k - 0.5) / 0.5);
+          lift = leg * (0.07 + 0.27 * runs) * math.sin(math.pi * k ** 0.8) ** 1.3;
+        }
+        lift += toe * math.sin(math.max(0, -tip));
+        const n = math.min(g, 1);
+        const d = dir.Magnitude > 1e-3 ? dir : new Vector3(0, 0, -1);
+        // Feet land nearer the middle the faster she goes; a limp shortens the right one's step.
+        const limp = i === 1 ? 1 - 0.4 * this.hurt : 1;
+        const inward = -side * leg * (0.035 + 0.03 * runs) * math.abs(d.Z);
+        x += (d.X * along * n * limp + inward - x) * walk;
+        z += (d.Z * along * n * limp - z) * walk;
+        y += (lift * n - y) * walk;
+        pitch += (tip * n * (0.35 + 0.65 * math.abs(d.Z)) * (1 - 1.4 * smooth(d.Z / 0.6)) - pitch) * walk;
+        out *= 1 - 0.7 * walk;
+      }
+      // Sliding.
+      if (this.wSlide > 0.001) {
+        const k = smooth(this.wSlide);
+        const sx = i === 0 ? side * leg * 0.02 : -side * leg * 0.1;
+        const sz = i === 0 ? -leg * 0.96 : -leg * 0.3;
+        x += (sx - x) * k;
+        z += (sz - z) * k;
+        y += ((i === 0 ? leg * 0.03 : leg * 0.04) - y) * k;
+        pitch += ((i === 0 ? 0.75 : 0) - pitch) * k;
+      }
+
+      // Down on one knee: the right foot behind on its toes, the left planted ahead.
+      if (this.heroW > 0.001) {
+        const k = this.heroW;
+        x += (side * leg * 0.05 - x) * k;
+        z += ((i === 0 ? -leg * 0.3 : leg * 0.5) - z) * k;
+        y += ((i === 0 ? 0 : leg * 0.12) - y) * k;
+        pitch += ((i === 0 ? 0 : -1.15) - pitch) * k;
+      }
+
+      const rest = this.restBody.mul(ankle0);
+      const ground = rest.add(new Vector3(0, this.footOffset[i], 0));
+      const target = new CFrame(this.restBody.Position).mul(turn).mul(ground.sub(this.restBody.Position).add(new Vector3(x, y, z)));
+      const toward = inv.mul(target).sub(at);
+      const a = this.thighLen;
+      const b = this.shinLen;
+      const dist = math.clamp(toward.Magnitude, math.abs(a - b) + 0.2 * a, (a + b) * 0.9985);
+      const line = toward.Unit;
+      const along = (a * a - b * b + dist * dist) / (2 * dist);
+      const h = math.sqrt(math.max(0, a * a - along * along));
+      const base = upright.mul(ry(-out));
+      // Knees point where the toes do; the tucked one on a slide falls out to the side.
+      const knee = new Vector3(i === 1 ? side * 1.5 * this.wSlide : 0, 0, -1);
+      const bend = across(base.mul(knee), line, base.mul(new Vector3(0, 1, 0)));
+      const u1 = line.mul(along).add(bend.mul(h)).Unit;
+      const l1 = line.mul(dist).sub(u1.mul(a)).Unit;
+      const upper = arc(base.mul(knee0.sub(hip0).Unit), u1).mul(base);
+      const lower = arc(upper.mul(ankle0.sub(knee0).Unit), l1).mul(upper);
+      const foot = base.mul(rx(pitch));
+      const set = (name: BoneName, cf: CFrame) => this.pose.set(name, this.pose.get(name)!.Lerp(cf, w));
+      set(`${pre}UpLeg` as BoneName, hips.Inverse().mul(upper));
+      set(`${pre}Leg` as BoneName, upper.Inverse().mul(lower));
+      set(`${pre}Foot` as BoneName, lower.Inverse().mul(foot));
+    }
+    this.limit(['LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot'], 19, dt);
   }
 
   /** Where every bone's joint is and how it's turned in mesh space, for the current pose. */
@@ -1970,8 +2268,9 @@ export class AnimalRig {
    */
   private holdPose(held: HeldWeapon, dt: number, dead: boolean, rec: number, add: (name: BoneName, cf: CFrame) => void): void {
     const human = this.style.human === true;
+    const seen = human && !this.style.calm && !this.viewmodel;
     const want = dead || (this.cheerT > 0 && !human) || this.wMove > 0.05 ? 0 : human ? 1 - this.relax : 1;
-    this.wHold = approach(this.wHold, want, want > 0 ? 8 : this.style.calm && !dead ? 6 : 12, dt);
+    this.wHold = approach(this.wHold, want, want > 0 ? (seen && this.sinceFire < 0.3 ? 14 : 8) : (this.style.calm || seen) && !dead ? 6 : 12, dt);
     const w = this.wHold;
     const R = this.right;
     const rifle = held.style === 'rifle';
@@ -1997,10 +2296,11 @@ export class AnimalRig {
     // a half turn so the barrel (+Z in the model) points forward (-Z).
     const swap = this.swapT > 0 ? math.sin((1 - this.swapT / 0.45) * math.pi) : 0;
     const reload = this.reloadT > 0 ? math.sin(math.clamp(1 - this.reloadT / this.reloadLen, 0, 1) * math.pi) : 0;
-    // Flint's handling, seen from outside (first person keeps its own): each shot drives the weapon
-    // back into his shoulder and lifts the muzzle, and he reloads in stages (changeMag).
-    const own = this.style.calm === true && !this.viewmodel;
-    const snap = own ? math.clamp(rec * 6, -0.35, 1.5) : 0;
+    // The people's handling, seen from outside (first person keeps its own): each shot drives the
+    // weapon back into the shoulder and lifts the muzzle, and they reload in stages (changeMag).
+    const own = human && !this.viewmodel;
+    const violet = own && !this.style.calm;
+    const snap = own ? math.clamp(rec * 6, -0.35, 1.5) * (violet ? 1.15 : 1) : 0;
     const mag = own ? this.changeMag() : undefined;
     const turn = chest.Rotation
       .mul(rx(this.aimPitch * 0.6 + rec * 0.02 + snap * 0.11 - swap * 0.9 + (mag ? mag.tilt * 0.4 : reload * 0.35)))
@@ -2011,7 +2311,7 @@ export class AnimalRig {
             : I
           : human
             ? // A soldier's hold: the barrel straight along the aim, dipped to low ready on the run.
-              rx(-(rifle ? 0.55 : 0.45) * low).mul(ry(R * (rifle ? 0.04 : 0)))
+              rx(-(rifle ? (violet ? 0.42 : 0.55) : 0.45) * low).mul(ry(R * (rifle ? 0.04 + (violet ? 0.5 * low : 0) : 0)))
             : rifle
               ? ry(R * 0.55).mul(rx(-0.1))
               : I,
@@ -2034,7 +2334,7 @@ export class AnimalRig {
       : human
         ? rifle
           ? // Shouldered: the grip just in front of the right shoulder pocket, sights near the eye.
-            new Vector3(R * half * 0.62, -reach * (0.03 + 0.2 * low), ahead - reach * (0.16 + 0.04 * low))
+            new Vector3(R * half * 0.62, -reach * (0.03 + (violet ? 0.34 : 0.2) * low), ahead - reach * (0.16 + 0.04 * low))
           : // Pistol in both hands, arms out in front (isosceles), lower on the run.
             new Vector3(R * half * 0.12, -reach * (0.1 + 0.15 * low), ahead - reach * (0.78 - 0.3 * low))
         : rifle
@@ -2067,6 +2367,17 @@ export class AnimalRig {
       const rel = chest.Rotation.Inverse().mul(at.sub(mid));
       if (rel.Z > ahead) at = mid.add(chest.Rotation.mul(new Vector3(rel.X, rel.Y, ahead)));
       W = new CFrame(at).mul(turn).mul(new CFrame(held.grip.mul(-1)));
+    }
+
+    if (violet && this.sling > 0.001 && !dead) {
+      // Bored: the rifle tips up and back to rest on her shoulder, the hand in front of it. A
+      // pistol just hangs at her side.
+      const k = smooth(this.sling);
+      const hand = right.sh.add(chest.Rotation.mul(rifle ? new Vector3(R * reach * 0.1, -reach * 0.42, -reach * 0.36) : new Vector3(R * reach * 0.16, -reach * 0.93, -reach * 0.12)));
+      const rest = chest.Rotation.mul(rifle ? ry(-R * 0.1).mul(rx(2.15)) : rx(-1.15)).mul(ry(math.pi));
+      // It swings round in front of her rather than through her.
+      at = at.Lerp(hand, k).add(chest.Rotation.mul(new Vector3(0, 0, -reach * 0.22 * math.sin(k * math.pi))));
+      W = new CFrame(at).mul(turn.Rotation.Lerp(rest, k)).mul(new CFrame(held.grip.mul(-1)));
     }
 
     // Two-bone reach for each arm. Elbows point down, out and a little back. The right hand goes
@@ -2125,15 +2436,23 @@ export class AnimalRig {
       const lowerRot = arc(upperRot.mul(l0), l1).mul(upperRot);
       const armName = `${pre}Arm` as BoneName;
       const foreName = `${pre}ForeArm` as BoneName;
-      this.pose.set(armName, this.pose.get(armName)!.Lerp(up.Inverse().mul(upperRot), w));
-      this.pose.set(foreName, this.pose.get(foreName)!.Lerp(upperRot.Inverse().mul(lowerRot), w));
+      if (violet && pre === 'Left') {
+        // Her left arm is placed last of all, with the free hand's other places (placeHand).
+        this.support = { at: target, w: smooth(w) };
+        continue;
+      }
+      // Violet's trigger hand stays on the weapon while it rests on her shoulder.
+      const k = violet ? math.min(1, w + this.sling) : w;
+      this.pose.set(armName, this.pose.get(armName)!.Lerp(up.Inverse().mul(upperRot), k));
+      this.pose.set(foreName, this.pose.get(foreName)!.Lerp(upperRot.Inverse().mul(lowerRot), k));
       if (own && !dead) {
         // Palms turn in to the weapon and the fingers close on it.
         const handName = `${pre}Hand` as BoneName;
-        this.pose.set(handName, this.pose.get(handName)!.Lerp(rx(pre === 'Right' ? 1 : 1.2), w));
+        this.pose.set(handName, this.pose.get(handName)!.Lerp(rx(pre === 'Right' ? 1 : 1.2), k));
       }
     }
 
+    if (violet) this.limit(['RightArm', 'RightForeArm', 'RightHand'], 13, dt);
     // Keep the weapon in the right hand, wherever the arms are now.
     const final = this.solve();
     const handRot = final.rot.get('RightHand');
@@ -2144,10 +2463,10 @@ export class AnimalRig {
     }
     const hand = new CFrame(handPos).mul(handRot);
     if (w > 0.99 || !this.inHand) this.inHand = hand.Inverse().mul(W);
-    if (own && !dead) {
-      // Lowered, Flint carries it by the grip at his side, muzzle forward and down.
+    if (own && (violet || !dead)) {
+      // Lowered, it's carried by the grip at the side, muzzle forward and down.
       const hang = final.rot.get('Spine')!.Rotation.mul(ry(-R * 0.12)).mul(rx(-0.95)).mul(ry(math.pi));
-      this.weapon = new CFrame(handPos).mul(hang.Lerp(W.Rotation, smooth(w))).mul(new CFrame(held.grip.mul(-1)));
+      this.weapon = new CFrame(handPos).mul(hang.Lerp(W.Rotation, smooth(math.min(1, w + this.sling)))).mul(new CFrame(held.grip.mul(-1)));
       return;
     }
     this.weapon = w > 0.99 ? W : hand.mul(this.inHand);
@@ -2162,7 +2481,51 @@ export class AnimalRig {
     if (this.reloadT <= 0) return { tilt: 0, reach: 0, belt: 0, knock: 0 };
     const p = math.clamp(1 - this.reloadT / this.reloadLen, 0, 1);
     const on = (a: number, b: number, c: number, d: number) => smooth((p - a) / (b - a)) * (1 - smooth((p - c) / (d - c)));
+    // Violet is quicker and crosser about it: whips the old one out, slaps the new one home hard.
+    if (!this.style.calm) return { tilt: on(0, 0.12, 0.74, 0.94), reach: on(0.02, 0.15, 0.78, 0.93), belt: on(0.2, 0.34, 0.44, 0.58), knock: 1.9 * on(0.6, 0.64, 0.645, 0.76) - on(0.16, 0.2, 0.21, 0.28) };
     return { tilt: on(0, 0.16, 0.78, 0.97), reach: on(0.04, 0.2, 0.8, 0.95), belt: on(0.24, 0.42, 0.5, 0.66), knock: on(0.66, 0.7, 0.71, 0.8) - on(0.2, 0.24, 0.25, 0.32) };
+  }
+
+  /** Violet's attitude idles in her own first-person view, which keeps its first version of them (arms only). */
+  private viewIdle(idle: Idle, p: number, k: number, add: (name: BoneName, cf: CFrame) => void): boolean {
+    const side = this.idleSide;
+    if (idle === 'hip') {
+      const ease = smooth(math.min(p, 1 - p) * 5) * k;
+      add('LeftArm', rz(-0.62 * ease).mul(ry(-0.3 * ease)));
+      add('LeftForeArm', rz(1.4 * ease));
+      add('LeftHand', rz(-0.35 * ease).mul(rx(0.2 * ease)));
+      add('RightForeArm', rz(0.12 * ease));
+      add('Hips', rz(-0.07 * ease));
+      add('Spine01', rz(0.05 * ease));
+      return true;
+    } else if (idle === 'nails') {
+      const ease = smooth(math.min(p, 1 - p) * 4) * k;
+      const flick = math.sin(math.clamp((p - 0.7) / 0.12, 0, 1) * math.pi) * k;
+      add('LeftArm', rz(-0.85 * ease).mul(ry(-0.95 * ease)));
+      add('LeftForeArm', rz(-1.75 * ease).mul(ry(-0.3 * ease)));
+      add('LeftHand', rx(0.5 * ease).mul(rz(0.6 * flick)));
+      add('Spine01', ry(0.08 * ease));
+      return true;
+    } else if (idle === 'eyeroll') {
+      const ease = smooth(math.min(p, 1 - p) * 4) * k;
+      const sigh = math.sin(math.clamp((p - 0.55) / 0.35, 0, 1) * math.pi) * k;
+      add('Spine', rx(0.1 * sigh));
+      add('LeftShoulder', rz(-0.12 * sigh));
+      add('RightShoulder', rz(0.12 * sigh));
+      return true;
+    } else if (idle === 'tap') {
+      const ease = smooth(math.min(p, 1 - p) * 5) * k;
+      add('LeftArm', rz(-0.62 * ease).mul(ry(-0.3 * ease)));
+      add('LeftForeArm', rz(1.4 * ease));
+      add('LeftHand', rz(-0.35 * ease));
+      add('Hips', rz(-0.06 * ease));
+      return true;
+    } else if (idle === 'flip') {
+      const toss = math.sin(math.clamp((p - 0.15) / 0.35, 0, 1) * math.pi) * k;
+      add('Spine01', ry(0.1 * toss * side));
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -2235,69 +2598,72 @@ export class AnimalRig {
       return [0, side * R * 0.035 * ease];
     } else if (idle === 'hip') {
       // Violet's stance from her sheet: left hand on her hip with the elbow out, weight on the
-      // right leg, left knee eased, chin up and the head tipped a little.
-      const ease = smooth(math.min(p, 1 - p) * 5) * k;
-      add('LeftArm', rz(-0.62 * ease).mul(ry(-0.3 * ease)));
-      add('LeftForeArm', rz(1.4 * ease));
-      add('LeftHand', rz(-0.35 * ease).mul(rx(0.2 * ease)));
-      add('RightForeArm', rz(0.12 * ease));
-      add('LeftUpLeg', rx(0.12 * ease).mul(rz(0.05 * ease)));
-      add('LeftLeg', rx(-0.28 * ease));
-      add('LeftFoot', rx(0.12 * ease));
-      add('Hips', rz(-0.07 * ease));
-      add('Spine01', rz(0.05 * ease));
-      add('Head', rx(0.12 * ease).mul(rz(0.08 * ease)));
-      return [0, -R * 0.03 * ease];
+      // right leg, left knee eased, chin up, a slow look round at nobody worth looking at.
+      const ease = smooth(math.min(p, 1 - p) * 4.5) * k;
+      const late = smooth((p - 0.05) * 4) * smooth((1 - p) * 4.5) * k;
+      const look = math.sin(math.clamp((p - 0.25) / 0.6, 0, 1) * TAU) * k;
+      this.reachTo('hip', late);
+      add('Hips', rz(-R * 0.1 * ease));
+      add('Spine01', rz(R * 0.07 * ease).mul(ry(-R * 0.06 * ease)));
+      add('neck', ry(0.12 * look * side));
+      add('Head', rx(0.09 * late).mul(ry(0.2 * look * side)).mul(rz(R * 0.09 * late)));
+      return [0, -R * 0.025 * ease];
     } else if (idle === 'nails') {
-      // Checks her nails, bored: the left hand comes up, fingers curled toward her, a glance,
-      // a little blow on them, a flick of the wrist.
-      const ease = smooth(math.min(p, 1 - p) * 4) * k;
-      const blow = math.sin(math.clamp((p - 0.45) / 0.2, 0, 1) * math.pi) * k;
-      const flick = math.sin(math.clamp((p - 0.7) / 0.12, 0, 1) * math.pi) * k;
-      add('LeftArm', rz(-0.85 * ease).mul(ry(-0.95 * ease)));
-      add('LeftForeArm', rz(-1.75 * ease).mul(ry(-0.3 * ease)));
-      add('LeftHand', rx(0.5 * ease).mul(rz(0.6 * flick)));
-      add('Head', rx(-0.18 * ease - 0.08 * blow).mul(ry(0.3 * ease + 0.1 * blow)));
-      add('Spine01', ry(0.08 * ease));
-      return [0.02 * blow, -R * 0.02 * ease];
+      // Checks her nails, bored: the left hand comes up in front of her, a look, a blow on them,
+      // a flick of the wrist, and only then a glance at you.
+      const ease = smooth(math.min(p * 4.5, (1 - p) * 5)) * k;
+      const gaze = smooth((p - 0.08) * 5) * (1 - smooth((p - 0.72) * 8)) * k;
+      const blow = math.sin(math.clamp((p - 0.42) / 0.2, 0, 1) * math.pi) * k;
+      const flick = math.sin(math.clamp((p - 0.64) / 0.14, 0, 1) * math.pi) * k;
+      this.reachTo('nails', ease, rz(0.6 * flick).mul(rx(0.12 * math.sin(p * TAU * 3) * gaze)));
+      add('Head', rx(-0.2 * gaze - 0.07 * blow).mul(ry(R * 0.12 * gaze)).mul(rz(R * 0.06 * gaze)));
+      add('Hips', rz(-R * 0.06 * ease));
+      add('Spine01', rz(R * 0.04 * ease));
+      return [0.015 * blow, -R * 0.02 * ease];
     } else if (idle === 'eyeroll') {
       // An eye roll with the whole head (up, round and down) and a heavy sigh.
       const ease = smooth(math.min(p, 1 - p) * 4) * k;
-      const a = math.clamp((p - 0.15) / 0.5, 0, 1) * TAU * 0.75;
-      const sigh = math.sin(math.clamp((p - 0.55) / 0.35, 0, 1) * math.pi) * k;
-      add('Head', rx((0.32 * math.sin(a) + 0.1) * ease).mul(rz(0.22 * math.cos(a) * ease * side)));
-      add('neck', rz(0.08 * math.cos(a) * ease * side));
-      add('Spine', rx(0.1 * sigh));
-      add('LeftShoulder', rz(-0.12 * sigh));
-      add('RightShoulder', rz(0.12 * sigh));
-      return [0.03 * sigh, 0];
+      const a = smooth((p - 0.12) / 0.5) * TAU * 0.75;
+      const sigh = math.sin(math.clamp((p - 0.5) / 0.42, 0, 1) * math.pi) * k;
+      add('Head', rx((0.3 * math.sin(a) + 0.08) * ease).mul(rz(0.2 * math.cos(a) * ease * side)).mul(ry(0.16 * math.cos(a) * ease * side)));
+      add('neck', rz(0.07 * math.cos(a) * ease * side));
+      add('Spine', rx(0.08 * sigh));
+      add('Hips', rz(-R * 0.07 * ease));
+      add('Spine01', rz(R * 0.05 * ease));
+      add('LeftShoulder', rz(-0.1 * sigh));
+      add('RightShoulder', rz(0.1 * sigh));
+      return [0.02 * sigh, -R * 0.02 * ease];
     } else if (idle === 'tap') {
       // Impatient: left hand on her hip, the left foot tapping, a glance away and back.
-      const ease = smooth(math.min(p, 1 - p) * 5) * k;
-      const tap = math.max(0, math.sin(p * TAU * 7)) ** 2 * ease;
-      add('LeftArm', rz(-0.62 * ease).mul(ry(-0.3 * ease)));
-      add('LeftForeArm', rz(1.4 * ease));
-      add('LeftHand', rz(-0.35 * ease));
-      add('LeftUpLeg', rx(0.14 * ease));
-      add('LeftLeg', rx(-0.1 * ease));
-      add('LeftFoot', rx(0.3 * tap - 0.04 * ease));
-      add('Head', ry(-0.35 * math.sin(p * math.pi) * ease * side).mul(rz(0.1 * ease)));
-      add('Hips', rz(-0.06 * ease));
-      return [0, -R * 0.035 * ease];
+      const ease = smooth(math.min(p, 1 - p) * 4.5) * k;
+      const beat = smooth((p - 0.15) * 8) * (1 - smooth((p - 0.78) * 8)) * k;
+      this.toeTap = (0.5 - 0.5 * math.cos(p * TAU * 8)) ** 1.5 * beat;
+      this.reachTo('hip', ease);
+      const away = smooth((p - 0.3) * 6) * (1 - smooth((p - 0.62) * 6)) * k;
+      add('neck', ry(-0.14 * away * side));
+      add('Head', ry(-0.25 * away * side).mul(rx(0.05 * ease)).mul(rz(R * 0.08 * ease)));
+      add('Hips', rz(-R * 0.09 * ease));
+      add('Spine01', rz(R * 0.07 * ease));
+      return [0, -R * 0.03 * ease];
     } else if (idle === 'flip') {
-      // A hair flip: a quick toss of the head to one side and back, chin up after.
-      const toss = math.sin(math.clamp((p - 0.15) / 0.35, 0, 1) * math.pi) * k;
-      const after = smooth((p - 0.4) / 0.2) * (1 - smooth((p - 0.8) / 0.2)) * k;
-      add('Head', rz(0.35 * toss * side).mul(ry(-0.3 * toss * side)).mul(rx(0.15 * after + 0.1 * toss)));
-      add('neck', rz(0.12 * toss * side));
-      add('Spine01', ry(0.1 * toss * side));
-      return [0, 0.02 * toss * side];
+      // A hair flip: the hand goes up to it, the head tosses away from the hand, chin up after.
+      const up = smooth(p / 0.28) * (1 - smooth((p - 0.46) / 0.3)) * k;
+      const toss = math.sin(math.clamp((p - 0.24) / 0.36, 0, 1) * math.pi) * k;
+      const after = smooth((p - 0.45) / 0.2) * (1 - smooth((p - 0.78) / 0.22)) * k;
+      this.reachTo('hair', up, rz(-0.7 * toss));
+      add('Head', rz(-R * 0.26 * toss).mul(ry(-R * 0.28 * toss)).mul(rx(0.12 * after + 0.08 * toss)));
+      add('neck', rz(-R * 0.08 * toss).mul(ry(-R * 0.08 * toss)));
+      add('Spine01', ry(-R * 0.09 * toss));
+      add('Hips', rz(-R * 0.05 * smooth(math.min(p, 1 - p) * 4) * k));
+      return [0, -R * 0.015 * toss];
     } else if (idle === 'scan') {
       // Weapon up, she sweeps the field slowly, one side then the other.
       const sweep = math.sin(p * TAU) * smooth(math.min(p, 1 - p) * 6) * k * side;
+      // Her eyes lead and the weapon follows.
+      const lead = math.sin(p * TAU + 0.45) * smooth(math.min(p, 1 - p) * 6) * k * side;
       add('Spine02', ry(0.22 * sweep));
       add('Spine01', ry(0.14 * sweep));
-      add('Head', ry(0.18 * sweep));
+      add('Head', ry(0.26 * lead));
       return [0, 0];
     } else if (idle === 'sigh') {
       // Bored to tears: shoulders up, a long sigh out, the head lolling to one side.

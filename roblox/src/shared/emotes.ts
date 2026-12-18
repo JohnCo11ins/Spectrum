@@ -28,6 +28,8 @@ export interface MoveFrame {
   yaw: number;
   pitch: number;
   roll: number;
+  /** Violet's free hand: which place it goes to (the rig's VIOLET_HAND), how far, and its extra turn. */
+  hand?: { to: string; w: number; turn?: CFrame };
 }
 
 /**
@@ -185,8 +187,6 @@ function legs(shape: LegShape, bones: Bones, pitch: number, roll: number, yaw: n
 const SALUTE = [0.66, 0, 0.95, 0.49];
 /** Hands on hips: elevation, swing (back), forearm bend down, forearm bend (wing tip on the hip). */
 const HIPS = [-0.3, -0.35, -0.9, 0.35];
-/** Violet's hand on her hip: on her mesh the elbow goes back (positive), not forward. */
-const VHIPS = [-0.45, 0.3, -0.9, 0.35];
 /**
  * Where Flint's free hand goes, solved on his own skeleton: elevation, swing forward, forearm up,
  * forearm forward.
@@ -521,8 +521,6 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       const a = clamp01((t - 0.3) / 1.2) * TAU * 0.8;
       const sigh = during(t, 1.4, 2.4, 0.3) * e;
       const b: Bones = [
-        [arm(-1), armAt(-1, VHIPS[0], VHIPS[1], on, down)],
-        [fore(-1), foreAt(-1, VHIPS[2], VHIPS[3], on)],
         ['Head', rx((0.35 * math.sin(a) + 0.12) * on).mul(rz(-0.25 * math.cos(a) * on))],
         ['neck', rz(-0.08 * math.cos(a) * on)],
         ['Spine', rx(0.1 * sigh)],
@@ -530,7 +528,7 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
         ['RightShoulder', rz(0.14 * sigh)],
       ];
       const roll = -0.03 * on;
-      return frame(b, legs(shape, b, -0.03 * on, roll, 0, 0, [0.15 * on, 0, 0.3 * on]), 0, -0.03 * on, roll);
+      return { ...frame(b, legs(shape, b, -0.03 * on, roll, 0, 0, [0.15 * on, 0, 0.3 * on]), 0, -0.03 * on, roll), hand: { to: 'hip', w: on } };
     },
   },
 
@@ -545,13 +543,10 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       const flick = during(t, 2.2, 2.6, 0.12) * e;
       const glance = during(t, 2.5, 3.2, 0.2) * e;
       const b: Bones = [
-        [arm(-1), armAt(-1, -0.3, 1.6, up, down)],
-        [fore(-1), foreAt(-1, 1.05, 0.75, up)],
-        ['LeftHand', rx(0.55 * up).mul(rz(0.7 * flick))],
         ['Head', rx(-0.22 * up * (1 - glance) - 0.08 * blow + 0.12 * glance).mul(ry(0.3 * up * (1 - glance) + 0.1 * blow))],
         ['Spine01', ry(0.08 * up)],
       ];
-      return frame(b, legs(shape, b, 0, -0.02 * up, 0, 0, undefined, [0.1 * up, 0, 0.25 * up]), 0, 0, -0.02 * up);
+      return { ...frame(b, legs(shape, b, 0, -0.02 * up, 0, 0, undefined, [0.1 * up, 0, 0.25 * up]), 0, 0, -0.02 * up), hand: { to: 'nails', w: up, turn: rz(0.7 * flick) } };
     },
   },
 
@@ -564,15 +559,13 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       const tap = math.max(0, math.sin((t - 0.3) * TAU * 3.2)) ** 2 * during(t, 0.3, 2.7, 0.2) * e;
       const away = during(t, 0.9, 2.1, 0.3) * e;
       const b: Bones = [
-        [arm(-1), armAt(-1, VHIPS[0], VHIPS[1], on, down)],
-        [fore(-1), foreAt(-1, VHIPS[2], VHIPS[3], on)],
         ['Head', ry(-0.45 * away).mul(rz(0.12 * on)).mul(rx(0.1 * on))],
         ['Hips', rz(-0.06 * on)],
       ];
       const roll = -0.035 * on;
       const lift = legs(shape, b, 0, roll, 0, 0, [0.16 * on, 0, 0.12 * on]);
       b.push(['LeftFoot', rx(0.35 * tap)]);
-      return frame(b, lift, 0, 0, roll);
+      return { ...frame(b, lift, 0, 0, roll), hand: { to: 'hip', w: on } };
     },
   },
 
@@ -585,13 +578,11 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       const toss = curve(t, [0, 0, 0.3, 0, 0.5, 1, 0.75, -0.25, 1.0, 0]) * e;
       const after = during(t, 0.7, 2.1, 0.3) * e;
       const b: Bones = [
-        [arm(-1), armAt(-1, 0.85, 0.15, sweep, down)],
-        [fore(-1), foreAt(-1, 1.7, 0.1, sweep)],
         ['Head', rz(-0.35 * toss).mul(ry(0.3 * toss)).mul(rx(0.18 * after + 0.08 * toss))],
         ['neck', rz(-0.12 * toss)],
         ['Spine01', ry(-0.1 * toss)],
       ];
-      return frame(b, legs(shape, b, 0, 0.02 * toss, 0, 0), 0, 0, 0.02 * toss);
+      return { ...frame(b, legs(shape, b, 0, 0.02 * toss, 0, 0), 0, 0, 0.02 * toss), hand: { to: 'hair', w: sweep, turn: rz(-0.7 * toss) } };
     },
   },
 
@@ -603,14 +594,11 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       const out = curve(t, [0, 0, 0.12, -0.1, 0.32, 1.1, 0.42, 1, 1.9, 1, 2.3, 0]) * e;
       const away = during(t, 0.2, 2.2, 0.25) * e;
       const b: Bones = [
-        [arm(-1), armAt(-1, 0.1, 2.2, out, down)],
-        [fore(-1), foreAt(-1, 0.05, 0.05, out)],
-        ['LeftHand', rz(-1.2 * out)],
         ['Head', rx(0.2 * away)],
       ];
       head(b, -0.75 * away);
       const pitch = -0.05 * away;
-      return frame(b, legs(shape, b, pitch, 0, 0, 0, undefined, [0.1 * away, 0, 0.2 * away]), 0, pitch, 0);
+      return { ...frame(b, legs(shape, b, pitch, 0, 0, 0, undefined, [0.1 * away, 0, 0.2 * away]), 0, pitch, 0), hand: { to: 'palm', w: out } };
     },
   },
 
@@ -622,15 +610,13 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       const on = during(t, 0.05, 2.5, 0.3) * e;
       const shake = math.abs(math.sin(t * TAU * 3)) * during(t, 0.3, 2.1, 0.3) * e;
       const b: Bones = [
-        [arm(-1), armAt(-1, -0.6, 1.7, on, down)],
-        [fore(-1), foreAt(-1, 1.35, 0.55, on)],
         ['Head', rx(0.35 * on + 0.08 * shake)],
         ['Spine01', rx(0.1 * on + 0.04 * shake)],
         ['LeftShoulder', rz(-0.06 * shake)],
         ['RightShoulder', rz(0.06 * shake)],
       ];
       const pitch = -0.06 * on;
-      return frame(b, legs(shape, b, pitch, 0, 0, 0.04 * shake), 0, pitch, 0);
+      return { ...frame(b, legs(shape, b, pitch, 0, 0, 0.04 * shake), 0, pitch, 0), hand: { to: 'chest', w: on } };
     },
   },
   // ---- Flint: calm and unimpressed, Violet's opposite. Slow, small and unhurried.
@@ -972,14 +958,12 @@ export const POSES: Record<string, MoveFn> = {
     const up = ramp(t, 0, 0.5) * e;
     const look = math.sin(t * TAU * 0.1) * ramp(t, 1, 2) * e;
     const b: Bones = [
-      [arm(-1), armAt(-1, VHIPS[0], VHIPS[1], up, down)],
-      [fore(-1), foreAt(-1, VHIPS[2], VHIPS[3], up)],
       ['Head', rx(0.18 * up).mul(rz(0.12 * up)).mul(ry(0.35 * look))],
       ['Spine01', rx(0.05 * up)],
       ['Hips', rz(-0.07 * up)],
     ];
     const roll = -0.04 * up;
-    return frame(b, legs(shape, b, 0, roll, 0, 0, [0.18 * up, 0.04 * up, 0.35 * up]), 0, 0, roll);
+    return { ...frame(b, legs(shape, b, 0, roll, 0, 0, [0.18 * up, 0.04 * up, 0.35 * up]), 0, 0, roll), hand: { to: 'hip', w: up } };
   },
   // Flint on the podium: already half turned to go, hand in his pocket, looking back at the crowd
   // over his shoulder, and now and then away from it.
