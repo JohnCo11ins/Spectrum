@@ -44,6 +44,8 @@ import { Announcer, serverNow } from './announcer';
 import { Loot } from './loot';
 import { clearBases, dressBases } from '../world/bases';
 import { allow } from './limits';
+import { custom } from './custom';
+import { customHour } from 'shared/custom';
 import { BIG_MODES, avoidBigModes } from 'shared/onboarding';
 import { funnelStep } from './funnel';
 import { friendTeam, friendsHere } from './social';
@@ -210,6 +212,10 @@ export class Rounds {
       if (!allow(player, 'ChooseAnimal', 4, 6)) return;
       for (const id of ANIMAL_IDS) if (id === animal) player.SetAttribute('Animal', id);
     });
+    // Studio: a custom match made here starts on this server.
+    custom.onChange = () => {
+      if (!this.building && this.match && this.match.phase !== 'live') task.spawn(() => this.newRound());
+    };
     Players.PlayerAdded.Connect((p) => this.onJoin(p));
     Players.PlayerRemoving.Connect((p) => this.onLeave(p));
     RunService.Heartbeat.Connect((dt) => this.heartbeat(dt));
@@ -236,6 +242,7 @@ export class Rounds {
     const forced = Workspace.GetAttribute('DevMode');
     if (RunService.IsStudio() && typeIs(forced, 'string') && MODES[forced as ModeId] !== undefined)
       return forced as ModeId;
+    if (custom.match) return custom.match.mode;
     // The playlist the players voted for (lobby menu), then rotate through its modes, skipping
     // ones the server is too full for.
     const chosen = winningPlaylist(this.votes());
@@ -299,7 +306,7 @@ export class Rounds {
     for (const f of fighters()) f.SetAttribute(CARRYING_ATTR, undefined);
     this.mode = MODES[this.chooseMode()];
     // Quick Matches (launch phase 5, item 56): half the score, five minutes.
-    const short = PLAYLISTS.find((p) => p.id === winningPlaylist(this.votes()))?.short === true;
+    const short = !custom.match && PLAYLISTS.find((p) => p.id === winningPlaylist(this.votes()))?.short === true;
     if (short) this.mode = shortened(this.mode);
     this.state.SetAttribute('short', short);
     // Play-testing alone in Studio: let a match start with one animal.
@@ -353,7 +360,7 @@ export class Rounds {
     this.state.SetAttribute('modeName', this.mode.name);
     this.state.SetAttribute('tagline', this.mode.tagline);
     this.state.SetAttribute('seed', seed);
-    this.sky.start(this.plan, this.mode.id, this.mode.timeLimit);
+    this.sky.start(this.plan, this.mode.id, this.mode.timeLimit, custom.match ? customHour(custom.match.time) : undefined);
     this.state.SetAttribute('biome', this.plan.biome);
     this.state.SetAttribute('farm', this.plan.name);
     this.state.SetAttribute('farmHalf', this.plan.half);
@@ -424,6 +431,7 @@ export class Rounds {
    * the playlist the players picked, build the round again for their pick first.
    */
   private fitsVote(): boolean {
+    if (custom.match) return true;
     const forced = Workspace.GetAttribute('DevMode');
     if (RunService.IsStudio() && typeIs(forced, 'string')) return true;
     const pick = PLAYLISTS.find((p) => p.id === winningPlaylist(this.votes()));

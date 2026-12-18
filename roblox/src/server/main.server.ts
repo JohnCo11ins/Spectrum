@@ -9,6 +9,8 @@ import { startProfiles } from './game/profile';
 import { startFeedback } from './game/feedback';
 import { startHealth } from './game/health';
 import { startRejoin } from './game/rejoin';
+import { loadCustom, startCustom } from './game/custom';
+import { startServers } from './game/servers';
 
 // Cluckstorm server: characters spawn only when the round says so.
 startRoster();
@@ -22,6 +24,10 @@ startHealth();
 startRejoin();
 task.spawn(publishBodies);
 task.spawn(prepareWeaponArt);
+startServers();
 const rounds = new Rounds();
+// A custom match's options have to be known before its first farm is built.
+loadCustom();
+startCustom();
 rounds.start();
 print('[cluckstorm] server started');

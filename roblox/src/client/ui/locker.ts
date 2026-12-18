@@ -11,7 +11,7 @@ import { matchState, remote } from 'shared/net';
 import { statsTab } from './stats';
 import { storeTab } from './store';
 import { play } from '../sound';
-import { isAction, onAction } from '../binds';
+import { isAction } from '../binds';
 import { cardFrame } from '../cosmetics/cards';
 import { itemIcon } from '../cosmetics/icons';
 import { Wear } from '../cosmetics/wear';
@@ -21,8 +21,7 @@ import { AnimalRig, Move } from 'shared/rig';
 import { heroStage, pickerStatus } from '../pickerStage';
 import { seasonRoad } from './season';
 import { lobbyStatus } from './lobby';
-import { C, TYPE, body, button, calmUi, corner, make, onScreen, plate, popIn, screen, setDisabled, setSelected, sign, stroke, ticket, title, tween, LAYER, MOTION } from './style';
-import { COMBAT_AT } from 'shared/recovery';
+import { C, TYPE, body, button, calmUi, corner, make, onScreen, plate, popIn, screen, setDisabled, setSelected, sign, stroke, title, tween, LAYER, MOTION } from './style';
 import { backdrop, badge, bar, closeButton, emptyState, keepScroll, scrollArea, tabBar, toast, toastHome, tooltip } from './kit';
 import { GROUP_ID, PACKS, PASSES } from 'shared/store';
 import { drawIcon } from './draw';
@@ -37,7 +36,7 @@ const player = Players.LocalPlayer;
 const rgbOf = (c: readonly [number, number, number]) => Color3.fromRGB(c[0], c[1], c[2]);
 const rarityColor = (r: Rarity) => rgbOf(RARITY_RGB[r]);
 
-import { cornerButtons, lockerStatus, padTabs } from './menus';
+import { cornerButtons, lockerPage, lockerStatus, padTabs } from './menus';
 export { lockerStatus };
 
 let view: ProfileView | undefined;
@@ -435,7 +434,7 @@ function challengeList(parent: Frame, v: ProfileView): void {
   };
   const row = (c: ProfileView['challenges'][number], y: number, daily = false) => {
     // Gold while under way, green once done (UI audit C48).
-    const t = ticket(parent, { Size: new UDim2(1, -20, 0, 70), Position: UDim2.fromOffset(10, y) }, c.done ? C.reward : C.hay);
+    const t = plate(parent, { Size: new UDim2(1, -20, 0, 70), Position: UDim2.fromOffset(10, y) }, c.done ? C.reward : C.hay);
     const ic = glyphIcon(glyphFor(c.text), 48, t, c.done ? C.reward : C.hay);
     // Done shows as a tick too, not by colour alone (UI audit A26).
     if (c.done) {
@@ -755,6 +754,11 @@ export function startLocker(): void {
     } else stageMode(false);
   };
   open.Activated.Connect(toggle);
+  lockerPage.show = (want) => {
+    tab = want;
+    if (!lockerStatus.open) toggle();
+    else build();
+  };
   void close;
   UserInputService.InputBegan.Connect((input, processed) => {
     // Escape or B closes it even when Roblox has also seen the key (launch phase 4, item 155).
@@ -799,18 +803,6 @@ export function startLocker(): void {
   });
   remote('Unboxed').OnClientEvent.Connect((id: unknown) => {
     if (typeIs(id, 'string')) unbox(rewards, id);
-  });
-
-  // The emote key plays what you have in the emote slot. Mid-fight it waits, and says so (UX audit M23).
-  let emotedAt = -99;
-  onAction('emote', () => {
-    const hit = player.GetAttribute(COMBAT_AT);
-    const fighting = typeIs(hit, 'number') && Workspace.GetServerTimeNow() - hit < 2.5;
-    if (fighting && player.GetAttribute('InLobby') !== true) return toast('NOT MID-FIGHT', 'Emotes leave you open. Try again once the shooting stops.', C.warn);
-    if (os.clock() - emotedAt < 1) return;
-    emotedAt = os.clock();
-    const v = player.GetAttribute('Cos_emote');
-    remote('Emote').FireServer(typeIs(v, 'string') ? v : defaultItem('emote'));
   });
 
   RunService.RenderStepped.Connect((dt) => preview?.step(dt));

@@ -323,11 +323,6 @@ export function plate(parent: Instance, props: Props<Frame>, accent: Color3 | un
   return f;
 }
 
-/** The old name for a plate, kept for the many panels built with it. */
-export function ticket(parent: Instance, props: Props<Frame>, accent = C.hay): Frame {
-  return plate(parent, props, accent);
-}
-
 /**
  * A gold ribbon for the biggest titles (a win, a level up): a bright gold bar with dark lettering, a cream rim and a gleam that sweeps across it now and then.
  */

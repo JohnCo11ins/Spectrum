@@ -12,6 +12,7 @@ import type { ZoneCircle, ZoneStage } from 'shared/zone';
 import { forgetColor, stockBodies } from '../game/characters';
 import type { Combat } from '../game/combat';
 import { allow } from '../game/limits';
+import { custom } from '../game/custom';
 import { skillVote } from 'shared/onboarding';
 import { aiEase } from 'shared/aim';
 import { Brain, SKILL_IDS, type AIWorld, type Skill } from './brain';
@@ -177,6 +178,9 @@ export class AIDirector {
       } else if (n === bestN && n > 0) tie = true;
     }
     this.skillNow = tie ? 'normal' : best;
+    // In a custom match the level is whatever its maker chose.
+    const set = custom.match?.ai;
+    if (set !== undefined && set !== 'none') this.skillNow = set;
     this.hooks.state.SetAttribute('aiSkill', this.skillNow);
   }
 
@@ -184,7 +188,7 @@ export class AIDirector {
   private wanted(): number {
     const mode = this.hooks.mode();
     // Nobody here to play with them: no AI animals.
-    if (Players.GetPlayers().size() === 0) return 0;
+    if (Players.GetPlayers().size() === 0 || custom.match?.ai === 'none') return 0;
     let n = mode.maxPlayers;
     if (RunService.IsStudio()) {
       const cap = Workspace.GetAttribute('DevBots');

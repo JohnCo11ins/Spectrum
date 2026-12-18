@@ -7,9 +7,8 @@ import { cinemaStatus } from './cinema';
 import { spectateStatus } from './killcam';
 import { CombatFeedback } from './feedback';
 import { settingsStatus } from './settings';
-import { chatStatus } from './social';
 import { lockerStatus } from './ui/locker';
-import { boardStatus, cornerButtons } from './ui/menus';
+import { boardStatus, cornerButtons, wheelStatus } from './ui/menus';
 import { FullMap, RoundMap } from './ui/farmmap';
 import { Sides } from './ui/sides';
 import { EndScreen, Scoreboard } from './ui/boards';
@@ -225,7 +224,7 @@ export function startHud(): void {
       const have = (state.GetAttribute('players') as number | undefined) ?? 0;
       const need = math.max(1, ((state.GetAttribute('minPlayers') as number | undefined) ?? 2) - have);
       // AI players fill the empty places (UX audit R1), so nobody really waits for people.
-      msg = have >= 1 ? 'Starting soon. AI players fill the empty places' : `Waiting for ${need} more player${need === 1 ? '' : 's'} to join`;
+      msg = state.GetAttribute('customAI') === 'none' && need > 0 ? `Waiting for ${need} more player${need === 1 ? '' : 's'}: this match has no AI players` : have >= 1 ? 'Starting soon. AI players fill the empty places' : `Waiting for ${need} more player${need === 1 ? '' : 's'} to join`;
     }
     else if (phase === 'countdown') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
     // The next farm going up (UX audit E16): everyone is held still for a moment, so say why.
@@ -254,7 +253,7 @@ export function startHud(): void {
     // Menus need the mouse free, and holding the free-mouse key (Alt) lets it out mid-match, so
     // the Locker and other buttons can be clicked with a mouse.
     // While waiting to respawn the pointer is out too, for the loadout, Locker and animal buttons.
-    const freeMouse = pickerUp || chatStatus.open || settingsStatus.open || lobbyStatus.open || lockerStatus.open || news.waiting || spectateStatus.pointer || actionDown('cursor');
+    const freeMouse = pickerUp || wheelStatus.open || settingsStatus.open || lobbyStatus.open || lockerStatus.open || news.waiting || spectateStatus.pointer || actionDown('cursor');
     cursorStatus.free = freeMouse;
     UserInputService.MouseBehavior = freeMouse ? Enum.MouseBehavior.Default : Enum.MouseBehavior.LockCenter;
     UserInputService.MouseIconEnabled = freeMouse;

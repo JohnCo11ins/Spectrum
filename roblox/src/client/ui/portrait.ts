@@ -159,7 +159,8 @@ export function heroPortrait(id: AnimalId, size: number, parent: Instance, ring?
   };
   if (!fill())
     task.spawn(() => {
-      ReplicatedStorage.WaitForChild('AnimalBodies', 30);
+      // The bodies arrive one by one: wait for this hero's, not just for the folder.
+      ReplicatedStorage.WaitForChild('AnimalBodies', 30)?.WaitForChild(id, 30)?.WaitForChild('AnimalPart', 30);
       if (f.Parent) fill();
     });
   return handle;

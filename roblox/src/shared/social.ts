@@ -24,3 +24,70 @@ export function validPing(from: Vector3, at: Vector3): boolean {
   if (at.X !== at.X || at.Y !== at.Y || at.Z !== at.Z) return false;
   return from.sub(at).Magnitude <= PING_RANGE;
 }
+
+// ---------------------------------------------------------------- pings
+
+/** What a ping points at (AAA audit 7.14), chosen by what is under the crosshair. */
+export type PingKind = 'go' | 'enemy' | 'egg' | 'hill' | 'sack' | 'crate';
+export const PING_WORDS: Record<PingKind, string> = {
+  go: 'GO HERE',
+  enemy: 'ENEMY',
+  egg: 'GOLDEN EGG',
+  hill: 'HAYSTACK',
+  sack: 'HEALTH AND AMMO',
+  crate: 'WEAPON',
+};
+/** Danger, somewhere to go, or something to take: each has its own sound (7.16). */
+export const PING_TONE: Record<PingKind, 'danger' | 'go' | 'item'> = { go: 'go', enemy: 'danger', egg: 'item', hill: 'go', sack: 'item', crate: 'item' };
+
+export function isPingKind(v: unknown): v is PingKind {
+  return typeIs(v, 'string') && PING_WORDS[v as PingKind] !== undefined;
+}
+
+/** How near the crosshair something must be to be pinged or answered, in degrees off the aim. */
+export const PING_CONE = 3.5;
+
+/** The closest of `spots` to the line of sight, within `cone` degrees of it and no further than `reach`. */
+export function aimedAt(eye: Vector3, look: Vector3, spots: readonly Vector3[], cone = PING_CONE, reach = PING_RANGE): number | undefined {
+  let best: number | undefined;
+  let bestDot = math.cos(math.rad(cone));
+  spots.forEach((at, i) => {
+    const to = at.sub(eye);
+    const far = to.Magnitude;
+    if (far < 1 || far > reach) return;
+    const dot = to.Dot(look) / far;
+    if (dot >= bestDot) {
+      bestDot = dot;
+      best = i;
+    }
+  });
+  return best;
+}
+
+/** Extra seconds a ping stands once a teammate answers it. */
+export const PING_ANSWERED = 6;
+
+// ---------------------------------------------------------------- the wheel
+
+/** Places on the quick chat and emote wheels. */
+export const WHEEL_MAX = 8;
+/** Seconds a key is held before the emote wheel opens; a shorter press plays the favourite. */
+export const WHEEL_HOLD = 0.22;
+
+/**
+ * Which place on a wheel of `n` the pointer is over: 0 at the top, then clockwise. `x` is to the
+ * right and `y` down, both as shares of the wheel's radius; nothing in the middle.
+ */
+export function wheelSpot(x: number, y: number, n: number, dead = 0.3): number | undefined {
+  if (n < 1 || math.sqrt(x * x + y * y) < dead) return undefined;
+  const turn = math.atan2(x, -y) / (math.pi * 2);
+  const at = math.floor(turn * n + 0.5);
+  return ((at % n) + n) % n;
+}
+
+/** The emotes on the wheel: the favourite first, then the newest of the rest, up to eight. */
+export function wheelEmotes(owned: readonly string[], favourite: string): string[] {
+  const out = [favourite];
+  for (let i = owned.size() - 1; i >= 0 && out.size() < WHEEL_MAX; i--) if (!out.includes(owned[i])) out.push(owned[i]);
+  return out;
+}

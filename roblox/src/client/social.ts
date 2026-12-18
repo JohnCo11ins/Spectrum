@@ -1,30 +1,71 @@
-import { Players, RunService, TeleportService, UserInputService, Workspace } from '@rbxts/services';
-import { onAction } from './binds';
+import { CollectionService, Players, RunService, TeleportService, UserInputService, Workspace } from '@rbxts/services';
+import { actionDown, onAction } from './binds';
+import { defaultItem, item, itemsIn } from 'shared/cosmetics';
+import { COMBAT_AT } from 'shared/recovery';
+import { itemIcon } from './cosmetics/icons';
+import { latestProfile } from './onboarding';
+import { heroStage } from './pickerStage';
+import { lockerStatus, settingsStatus, wheelStatus } from './ui/menus';
+import { addWheelPage, flipWheel, openWheel, startWheel, type WheelItem } from './ui/wheel';
 import { play } from './sound';
 import { remote } from 'shared/net';
 import { fighterFromPart, playerById } from 'shared/roster';
 import { toast } from './ui/kit';
-import { addPing } from './pings';
+import { addPing, answerPing, livePings } from './pings';
 import { distanceText, markFade } from 'shared/hud';
-import { CHAT_SECONDS, PHRASES, PING_RANGE } from 'shared/social';
+import { CHAT_SECONDS, PHRASES, PING_RANGE, PING_TONE, PING_WORDS, WHEEL_HOLD, aimedAt, isPingKind, wheelEmotes, type PingKind } from 'shared/social';
 import { lobbyStatus } from './ui/lobby';
-import { BODY, C, DISPLAY, body, button, corner, isPhone, make, screen, stroke, matchColor, mySide, title, LAYER } from './ui/style';
+import { blockedIds } from './party';
+import { INVITE_LASTS } from 'shared/party';
+import { ANIMALS, type AnimalId } from 'shared/animals';
+import { MODES, type ModeId } from 'shared/modes';
+import { BODY, C, DISPLAY, body, button, corner, isPhone, make, plate, popIn, setDisabled, screen, stroke, matchColor, mySide, title, LAYER } from './ui/style';
 
 /**
  * Friends and team talk on this screen (launch phase 8, items 161, 163 and 164).
  *
- * - Quick chat (X, the D-pad's right, or the chat button on a phone) opens a short list of fixed
- *   phrases; picking one shows it over your animal to your team.
+ * - Quick chat (X, the D-pad's right, or the chat button on a phone) opens a wheel of fixed
+ *   phrases; picking one shows it over your animal to your team. Emotes share the wheel.
  * - Ping (Z, the D-pad's left, or the ping button) marks the spot under the crosshair for your
  *   team for a few seconds, with who placed it and how far it is.
  * - In the lobby, friends playing Cluckstorm on another server are listed with a JOIN button.
  */
-export const chatStatus = { open: false };
 const player = Players.LocalPlayer;
 
 function colorOf(p: Player | undefined): Color3 {
   const t = p?.GetAttribute('Team');
   return typeIs(t, 'number') && t >= 0 ? matchColor(t, mySide()) : C.hay;
+}
+
+/** Another menu has the screen. */
+const menuUp = () => lockerStatus.open || settingsStatus.open || settingsStatus.comfort || lobbyStatus.loadout;
+
+function favouriteEmote(): string {
+  const v = player.GetAttribute('Cos_emote');
+  return typeIs(v, 'string') ? v : defaultItem('emote');
+}
+
+// Mid-fight an emote waits, and says so (UX audit M23).
+let emotedAt = -99;
+function playEmote(id: string): void {
+  const lobby = lobbyStatus.open;
+  const hit = player.GetAttribute(COMBAT_AT);
+  if (!lobby && typeIs(hit, 'number') && Workspace.GetServerTimeNow() - hit < 2.5) return toast('NOT MID-FIGHT', 'Emotes leave you open. Try again once the shooting stops.', C.warn);
+  if (os.clock() - emotedAt < 1) return;
+  emotedAt = os.clock();
+  // In the lobby your hero on the stage does it.
+  if (lobby) heroStage().emote(id);
+  else remote('Emote').FireServer(id);
+}
+
+/** The emotes you own, favourite first. */
+function emoteItems(): WheelItem[] {
+  const owned = new Set(latestProfile.view?.profile.owned ?? []);
+  const mine = itemsIn('emote').filter((it) => it.starter || owned.has(it.id)).map((it) => it.id);
+  return wheelEmotes(mine, favouriteEmote()).mapFiltered((id): WheelItem | undefined => {
+    const it = item(id);
+    return it && { label: it.name, picture: (f, size) => itemIcon(f, it, size), go: () => playEmote(id) };
+  });
 }
 
 function rootOf(p: Player | undefined): BasePart | undefined {
@@ -36,32 +77,27 @@ export function startSocial(): void {
   // Billboards only draw straight under PlayerGui, not inside a ScreenGui.
   const gui = player.WaitForChild('PlayerGui');
 
-  // ---- quick chat ----------------------------------------------------------------------
-  const menu = make('Frame', {
-    BackgroundColor3: C.dark, BackgroundTransparency: 0.25, AnchorPoint: new Vector2(0, 0.5),
-    Position: new UDim2(0, 24, 0.5, 0), Size: UDim2.fromOffset(240, 52 + PHRASES.size() * 42), Visible: false,
-  }, canvas);
-  corner(menu, 14);
-  stroke(menu, C.hay, 2, 0.3);
-  title(menu, { Text: 'QUICK CHAT', Size: new UDim2(1, -20, 0, 32), Position: UDim2.fromOffset(10, 8), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
-  const close = () => {
-    menu.Visible = false;
-    chatStatus.open = false;
-  };
-  PHRASES.forEach((text, i) => {
-    const b = button(menu, { Text: text, Size: new UDim2(1, -20, 0, 36), Position: UDim2.fromOffset(10, 46 + i * 42), TextSize: 18 }, C.cream);
-    b.Activated.Connect(() => {
-      remote('QuickChat').FireServer(i);
-      close();
-    });
+  // ---- the wheel: quick chat and emotes -------------------------------------------------
+  startWheel();
+  addWheelPage({
+    name: 'QUICK CHAT', action: 'chat',
+    items: () => PHRASES.map((label, i): WheelItem => ({ label, go: () => remote('QuickChat').FireServer(i) })),
   });
-  const toggle = () => {
-    menu.Visible = !menu.Visible;
-    chatStatus.open = menu.Visible;
-  };
-  onAction('chat', toggle);
-  UserInputService.InputBegan.Connect((input) => {
-    if (menu.Visible && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) close();
+  addWheelPage({ name: 'EMOTES', action: 'emote', items: emoteItems });
+  onAction('chat', () => {
+    // Nobody to talk to from the lobby menu.
+    if (!lobbyStatus.open && !menuUp()) openWheel('QUICK CHAT', true);
+  });
+  // Tap for the favourite (the Locker's emote slot), hold for the wheel (AAA audit 7.17).
+  onAction('emote', () => {
+    if (wheelStatus.open) return openWheel('EMOTES', false);
+    if (menuUp()) return;
+    const from = os.clock();
+    task.spawn(() => {
+      while (actionDown('emote') && os.clock() - from < WHEEL_HOLD) task.wait();
+      if (os.clock() - from >= WHEEL_HOLD) openWheel('EMOTES', true);
+      else playEmote(favouriteEmote());
+    });
   });
 
   // Bubbles over the speaker.
@@ -87,25 +123,55 @@ export function startSocial(): void {
   // ---- ping ---------------------------------------------------------------------------
   const rays = new RaycastParams();
   rays.FilterType = Enum.RaycastFilterType.Exclude;
+  /** Things worth a ping of their own, and where they are (AAA audit 7.14). */
+  const targets = (): { kind: PingKind; at: Vector3 }[] => {
+    const out: { kind: PingKind; at: Vector3 }[] = [];
+    for (const name of ['GoldenEgg0', 'GoldenEgg1']) {
+      const egg = Workspace.FindFirstChild(name);
+      if (egg?.IsA('BasePart')) out.push({ kind: 'egg', at: egg.Position });
+      else if (egg?.IsA('Model')) out.push({ kind: 'egg', at: egg.GetPivot().Position });
+    }
+    const hill = Workspace.FindFirstChild('HillRing');
+    if (hill?.IsA('BasePart')) out.push({ kind: 'hill', at: hill.Position });
+    else if (hill?.IsA('Model')) out.push({ kind: 'hill', at: hill.GetPivot().Position });
+    for (const l of CollectionService.GetTagged('Loot')) {
+      if (!l.IsDescendantOf(Workspace) || !l.IsA('PVInstance')) continue;
+      out.push({ kind: l.Name === 'FeedSack' ? 'sack' : 'crate', at: l.GetPivot().Position });
+    }
+    return out;
+  };
   const ping = () => {
+    if (wheelStatus.open) return flipWheel();
     const cam = Workspace.CurrentCamera;
     const me = player.Character;
-    if (!cam || !me || chatStatus.open) return;
+    if (!cam || !me) return;
+    const eye = cam.CFrame.Position;
+    const look = cam.CFrame.LookVector;
+    // On a teammate's mark: "on my way" (AAA audit 7.15).
+    const theirs = livePings().filter((p) => p.id > 0 && p.by !== player.UserId && !p.coming.includes(player.DisplayName));
+    const mark = aimedAt(eye, look, theirs.map((p) => p.at));
+    if (mark !== undefined) return remote('PingReply').FireServer(theirs[mark].id);
     rays.FilterDescendantsInstances = [me];
-    const hit = Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(PING_RANGE), rays);
-    if (!hit) return;
-    // On an animal of another team: ENEMY. Anywhere else: GO HERE (UX audit S11).
-    const who = fighterFromPart(hit.Instance);
+    const hit = Workspace.Raycast(eye, look.mul(PING_RANGE), rays);
+    // On an animal of another team: ENEMY (UX audit S11).
+    const who = hit && fighterFromPart(hit.Instance);
     const mine = player.GetAttribute('Team');
     const enemy = who !== undefined && who.UserId !== player.UserId && (!typeIs(mine, 'number') || mine < 0 || who.GetAttribute('Team') !== mine);
-    remote('Ping').FireServer(hit.Position, enemy ? 'enemy' : 'go');
+    if (hit && enemy) return remote('Ping').FireServer(hit.Position, 'enemy');
+    // Near enough to the crosshair, and not behind a wall: what it is, rather than the ground by it.
+    const clear = hit ? hit.Distance + 8 : PING_RANGE;
+    const things = targets().filter((t) => t.at.sub(eye).Magnitude <= clear);
+    const thing = aimedAt(eye, look, things.map((t) => t.at));
+    if (thing !== undefined) return remote('Ping').FireServer(things[thing].at, things[thing].kind);
+    if (hit) remote('Ping').FireServer(hit.Position, 'go');
   };
   onAction('ping', ping);
-  remote('Ping').OnClientEvent.Connect((id: unknown, at: unknown, kind: unknown) => {
+  remote('Ping').OnClientEvent.Connect((id: unknown, at: unknown, raw: unknown, serial: unknown) => {
     if (!typeIs(at, 'Vector3')) return;
     const who = playerById(id);
-    const enemy = kind === 'enemy';
-    const color = enemy ? C.bad : colorOf(who);
+    const kind: PingKind = isPingKind(raw) ? raw : 'go';
+    const tone = PING_TONE[kind];
+    const color = tone === 'danger' ? C.bad : tone === 'item' ? C.hay : colorOf(who);
     const anchor = new Instance('Part');
     anchor.Anchored = true;
     anchor.CanCollide = false;
@@ -118,24 +184,29 @@ export function startSocial(): void {
     const b = new Instance('BillboardGui');
     b.Adornee = anchor;
     b.AlwaysOnTop = true;
-    b.Size = UDim2.fromOffset(120, 76);
+    b.Size = UDim2.fromOffset(280, 110);
     b.StudsOffsetWorldSpace = new Vector3(0, 2.5, 0);
     // On the compass and both maps too, for as long (AAA audit 4.9).
-    const mark = addPing(at, color);
+    const mark = addPing(at, color, typeIs(serial, 'number') ? serial : 0, typeIs(id, 'number') ? id : 0);
     const pin = make('Frame', { BackgroundColor3: color, AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromOffset(28, 28), Rotation: 45 }, b);
     corner(pin, 6);
     const rim = stroke(pin, C.light, 3, 0);
     const label = make('TextLabel', {
       BackgroundTransparency: 1, Font: BODY, TextSize: 15, TextColor3: C.light, TextStrokeTransparency: 0.3,
-      Position: UDim2.fromOffset(0, 36), Size: new UDim2(1, 0, 0, 36), TextYAlignment: Enum.TextYAlignment.Top,
+      Position: UDim2.fromOffset(0, 36), Size: new UDim2(1, 0, 0, 72), TextYAlignment: Enum.TextYAlignment.Top,
     }, b);
     b.Parent = gui;
-    play('lockOn', { pitch: 1.5 });
+    // Heard from the way it lies: played close by, so a far one is still heard (AAA audit 7.16).
+    const ear = Workspace.CurrentCamera?.CFrame.Position;
+    const from = ear && at.sub(ear).Magnitude > 20 ? ear.add(at.sub(ear).Unit.mul(20)) : at;
+    play(tone === 'danger' ? 'pingDanger' : tone === 'item' ? 'pingItem' : 'pingGo', { at: from });
+    if (tone === 'danger') task.delay(0.14, () => play('pingDanger', { at: from }));
     const born = os.clock();
     const conn = RunService.RenderStepped.Connect(() => {
       const cam = Workspace.CurrentCamera;
       const d = cam ? cam.CFrame.Position.sub(at).Magnitude : 0;
-      label.Text = `${enemy ? 'ENEMY' : 'GO HERE'} · ${who ? who.DisplayName : ''}\n${distanceText(d)}`;
+      const coming = mark.coming.size() > 0 ? `\n${mark.coming.join(', ')}: on my way` : '';
+      label.Text = `${PING_WORDS[kind]} · ${who ? who.DisplayName : ''}\n${distanceText(d)}${coming}`;
       const clear = 1 - markFade(mark.until - os.clock());
       pin.BackgroundTransparency = clear;
       rim.Transparency = clear;
@@ -150,6 +221,12 @@ export function startSocial(): void {
       }
     });
   });
+  remote('PingReply').OnClientEvent.Connect((serial: unknown, id: unknown) => {
+    const who = playerById(id);
+    if (!who || !typeIs(serial, 'number')) return;
+    answerPing(serial, who.DisplayName);
+    play('pingAnswer');
+  });
 
   // Phones: one TALK button under the locker that opens CHAT and PING beneath it, rather than a
   // second row of buttons in the corner (UI audit E19).
@@ -161,7 +238,7 @@ export function startSocial(): void {
     talk.Activated.Connect(() => (menu.Visible = !menu.Visible));
     chatBtn.Activated.Connect(() => {
       menu.Visible = false;
-      toggle();
+      openWheel('QUICK CHAT', false);
     });
     pingBtn.Activated.Connect(() => {
       menu.Visible = false;
@@ -175,20 +252,39 @@ export function startSocial(): void {
   }
 
   // ---- friends in other servers (lobby) -------------------------------------------------
-  const friendsBox = make('Frame', {
-    // Top middle, over the sky: at the top right it covered the lobby's mode list.
-    BackgroundColor3: C.dark, BackgroundTransparency: 0.3, AnchorPoint: new Vector2(0.5, 0),
-    Position: new UDim2(0.5, 0, 0, 8), Size: UDim2.fromOffset(300, 40), Visible: false,
-  }, canvas);
-  corner(friendsBox, 12);
-  title(friendsBox, { Text: 'FRIENDS PLAYING', Size: new UDim2(1, -20, 0, 26), Position: UDim2.fromOffset(10, 6), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextSize: 18 });
+  // A pill under the logo that opens into the list: who, as which hero, in what, and whether there
+  // is room (AAA audit 7.19).
+  const friendsBox = plate(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, -20, 0, 122), Size: UDim2.fromOffset(330, 34), Visible: false }, undefined);
+  let listOpen = false;
+  let found = 0;
+  const friendsHead = make('TextButton', { BackgroundTransparency: 1, Text: '', Size: new UDim2(1, 0, 0, 34), ZIndex: 3 }, friendsBox);
+  const friendsTitle = title(friendsBox, { Text: '', Size: new UDim2(1, -20, 0, 34), Position: UDim2.fromOffset(10, 0), TextScaled: false, TextColor3: C.hay, TextSize: 16 });
   const rows = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 36), Size: new UDim2(1, 0, 1, -36) }, friendsBox);
-  const note = body(friendsBox, { Text: '', Size: new UDim2(1, -20, 0, 18), Position: new UDim2(0, 10, 1, -22), TextColor3: C.muted, TextSize: 13, TextXAlignment: Enum.TextXAlignment.Left });
+  const note = body(friendsBox, { Text: '', Size: new UDim2(1, -20, 0, 18), Position: new UDim2(0, 10, 1, -22), TextScaled: false, TextColor3: C.muted, TextSize: 13, TextXAlignment: Enum.TextXAlignment.Left });
+  const sizeList = () => {
+    friendsTitle.Text = `${found} FRIEND${found === 1 ? '' : 'S'} PLAYING ELSEWHERE  ${listOpen ? '-' : '+'}`;
+    friendsBox.Size = UDim2.fromOffset(330, listOpen ? 62 + found * 48 : 34);
+    rows.Visible = listOpen;
+    note.Visible = listOpen;
+  };
+  friendsHead.Activated.Connect(() => {
+    listOpen = !listOpen;
+    sizeList();
+  });
+  /** What each of those servers says about itself (server/game/servers.ts), by its JobId. */
+  const cards = new Map<string, { mode: string; n: number; max: number; locked: boolean; hero: string }>();
+  const factLines = new Map<string, () => void>();
+  task.spawn(() => remote('FriendServers').OnClientEvent.Connect((got: unknown) => {
+    if (!typeIs(got, 'table')) return;
+    for (const [job, c] of pairs(got as Record<string, { mode: string; n: number; max: number; locked: boolean; hero: string }>)) {
+      cards.set(job as string, c);
+      factLines.get(job as string)?.();
+    }
+  }));
   interface Online { VisitorId?: number; DisplayName?: string; UserName?: string; PlaceId?: number; GameId?: string }
   let latest: Online[] = [];
   const jumpBox = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, canvas);
   let checked = -math.huge;
-  let found = 0;
   const refresh = () => {
     checked = os.clock();
     const [ok, list] = pcall(() => player.GetFriendsOnlineAsync(50));
@@ -198,10 +294,28 @@ export function startSocial(): void {
       : [];
     latest = here;
     found = here.size();
-    friendsBox.Size = UDim2.fromOffset(300, 64 + here.size() * 44);
+    sizeList();
+    factLines.clear();
+    if (here.size() > 0) {
+      const ask: Record<string, number> = {};
+      for (const f of here) if (f.VisitorId !== undefined) ask[f.GameId!] = f.VisitorId;
+      remote('FriendServers').FireServer(ask);
+    }
     here.forEach((f, i) => {
-      body(rows, { Text: f.DisplayName ?? f.UserName ?? 'Friend', Position: UDim2.fromOffset(12, i * 44 + 8), Size: UDim2.fromOffset(170, 24), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
-      const join = button(rows, { Text: 'JOIN', Position: UDim2.fromOffset(200, i * 44), Size: UDim2.fromOffset(86, 38), TextSize: 16 }, C.good);
+      body(rows, { Text: f.DisplayName ?? f.UserName ?? 'Friend', Position: UDim2.fromOffset(14, i * 48 + 2), Size: UDim2.fromOffset(210, 20), TextScaled: false, TextSize: 17, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
+      const fact = body(rows, { Text: '', Position: UDim2.fromOffset(14, i * 48 + 22), Size: UDim2.fromOffset(212, 17), TextScaled: false, TextSize: 13, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream });
+      const join = button(rows, { Text: 'JOIN', Position: UDim2.fromOffset(232, i * 48), Size: UDim2.fromOffset(86, 38), TextSize: 16 }, C.good);
+      const say = () => {
+        const c = cards.get(f.GameId!);
+        if (!c) return;
+        const hero = ANIMALS[c.hero as AnimalId]?.displayName;
+        const mode = MODES[c.mode as ModeId]?.name;
+        const full = c.n >= c.max;
+        fact.Text = [hero, mode, c.locked ? 'private server' : full ? 'full' : `${c.n} of ${c.max} here`].filterUndefined().join('  ·  ');
+        setDisabled(join, full || c.locked);
+      };
+      factLines.set(f.GameId!, say);
+      say();
       join.Activated.Connect(() => {
         // Still there? The list can be a few seconds old (UX audit S6).
         note.Text = 'Checking…';
@@ -265,6 +379,34 @@ export function startSocial(): void {
     });
     stay.Activated.Connect(() => jumpBox.ClearAllChildren());
     task.delay(20, () => card.Parent && card.Destroy());
+  });
+
+  // A teammate would like to play on with you (AAA audit 7.12).
+  const asked = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, canvas);
+  remote('PartyInvite').OnClientEvent.Connect((what: unknown, id: unknown) => {
+    const who = playerById(id);
+    if (!who || !typeIs(id, 'number')) return;
+    if (what === 'joined') return toast('PARTY', `You and ${who.DisplayName} are playing together`, C.good);
+    if (what !== 'asked') return;
+    // Anyone you've blocked is turned down without a word.
+    if (blockedIds().has(id)) return remote('PartyInvite').FireServer('no', id);
+    asked.ClearAllChildren();
+    const card = plate(asked, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 90), Size: UDim2.fromOffset(460, 122) }, C.good);
+    title(card, { Text: `${who.DisplayName.upper()} WANTS TO PARTY UP`, Size: new UDim2(1, -48, 0, 28), Position: UDim2.fromOffset(24, 10), TextScaled: false, TextSize: 21, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
+    body(card, { Text: 'You would stay on the same team for the next matches.', Size: new UDim2(1, -48, 0, 20), Position: UDim2.fromOffset(24, 42), TextScaled: false, TextSize: 16, TextXAlignment: Enum.TextXAlignment.Left });
+    const yes = button(card, { Text: 'JOIN UP', Size: UDim2.fromOffset(200, 40), Position: new UDim2(0, 24, 1, -50) }, C.hay);
+    const no = button(card, { Text: 'NO THANKS', Size: UDim2.fromOffset(160, 40), Position: new UDim2(1, -184, 1, -50) }, C.secondary);
+    yes.Activated.Connect(() => {
+      card.Destroy();
+      remote('PartyInvite').FireServer('yes', id);
+    });
+    no.Activated.Connect(() => {
+      card.Destroy();
+      remote('PartyInvite').FireServer('no', id);
+    });
+    play('pingAnswer');
+    popIn(card);
+    task.delay(INVITE_LASTS, () => card.Parent && card.Destroy());
   });
 
   // A friend arrived in this server (UX audit S17).

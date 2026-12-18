@@ -39,6 +39,14 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Unboxed(id) (to a player: what their feed sack held)
  *   Reward(kind, ...) (to a player: XP after a round, level ups, finished challenges, season rewards)
  *   AISkill(skill: 'easy' | 'normal' | 'hard') (from a client: how good they want the AI animals, see server/ai)
+ *   Doing(what: Doing) (from a client in the lobby: what they have open, for their party; shared/party.ts)
+ *   Nudge(userId) (from the party's leader); Nudge(from: number) (to the friend being hurried)
+ *   PartyInvite('ask' | 'yes' | 'no', userId) (from a client); PartyInvite('asked' | 'joined', from: number) back
+ *   Ping(at, kind) (from a client); Ping(from, at, kind, serial) (to the team)
+ *   PingReply(serial) (from a client: on my way); PingReply(serial, who: number) (to the team)
+ *   FriendServers(jobs: { [jobId]: friend's UserId }) (from a client); their cards back, see server/game/servers.ts
+ *   Custom('make', options) / Custom('join', code) / Custom('leave') (from a client);
+ *     Custom('made' | 'asked' | 'going' | 'fail', ...) back, see server/game/custom.ts
  *   Feedback(kind, note, device) (from a client: a bug report or idea); Feedback(ok, message) back
  */
 export const REMOTES = [
@@ -88,6 +96,12 @@ export const REMOTES = [
   'Scope',
   'Melee',
   'Ability',
+  'Doing',
+  'Nudge',
+  'PartyInvite',
+  'PingReply',
+  'FriendServers',
+  'Custom',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

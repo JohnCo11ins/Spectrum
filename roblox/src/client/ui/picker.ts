@@ -430,6 +430,11 @@ export class Picker {
 
   leavePractice(): void {
     this.stage.endPractice();
+    // Came straight here from the lobby: straight back to it.
+    if (lobbyStatus.practice) {
+      lobbyStatus.practice = false;
+      lobbyStatus.loadout = false;
+    }
   }
 
   private stepPractice(): void {
@@ -601,7 +606,7 @@ export class Picker {
       open = false;
     }
     // Locked in, the menu is already gone and only the name is up.
-    this.root.Visible = open && !this.slam.Visible && !this.practising();
+    this.root.Visible = open && !this.slam.Visible && !this.practising() && !lobbyStatus.practice;
     this.gui.Enabled = open;
     if (!open) this.slam.Visible = false;
     if (!open) this.aimLayer.Enabled = false;
@@ -625,6 +630,7 @@ export class Picker {
         this.stage.show(current);
       }
       for (const [, p] of this.packets) slideIn(p, 'left');
+      if (lobbyStatus.practice) task.defer(() => lobbyStatus.practice && this.startPractice());
     }
     this.wasOpen = true;
     if (team >= 0) this.stage.tint(teamColor(team));

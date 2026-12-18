@@ -1,4 +1,4 @@
-import type { ModeDef, ModeId } from './modes';
+import { MODES, type ModeDef, type ModeId } from './modes';
 
 /**
  * Playlists players vote for in the lobby menu (plan 9.17). The next round's mode comes from the
@@ -89,4 +89,26 @@ export function tally(votes: PlaylistId[]): string {
     if (n > 0) parts.push(`${p.id}:${n}`);
   }
   return parts.join(',');
+}
+
+/** A playlist's team size and how long its matches run, for its card: "4 V 4 TO 32 V 32", "8-12 MIN". */
+export function playlistFacts(p: Playlist): { size: string; time: string } {
+  let solo = 0;
+  let small = math.huge;
+  let big = 0;
+  let short = math.huge;
+  let long = 0;
+  for (const id of p.modes) {
+    const m = MODES[id];
+    const n = m.teams > 0 ? m.teamSize : m.maxPlayers;
+    if (m.teams === 0) solo++;
+    small = math.min(small, n);
+    big = math.max(big, n);
+    const mins = math.ceil((p.short ? math.min(m.timeLimit, SHORT_TIME) : m.timeLimit) / 60);
+    short = math.min(short, mins);
+    long = math.max(long, mins);
+  }
+  const one = (n: number) => (solo > 0 ? `${n}` : `${n} V ${n}`);
+  const size = small === big ? one(small) : `${one(small)} TO ${one(big)}`;
+  return { size: solo === p.modes.size() ? `SOLO, ${size}` : solo > 0 ? 'ALL SIZES' : size, time: short === long ? `${short} MIN` : `${short}-${long} MIN` };
 }
