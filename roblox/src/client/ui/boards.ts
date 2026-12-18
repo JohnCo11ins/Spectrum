@@ -1,5 +1,6 @@
 import { Players, RunService, UserInputService } from '@rbxts/services';
-import { TEAM_NAMES, matchState, remote } from 'shared/net';
+import { matchState, remote } from 'shared/net';
+import { sideName, sideWords } from 'shared/sides';
 import type { AnimalId } from 'shared/animals';
 import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
@@ -160,7 +161,7 @@ export class Scoreboard {
         if (!head) {
           head = make('Frame', { Name: key, BackgroundColor3: matchColor(t, ctx.myTeam), BackgroundTransparency: 0.55, BorderSizePixel: 0, Size: new UDim2(1, -10, 0, 30) }, this.list);
           corner(head, 8);
-          title(head, { Text: `${(TEAM_NAMES[t] ?? `Team ${t + 1}`).upper()}${t === ctx.myTeam ? ' (YOURS)' : ''}`, Position: UDim2.fromOffset(14, 4), Size: UDim2.fromOffset(300, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
+          title(head, { Text: sideName(t, ctx.myTeam).upper(), Position: UDim2.fromOffset(14, 4), Size: UDim2.fromOffset(300, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
           title(head, { Name: 'Total', Position: UDim2.fromOffset(556, 4), Size: UDim2.fromOffset(100, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
           this.rows.set(key, head);
         }
@@ -475,9 +476,9 @@ export class EndScreen {
     const teamGame = typeIs(myTeam, 'number') && myTeam >= 0;
     const draw = (!typeIs(wTeam, 'number') || wTeam < 0) && (!typeIs(wPlayer, 'number') || wPlayer < 0);
     const won = teamGame ? wTeam === myTeam : wPlayer === player.UserId || (wPlayer === undefined && mine);
-    const head = draw ? 'DRAW' : teamGame ? (won ? 'YOUR TEAM WON!' : 'YOUR TEAM LOST') : won ? 'VICTORY!' : 'MATCH OVER';
+    const head = draw ? 'DRAW' : won ? 'VICTORY!' : teamGame ? 'DEFEAT' : 'MATCH OVER';
     title(this.root, { Text: head, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 14), Size: UDim2.fromOffset(300, 26), TextColor3: C.hay, ZIndex: 5 });
-    const banner = ribbon(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 44), Size: UDim2.fromOffset(600, 78), ZIndex: 5 }, winner.upper());
+    const banner = ribbon(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 44), Size: UDim2.fromOffset(600, 78), ZIndex: 5 }, sideWords(winner, teamGame ? myTeam : -1).upper());
     popIn(banner);
     // A first match finished, or a first win (UX audit O15), and where to go next (O20, O21).
     this.milestone(won && !draw);

@@ -15,7 +15,8 @@ import { HILL_CONTESTED, HILL_RADIUS, hillRate, startHill, stepHill, type HillSt
 import { HOME_BARN, type Biome, heightAt, homeBarnFloor, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
 import { COUNTDOWN_SECONDS, Match, NO_TEAM, SHIELD_ATTR, SPAWN_SHIELD_SECONDS, type MatchEvent } from 'shared/match';
 import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
-import { matchState, remote, TEAM_COLORS, TEAM_NAMES } from 'shared/net';
+import { matchState, remote, TEAM_COLORS } from 'shared/net';
+import { TEAM_NAMES } from 'shared/sides';
 import { weldArt } from '../world/dress';
 import { plantHillStakes, tintHillStakes } from '../world/hillring';
 import { Rng } from 'shared/rng';

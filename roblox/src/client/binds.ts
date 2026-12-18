@@ -1,9 +1,10 @@
 import { UserInputService } from '@rbxts/services';
 import type { BindAction } from 'shared/settings';
 import { playerSettings } from './settings';
+import { inputKind, labelIn, usingPad } from './holding';
 import { padName } from './padnames';
 
-export { padName };
+export { inputKind, padName, usingPad };
 
 /**
  * One place that knows which key does what (plan 9.20): the player's own key bindings, the
@@ -26,20 +27,6 @@ export function keyFor(action: BindAction): Enum.KeyCode | undefined {
 export function padFor(action: BindAction): Enum.KeyCode | undefined {
   const name = playerSettings().pad[action];
   return name !== undefined ? byName.get(name) : undefined;
-}
-
-/** Is a controller the last thing the player used? */
-export function usingPad(): boolean {
-  return UserInputService.GetLastInputType().Name.find('Gamepad')[0] !== undefined;
-}
-
-
-/** What the player is holding: keyboard and mouse, a controller, or a touch screen. Hints speak its words. */
-export function inputKind(): 'keys' | 'pad' | 'touch' {
-  const t = UserInputService.GetLastInputType();
-  if (t === Enum.UserInputType.Touch) return 'touch';
-  if (usingPad()) return 'pad';
-  return UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled ? 'touch' : 'keys';
 }
 
 /** Does this input press `action`? */
@@ -87,19 +74,9 @@ export function setHeld(action: BindAction, on: boolean): void {
   else held.delete(action);
 }
 
-/**
- * A display name for the key bound to an action, for hints ("R to reload"): the controller
- * button instead while a controller is in use (item 108).
- */
+/** The name of the player's key for an action (see holding.ts). */
 export function keyLabel(action: BindAction): string {
-  if (usingPad()) {
-    const b = playerSettings().pad[action];
-    if (b !== undefined && b !== '') return padName(b);
-  }
-  const name = playerSettings().keys[action];
-  // Alt is Option on a Mac (UX audit M14).
-  const pretty: Record<string, string> = { LeftShift: 'Shift', RightShift: 'Shift', Space: 'Space', LeftControl: 'Ctrl', LeftAlt: 'Alt/Option', RightAlt: 'Alt/Option' };
-  return pretty[name] ?? name;
+  return labelIn(playerSettings(), action);
 }
 
 export function startBinds(): void {

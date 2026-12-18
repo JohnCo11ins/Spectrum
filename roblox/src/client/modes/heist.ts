@@ -180,6 +180,14 @@ export function startHeist(): void {
       }
       if (dressed[t]?.egg !== egg) dressed[t] = dress(egg, folder);
       const d = dressed[t]!;
+      // The server outlines both eggs in barn colours; on this screen they're ours and theirs.
+      const side = matchColor(t, mySide());
+      const outline = egg.FindFirstChildOfClass('Highlight');
+      if (outline && outline.OutlineColor !== side) {
+        outline.OutlineColor = side;
+        const glow = egg.FindFirstChildOfClass('PointLight');
+        if (glow) glow.Color = side;
+      }
       const status = tostring(state.GetAttribute(`egg${t}`) ?? '');
       const pos = egg.Position;
       // Halo under the egg, turning.

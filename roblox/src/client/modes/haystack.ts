@@ -61,6 +61,25 @@ function sleepSites(x: number, z: number, clock: number): void {
   }
 }
 
+/** The stakes last tinted: they're planted again each time the haystack moves. */
+let tinted: Instance | undefined;
+
+/** The server lights the hill in the holder's barn colour; on this screen it's friend or foe. */
+function tintHill(color: Color3): void {
+  const marker = Workspace.FindFirstChild('HillRing') as BasePart | undefined;
+  const beam = marker?.FindFirstChild('HillBeacon') as BasePart | undefined;
+  const stakes = marker?.FindFirstChild('HillStakes');
+  if (beam) beam.Color = color;
+  if (!marker || (marker.Color === color && stakes === tinted)) return;
+  marker.Color = color;
+  tinted = stakes;
+  for (const d of stakes?.GetDescendants() ?? []) {
+    if (d.IsA('SurfaceAppearance') && d.Parent?.Name === 'teamcloth') d.Color = color;
+    else if (d.IsA('BasePart') && d.Name === 'HillLamp') d.Color = color;
+    else if (d.IsA('PointLight')) d.Color = color;
+  }
+}
+
 export function startHaystack(): void {
   const folder = new Instance('Folder');
   folder.Name = 'HaystackFx';
@@ -182,6 +201,7 @@ export function startHaystack(): void {
       held = 0;
     }
     held += dt;
+    if (h >= 0) tintHill(matchColor(h, mySide()));
     const fill = h >= 0 ? math.clamp(held / FILL_SECONDS, 0, 1) : 0;
     layRing(ring!, x, z, HILL_RADIUS, heights);
     // On snow, pale butter and cream vanish: a deep straw orange instead (playtest #164).

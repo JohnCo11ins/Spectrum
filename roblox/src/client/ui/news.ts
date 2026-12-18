@@ -10,6 +10,7 @@ import { C, MOTION, body, button, corner, guiOf, isPhone, make, plate, popIn, si
 import { fighterById, playerById } from 'shared/roster';
 import { inputKind, usingPad, keyLabel } from '../binds';
 import type { BindAction } from 'shared/settings';
+import { sideWords } from 'shared/sides';
 import { playerSettings } from '../settings';
 import { lineupStatus } from './lineup';
 
@@ -178,14 +179,14 @@ export class News {
       else if (kind === 'banner') {
         const [style, text, team] = args as [string, string, number];
         const glyph = style === 'egg' || style === 'gold' ? 'egg' : style === 'hill' ? 'haystack' : 'twister';
-        this.banner(text, team >= 0 ? matchColor(team, mySide()) : C.hay, glyph);
+        this.banner(sideWords(text, mySide()), team >= 0 ? matchColor(team, mySide()) : C.hay, glyph);
       }
     });
     remote('Feed').OnClientEvent.Connect((text: unknown) => {
       // Knockouts arrive as their own tickets; the rest is match news.
       // "Go!" and the countdown already show big in the middle; in the feed they only went stale (playtest #17, #44).
       if (!typeIs(text, 'string') || text === 'Go!' || text.find('starts in %d')[0] !== undefined || text.find('doors open in %d')[0] !== undefined) return;
-      if (text.find('knocked out')[0] === undefined && text.find('got scrambled')[0] === undefined) this.newsLine(text);
+      if (text.find('knocked out')[0] === undefined && text.find('got scrambled')[0] === undefined) this.newsLine(sideWords(text, mySide()));
     });
     remote('Projectile').OnClientEvent.Connect((shooter: unknown, id: unknown, _o: unknown, _d: unknown, target: unknown) => {
       if (target !== player.UserId || shooter === player.UserId || !typeIs(shooter, 'number') || !isWeaponId(id)) return;

@@ -53,3 +53,6 @@ const luauMath = {
 export {};
 // Luau's pairs over a table, as roblox-ts writes `for (const [k, v] of pairs(t))`.
 (globalThis as unknown as { pairs: (t: object) => [string, unknown][] }).pairs = (t) => Object.entries(t);
+
+// Luau's string.upper, under roblox-ts's name for it.
+Object.defineProperty(String.prototype, 'upper', { value(this: string) { return this.toUpperCase(); }, configurable: true });

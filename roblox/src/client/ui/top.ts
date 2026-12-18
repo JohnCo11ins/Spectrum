@@ -229,6 +229,8 @@ export class ScoreBar {
         const whose = ctx.myTeam < 0 ? '' : i === ctx.myTeam ? 'OURS ' : 'THEIRS ';
         this.eggText[i].Text = i === 0 ? `${whose}${status.upper()}  ${pipsText}` : `${pipsText}  ${whose}${status.upper()}`;
         this.eggText[i].TextColor3 = matchColor(i, ctx.myTeam);
+        const ring = this.eggIcons[i].FindFirstChildOfClass('UIStroke');
+        if (ring) ring.Color = matchColor(i, ctx.myTeam);
         const away = status !== 'home';
         this.eggIcons[i].BackgroundColor3 = away ? C.bad.Lerp(C.cream, (math.sin(os.clock() * 8) + 1) / 4) : C.cream;
       }

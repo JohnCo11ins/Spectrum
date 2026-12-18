@@ -137,4 +137,3 @@ export function matchState(): Folder {
 }
 
 export const TEAM_COLORS = [Color3.fromRGB(235, 92, 64), Color3.fromRGB(70, 140, 235)];
-export const TEAM_NAMES = ['Red Barn', 'Blue Barn'];

@@ -36,7 +36,7 @@ import { setEffectsChoice } from './fxbudget';
 import { FEEDBACK_MAX, type FeedbackKind } from 'shared/feedback';
 import { setBusVolume } from './sound';
 import { padName } from './padnames';
-import { inputKind, keyLabel } from './binds';
+import { inputKind, labelIn } from './holding';
 import { RECOVER_DELAY } from 'shared/recovery';
 
 const pct = (v: number) => `${math.floor(v * 100 + 0.5)}%`;
@@ -77,7 +77,7 @@ function howToPlay(parent: Instance): void {
   // In the words, keys and buttons of whatever the player is holding.
   const kind = inputKind();
   const k = {} as Record<BindAction, string>;
-  for (const a of BIND_ACTIONS) k[a] = keyLabel(a);
+  for (const a of BIND_ACTIONS) k[a] = labelIn(playerSettings(), a);
   const head = (text: string) =>
     title(scroll, { Text: text, LayoutOrder: order++, Size: new UDim2(1, -12, 0, 24), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
   /** A grid of cards: a picture on the left, a name and one or two lines beside it. */
@@ -94,7 +94,11 @@ function howToPlay(parent: Instance): void {
       body(card, { Text: c.line, Position: UDim2.fromOffset(80, 32), Size: UDim2.fromOffset(200, 44), TextScaled: false, TextSize: 14, TextWrapped: true, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.light });
     });
   };
-  const cap = (label: string) => (f: Frame) => keyCap(f, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5) }, label);
+  const cap = (label: string) => (f: Frame) => {
+    const c = keyCap(f, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5) }, label);
+    // A long name ("Alt/Option") shrinks to the picture's place rather than covering the words.
+    if (c.Size.X.Offset > 60) c.Size = UDim2.fromOffset(60, 30);
+  };
   const icon = (kind: Parameters<typeof drawIcon>[1]) => (f: Frame) => drawIcon(f, kind, 44, C.hay, C.pill);
   head('CONTROLS');
   if (kind === 'touch')

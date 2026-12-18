@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { tipsFor, TIPS } from '../src/first/tips';
 import { ANIMALS, ANIMAL_IDS } from '../src/shared/animals';
 import { HEROES_FOOT, HEROES_TOP, heroRows } from '../src/shared/layout';
+import { sideName, sideWords } from '../src/shared/sides';
 import { cleanSettings, DEFAULT_KEYS, gyroFlips } from '../src/shared/settings';
 
 const SRC = join(__dirname, '../src');
@@ -87,5 +88,20 @@ describe('tilt to aim', () => {
     expect(gyroFlips({ invertY: true, gyroInvert: 'match' })).toBe(true);
     expect(gyroFlips({ invertY: true, gyroInvert: 'off' })).toBe(false);
     expect(gyroFlips({ invertY: false, gyroInvert: 'on' })).toBe(true);
+  });
+});
+
+describe('team names', () => {
+  it('says your and their, never a barn colour that fights with blue for us and red for them', () => {
+    expect(sideWords('Scramble grabbed the Blue Barn golden egg!', 0)).toBe('Scramble grabbed their golden egg!');
+    expect(sideWords('The Red Barn golden egg is back home.', 0)).toBe('Your golden egg is back home.');
+    expect(sideWords('RED BARN EGG TAKEN!', 0)).toBe('YOUR EGG TAKEN!');
+    expect(sideWords('BLUE BARN HITS 50!', 0)).toBe('THEIR TEAM HITS 50!');
+    expect(sideWords('Blue Barn wins 3 to 1!', 1)).toBe('Your team wins 3 to 1!');
+    expect(sideName(1, 0)).toBe('Their team');
+  });
+  it('keeps the barn names for someone watching', () => {
+    expect(sideWords('Blue Barn wins!', -1)).toBe('Blue Barn wins!');
+    expect(sideName(0, -1)).toBe('Red Barn');
   });
 });
