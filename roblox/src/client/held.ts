@@ -2,6 +2,7 @@ import { Players, ReplicatedStorage } from '@rbxts/services';
 import type { AnimalRig, HeldWeapon } from 'shared/rig';
 import { WEAPON_ART, WEAPON_HOLD, WEAPON_SKINS, WEAPON_TINT, type WeaponId, type WeaponSkinId } from 'shared/weapons';
 import { playerFromCharacter } from 'shared/roster';
+import { KEEPSAKE_ATTR, keepsakesOn } from 'shared/arsenal';
 
 /**
  * The weapon an animal carries, drawn on this client from the painted models in
@@ -15,6 +16,13 @@ export class HeldProp {
 
   private skin?: string;
   private away = false;
+  /** How far the Thresher's barrels have spun up, 0 to 1 (AAA audit 6.13). */
+  spin = 0;
+  /** Turned about its own middle, radians (looking it over). */
+  turn = 0;
+  private disc?: Part;
+  private charm?: { egg: Part; cord: Part; swing: Vector3; last?: Vector3 };
+  private kept = '';
 
   constructor(
     private readonly character: Model,
@@ -53,6 +61,9 @@ export class HeldProp {
     this.id = id;
     this.part?.Destroy();
     this.part = undefined;
+    this.disc = undefined;
+    this.charm = undefined;
+    this.kept = '';
     if (!id) {
       this.rig.setWeapon(undefined);
       return;
@@ -94,15 +105,76 @@ export class HeldProp {
     if (this.id && !this.part) this.set(this.id); // the models arrived since
     const at = this.rig.weapon;
     if (!this.part || !at) return;
-    this.part.CFrame = body.mul(at);
+    this.part.CFrame = this.turn === 0 ? body.mul(at) : body.mul(at).mul(CFrame.Angles(0, this.turn, 0));
+    this.stepDisc();
+    this.stepCharm();
     // Put away while its owner dances.
     if (this.rig.stowed !== this.away) {
       this.away = this.rig.stowed;
       this.part.Transparency = this.away ? 1 : 0;
+      if (this.charm) this.charm.egg.Transparency = this.charm.cord.Transparency = this.away ? 1 : 0;
       const glint = this.part.FindFirstChild('SkinGlint');
       if (glint && glint.IsA('Sparkles')) glint.Enabled = !this.away;
     }
     this.applySkin();
+  }
+
+  private extra(shape: Enum.PartType, size: Vector3, color: Color3, material: Enum.Material): Part {
+    const p = new Instance('Part');
+    p.Name = 'WeaponExtra';
+    p.Shape = shape;
+    p.Size = size;
+    p.Color = color;
+    p.Material = material;
+    p.Anchored = true;
+    p.CanCollide = false;
+    p.CanQuery = false;
+    p.CanTouch = false;
+    p.CastShadow = false;
+    p.Parent = this.part;
+    return p;
+  }
+
+  /** Spinning barrels smear into a disc across the muzzle. One plain part, so it costs the same on any graphics level. */
+  private stepDisc(): void {
+    const part = this.part!;
+    if (this.id !== 'Thresher' || (this.spin < 0.08 && !this.disc)) return;
+    const L = part.Size.Z;
+    if (!this.disc) this.disc = this.extra(Enum.PartType.Cylinder, new Vector3(L * 0.03, L * 0.2, L * 0.2), Color3.fromRGB(196, 190, 180), Enum.Material.SmoothPlastic);
+    const [mx, my, mz] = WEAPON_HOLD[WEAPON_ART.Thresher]!.muzzle;
+    this.disc.Transparency = this.away ? 1 : 1 - 0.5 * math.clamp((this.spin - 0.08) / 0.7, 0, 1) * (0.85 + 0.15 * math.sin(os.clock() * 50));
+    this.disc.CFrame = part.CFrame.mul(new CFrame(mx * L, my * L, (mz - 0.02) * L)).mul(CFrame.Angles(0, math.pi / 2, 0));
+  }
+
+  /** The first keepsake (6.15): a little golden egg on a cord under the barrel, swinging as you move. */
+  private stepCharm(): void {
+    const part = this.part!;
+    const owner = this.owner ?? playerFromCharacter(this.character);
+    const raw = owner?.GetAttribute(KEEPSAKE_ATTR);
+    const key = typeIs(raw, 'string') ? raw : '';
+    if (key !== this.kept) {
+      this.kept = key;
+      const earned = this.id !== undefined && keepsakesOn(key, this.id) > 0;
+      if (earned && !this.charm) {
+        const s = part.Size.Z;
+        const egg = this.extra(Enum.PartType.Ball, Vector3.one.mul(s * 0.1), Color3.fromRGB(255, 200, 60), Enum.Material.Metal);
+        const cord = this.extra(Enum.PartType.Block, new Vector3(s * 0.014, s * 0.08, s * 0.014), Color3.fromRGB(120, 60, 40), Enum.Material.Fabric);
+        this.charm = { egg, cord, swing: new Vector3(0, -1, 0) };
+      }
+    }
+    const c = this.charm;
+    if (!c || !this.id) return;
+    const s = part.Size.Z;
+    const [x, y, z] = WEAPON_HOLD[WEAPON_ART[this.id]]!.support;
+    const top = part.CFrame.mul(new Vector3(x * s, (y + 0.01) * s, (z + 0.12) * s));
+    // Hangs straight down, lagging behind when the weapon moves.
+    const drift = c.last ? c.last.sub(top).div(s) : Vector3.zero;
+    c.last = top;
+    const pull = new Vector3(0, -1, 0).add(drift.Magnitude > 0 ? drift.Unit.mul(math.min(0.9, drift.Magnitude * 5)) : Vector3.zero);
+    c.swing = c.swing.Lerp(pull, 0.12);
+    const down = c.swing.Unit;
+    c.cord.CFrame = CFrame.lookAt(top.add(down.mul(s * 0.04)), top).mul(CFrame.Angles(math.pi / 2, 0, 0));
+    c.egg.CFrame = new CFrame(top.add(down.mul(s * 0.115)));
   }
 
   destroy(): void {

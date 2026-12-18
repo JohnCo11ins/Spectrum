@@ -10,6 +10,8 @@ import { weaponStatus } from '../weapons';
 import type { HudContext } from './context';
 import { glyphIcon, weaponCard } from './icons';
 import { heroPortrait, type Portrait } from './portrait';
+import { KEEPSAKE_GOLD, dressCard } from './arms';
+import { KEEPSAKE_ATTR, keepsakesOn } from 'shared/arsenal';
 import { healthBand, stepChunk } from 'shared/hud';
 import { C, DISPLAY, TYPE, corner, healthColor, make, popIn, stroke, title } from './style';
 import { drawIcon } from './draw';
@@ -116,6 +118,7 @@ export class Vitals {
   private readonly count: TextLabel;
   private readonly countOf: TextLabel;
   private readonly cardHolder: Frame;
+  private readonly cardEdge: UIStroke;
   private readonly cardScale: UIScale;
   private readonly fireFlash: Frame;
   private readonly slotRow: CanvasGroup;
@@ -245,7 +248,7 @@ export class Vitals {
     this.cardScale = make('UIScale', {}, this.cardHolder);
     const frame = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 6 }, this.cardHolder);
     corner(frame, 14);
-    stroke(frame, C.cream, 3, 0.05);
+    this.cardEdge = stroke(frame, C.cream, 3, 0.05);
     const band = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.25, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: new UDim2(1, 0, 0, 24), BorderSizePixel: 0, ZIndex: 4 }, this.cardHolder);
     corner(band, 14);
     // Square off the band's top corners so it reads as a strip across the card's foot.
@@ -440,6 +443,9 @@ export class Vitals {
       this.slotAt = os.clock();
       this.weaponBadge?.Destroy();
       this.weaponBadge = weaponCard(w.id, CARD_W, CARD_H, this.cardHolder);
+      dressCard(this.weaponBadge, w.id);
+      // The gold trim goes on the card's own frame, which would hide one underneath.
+      this.cardEdge.Color = keepsakesOn(Players.LocalPlayer.GetAttribute(KEEPSAKE_ATTR), w.id) >= 2 ? KEEPSAKE_GOLD : C.cream;
       popIn(this.cardHolder);
       // The carried weapons as little weapon cards (UI audit D16): the one in hand bigger with a
       // gold edge, the other dimmed, so you can see what 2 or Q switches to.

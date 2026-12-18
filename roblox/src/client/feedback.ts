@@ -9,6 +9,8 @@ import { playerSettings } from './settings';
 import type { CrossColor } from 'shared/settings';
 import { NEARLY_OUT } from 'shared/hits';
 import { DAMAGE_INK, SILVER } from './damagelook';
+import { reloadCue } from 'shared/arsenal';
+import { inputKind, keyLabel } from './binds';
 
 /**
  * Combat feedback on screen: the crosshair, the hitmarker and floating damage numbers.
@@ -26,6 +28,8 @@ import { DAMAGE_INK, SILVER } from './damagelook';
 const INK = Color3.fromRGB(255, 250, 240);
 const SHADOW = Color3.fromRGB(40, 30, 20);
 const GOLD = Color3.fromRGB(255, 214, 70);
+/** Bright enough to read over brown earth and blue sky. */
+const LOW_INK = Color3.fromRGB(255, 222, 110);
 const KO_RED = Color3.fromRGB(255, 70, 50);
 /** Nearly knocked out: hits turn warm. */
 const WARM = Color3.fromRGB(255, 140, 60);
@@ -117,6 +121,8 @@ export class CombatFeedback {
   private fuelShow = 0;
   private readonly reload: Frame;
   private readonly reloadSegs: Frame[] = [];
+  /** "RELOAD" just under the crosshair when the magazine runs low (AAA audit 6.12). */
+  private readonly cue: TextLabel;
   private readonly size: UIScale;
   /** A ring that bursts out on a hit to the head (AAA audit 2.2). */
   private readonly burst: Frame;
@@ -170,6 +176,22 @@ export class CombatFeedback {
       });
       this.reloadSegs.push(seg);
     }
+    this.cue = new Instance('TextLabel');
+    this.cue.Name = 'ReloadCue';
+    this.cue.AnchorPoint = new Vector2(0.5, 0);
+    this.cue.Position = UDim2.fromOffset(0, 50);
+    this.cue.Size = UDim2.fromOffset(0, 26);
+    this.cue.AutomaticSize = Enum.AutomaticSize.X;
+    this.cue.BorderSizePixel = 0;
+    this.cue.Font = Enum.Font.FredokaOne;
+    this.cue.TextSize = 18;
+    this.cue.TextStrokeColor3 = SHADOW;
+    this.cue.Visible = false;
+    const room = new Instance('UIPadding');
+    room.PaddingLeft = room.PaddingRight = new UDim(0, 12);
+    room.Parent = this.cue;
+    round(this.cue, 0.5);
+    this.cue.Parent = root;
     // Centre dot.
     this.dot = frame(root, { AnchorPoint: new Vector2(0.5, 0.5), Size: new UDim2(0, 5, 0, 5) });
     round(this.dot, 0.5);
@@ -367,6 +389,19 @@ export class CombatFeedback {
         seg.BackgroundColor3 = EMPTY_FUEL.Lerp(INK, lit);
         seg.BackgroundTransparency = 0.6 - 0.5 * lit;
       });
+    }
+    // A quiet word at a fifth of the magazine, a solid red one at nothing, with the player's own key.
+    const low = reloading ? undefined : reloadCue(weaponStatus.ammo.get(weapon) ?? WEAPONS[weapon].magazine, WEAPONS[weapon].magazine);
+    this.cue.Visible = low !== undefined;
+    if (low) {
+      const key = inputKind() === 'touch' ? '' : `  ${keyLabel('reload')}`;
+      this.cue.Text = `RELOAD${key}`;
+      const empty = low === 'empty';
+      this.cue.BackgroundColor3 = empty ? KO_RED : SHADOW;
+      this.cue.BackgroundTransparency = empty ? 0 : 1;
+      this.cue.TextColor3 = empty ? INK : LOW_INK;
+      this.cue.TextTransparency = empty ? 0 : 0.1;
+      this.cue.TextStrokeTransparency = empty ? 1 : 0;
     }
     this.burstT = math.min(1, this.burstT + dt * 3.5);
     this.burst.Visible = this.burstT < 1;

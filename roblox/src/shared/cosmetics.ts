@@ -1,5 +1,6 @@
 import { SPOTLIGHT_XP, newHeroRecord, type HeroRecord } from './heroes';
 import { ANIMAL_IDS } from './animals';
+import { cleanPairs, healXp } from './arsenal';
 import { isTipId } from './onboarding';
 import type { Rng } from './rng';
 
@@ -272,10 +273,12 @@ export const VIP_XP = 0.1;
  * A match's XP. `finished` is false for a player who left early (item 19): they keep what they
  * earned so far, without the finishing bonus.
  */
-export function roundXp(r: { knockouts: number; score: number; won: boolean; seconds: number; finished?: boolean; firstWin?: boolean; vip?: boolean; friends?: boolean; spotlight?: boolean }): { total: number; parts: [string, number][] } {
+export function roundXp(r: { knockouts: number; score: number; won: boolean; seconds: number; finished?: boolean; firstWin?: boolean; vip?: boolean; friends?: boolean; spotlight?: boolean; healed?: number }): { total: number; parts: [string, number][] } {
   const parts: [string, number][] = [];
   parts.push(['Played', 60 + math.floor(math.min(r.seconds, 900) / 15) * 4]);
   if (r.knockouts > 0) parts.push(['Knockouts', math.min(r.knockouts, 40) * 15]);
+  const healing = healXp(r.healed ?? 0);
+  if (healing > 0) parts.push(['Healing', healing]);
   if (r.score > 0) parts.push(['Objective', math.min(math.floor(r.score), 300)]);
   if (r.finished !== false) parts.push(['Finished', FINISH_XP]);
   if (r.won) parts.push(['Victory', 150]);
@@ -507,6 +510,8 @@ export interface Profile {
   heroes: Record<string, HeroRecord>;
   /** The last day the hero of the day's bonus was paid (5.20). */
   spotlightDay: number;
+  /** Saved weapon pairs by hero (6.7), each as shared/arsenal.ts packs them. */
+  pairs: Record<string, string[]>;
 }
 
 export interface LifetimeStats {
@@ -567,6 +572,7 @@ export function newProfile(): Profile {
     outfits: [],
     heroes: {},
     spotlightDay: 0,
+    pairs: {},
   };
 }
 
@@ -629,6 +635,10 @@ export function cleanProfile(raw: unknown): Profile {
   // From before heroes had a record: the matches already played with each count.
   else for (const id of ANIMAL_IDS) if ((p.stats.animals[id] ?? 0) > 0) p.heroes[id] = { ...newHeroRecord(), matches: p.stats.animals[id] };
   if (typeIs(r.spotlightDay, 'number')) p.spotlightDay = math.floor(r.spotlightDay);
+  if (typeIs(r.pairs, 'table')) {
+    const saved = r.pairs as unknown as Record<string, unknown>;
+    for (const id of ANIMAL_IDS) if (saved[id] !== undefined) p.pairs[id] = cleanPairs(saved[id]);
+  }
   return p;
 }
 

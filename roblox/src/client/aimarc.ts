@@ -3,7 +3,9 @@ import { GRAVITY } from 'shared/movement';
 import { WEAPONS, type WeaponDef } from 'shared/weapons';
 import { DEFAULT_SETTINGS } from 'shared/settings';
 import { pickerStatus } from './pickerStage';
-import { aimRay, weaponStatus } from './weapons';
+import { aimRay, hostile, stopInspect, weaponStatus } from './weapons';
+import { hiddenFromMe } from './vanish';
+import { bodies, fighters } from 'shared/roster';
 import { playerSettings } from './settings';
 import { SCOPE_FOV, scopeStatus, touchAim } from './scopeState';
 
@@ -27,6 +29,28 @@ const player = Players.LocalPlayer;
  */
 const lobbed = (def: WeaponDef) => def.splashRadius > 0;
 const zooms = (def: WeaponDef) => lobbed(def) || def.id === 'PeaRailgun';
+
+const RING = Color3.fromRGB(255, 196, 60);
+const RIM = Color3.fromRGB(255, 240, 200);
+/** Someone is in the ring: the red every warning uses. */
+const CAUGHT = Color3.fromRGB(255, 70, 50);
+
+/** Is an enemy you can see standing inside the splash at `at`? (AAA audit 6.17) */
+function catches(at: Vector3, radius: number, cam: Camera): boolean {
+  const params = new RaycastParams();
+  params.FilterType = Enum.RaycastFilterType.Exclude;
+  params.FilterDescendantsInstances = [...bodies(), cam];
+  for (const f of fighters()) {
+    if (!hostile(f.UserId)) continue;
+    const root = f.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const hum = f.Character?.FindFirstChildOfClass('Humanoid');
+    if (!root || !hum || hum.Health <= 0 || hiddenFromMe(f.Character) || root.Position.sub(at).Magnitude >= radius) continue;
+    const eye = cam.CFrame.Position;
+    // Behind a wall they aren't given away.
+    if (!Workspace.Raycast(eye, root.Position.sub(eye), params)) return true;
+  }
+  return false;
+}
 
 function dot(): Part {
   const p = new Instance('Part');
@@ -60,13 +84,24 @@ export function startAimArc(): void {
   ring.CanTouch = false;
   ring.CastShadow = false;
   ring.Material = Enum.Material.Neon;
-  ring.Color = Color3.fromRGB(255, 196, 60);
-  ring.Transparency = 0.75;
+  ring.Color = RING;
+  ring.Transparency = 0.9;
   ring.Parent = folder;
   const rim = ring.Clone();
   rim.Transparency = 0.35;
-  rim.Color = Color3.fromRGB(255, 240, 200);
+  rim.Color = RIM;
   rim.Parent = folder;
+
+  // An open band round the edge, drawn over anything, that thickens and turns red with someone inside.
+  const edge = new Instance('CylinderHandleAdornment');
+  edge.Adornee = ring;
+  edge.Color3 = RING;
+  edge.AlwaysOnTop = false;
+  edge.ZIndex = 1;
+  edge.Parent = folder;
+  let caught = false;
+  let caughtAt = 0;
+  let heat = 0;
 
   let zoom = 0;
   // Aim as a toggle (UX audit C6): a press starts it and the next stops it; so do dying and swapping.
@@ -103,6 +138,7 @@ export function startAimArc(): void {
     const aiming =
       (held || tapped) && !pickerStatus.open && zooms(WEAPONS[weaponStatus.current]) && hum !== undefined && hum.Health > 0;
 
+    if (aiming) stopInspect();
     // A gentle zoom while aiming, eased in and out. The picker owns the camera while it's open.
     // client/camera.ts owns the field of view and blends this zoom in.
     if (!pickerStatus.open) {
@@ -156,7 +192,22 @@ export function startAimArc(): void {
         CFrame.Angles(0, math.pi / 2, 0),
       );
       const r = def.splashRadius;
-      const pulse = 1 + math.sin(os.clock() * 6) * 0.04;
+      const pulse = 1 + math.sin(os.clock() * (caught ? 14 : 6)) * 0.04;
+      if (os.clock() - caughtAt > 0.08) {
+        caughtAt = os.clock();
+        caught = catches(landed.Position, r, cam);
+      }
+      heat += ((caught ? 1 : 0) - heat) * math.min(1, dt * 16);
+      ring.Color = RING.Lerp(CAUGHT, heat);
+      ring.Transparency = 0.9 - 0.03 * heat;
+      rim.Color = RIM.Lerp(CAUGHT, heat);
+      edge.Color3 = ring.Color;
+      edge.Transparency = 0.25 - 0.2 * heat;
+      edge.Height = 0.12 + 0.2 * heat;
+      edge.Radius = r * pulse;
+      edge.InnerRadius = r * pulse - (0.22 + 0.55 * heat);
+      // The ring lies along its X axis; the band's own axis is Z.
+      edge.CFrame = CFrame.Angles(0, math.pi / 2, 0);
       ring.Size = new Vector3(0.04, r * 2 * pulse, r * 2 * pulse);
       ring.CFrame = flat.mul(new CFrame(0.05, 0, 0));
       rim.Size = new Vector3(0.05, 1.2, 1.2);

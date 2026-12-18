@@ -4,12 +4,18 @@ import { heroPortrait } from './portrait';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { HEROES_FOOT, HEROES_TOP, heroRows } from 'shared/layout';
 import { remote } from 'shared/net';
-import { DEFAULT_LOADOUT, WEAPONS, WEAPON_IDS, isWeaponId, weaponStats, type WeaponDef, type WeaponId } from 'shared/weapons';
+import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
+import {
+  BY_JOB, PAIR_NAMES, READY_NAMES, READY_PAIRS, SAVED_PAIRS, SHORT_NAME, WATCH_OUT, WEAPON_JOB, WEAPON_JOBS, WEAPON_JOB_NAMES, compareWeapons, pairGap,
+  type WeaponJob, type WeaponPair,
+} from 'shared/arsenal';
+import { RangeStrip, chosenPair, dressCard, pairCards, savedPairs, weaponJobBadge } from './arms';
+import { inputKind } from '../binds';
 import { heroStage } from '../pickerStage';
 import { animalIcon, weaponCard } from './icons';
 import { drawIcon } from './draw';
 import { C, TYPE, body, button, calmUi, corner, glass, make, popIn, screen, setSelected, sign, slideIn, stroke, teamColor, title, tween, LAYER } from './style';
-import { bar, closeButton, tooltip, type Bar } from './kit';
+import { bar, canvasScale, closeButton, tooltip, type Bar } from './kit';
 import { lobbyStatus } from './lobby';
 import { ABILITIES } from 'shared/abilities';
 import { HEROES, JOB_NAMES, SPOTLIGHT_XP, heroLevel, heroPoints, newHeroRecord, nextTrim, spotlight, teamHint, trimAt } from 'shared/heroes';
@@ -28,17 +34,6 @@ const player = Players.LocalPlayer;
 
 /** Width of the hero's panel. */
 const INFO_W = 360;
-
-const RANGE_WORD = { Close: 'CLOSE', Mid: 'MID', Long: 'LONG' } as const;
-
-/** A weapon's numbers as label and value pairs, one pill each (UI audit C28). */
-function statPairs(def: WeaponDef): [string, string][] {
-  const st = weaponStats(def);
-  const first: [string, string] = def.heal !== undefined ? ['HEALS', `${def.heal * (def.pellets ?? 1)}`] : ['DAMAGE', `${st.damage}`];
-  const out: [string, string][] = [first, ['RANGE', RANGE_WORD[st.range]], ['SHOTS', `${st.rate}/s`], ['LOAD', `${st.magazine}`]];
-  if (def.heal === undefined) out.push(['RELOAD', `${st.reload}s`]);
-  return out;
-}
 
 export class Picker {
   readonly root: Frame;
@@ -87,8 +82,33 @@ export class Picker {
   private readonly chips = new Map<WeaponId, TextButton>();
   private readonly weaponTip: TextLabel;
   private readonly statRow: Frame;
-  private shownStats?: WeaponId;
+  private shownStats?: string;
   private readonly choosing: TextLabel;
+  private readonly filters: [WeaponJob | undefined, TextButton][] = [];
+  private filter?: WeaponJob;
+  private readonly readies: TextButton[] = [];
+  private readonly readyWord: TextLabel;
+  private readonly gapNote: TextLabel;
+  private readonly detail: Frame;
+  private readonly detailScale: UIScale;
+  private readonly stripScale: UIScale;
+  private readonly detailJob: Frame;
+  private readonly detailName: TextLabel;
+  /** The weapon the numbers are set against. */
+  private readonly detailVs: TextLabel;
+  private readonly watch: TextLabel;
+  private readonly strip: RangeStrip;
+  /** A weapon just picked stays on show a moment (a finger doesn't hover). */
+  private lingerUntil = 0;
+  private lingerOn?: WeaponId;
+  private sent = 0;
+  private readonly pairsPage: Frame;
+  private pairsKey = '';
+  private readonly lane: Frame;
+  private readonly laneHint: TextLabel;
+  private readonly laneSlots: { button: TextButton; icon?: Frame; name: TextLabel; count: TextLabel; shown?: WeaponId }[] = [];
+  private readonly aimLayer: ScreenGui;
+  private readonly aimMark: Frame;
 
 
   constructor() {
@@ -141,7 +161,7 @@ export class Picker {
     this.heroName = title(info, { Position: UDim2.fromOffset(62, 10), Size: UDim2.fromOffset(INFO_W - 80, 32), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
     this.heroRole = title(info, { Position: UDim2.fromOffset(62, 42), Size: UDim2.fromOffset(INFO_W - 80, 18), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
     this.jobSpot = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 14), Size: UDim2.fromOffset(40, 40) }, info);
-    (['ABILITY', 'ABOUT'] as const).forEach((name, i) => {
+    (['ABILITY', 'ABOUT', 'PAIRS'] as const).forEach((name, i) => {
       const b = button(info, { Text: name, Position: UDim2.fromOffset(16 + i * 110, 68), Size: UDim2.fromOffset(102, 28) }, C.secondary);
       make('UITextSizeConstraint', { MaxTextSize: 14 }, b);
       b.Activated.Connect(() => (this.tab = i));
@@ -181,7 +201,8 @@ export class Picker {
     this.mineBar = bar(mine, { Position: UDim2.fromOffset(12, 32), Size: UDim2.fromOffset(w - 24, 10) }, C.hay, 0);
     this.mineLine = body(mine, { Position: UDim2.fromOffset(12, 48), Size: UDim2.fromOffset(w - 24, 18), TextScaled: false, TextSize: TYPE.small, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left });
     this.mineNext = body(mine, { Position: UDim2.fromOffset(12, 70), Size: UDim2.fromOffset(w - 24, 18), TextScaled: false, TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
-    this.pages = [what, about];
+    this.pairsPage = page('Pairs');
+    this.pages = [what, about, this.pairsPage];
 
     // Your team along the top: who is playing what, and one gentle hint (AAA audit 5.14).
     this.team = make('Frame', { Name: 'Team', BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, -35, 0, HEROES_TOP), Size: UDim2.fromOffset(500, 84), Visible: false }, this.root);
@@ -191,7 +212,11 @@ export class Picker {
     corner(this.teamHintLabel, 11);
     make('UIPadding', { PaddingLeft: new UDim(0, 14), PaddingRight: new UDim(0, 14) }, this.teamHintLabel);
 
-    this.play = button(this.root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -30, 0, HEROES_TOP + 382), Size: UDim2.fromOffset(INFO_W, 62) });
+    this.play = button(this.root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -30, 0, HEROES_TOP + 382), Size: UDim2.fromOffset(INFO_W - 112, 62) });
+    const tryThem = button(this.root, { Text: 'TRY THEM', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -30 - INFO_W + 104, 0, HEROES_TOP + 382), Size: UDim2.fromOffset(104, 62) }, C.secondary);
+    make('UITextSizeConstraint', { MaxTextSize: 18 }, tryThem);
+    tooltip(tryThem, 'Shoot at three dummies with the two weapons you have picked');
+    tryThem.Activated.Connect(() => this.startPractice());
     // Locked in: the hero's name lands across the middle (5.16).
     this.slam = title(canvas, { Name: 'Slam', Visible: false, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.62), Size: UDim2.fromOffset(900, 110), TextColor3: C.hay, ZIndex: 30 });
     this.slamScale = make('UIScale', {}, this.slam);
@@ -210,45 +235,76 @@ export class Picker {
     });
 
     // Loadout along the bottom.
-    const saved = player.GetAttribute('Loadout');
-    if (typeIs(saved, 'string')) {
-      const parts = saved.split(',');
-      if (isWeaponId(parts[0]) && isWeaponId(parts[1]) && parts[0] !== parts[1]) {
-        this.chosen[0] = parts[0];
-        this.chosen[1] = parts[1];
-      }
-    }
+    [this.chosen[0], this.chosen[1]] = chosenPair();
     const strip = glass('Frame', this.root, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -10), Size: UDim2.fromOffset(1000, 170) });
+    this.stripScale = make('UIScale', {}, strip);
     for (let i = 0; i < 2; i++) {
       // A dark slot holding the weapon's own card (UI audit C24), its number in the corner.
-      const b = make('TextButton', { BackgroundColor3: C.pill, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(16, 14 + i * 74), Size: UDim2.fromOffset(220, 66) }, strip);
+      const b = make('TextButton', { BackgroundColor3: C.pill, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(14, 12 + i * 76), Size: UDim2.fromOffset(224, 70) }, strip);
       corner(b, 10);
       make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.cream, Transparency: 0.75, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, b);
-      title(b, { Text: `${i + 1}`, Position: UDim2.fromOffset(6, 4), Size: UDim2.fromOffset(16, 18), TextColor3: C.hay, ZIndex: 9 });
-      const name = title(b, { Position: UDim2.fromOffset(110, 10), Size: UDim2.fromOffset(102, 46), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextWrapped: true, TextScaled: true });
+      const num = title(b, { Text: `${i + 1}`, Position: UDim2.fromOffset(7, 6), Size: UDim2.fromOffset(16, 18), TextColor3: C.light, TextStrokeTransparency: 1, ZIndex: 9 });
+      make('UIStroke', { Thickness: 2, Color: C.dark, ApplyStrokeMode: Enum.ApplyStrokeMode.Contextual }, num);
+      const name = title(b, { Position: UDim2.fromOffset(112, 8), Size: UDim2.fromOffset(106, 34), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextWrapped: true, TextScaled: true });
       make('UITextSizeConstraint', { MaxTextSize: 18 }, name);
       b.Activated.Connect(() => (this.editing = i));
+      b.MouseEnter.Connect(() => (this.hovered = this.chosen[i]));
+      b.MouseLeave.Connect(() => (this.hovered = undefined));
       this.slots.push({ button: b, name });
     }
-    // Which slot a pick goes into, said out loud (UI audit C25).
-    this.choosing = title(strip, { Position: UDim2.fromOffset(250, 114), Size: UDim2.fromOffset(150, 22), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.dark, BackgroundColor3: C.hay, BackgroundTransparency: 0, TextStrokeTransparency: 1 });
+    // Which slot a pick goes into, said out loud on the slot itself (UI audit C25).
+    this.choosing = title(strip, { Text: 'CHANGING', Size: UDim2.fromOffset(92, 20), TextScaled: false, TextSize: TYPE.small, TextColor3: C.dark, BackgroundColor3: C.hay, BackgroundTransparency: 0, TextStrokeTransparency: 1, ZIndex: 12 });
     corner(this.choosing, 999);
-    this.weaponTip = body(strip, { Position: UDim2.fromOffset(410, 114), Size: UDim2.fromOffset(574, 24), TextTruncate: Enum.TextTruncate.AtEnd, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left });
-    // The numbers (launch phase 4, item 84): damage, reach, rate, magazine and reload.
-    this.statRow = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(250, 140), Size: UDim2.fromOffset(734, 24) }, strip);
-    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center, SortOrder: Enum.SortOrder.LayoutOrder }, this.statRow);
-    WEAPON_IDS.forEach((id, i) => {
+
+    this.gapNote = title(strip, { AnchorPoint: new Vector2(0, 0.5), Position: UDim2.fromOffset(14, 0), Size: UDim2.fromOffset(150, 20), TextScaled: false, TextSize: TYPE.small, TextColor3: C.dark, BackgroundColor3: C.warn, BackgroundTransparency: 0, TextStrokeTransparency: 1, ZIndex: 12, Visible: false });
+    corner(this.gapNote, 999);
+
+    // What each is for: press a job to pick those out (AAA audit 6.4).
+    (['all', ...WEAPON_JOBS] as const).forEach((job, i) => {
+      const x = i === 0 ? 250 : 250 + 48 + (i - 1) * 100;
+      const b = button(strip, { Text: '', Position: UDim2.fromOffset(x, 9), Size: UDim2.fromOffset(i === 0 ? 42 : 94, 26) }, C.secondary);
+      if (job !== 'all')
+        for (const [name, ink] of [['Mark', C.hay], ['MarkOn', C.dark]] as const) {
+          const mark = drawIcon(b, job, 16, ink, C.secondary);
+          mark.Name = name;
+          mark.AnchorPoint = new Vector2(0, 0.5);
+          mark.Position = new UDim2(0, 0, 0.5, 0);
+        }
+      title(b, { Name: 'Word', Text: job === 'all' ? 'ALL' : WEAPON_JOB_NAMES[job].upper(), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, job === 'all' ? 0 : 10, 0.5, 0), Size: UDim2.fromOffset(80, 18), TextScaled: false, TextSize: TYPE.small, TextColor3: C.light, ZIndex: b.ZIndex + 2 });
+      b.Activated.Connect(() => (this.filter = job === 'all' || this.filter === job ? undefined : job));
+      this.filters.push([job === 'all' ? undefined : job, b]);
+    });
+    // A good pair in one press (6.2), and a word when the two you have leave a hole.
+    this.readyWord = title(strip, { Text: 'GOOD PAIRS', Position: UDim2.fromOffset(700, 9), Size: UDim2.fromOffset(88, 26), TextScaled: false, TextSize: TYPE.small, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+    READY_NAMES.forEach((name, i) => {
+      const b = button(strip, { Text: name, Position: UDim2.fromOffset(792 + i * 66, 9), Size: UDim2.fromOffset(62, 26) }, C.hay);
+      make('UITextSizeConstraint', { MaxTextSize: 14 }, b);
+      tooltip(b, () => {
+        const [p, q] = READY_PAIRS[this.viewing][i];
+        return `${WEAPONS[p].displayName} and ${WEAPONS[q].displayName}`;
+      });
+      b.Activated.Connect(() => this.equip(READY_PAIRS[this.viewing][i]));
+      this.readies.push(b);
+    });
+
+    BY_JOB.forEach((id, i) => {
       const col = i % 6;
       const row = math.floor(i / 6);
-      const chip = make('TextButton', { BackgroundColor3: C.cream, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(250 + col * 123, 10 + row * 52), Size: UDim2.fromOffset(117, 48) }, strip);
+      const chip = make('TextButton', { BackgroundColor3: C.cream, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(250 + col * 123, 42 + row * 62), Size: UDim2.fromOffset(117, 57) }, strip);
       make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.dark, Transparency: 0.6, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, chip);
       corner(chip, 14);
-      // Each weapon on a little card in its own colour, the name along its foot.
-      const card = weaponCard(id, 117, 48, chip, false);
+      // Each weapon on a little card in its own colour, its short name along the foot at a size
+      // anyone can read (6.3), and what it's for in the corner.
+      const card = weaponCard(id, 117, 57, chip, false);
       card.ZIndex = 1;
-      // Every name one size (UI audit C26).
-      title(chip, { Text: WEAPONS[id].displayName.upper(), AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 6, 1, -2), Size: new UDim2(1, -12, 0, 14), TextScaled: false, TextSize: 12, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 8 });
-      // Hover, controller focus or a touch all show its tip and numbers (UI audit C27).
+      const word = title(chip, { Text: SHORT_NAME[id], AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 7, 1, -2), Size: new UDim2(1, -12, 0, 18), TextScaled: false, TextSize: 17, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 8 });
+      // A firm dark edge, so white reads on the yellow cards too.
+      make('UIStroke', { Thickness: 2, Color: C.dark, ApplyStrokeMode: Enum.ApplyStrokeMode.Contextual }, word);
+      const job = weaponJobBadge(id, 20, chip);
+      job.Position = UDim2.fromOffset(4, 4);
+      const dim = make('Frame', { Name: 'Dim', BackgroundColor3: C.dark, BackgroundTransparency: 0.35, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), ZIndex: 10, Visible: false }, chip);
+      corner(dim, 14);
+      // Hover, controller focus or a touch all show its card (UI audit C27).
       chip.MouseEnter.Connect(() => (this.hovered = id));
       chip.MouseLeave.Connect(() => this.hovered === id && (this.hovered = undefined));
       chip.SelectionGained.Connect(() => (this.hovered = id));
@@ -256,15 +312,187 @@ export class Picker {
       chip.Activated.Connect(() => {
         const other = 1 - this.editing;
         // Picking what the other slot holds swaps the two.
-        if (this.chosen[other] === id) this.chosen[other] = this.chosen[this.editing];
-        this.chosen[this.editing] = id;
-        remote('Loadout').FireServer(this.chosen[0], this.chosen[1]);
+        const pair: [WeaponId, WeaponId] = [this.chosen[0], this.chosen[1]];
+        if (pair[other] === id) pair[other] = pair[this.editing];
+        pair[this.editing] = id;
         this.editing = other;
+        this.wear(pair);
         popIn(chip);
+        this.lingerUntil = os.clock() + 3;
+        this.lingerOn = id;
         // Show it in action on the stage behind.
         this.stage.demo(id);
       });
       this.chips.set(id, chip);
+    });
+
+    // The weapon under the pointer, over the stage: its numbers against the one it would replace
+    // (6.1), where it works best (6.5) and what beats it (6.20).
+    const card = glass('Frame', this.root, { Name: 'WeaponDetail', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, -54, 1, -188), Size: UDim2.fromOffset(590, 144), Visible: false, ZIndex: 14 });
+    this.detail = card;
+    this.detailScale = make('UIScale', {}, card);
+    this.detailJob = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(14, 10), Size: UDim2.fromOffset(28, 28), ZIndex: 15 }, card);
+    this.detailName = title(card, { Position: UDim2.fromOffset(50, 10), Size: UDim2.fromOffset(300, 26), TextScaled: false, TextSize: TYPE.heading, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 15 });
+    this.detailVs = title(card, { Position: UDim2.fromOffset(250, 16), Size: UDim2.fromOffset(104, 18), TextScaled: false, TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Right, ZIndex: 15 });
+    this.weaponTip = body(card, { Position: UDim2.fromOffset(14, 77), Size: UDim2.fromOffset(562, 36), TextScaled: false, TextSize: TYPE.small + 1, TextWrapped: true, TextColor3: C.cream, TextYAlignment: Enum.TextYAlignment.Center, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 15 });
+    this.watch = body(card, { Position: UDim2.fromOffset(14, 118), Size: UDim2.fromOffset(562, 18), TextScaled: false, TextSize: TYPE.small + 1, TextTruncate: Enum.TextTruncate.AtEnd, TextColor3: C.warn, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 15 });
+    this.strip = new RangeStrip(card, 210);
+    this.strip.frame.Position = UDim2.fromOffset(366, 12);
+    this.strip.frame.ZIndex = 15;
+    this.statRow = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(12, 46), Size: UDim2.fromOffset(566, 26), ZIndex: 15 }, card);
+    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center, SortOrder: Enum.SortOrder.LayoutOrder }, this.statRow);
+
+    // Next door to shoot at dummies (6.6).
+    const lane = make('Frame', { Name: 'Practice', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Visible: false }, canvas);
+    this.lane = lane;
+    const sign2 = sign(lane, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 12), Size: UDim2.fromOffset(460, 78) }, 2);
+    title(sign2, { Text: 'TRY THEM OUT', Position: UDim2.fromOffset(16, 6), Size: new UDim2(1, -32, 0, 36), TextColor3: C.hay });
+    this.laneHint = body(sign2, { Position: UDim2.fromOffset(16, 46), Size: new UDim2(1, -32, 0, 22), TextScaled: false, TextSize: TYPE.body });
+    const back = button(lane, { Text: 'BACK', AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 30, 1, -24), Size: UDim2.fromOffset(150, 56) }, C.hay);
+    back.Activated.Connect(() => this.leavePractice());
+    for (let i = 0; i < 2; i++) {
+      const b = make('TextButton', { BackgroundColor3: C.pill, AutoButtonColor: false, Text: '', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, i === 0 ? -108 : 108, 1, -24), Size: UDim2.fromOffset(206, 66) }, lane);
+      corner(b, 12);
+      make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.cream, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, b);
+      const words = title(b, { Position: UDim2.fromOffset(104, 8), Size: UDim2.fromOffset(96, 24), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left });
+      const count = title(b, { Name: 'Count', Position: UDim2.fromOffset(104, 32), Size: UDim2.fromOffset(96, 26), TextScaled: false, TextSize: 20, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+      b.Activated.Connect(() => this.stage.range.take(this.chosen[i]));
+      this.laneSlots.push({ button: b, name: words, count });
+    }
+    // The aim, where the pointer is: measured in real pixels, so on a layer of its own.
+    const aimLayer = make('ScreenGui', { Name: 'PracticeAim', ResetOnSpawn: false, IgnoreGuiInset: true, ScreenInsets: Enum.ScreenInsets.None, DisplayOrder: LAYER.picker, Enabled: false }, this.gui.Parent);
+    this.aimLayer = aimLayer;
+    this.aimMark = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(44, 44) }, aimLayer);
+    drawIcon(this.aimMark, 'crosshair', 44, C.light, C.dark);
+  }
+
+  /** Carry these two: kept here, sent on, and shown in hand. */
+  private wear(pair: WeaponPair): void {
+    this.chosen[0] = pair[0];
+    this.chosen[1] = pair[1];
+    const stamp = ++this.sent;
+    // Quick picks go out as one, so the last is never lost to the server's limit on how often.
+    task.delay(0.25, () => stamp === this.sent && remote('Loadout').FireServer(this.chosen[0], this.chosen[1]));
+  }
+
+  private equip(pair: WeaponPair): void {
+    this.wear(pair);
+    this.editing = 0;
+    play('swap');
+    for (const s of this.slots) popIn(s.button);
+  }
+
+  /** The three saved spots for this hero (6.7). */
+  private fillPairs(): void {
+    const saved = savedPairs(this.viewing);
+    const key = `${this.viewing}:${latestProfile.serial}:${this.chosen.join(',')}`;
+    if (key === this.pairsKey) return;
+    this.pairsKey = key;
+    this.pairsPage.ClearAllChildren();
+    const w = INFO_W - 32;
+    body(this.pairsPage, { Text: `Keep three pairs for ${ANIMALS[this.viewing].displayName}. They are on the card while you wait to come back, too.`, Size: UDim2.fromOffset(w, 36), TextScaled: false, TextSize: TYPE.small, TextWrapped: true, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top });
+    for (let i = 0; i < SAVED_PAIRS; i++) {
+      const p = saved[i];
+      const row = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.15, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 42 + i * 74), Size: UDim2.fromOffset(w, 68) }, this.pairsPage);
+      corner(row, 10);
+      const on = p !== undefined && p.weapons.every((x) => this.chosen.includes(x));
+      if (on) stroke(row, C.hay, 2);
+      const spot = i + 1;
+      if (p) {
+        const name = button(row, { Text: PAIR_NAMES[p.name], Position: UDim2.fromOffset(8, 6), Size: UDim2.fromOffset(112, 24) }, C.secondary);
+        make('UITextSizeConstraint', { MaxTextSize: 14 }, name);
+        tooltip(name, 'Press to change the name');
+        name.Activated.Connect(() => remote('Pair').FireServer('name', this.viewing, spot));
+        const cards = pairCards(row, p.weapons, 54, 30);
+        cards.Position = UDim2.fromOffset(8, 34);
+      } else body(row, { Text: 'Empty', Position: UDim2.fromOffset(14, 0), Size: new UDim2(0, 100, 1, 0), TextScaled: false, TextSize: TYPE.body, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+      if (p && !on) {
+        const use = button(row, { Text: 'USE', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -114, 0.5, 0), Size: UDim2.fromOffset(74, 40) }, C.hay);
+        make('UITextSizeConstraint', { MaxTextSize: 17 }, use);
+        use.Activated.Connect(() => this.equip(p.weapons));
+      } else if (on) title(row, { Text: 'IN HAND', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -16, 0.5, 0), Size: UDim2.fromOffset(78, 20), TextScaled: false, TextSize: TYPE.small, TextColor3: C.hay });
+      const save = button(row, { Text: p ? 'REPLACE' : 'SAVE THESE', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -8, 0.5, 0), Size: UDim2.fromOffset(98, 40) }, C.secondary);
+      make('UITextSizeConstraint', { MaxTextSize: 14 }, save);
+      save.Visible = !on;
+      save.Activated.Connect(() => remote('Pair').FireServer('save', this.viewing, spot, this.chosen[0], this.chosen[1]));
+    }
+  }
+
+  // ---- next door ----
+
+  practising(): boolean {
+    return this.stage.range.active;
+  }
+
+  private startPractice(): void {
+    this.stage.practise([...this.chosen]);
+  }
+
+  leavePractice(): void {
+    this.stage.endPractice();
+  }
+
+  private stepPractice(): void {
+    const on = this.practising();
+    this.lane.Visible = on;
+    this.aimLayer.Enabled = on;
+    if (!on) return;
+    const st = this.stage.range.status;
+    this.aimMark.Position = UDim2.fromOffset(st.aim.X, st.aim.Y);
+    const kind = inputKind();
+    this.laneHint.Text = kind === 'touch' ? 'Touch a dummy to shoot it' : kind === 'pad' ? 'Right stick to aim, right trigger to shoot, Y to swap' : 'Point and click to shoot. 1 and 2 to swap, R to reload';
+    this.laneSlots.forEach((s, i) => {
+      const id = this.chosen[i];
+      if (s.shown !== id) {
+        s.shown = id;
+        s.icon?.Destroy();
+        s.icon = weaponCard(id, 92, 54, s.button, false, false);
+        s.icon.Position = UDim2.fromOffset(6, 6);
+        s.name.Text = SHORT_NAME[id];
+      }
+      const held = st.weapon === id;
+      const edge = s.button.FindFirstChild('Edge') as UIStroke;
+      edge.Color = held ? C.hay : C.cream;
+      edge.Transparency = held ? 0 : 0.75;
+      s.count.Text = held ? (st.reloading ? 'LOADING' : `${st.ammo}/${WEAPONS[id].magazine}`) : `PRESS ${i + 1}`;
+      if (!held && kind !== 'keys') s.count.Text = '';
+    });
+  }
+
+  /** The card over the stage for the weapon being looked at. */
+  private stepDetail(): void {
+    const id = this.hovered ?? (os.clock() < this.lingerUntil ? this.lingerOn : undefined);
+    this.detail.Visible = id !== undefined;
+    if (!id) return;
+    // Narrow screens: it shrinks to fit between the heroes and the panel.
+    const room = this.root.AbsoluteSize.X / math.max(0.1, canvasScale(this.root.Parent as Frame)) - 290 - INFO_W - 40;
+    this.detailScale.Scale = math.clamp(room / 590, 0.6, 1);
+    const against = this.chosen.includes(id) ? undefined : this.chosen[this.editing];
+    const key = `${id}:${against}`;
+    if (this.shownStats === key) return;
+    this.shownStats = key;
+    const show = WEAPONS[id];
+    this.detailJob.ClearAllChildren();
+    weaponJobBadge(id, 28, this.detailJob);
+    this.detailName.Text = show.displayName.upper();
+    this.weaponTip.Text = show.description;
+    this.detailVs.Text = against ? `vs ${SHORT_NAME[against]}` : '';
+    this.watch.Text = `Watch out for ${WATCH_OUT[id]}`;
+    this.strip.show(id);
+    this.statRow.GetChildren().forEach((c) => c.IsA('GuiObject') && c.Destroy());
+    compareWeapons(show, against ? WEAPONS[against] : undefined).forEach((r, i) => {
+      const pill = make('Frame', { BackgroundColor3: C.pill, BorderSizePixel: 0, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), LayoutOrder: i, ZIndex: 15 }, this.statRow);
+      corner(pill, 999);
+      make('UIPadding', { PaddingLeft: new UDim(0, 10), PaddingRight: new UDim(0, 10) }, pill);
+      make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center, SortOrder: Enum.SortOrder.LayoutOrder }, pill);
+      body(pill, { Text: r.label, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: TYPE.min + 1, TextColor3: C.muted, LayoutOrder: 0, ZIndex: 16 });
+      title(pill, { Text: r.value, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: TYPE.small + 2, TextColor3: C.light, LayoutOrder: 1, ZIndex: 16 });
+      // Better or worse in words of colour and an arrow, so it reads without the colour.
+      if (r.diff !== '') {
+        const arrow = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(12, 12), LayoutOrder: 2, ZIndex: 16 }, pill);
+        drawIcon(arrow, r.better ? 'up' : 'down', 12, r.better ? C.good : C.bad);
+        title(pill, { Text: r.diff, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: r.better ? C.good : C.bad, LayoutOrder: 3, ZIndex: 16 });
+      }
     });
   }
 
@@ -373,9 +601,10 @@ export class Picker {
       open = false;
     }
     // Locked in, the menu is already gone and only the name is up.
-    this.root.Visible = open && !this.slam.Visible;
+    this.root.Visible = open && !this.slam.Visible && !this.practising();
     this.gui.Enabled = open;
     if (!open) this.slam.Visible = false;
+    if (!open) this.aimLayer.Enabled = false;
     // Only on a change: the lobby menu shares the stage and keeps it open while it is up.
     if (open !== this.wasOpen) this.stage.setOpen(open);
     if (open && this.stage.framing !== 'window') this.stage.framing = 'picker';
@@ -389,6 +618,8 @@ export class Picker {
       for (const id of ANIMAL_IDS) if (id === picked) current = id;
     }
     if (!this.wasOpen) {
+      // Changed on the respawn card or in the lobby since.
+      [this.chosen[0], this.chosen[1]] = chosenPair();
       if (current) {
         this.viewing = current;
         this.stage.show(current);
@@ -428,7 +659,8 @@ export class Picker {
         s.shown = id;
         s.icon?.Destroy();
         s.icon = weaponCard(id, 96, 54, s.button, false, false);
-        s.icon.Position = UDim2.fromOffset(6, 6);
+        s.icon.Position = UDim2.fromOffset(6, 8);
+        dressCard(s.icon, id);
       }
       s.name.Text = WEAPONS[id].displayName.upper();
       // The slot being changed: a gold edge.
@@ -439,21 +671,26 @@ export class Picker {
       edge.Thickness = on ? 3 : 2;
       s.button.BackgroundColor3 = on ? C.secondary : C.pill;
     });
-    const show = WEAPONS[this.hovered ?? this.chosen[this.editing]];
-    this.weaponTip.Text = `${show.displayName}: ${show.role}. ${show.description}`;
-    this.choosing.Text = `CHOOSING SLOT ${this.editing + 1}`;
-    if (this.shownStats !== show.id) {
-      this.shownStats = show.id;
-      this.statRow.GetChildren().forEach((c) => c.IsA('Frame') && c.Destroy());
-      statPairs(show).forEach(([label, value], i) => {
-        const pill = make('Frame', { BackgroundColor3: C.pill, BorderSizePixel: 0, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 24), LayoutOrder: i }, this.statRow);
-        corner(pill, 999);
-        make('UIPadding', { PaddingLeft: new UDim(0, 10), PaddingRight: new UDim(0, 10) }, pill);
-        make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center, SortOrder: Enum.SortOrder.LayoutOrder }, pill);
-        body(pill, { Text: label, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextSize: TYPE.min, TextColor3: C.muted, LayoutOrder: 0 });
-        title(pill, { Text: value, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 20), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.hay, LayoutOrder: 1 });
-      });
+    this.choosing.Position = UDim2.fromOffset(128, 58 + this.editing * 76);
+    // A window narrower than the strip shrinks it rather than cutting off its ends.
+    this.stripScale.Scale = math.min(1, (this.root.AbsoluteSize.X / math.max(0.1, canvasScale(this.root.Parent as Frame)) - 20) / 1000);
+    this.stepDetail();
+    this.stepPractice();
+    if (this.tab === 2) this.fillPairs();
+    for (const [job, b] of this.filters) {
+      const on = job === this.filter;
+      setSelected(b, on);
+      (b.FindFirstChild('Word') as TextLabel).TextColor3 = on ? C.dark : C.light;
+      const mark = b.FindFirstChild('Mark') as Frame | undefined;
+      if (mark) mark.Visible = !on;
+      const markOn = b.FindFirstChild('MarkOn') as Frame | undefined;
+      if (markOn) markOn.Visible = on;
     }
+    const gap = pairGap(this.chosen[0], this.chosen[1]);
+    this.readyWord.Text = gap ? 'TRY A PAIR' : 'GOOD PAIRS';
+    this.gapNote.Visible = gap !== undefined;
+    this.gapNote.Text = gap ?? '';
+    this.readies.forEach((b, i) => setSelected(b, READY_PAIRS[this.viewing][i].every((id) => this.chosen.includes(id))));
     for (const [id, chip] of this.chips) {
       const slot = this.chosen.indexOf(id);
       chip.BackgroundColor3 = slot >= 0 ? Color3.fromRGB(255, 226, 140) : C.cream;
@@ -462,6 +699,7 @@ export class Picker {
       edge.Color = slot >= 0 ? C.hay : C.dark;
       edge.Thickness = slot >= 0 ? 4 : 2;
       edge.Transparency = slot >= 0 ? 0 : 0.5;
+      (chip.FindFirstChild('Dim') as Frame).Visible = this.filter !== undefined && WEAPON_JOB[id] !== this.filter;
     }
     return true;
   }

@@ -357,12 +357,14 @@ export class EndScreen {
     // No shots fired: say so quietly rather than a lone dash (UI audit D47).
     // No shots fired: a dash (playtest #34).
     const accuracy = shots > 0 ? `${math.floor((numAttr(player, 'ShotsHit') / shots) * 100 + 0.5)}%` : '—';
+    const healed = math.floor(numAttr(player, 'Healed') + 0.5);
     const cells: [string, string][] = [
       ['KNOCKOUTS', `${numAttr(player, 'Knockouts')}`],
       ['ASSISTS', `${numAttr(player, 'Assists')}`],
       ['DAMAGE', `${math.floor(numAttr(player, 'Damage') + 0.5)}`],
       ['ACCURACY', accuracy],
-      ['FALLS', `${numAttr(player, 'Deaths')}`],
+      // What you did for your team, when you did (AAA audit 6.16).
+      healed > 0 ? ['HEALED', `${healed}`] : ['FALLS', `${numAttr(player, 'Deaths')}`],
       ['XP', this.xp !== undefined ? `+${this.xp}` : '...'],
     ];
     const cw = (SIDE_W - 36) / 3;

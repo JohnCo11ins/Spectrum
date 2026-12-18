@@ -9,6 +9,7 @@ import { blast, releaseShot, shotPart, tracer } from './arsenalfx';
 import { AnimalRig, Move } from 'shared/rig';
 import { Wear } from './cosmetics/wear';
 import { HeldProp } from './held';
+import { PracticeRange } from './range';
 import { EyeLids } from './eyes';
 import { DEFAULT_LOADOUT, isWeaponId } from 'shared/weapons';
 
@@ -177,6 +178,8 @@ export class PickerStage {
   /** The hero's ability being shown: when it began. */
   private act?: { id: AnimalId; t: number; puffs: number; door?: [Model, ReturnType<typeof doorPieces>[1]] };
   private demoAt = 0;
+  /** The shooting lane next door (AAA audit 6.6): while it's open the hero stands there instead. */
+  readonly range = new PracticeRange();
   private savedFov = 70;
   private savedLight?: { clock: number; brightness: number; ambient: Color3; outdoor: Color3; effects: Map<PostEffect, boolean> };
   /**
@@ -379,6 +382,16 @@ export class PickerStage {
     });
   }
 
+  /** Take the hero next door to shoot at the dummies, and back. */
+  practise(weapons: WeaponId[]): void {
+    this.endAct();
+    this.range.open(weapons);
+  }
+  endPractice(): void {
+    this.range.close();
+    this.hop = 1;
+  }
+
   /** The hero is chosen: they cheer, their light flares and the camera steps in. */
   celebrate(): void {
     this.endAct();
@@ -525,6 +538,7 @@ export class PickerStage {
       }
     } else {
       this.endAct();
+      this.range.close();
       this.lock = 0;
       this.model.Parent = undefined;
       if (cam) cam.FieldOfView = this.savedFov;
@@ -578,6 +592,12 @@ export class PickerStage {
     if (!cam) return;
     if (this.actors.size() === 0) this.load();
     const a = this.actors.find((x) => x.id === this.hero);
+    if (this.range.active && a) {
+      if (!a.held) a.held = new HeldProp(a.body, a.rig, Players.LocalPlayer);
+      this.range.step(dt, { body: a.body, mesh: a.mesh, rig: a.rig, held: a.held, height: a.height });
+      a.wear?.step(dt);
+      return;
+    }
     this.drift += dt;
     // Framed on the hero, a little left of centre (the stats sit on the right), drifting slowly.
     const h = a ? a.height : 4;

@@ -18,6 +18,8 @@ import { playerById, playerFromCharacter } from 'shared/roster';
 import { QUICK_SHARE } from 'shared/abilities';
 import { hiddenFromMe, isVanished, openDoors } from './vanish';
 import { track } from './fxstats';
+import { lastRounds } from 'shared/arsenal';
+import { reloadOver, reloadStarted } from './reloadsounds';
 
 /** Each weapon's shot, and the burst of the ones that explode. */
 const FIRE: Record<WeaponId, CueName> = {
@@ -86,6 +88,8 @@ export interface WeaponStatus {
   swapAt: number;
   /** How far a spin-up weapon has spun, 0 to 1. */
   spin: number;
+  /** When the inspect key was pressed (AAA audit 6.14), or undefined when the weapon isn't being looked over. */
+  inspectAt?: number;
   /** Seconds left on the hitmarker, and the last damage dealt. */
   hitmarker: number;
   lastDamage: number;
@@ -153,7 +157,7 @@ function enemyColor(id: number): Color3 | undefined {
 }
 
 /** Whether `id` is someone who can hurt us: anyone but ourselves and our team. */
-function hostile(id: number): boolean {
+export function hostile(id: number): boolean {
   if (id === player.UserId) return false;
   const mine = player.GetAttribute('Team');
   return !(typeIs(mine, 'number') && mine >= 0 && playerById(id)?.GetAttribute('Team') === mine);
@@ -198,7 +202,31 @@ function flightParams(ignore?: Instance): RaycastParams {
   return params;
 }
 
+/** Seconds a weapon is turned over for a look. */
+export const INSPECT_SECONDS = 2;
+/** Anything else you do ends the look. */
+export function stopInspect(): void {
+  weaponStatus.inspectAt = undefined;
+}
+
 const visuals: Visual[] = [];
+
+/** Where the nearest homing shot chasing us is, if there is one (6.18). */
+export function chasingUs(): Vector3 | undefined {
+  const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  let best: Vector3 | undefined;
+  let bestD = math.huge;
+  if (root)
+    for (const v of visuals) {
+      if (v.target !== player) continue;
+      const d = v.pos.sub(root.Position).Magnitude;
+      if (d < bestD) {
+        best = v.pos;
+        bestD = d;
+      }
+    }
+  return best;
+}
 let nextFire = 0;
 /** Quick Draw: until when the next shot halves the wait after it. */
 let quickUntil = 0;
@@ -256,6 +284,7 @@ function melee(): void {
   const hum = player.Character?.FindFirstChildOfClass('Humanoid');
   const now = os.clock();
   if (!cam || !hum || hum.Health <= 0 || now < nextMelee || pickerStatus.open || cursorStatus.free) return;
+  stopInspect();
   nextMelee = now + MELEE.fireInterval;
   // The weapon is busy being swung.
   nextFire = math.max(nextFire, now + 0.35);
@@ -434,6 +463,7 @@ function tryFire(fresh = false): boolean {
     // or reloading with the trigger down would never finish.
     if (!fresh || left <= 0) return false;
     weaponStatus.reloading.set(id, false);
+    reloadOver(id, false);
   }
   if (def.spinUp !== undefined && weaponStatus.spin < 1) return false;
   if (left <= 0) {
@@ -450,6 +480,10 @@ function tryFire(fresh = false): boolean {
   // A beep as the magazine runs low (UX audit M7), and a reload by itself once it's empty (M6).
   const low = math.max(1, math.floor(def.magazine / 4));
   if (left > low && left - shots <= low && left - shots > 0) play('lowAmmo');
+  // Then a click over each of the last shots, rising to the last one (AAA audit 6.11).
+  const near = lastRounds(left - shots, def.magazine);
+  if (near !== undefined) play('lastRound', { pitch: 1 + near * 0.7 });
+  stopInspect();
   // Run dry: a puff of smoke out of the barrel after the last shot (plan 4.06).
   if (left - shots <= 0) task.delay((shots - 1) * (def.burstGap ?? 0.1) + 0.06, () => emptyPuff(player, id));
   if (left - shots <= 0)
@@ -486,6 +520,7 @@ function selectWeapon(id: WeaponId): void {
   if (!weaponStatus.slots.includes(id)) return;
   if (id !== weaponStatus.current) {
     weaponStatus.spin = 0;
+    stopInspect();
     play('swap');
     previous = weaponStatus.current;
     weaponStatus.swapAt = os.clock();
@@ -610,10 +645,11 @@ export function startWeapons(): void {
     const was = weaponStatus.reloading.get(id) === true;
     if (reloading === true && !was) {
       weaponStatus.reloadAt.set(id, os.clock());
-      play('reload');
+      stopInspect();
+      reloadStarted(id);
     }
-    // Not for one called off part way.
-    else if (reloading !== true && was && left >= WEAPONS[id].magazine) play('reloaded');
+    // No ready click for one called off part way.
+    else if (reloading !== true && was) reloadOver(id, left >= WEAPONS[id].magazine);
     weaponStatus.ammo.set(id, left);
     weaponStatus.reloading.set(id, reloading === true);
   });
@@ -647,6 +683,13 @@ export function startWeapons(): void {
     else cycle(1);
   });
   onAction('melee', melee);
+  onAction('inspect', () => {
+    const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+    if (!hum || hum.Health <= 0 || pickerStatus.open || weaponStatus.reloading.get(weaponStatus.current)) return;
+    if (weaponStatus.inspectAt !== undefined) stopInspect();
+    else weaponStatus.inspectAt = os.clock();
+  });
+  onAction('ability', stopInspect);
   onAction('reload', () => reloadRemote.FireServer(weaponStatus.current));
   UserInputService.InputEnded.Connect((input) => {
     if (
@@ -677,6 +720,7 @@ export function startWeapons(): void {
       const holding = triggerHeld && !pickerStatus.open;
       weaponStatus.spin = math.clamp(weaponStatus.spin + (holding ? dt / def.spinUp : -dt / (def.spinUp * 1.5)), 0, 1);
     }
+    if (weaponStatus.inspectAt !== undefined && (triggerHeld || weaponStatus.hurt > 0 || os.clock() - weaponStatus.inspectAt > INSPECT_SECONDS)) stopInspect();
     if (clickUntil > os.clock()) {
       if (tryFire(true)) clickUntil = 0;
     } else if (triggerHeld && keepsFiring(def)) tryFire();

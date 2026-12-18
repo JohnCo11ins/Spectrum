@@ -1,11 +1,16 @@
 import { Players, UserInputService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS, ANIMALS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
-import { DEFAULT_LOADOUT, isWeaponId, WEAPON_IDS, WEAPONS, type WeaponId } from 'shared/weapons';
+import { DEFAULT_LOADOUT, isWeaponId, WEAPONS, type WeaponId } from 'shared/weapons';
 import { tipsFor } from 'first/tips';
 import { play } from '../sound';
 import type { HudContext } from './context';
-import { animalIcon, glyphIcon, setSurround, weaponSilhouette } from './icons';
+import { BY_JOB, PAIR_NAMES, READY_NAMES, READY_PAIRS, SAVED_PAIRS, SHORT_NAME, chaseBeep, keepsakesOn, KEEPSAKE_ATTR, type SavedPair, type WeaponPair } from 'shared/arsenal';
+import { KEEPSAKE_GOLD, chosenPair, dressCard, pairCards, savedPairs } from './arms';
+import { heroPortrait } from './portrait';
+import { latestProfile } from '../onboarding';
+import { chasingUs } from '../weapons';
+import { animalIcon, glyphIcon, setSurround, weaponCard, weaponSilhouette } from './icons';
 import { C, MOTION, body, button, hurtColor, corner, guiOf, isPhone, make, plate, popIn, sideColor, slideIn, stroke, matchColor, mySide, ticket, title, tween } from './style';
 import { fighterById, playerById } from 'shared/roster';
 import { inputKind, usingPad, keyLabel } from '../binds';
@@ -92,6 +97,9 @@ interface Wedge {
   arrow?: Frame;
 }
 
+/** The respawn card's width. */
+const RESPAWN_W = 440;
+
 export class News {
   private readonly feed: Frame;
   private order = 0;
@@ -101,7 +109,7 @@ export class News {
   private readonly wedges: Wedge[] = [];
   private readonly centre: Frame;
   /** A homing shot chasing you (launch phase 4, item 80): who fired it and until when to warn. */
-  private lock?: { shooter: number; until: number; holder: Frame; label: TextLabel };
+  private lock?: { shooter: number; until: number; holder: Frame; label: TextLabel; beepAt: number; seenAt: number };
 
   // Respawn.
   private readonly respawn: Frame;
@@ -121,9 +129,15 @@ export class News {
   private readonly backAs: TextLabel;
   /** Come back near your team or away from the fight (K9). */
   private readonly spawnButton: TextButton;
-  /** The two weapons, each a button that steps to the next weapon (K20). */
-  private readonly weaponSlots: TextButton[] = [];
-  private loadout: WeaponId[] = [...DEFAULT_LOADOUT];
+  /** The two weapons, each a button that says which one the grid changes (K20, AAA audit 6.8). */
+  private readonly weaponSlots: { button: TextButton; icon?: Frame; name: TextLabel; shown?: WeaponId }[] = [];
+  private readonly weaponCells = new Map<WeaponId, TextButton>();
+  private readonly pairRow: Frame;
+  /** Which hero, and which save of the profile, the row of pairs shows. */
+  private pairsFor = '';
+  /** The slot the next pick goes into. */
+  private editing = 0;
+  private loadout: [WeaponId, WeaponId] = [DEFAULT_LOADOUT[0], DEFAULT_LOADOUT[1]];
   private loadoutSendAt = 0;
   private wasDead = false;
   /** What knocked you out last, for the respawn card (UX audit K5). */
@@ -147,45 +161,67 @@ export class News {
 
     // A dark plate at the left, out of the way of the kill cam in the middle and its name band at
     // the foot (UI audit D38, D39).
-    this.respawn = plate(canvas, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 20, 0.5, -90), Size: UDim2.fromOffset(420, 360), Visible: false }, C.hay);
-    title(this.respawn, { Position: UDim2.fromOffset(0, 10), Size: new UDim2(1, 0, 0, 22), Text: 'BACK IN', TextColor3: C.hay });
-    this.respawnCount = title(this.respawn, { Position: UDim2.fromOffset(0, 30), Size: new UDim2(1, 0, 0, 42), Text: '3' });
+    this.respawn = plate(canvas, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 20, 0.5, -50), Size: UDim2.fromOffset(RESPAWN_W, 462), Visible: false }, C.hay);
+    const inner = RESPAWN_W - 32;
+    title(this.respawn, { Position: UDim2.fromOffset(16, 10), Size: UDim2.fromOffset(200, 30), Text: 'BACK IN', TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+    this.respawnCount = title(this.respawn, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 4), Size: UDim2.fromOffset(120, 42), Text: '3', TextXAlignment: Enum.TextXAlignment.Right });
     // Time left as a bar that empties, readable at a glance (UI audit D43).
-    const track = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.2, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 76), Size: UDim2.fromOffset(200, 8) }, this.respawn);
+    const track = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.2, BorderSizePixel: 0, Position: UDim2.fromOffset(16, 48), Size: UDim2.fromOffset(inner, 8) }, this.respawn);
     corner(track, 4);
     this.respawnFill = make('Frame', { BackgroundColor3: C.hay, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1) }, track);
     corner(this.respawnFill, 4);
-    this.respawnTip = body(this.respawn, { Position: UDim2.fromOffset(24, 88), Size: new UDim2(1, -40, 0, 36), TextColor3: C.cream, TextScaled: false, TextSize: 15, TextWrapped: true });
+    this.respawnTip = body(this.respawn, { Position: UDim2.fromOffset(16, 60), Size: UDim2.fromOffset(inner, 36), TextColor3: C.cream, TextScaled: false, TextSize: 15, TextWrapped: true });
+    // The same living portraits as hero select (AAA audit 6.9).
     ANIMAL_IDS.forEach((id, i) => {
-      const slot = make('TextButton', { BackgroundTransparency: 1, Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, (i - (ANIMAL_IDS.size() - 1) / 2) * 68, 0, 130), Size: UDim2.fromOffset(52, 52) }, this.respawn);
-      const icon = animalIcon(id, 48, slot, C.dark);
-      icon.Position = UDim2.fromOffset(2, 2);
-      // Round on the plate, no square corners showing (UI audit D40).
-      setSurround(icon, PILL);
-      slot.Activated.Connect(() => this.choose(id));
-      this.swaps.set(id, icon);
+      const slot = make('TextButton', { BackgroundTransparency: 1, Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, (i - (ANIMAL_IDS.size() - 1) / 2) * 68, 0, 100), Size: UDim2.fromOffset(52, 52) }, this.respawn);
+      const face = heroPortrait(id, 48, slot, C.dark, true);
+      face.frame.Position = UDim2.fromOffset(2, 2);
+      setSurround(face.frame, PILL);
+      slot.Activated.Connect(() => {
+        face.pick(true);
+        this.choose(id);
+      });
+      this.swaps.set(id, face.frame);
     });
-    this.backAs = title(this.respawn, { Position: UDim2.fromOffset(0, 188), Size: new UDim2(1, 0, 0, 20), TextScaled: false, TextSize: 17, TextColor3: C.hay, Text: '' });
-    // Your two weapons: click one to step it to the next (K20), or open the full picker below.
+    this.backAs = title(this.respawn, { Position: UDim2.fromOffset(0, 156), Size: new UDim2(1, 0, 0, 18), TextScaled: false, TextSize: 15, TextColor3: C.hay, Text: '' });
+    // Your two weapons: press one to say which the grid below changes (6.8).
     for (let i = 0; i < 2; i++) {
-      const slot = button(this.respawn, { Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, i === 0 ? -96 : 96, 0, 216), Size: UDim2.fromOffset(184, 40), TextSize: 14 }, C.secondary);
-      new Instance('UITextSizeConstraint', slot).MaxTextSize = 15;
-      slot.Activated.Connect(() => this.stepWeapon(i));
-      this.weaponSlots.push(slot);
+      const slot = make('TextButton', { BackgroundColor3: C.pill, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(16 + i * (inner / 2 + 2), 180), Size: UDim2.fromOffset(inner / 2 - 2, 48) }, this.respawn);
+      corner(slot, 10);
+      make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.cream, Transparency: 0.75, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, slot);
+      const name = title(slot, { Position: UDim2.fromOffset(86, 0), Size: new UDim2(1, -92, 1, 0), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left });
+      slot.Activated.Connect(() => {
+        this.editing = i;
+        this.showWeapons();
+      });
+      this.weaponSlots.push({ button: slot, name });
     }
-    // Change loadout while waiting: opens the hero and loadout picker; the new weapons (and any
-    // new animal) are yours from the next spawn.
-    this.loadoutButton = button(this.respawn, { Text: 'CHANGE LOADOUT', AnchorPoint: new Vector2(0, 0), Position: new UDim2(0, 20, 0, 266), Size: UDim2.fromOffset(184, 36), TextSize: 14 }, C.hay);
+    // Whole pairs first, the quickest choice: your own, or ready-made ones until you've saved some.
+    this.pairRow = make('Frame', { Name: 'Pairs', BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 236), Size: UDim2.fromOffset(inner, 54) }, this.respawn);
+    // Every weapon in a small grid, sorted by job as in hero select.
+    BY_JOB.forEach((id, i) => {
+      const w = (inner - 25) / 6;
+      const cell = make('TextButton', { Name: id, BackgroundColor3: C.pill, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(16 + (i % 6) * (w + 5), 298 + math.floor(i / 6) * 51), Size: UDim2.fromOffset(w, 46) }, this.respawn);
+      corner(cell, 14);
+      make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.dark, Transparency: 0.5, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, cell);
+      weaponCard(id, w, 46, cell, false);
+      const word = title(cell, { Text: SHORT_NAME[id], AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -1), Size: new UDim2(1, -4, 0, 14), TextScaled: false, TextSize: 12, TextStrokeTransparency: 1, ZIndex: 9 });
+      make('UIStroke', { Thickness: 1.5, Color: C.dark, ApplyStrokeMode: Enum.ApplyStrokeMode.Contextual }, word);
+      cell.Activated.Connect(() => this.pickWeapon(id));
+      this.weaponCells.set(id, cell);
+    });
+    // The full hero select; the new weapons (and any new animal) are yours from the next spawn.
+    this.loadoutButton = button(this.respawn, { Text: 'HERO SELECT', Position: UDim2.fromOffset(16, 404), Size: UDim2.fromOffset(inner / 2 - 4, 34), TextSize: 14 }, C.hay);
     new Instance('UITextSizeConstraint', this.loadoutButton).MaxTextSize = 15;
     this.loadoutButton.Activated.Connect(() => this.onLoadout());
-    this.spawnButton = button(this.respawn, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -20, 0, 266), Size: UDim2.fromOffset(184, 36), TextSize: 14 }, C.secondary);
+    this.spawnButton = button(this.respawn, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 404), Size: UDim2.fromOffset(inner / 2 - 4, 34), TextSize: 14 }, C.secondary);
     new Instance('UITextSizeConstraint', this.spawnButton).MaxTextSize = 15;
     this.spawnButton.Activated.Connect(() => {
       const pick = player.GetAttribute('SpawnPick') === 'team' ? 'safe' : 'team';
       remote('SpawnPick').FireServer(pick);
       this.spawnButton.Text = pick === 'team' ? 'BACK: NEAR MY TEAM' : 'BACK: AWAY FROM FIGHTS';
     });
-    this.respawnKeys = body(this.respawn, { Position: UDim2.fromOffset(24, 316), Size: new UDim2(1, -40, 0, 22), TextColor3: C.hay });
+    this.respawnKeys = body(this.respawn, { Position: UDim2.fromOffset(16, 441), Size: UDim2.fromOffset(inner, 16), TextScaled: false, TextSize: 13, TextColor3: C.muted });
 
     remote('Announce').OnClientEvent.Connect((kind: unknown, ...args: unknown[]) => {
       if (kind === 'ko') {
@@ -220,25 +256,74 @@ export class News {
     });
   }
 
-  /** Step one weapon slot to the next weapon (not the other slot's), and send it when the clicking stops. */
-  private stepWeapon(i: number): void {
-    const other = this.loadout[1 - i];
-    let at = WEAPON_IDS.indexOf(this.loadout[i]);
-    for (let n = 0; n < WEAPON_IDS.size(); n++) {
-      at = (at + 1) % WEAPON_IDS.size();
-      if (WEAPON_IDS[at] !== other) break;
-    }
-    this.loadout[i] = WEAPON_IDS[at];
+  /** Put a weapon in the slot being changed; picking what the other slot holds swaps the two. */
+  private pickWeapon(id: WeaponId): void {
+    const pair: [WeaponId, WeaponId] = [this.loadout[0], this.loadout[1]];
+    const other = 1 - this.editing;
+    if (pair[other] === id) pair[other] = pair[this.editing];
+    pair[this.editing] = id;
+    this.editing = other;
+    this.carry(pair);
+  }
+
+  /** Carry these two from the next spawn: sent when the pressing stops. */
+  private carry(pair: WeaponPair): void {
+    this.loadout = [pair[0], pair[1]];
+    play('swap');
     this.showWeapons();
-    popIn(this.weaponSlots[i]);
     const stamp = ++this.loadoutSendAt;
-    task.delay(0.6, () => {
+    task.delay(0.25, () => {
       if (stamp === this.loadoutSendAt) remote('Loadout').FireServer(this.loadout[0], this.loadout[1]);
     });
   }
 
   private showWeapons(): void {
-    this.weaponSlots.forEach((b, i) => (b.Text = `${WEAPONS[this.loadout[i]].displayName.upper()}`));
+    this.weaponSlots.forEach((s, i) => {
+      const id = this.loadout[i];
+      if (s.shown !== id) {
+        s.shown = id;
+        s.icon?.Destroy();
+        s.icon = weaponCard(id, 72, 40, s.button, false, false);
+        s.icon.Position = UDim2.fromOffset(4, 4);
+        dressCard(s.icon, id);
+        s.name.Text = SHORT_NAME[id];
+      }
+      const edge = s.button.FindFirstChild('Edge') as UIStroke;
+      edge.Color = i === this.editing ? C.hay : C.cream;
+      edge.Transparency = i === this.editing ? 0 : 0.75;
+    });
+    for (const [id, cell] of this.weaponCells) {
+      const on = this.loadout.includes(id);
+      const edge = cell.FindFirstChild('Edge') as UIStroke;
+      edge.Color = on ? C.hay : C.dark;
+      edge.Thickness = on ? 3 : 2;
+      edge.Transparency = on ? 0 : 0.5;
+    }
+    this.showPairs();
+  }
+
+  private showPairs(): void {
+    const hero = animalOfId(player.UserId);
+    const spots = savedPairs(hero);
+    const kept: SavedPair[] = [];
+    for (let i = 0; i < SAVED_PAIRS; i++) {
+      const x = spots[i];
+      if (x) kept.push(x);
+    }
+    const rows: [string, WeaponPair][] = kept.size() > 0 ? kept.map((x) => [PAIR_NAMES[x.name], x.weapons]) : READY_PAIRS[hero].map((x, i) => [READY_NAMES[i], x]);
+    this.pairRow.ClearAllChildren();
+    const w = (RESPAWN_W - 32 - 12) / 3;
+    rows.forEach(([name, pair], i) => {
+      const on = pair.every((x) => this.loadout.includes(x));
+      const b = make('TextButton', { BackgroundColor3: C.pill, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(i * (w + 6), 0), Size: UDim2.fromOffset(w, 54) }, this.pairRow);
+      corner(b, 10);
+      make('UIStroke', { Thickness: 2, Color: on ? C.hay : C.cream, Transparency: on ? 0 : 0.75, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, b);
+      title(b, { Text: name, Position: UDim2.fromOffset(0, 3), Size: new UDim2(1, 0, 0, 16), TextScaled: false, TextSize: 14, TextColor3: on ? C.hay : C.light });
+      const cards = pairCards(b, pair, 58, 29);
+      cards.AnchorPoint = new Vector2(0.5, 0);
+      cards.Position = new UDim2(0.5, 0, 0, 21);
+      b.Activated.Connect(() => this.carry(pair));
+    });
   }
 
   private choose(id: AnimalId): void {
@@ -314,7 +399,14 @@ export class News {
       word(nameOf(attacker), nameColor(attacker));
     }
     // The weapon as a flat silhouette in the attacker's colour (UI audit D22).
-    if (isWeaponId(weapon)) weaponSilhouette(weapon, 48, 22, row, attacker >= 0 ? nameColor(attacker) : C.light).LayoutOrder = n++;
+    if (isWeaponId(weapon)) {
+      weaponSilhouette(weapon, 48, 22, row, attacker >= 0 ? nameColor(attacker) : C.light).LayoutOrder = n++;
+      // A star for someone with 250 knockouts with that weapon (AAA audit 6.15).
+      if (attacker >= 0 && keepsakesOn(playerById(attacker)?.GetAttribute(KEEPSAKE_ATTR), weapon) >= 3) {
+        const star = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(16, 16), LayoutOrder: n++, ZIndex: 3 }, row);
+        drawIcon(star, 'star', 16, KEEPSAKE_GOLD, C.dark);
+      }
+    }
     else if (weapon === 'Melee' || weapon === 'MudRush') word(weapon === 'Melee' ? 'BONK!' : 'MUD RUSH!', attacker >= 0 ? nameColor(attacker) : C.light);
     else glyphIcon('crackedEgg', 26, row, C.hay).LayoutOrder = n++;
     // What kind of hit (AAA audit 2.13), by shape as well as colour: a round dot for a blast, a diamond for energy.
@@ -475,23 +567,27 @@ export class News {
     if (w.arrow) w.arrow.Rotation = -w.f.Rotation;
   }
 
-  /** Warn that a homing shot is chasing you: a pulsing line under the crosshair and a red pointer at the shooter. */
+  /**
+   * Warn that a homing shot is chasing you: a pulsing line under the crosshair, an arrow at the edge
+   * of the screen when the shot is out of view, and beeps that quicken as it nears (AAA audit 6.18).
+   */
   private lockedOn(shooter: number, seconds: number): void {
     play('seekerWarn');
     if (!this.lock) {
-      const holder = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(240, 240) }, this.centre);
-      const arrow = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 4), Size: UDim2.fromOffset(18, 18), Rotation: 45, BackgroundColor3: C.bad, BorderSizePixel: 0 }, holder);
-      corner(arrow, 3);
+      const holder = make('Frame', { BackgroundColor3: C.bad, BackgroundTransparency: 0.1, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(58, 58) }, this.centre);
+      corner(holder, 29);
+      stroke(holder, C.light, 3);
+      drawIcon(holder, 'right', 38, C.light);
       // Big and red, just under the crosshair, on a pill so it reads over any sky (UI audit D27).
-      arrow.Size = UDim2.fromOffset(26, 26);
       const label = title(this.centre, {
         Text: 'LOCKED ON: DODGE!', AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromOffset(0, 56), Size: UDim2.fromOffset(300, 40),
         BackgroundColor3: C.bad, BackgroundTransparency: 0.1, TextColor3: C.light, TextScaled: false, TextSize: 28,
       });
       corner(label, 12);
       stroke(label, C.dark, 2, 0.2);
-      this.lock = { shooter, until: 0, holder, label };
+      this.lock = { shooter, until: 0, holder, label, beepAt: 0, seenAt: 0 };
     }
+    this.lock.seenAt = os.clock();
     this.lock.shooter = shooter;
     this.lock.until = os.clock() + math.min(seconds, 4);
   }
@@ -500,19 +596,32 @@ export class News {
     const l = this.lock;
     if (!l) return;
     const on = os.clock() < l.until && ctx.alive;
-    l.holder.Visible = on;
+    l.holder.Visible = false;
     l.label.Visible = on;
     if (!on) return;
     const flash = (math.cos(os.clock() * 14) + 1) / 2;
     l.label.BackgroundTransparency = 0.1 + flash * 0.35;
-    const a = playerById(l.shooter)?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-    const look = ctx.cam?.CFrame.LookVector;
-    if (!a || !ctx.root || !look) {
-      l.holder.Visible = false;
+    const shot = chasingUs();
+    if (!shot || !ctx.root || !ctx.cam) {
+      // Landed, or shaken off.
+      if (os.clock() - l.seenAt > 0.4) l.until = 0;
       return;
     }
-    const d = a.Position.sub(ctx.root.Position);
-    l.holder.Rotation = math.deg(math.atan2(d.X, -d.Z) - math.atan2(look.X, -look.Z));
+    l.seenAt = os.clock();
+    if (os.clock() >= l.beepAt) {
+      const near = shot.sub(ctx.root.Position).Magnitude;
+      l.beepAt = os.clock() + chaseBeep(near);
+      play('chaseBeep', { pitch: 1.5 - math.clamp(near / 200, 0, 0.5) });
+    }
+    const [p, seen] = ctx.cam.WorldToViewportPoint(shot);
+    if (seen && p.Z > 0) return;
+    // Out of view: an arrow at the edge, the way to turn.
+    const d = ctx.cam.CFrame.PointToObjectSpace(shot);
+    const a = math.atan2(-d.Y, d.X);
+    const view = ctx.cam.ViewportSize;
+    l.holder.Visible = true;
+    l.holder.Rotation = math.deg(a);
+    l.holder.Position = UDim2.fromOffset(math.cos(a) * (view.X / 2 - 70), math.sin(a) * (view.Y / 2 - 90));
   }
 
   step(ctx: HudContext): void {
@@ -538,15 +647,15 @@ export class News {
       // The knockout news can arrive just after the screen: ask again for a moment.
       this.respawnTip.Text = this.lastFall ?? this.whyFell(-1, undefined) ?? respawnTip();
       this.lastFall = undefined;
-      const raw = player.GetAttribute('Loadout');
-      const parts = typeIs(raw, 'string') ? raw.split(',').filter((p): p is WeaponId => isWeaponId(p)) : [];
-      this.loadout = parts.size() === 2 ? parts : [...DEFAULT_LOADOUT];
+      this.loadout = chosenPair();
+      this.editing = 0;
+      this.pairsFor = '';
       this.showWeapons();
       this.spawnButton.Text = player.GetAttribute('SpawnPick') === 'team' ? 'BACK: NEAR MY TEAM' : 'BACK: AWAY FROM FIGHTS';
       this.spawnButton.Visible = typeIs(player.GetAttribute('Team'), 'number') && (player.GetAttribute('Team') as number) >= 0;
       // Keys only where there are keys: a phone gets the buttons alone (UI audit D37).
       const phone = isPhone();
-      this.loadoutButton.Text = !phone && (UserInputService.KeyboardEnabled || usingPad()) ? `CHANGE LOADOUT  (${keyLabel('hero')})` : 'CHANGE LOADOUT';
+      this.loadoutButton.Text = !phone && (UserInputService.KeyboardEnabled || usingPad()) ? `HERO SELECT  (${keyLabel('hero')})` : 'HERO SELECT';
       this.respawnKeys.Text = !phone && UserInputService.MouseEnabled ? `${keyLabel('locker')}: Locker  ·  click a hero to swap` : '';
       this.respawnFrom = math.max(left, 0.1);
       slideIn(this.respawn, 'left');
@@ -559,6 +668,12 @@ export class News {
       this.respawnFill.Size = UDim2.fromScale(math.clamp(left / this.respawnFrom, 0, 1), 1);
       const chosen = player.GetAttribute('Animal');
       const def = ANIMAL_IDS.find((a) => a === chosen);
+      // Another hero, or pairs saved since: that hero's own pairs.
+      const whose = `${chosen}:${latestProfile.serial}`;
+      if (whose !== this.pairsFor) {
+        this.pairsFor = whose;
+        this.showPairs();
+      }
       this.backAs.Text = def ? `COMING BACK AS ${ANIMALS[def].displayName.upper()}` : '';
       for (const [id, icon] of this.swaps) {
         const on = id === chosen;

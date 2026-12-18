@@ -66,8 +66,21 @@ export const CUES = C({
   fireHay: { ids: [9112913564, 9112913483], vol: 0.9, pitch: [0.95, 1.05], range: 280 },
   dryFire: { ids: [9117048600, 9117048602], vol: 0.5, pitch: [1.1, 1.2], bus: 'ui', gap: 0.25 },
   swap: { ids: [9114702107], vol: 0.45, pitch: [1, 1.15], bus: 'ui', gap: 0.08 },
-  reload: { ids: [9113104176], vol: 0.55, pitch: [0.95, 1.05], bus: 'ui' },
-  reloaded: { ids: [9117396156], vol: 0.5, pitch: [0.95, 1.05], bus: 'ui' },
+  // Reloading in three steps, pitched for each weapon by client/reloadsounds.ts (AAA audit 6.10).
+  reloadOut: { ids: [9113104176], vol: 0.5, bus: 'ui' },
+  reloadIn: { ids: [9114702107], vol: 0.55, bus: 'ui' },
+  reloadReady: { ids: [9117396156], vol: 0.5, bus: 'ui' },
+  /** What goes in: shells, kernels, water, hay, bees. */
+  loadShell: { ids: [9113959343, 9113959332, 9113959071], vol: 0.35, bus: 'ui' },
+  loadGrain: { ids: [9118598279, 9118598469, 9118598729], vol: 0.35, bus: 'ui' },
+  loadSoft: { ids: [9118686853, 9118688024, 9118686201], vol: 0.5, bus: 'ui' },
+  loadHeavy: { ids: [9118729926, 9118730532], vol: 0.4, bus: 'ui' },
+  loadWater: { ids: [9125703162, 9125702803], vol: 0.4, bus: 'ui' },
+  loadBuzz: { ids: [9113414621], vol: 0.3, bus: 'ui', slice: [0, 1.5, 0.5] },
+  // The last quarter of a magazine: a small click over each shot, rising to the last (6.11).
+  lastRound: { ids: [9117048600, 9117048602], vol: 0.3, bus: 'ui', gap: 0.05 },
+  // A turnip closing in: the beeps come faster as it nears (6.18).
+  chaseBeep: { ids: [9117060347], vol: 0.4, bus: 'ui', gap: 0.05 },
 
   // ------------------------------------------------------------------ weapons: in flight and landing
   flight: { ids: [9125742262], vol: 0.3, range: 70, voices: 8 },

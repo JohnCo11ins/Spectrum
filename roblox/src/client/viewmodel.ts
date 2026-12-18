@@ -3,6 +3,7 @@ import type { AnimalId } from 'shared/animals';
 import { AnimalRig, type RigInput } from 'shared/rig';
 import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
+import { INSPECT_SECONDS, stopInspect, weaponStatus } from './weapons';
 import { HeldProp } from './held';
 import { scopeStatus } from './scopeState';
 
@@ -29,6 +30,18 @@ const VIEW = {
 
 /** Where the railgun is held when it's brought up to the scope: centred, high and close. */
 const SCOPE_AT = new Vector3(0, -0.42, -1.25);
+
+/**
+ * Looking the weapon over (AAA audit 6.14), `p` from 0 to 1: it comes up to the middle, shows one
+ * side, rolls over to show the other, and goes back.
+ */
+function lookOver(p: number): CFrame {
+  const up = math.clamp(math.min(p, 1 - p) * 6, 0, 1);
+  const ease = up * up * (3 - 2 * up);
+  const over = math.clamp((p - 0.42) / 0.2, 0, 1);
+  const side = 1 - 2 * over * over * (3 - 2 * over);
+  return new CFrame(new Vector3(-0.35, 0.22, 0.15).mul(ease)).mul(CFrame.fromEulerAnglesYXZ(0.12 * ease, side * 0.95 * ease, side * -0.4 * ease));
+}
 
 /** A value that chases a target like a damped spring. */
 class Spring {
@@ -146,6 +159,7 @@ export class ViewModel {
   private readonly source: MeshPart;
   private readonly animal: AnimalId;
   private anchor?: Vector3;
+  private look = new CFrame();
 
   constructor(source: MeshPart, animal: AnimalId) {
     const model = new Instance('Model');
@@ -255,9 +269,16 @@ export class ViewModel {
     // Scoping (the railgun): the gun comes up to the middle of the view and in toward the eye,
     // levelled, before the lens covers it; hidden once the lens is up.
     const up = scopeStatus.raise;
+    const began = weaponStatus.inspectAt;
+    if (began !== undefined && (up > 0.05 || moveStatus.thrusting || moveStatus.sliding)) stopInspect();
+    const want = weaponStatus.inspectAt !== undefined ? lookOver(math.clamp((os.clock() - weaponStatus.inspectAt) / INSPECT_SECONDS, 0, 1)) : new CFrame();
+    // Eased, so one cut short still comes back smoothly.
+    this.look = this.look.Lerp(want, math.min(1, input.dt * 18));
+    const look = new CFrame(this.look.Position.mul(reach)).mul(this.look.Rotation);
     const at = this.view.at.Lerp(SCOPE_AT, up);
     this.model.Parent = scopeStatus.lens > 0.6 ? undefined : cam;
-    this.mesh.CFrame = cam.CFrame.mul(new CFrame(at.mul(reach))).mul(new CFrame().Lerp(shake, 1 - up * 0.7)).mul(new CFrame().Lerp(sway, 1 - up)).mul(new CFrame(this.anchor.mul(-1)));
+    this.mesh.CFrame = cam.CFrame.mul(new CFrame(at.mul(reach))).mul(look).mul(new CFrame().Lerp(shake, 1 - up * 0.7)).mul(new CFrame().Lerp(sway, 1 - up)).mul(new CFrame(this.anchor.mul(-1)));
+    this.held.spin = weaponStatus.spin;
     this.held.step(this.mesh.CFrame);
     // Each forearm piece turns with its bone, about the body's frame.
     // Dropped below the weapon (in view): the Corn Popper hides its wings off the bottom edge.

@@ -10,6 +10,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Reload()
  *   Pose(aimPitch: number, move: number, weapon: WeaponId)    (about 10 times a second)
  *   Loadout(first: WeaponId, second: WeaponId)
+ *   Pair(action: 'save' | 'name', hero: AnimalId, spot: 1 to 3, first?: WeaponId, second?: WeaponId)  (a saved pair)
  * Server to client:
  *   Projectile(shooter: number, weapon: WeaponId, origin: Vector3, direction: Vector3, target: number)
  *   Tracer(shooter: number, weapon: WeaponId, origin: Vector3, stops: Vector3[])  (hitscan lines)
@@ -63,6 +64,7 @@ export const REMOTES = [
   'OpenSack',
   'Reroll',
   'Outfit',
+  'Pair',
   'FriendJump',
   'SpawnPick',
   'Unboxed',
