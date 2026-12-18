@@ -14,3 +14,8 @@ art/violet/meshy/
 art/violet/remesh/
 art/violet/Meshy_AI_*/
 art/violet/work/
+
+# Flint: the same for the second human hero.
+art/rival/*.fbx
+art/rival/*.fbm/
+art/rival/work/

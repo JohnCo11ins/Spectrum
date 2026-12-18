@@ -193,6 +193,7 @@ const CHEERS: Record<string, string[]> = {
   Pig: ['em_laugh', 'em_shuffle', 'em_flex', 'em_taunt'],
   Cow: ['em_moo', 'em_laugh', 'em_flex', 'em_taunt'],
   Violet: ['vi_scoff', 'vi_dismiss', 'vi_flip', 'vi_eyeroll'],
+  Flint: ['fl_salute', 'fl_dust', 'fl_leave', 'fl_yawn'],
 };
 
 /** How quickly an AI animal turns to face where it's going or aiming, on foot. */

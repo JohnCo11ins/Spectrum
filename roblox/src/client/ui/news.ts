@@ -53,7 +53,7 @@ function respawnTip(): string {
 function animalOfId(userId: number): AnimalId {
   const p = playerById(userId);
   const a = p?.GetAttribute('Animal');
-  return a === 'Pig' || a === 'Cow' || a === 'Violet' ? a : 'Chicken';
+  return a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : 'Chicken';
 }
 
 /** A name for the feed, cut short with "…" so a long one can't push the line off the screen (UI audit D25). */
@@ -141,7 +141,7 @@ export class News {
     corner(this.respawnFill, 4);
     this.respawnTip = body(this.respawn, { Position: UDim2.fromOffset(24, 88), Size: new UDim2(1, -40, 0, 36), TextColor3: C.cream, TextScaled: false, TextSize: 15, TextWrapped: true });
     ANIMAL_IDS.forEach((id, i) => {
-      const slot = make('TextButton', { BackgroundTransparency: 1, Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, (i - 1) * 84, 0, 130), Size: UDim2.fromOffset(52, 52) }, this.respawn);
+      const slot = make('TextButton', { BackgroundTransparency: 1, Text: '', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, (i - (ANIMAL_IDS.size() - 1) / 2) * 68, 0, 130), Size: UDim2.fromOffset(52, 52) }, this.respawn);
       const icon = animalIcon(id, 48, slot, C.dark);
       icon.Position = UDim2.fromOffset(2, 2);
       // Round on the plate, no square corners showing (UI audit D40).

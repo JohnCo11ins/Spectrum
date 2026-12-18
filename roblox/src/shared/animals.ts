@@ -3,9 +3,9 @@
  * second squared (Roblox gravity is 196.2). Health and damage-taken multipliers match the web
  * game's balance table (balance/armor.csv).
  */
-export type AnimalId = 'Chicken' | 'Pig' | 'Cow' | 'Violet';
+export type AnimalId = 'Chicken' | 'Pig' | 'Cow' | 'Violet' | 'Flint';
 
-export const ANIMAL_IDS: readonly AnimalId[] = ['Chicken', 'Pig', 'Cow', 'Violet'];
+export const ANIMAL_IDS: readonly AnimalId[] = ['Chicken', 'Pig', 'Cow', 'Violet', 'Flint'];
 
 export interface AnimalDef {
   id: AnimalId;
@@ -123,5 +123,27 @@ export const ANIMALS: Record<AnimalId, AnimalDef> = {
     takeExplosive: 1.05,
     takeBullet: 1,
     takeEnergy: 0.95,
+  },
+  // The second human hero (art/rival), Violet's rival: a little slower and steadier than her,
+  // harder to knock about, with a long slide.
+  Flint: {
+    id: 'Flint',
+    displayName: 'Flint',
+    role: 'Duelist: calm and steady, hard to shake, a long smooth slide.',
+    health: 110,
+    walkSpeed: 19.5,
+    mass: 1.08,
+    jetAccel: 226,
+    jetEnergy: 100,
+    jetDrain: 33,
+    jetRegen: 23,
+    jetCruise: 84,
+    jetClimb: 41,
+    airControl: 58,
+    slideFriction: 0.021,
+    drag: 0.001,
+    takeExplosive: 0.95,
+    takeBullet: 1,
+    takeEnergy: 1.1,
   },
 };

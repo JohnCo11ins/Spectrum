@@ -68,6 +68,15 @@ const FACES: Record<AnimalId, Face> = {
     blink: 0.12,
     every: [2, 5],
   },
+  // Flint's are painted on too, and he has the one expression.
+  Flint: {
+    eyes: [],
+    w: 0.02,
+    h: 0.02,
+    skin: Color3.fromRGB(226, 184, 160),
+    blink: 0.12,
+    every: [3, 7],
+  },
 };
 
 /** Violet's three painted expressions over her own smiling face (art/violet/face_expr.py). */

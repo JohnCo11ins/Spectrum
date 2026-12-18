@@ -46,7 +46,7 @@ function animalOf(userId: unknown): AnimalId | undefined {
   if (!typeIs(userId, 'number')) return undefined;
   const p = playerById(userId);
   const a = p?.GetAttribute('Animal');
-  return a === 'Chicken' || a === 'Pig' || a === 'Cow' || a === 'Violet' ? a : undefined;
+  return a === 'Chicken' || a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : undefined;
 }
 
 function rootOf(userId: unknown): BasePart | undefined {
@@ -54,8 +54,8 @@ function rootOf(userId: unknown): BasePart | undefined {
   return playerById(userId)?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
 }
 
-const HURT: Record<AnimalId, CueName> = { Chicken: 'hurtChicken', Pig: 'hurtPig', Cow: 'hurtCow', Violet: 'hurtViolet' };
-const KO: Record<AnimalId, CueName> = { Chicken: 'koChicken', Pig: 'koPig', Cow: 'koCow', Violet: 'koViolet' };
+const HURT: Record<AnimalId, CueName> = { Chicken: 'hurtChicken', Pig: 'hurtPig', Cow: 'hurtCow', Violet: 'hurtViolet', Flint: 'hurtFlint' };
+const KO: Record<AnimalId, CueName> = { Chicken: 'koChicken', Pig: 'koPig', Cow: 'koCow', Violet: 'koViolet', Flint: 'koFlint' };
 
 /** An animal's cry as it's knocked out (client/movefx.ts calls this where the burst goes off). */
 export function knockoutCry(animal: AnimalId, at: Vector3): void {

@@ -264,6 +264,7 @@ const MESH_IDS: Record<AnimalId, string> = {
   Pig: 'rbxassetid://90218245673215',
   Cow: 'rbxassetid://131304702436971',
   Violet: 'rbxassetid://76137633866185',
+  Flint: 'rbxassetid://80069034824832',
 };
 
 /**
@@ -281,6 +282,7 @@ const HITBOX: Record<AnimalId, Vector3> = {
   Pig: new Vector3(4.3, 5, 3.3),
   Cow: new Vector3(5.6, 7, 4.5),
   Violet: new Vector3(2.4, 6, 2),
+  Flint: new Vector3(2.5, 6.3, 2.1),
 };
 
 /** Accent colours for free-for-all, one per player, so everyone is easy to tell apart. */
@@ -319,7 +321,7 @@ export function forgetColor(id: number): void {
 }
 
 /** How tall each animal stands, in studs. */
-const HEIGHT: Record<AnimalId, number> = { Chicken: 5, Pig: 5.6, Cow: 7.4, Violet: 6.2 };
+const HEIGHT: Record<AnimalId, number> = { Chicken: 5, Pig: 5.6, Cow: 7.4, Violet: 6.2, Flint: 6.5 };
 
 /**
  * Width and depth stretch per animal, so the three read apart as silhouettes (art style guide):
@@ -330,6 +332,7 @@ const SHAPE: Record<AnimalId, Vector3> = {
   Pig: new Vector3(1.2, 1, 1.12),
   Cow: new Vector3(1.13, 1, 1.08),
   Violet: new Vector3(1, 1, 1),
+  Flint: new Vector3(1, 1, 1),
 };
 
 /**
@@ -391,6 +394,7 @@ const SOFT_BONES: Record<AnimalId, Record<string, number[]>> = {
     RightEar: [1.1807, 1.0458, -0.3929, 1.68242, -0.0869, -1.59469],
   },
   Violet: {},
+  Flint: {},
 };
 
 function addSoftBones(animal: AnimalId, mesh: MeshPart): void {

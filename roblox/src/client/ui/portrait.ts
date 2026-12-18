@@ -21,6 +21,7 @@ const IDLE: Record<AnimalId, string[]> = {
   Pig: ['em_wave', 'em_laugh', 'em_shuffle'],
   Cow: ['em_moo', 'em_wave', 'em_flex'],
   Violet: ['vi_eyeroll', 'vi_flip', 'vi_scoff'],
+  Flint: ['fl_scarf', 'fl_yawn', 'fl_salute'],
 };
 
 /** A three-quarter view: turned a little toward the viewer's left. */

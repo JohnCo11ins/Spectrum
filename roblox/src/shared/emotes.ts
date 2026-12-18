@@ -134,12 +134,12 @@ function cycle(t: number, p: number, K: readonly number[]): number {
  * An arm or wing aimed `elev` radians above level and swung `fwd` toward the front (0 straight
  * out to the side), blended from hanging at rest by w (above 1 overshoots, below 0 tucks in).
  */
-function armAt(side: number, elev: number, fwd: number, w: number, down: number): CFrame {
+export function armAt(side: number, elev: number, fwd: number, w: number, down: number): CFrame {
   return rz(side * down).mul(ry(side * fwd * w)).mul(rz(side * (-down + (down + elev) * w)));
 }
 
 /** The forearm bent `up` (toward the arm's top) and `fwd` (toward the front), from rest by w. */
-function foreAt(side: number, up: number, fwd: number, w: number): CFrame {
+export function foreAt(side: number, up: number, fwd: number, w: number): CFrame {
   return rx(-0.2 * w).mul(rz(side * (0.15 + up) * w)).mul(ry(side * fwd * w));
 }
 
@@ -187,6 +187,18 @@ const SALUTE = [0.66, 0, 0.95, 0.49];
 const HIPS = [-0.3, -0.35, -0.9, 0.35];
 /** Violet's hand on her hip: on her mesh the elbow goes back (positive), not forward. */
 const VHIPS = [-0.45, 0.3, -0.9, 0.35];
+/**
+ * Where Flint's free hand goes, solved on his own skeleton: elevation, swing forward, forearm up,
+ * forearm forward.
+ */
+export const FLINT_HAND = {
+  pocket: [-1.15, 1.2, -0.7, 0.15],
+  throat: [-0.45, 1.2, -0.3, 2.25],
+  mouth: [0.15, 1.2, -0.65, 2.1],
+  brow: [0.38, 0.55, -0.55, 2.45],
+  sleeve: [-1.05, 1.5, 0.1, 1.5],
+};
+const H = FLINT_HAND;
 /** The thinker's arm: elevation, swing forward, forearm up, forearm forward (wing tip at the chin). */
 const THINK = [0.33, 1.3, 0.05, 0.13];
 
@@ -621,6 +633,116 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       return frame(b, legs(shape, b, pitch, 0, 0, 0.04 * shake), 0, pitch, 0);
     },
   },
+  // ---- Flint: calm and unimpressed, Violet's opposite. Slow, small and unhurried.
+
+  // Settles his scarf with one hand, then lets the hand fall and looks at you.
+  fl_scarf: {
+    seconds: 3.2,
+    fn: (t, k, down, shape) => {
+      const e = envelope(k);
+      const up = during(t, 0.1, 2.5, 0.5) * e;
+      const tug = curve(t, [0.7, 0, 1.0, 1, 1.35, -0.3, 1.7, 0.6, 2.0, 0]) * e;
+      const b: Bones = [
+        [arm(-1), armAt(-1, H.throat[0], H.throat[1], up, down)],
+        [fore(-1), foreAt(-1, H.throat[2], H.throat[3] - 0.12 * tug, up)],
+        ['Head', rx((0.1 + 0.05 * tug) * up - 0.08 * during(t, 2.3, 3.2, 0.3) * e).mul(ry(-0.25 * up))],
+      ];
+      return frame(b, legs(shape, b, 0, 0, 0, 0, [0.1 * up, 0.03 * up, 0.2 * up]));
+    },
+  },
+
+  // Looks at his sleeve, brushes the dust off it twice, and looks up.
+  fl_dust: {
+    seconds: 3.0,
+    fn: (t, k, down, shape) => {
+      const e = envelope(k);
+      const up = during(t, 0.2, 2.4, 0.45) * e;
+      const brush = (during(t, 0.8, 1.2, 0.18) + during(t, 1.3, 1.7, 0.18)) * e;
+      const b: Bones = [
+        [arm(-1), armAt(-1, H.sleeve[0], H.sleeve[1], up, down)],
+        [fore(-1), foreAt(-1, H.sleeve[2], H.sleeve[3] - 0.4 * brush, up)],
+        ['Head', rx(-0.22 * up).mul(ry(-0.45 * up))],
+        ['Spine01', ry(-0.06 * up)],
+      ];
+      return frame(b, legs(shape, b, 0, 0, 0, 0));
+    },
+  },
+
+  // A yawn, mostly hidden behind the back of his hand.
+  fl_yawn: {
+    seconds: 3.4,
+    fn: (t, k, down, shape) => {
+      const e = envelope(k);
+      const up = during(t, 0.2, 2.8, 0.55) * e;
+      const yawn = during(t, 0.8, 2.3, 0.6) * e;
+      const b: Bones = [
+        [arm(-1), armAt(-1, H.mouth[0], H.mouth[1], up, down)],
+        [fore(-1), foreAt(-1, H.mouth[2], H.mouth[3], up)],
+        ['Head', rx(0.2 * yawn).mul(rz(0.1 * up))],
+        ['Spine', rx(0.08 * yawn)],
+      ];
+      const pitch = -0.03 * yawn;
+      return frame(b, legs(shape, b, pitch, 0, 0, 0), 0, pitch, 0);
+    },
+  },
+
+  // Turns away as if that's settled, the coat swinging round after him, then looks back at you
+  // over his shoulder.
+  fl_leave: {
+    seconds: 4.2,
+    fn: (t, k, down, shape) => {
+      const e = envelope(k);
+      const turn = ramp(t, 0.15, 0.85) * (1 - ramp(t, 3.2, 3.95)) * e;
+      const look = during(t, 1.1, 3.2, 0.45) * e;
+      const step = (hump(clamp01((t - 0.15) / 0.7) * math.pi) + hump(clamp01((t - 3.2) / 0.75) * math.pi)) * e;
+      const yaw = 2.3 * turn;
+      const b: Bones = [
+        [arm(-1), armAt(-1, H.pocket[0], H.pocket[1], turn, down)],
+        [fore(-1), foreAt(-1, H.pocket[2], H.pocket[3], turn)],
+        ['Spine01', ry(-0.25 * look)],
+        ['Head', rx(-0.04 * look)],
+      ];
+      head(b, -0.95 * look);
+      return frame(b, legs(shape, b, 0, 0, 0, 0.05 * step, [0.35 * step, 0, 0.6 * step]), yaw);
+    },
+  },
+
+  // Two fingers off the brow and one slow nod: the most applause he gives anyone.
+  fl_salute: {
+    seconds: 2.4,
+    fn: (t, k, down, shape) => {
+      const e = envelope(k);
+      const up = during(t, 0.1, 1.9, 0.4) * e;
+      const off = ramp(t, 0.9, 1.1) * up;
+      const dip = during(t, 0.7, 1.7, 0.4) * e;
+      const b: Bones = [
+        [arm(-1), armAt(-1, H.brow[0], H.brow[1], up, down)],
+        [fore(-1), foreAt(-1, H.brow[2] + 0.25 * off, H.brow[3] - 0.65 * off, up)],
+        ['Head', rx(-0.2 * dip).mul(rz(0.06 * up))],
+      ];
+      return frame(b, legs(shape, b, 0, 0, 0, 0));
+    },
+  },
+
+  // Hand in his pocket, weight on one leg, a long look at nothing much, a slow shake of the head.
+  fl_wait: {
+    seconds: 4.0,
+    fn: (t, k, down, shape) => {
+      const e = envelope(k);
+      const on = during(t, 0, 4.0, 0.5) * e;
+      const away = during(t, 0.8, 2.3, 0.5) * e;
+      const no = math.sin((t - 2.4) * TAU * 1.1) * during(t, 2.4, 3.5, 0.25) * e;
+      const b: Bones = [
+        [arm(-1), armAt(-1, H.pocket[0], H.pocket[1], on, down)],
+        [fore(-1), foreAt(-1, H.pocket[2], H.pocket[3], on)],
+        ['Head', rx(-0.1 * math.abs(no) - 0.03 * on)],
+        ['Hips', rz(-0.04 * on)],
+      ];
+      head(b, 0.55 * away + 0.2 * no);
+      const roll = -0.025 * on;
+      return frame(b, legs(shape, b, 0, roll, 0, 0, [0.16 * on, 0.04 * on, 0.32 * on]), 0, 0, roll);
+    },
+  },
 };
 
 // ---- poses ---------------------------------------------------------------------------------
@@ -858,6 +980,21 @@ export const POSES: Record<string, MoveFn> = {
     ];
     const roll = -0.04 * up;
     return frame(b, legs(shape, b, 0, roll, 0, 0, [0.18 * up, 0.04 * up, 0.35 * up]), 0, 0, roll);
+  },
+  // Flint on the podium: already half turned to go, hand in his pocket, looking back at the crowd
+  // over his shoulder, and now and then away from it.
+  po_fl_back: (t, k, down, shape) => {
+    const e = envelope(k);
+    const up = ramp(t, 0, 0.9) * e;
+    const away = (0.5 - 0.5 * math.cos(math.max(0, t - 2) * TAU * 0.12)) * e;
+    const b: Bones = [
+      [arm(-1), armAt(-1, H.pocket[0], H.pocket[1], up, down)],
+      [fore(-1), foreAt(-1, H.pocket[2], H.pocket[3], up)],
+      ['Spine01', ry(-0.22 * up)],
+      ['Head', rx(-0.05 * up)],
+    ];
+    head(b, -0.9 * up + 0.7 * away);
+    return frame(b, legs(shape, b, 0, 0, 0, 0, [0.16 * up, 0.04 * up, 0.32 * up]), 1.75 * up);
   },
 };
 
