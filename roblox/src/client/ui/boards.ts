@@ -47,7 +47,7 @@ function numAttr(p: Player, key: string): number {
 
 function animalOf(p: Player): AnimalId {
   const a = p.GetAttribute('Animal');
-  return a === 'Pig' || a === 'Cow' ? a : 'Chicken';
+  return a === 'Pig' || a === 'Cow' || a === 'Violet' ? a : 'Chicken';
 }
 
 /** An award's unit for just one. */

@@ -28,6 +28,7 @@ const IDLE: Record<AnimalId, string[]> = {
   Chicken: ['em_strut', 'em_wave', 'em_spin', 'em_laugh'],
   Pig: ['em_shuffle', 'em_wave', 'em_laugh', 'em_disco'],
   Cow: ['em_moo', 'em_wave', 'em_flex', 'em_salute'],
+  Violet: ['em_wave', 'em_flex', 'em_salute', 'em_spin'],
 };
 
 interface Actor {

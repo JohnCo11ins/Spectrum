@@ -27,6 +27,8 @@ export const NOZZLE: Record<AnimalId, Vector3> = {
   Chicken: new Vector3(1.57, -0.99, 0.6),
   Pig: new Vector3(1.19, -0.98, 1.17),
   Cow: new Vector3(1.5, -1.4, 1.36),
+  // art/violet: right tank's nozzle 0.068 m right, 0.33 m down and 0.132 m back of the spine bone, at 3.26 studs a metre.
+  Violet: new Vector3(0.22, -1.08, 0.43),
 };
 const WHITE_HOT = Color3.fromRGB(255, 250, 225);
 const CORE = Color3.fromRGB(170, 215, 255);

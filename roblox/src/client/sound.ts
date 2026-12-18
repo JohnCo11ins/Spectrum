@@ -92,6 +92,9 @@ export const CUES = C({
   koChicken: { ids: [118653062220935], vol: 1, pitch: [1, 1.08], range: 240, with: ['poof'] },
   koPig: { ids: [9117369876, 9117370072, 9117370040], vol: 1, pitch: [1, 1.08], range: 240, with: ['poof'] },
   koCow: { ids: [9113628951, 9113626094, 9113626093], vol: 1.1, pitch: [0.95, 1.02], range: 280, slice: [0, 0, 2.6], with: ['bell'] },
+  // Violet: placeholder thuds until her own voice lines are picked (no animal cries for her).
+  hurtViolet: { ids: [9113487341, 9113487470], vol: 0.6, pitch: [1.05, 1.2], range: 120, gap: 0.5 },
+  koViolet: { ids: [9120728815, 9120729007], vol: 0.9, pitch: [1, 1.1], range: 240, with: ['poof'] },
   bell: { ids: [9125934750], vol: 0.6, pitch: [1, 1.05], range: 200 },
   poof: { ids: [9117841338, 9117841516], vol: 0.6, pitch: [0.9, 1.1], range: 160 },
   knockback: { ids: [9120728815, 9120729007], vol: 0.5, pitch: [0.9, 1.05], bus: 'ui', gap: 0.2 },

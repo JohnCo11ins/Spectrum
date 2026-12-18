@@ -7,3 +7,10 @@ artifacts/
 .env.*
 .DS_Store
 crashes/
+
+# Violet: Meshy downloads and build outputs stay local (large binaries); scripts and refs are tracked.
+art/violet/*.zip
+art/violet/meshy/
+art/violet/remesh/
+art/violet/Meshy_AI_*/
+art/violet/work/

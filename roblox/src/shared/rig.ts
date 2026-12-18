@@ -127,7 +127,7 @@ interface Style {
   idles: readonly Idle[];
 }
 
-type Idle = 'look' | 'peck' | 'preen' | 'scratch' | 'sniff' | 'stomp' | 'shake' | 'rest';
+type Idle = 'look' | 'peck' | 'preen' | 'scratch' | 'sniff' | 'stomp' | 'shake' | 'rest' | 'hip';
 
 const STYLE: Record<AnimalId, Style> = {
   Chicken: {
@@ -222,6 +222,39 @@ const STYLE: Record<AnimalId, Style> = {
     shiftRate: 0.6,
     armDown: 1.1,
     idles: ['look', 'stomp', 'shake', 'rest'],
+  },
+  // A person, not a farm animal: longer legs and a lighter step, an upright skid instead of a
+  // belly slide, slim arms that hang close, and her own stance from John's sheet as an idle.
+  Violet: {
+    stride: 7.5,
+    runSpeed: 20.5,
+    turn: 12,
+    lean: 0.7,
+    belly: false,
+    slidePitch: -10,
+    slideDrop: 0.8,
+    bob: 0.07,
+    sway: 0.07,
+    twist: 0.14,
+    thigh: 0.8,
+    knee: 1.05,
+    armSwing: 0.55,
+    flap: 0,
+    headBob: 0.03,
+    slip: 1.1,
+    cadence: 5.6,
+    land: 0.85,
+    landK: 190,
+    landC: 14,
+    stab: 0,
+    lead: 0.06,
+    glance: 0.3,
+    glanceEvery: 2.6,
+    glanceRate: 8,
+    shift: 0.012,
+    shiftRate: 0.8,
+    armDown: 1.32,
+    idles: ['hip', 'hip', 'look'],
   },
 };
 
@@ -923,7 +956,8 @@ export class AnimalRig {
       this.nextIdle -= dt;
       if (this.nextIdle <= 0) {
         this.idle = s.idles[math.random(0, s.idles.size() - 1)];
-        this.idleLen = this.idle === 'look' ? 2.4 : this.idle === 'shake' ? 0.9 : this.idle === 'rest' ? 3.5 : 1.8;
+        this.idleLen =
+          this.idle === 'look' ? 2.4 : this.idle === 'shake' ? 0.9 : this.idle === 'rest' ? 3.5 : this.idle === 'hip' ? 4.5 : 1.8;
         this.idleT = 0;
         this.idleSide = math.random() < 0.5 ? -1 : 1;
         this.wIdle = 1; // each idle eases itself in and out; this weight only cuts one short
@@ -1515,6 +1549,21 @@ export class AnimalRig {
       add('neck', ry(look * 0.5));
       add('Head', ry(look * 0.5));
       return [0, side * R * 0.035 * ease];
+    } else if (idle === 'hip') {
+      // Violet's stance from her sheet: left hand on her hip with the elbow out, weight on the
+      // right leg, left knee eased, chin up and the head tipped a little.
+      const ease = smooth(math.min(p, 1 - p) * 5) * k;
+      add('LeftArm', rz(-0.62 * ease).mul(ry(-0.3 * ease)));
+      add('LeftForeArm', rz(1.4 * ease));
+      add('LeftHand', rz(-0.35 * ease).mul(rx(0.2 * ease)));
+      add('RightForeArm', rz(0.12 * ease));
+      add('LeftUpLeg', rx(0.12 * ease).mul(rz(0.05 * ease)));
+      add('LeftLeg', rx(-0.28 * ease));
+      add('LeftFoot', rx(0.12 * ease));
+      add('Hips', rz(-0.07 * ease));
+      add('Spine01', rz(0.05 * ease));
+      add('Head', rx(0.12 * ease).mul(rz(0.08 * ease)));
+      return [0, -R * 0.03 * ease];
     }
     return [0, 0];
   }
