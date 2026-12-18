@@ -30,6 +30,8 @@ const idle = (id: string, t: number[]) => shots.push({ name: `idle ${id}`, t, ru
   return still;
 } });
 shots.push({ name: 'stand', t: [1.5], run: () => still });
+const pistol = { style: 'pistol', grip: new V3(0, -0.3, -0.45), support: new V3(0.15, -0.35, -0.35), length: 2.2 };
+shots.push({ name: 'pistol', t: [1.5], run: (r, n) => { if (n === 0) r.setWeapon(pistol as never); return still; } });
 shots.push({ name: 'run', t: [2, 2.13, 2.26, 2.39], run: () => ({ ...still, velocity: new V3(0, 0, -19.5) }) });
 shots.push({ name: 'strafe', t: [2, 2.2], run: () => ({ ...still, velocity: new V3(17, 0, 0) }) });
 shots.push({ name: 'jet hover', t: [2], run: () => ({ ...still, move: Move.Jet, grounded: false }) });

@@ -414,6 +414,11 @@ const BONES = [
 ] as const;
 type BoneName = (typeof BONES)[number];
 
+/** Flint's fist: each finger joint's bend when his hand is closed (radians). */
+const FIST = 0.95;
+/** From his wrist to the middle of his palm, in arm lengths. */
+const PALM = 0.16;
+
 const Y = new Vector3(0, 1, 0);
 const I = new CFrame();
 const TAU = 2 * math.pi;
@@ -644,6 +649,15 @@ export class AnimalRig {
         }
       }
     }
+    if (this.style.calm && !this.viewmodel) {
+      const finger = new Map<string, number>();
+      for (const side of ['Left', 'Right'])
+        for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (const j of ['1', '2', '3']) finger.set(`${side}Hand${f}${j}`, side === 'Left' ? -1 : 1);
+      for (const [bone, cf] of rest) {
+        const side = finger.get(bone.Name);
+        if (side !== undefined) this.fingers.push({ bone: bone as Bone, rest: cf.Rotation, side });
+      }
+    }
     for (const [name, bone] of this.bones) {
       const up = bone.Parent;
       if (!up) continue;
@@ -745,6 +759,10 @@ export class AnimalRig {
   private heroW = 0;
   /** Flint settled low behind his weapon while he's shooting, 0..1. */
   private settle = 0;
+  /** Flint's finger bones (not thumbs): they close round whatever he's holding. */
+  private readonly fingers: { bone: Bone; rest: CFrame; side: number }[] = [];
+  /** How far each of his hands is closed, 0..1. */
+  private grasp = { left: 0, right: 0 };
   /** Flint's stepping direction, eased (shorter while it turns, so the stride shortens too). */
   private stepDir = new Vector3(0, 0, -1);
   private shakeT = 0;
@@ -1499,6 +1517,11 @@ export class AnimalRig {
     }
 
     if (this.held) this.holdPose(this.held, dt, input.dead, rec, add);
+    if (this.fingers.size() > 0) {
+      // The gun stays in his right hand at all times; the left lets go when the hold does.
+      this.grasp.right = this.held && !input.dead ? 1 : 0.25;
+      this.grasp.left = this.held && !input.dead ? 0.25 + 0.6 * this.wHold : 0.25;
+    }
 
     // The face is skinned across the neck and head, so tipping either bone up or down squashes
     // or stretches it. They only turn left and right.
@@ -1514,6 +1537,10 @@ export class AnimalRig {
       const r = this.rest.get(name)!;
       const d = this.pose.get(name)!;
       bone.Transform = r.Inverse().mul(d).mul(r);
+    }
+    for (const f of this.fingers) {
+      const close = f.side < 0 ? this.grasp.left : this.grasp.right;
+      f.bone.Transform = f.rest.Inverse().mul(rz(-f.side * this.right * FIST * close)).mul(f.rest);
     }
     if (!this.viewmodel) this.stepCoat(dt, v, yawRate);
     if (this.soft) this.jiggle.step(dt);
@@ -2047,8 +2074,13 @@ export class AnimalRig {
     const fwd = new Vector3(0, 0, -1);
     for (const pre of ['Right', 'Left'] as const) {
       const side = pre === 'Right' ? 1 : -1;
-      const target = pre === 'Right' ? W.mul(held.grip) : mag && belt ? W.mul(supportAt).Lerp(belt, mag.belt) : W.mul(supportAt);
+      let target = pre === 'Right' ? W.mul(held.grip) : mag && belt ? W.mul(supportAt).Lerp(belt, mag.belt) : W.mul(supportAt);
       const limb = pre === 'Right' ? right : left;
+      if (own && !rifle && pre === 'Left') {
+        // The target is where the palm goes: the wrist stops a palm short of it, under the grip.
+        const back = limb.sh.sub(target);
+        if (back.Magnitude > 1e-3) target = target.add(back.Unit.mul(reach * PALM)).add(new Vector3(0, -reach * 0.04, 0));
+      }
       const up = rot.get(`${pre}Shoulder` as BoneName);
       const restSh = this.restPos.get(`${pre}Arm` as BoneName)!;
       const restEl = this.restPos.get(`${pre}ForeArm` as BoneName)!;
@@ -2095,6 +2127,11 @@ export class AnimalRig {
       const foreName = `${pre}ForeArm` as BoneName;
       this.pose.set(armName, this.pose.get(armName)!.Lerp(up.Inverse().mul(upperRot), w));
       this.pose.set(foreName, this.pose.get(foreName)!.Lerp(upperRot.Inverse().mul(lowerRot), w));
+      if (own && !dead) {
+        // Palms turn in to the weapon and the fingers close on it.
+        const handName = `${pre}Hand` as BoneName;
+        this.pose.set(handName, this.pose.get(handName)!.Lerp(rx(pre === 'Right' ? 1 : 1.2), w));
+      }
     }
 
     // Keep the weapon in the right hand, wherever the arms are now.

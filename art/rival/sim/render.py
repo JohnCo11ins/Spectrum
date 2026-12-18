@@ -21,7 +21,7 @@ fl = bpy.data.meshes.new('floor'); fl.from_pydata([(-3, -3, 0), (3, -3, 0), (3, 
 fm = bpy.data.materials.new('f'); fm.use_nodes = True; fm.node_tree.nodes['Principled BSDF'].inputs[0].default_value = (.35, .42, .3, 1); fl.materials.append(fm)
 sun = bpy.data.lights.new('s', 'SUN'); sun.energy = 3.5; so = bpy.data.objects.new('s', sun); so.rotation_euler = (.8, .2, -.5); sc.collection.objects.link(so)
 w = sc.world or bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (.75, .8, .9, 1); w.node_tree.nodes['Background'].inputs[1].default_value = .9
-cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = 2.5
+cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = float(os.environ.get('ZOOM', 2.5))
 eng = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]; sc.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in eng else 'BLENDER_EEVEE'
 S = 420; sc.render.resolution_x = S; sc.render.resolution_y = S; sc.render.image_settings.file_format = 'PNG'
 if os.environ.get('WHO'):  # colour each face by the bone that moves it most
@@ -46,8 +46,8 @@ for i, p in enumerate(poses):
         arm.pose.bones[b.name].matrix_basis = R.inverted() @ (D.inverted() @ M[b.name])
     B = Cen @ mat(p['body']) @ Cen.inverted(); arm.matrix_world = B @ base
     if p.get('weapon'): gun.matrix_world = B @ Cen @ mat(p['weapon'])
-    for j, (ang, z) in enumerate(((-28, .25), (150, .25))):
-        a = math.radians(ang); t = Vector((c.x, 0, .93)); cam.location = t + Vector((math.sin(a) * 6, -math.cos(a) * 6, 1.1)); cam.rotation_euler = (t - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    for j, (ang, z) in enumerate(((-28, .25), (float(os.environ.get('ANG', 150)), .25))):
+        a = math.radians(ang); t = Vector((c.x, 0, .93)) if not os.environ.get('ZOOM') else Vector((c.x, -.35, 1.45)); cam.location = t + Vector((math.sin(a) * 6, -math.cos(a) * 6, 1.1)); cam.rotation_euler = (t - cam.location).to_track_quat('-Z', 'Y').to_euler()
         sc.render.filepath = f'{W}/sim/{i:02d}_{j}.png'; bpy.ops.render.render(write_still=True)
 import numpy as np
 def load(f): im = bpy.data.images.load(f); a = np.array(im.pixels[:], dtype=np.float32).reshape(S, S, 4); bpy.data.images.remove(im); return a
