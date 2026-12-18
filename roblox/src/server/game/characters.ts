@@ -263,15 +263,14 @@ const MESH_IDS: Record<AnimalId, string> = {
   Chicken: 'rbxassetid://123145905486031',
   Pig: 'rbxassetid://90218245673215',
   Cow: 'rbxassetid://131304702436971',
-  // Filled in once her model is uploaded through Studio's importer.
-  Violet: '',
+  Violet: 'rbxassetid://94354750086996',
 };
 
 /**
  * Violet's face masks (Face_laugh, Face_surprised, Face_smirk): one mesh, three textures on the
  * SurfaceAppearances in the template. Loaded the same way as the bodies.
  */
-const FACE_MESH_ID: Partial<Record<AnimalId, string>> = { Violet: '' };
+const FACE_MESH_ID: Partial<Record<AnimalId, string>> = { Violet: 'rbxassetid://114596223041875' };
 
 /**
  * Each animal's hit box (width, height, depth in studs), fitted to the visible body rather than
