@@ -263,7 +263,7 @@ const MESH_IDS: Record<AnimalId, string> = {
   Chicken: 'rbxassetid://123145905486031',
   Pig: 'rbxassetid://90218245673215',
   Cow: 'rbxassetid://131304702436971',
-  Violet: 'rbxassetid://94354750086996',
+  Violet: 'rbxassetid://76137633866185',
 };
 
 /**
