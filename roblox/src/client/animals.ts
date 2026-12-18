@@ -19,6 +19,7 @@ import { Splats } from './splats';
 import { weaponStatus } from './weapons';
 import { sideColor } from './ui/style';
 import { perf } from './perf';
+import { hiddenFromMe } from './vanish';
 import { eachFighter, playerById, playerFromCharacter } from 'shared/roster';
 
 /**
@@ -240,7 +241,7 @@ class Tracked {
         const fwd = this.root.CFrame.LookVector;
         let best = LOOK_RANGE;
         for (const [, t] of tracked) {
-          if (t === this || !t.alive()) continue;
+          if (t === this || !t.alive() || hiddenFromMe(t.character)) continue;
           const off = t.root.Position.sub(at);
           const d = off.Magnitude;
           if (d < best && d > 1 && off.Unit.Dot(fwd) > -0.2) {
@@ -251,7 +252,7 @@ class Tracked {
       }
     }
     const t = this.lookTarget;
-    if (!t || !t.alive()) return undefined;
+    if (!t || !t.alive() || hiddenFromMe(t.character)) return undefined;
     return t.root.Position.sub(this.root.Position);
   }
 
@@ -353,9 +354,11 @@ class Tracked {
     }
     this.gear?.step(frameDt, this.root.AssemblyLinearVelocity.Magnitude);
     const dead = this.humanoid.Health <= 0;
+    // Vanished from this screen: no trail, jet flame, dust or footsteps to give her away.
+    const hidden = hiddenFromMe(this.character);
     this.splats.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dist < 120);
     this.wear.step(frameDt);
-    this.trails.step(frameDt, move === Move.Jet && !dead, move === Move.Slide && !dead, dist < 150);
+    this.trails.step(frameDt, move === Move.Jet && !dead && !hidden, move === Move.Slide && !dead && !hidden, dist < 150);
     if (this.eyes) {
       const snapped = this.rig.takeSnap();
       if (detailed) {
@@ -364,8 +367,8 @@ class Tracked {
         this.eyes.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dead, move === Move.Jet);
       } else this.eyes.hide();
     }
-    this.jet?.step(frameDt, move === Move.Jet && !dead, this.root.AssemblyLinearVelocity, this.local_ ? moveStatus.energy / math.max(1, moveStatus.maxEnergy) : undefined);
-    this.moveFx.step(frameDt, this.root.AssemblyLinearVelocity, move, ground, dist, this.rig.stride(), dead);
+    this.jet?.step(frameDt, move === Move.Jet && !dead && !hidden, this.root.AssemblyLinearVelocity, this.local_ ? moveStatus.energy / math.max(1, moveStatus.maxEnergy) : undefined);
+    this.moveFx.step(frameDt, this.root.AssemblyLinearVelocity, move, ground, hidden ? 1e5 : dist, this.rig.stride(), dead);
   }
 
   destroy(): void {

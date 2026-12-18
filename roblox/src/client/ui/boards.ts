@@ -5,6 +5,7 @@ import type { AnimalId } from 'shared/animals';
 import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround } from './icons';
+import { jobBadge, trimOf } from './herocard';
 import { medallion } from './portrait';
 import { C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sideColor, sign, slideIn, stroke, sunburst, matchColor, title, tween, LAYER } from './style';
 import { scrollArea, tooltip } from './kit';
@@ -238,6 +239,9 @@ export class Scoreboard {
         if (p.GetAttribute('AI') === true) title(pic, { Text: 'AI', Size: UDim2.fromScale(1, 1), TextColor3: C.hay, TextStrokeTransparency: 1, TextSize: 14, TextScaled: false });
         const icon = animalIcon(animalOf(p), 32, row, C.dark);
         icon.Position = UDim2.fromOffset(50, 4);
+        // Their job, rimmed in the trim they have earned with that hero.
+        const job = jobBadge(animalOf(p), 17, row, trimOf(p, animalOf(p)) ?? C.hay);
+        job.Position = UDim2.fromOffset(70, 2);
         // Knocked out: a red cross on their animal, not a word squeezed by the numbers (UI audit D31).
         const down = make('Frame', { Name: 'Down', BackgroundColor3: C.bad, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(78, 30), Size: UDim2.fromOffset(16, 16), ZIndex: 6 }, row);
         corner(down, 8);

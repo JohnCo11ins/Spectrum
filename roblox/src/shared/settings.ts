@@ -39,11 +39,12 @@ export type CrossShape = 'standard' | 'dot' | 'plus';
 export const CROSS_SHAPES: CrossShape[] = ['standard', 'dot', 'plus'];
 
 /** Things a key can be bound to. Weapon slots stay on 1 and 2. */
-export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat' | 'melee' | 'map';
-export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'melee', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat', 'map'];
+export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat' | 'melee' | 'map' | 'ability';
+export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'ability', 'reload', 'cycle', 'melee', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat', 'map'];
 export const BIND_NAMES: Record<BindAction, string> = {
   jet: 'Jetpack (jumps too)',
   slide: 'Slide (crouch when still)',
+  ability: "Your hero's ability",
   reload: 'Reload',
   cycle: 'Swap weapon (to the last one)',
   melee: 'Bonk (close-range hit)',
@@ -63,6 +64,7 @@ export const BIND_NAMES: Record<BindAction, string> = {
 export const DEFAULT_KEYS: Record<BindAction, string> = {
   jet: 'Space',
   slide: 'LeftShift',
+  ability: 'E',
   reload: 'R',
   cycle: 'Q',
   melee: 'F',
@@ -79,15 +81,18 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
   map: 'M',
 };
 /**
- * Default controller buttons, by Enum.KeyCode name (launch phase 3, item 86). Settings has the
- * right bumper; Locker and Photo can be given a button (UX audit C5). Aiming is the left
+ * Default controller buttons, by Enum.KeyCode name (launch phase 3, item 86). The
+ * hero's ability has the right bumper, so Settings moved to the D-pad; quick chat, Locker and Photo
+ * can be given a button (UX audit C5). It comes before settings here, so that a save with Settings
+ * still on the bumper gives it up. Aiming is the left
  * trigger, as in most shooters, so slide moved to the left bumper (C4). The bonk took the left
  * stick's click, where most shooters keep it near to hand; swapping shoulders can be given a button.
  */
-export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'melee', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'settings', 'locker', 'photo', 'map'];
+export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'melee', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'ability', 'settings', 'locker', 'photo', 'map'];
 export const DEFAULT_PAD: Record<string, string> = {
   jet: 'ButtonA',
   slide: 'ButtonL1',
+  ability: 'ButtonR1',
   reload: 'ButtonX',
   cycle: 'ButtonY',
   view: 'ButtonR3',
@@ -96,8 +101,8 @@ export const DEFAULT_PAD: Record<string, string> = {
   hero: 'DPadUp',
   emote: 'DPadDown',
   ping: 'DPadLeft',
-  chat: 'DPadRight',
-  settings: 'ButtonR1',
+  chat: '',
+  settings: 'DPadRight',
   locker: '',
   photo: '',
   map: '',
@@ -106,7 +111,7 @@ export const DEFAULT_PAD: Record<string, string> = {
 export const PAD_BUTTONS = ['ButtonA', 'ButtonX', 'ButtonY', 'ButtonL1', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
 
 /** Touch buttons a player can move and resize (launch phase 3, item 99). */
-export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero', 'aim', 'melee'] as const;
+export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero', 'aim', 'melee', 'ability'] as const;
 export type TouchButton = (typeof TOUCH_BUTTONS)[number];
 /** A moved touch button: its centre as a share of the screen, and its size against the default. */
 export interface TouchPlace {
@@ -116,7 +121,7 @@ export interface TouchPlace {
 }
 
 /** Keys a newly added action takes when its default is already bound by the player. */
-const SPARE_KEYS = ['E', 'G', 'N', 'M', 'J', 'U', 'Y', 'I', 'O', 'T', 'F'];
+const SPARE_KEYS = ['G', 'N', 'M', 'J', 'U', 'Y', 'I', 'O', 'T', 'F'];
 
 /** Keys that can't be bound: the game, Roblox and the weapon slots use them. */
 export const RESERVED_KEYS = ['Escape', 'Tab', 'One', 'Two', 'Three', 'W', 'A', 'S', 'D', 'Slash', 'Backquote', 'F9', 'F11', 'Unknown'];
@@ -353,11 +358,14 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   if (typeIs(r.keys, 'table')) {
     const keys = r.keys as Record<string, unknown>;
     const used = new Set<string>();
+    // What the player chose: an action added since never takes one of these.
+    const chosen = new Set<string>();
+    for (const a of BIND_ACTIONS) if (typeIs(keys[a], 'string')) chosen.add(keys[a] as string);
     for (const a of BIND_ACTIONS) {
       const k = keys[a];
       // A valid key name, not reserved, and not already taken by another action.
       if (typeIs(k, 'string') && k.size() > 0 && k.size() < 24 && !RESERVED_KEYS.includes(k) && !used.has(k)) out.keys[a] = k;
-      else if (k === undefined && used.has(out.keys[a])) out.keys[a] = SPARE_KEYS.find((x) => !used.has(x)) ?? out.keys[a];
+      else if (k === undefined && (used.has(out.keys[a]) || chosen.has(out.keys[a]))) out.keys[a] = SPARE_KEYS.find((x) => !used.has(x) && !chosen.has(x)) ?? out.keys[a];
       used.add(out.keys[a]);
     }
     // Two actions left on the same key (a bad save): put both back to their defaults.
@@ -392,7 +400,7 @@ export function splitJet(keys: Record<BindAction, string>, apart: boolean): Reco
   if (keys.jet !== DEFAULT_KEYS.jet) return keys;
   const used = new Set<string>();
   for (const a of BIND_ACTIONS) used.add(keys[a]);
-  return { ...keys, jet: SPARE_KEYS.find((k) => !used.has(k)) ?? 'E' };
+  return { ...keys, jet: SPARE_KEYS.find((k) => !used.has(k)) ?? 'G' };
 }
 
 /** Put `action` on controller `button`; an action already there swaps to `action`'s old button. */

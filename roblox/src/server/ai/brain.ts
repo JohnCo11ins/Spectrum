@@ -12,6 +12,8 @@ import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { EMOTES } from 'shared/emotes';
 import { slotAttr } from 'shared/cosmetics';
 import type { Combat } from '../game/combat';
+import { ABILITIES, DOORS, RUSH_SPEED, CARRY_SHARE, DOOR_WALK, VANISH_UNTIL, dashEnd, dashVelocity, vanished } from 'shared/abilities';
+import { inRushMud } from 'shared/patches';
 import { animalOf } from '../game/characters';
 import type { ZoneCircle, ZoneStage } from 'shared/zone';
 
@@ -43,6 +45,8 @@ interface SkillDef {
   aimSlow: number;
   /** Chance per look-around of a jet hop to dodge. */
   dodge: number;
+  /** Chance per look-around of using its ability when the moment suits it. */
+  ability: number;
   /** Chance after each shot of a short pause (lets the aim settle, like a person). */
   pause: number;
   /** Farthest it opens fire, studs (the weapon's own reach may be shorter). */
@@ -52,9 +56,9 @@ interface SkillDef {
 export const SKILLS: Record<Skill, SkillDef> = {
   // Slower to react, wider of the mark and less far-sighted than it was (launch phase 5, item 66):
   // new players on Easy should win most fights.
-  easy: { reaction: 1.15, aimError: 14, lead: 0.15, sight: 130, track: 2, strafe: 0.3, aimSlow: 0.5, dodge: 0, pause: 0.6, reach: 55 },
-  normal: { reaction: 0.55, aimError: 6, lead: 0.6, sight: 170, track: 4.5, strafe: 0.7, aimSlow: 0.7, dodge: 0.06, pause: 0.3, reach: 100 },
-  hard: { reaction: 0.3, aimError: 3, lead: 0.9, sight: 330, track: 8, strafe: 1, aimSlow: 0.85, dodge: 0.18, pause: 0.12, reach: 180 },
+  easy: { reaction: 1.15, aimError: 14, lead: 0.15, sight: 130, track: 2, strafe: 0.3, aimSlow: 0.5, dodge: 0, ability: 0.08, pause: 0.6, reach: 55 },
+  normal: { reaction: 0.55, aimError: 6, lead: 0.6, sight: 170, track: 4.5, strafe: 0.7, aimSlow: 0.7, dodge: 0.06, ability: 0.4, pause: 0.3, reach: 100 },
+  hard: { reaction: 0.3, aimError: 3, lead: 0.9, sight: 330, track: 8, strafe: 1, aimSlow: 0.85, dodge: 0.18, ability: 0.75, pause: 0.12, reach: 180 },
 };
 
 /** The distances each weapon is good at, studs: [closest, farthest]. */
@@ -204,6 +208,7 @@ export class Brain {
   readonly hum: Humanoid;
   private readonly def: AnimalDef;
   private readonly params = new RaycastParams();
+  private readonly sight = new RaycastParams();
   private readonly align: AlignOrientation;
   /** Each animal is a little better or worse than the level (0.8 to 1.2). */
   private readonly knack = 0.8 + math.random() * 0.4;
@@ -292,6 +297,10 @@ export class Brain {
     this.heat = newJetHeat();
     this.params.FilterType = Enum.RaycastFilterType.Exclude;
     this.params.FilterDescendantsInstances = [model];
+    this.sight.FilterType = Enum.RaycastFilterType.Exclude;
+    // Doors hide people but stop nobody, so feet ignore them.
+    const doors = Workspace.FindFirstChild(DOORS);
+    if (doors) this.params.AddToFilter(doors);
     this.checkPos = this.root.Position;
     const now = os.clock();
     this.nextThink = now + math.random() * 0.3;
@@ -329,6 +338,7 @@ export class Brain {
     if (!this.alive()) return;
     this.setFree(true);
     this.freeFor = 0.4;
+    this.burst = undefined;
     this.root.AssemblyLinearVelocity = this.root.AssemblyLinearVelocity.add(v);
   }
 
@@ -364,6 +374,7 @@ export class Brain {
       return;
     }
     this.move(dt, now, live);
+    this.stepBurst(now);
     if (live) this.shoot(dt, now);
   }
 
@@ -405,7 +416,9 @@ export class Brain {
 
   private canSee(f: Fighter, at: Vector3): boolean {
     const from = this.eye();
-    const hit = Workspace.Raycast(from, at.sub(from), this.params);
+    // Its own side's doors are no wall to it; the other side's are.
+    this.sight.FilterDescendantsInstances = [this.model, ...this.world.combat.doors.openTo(this.ai)];
+    const hit = Workspace.Raycast(from, at.sub(from), this.sight);
     if (!hit) return true;
     return fighterFromPart(hit.Instance) === f;
   }
@@ -425,6 +438,8 @@ export class Brain {
     for (const f of this.world.others()) {
       if (f === this.ai || !aliveOf(f)) continue;
       if (!this.world.canHurt(this.ai, f)) continue;
+      // Vanished: out of sight, out of mind, however close.
+      if (vanished(Workspace.GetServerTimeNow(), f.Character?.GetAttribute(VANISH_UNTIL))) continue;
       const r = rootOf(f);
       if (!r) continue;
       const d = r.Position.sub(me).Magnitude;
@@ -501,6 +516,7 @@ export class Brain {
     }
 
     this.pickWeapon();
+    this.tryAbility(now, typeIs(attackedAt, 'number') && os.clock() - attackedAt < 1);
     // A quick jet hop now and then mid-fight, harder to hit.
     if (this.target && !this.healing && math.random() < sk.dodge && this.energy > this.def.jetEnergy * 0.5) this.jetHold = 0.35;
   }
@@ -945,12 +961,73 @@ export class Brain {
 
   // ---- moving ----------------------------------------------------------------------------
 
+  // ---- abilities -------------------------------------------------------------------------
+
+  /** A dash or a rush under way: its velocity, held until it ends. */
+  private burst?: { v: Vector3; until: number; ground: boolean };
+
+  /** Use the hero's ability when the moment suits it, as often as the skill level would think of it. */
+  private tryAbility(now: number, hitLately: boolean): void {
+    const abilities = this.world.combat.abilities;
+    if (math.random() >= this.skill().ability || !abilities.ready(this.ai)) return;
+    const me = this.root.Position;
+    const to = this.target && this.lastSeen && !this.healing ? flat(this.lastSeen.sub(me)) : undefined;
+    const d = to ? to.Magnitude : math.huge;
+    const seen = now - this.seenAt < 0.6;
+    const hp = this.hum.Health / math.max(this.hum.MaxHealth, 1);
+    const carry = this.ai.GetAttribute(CARRYING_ATTR) === true ? CARRY_SHARE : 1;
+    const id = ABILITIES[animalOf(this.ai)].id;
+    if (id === 'flapDash') {
+      // Aside when shot at in a fight; onward with the egg.
+      const onward = this.carrying && this.goal ? flat(this.goal.sub(me)) : undefined;
+      const way = onward && onward.Magnitude > 30 ? onward.Unit : to && hitLately && d > 4 && d < 90 ? to.Unit.Cross(UP).mul(this.strafeSign) : undefined;
+      if (!way || Workspace.Raycast(me, way.mul(16), this.params) || !abilities.use(this.ai, way)) return;
+      const [x, y, z] = dashVelocity(way.X, 0, way.Z, this.grounded(), carry);
+      this.burst = { v: new Vector3(x, y, z), until: now + ABILITIES.Chicken.seconds, ground: false };
+    } else if (id === 'mudRush') {
+      if (!to || !seen || d < 9 || d > 42 || !this.grounded() || math.abs(this.lastSeen!.Y - me.Y) > 6) return;
+      if (!abilities.use(this.ai, to.Unit)) return;
+      this.burst = { v: to.Unit.mul(RUSH_SPEED * carry), until: now + ABILITIES.Pig.seconds * carry, ground: true };
+    } else if (id === 'barnDoor') {
+      if (to && seen && hitLately && d > 14 && hp < 0.85) abilities.use(this.ai);
+    } else if (id === 'vanish') {
+      if (to && seen && d < 70 && (hitLately || hp < 0.6)) abilities.use(this.ai);
+    } else if (to && seen && (this.world.combat.arsenal(this.ai)?.mag.get(this.weapon) ?? 9) <= 1) abilities.use(this.ai, undefined, this.weapon);
+  }
+
+  /** One frame of a dash or a rush. */
+  private stepBurst(now: number): void {
+    const b = this.burst;
+    if (!b) return;
+    this.setFree(true);
+    this.freeFor = math.max(this.freeFor, 0.1);
+    const v = this.root.AssemblyLinearVelocity;
+    if (now < b.until) {
+      // A rush follows the ground down; a dash goes where it points.
+      this.root.AssemblyLinearVelocity = new Vector3(b.v.X, b.ground ? math.min(v.Y, 8) : b.v.Y, b.v.Z);
+      return;
+    }
+    this.root.AssemblyLinearVelocity = new Vector3(dashEnd(b.v.X), v.Y, dashEnd(b.v.Z));
+    this.burst = undefined;
+  }
+
   private setFree(on: boolean): void {
     if (this.free === on) return;
     this.free = on;
     this.hum.PlatformStand = on;
     this.align.Responsiveness = on ? 40 : WALK_TURN;
     if (!on) this.hum.ChangeState(Enum.HumanoidStateType.GettingUp);
+  }
+
+  /** On the other side's Mud Rush mud, checked a few times a second. */
+  private mudAt = 0;
+  private inMud = false;
+  private muddy(now: number): boolean {
+    if (now >= this.mudAt) {
+      this.mudAt = now + 0.2;
+      this.inMud = inRushMud(this.root.Position, this.ai.UserId, this.ai.GetAttribute('Team'));
+    }
+    return this.inMud;
   }
 
   private grounded(): boolean {
@@ -1168,8 +1245,8 @@ export class Brain {
     // Like a player, an animal slows down to aim while it fights (harder on Hard).
     const aiming = fighting && !this.healing && !this.urgent ? this.skill().aimSlow : 1;
     const carrier = this.ai.GetAttribute(CARRYING_ATTR) === true ? CARRIER_SPEED : 1;
-    this.hum.WalkSpeed = this.def.walkSpeed * aiming * carrier * (this.hum.FloorMaterial === Enum.Material.Mud ? 0.6 : 1);
-    const move = this.thrusting ? 1 : grounded ? 0 : 3;
+    this.hum.WalkSpeed = this.def.walkSpeed * aiming * carrier * (this.hum.FloorMaterial === Enum.Material.Mud || this.muddy(now) ? 0.6 : 1) * (this.world.combat.doors.holding(this.ai) ? DOOR_WALK : 1);
+    const move = this.thrusting ? 1 : this.burst?.ground ? 2 : grounded ? 0 : 3;
     if (this.model.GetAttribute('Move') !== move) this.model.SetAttribute('Move', move);
   }
 
@@ -1227,6 +1304,8 @@ export class Brain {
     }
 
     if (!seen || !r || outOfReach) return;
+    // Behind its own door, unless they are right on top of it: shooting would put the door away.
+    if (this.world.combat.doors.holding(this.ai) && r.Position.sub(origin).Magnitude > 12) return;
     if (now - this.targetSince < sk.reaction / this.k()) return;
     if (now < this.pauseUntil) return;
     // Right on top of them: a bonk now and then, as a person would, and the only answer up close

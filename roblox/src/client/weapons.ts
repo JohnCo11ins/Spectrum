@@ -15,6 +15,8 @@ import { boardStatus } from './ui/menus';
 import { SHAKE } from 'shared/camerafeel';
 import { Loop, play, type CueName } from './sound';
 import { playerById, playerFromCharacter } from 'shared/roster';
+import { QUICK_SHARE } from 'shared/abilities';
+import { hiddenFromMe, isVanished, openDoors } from './vanish';
 import { track } from './fxstats';
 
 /** Each weapon's shot, and the burst of the ones that explode. */
@@ -191,12 +193,21 @@ function flightParams(ignore?: Instance): RaycastParams {
   const skip: Instance[] = [];
   if (ignore) skip.push(ignore);
   if (cam) skip.push(cam);
+  for (const d of openDoors(ignore)) skip.push(d);
   params.FilterDescendantsInstances = skip;
   return params;
 }
 
 const visuals: Visual[] = [];
 let nextFire = 0;
+/** Quick Draw: until when the next shot halves the wait after it. */
+let quickUntil = 0;
+/** Flint's Quick Draw on this screen, the moment it's pressed: `id` full, any reload over. The server does the same. */
+export function quickDraw(id: WeaponId, seconds: number): void {
+  weaponStatus.reloading.set(id, false);
+  weaponStatus.ammo.set(id, WEAPONS[id].magazine);
+  quickUntil = os.clock() + seconds;
+}
 let triggerHeld = false;
 
 /** For the touch fire button: hold the trigger down or let go. */
@@ -235,7 +246,7 @@ function sawHit(model: Model, def: WeaponDef): void {
   if (def.directDamage <= 0) return;
   const who = playerFromCharacter(model);
   const hum = model.FindFirstChildOfClass('Humanoid');
-  if (who && hum && hum.Health > 0 && hostile(who.UserId)) weaponStatus.onSeen?.();
+  if (who && hum && hum.Health > 0 && !hiddenFromMe(model) && hostile(who.UserId)) weaponStatus.onSeen?.();
 }
 
 /** A quick bonk with whatever is in hand (2.16): the server finds who it lands on. */
@@ -370,7 +381,7 @@ export function aimRay(): { origin: Vector3; dir: Vector3 } | undefined {
   if (!cam || !character || !root) return undefined;
   // What's under the crosshair, ignoring our own animal.
   const params = new RaycastParams();
-  params.FilterDescendantsInstances = [character];
+  params.FilterDescendantsInstances = [character, ...openDoors(character)];
   params.FilterType = Enum.RaycastFilterType.Exclude;
   const camRay = Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(2000), params);
   const target = camRay
@@ -394,7 +405,7 @@ function shootLocal(def: WeaponDef): void {
       fireSound(player, def.id);
     }
   } else {
-    const skip: Instance[] = player.Character ? [player.Character] : [];
+    const skip: Instance[] = player.Character ? [player.Character, ...openDoors(player.Character)] : [];
     const stops: Vector3[] = [];
     for (let i = 0; i < (def.pellets ?? 1); i++) {
       const tr = traceLine(aim.origin, spreadDir(aim.dir, def.spread), def, skip);
@@ -432,7 +443,8 @@ function tryFire(fresh = false): boolean {
   }
   const aim = aimRay();
   if (!aim) return false;
-  nextFire = now + def.fireInterval;
+  nextFire = now + def.fireInterval * (now < quickUntil ? QUICK_SHARE : 1);
+  quickUntil = 0;
   const shots = math.min(def.burst ?? 1, left);
   weaponStatus.ammo.set(id, left - shots);
   // A beep as the magazine runs low (UX audit M7), and a reload by itself once it's empty (M6).
@@ -504,7 +516,12 @@ function readArmed(): void {
 
 /** One step of a shot's flight; true once it has landed or run out of time. */
 function flight(v: Visual, dt: number): boolean {
-  const chase = v.target?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  const lost = v.target !== undefined && isVanished(v.target.Character);
+  if (lost && v.unlock && v.target !== player) {
+    v.unlock();
+    v.unlock = undefined;
+  }
+  const chase = lost ? undefined : (v.target?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined);
   const hit = flyStep(v, v.def, dt, v.params, chase?.Position);
   let stop = v.t >= v.def.lifetime;
   if (hit) {

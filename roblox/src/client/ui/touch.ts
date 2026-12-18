@@ -7,6 +7,7 @@ import { assistTarget } from '../camera';
 import { changeSettings, onSettings, playerSettings, touchEditor } from '../settings';
 import { setTrigger, weaponStatus } from '../weapons';
 import { moveStatus } from '../controller';
+import { abilityState } from '../abilities';
 import { C, button, corner, isPhone, make, screen, stroke, title, LAYER } from './style';
 import { confirm } from './kit';
 import { drawIcon, type DrawnIcon } from './draw';
@@ -49,13 +50,15 @@ const SPECS: Spec[] = [
   { id: 'aim', label: 'AIM', size: 74, color: C.wood, at: pad(70, 95) },
   // A quick hit up close (AAA audit 2.16), above RELOAD and clear of JET.
   { id: 'melee', label: 'BONK', size: 60, color: C.wood, at: pad(158, 72), action: 'melee' },
+  // The hero's ability, beside AIM and SWAP; the icon is the hero's own.
+  { id: 'ability', label: 'ABILITY', size: 64, color: C.secondary, at: pad(30, 164), action: 'ability' },
   // Top left, beside CHAT and PING: at the top right they covered the knockout feed (UI audit D24).
   { id: 'view', label: 'VIEW', size: 54, color: C.wood, at: new UDim2(0, 212, 0, 80), action: 'view' },
   { id: 'hero', label: 'HERO', size: 54, color: C.wood, at: new UDim2(0, 272, 0, 80), action: 'hero' },
 ];
 
 const ICONS: Record<TouchButton, DrawnIcon> = {
-  fire: 'crosshair', jet: 'jet', slide: 'slide', reload: 'reload', cycle: 'swap', view: 'eye', hero: 'hero', aim: 'eye', melee: 'star',
+  fire: 'crosshair', jet: 'jet', slide: 'slide', reload: 'reload', cycle: 'swap', view: 'eye', hero: 'hero', aim: 'eye', melee: 'star', ability: 'star',
 };
 
 function roundButton(parent: Instance, spec: Spec): ImageButton {
@@ -168,10 +171,27 @@ export function startTouch(): void {
   const [, fuelFill] = under(buttons.get('jet')!, C.hay);
   const [reloadTrack, reloadFill] = under(buttons.get('reload')!, C.hay);
   let reloadFrom = 0;
+  // The ability button: the hero's own picture, and a count while it comes back.
+  const abilityBtn = buttons.get('ability')!;
+  const wait = title(abilityBtn, { Name: 'Wait', AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.44), Size: UDim2.fromScale(0.8, 0.5), ZIndex: abilityBtn.ZIndex + 3, Visible: false });
+  const [, abilityFill] = under(abilityBtn, C.hay);
+  let abilityIcon: string | undefined;
   RunService.RenderStepped.Connect(() => {
     const k = math.clamp(moveStatus.energy / math.max(moveStatus.maxEnergy, 0.001), 0, 1);
     fuelFill.Size = UDim2.fromScale(k, 1);
     fuelFill.BackgroundColor3 = moveStatus.overheated ? C.bad : k < 0.35 ? C.warn : C.hay;
+    const ab = abilityState();
+    if (ab.def.id !== abilityIcon) {
+      abilityIcon = ab.def.id;
+      abilityBtn.FindFirstChild('Icon')?.Destroy();
+      drawIcon(abilityBtn, ab.def.id, 30, C.light, C.secondary).Position = UDim2.fromScale(0.5, 0.42);
+    }
+    const ready = ab.share >= 1;
+    abilityFill.Size = UDim2.fromScale(ab.share, 1);
+    wait.Visible = !ready;
+    if (!ready) wait.Text = `${math.ceil(ab.left)}`;
+    (abilityBtn.FindFirstChild('Icon') as Frame).Visible = ready;
+    abilityBtn.BackgroundColor3 = ab.active ? C.hayDark : ready ? C.secondary : C.dark;
     const reloading = weaponStatus.reloading.get(weaponStatus.current) === true;
     if (reloading && reloadFrom === 0) reloadFrom = os.clock();
     if (!reloading) reloadFrom = 0;

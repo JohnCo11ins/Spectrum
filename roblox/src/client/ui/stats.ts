@@ -1,7 +1,9 @@
 import { favourite, type ProfileView } from 'shared/cosmetics';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { WEAPONS, WEAPON_IDS, type WeaponId } from 'shared/weapons';
-import { C, TYPE, body, corner, make, title } from './style';
+import { heroLevel, heroPoints, newHeroRecord, trimAt } from 'shared/heroes';
+import { TRIM_COLORS } from './herocard';
+import { C, TYPE, body, corner, make, stroke, title } from './style';
 import { emptyState } from './kit';
 import { glyphIcon, weaponCard, type GlyphId } from './icons';
 import { heroPortrait } from './portrait';
@@ -54,7 +56,12 @@ export function statsTab(parent: Frame, v: ProfileView): void {
     corner(row, 12);
     const disc = heroPortrait(id, 44, row, undefined, true).frame;
     disc.Position = UDim2.fromOffset(8, 6);
-    body(row, { Text: ANIMALS[id].displayName.upper(), TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(160, 24), Position: UDim2.fromOffset(62, 16), TextColor3: C.light });
+    body(row, { Text: ANIMALS[id].displayName.upper(), TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(160, 22), Position: UDim2.fromOffset(62, 6), TextColor3: C.light });
+    // How far you have come with them (AAA audit 5.19).
+    const rec = v.profile.heroes[id] ?? newHeroRecord();
+    const lv = heroLevel(heroPoints(rec)).level;
+    stroke(row, TRIM_COLORS[trimAt(lv)], 2, trimAt(lv) === 'none' ? 1 : 0.2);
+    body(row, { Text: `Level ${lv}  ·  ${rec.wins} won  ·  ${rec.kos} KO`, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: TYPE.small, Size: UDim2.fromOffset(170, 18), Position: UDim2.fromOffset(62, 30), TextColor3: C.cream });
     const n = s.animals[id] ?? 0;
     title(row, { Text: `${n}`, TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(80, 28), Position: new UDim2(1, -92, 0, 14), TextColor3: n > 0 ? C.hay : C.muted });
   });

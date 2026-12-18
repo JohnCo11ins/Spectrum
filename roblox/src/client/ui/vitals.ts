@@ -14,7 +14,8 @@ import { healthBand, stepChunk } from 'shared/hud';
 import { C, DISPLAY, TYPE, corner, healthColor, make, popIn, stroke, title } from './style';
 import { drawIcon } from './draw';
 import { keyCap } from './kit';
-import { keyLabel } from '../binds';
+import { inputKind, keyLabel } from '../binds';
+import { abilityState } from '../abilities';
 
 /**
  * Bottom of the HUD (plan 9.04–9.06):
@@ -36,6 +37,9 @@ const GAUGE = 84;
 /** The weapon card. */
 const CARD_W = 210;
 const CARD_H = 88;
+/** The ability's socket, and the pieces of its ring. */
+const AB = 64;
+const AB_SEGMENTS = 22;
 
 /** What each weapon's pips look like: colour and shape. */
 type PipShape = 'egg' | 'round' | 'kernel' | 'long' | 'drop' | 'bale';
@@ -120,6 +124,18 @@ export class Vitals {
   private readonly reloadBar: Frame;
   private readonly hint: Frame;
   private lastAmmo = -1;
+
+  // The hero's ability, beside the ammo (AAA audit 5.7).
+  private readonly abSocket: Frame;
+  private readonly abSegs: Frame[] = [];
+  private readonly abScale: UIScale;
+  private readonly abRim: UIStroke;
+  private readonly abWait: TextLabel;
+  private readonly abKey: Frame;
+  private abIcon?: Frame;
+  private abFor?: string;
+  private abReady = true;
+  private abFlash = 0;
 
   // Speed gauge.
   private readonly speedo: CanvasGroup;
@@ -253,6 +269,24 @@ export class Vitals {
     this.slotRow = make('CanvasGroup', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, 4, 1, 4), Size: UDim2.fromOffset(CARD_W + 8, 42) }, this.ammoRoot);
     make('UIPadding', { PaddingRight: new UDim(0, 4) }, this.slotRow);
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6) }, this.slotRow);
+
+    // The ability: its picture in a dark socket, ringed by the time left until it's back, with its key beside it. Above the
+    // count, clear of the tip card in the middle.
+    this.abSocket = make('Frame', { Name: 'Ability', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, left - 16, 0, 2), Size: UDim2.fromOffset(AB, AB), BackgroundColor3: C.dark, BackgroundTransparency: 0.1, BorderSizePixel: 0 }, this.ammoRoot);
+    corner(this.abSocket, AB);
+    this.abRim = stroke(this.abSocket, C.cream, 2, 0.2);
+    this.abScale = make('UIScale', {}, this.abSocket);
+    for (let i = 0; i < AB_SEGMENTS; i++) {
+      const a = math.rad(90 - (360 * (i + 0.5)) / AB_SEGMENTS);
+      const seg = make('Frame', {
+        AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(AB / 2 + math.cos(a) * (AB / 2 - 5), AB / 2 - math.sin(a) * (AB / 2 - 5)), Size: UDim2.fromOffset(6, 7),
+        Rotation: 90 - math.deg(a), BackgroundColor3: C.hay, BorderSizePixel: 0, ZIndex: 3,
+      }, this.abSocket);
+      corner(seg, 2);
+      this.abSegs.push(seg);
+    }
+    this.abWait = title(this.abSocket, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(40, 30), ZIndex: 6, Visible: false });
+    this.abKey = keyCap(this.ammoRoot, { Name: 'AbilityKey', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, left - 24 - AB, 0, 2 - AB / 2) }, keyLabel('ability'));
 
     // Speed gauge, right of the health number: it fades and slides in when you go fast. A ring of
     // segments fills from sky blue through hay to red, the number big in the middle.
@@ -395,6 +429,7 @@ export class Vitals {
     this.jetGroup.GroupTransparency = rest(this.jetGroup.GroupTransparency, this.jetAt, ctx.dt);
 
     this.stepAmmo(ctx);
+    this.stepAbility(ctx);
     this.stepSpeed(ctx);
   }
 
@@ -469,6 +504,47 @@ export class Vitals {
       const k = this.hint.FindFirstChild('Key')?.FindFirstChildWhichIsA('TextLabel');
       if (k) k.Text = keyLabel('reload');
     }
+  }
+
+  private stepAbility(ctx: HudContext): void {
+    // On a phone the button under the thumb says all this itself (touch.ts).
+    const touch = inputKind() === 'touch';
+    this.abSocket.Visible = !touch;
+    this.abKey.Visible = !touch;
+    if (touch) return;
+    const ab = abilityState();
+    const ready = ab.share >= 1;
+    if (ab.def.id !== this.abFor) {
+      this.abFor = ab.def.id;
+      this.abIcon?.Destroy();
+      this.abIcon = drawIcon(this.abSocket, ab.def.id, 34, C.light, C.dark);
+      this.abReady = ready;
+    }
+    if (ready !== this.abReady) {
+      this.abReady = ready;
+      if (ready && ctx.alive) {
+        this.abFlash = 1;
+        this.abScale.Scale = 1.25;
+        play('abilityReady');
+      }
+    }
+    this.abFlash = math.max(0, this.abFlash - ctx.dt * 1.6);
+    this.abScale.Scale += (1 - this.abScale.Scale) * math.min(1, ctx.dt * 9);
+    // While it's going the ring runs down in gold; then it fills again as it comes back.
+    const lit = (ab.active ? ab.going : ab.share) * AB_SEGMENTS;
+    this.abSegs.forEach((s, i) => {
+      const on = math.clamp(lit - i, 0, 1);
+      s.BackgroundColor3 = ab.active || ready ? C.hay : C.cream;
+      s.BackgroundTransparency = on > 0 ? 1 - (0.3 + on * 0.7) : 0.85;
+    });
+    this.abRim.Color = C.cream.Lerp(C.hay, math.max(this.abFlash, ab.active ? 1 : 0));
+    this.abRim.Thickness = 2 + this.abFlash * 3;
+    this.abWait.Visible = !ready && !ab.active;
+    if (this.abWait.Visible) this.abWait.Text = `${math.ceil(ab.left)}`;
+    if (this.abIcon) this.abIcon.Visible = ready || ab.active;
+    const k = this.abKey.FindFirstChildWhichIsA('TextLabel');
+    const label = keyLabel('ability');
+    if (k && k.Text !== label) k.Text = label;
   }
 
   private stepSpeed(ctx: HudContext): void {

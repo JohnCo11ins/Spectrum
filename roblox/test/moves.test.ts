@@ -61,7 +61,7 @@ describe('finer movement (AAA audit phase 3)', () => {
     expect(cleanSettings({ shoulder: 'up', aimFov: 10, autoShoulder: 'x', courseBest: 0.5 })).toEqual({ ...DEFAULT_SETTINGS, aimFov: 40 });
     expect(cleanSettings({ shoulder: 'left', aimFov: 60.4, autoShoulder: true, courseBest: 31.337 })).toMatchObject({ shoulder: 'left', aimFov: 60, autoShoulder: true, courseBest: 31.34 });
     const apart = splitJet(DEFAULT_KEYS, true);
-    expect(apart.jet).toBe('E');
+    expect(apart.jet).toBe('G'); // E is the hero's ability
     expect(splitJet(apart, false)).toEqual(DEFAULT_KEYS);
   });
 

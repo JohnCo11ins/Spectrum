@@ -259,6 +259,7 @@ export function startKillCam(): void {
     const bits: string[] = [];
     if (isWeaponId(w)) bits.push(`with the ${WEAPONS[w].displayName}`);
     else if (w === 'Melee') bits.push('with a bonk');
+    else if (w === 'MudRush') bits.push('with a Mud Rush');
     if (typeIs(hp, 'number') && hp <= 0) bits.push('they went down too');
     return bits.join('  ·  ');
   };

@@ -20,6 +20,7 @@ import { freezeFrame, impulses, shake } from './camshake';
 import { inputGate, keyLabel, onAction } from './binds';
 import { toast } from './ui/kit';
 import { everyone } from 'shared/roster';
+import { hiddenFromMe } from './vanish';
 
 /**
  * The camera's feel (plan phase 8), layered on Roblox's own camera. Each frame Roblox places the
@@ -95,7 +96,7 @@ export function assistTarget(cam: CFrame, cone: number, range: number, ignore: I
     const c = p.Character;
     const hum = c?.FindFirstChildOfClass('Humanoid');
     const root = c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-    if (!c || !hum || hum.Health <= 0 || !root) continue;
+    if (!c || !hum || hum.Health <= 0 || !root || hiddenFromMe(c)) continue;
     const at = root.Position.add(new Vector3(0, 0.6, 0));
     const to = at.sub(cam.Position);
     const d = to.Magnitude;
@@ -119,7 +120,7 @@ function enemyNear(): boolean {
     if (p === player || (typeIs(team, 'number') && team >= 0 && p.GetAttribute('Team') === team)) continue;
     const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     const hum = p.Character?.FindFirstChildOfClass('Humanoid');
-    if (root && hum && hum.Health > 0 && root.Position.sub(me.Position).Magnitude < 90) return true;
+    if (root && hum && hum.Health > 0 && !hiddenFromMe(p.Character) && root.Position.sub(me.Position).Magnitude < 90) return true;
   }
   return false;
 }

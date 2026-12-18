@@ -36,6 +36,7 @@ import { startOutlines } from './outlines';
 import { startMusic } from './music';
 import { startSocial } from './social';
 import { startOps } from './ops';
+import { startAbilities } from './abilities';
 import { startRoster } from 'shared/roster';
 
 // Cluckstorm client.
@@ -81,6 +82,7 @@ startOutlines();
 startMusic();
 startSocial();
 startOps();
+startAbilities();
 
 // Windmill blades turn locally: smooth, and nothing to replicate. Each "Spin" model pivots on
 // its hub, whose X axis is the axle.

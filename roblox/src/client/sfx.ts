@@ -73,13 +73,13 @@ function combat(): void {
       if (attacker === me) play('hitShield');
       return;
     }
-    if (weapon === 'Melee' && typeIs(at, 'Vector3')) play('bonkHit', { at });
+    if ((weapon === 'Melee' || weapon === 'MudRush') && typeIs(at, 'Vector3')) play('bonkHit', { at });
     if (attacker === me && victim !== me) {
       if (ko === true) play('koConfirm');
       else {
         // The pitch climbs as they run out of health, so you can hear a fight nearly won.
         const up = hitPitch(typeIs(left, 'number') ? left : 1);
-        const family = weapon === 'Melee' ? 'heavy' : isWeaponId(weapon) ? hitFamily(WEAPONS[weapon]) : 'light';
+        const family = weapon === 'Melee' || weapon === 'MudRush' ? 'heavy' : isWeaponId(weapon) ? hitFamily(WEAPONS[weapon]) : 'light';
         if (family === 'heavy') play('hitHeavy', { pitch: 0.72 * up });
         else if (family === 'energy') play('hitEnergy', { pitch: 1.3 * up });
         else play('hitConfirm', { pitch: up });

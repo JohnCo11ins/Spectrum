@@ -11,7 +11,10 @@ import { corner, make } from './style';
 export type DrawnIcon =
   | 'gear' | 'camera' | 'check' | 'cross' | 'left' | 'right' | 'up' | 'down' | 'lock' | 'star'
   | 'crosshair' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero' | 'clock'
-  | 'sound' | 'book' | 'access';
+  | 'sound' | 'book' | 'access'
+  // The heroes' abilities and jobs (shared/abilities.ts, shared/heroes.ts): the same ids.
+  | 'flapDash' | 'mudRush' | 'barnDoor' | 'vanish' | 'quickDraw'
+  | 'flanker' | 'allRounder' | 'tank' | 'duelist';
 
 type Box = Frame;
 
@@ -194,6 +197,64 @@ export function drawIcon(parent: Instance, kind: DrawnIcon, size: number, color:
       line(box, 0.5, 0.4, 0.5, 0.58, w * 0.8, color);
       line(box, 0.5, 0.58, 0.38, 0.76, w * 0.8, color);
       line(box, 0.5, 0.58, 0.62, 0.76, w * 0.8, color);
+      break;
+    case 'flapDash':
+      // A wing, three feathers fanned back.
+      line(box, 0.84, 0.26, 0.2, 0.2, w * 1.2, color);
+      line(box, 0.82, 0.36, 0.28, 0.48, w * 1.2, color);
+      line(box, 0.8, 0.46, 0.44, 0.76, w * 1.2, color);
+      disc(box, 0.82, 0.34, 0.13, color);
+      break;
+    case 'mudRush':
+      // A round rump at speed over a puddle.
+      disc(box, 0.62, 0.44, 0.23, color);
+      line(box, 0.1, 0.32, 0.3, 0.32, w * 0.8, color);
+      line(box, 0.06, 0.52, 0.28, 0.52, w * 0.8, color);
+      rect(box, 0.5, 0.83, 0.86, 0.17, color, 0.5);
+      break;
+    case 'barnDoor':
+      rect(box, 0.5, 0.5, 0.76, 0.84, color, 0.08);
+      line(box, 0.24, 0.2, 0.76, 0.8, w * 0.75, cut);
+      line(box, 0.76, 0.2, 0.24, 0.8, w * 0.75, cut);
+      break;
+    case 'vanish':
+      // A cloud with nobody in it.
+      disc(box, 0.3, 0.6, 0.2, color);
+      disc(box, 0.52, 0.42, 0.25, color);
+      disc(box, 0.73, 0.6, 0.19, color);
+      rect(box, 0.51, 0.7, 0.5, 0.2, color, 0.5);
+      disc(box, 0.42, 0.5, 0.055, cut);
+      disc(box, 0.62, 0.5, 0.055, cut);
+      break;
+    case 'quickDraw':
+      // A bolt.
+      line(box, 0.62, 0.08, 0.3, 0.52, w * 1.15, color);
+      line(box, 0.3, 0.52, 0.7, 0.46, w * 1.15, color);
+      line(box, 0.7, 0.46, 0.38, 0.92, w * 1.15, color);
+      break;
+    case 'flanker':
+      // An arrow curling round.
+      line(box, 0.2, 0.84, 0.2, 0.42, w, color);
+      line(box, 0.2, 0.42, 0.42, 0.24, w, color);
+      line(box, 0.42, 0.24, 0.8, 0.24, w, color);
+      line(box, 0.8, 0.24, 0.62, 0.08, w, color);
+      line(box, 0.8, 0.24, 0.62, 0.42, w, color);
+      break;
+    case 'allRounder':
+      ring(box, 0.5, 0.5, 0.36, 0.1, color);
+      disc(box, 0.5, 0.5, 0.15, color);
+      break;
+    case 'tank':
+      // A shield.
+      rect(box, 0.5, 0.36, 0.7, 0.5, color, 0.12);
+      rect(box, 0.5, 0.56, 0.5, 0.5, color, 0.12, 45);
+      break;
+    case 'duelist':
+      // Two blades crossed.
+      line(box, 0.16, 0.14, 0.8, 0.82, w * 0.95, color);
+      line(box, 0.84, 0.14, 0.2, 0.82, w * 0.95, color);
+      line(box, 0.14, 0.64, 0.36, 0.86, w * 0.8, color);
+      line(box, 0.86, 0.64, 0.64, 0.86, w * 0.8, color);
       break;
   }
   return box;

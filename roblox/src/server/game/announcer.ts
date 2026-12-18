@@ -55,7 +55,7 @@ export class Announcer {
       first = this.first;
       this.first = false;
     }
-    const w: WeaponId | '' = isWeaponId(weapon) ? weapon : '';
+    const w = isWeaponId(weapon) || weapon === 'Melee' || weapon === 'MudRush' ? weapon : '';
     this.net.FireAllClients('ko', a, victim.UserId, w, first, streak, assists);
   }
 

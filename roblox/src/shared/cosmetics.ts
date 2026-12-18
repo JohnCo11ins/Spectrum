@@ -1,3 +1,5 @@
+import { SPOTLIGHT_XP, newHeroRecord, type HeroRecord } from './heroes';
+import { ANIMAL_IDS } from './animals';
 import { isTipId } from './onboarding';
 import type { Rng } from './rng';
 
@@ -270,7 +272,7 @@ export const VIP_XP = 0.1;
  * A match's XP. `finished` is false for a player who left early (item 19): they keep what they
  * earned so far, without the finishing bonus.
  */
-export function roundXp(r: { knockouts: number; score: number; won: boolean; seconds: number; finished?: boolean; firstWin?: boolean; vip?: boolean; friends?: boolean }): { total: number; parts: [string, number][] } {
+export function roundXp(r: { knockouts: number; score: number; won: boolean; seconds: number; finished?: boolean; firstWin?: boolean; vip?: boolean; friends?: boolean; spotlight?: boolean }): { total: number; parts: [string, number][] } {
   const parts: [string, number][] = [];
   parts.push(['Played', 60 + math.floor(math.min(r.seconds, 900) / 15) * 4]);
   if (r.knockouts > 0) parts.push(['Knockouts', math.min(r.knockouts, 40) * 15]);
@@ -278,6 +280,7 @@ export function roundXp(r: { knockouts: number; score: number; won: boolean; sec
   if (r.finished !== false) parts.push(['Finished', FINISH_XP]);
   if (r.won) parts.push(['Victory', 150]);
   if (r.won && r.firstWin) parts.push(['First win today', FIRST_WIN_XP]);
+  if (r.spotlight) parts.push(['Hero of the day', SPOTLIGHT_XP]);
   // Played with a friend (UX audit S18): a small bonus on the match, before VIP.
   if (r.friends) {
     let base = 0;
@@ -500,6 +503,10 @@ export interface Profile {
   reroll: string;
   /** Saved looks (UX audit P17): up to three, each "slot=id;slot=id". */
   outfits: string[];
+  /** How far you've come with each hero (AAA audit 5.19), by animal id. */
+  heroes: Record<string, HeroRecord>;
+  /** The last day the hero of the day's bonus was paid (5.20). */
+  spotlightDay: number;
 }
 
 export interface LifetimeStats {
@@ -558,6 +565,8 @@ export function newProfile(): Profile {
     rerollDay: 0,
     reroll: '',
     outfits: [],
+    heroes: {},
+    spotlightDay: 0,
   };
 }
 
@@ -608,6 +617,18 @@ export function cleanProfile(raw: unknown): Profile {
   if (typeIs(r.reroll, 'string') && r.reroll.size() <= 40) p.reroll = r.reroll;
   if (typeIs(r.outfits, 'table'))
     for (const o of r.outfits as unknown[]) if (p.outfits.size() < OUTFITS) p.outfits.push(typeIs(o, 'string') && o.size() <= 600 ? o : '');
+  if (typeIs(r.heroes, 'table')) {
+    const saved = r.heroes as unknown as Record<string, unknown>;
+    for (const id of ANIMAL_IDS) {
+      const h = saved[id];
+      if (!typeIs(h, 'table')) continue;
+      const n = cleanCounts(h);
+      p.heroes[id] = { time: n.time ?? 0, matches: n.matches ?? 0, wins: n.wins ?? 0, kos: n.kos ?? 0 };
+    }
+  }
+  // From before heroes had a record: the matches already played with each count.
+  else for (const id of ANIMAL_IDS) if ((p.stats.animals[id] ?? 0) > 0) p.heroes[id] = { ...newHeroRecord(), matches: p.stats.animals[id] };
+  if (typeIs(r.spotlightDay, 'number')) p.spotlightDay = math.floor(r.spotlightDay);
   return p;
 }
 

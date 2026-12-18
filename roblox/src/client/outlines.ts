@@ -1,6 +1,7 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { everyone } from 'shared/roster';
 import { sideColor } from './ui/style';
+import { hiddenFromMe } from './vanish';
 
 /**
  * Team outlines (launch phase 7, items 133 to 135). Every animal's body carries a thin outline
@@ -29,7 +30,7 @@ export function startOutlines(): void {
       const h = c?.FindFirstChildWhichIsA('Highlight', true);
       if (!c || !root || !h) continue;
       // Never your own animal: an outline round your own jetpack is just noise (playtest #29).
-      if (p === Players.LocalPlayer) {
+      if (p === Players.LocalPlayer || hiddenFromMe(c)) {
         h.Enabled = false;
         continue;
       }

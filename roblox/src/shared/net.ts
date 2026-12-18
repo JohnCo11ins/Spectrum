@@ -85,6 +85,7 @@ export const REMOTES = [
   'Slowed',
   'Scope',
   'Melee',
+  'Ability',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

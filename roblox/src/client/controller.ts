@@ -7,6 +7,8 @@ import {
   LAND_WINDOW, SLIDE_PUSH_GAP, canClimb, climbPath, crouches, jetBurst, landingSpeed, runScale, slideJump, slidePush,
 } from 'shared/moves';
 import { CARRIER_SPEED, CARRYING_ATTR } from 'shared/flag';
+import { ABILITIES, ABILITY_UNTIL, CARRY_SHARE, DOOR_WALK, MUD_WALK, RUSH_SPEED, dashEnd, dashVelocity } from 'shared/abilities';
+import { inRushMud } from 'shared/patches';
 import { actionDown, inputGate, onAction } from './binds';
 import { playerSettings } from './settings';
 import { impulses } from './camshake';
@@ -53,6 +55,9 @@ export const moveStatus: MoveStatus = {
 };
 
 const player = Players.LocalPlayer;
+
+/** The abilities that move you (client/abilities.ts presses them; the server has its own clock). */
+export const moveAbility: { dash?: () => void; rush?: () => void } = {};
 
 /** Friction while skidding on the ground in free movement without holding slide. */
 const SKID_FRICTION = 0.4;
@@ -121,7 +126,15 @@ class Controller {
   private climbAt = -math.huge;
   private leanT = 0;
 
+  /** Flap Dash: the speed held until it ends. Mud Rush: its heading, turned by looking. */
+  private dash?: { v: Vector3; until: number };
+  private rush?: { way: Vector3; speed: number; until: number };
+  private mudAt = 0;
+  private inMud = false;
+
   constructor() {
+    moveAbility.dash = () => this.startDash();
+    moveAbility.rush = () => this.startRush();
     player.CharacterAdded.Connect((c) => this.attach(c));
     if (player.Character) this.attach(player.Character);
     RunService.Stepped.Connect((_, dt) => this.step(dt));
@@ -148,6 +161,8 @@ class Controller {
       this.setFree(true);
       this.freeLock = 0.35;
       this.climb = undefined;
+      this.dash = undefined;
+      this.rush = undefined;
       this.steerUntil = os.clock() + BLAST_STEER_SECONDS;
       this.root.AssemblyLinearVelocity = this.root.AssemblyLinearVelocity.add(v);
     });
@@ -172,6 +187,8 @@ class Controller {
     this.heat = newJetHeat();
     this.free = false;
     this.climb = undefined;
+    this.dash = undefined;
+    this.rush = undefined;
     this.crouching = false;
     this.slideLatched = false;
     this.runT = 0;
@@ -264,6 +281,64 @@ class Controller {
   private setSlippery(on: boolean): void {
     for (const [part, props] of this.normalProps)
       part.CustomPhysicalProperties = on ? this.slideProps : props;
+  }
+
+  /** Carrying a golden egg takes some of the go out of a moving ability. */
+  private carryShare(): number {
+    return player.GetAttribute(CARRYING_ATTR) === true ? CARRY_SHARE : 1;
+  }
+
+  /** The way you are pushing the stick, or ahead when standing still. */
+  private heading(): Vector3 {
+    const m = this.humanoid?.MoveDirection ?? Vector3.zero;
+    const look = Workspace.CurrentCamera?.CFrame.LookVector ?? new Vector3(0, 0, -1);
+    const way = m.Magnitude > 0.3 ? m : look;
+    const flat = new Vector3(way.X, 0, way.Z);
+    return flat.Magnitude > 0.01 ? flat.Unit : new Vector3(0, 0, -1);
+  }
+
+  /** Eggbert's Flap Dash (5.2): off at once the way you are moving; in the air, up or down with the view when heading that way. */
+  private startDash(): void {
+    const root = this.root;
+    if (!root) return;
+    const way = this.heading();
+    const grounded = this.grounded();
+    const look = Workspace.CurrentCamera?.CFrame.LookVector ?? way;
+    const flatLook = new Vector3(look.X, 0, look.Z);
+    const ahead = flatLook.Magnitude > 0.01 && way.Dot(flatLook.Unit) > 0.7;
+    const dir = !grounded && ahead ? new Vector3(way.X, math.clamp(look.Y, -0.6, 0.6), way.Z).Unit : way;
+    const [x, y, z] = dashVelocity(dir.X, dir.Y, dir.Z, grounded, this.carryShare());
+    this.climb = undefined;
+    this.rush = undefined;
+    this.setFree(true);
+    this.dash = { v: new Vector3(x, y, z), until: os.clock() + ABILITIES.Chicken.seconds };
+    this.freeLock = ABILITIES.Chicken.seconds + 0.15;
+    root.AssemblyLinearVelocity = this.dash.v;
+  }
+
+  /** Hamhock's Mud Rush (5.3): a slide that keeps its speed until it is over. */
+  private startRush(): void {
+    const share = this.carryShare();
+    this.climb = undefined;
+    this.dash = undefined;
+    const v = this.root?.AssemblyLinearVelocity ?? Vector3.zero;
+    // Already sliding faster than that: it doesn't slow you down.
+    const speed = math.max(RUSH_SPEED * share, math.min(new Vector3(v.X, 0, v.Z).Magnitude, RUSH_SPEED * 1.4));
+    this.rush = { way: this.heading(), speed, until: os.clock() + ABILITIES.Pig.seconds * share };
+  }
+
+  /** Turn a rush towards where the camera looks, not too sharply. */
+  private turnRush(dt: number): void {
+    const r = this.rush;
+    const look = Workspace.CurrentCamera?.CFrame.LookVector;
+    if (!r || !look) return;
+    const want = new Vector3(look.X, 0, look.Z);
+    if (want.Magnitude < 0.05) return;
+    const angle = math.acos(math.clamp(r.way.Dot(want.Unit), -1, 1));
+    // Set off sideways or backwards: it stays that way.
+    if (angle < 0.01 || angle > math.rad(75)) return;
+    const turned = r.way.Lerp(want.Unit, math.min(1, (math.rad(110) * dt) / angle));
+    if (turned.Magnitude > 0.05) r.way = turned.Unit;
   }
 
   /** How fast a jump goes up. */
@@ -423,9 +498,11 @@ class Controller {
     const v1 = root.AssemblyLinearVelocity;
     const under = slideHeld && grounded ? this.groundHit(hum.HipHeight + root.Size.Y / 2 + 1.5) : undefined;
     this.crouching =
-      slideHeld && grounded && under !== undefined && !this.thrusting && this.freeLock <= 0 && this.leapT <= 0 &&
+      slideHeld && grounded && this.rush === undefined && under !== undefined && !this.thrusting && this.freeLock <= 0 && this.leapT <= 0 &&
       crouches(new Vector3(v1.X, 0, v1.Z).Magnitude, this.def.walkSpeed, under.Normal.Y, this.crouching);
-    const wantSlide = slideHeld && !this.crouching;
+    if (this.rush && (os.clock() >= this.rush.until || this.thrusting)) this.rush = undefined;
+    this.turnRush(dt);
+    const wantSlide = (slideHeld && !this.crouching) || this.rush !== undefined;
     if (wantSlide) this.slid = true;
     if (grounded) {
       this.groundAt = os.clock();
@@ -517,7 +594,8 @@ class Controller {
         let sv = v;
         const into = sv.Dot(n);
         if (into < 0) sv = sv.sub(n.mul(into));
-        if (wantSlide) sv = this.slideStart(sv, mdir, root);
+        if (this.rush) sv = this.rush.way.sub(n.mul(this.rush.way.Dot(n))).Unit.mul(this.rush.speed);
+        else if (wantSlide) sv = this.slideStart(sv, mdir, root);
         this.wasRideSlide = wantSlide;
         this.airFall = 0;
         // Not holding slide: skid with much more friction, so you slow down over a few studs.
@@ -556,6 +634,12 @@ class Controller {
           def,
         );
         root.AssemblyLinearVelocity = v.add(new Vector3(a.x, a.y, a.z).mul(dt));
+        if (this.dash) {
+          const over = os.clock() >= this.dash.until;
+          const d = this.dash.v;
+          root.AssemblyLinearVelocity = over ? new Vector3(dashEnd(d.X), dashEnd(d.Y), dashEnd(d.Z)) : d;
+          if (over) this.dash = undefined;
+        } else if (this.rush) root.AssemblyLinearVelocity = new Vector3(this.rush.way.X * this.rush.speed, root.AssemblyLinearVelocity.Y, this.rush.way.Z * this.rush.speed);
       }
     } else if (!cam || cam.CameraType === Enum.CameraType.Custom) {
       // Shift-lock style: the animal faces the camera so aiming is natural. Not while a scripted
@@ -574,8 +658,14 @@ class Controller {
     const running = onward && !this.free && !this.crouching && carrying === 1 && flat > this.def.walkSpeed * 0.8 && os.clock() - impulses.firedAt > 0.5;
     if (running) this.runT += dt;
     else if (grounded || !onward) this.runT = 0;
+    if (os.clock() >= this.mudAt) {
+      this.mudAt = os.clock() + 0.1;
+      this.inMud = inRushMud(root.Position, player.UserId, player.GetAttribute('Team'));
+    }
+    const held = this.animal === 'Cow' ? this.character?.GetAttribute(ABILITY_UNTIL) : undefined;
+    const door = typeIs(held, 'number') && Workspace.GetServerTimeNow() < held ? DOOR_WALK : 1;
     if (!this.free)
-      hum.WalkSpeed = this.def.walkSpeed * carrying * runScale(this.runT) * (this.crouching ? CROUCH_SPEED : 1) * (hum.FloorMaterial === Enum.Material.Mud ? 0.6 : 1);
+      hum.WalkSpeed = this.def.walkSpeed * carrying * runScale(this.runT) * (this.crouching ? CROUCH_SPEED : 1) * (hum.FloorMaterial === Enum.Material.Mud || this.inMud ? MUD_WALK : 1) * door;
     // Crouching brings the camera down with the body.
     this.low += ((this.crouching ? 1 : 0) - this.low) * math.min(1, dt * 12);
     const offset = hum.CameraOffset;
