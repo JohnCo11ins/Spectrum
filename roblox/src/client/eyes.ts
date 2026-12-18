@@ -105,6 +105,8 @@ export class EyeLids {
   private laughFor = 0;
   private smirkFor = 0;
   private shown?: Expression;
+  /** What the body is doing asks for this face (the rig's mood), below hits, laughs and shots. */
+  mood?: Expression;
 
   constructor(
     mesh: BasePart,
@@ -256,6 +258,7 @@ export class EyeLids {
     else if (dead || this.startle > 0.2) want = 'surprised';
     else if (this.laughFor > 0) want = 'laugh';
     else if (this.smirkFor > 0) want = 'smirk';
+    else want = this.mood;
     if (want !== this.shown) {
       if (this.shown) this.faces.get(this.shown)!.part.Transparency = 1;
       if (want) this.faces.get(want)!.part.Transparency = 0;

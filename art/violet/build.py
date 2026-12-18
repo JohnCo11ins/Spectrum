@@ -103,6 +103,30 @@ for p in me.polygons:
         continue
     face_polys.append(p.index)
 print('BUILD face polys', len(face_polys))
+# The masks ride the Head bone rigidly, so the face under them must too: her face was skinned
+# across neck and head, and on a head turn it bent while the mask didn't, so the painted features
+# slid off the face (John, Dec 18). Everything in front of the head from the chin up follows
+# the Head bone alone, blending back to the original weights over the chin.
+gidx = {g.name: g.index for g in body.vertex_groups}
+HEAD = gidx['Head']
+def sstep(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+rigid = 0
+for v in me.vertices:
+    w = mw @ v.co
+    if w.y > 0.03 or abs(w.x) > 0.115:
+        continue
+    k = sstep(1.50, 1.555, w.z)
+    if k <= 0:
+        continue
+    rigid += 1
+    old = {g.group: g.weight for g in v.groups}
+    tot = sum(old.values()) or 1.0
+    for gi_, wt in old.items():
+        body.vertex_groups[gi_].add([v.index], wt / tot * (1 - k), 'REPLACE')
+    body.vertex_groups[HEAD].add([v.index], old.get(HEAD, 0) / tot * (1 - k) + k, 'REPLACE')
+print('BUILD rigid face verts', rigid)
 FACE_DIR = os.path.join(os.path.dirname(OUT), '..', 'face')
 masks = []
 for name in ('laugh', 'surprised', 'smirk'):

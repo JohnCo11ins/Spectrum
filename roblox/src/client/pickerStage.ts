@@ -6,6 +6,7 @@ import { blast, releaseShot, shotPart, tracer } from './arsenalfx';
 import { AnimalRig, Move } from 'shared/rig';
 import { Wear } from './cosmetics/wear';
 import { HeldProp } from './held';
+import { EyeLids } from './eyes';
 import { DEFAULT_LOADOUT, isWeaponId } from 'shared/weapons';
 
 /**
@@ -28,7 +29,8 @@ const IDLE: Record<AnimalId, string[]> = {
   Chicken: ['em_strut', 'em_wave', 'em_spin', 'em_laugh'],
   Pig: ['em_shuffle', 'em_wave', 'em_laugh', 'em_disco'],
   Cow: ['em_moo', 'em_wave', 'em_flex', 'em_salute'],
-  Violet: ['em_wave', 'em_flex', 'em_salute', 'em_spin'],
+  // Arrogant and annoyed, with her own moves (John, Dec 18).
+  Violet: ['vi_eyeroll', 'vi_nails', 'vi_tap', 'vi_flip', 'vi_dismiss', 'vi_scoff'],
 };
 
 interface Actor {
@@ -44,6 +46,8 @@ interface Actor {
   wear?: Wear;
   /** The first weapon of your loadout, in hand (playtest #4). */
   held?: HeldProp;
+  /** Violet's faces (her moves change them). */
+  eyes?: EyeLids;
 }
 
 function part(props: Partial<WritableInstanceProperties<Part>>, parent: Instance): Part {
@@ -385,8 +389,10 @@ export class PickerStage {
     }
     if (!a) return;
     // Hop in: dropped from above with a small bounce.
+    const wasUp = this.hop < 0.6;
     this.hop = math.min(1, this.hop + dt * 2.2);
     const k = this.hop;
+    if (wasUp && k >= 0.6) a.rig.heroLand();
     const lift = k < 0.6 ? (1 - k / 0.6) ** 2 * h * 0.9 : math.sin(((k - 0.6) / 0.4) * math.pi) * h * 0.05;
     a.spin += dt * 0.35;
     if (lobby && k >= 1 && os.clock() > this.idleAt) {
@@ -413,6 +419,16 @@ export class PickerStage {
     const face = math.sin(a.spin) * 0.6;
     a.mesh.CFrame = a.base.add(new Vector3(0, lift, 0)).mul(CFrame.Angles(0, face + math.pi, 0)).mul(a.rig.body);
     a.wear.step(dt);
+    if (a.id === 'Violet') {
+      if (!a.eyes) {
+        const headBone = a.mesh.FindFirstChild('Head', true);
+        if (headBone && headBone.IsA('Bone')) a.eyes = new EyeLids(a.mesh, headBone, a.id);
+      }
+      if (a.eyes) {
+        a.eyes.mood = a.rig.mood();
+        a.eyes.step(dt, 1, false, false);
+      }
+    }
     // The hero holds the first weapon of your loadout, so the stage shows what you'll carry
     // (it stood empty-handed beside the loadout, playtest #4). Not while trying on hats.
     if (!a.held) a.held = new HeldProp(a.body, a.rig, Players.LocalPlayer);

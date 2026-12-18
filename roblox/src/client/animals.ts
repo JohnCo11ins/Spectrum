@@ -319,6 +319,7 @@ class Tracked {
       const snapped = this.rig.takeSnap();
       if (detailed) {
         if (snapped) this.eyes.blink();
+        this.eyes.mood = this.rig.mood();
         this.eyes.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dead, move === Move.Jet);
       } else this.eyes.hide();
     }
