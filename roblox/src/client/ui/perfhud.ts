@@ -112,7 +112,7 @@ export function startPerfHud(): void {
       slowFor = frameStats().fps < 26 ? slowFor + 1 : 0;
       if (slowFor > 20) {
         suggested = true;
-        toast('RUNNING SLOWLY?', 'Settings → Graphics → Low can make it smoother and cooler on this device.', C.warn);
+        toast('RUNNING SLOWLY?', 'Low graphics quality, in Settings, makes it smoother and cooler on this device.', C.warn);
       }
     }
     times.push(dt);

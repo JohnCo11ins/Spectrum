@@ -6,7 +6,7 @@ import { tipsFor } from 'first/tips';
 import { play } from '../sound';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround, weaponSilhouette } from './icons';
-import { C, MOTION, body, button, corner, guiOf, isPhone, make, plate, popIn, sideColor, slideIn, stroke, matchColor, mySide, ticket, title, tween } from './style';
+import { C, MOTION, body, button, hurtColor, corner, guiOf, isPhone, make, plate, popIn, sideColor, slideIn, stroke, matchColor, mySide, ticket, title, tween } from './style';
 import { fighterById, playerById } from 'shared/roster';
 import { inputKind, usingPad, keyLabel } from '../binds';
 import type { BindAction } from 'shared/settings';
@@ -14,6 +14,8 @@ import { sideWords } from 'shared/sides';
 import { playerSettings } from '../settings';
 import { DAMAGE_INK, SILVER } from '../damagelook';
 import { lineupStatus } from './lineup';
+import { distanceText, hitHeight, streakName } from 'shared/hud';
+import { drawIcon } from './draw';
 
 /** The middle of a house plate's warm dark glass, behind the faces in the feed. */
 const PILL = C.pill;
@@ -30,8 +32,6 @@ const PILL = C.pill;
  *   quick weapon swap (K20).
  */
 const player = Players.LocalPlayer;
-
-const STREAKS: Record<number, string> = { 2: 'DOUBLE CLUCK!', 3: 'TRIPLE CLUCK!', 4: 'FOWL PLAY!', 5: 'BARNSTORM!' };
 
 /**
  * The respawn tips: the shared list plus a few for this moment, with the player's own keys put
@@ -79,13 +79,26 @@ function nameColor(userId: number): Color3 {
   return userId === player.UserId ? C.hay : C.light;
 }
 
+/** A damage mark round the crosshair: one for each attacker, pointing at where they last hit you from. */
+interface Wedge {
+  attacker: number;
+  f: Frame;
+  bar: Frame;
+  from: Vector3;
+  life: number;
+  damage: number;
+  /** Which arrow is drawn, when the hit came from well above or below. */
+  height?: 'up' | 'down';
+  arrow?: Frame;
+}
+
 export class News {
   private readonly feed: Frame;
   private order = 0;
   private readonly bannerHolder: Frame;
   private queue: [string, Color3, 'egg' | 'haystack' | 'twister' | 'crown' | 'crackedEgg'][] = [];
   private bannerBusy = false;
-  private readonly wedges: { f: Frame; life: number }[] = [];
+  private readonly wedges: Wedge[] = [];
   private readonly centre: Frame;
   /** A homing shot chasing you (launch phase 4, item 80): who fired it and until when to warn. */
   private lock?: { shooter: number; until: number; holder: Frame; label: TextLabel };
@@ -323,14 +336,14 @@ export class News {
     this.fadeOut(t, mine ? 7 : 5);
 
     if (first) this.banner(`FIRST CLUCK: ${nameOf(attacker).upper()}`, C.hay, 'crackedEgg');
-    if (attacker === player.UserId && streak >= 2) this.banner(STREAKS[math.min(streak, 5)], C.hay, 'crown');
+    if (attacker === player.UserId && streak >= 2) this.banner(streakName(streak), C.hay, 'crown');
     if (attacker === player.UserId && (isWeaponId(weapon) || weapon === 'Melee') && victim !== player.UserId && streak < 2 && !first) {
       // A quiet line for your own knockouts.
       this.banner(`KNOCKED OUT ${nameOf(victim).upper()}`, C.cream, 'crackedEgg', true);
     }
   }
 
-  /** "Gravy got you with the Corn Popper from 40 studs, 12 health left" (UX audit K5). */
+  /** "Gravy got you with the Corn Popper from 11 m, 12 health left" (UX audit K5). */
   private whyFell(attacker: number, weapon: unknown): string | undefined {
     // Knocked out with no one to blame: say what did it (UX audit K14).
     if (attacker < 0 || attacker === player.UserId) {
@@ -347,7 +360,7 @@ export class News {
     let line = `${nameOf(attacker, 18)} got you`;
     if (weapon === 'Melee') line += ' with a bonk';
     else if (isWeaponId(weapon)) line += ` with the ${WEAPONS[weapon].displayName}`;
-    if (them && me) line += ` from ${math.floor(them.Position.sub(me.Position).Magnitude)} studs`;
+    if (them && me) line += ` from ${distanceText(them.Position.sub(me.Position).Magnitude)}`;
     if (hum && hum.Health > 0) line += `. They had ${math.ceil(hum.Health)} health left`;
     return `${line}.`;
   }
@@ -418,19 +431,47 @@ export class News {
 
   private hurtFrom(attacker: number, damage: number): void {
     const a = playerById(attacker)?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-    const cam = Workspace.CurrentCamera;
     const me = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-    if (!a || !cam || !me) return;
+    if (!a || !me || a === me) return;
+    // The same attacker again: their mark grows instead of another landing on top of it (AAA audit 4.12).
+    let w = this.wedges.find((o) => o.attacker === attacker);
+    if (!w) {
+      const holder = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(200, 200) }, this.centre);
+      const bar = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 6), BorderSizePixel: 0, BackgroundTransparency: 0.1 }, holder);
+      corner(bar, 5);
+      make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.8), new NumberSequenceKeypoint(0.5, 0), new NumberSequenceKeypoint(1, 0.8)]) }, bar);
+      w = { attacker, f: holder, bar, from: a.Position, life: 0, damage: 0 };
+      this.wedges.push(w);
+      if (this.wedges.size() > 5) this.wedges.shift()?.f.Destroy();
+    }
+    w.from = a.Position;
+    w.life = 1.2;
+    w.damage += damage;
+    const strength = math.clamp(w.damage / 30, 0.4, 1.2);
+    w.bar.Size = UDim2.fromOffset(46 + strength * 30, 10);
+    w.bar.BackgroundColor3 = hurtColor();
     const d = a.Position.sub(me.Position);
-    const look = cam.CFrame.LookVector;
-    const angle = math.atan2(d.X, -d.Z) - math.atan2(look.X, -look.Z);
-    const holder = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(200, 200), Rotation: math.deg(angle) }, this.centre);
-    const strength = math.clamp(damage / 30, 0.4, 1);
-    const f = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 6), Size: UDim2.fromOffset(46 + strength * 30, 10), BackgroundColor3: C.bad, BorderSizePixel: 0, BackgroundTransparency: 0.1 }, holder);
-    corner(f, 5);
-    make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.8), new NumberSequenceKeypoint(0.5, 0), new NumberSequenceKeypoint(1, 0.8)]) }, f);
-    this.wedges.push({ f: holder, life: 1.2 });
-    if (this.wedges.size() > 5) this.wedges.shift()?.f.Destroy();
+    const height = hitHeight(d.Y, new Vector2(d.X, d.Z).Magnitude);
+    if (height !== w.height) {
+      w.arrow?.Destroy();
+      w.arrow = undefined;
+      w.height = height;
+      if (height) {
+        // Upright whichever way the mark points, so up always means up.
+        w.arrow = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, -14), Size: UDim2.fromOffset(26, 26) }, w.f);
+        drawIcon(w.arrow, height, 26, hurtColor().Lerp(C.light, 0.25));
+      }
+    }
+    this.aim(w, me.Position);
+  }
+
+  /** Keep a mark pointing at its spot as you turn. */
+  private aim(w: Wedge, here: Vector3): void {
+    const look = Workspace.CurrentCamera?.CFrame.LookVector;
+    if (!look) return;
+    const d = w.from.sub(here);
+    w.f.Rotation = math.deg(math.atan2(d.X, -d.Z) - math.atan2(look.X, -look.Z));
+    if (w.arrow) w.arrow.Rotation = -w.f.Rotation;
   }
 
   /** Warn that a homing shot is chasing you: a pulsing line under the crosshair and a red pointer at the shooter. */
@@ -478,8 +519,9 @@ export class News {
     for (let i = this.wedges.size() - 1; i >= 0; i--) {
       const w = this.wedges[i];
       w.life -= ctx.dt;
-      const bar = w.f.FindFirstChildOfClass('Frame');
-      if (bar) bar.BackgroundTransparency = 1 - math.clamp(w.life / 0.6, 0, 0.9);
+      w.bar.BackgroundTransparency = 1 - math.clamp(w.life / 0.6, 0, 0.9);
+      if (w.arrow) w.arrow.Visible = w.life > 0.25;
+      if (ctx.root) this.aim(w, ctx.root.Position);
       if (w.life <= 0) {
         w.f.Destroy();
         this.wedges.remove(i);

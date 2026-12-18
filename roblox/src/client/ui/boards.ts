@@ -12,8 +12,9 @@ import { everyone, isAIId } from 'shared/roster';
 import { openReport } from '../ops';
 import { drawIcon } from './draw';
 import { backToLobby } from './menus';
+import { metres } from 'shared/hud';
 import { latestProfile, markTip, onboard } from '../onboarding';
-import { changeSettings } from '../settings';
+import { changeSettings, playerSettings } from '../settings';
 import { PICKABLE, isPlaylistId } from 'shared/playlists';
 import { resetTimes } from 'shared/cosmetics';
 import { MODES, type Objective } from 'shared/modes';
@@ -71,6 +72,11 @@ function goalLine(p: Player): string {
   return ko;
 }
 
+/** Your team's place in a list of sides: first. */
+function sideOrder(team: number, mine: number): number {
+  return mine >= 0 ? (team === mine ? 0 : team + 1) : team;
+}
+
 function ranked(): Player[] {
   const list = everyone().filter((p) => p.GetAttribute('Spectating') !== true);
   list.sort((a, b) => {
@@ -84,6 +90,20 @@ function ranked(): Player[] {
   });
   return list;
 }
+
+/** The number columns: heading, row label, attribute, where, how wide. Ping is last and the first to go when there's no room. */
+const COLUMNS = [
+  ['KO', 'KO', 'Knockouts', 392, 40],
+  ['ASSIST', 'Assists', 'Assists', 440, 56],
+  ['FALLS', 'Falls', 'Deaths', 508, 48],
+  ['DAMAGE', 'Dealt', 'Damage', 570, 64],
+  ['HEALED', 'Healed', 'Healed', 646, 62],
+  ['SCORE', 'Score', 'Score', 722, 50],
+] as const;
+const PING_X = 786;
+/** The scoreboard's width with ping and without, in design pixels. */
+const WIDE = 890;
+const NARROW = 840;
 
 export class Scoreboard {
   private readonly panel: Frame;
@@ -99,11 +119,14 @@ export class Scoreboard {
     const canvas = screen('Scoreboard', LAYER.scoreboard);
     // A little below the middle, clear of the score sign and compass (UI audit D33).
     // A dark plate like the rest of the HUD (UI audit D28), its top clear of the score box (D33).
-    this.panel = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0.5, 40), Size: UDim2.fromOffset(720, 520), Visible: false }, undefined);
+    this.panel = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0.5, 40), Size: UDim2.fromOffset(WIDE, 520), Visible: false }, undefined);
     this.heading = title(this.panel, { Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 34), TextColor3: C.hay });
     const cols = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(24, 54), Size: new UDim2(1, -48, 0, 20) }, this.panel);
-    for (const [text, x, w] of [['PLAYER', 60, 80], ['KO', 392, 34], ['ASSIST', 434, 56], ['FALLS', 500, 48], ['SCORE', 556, 50], ['PING', 616, 44]] as const)
+    const head = (text: string, x: number, w: number) =>
       title(cols, { Name: text, Text: text, Position: UDim2.fromOffset(x, 0), Size: UDim2.fromOffset(w, 18), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+    head('PLAYER', 60, 80);
+    for (const [text, , , x, w] of COLUMNS) head(text, x, w);
+    head('PING', PING_X, 40);
     this.pingHead = cols.FindFirstChild('PING') as TextLabel;
     this.list = make('ScrollingFrame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(24, 78), Size: new UDim2(1, -48, 1, -96), CanvasSize: UDim2.fromScale(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y, ScrollBarThickness: 6, BorderSizePixel: 0 }, this.panel);
     // A MORE BELOW cue when the list runs past the panel (UI audit D34).
@@ -116,7 +139,10 @@ export class Scoreboard {
       popIn(this.panel);
     };
     UserInputService.InputBegan.Connect((input) => {
-      if (input.KeyCode === Enum.KeyCode.Tab || input.KeyCode === Enum.KeyCode.ButtonSelect) open();
+      if (input.KeyCode !== Enum.KeyCode.Tab && input.KeyCode !== Enum.KeyCode.ButtonSelect) return;
+      // Held, or one press to open and another to close (AAA audit 4.22).
+      if (playerSettings().boardToggle && this.holding) this.holding = false;
+      else open();
     });
     // Phones have no Tab: a button by the locker opens it, and a tap anywhere on it closes it
     // (launch phase 4, item 146).
@@ -127,17 +153,34 @@ export class Scoreboard {
       shut.Activated.Connect(() => (this.holding = false));
     }
     UserInputService.InputEnded.Connect((input) => {
-      if (input.KeyCode === Enum.KeyCode.Tab || input.KeyCode === Enum.KeyCode.ButtonSelect) this.holding = false;
+      if (input.KeyCode === Enum.KeyCode.Tab || input.KeyCode === Enum.KeyCode.ButtonSelect) {
+        if (!playerSettings().boardToggle) this.holding = false;
+      }
     });
     // In Studio, the player attribute DevBoard holds it open, to look at it from a script.
     if (RunService.IsStudio())
       player.GetAttributeChangedSignal('DevBoard').Connect(() => (player.GetAttribute('DevBoard') === true ? open() : (this.holding = false)));
   }
 
+  isOpen(): boolean {
+    return this.holding;
+  }
+
+  /** The arrow keys and the right stick move the list (AAA audit 4.21); the wheel does by itself. */
+  private scroll(dt: number): void {
+    let by = 0;
+    if (UserInputService.IsKeyDown(Enum.KeyCode.Down)) by += 1;
+    if (UserInputService.IsKeyDown(Enum.KeyCode.Up)) by -= 1;
+    for (const s of UserInputService.GetGamepadState(Enum.UserInputType.Gamepad1))
+      if (s.KeyCode === Enum.KeyCode.Thumbstick2 && math.abs(s.Position.Y) > 0.15) by -= s.Position.Y;
+    if (by !== 0) this.list.CanvasPosition = this.list.CanvasPosition.add(new Vector2(0, by * 700 * dt));
+  }
+
   step(ctx: HudContext): void {
     if (this.phoneButton) this.phoneButton.Visible = ctx.phase !== 'ended' && player.GetAttribute('InLobby') !== true;
     this.panel.Visible = this.holding;
     if (!this.holding) return;
+    this.scroll(ctx.dt);
     this.refresh -= ctx.dt;
     if (this.refresh > 0) return;
     this.refresh = 0.5;
@@ -149,7 +192,10 @@ export class Scoreboard {
     // rebuilt when a player changes animal or team.
     const keep = new Set<string>();
     // Ping only means something for real people: hidden when everyone else is AI (UI audit D32).
-    const realOthers = people.some((p) => p !== player && p.GetAttribute('AI') !== true);
+    const canvas = this.panel.Parent as Frame;
+    const room = canvas.Size.X.Offset >= WIDE + 20;
+    const realOthers = room && people.some((p) => p !== player && p.GetAttribute('AI') !== true);
+    this.panel.Size = UDim2.fromOffset(realOthers ? WIDE : NARROW, 520);
     this.pingHead.Visible = realOthers;
     // Team modes: a header for each team with its total (UI audit D35).
     if (teams) {
@@ -162,10 +208,10 @@ export class Scoreboard {
           head = make('Frame', { Name: key, BackgroundColor3: matchColor(t, ctx.myTeam), BackgroundTransparency: 0.55, BorderSizePixel: 0, Size: new UDim2(1, -10, 0, 30) }, this.list);
           corner(head, 8);
           title(head, { Text: sideName(t, ctx.myTeam).upper(), Position: UDim2.fromOffset(14, 4), Size: UDim2.fromOffset(300, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
-          title(head, { Name: 'Total', Position: UDim2.fromOffset(556, 4), Size: UDim2.fromOffset(100, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
+          title(head, { Name: 'Total', Position: UDim2.fromOffset(722, 4), Size: UDim2.fromOffset(100, 22), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
           this.rows.set(key, head);
         }
-        head.LayoutOrder = t * 1000;
+        head.LayoutOrder = sideOrder(t, ctx.myTeam) * 1000;
         const members = people.filter((p) => numAttr(p, 'Team') === t);
         let total = scores[t] ?? 0;
         if (total === 0) for (const m of members) total += numAttr(m, 'Score');
@@ -209,8 +255,8 @@ export class Scoreboard {
         }
         // Cut short with "..." rather than shrinking (UI audit A31).
         title(row, { Text: p.DisplayName, Position: UDim2.fromOffset(vip ? 114 : 94, 9), Size: UDim2.fromOffset(vip ? 202 : 222, 22), TextScaled: false, TextSize: 19, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
-        for (const [name, x] of [['KO', 392], ['Assists', 434], ['Falls', 500], ['Score', 556], ['Ping', 616]] as const)
-          title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(54, 24), TextColor3: C.light, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
+        for (const [name, x] of [...COLUMNS.map(([, n, , at]) => [n, at] as const), ['Ping', PING_X] as const])
+          title(row, { Name: name, Position: UDim2.fromOffset(x, 8), Size: UDim2.fromOffset(60, 24), TextColor3: C.light, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
         // Report or block another real player (launch phase 9, item 179): click their name, rather
         // than a flag on every row that's easy to hit by accident (UI audit D36).
         // Hover a name for their level and record (UX audit P20).
@@ -229,13 +275,10 @@ export class Scoreboard {
         }
         this.rows.set(key, row);
       }
-      row.LayoutOrder = teams ? team * 1000 + i + 1 : i;
+      row.LayoutOrder = teams ? sideOrder(team, ctx.myTeam) * 1000 + i + 1 : i;
       (row.FindFirstChild('Avatar') as ImageLabel).Image = avatar(p.UserId);
       (row.FindFirstChild('Down') as TextLabel).Visible = (p.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) <= 0;
-      (row.FindFirstChild('KO') as TextLabel).Text = `${numAttr(p, 'Knockouts')}`;
-      (row.FindFirstChild('Falls') as TextLabel).Text = `${numAttr(p, 'Deaths')}`;
-      (row.FindFirstChild('Score') as TextLabel).Text = `${numAttr(p, 'Score')}`;
-      (row.FindFirstChild('Assists') as TextLabel).Text = `${numAttr(p, 'Assists')}`;
+      for (const [, name, key] of COLUMNS) (row.FindFirstChild(name) as TextLabel).Text = `${math.floor(numAttr(p, key) + 0.5)}`;
       const ping = p.GetAttribute('Ping');
       const pingLabel = row.FindFirstChild('Ping') as TextLabel;
       pingLabel.Visible = realOthers;
@@ -596,12 +639,13 @@ export class EndScreen {
           ? ['MVP: MOST EGGS CAPTURED', 'Captures', 'eggs', 'crown']
           : ['MVP: MOST KNOCKOUTS', 'Knockouts', 'knockouts', 'crown'],
       ['MOST SPLATS', 'Splats', 'hits', 'crackedEgg'],
-      ['LONGEST SLIDE', 'LongestSlide', 'studs', 'boot'],
-      ['HIGHEST JET', 'HighestJet', 'studs up', 'jetpack'],
+      ['LONGEST SLIDE', 'LongestSlide', 'm', 'boot'],
+      ['HIGHEST JET', 'HighestJet', 'm up', 'jetpack'],
     ];
     AWARDS.forEach(([name, key, unit, glyph], i) => {
       const [best1, raw] = best(key);
-      const n = math.floor(raw);
+      // Lengths are kept in studs and shown in metres (AAA audit 4.10).
+      const n = unit === 'm' || unit === 'm up' ? metres(raw) : math.floor(raw);
       const who = n > 0 ? best1 : undefined;
       // An award nobody earned is left out, all but the MVP (playtest #33).
       if (!who && i > 0) return;

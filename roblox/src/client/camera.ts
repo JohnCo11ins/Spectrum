@@ -1,3 +1,4 @@
+import { boardStatus } from './ui/menus';
 import { climbStep, newClimb } from 'shared/recoil';
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import {
@@ -65,6 +66,8 @@ const CURVE_POWER: Record<StickCurve, number> = { standard: 1, precise: 1.8, lin
  * view doesn't turn (a worn stick's drift), and past it the turn is reshaped by the curve.
  */
 function stickScale(deadzone: number, curve: StickCurve): number {
+  // The stick is scrolling the scoreboard (AAA audit 4.21).
+  if (boardStatus.open) return 0;
   const m = lookStick();
   if (m < deadzone) return 0;
   const n = (m - deadzone) / math.max(1e-3, 1 - deadzone);

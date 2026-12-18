@@ -1,6 +1,10 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { eachFighter, everyone } from 'shared/roster';
-import { sideColor } from './ui/style';
+import { healthColor, sideColor } from './ui/style';
+import type { AnimalId } from 'shared/animals';
+import { steppedShare } from 'shared/hud';
+import { animalIcon, setSurround } from './ui/icons';
+import { weaponStatus } from './weapons';
 import { matchState } from 'shared/net';
 import { characterOf } from 'shared/ballistics';
 
@@ -31,6 +35,10 @@ interface Tag {
   barUntil: number;
   /** The crosshair is (or just was) on them: name and health show at any range (AAA audit 2.11). */
   aimUntil: number;
+  /** A teammate's health as a ring of dots round their marker (AAA audit 4.17), made when first shown. */
+  ring?: { scale: UIScale; holder: Frame; dots: Frame[] };
+  /** Their hero's face beside the name, close up (4.19). */
+  face?: Frame;
 }
 
 /** Teammates' markers show this far, past where names fade. */
@@ -44,6 +52,12 @@ const BAR_SECONDS = 3;
 /** How far the crosshair picks out an enemy, and how long they stay picked out after it moves off. */
 const AIM_RANGE = 400;
 const AIM_SECONDS = 0.35;
+/** Faces show this near, for this many at most, and go a little further out so they don't flicker. */
+const FACE_RANGE = 45;
+const FACE_SLACK = 12;
+const FACES = 6;
+const RING_DOTS = 12;
+const RING_RADIUS = 11;
 
 function sameTeam(p: Player): boolean {
   const mine = player.GetAttribute('Team');
@@ -61,7 +75,7 @@ function add(p: Player, character: Model): void {
     const gui = new Instance('BillboardGui');
     gui.Name = `Tag_${p.Name}`;
     gui.Adornee = root;
-    gui.Size = new UDim2(0, 160, 0, 40);
+    gui.Size = new UDim2(0, 200, 0, 60);
     gui.StudsOffsetWorldSpace = new Vector3(0, 5.5, 0);
     gui.AlwaysOnTop = true;
     gui.MaxDistance = MATE_RANGE;
@@ -84,7 +98,7 @@ function add(p: Player, character: Model): void {
     // A teammate: a small diamond in the team colour under the name.
     const marker = new Instance('Frame');
     marker.AnchorPoint = new Vector2(0.5, 0.5);
-    marker.Position = new UDim2(0.5, 0, 0, 31);
+    marker.Position = new UDim2(0.5, 0, 0, 40);
     marker.Size = UDim2.fromOffset(10, 10);
     marker.Rotation = 45;
     marker.BorderSizePixel = 0;
@@ -107,6 +121,16 @@ function add(p: Player, character: Model): void {
     fill.BorderSizePixel = 0;
     fill.BackgroundColor3 = Color3.fromRGB(120, 220, 90);
     fill.Parent = bar;
+    // Notches, so each step down is plain to see (AAA audit 4.18).
+    for (let i = 1; i < 5; i++) {
+      const notch = new Instance('Frame');
+      notch.Position = UDim2.fromScale(i / 5, 0);
+      notch.Size = new UDim2(0, 1, 1, 0);
+      notch.BorderSizePixel = 0;
+      notch.BackgroundColor3 = bar.BackgroundColor3;
+      notch.ZIndex = 3;
+      notch.Parent = bar;
+    }
     bar.Parent = gui;
     gui.Parent = player.WaitForChild('PlayerGui');
     const tag: Tag = { character, root, gui, label, blocked: false, mate: sameTeam(p), own: label.TextColor3, team: false, marker, bar, fill, barUntil: 0, aimUntil: 0 };
@@ -118,6 +142,70 @@ function add(p: Player, character: Model): void {
     p.GetAttributeChangedSignal('Team').Connect(() => (tag.mate = sameTeam(p)));
     player.GetAttributeChangedSignal('Team').Connect(() => (tag.mate = sameTeam(p)));
   });
+}
+
+function stepRing(tag: Tag, humanoid: Humanoid | undefined, healer: boolean): void {
+  if (!tag.marker.Visible || !humanoid) {
+    if (tag.ring) tag.ring.holder.Visible = false;
+    return;
+  }
+  if (!tag.ring) {
+    const holder = new Instance('Frame');
+    holder.BackgroundTransparency = 1;
+    holder.AnchorPoint = new Vector2(0.5, 0.5);
+    holder.Position = tag.marker.Position;
+    holder.Size = UDim2.fromOffset(2, 2);
+    const scale = new Instance('UIScale');
+    scale.Parent = holder;
+    const dots: Frame[] = [];
+    for (let i = 0; i < RING_DOTS; i++) {
+      const a = math.rad(-90 + (360 * (i + 0.5)) / RING_DOTS);
+      const d = new Instance('Frame');
+      d.AnchorPoint = new Vector2(0.5, 0.5);
+      d.Position = new UDim2(0.5, math.cos(a) * RING_RADIUS, 0.5, math.sin(a) * RING_RADIUS);
+      d.Size = UDim2.fromOffset(3, 5);
+      d.Rotation = math.deg(a);
+      d.BorderSizePixel = 0;
+      d.Parent = holder;
+      dots.push(d);
+    }
+    holder.Parent = tag.gui;
+    tag.ring = { scale, holder, dots };
+  }
+  const share = math.clamp(humanoid.Health / math.max(1, humanoid.MaxHealth), 0, 1);
+  const lit = steppedShare(share, RING_DOTS) * RING_DOTS;
+  const color = healthColor(share);
+  tag.ring.holder.Visible = true;
+  // Bigger with the Patch Can in hand: these are the people to water.
+  tag.ring.scale.Scale = healer ? 1.6 : 1;
+  tag.ring.dots.forEach((d, i) => {
+    d.BackgroundColor3 = i < lit ? color : tag.bar.BackgroundColor3;
+    d.BackgroundTransparency = i < lit ? 0 : 0.35;
+  });
+}
+
+function stepFace(tag: Tag, show: boolean): void {
+  if (show && !tag.face) {
+    const a = tag.character.GetAttribute('Animal');
+    const id: AnimalId = a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : 'Chicken';
+    const chip = new Instance('Frame');
+    chip.BackgroundColor3 = tag.bar.BackgroundColor3;
+    chip.BorderSizePixel = 0;
+    chip.AnchorPoint = new Vector2(1, 0);
+    chip.Size = UDim2.fromOffset(22, 22);
+    const round = new Instance('UICorner');
+    round.CornerRadius = new UDim(0, 6);
+    round.Parent = chip;
+    const icon = animalIcon(id, 20, chip);
+    icon.Position = UDim2.fromOffset(1, 1);
+    setSurround(icon, chip.BackgroundColor3);
+    chip.Parent = tag.gui;
+    tag.face = chip;
+  } else if (!show && tag.face) {
+    tag.face.Destroy();
+    tag.face = undefined;
+  }
+  if (tag.face) tag.face.Position = new UDim2(0.5, -tag.label.TextBounds.X / 2 - 5, 0, 0);
 }
 
 function watch(p: Player): void {
@@ -161,6 +249,9 @@ export function startTags(): void {
     for (const [character, tag] of tags) if (tag.mate && tag.root.Parent) mates.push([character, tag.root.Position.sub(cam.CFrame.Position).Magnitude]);
     mates.sort((a, b) => a[1] < b[1]);
     for (let i = 0; i < math.min(MATE_MARKERS, mates.size()); i++) near.add(mates[i][0]);
+    const healer = weaponStatus.current === 'PatchCan';
+    let faces = 0;
+    for (const [, tag] of tags) if (tag.face) faces++;
     for (const [character, tag] of tags) {
       if (!character.Parent || !tag.root.Parent) {
         tag.gui.Destroy();
@@ -195,9 +286,17 @@ export function startTags(): void {
       tag.bar.Visible = showBar;
       if (showBar && humanoid) {
         const k = math.clamp(humanoid.Health / math.max(1, humanoid.MaxHealth), 0, 1);
-        tag.fill.Size = UDim2.fromScale(k, 1);
-        tag.fill.BackgroundColor3 = k > 0.5 ? Color3.fromRGB(120, 220, 90) : k > 0.25 ? Color3.fromRGB(255, 200, 70) : Color3.fromRGB(235, 80, 60);
+        tag.fill.Size = UDim2.fromScale(steppedShare(k), 1);
+        tag.fill.BackgroundColor3 = healthColor(k);
       }
+      stepRing(tag, near.has(character) ? humanoid : undefined, healer);
+      const close = tag.gui.Enabled && named && dist < FACE_RANGE + (tag.face ? FACE_SLACK : 0);
+      if (close && !tag.face) {
+        if (faces < FACES) {
+          faces++;
+          stepFace(tag, true);
+        }
+      } else stepFace(tag, close);
     }
   });
 }

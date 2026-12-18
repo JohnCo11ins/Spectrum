@@ -1,0 +1,51 @@
+import type { Objective } from './modes';
+
+/** What's happening in the match, as far as one player's next job goes. */
+export interface GoalFacts {
+  objective: Objective;
+  teams: number;
+  overtime: boolean;
+  myTeam: number;
+  /** Your side's score (or yours alone) and what wins. */
+  mine: number;
+  limit: number;
+  /** Haystack: the team on it, -1 for nobody, -2 for a fight over it; seconds until it moves. */
+  holder: number;
+  moveIn: number;
+  /** Egg heist: your own egg's state, whether you have theirs, and which teammate does. */
+  ownEgg: string;
+  carrying: boolean;
+  needOwnEgg: boolean;
+  runner?: string;
+  /** Twister. */
+  outside: boolean;
+  closing: boolean;
+}
+
+/** One short thing to do now (AAA audit 4.16), and whether it can't wait. */
+export function goalNow(f: GoalFacts): [string, boolean] {
+  const team = f.teams > 0;
+  if (f.objective === 'flag') {
+    if (f.carrying && f.needOwnEgg && f.ownEgg !== 'home') return ['Get your own egg back first', true];
+    if (f.carrying) return ['Take the egg home', true];
+    if (f.ownEgg === 'dropped') return ['Touch your egg to send it home', true];
+    if (f.ownEgg !== 'home') return ['Stop the egg thief', true];
+    if (f.runner !== undefined) return [`Cover ${f.runner}`, true];
+    return f.overtime ? ['Next egg wins: steal theirs', true] : ['Steal their egg', false];
+  }
+  if (f.objective === 'hill') {
+    if (f.moveIn <= 20) return ['Get to the next haystack', true];
+    if (f.holder === -2) return ['Clear them off the haystack', true];
+    if (f.holder >= 0 && f.holder === f.myTeam) return ['Hold the haystack', false];
+    if (f.holder >= 0) return ['Take the haystack back', true];
+    return ['Get to the haystack', false];
+  }
+  if (f.objective === 'survival') {
+    if (f.outside) return ['Get inside the circle', true];
+    if (f.closing) return ['The circle is closing: move in', true];
+    return [team ? 'Be the last team standing' : 'Be the last one standing', false];
+  }
+  if (f.overtime) return ['Next knockout wins', true];
+  if (f.limit > 0 && f.mine === f.limit - 1) return ['One more knockout wins it', true];
+  return [team ? 'Knock out the other team' : 'Knock out everyone', false];
+}

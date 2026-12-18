@@ -127,6 +127,7 @@ function howToPlay(parent: Instance): void {
       { name: 'RELOAD', line: `${k.reload} reloads. Firing calls it off.`, picture: icon('reload') },
       { name: 'BONK', line: `${k.melee} hits someone right in front of you.`, picture: icon('star') },
       { name: 'HEAD HITS', line: 'The railgun, chili and sunflower do half as much again on the head.', picture: icon('crosshair') },
+      { name: 'MAP', line: `${k.map} shows the whole farm, Tab the scores.`, picture: cap(k.map) },
       pad
         ? { name: 'YOUR HERO', line: `${k.hero} changes hero or weapons.`, picture: icon('hero') }
         : { name: 'MOUSE POINTER', line: `Hold ${k.cursor} to use the menus mid-match.`, picture: cap(k.cursor) },
@@ -303,8 +304,8 @@ const FEEDS: KillFeed[] = ['all', 'team', 'mine', 'off'];
 
 /** What each page's RESET puts back (UX audit C9). Keys have their own reset. */
 const PAGE_FIELDS: Record<string, (keyof PlayerSettings)[]> = {
-  Controls: ['sensitivity', 'invertY', 'fov', 'aimSensitivity', 'jetToggle', 'aimToggle', 'slideToggle', 'vibration', 'autoFire', 'holdFire', 'gyroAim', 'gyroInvert', 'aimAssist', 'deadzone', 'stickCurve', 'aimFov', 'autoShoulder'],
-  Gameplay: ['damageNumbers', 'runningTotal', 'killFeed', 'crossColor', 'crossShape', 'crossSize'],
+  Controls: ['sensitivity', 'invertY', 'fov', 'aimSensitivity', 'jetToggle', 'aimToggle', 'slideToggle', 'vibration', 'autoFire', 'holdFire', 'gyroAim', 'gyroInvert', 'aimAssist', 'deadzone', 'stickCurve', 'aimFov', 'autoShoulder', 'boardToggle'],
+  Gameplay: ['damageNumbers', 'runningTotal', 'killFeed', 'crossColor', 'crossShape', 'crossSize', 'minimap'],
   Graphics: ['quality', 'effects', 'motion', 'showStats'],
   Sound: ['effectsVolume', 'interfaceVolume', 'ambienceVolume', 'musicVolume', 'alertVolume'],
   Accessibility: ['colorblind', 'uiSize', 'calmMenus', 'captions', 'motion'],
@@ -466,6 +467,7 @@ export function startSettings(): void {
       // Toggles for every held action, for players who can't hold a button (UX audit C6).
       { name: 'Aim', info: 'Hold to aim, or press once to start and stop.', value: () => (current.aimToggle ? 'Press to toggle' : 'Hold'), step: () => set({ aimToggle: !current.aimToggle }) },
       { name: 'Slide', info: 'Hold to slide, or press once to start and stop.', value: () => (current.slideToggle ? 'Press to toggle' : 'Hold'), step: () => set({ slideToggle: !current.slideToggle }) },
+      { name: 'Scoreboard and map', info: 'Hold their keys, or press once to open and close.', value: () => (current.boardToggle ? 'Press to toggle' : 'Hold'), step: () => set({ boardToggle: !current.boardToggle }), on: () => current.boardToggle },
       { name: 'Hold to keep firing', info: 'Single-shot weapons fire again while you hold.', value: () => (current.holdFire === 'auto' ? 'On touch only' : current.holdFire === 'on' ? 'On' : 'Off'), step: (d) => set({ holdFire: cycle(HOLD_FIRES, current.holdFire, d) }) },
       { name: 'Vibration', info: 'Controller and phone buzz on hits and knockouts.', value: () => (current.vibration ? 'On' : 'Off'), step: () => set({ vibration: !current.vibration }), on: () => current.vibration },
       // Controllers (UX audit C2, C3).
@@ -485,6 +487,7 @@ export function startSettings(): void {
       { name: 'Damage numbers', info: 'Numbers float up from whoever you hit.', value: () => (current.damageNumbers ? 'On' : 'Off'), step: () => set({ damageNumbers: !current.damageNumbers }), on: () => current.damageNumbers },
       { name: 'One growing total', info: 'Hits on the same enemy add up in one number.', value: () => (current.runningTotal ? 'On' : 'Off'), step: () => set({ runningTotal: !current.runningTotal }), on: () => current.runningTotal },
       { name: 'Knockouts in the feed', info: 'Which knockouts show at the top right, or none.', value: () => FEED_NAMES[current.killFeed], step: (d) => set({ killFeed: cycle(FEEDS, current.killFeed, d) }) },
+      { name: 'Round map', info: 'A small map in the corner: your team, pings and goals.', value: () => (current.minimap ? 'On' : 'Off'), step: () => set({ minimap: !current.minimap }), on: () => current.minimap },
       // So it shows on bright farm scenes (UX audit C8).
       { name: 'Crosshair colour', info: 'Pick one that stands out for you.', value: () => NAMES[current.crossColor], step: (d) => set({ crossColor: cycle(CROSS_COLORS, current.crossColor, d) }) },
       { name: 'Crosshair shape', info: 'Standard shows each weapon\'s spread.', value: () => NAMES[current.crossShape], step: (d) => set({ crossShape: cycle(CROSS_SHAPES, current.crossShape, d) }) },

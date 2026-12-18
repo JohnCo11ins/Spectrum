@@ -499,6 +499,7 @@ export class Rounds {
     if (!returned) {
       player.SetAttribute('Assists', 0);
       player.SetAttribute('Damage', 0);
+      player.SetAttribute('Healed', 0);
       player.SetAttribute('Shots', 0);
       player.SetAttribute('ShotsHit', 0);
       // The mode's own goal, for the results (playtest #174, #200).

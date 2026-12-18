@@ -10,7 +10,8 @@ import { weaponStatus } from '../weapons';
 import type { HudContext } from './context';
 import { glyphIcon, weaponCard } from './icons';
 import { heroPortrait, type Portrait } from './portrait';
-import { C, DISPLAY, TYPE, corner, make, popIn, stroke, title } from './style';
+import { healthBand, stepChunk } from 'shared/hud';
+import { C, DISPLAY, TYPE, corner, healthColor, make, popIn, stroke, title } from './style';
 import { drawIcon } from './draw';
 import { keyCap } from './kit';
 import { keyLabel } from '../binds';
@@ -64,6 +65,14 @@ function pip(parent: Instance, shape: PipShape, color: Color3, order: number): F
 
 const JET_COLORS = new ColorSequence(Color3.fromRGB(255, 140, 40), Color3.fromRGB(255, 220, 110));
 const HOT_COLORS = new ColorSequence(Color3.fromRGB(200, 40, 30), Color3.fromRGB(255, 90, 60));
+
+/** Seconds a quiet part of the HUD waits before stepping back, and how faint it then is. */
+const REST_AFTER = 4;
+const REST = 0.6;
+function rest(now: number, usedAt: number, dt: number): number {
+  return os.clock() - usedAt < REST_AFTER ? math.max(0, now - dt * 8) : math.min(REST, now + dt * 1.5);
+}
+
 export class Vitals {
   private readonly segs: Frame[] = [];
   private readonly badge: Frame;
@@ -83,6 +92,15 @@ export class Vitals {
   private readonly hpScale: UIScale;
   private nextBeat = 0;
   private shownHp = 1;
+  /** The health just lost, still showing pale until it drains (AAA audit 4.1). */
+  private chunk = 1;
+  private hitAt = 0;
+  /** How far the corner groups have slid off, 0 to 1 (4.14). */
+  private away = 0;
+  /** The jet bar and the carried weapons step back when nothing is happening to them (4.15). */
+  private readonly jetGroup: CanvasGroup;
+  private jetAt = 0;
+  private slotAt = 0;
   private readonly root: Frame;
 
   // Ammo.
@@ -96,9 +114,7 @@ export class Vitals {
   private readonly cardHolder: Frame;
   private readonly cardScale: UIScale;
   private readonly fireFlash: Frame;
-  private reloadFrom = 0;
-  private wasReloading = false;
-  private readonly slotRow: Frame;
+  private readonly slotRow: CanvasGroup;
   private pipsFor?: string;
   private pips: Frame[] = [];
   private readonly reloadBar: Frame;
@@ -131,7 +147,7 @@ export class Vitals {
     if (!canvas || !jet || !fit) return;
     const bottom = canvas.AbsolutePosition.Y + canvas.AbsoluteSize.Y;
     const lift = math.max(14, (bottom - jet.AbsolutePosition.Y) / math.max(0.1, fit.Scale) + 8);
-    this.ammoRoot.Position = new UDim2(1, -18, 1, -lift);
+    this.ammoRoot.Position = new UDim2(1, -18, 1, -lift + this.away * 180);
   }
 
   constructor(canvas: Frame) {
@@ -185,9 +201,10 @@ export class Vitals {
     make('UIPadding', { PaddingLeft: new UDim(0, 10), PaddingRight: new UDim(0, 10) }, this.shieldMark);
 
     // Jet fuel: the jetpack on the left, a glossy capsule that drains back into it.
-    this.jetIcon = glyphIcon('jetpack', 34, this.root, C.dark);
-    this.jetIcon.Position = UDim2.fromOffset(x - 4, 92);
-    const back = make('Frame', { Position: UDim2.fromOffset(x + 26, 100), Size: UDim2.fromOffset(176, 18), BackgroundColor3: C.dark, BackgroundTransparency: 0.15, BorderSizePixel: 0 }, this.root);
+    this.jetGroup = make('CanvasGroup', { BackgroundTransparency: 1, Position: UDim2.fromOffset(x - 8, 88), Size: UDim2.fromOffset(220, 42) }, this.root);
+    this.jetIcon = glyphIcon('jetpack', 34, this.jetGroup, C.dark);
+    this.jetIcon.Position = UDim2.fromOffset(4, 4);
+    const back = make('Frame', { Position: UDim2.fromOffset(34, 12), Size: UDim2.fromOffset(176, 18), BackgroundColor3: C.dark, BackgroundTransparency: 0.15, BorderSizePixel: 0 }, this.jetGroup);
     corner(back, 9);
     stroke(back, C.cream, 2, 0.2);
     this.jetFill = make('Frame', { Size: UDim2.fromScale(1, 1), BackgroundColor3: C.warn, BorderSizePixel: 0 }, back);
@@ -233,7 +250,8 @@ export class Vitals {
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6), SortOrder: Enum.SortOrder.LayoutOrder }, this.hint);
     keyCap(this.hint, { LayoutOrder: 1, Name: 'Key' }, keyLabel('reload'));
     title(this.hint, { Text: 'RELOAD', LayoutOrder: 2, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 24), TextScaled: false, TextSize: TYPE.body, TextColor3: C.warn });
-    this.slotRow = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, 0, 1, 0), Size: UDim2.fromOffset(CARD_W, 34) }, this.ammoRoot);
+    this.slotRow = make('CanvasGroup', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, 4, 1, 4), Size: UDim2.fromOffset(CARD_W + 8, 42) }, this.ammoRoot);
+    make('UIPadding', { PaddingRight: new UDim(0, 4) }, this.slotRow);
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6) }, this.slotRow);
 
     // Speed gauge, right of the health number: it fades and slides in when you go fast. A ring of
@@ -267,6 +285,13 @@ export class Vitals {
     this.ammoRoot.Visible = on;
   }
 
+  /** Slide the corners off the foot of the screen (1) or back (0). */
+  slide(away: number): void {
+    this.away = away;
+    this.root.Position = new UDim2(0, 18, 1, -14 + away * 180);
+    this.ammoRoot.Position = new UDim2(1, -18, 1, -14 + away * 180);
+  }
+
   step(ctx: HudContext): void {
     this.clearTouch();
     // The face follows the animal you are.
@@ -281,22 +306,33 @@ export class Vitals {
     if (hp < this.lastHp - 0.005 && hp > 0) {
       this.face?.hit(this.lastHp - hp > 0.15);
       this.hurtFlash.BackgroundTransparency = 0.45;
+      this.hitAt = os.clock();
+      // A big hit makes the number jump (AAA audit 4.1).
+      if (this.lastHp - hp > 0.15) this.hpScale.Scale = 1.3;
     }
     this.lastHp = hp;
     this.hurtFlash.BackgroundTransparency = math.min(1, this.hurtFlash.BackgroundTransparency + ctx.dt * 2.5);
-    this.shownHp += (hp - this.shownHp) * math.min(1, ctx.dt * 10);
+    // Lost health goes at once, leaving a pale chunk that drains after a moment; healing fills smoothly.
+    this.shownHp = hp < this.shownHp ? hp : this.shownHp + (hp - this.shownHp) * math.min(1, ctx.dt * 10);
+    this.chunk = stepChunk(this.chunk, this.shownHp, os.clock() - this.hitAt, ctx.dt);
+    const pale = this.chunk * ARC_SEGMENTS;
     const lit = this.shownHp * ARC_SEGMENTS;
-    const low = hp <= 0.35;
+    const low = healthBand(hp) === 2;
     const beat = low ? (math.sin(os.clock() * 8) + 1) / 2 : 0;
-    const color = hp > 0.6 ? C.good : hp > 0.35 ? C.hay : C.bad;
+    const color = healthColor(hp);
     this.segs.forEach((s, i) => {
       const on = math.clamp(lit - i, 0, 1);
       // Empty segments sink into the socket, so a third of a ring reads as a third (playtest #136).
       s.BackgroundColor3 = on > 0 ? color.Lerp(C.light, beat * 0.3) : Color3.fromRGB(40, 30, 24);
       s.BackgroundTransparency = on > 0 ? 1 - (0.35 + on * 0.65) : 0.6;
+      const lost = math.clamp(pale - i, 0, 1);
+      if (on < 1 && lost > on) {
+        s.BackgroundColor3 = C.light;
+        s.BackgroundTransparency = 1 - lost * 0.9;
+      }
     });
     // Low health: the rim glows red with the heartbeat.
-    this.socketRim.Color = low ? C.cream.Lerp(C.bad, 0.5 + beat * 0.5) : C.cream;
+    this.socketRim.Color = low ? C.cream.Lerp(color, 0.5 + beat * 0.5) : C.cream;
     this.socketRim.Thickness = low ? 3 + beat * 2 : 3;
     this.hpText.Text = `${math.ceil(hp * (ctx.hum?.MaxHealth ?? 100))}`;
     // Recovering out of combat: a green "+" beside the number that pulses gently.
@@ -314,7 +350,7 @@ export class Vitals {
     this.healMark.BackgroundColor3 = healing ? C.good : C.good.Lerp(C.dark, 0.45);
     if (healing) this.healMark.BackgroundTransparency = ((math.sin(os.clock() * 5) + 1) / 2) * 0.3;
     else this.healMark.BackgroundTransparency = 0.1;
-    this.hpText.TextColor3 = low ? C.bad.Lerp(C.light, beat * 0.4) : C.light;
+    this.hpText.TextColor3 = low ? color.Lerp(C.light, beat * 0.4) : C.light;
     // Low health says so in more than colour (UI audit D13): the number thumps with a heartbeat you can hear.
     const alive = ctx.alive && hp > 0;
     if (low && alive && os.clock() >= this.nextBeat) {
@@ -354,6 +390,9 @@ export class Vitals {
       this.jetGlow.Color = HOT_COLORS;
     } else if (this.wasLow && !hot) this.jetGlow.Color = JET_COLORS;
     this.wasLow = lowFuel;
+    // Full and idle for a few seconds: the bar steps back until it's used again (AAA audit 4.15).
+    if (fuel < 0.999 || moveStatus.thrusting || hot) this.jetAt = os.clock();
+    this.jetGroup.GroupTransparency = rest(this.jetGroup.GroupTransparency, this.jetAt, ctx.dt);
 
     this.stepAmmo(ctx);
     this.stepSpeed(ctx);
@@ -363,6 +402,7 @@ export class Vitals {
     const w = WEAPONS[weaponStatus.current];
     if (w.id !== this.badgeWeapon) {
       this.badgeWeapon = w.id;
+      this.slotAt = os.clock();
       this.weaponBadge?.Destroy();
       this.weaponBadge = weaponCard(w.id, CARD_W, CARD_H, this.cardHolder);
       popIn(this.cardHolder);
@@ -384,10 +424,11 @@ export class Vitals {
     const left = weaponStatus.ammo.get(w.id) ?? 0;
     const reloading = weaponStatus.reloading.get(w.id) === true;
     // Reloading: a gold bar fills along the foot of the card.
-    if (reloading && !this.wasReloading) this.reloadFrom = os.clock();
-    this.wasReloading = reloading;
+    const reloadFrom = weaponStatus.reloadAt.get(w.id) ?? 0;
+    this.slotAt = math.max(this.slotAt, weaponStatus.swapAt);
+    this.slotRow.GroupTransparency = rest(this.slotRow.GroupTransparency, this.slotAt, ctx.dt);
     this.reloadBar.Visible = reloading;
-    if (reloading) this.reloadBar.Size = new UDim2(math.clamp((os.clock() - this.reloadFrom) / math.max(0.1, w.reloadSeconds), 0, 1), 0, 0, 5);
+    if (reloading) this.reloadBar.Size = new UDim2(math.clamp((os.clock() - reloadFrom) / math.max(0.1, w.reloadSeconds), 0, 1), 0, 0, 5);
     // Pips for small magazines, where you can count them; just the number for big ones (UI audit D15).
     const big = w.magazine > 8;
     const key = `${w.id}`;
