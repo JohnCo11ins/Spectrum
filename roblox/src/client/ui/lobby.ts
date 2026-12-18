@@ -215,7 +215,7 @@ export function startLobby(): void {
       remote('ChooseAnimal').FireServer(id);
       player.SetAttribute('HeroPick', id);
       // A cluck, oink or moo as the hero steps up (UX audit L10).
-      playCue(id === 'Chicken' ? 'hurtChicken' : id === 'Pig' ? 'hurtPig' : 'hurtCow');
+      playCue(id === 'Chicken' ? 'hurtChicken' : id === 'Pig' ? 'hurtPig' : id === 'Cow' ? 'hurtCow' : 'hurtViolet');
       stage.show(id);
       popIn(b);
       showHero();

@@ -58,7 +58,27 @@ const FACES: Record<AnimalId, Face> = {
     blink: 0.24,
     every: [3, 7],
   },
+  // Violet's eyes are painted in her face textures; her expressions swap whole faces instead
+  // (Face_* parts, see EyeLids.faces).
+  Violet: {
+    eyes: [],
+    w: 0.02,
+    h: 0.02,
+    skin: Color3.fromRGB(240, 196, 170),
+    blink: 0.12,
+    every: [2, 5],
+  },
 };
+
+/** Violet's three painted expressions over her own smiling face (art/violet/face_expr.py). */
+type Expression = 'laugh' | 'surprised' | 'smirk';
+const EXPRESSIONS: readonly Expression[] = ['laugh', 'surprised', 'smirk'];
+
+interface FaceMask {
+  part: BasePart;
+  /** Pose relative to the Head bone's rest pose. */
+  rel: CFrame;
+}
 
 interface Lid {
   part: Part;
@@ -80,6 +100,13 @@ export class EyeLids {
   private readonly face: Face;
 
   private readonly meshPart: BasePart;
+  /** Violet: her face masks, and how long each trigger keeps its expression up. */
+  private readonly faces = new Map<Expression, FaceMask>();
+  private laughFor = 0;
+  private smirkFor = 0;
+  private shown?: Expression;
+  /** What the body is doing asks for this face (the rig's mood), below hits, laughs and shots. */
+  mood?: Expression;
 
   constructor(
     mesh: BasePart,
@@ -120,6 +147,35 @@ export class EyeLids {
       part.Parent = mesh;
       this.lids.push({ part, mesh: m, top: rel });
     }
+    // Face masks ride on the Head bone like the lids: local anchored copies of the body's own
+    // (invisible, welded) Face_ parts, one shown at a time.
+    const body = mesh.Parent;
+    for (const name of EXPRESSIONS) {
+      const src = body?.FindFirstChild(`Face_${name}`);
+      if (!src || !src.IsA('BasePart')) continue;
+      const part = src.Clone();
+      for (const c of part.GetChildren()) if (c.IsA('WeldConstraint') || c.IsA('Weld')) c.Destroy();
+      part.Anchored = true;
+      part.CanCollide = false;
+      part.CanQuery = false;
+      part.CanTouch = false;
+      part.CastShadow = false;
+      part.Massless = true;
+      part.Transparency = 1;
+      part.Name = `Expression_${name}`;
+      part.Parent = mesh;
+      this.faces.set(name, { part, rel: head.WorldCFrame.ToObjectSpace(src.CFrame) });
+    }
+  }
+
+  /** Violet laughs for a while (a knockout she scored, or a win). */
+  laugh(seconds: number): void {
+    this.laughFor = math.max(this.laughFor, seconds);
+  }
+
+  /** Violet smirks while she's shooting, and a moment after. */
+  smirk(): void {
+    this.smirkFor = 1.4;
   }
 
   /** Blink now (animals blink as the head snaps round), unless already blinking. */
@@ -130,6 +186,8 @@ export class EyeLids {
   /** Hide the lids (too far away to see); the next step shows them again. */
   hide(): void {
     for (const lid of this.lids) lid.part.Transparency = 1;
+    for (const [, f] of this.faces) f.part.Transparency = 1;
+    this.shown = undefined;
   }
 
   /** A hit: eyes pop wide for a moment, then squeeze shut. */
@@ -176,6 +234,7 @@ export class EyeLids {
 
     const k = this.closed;
     const headCf = this.head.TransformedWorldCFrame;
+    if (this.faces.size() > 0) this.stepFaces(dt, dead, headCf);
     for (const lid of this.lids) {
       if (k < 0.02) {
         lid.part.Transparency = 1;
@@ -188,7 +247,31 @@ export class EyeLids {
     }
   }
 
+  /** Pick Violet's expression: surprised when hit or knocked out, laughing, smirking, else her smile. */
+  private stepFaces(dt: number, dead: boolean, headCf: CFrame): void {
+    this.laughFor = math.max(0, this.laughFor - dt);
+    this.smirkFor = math.max(0, this.smirkFor - dt);
+    // Studio testing: a string attribute Expression on the mesh holds one (or 'smile').
+    const held = this.meshPart.GetAttribute('Expression');
+    let want: Expression | undefined;
+    if (typeIs(held, 'string')) want = EXPRESSIONS.includes(held as Expression) ? (held as Expression) : undefined;
+    else if (dead || this.startle > 0.2) want = 'surprised';
+    else if (this.laughFor > 0) want = 'laugh';
+    else if (this.smirkFor > 0) want = 'smirk';
+    else want = this.mood;
+    if (want !== this.shown) {
+      if (this.shown) this.faces.get(this.shown)!.part.Transparency = 1;
+      if (want) this.faces.get(want)!.part.Transparency = 0;
+      this.shown = want;
+    }
+    if (want) {
+      const f = this.faces.get(want)!;
+      f.part.CFrame = headCf.mul(f.rel);
+    }
+  }
+
   destroy(): void {
     for (const lid of this.lids) lid.part.Destroy();
+    for (const [, f] of this.faces) f.part.Destroy();
   }
 }

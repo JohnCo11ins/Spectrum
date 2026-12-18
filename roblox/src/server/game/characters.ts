@@ -263,7 +263,14 @@ const MESH_IDS: Record<AnimalId, string> = {
   Chicken: 'rbxassetid://123145905486031',
   Pig: 'rbxassetid://90218245673215',
   Cow: 'rbxassetid://131304702436971',
+  Violet: 'rbxassetid://76137633866185',
 };
+
+/**
+ * Violet's face masks (Face_laugh, Face_surprised, Face_smirk): one mesh, three textures on the
+ * SurfaceAppearances in the template. Loaded the same way as the bodies.
+ */
+const FACE_MESH_ID: Partial<Record<AnimalId, string>> = { Violet: 'rbxassetid://114596223041875' };
 
 /**
  * Each animal's hit box (width, height, depth in studs), fitted to the visible body rather than
@@ -273,6 +280,7 @@ const HITBOX: Record<AnimalId, Vector3> = {
   Chicken: new Vector3(2.8, 4.4, 2.5),
   Pig: new Vector3(4.3, 5, 3.3),
   Cow: new Vector3(5.6, 7, 4.5),
+  Violet: new Vector3(2.4, 6, 2),
 };
 
 /** Accent colours for free-for-all, one per player, so everyone is easy to tell apart. */
@@ -311,7 +319,7 @@ export function forgetColor(id: number): void {
 }
 
 /** How tall each animal stands, in studs. */
-const HEIGHT: Record<AnimalId, number> = { Chicken: 5, Pig: 5.6, Cow: 7.4 };
+const HEIGHT: Record<AnimalId, number> = { Chicken: 5, Pig: 5.6, Cow: 7.4, Violet: 6.2 };
 
 /**
  * Width and depth stretch per animal, so the three read apart as silhouettes (art style guide):
@@ -321,6 +329,7 @@ const SHAPE: Record<AnimalId, Vector3> = {
   Chicken: new Vector3(0.87, 1, 0.9),
   Pig: new Vector3(1.2, 1, 1.12),
   Cow: new Vector3(1.13, 1, 1.08),
+  Violet: new Vector3(1, 1, 1),
 };
 
 /**
@@ -345,13 +354,14 @@ function reshape(mesh: MeshPart, shape: Vector3): void {
   mesh.SetAttribute('Shape', shape);
 }
 
-const meshCache = new Map<AnimalId, MeshPart>();
+const meshCache = new Map<string, MeshPart>();
 
-function loadMesh(animal: AnimalId): MeshPart | undefined {
-  const cached = meshCache.get(animal);
+function loadMesh(animal: AnimalId, id = MESH_IDS[animal]): MeshPart | undefined {
+  const cached = meshCache.get(id);
   if (cached) return cached;
+  if (id === '') return undefined;
   const [ok, result] = pcall(() =>
-    AssetService.CreateMeshPartAsync(Content.fromUri(MESH_IDS[animal]), {
+    AssetService.CreateMeshPartAsync(Content.fromUri(id), {
       CollisionFidelity: Enum.CollisionFidelity.Box,
       RenderFidelity: Enum.RenderFidelity.Automatic,
     }),
@@ -360,7 +370,7 @@ function loadMesh(animal: AnimalId): MeshPart | undefined {
     warn(`[characters] couldn't load the ${animal} mesh: ${result}`);
     return undefined;
   }
-  meshCache.set(animal, result);
+  meshCache.set(id, result);
   return result;
 }
 
@@ -380,6 +390,7 @@ const SOFT_BONES: Record<AnimalId, Record<string, number[]>> = {
     LeftEar: [-1.182, 1.1626, -0.2694, 1.68622, -0.01328, 1.51776],
     RightEar: [1.1807, 1.0458, -0.3929, 1.68242, -0.0869, -1.59469],
   },
+  Violet: {},
 };
 
 function addSoftBones(animal: AnimalId, mesh: MeshPart): void {
@@ -411,6 +422,7 @@ function buildBody(animal: AnimalId): Model | undefined {
   for (const c of old.GetChildren()) c.Parent = mesh;
   addSoftBones(animal, mesh);
   old.Destroy();
+  addFaces(animal, model, mesh);
   mesh.Anchored = false;
   mesh.CanCollide = false;
   mesh.CanTouch = false;
@@ -424,6 +436,41 @@ function buildBody(animal: AnimalId): Model | undefined {
   model.FindFirstChildOfClass('AnimationController')?.Destroy();
   model.FindFirstChild('Anims')?.Destroy();
   return model;
+}
+
+/**
+ * Violet's face masks: each empty Face_ part in the template gets the uploaded face mesh, keeps its
+ * SurfaceAppearance, and is welded on unseen. Every client shows one at a time on the Head bone
+ * (client/eyes.ts).
+ */
+function addFaces(animal: AnimalId, model: Model, body: MeshPart): void {
+  const id = FACE_MESH_ID[animal];
+  const base = id !== undefined ? loadMesh(animal, id) : undefined;
+  for (const old of model.GetChildren()) {
+    if (!old.IsA('MeshPart') || old.Name.sub(1, 5) !== 'Face_') continue;
+    if (!base) {
+      old.Destroy();
+      continue;
+    }
+    const face = base.Clone();
+    face.Name = old.Name;
+    face.Size = old.Size;
+    face.CFrame = old.CFrame;
+    for (const c of old.GetChildren()) c.Parent = face;
+    old.Destroy();
+    face.Anchored = false;
+    face.CanCollide = false;
+    face.CanTouch = false;
+    face.CanQuery = false;
+    face.CastShadow = false;
+    face.Massless = true;
+    face.Transparency = 1;
+    const weld = new Instance('WeldConstraint');
+    weld.Part0 = body;
+    weld.Part1 = face;
+    weld.Parent = face;
+    face.Parent = model;
+  }
 }
 
 /** The rigged mesh body, standing on the ground under `root`. */
@@ -463,7 +510,8 @@ export function publishBodies(): void {
  * alpha channel (AlphaMode TintMask), so tinting the SurfaceAppearance colours only those.
  */
 function tintGear(body: Instance, color: Color3): void {
-  for (const d of body.GetDescendants()) if (d.IsA('SurfaceAppearance')) d.Color = color;
+  for (const d of body.GetDescendants())
+    if (d.IsA('SurfaceAppearance') && d.Parent?.Name.sub(1, 5) !== 'Face_') d.Color = color;
 }
 
 /** A thin outline in the player's colour, hidden by walls, on top of the team gear. */

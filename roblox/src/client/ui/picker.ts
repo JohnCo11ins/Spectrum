@@ -23,6 +23,7 @@ const TIPS: Record<AnimalId, string> = {
   Chicken: 'Jet high, strike from above and never stand still.',
   Pig: 'Slide down hills for speed, then turn and fight.',
   Cow: 'Hold the middle and soak the hits for your team.',
+  Violet: 'Strike, jet away before they turn, and strike again.',
 };
 
 /** The same stats, order and capitals as the lobby (UI audit C6, C29). */

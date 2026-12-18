@@ -319,6 +319,7 @@ class Tracked {
       const snapped = this.rig.takeSnap();
       if (detailed) {
         if (snapped) this.eyes.blink();
+        this.eyes.mood = this.rig.mood();
         this.eyes.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dead, move === Move.Jet);
       } else this.eyes.hide();
     }
@@ -342,8 +343,14 @@ class Tracked {
 
   fire(kick: number): void {
     this.rig.fire(kick);
+    this.eyes?.smirk();
     this.view?.rig.fire(kick);
     this.view?.kick(kick);
+  }
+
+  /** Violet laughs (the other heroes have no face to change). */
+  laugh(seconds: number): void {
+    this.eyes?.laugh(seconds);
   }
 
   reload(seconds: number): void {
@@ -395,11 +402,15 @@ const PER_FRAME = 3;
 /** Have this animal celebrate (the kill cam shows the victim their attacker cheering). */
 /** Hold (or with undefined, drop) a victory pose on an animal. */
 export function victoryPose(character: Model, id: string | undefined): void {
-  tracked.get(character)?.rig.victoryPose(id);
+  const t = tracked.get(character);
+  t?.rig.victoryPose(id);
+  if (id !== undefined) t?.laugh(4);
 }
 
 export function cheer(character: Model): void {
-  tracked.get(character)?.rig.cheer();
+  const t = tracked.get(character);
+  t?.rig.cheer();
+  t?.laugh(2.4);
 }
 
 function trackedFor(userId: unknown): Tracked | undefined {

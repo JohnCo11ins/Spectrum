@@ -185,6 +185,8 @@ function legs(shape: LegShape, bones: Bones, pitch: number, roll: number, yaw: n
 const SALUTE = [0.66, 0, 0.95, 0.49];
 /** Hands on hips: elevation, swing (back), forearm bend down, forearm bend (wing tip on the hip). */
 const HIPS = [-0.3, -0.35, -0.9, 0.35];
+/** Violet's hand on her hip: on her mesh the elbow goes back (positive), not forward. */
+const VHIPS = [-0.45, 0.3, -0.9, 0.35];
 /** The thinker's arm: elevation, swing forward, forearm up, forearm forward (wing tip at the chin). */
 const THINK = [0.33, 1.3, 0.05, 0.13];
 
@@ -496,6 +498,129 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
       return frame(b, lift, yaw, 0, roll);
     },
   },
+  // ---- Violet: arrogant and annoyed (John, Dec 18). Her face changes with each (EMOTE_FACE).
+
+  // A huge eye roll: hand on her hip, the whole head rolls up and round, then a sigh.
+  vi_eyeroll: {
+    seconds: 2.6,
+    fn: (t, k, down, shape) => {
+      const e = envelope(k);
+      const on = during(t, 0, 2.6, 0.35) * e;
+      const a = clamp01((t - 0.3) / 1.2) * TAU * 0.8;
+      const sigh = during(t, 1.4, 2.4, 0.3) * e;
+      const b: Bones = [
+        [arm(-1), armAt(-1, VHIPS[0], VHIPS[1], on, down)],
+        [fore(-1), foreAt(-1, VHIPS[2], VHIPS[3], on)],
+        ['Head', rx((0.35 * math.sin(a) + 0.12) * on).mul(rz(-0.25 * math.cos(a) * on))],
+        ['neck', rz(-0.08 * math.cos(a) * on)],
+        ['Spine', rx(0.1 * sigh)],
+        ['LeftShoulder', rz(-0.14 * sigh)],
+        ['RightShoulder', rz(0.14 * sigh)],
+      ];
+      const roll = -0.03 * on;
+      return frame(b, legs(shape, b, -0.03 * on, roll, 0, 0, [0.15 * on, 0, 0.3 * on]), 0, -0.03 * on, roll);
+    },
+  },
+
+  // Checks her nails: the hand comes up, fingers curled, a long look, a blow, a flick, a glance
+  // up as if you're still here.
+  vi_nails: {
+    seconds: 3.4,
+    fn: (t, k, down, shape) => {
+      const e = envelope(k);
+      const up = during(t, 0.1, 3.2, 0.4) * e;
+      const blow = during(t, 1.5, 2.1, 0.2) * e;
+      const flick = during(t, 2.2, 2.6, 0.12) * e;
+      const glance = during(t, 2.5, 3.2, 0.2) * e;
+      const b: Bones = [
+        [arm(-1), armAt(-1, -0.3, 1.6, up, down)],
+        [fore(-1), foreAt(-1, 1.05, 0.75, up)],
+        ['LeftHand', rx(0.55 * up).mul(rz(0.7 * flick))],
+        ['Head', rx(-0.22 * up * (1 - glance) - 0.08 * blow + 0.12 * glance).mul(ry(0.3 * up * (1 - glance) + 0.1 * blow))],
+        ['Spine01', ry(0.08 * up)],
+      ];
+      return frame(b, legs(shape, b, 0, -0.02 * up, 0, 0, undefined, [0.1 * up, 0, 0.25 * up]), 0, 0, -0.02 * up);
+    },
+  },
+
+  // Waiting on you: hand on her hip, the foot tapping, a tilt of the head, a glance away.
+  vi_tap: {
+    seconds: 3.0,
+    fn: (t, k, down, shape) => {
+      const e = envelope(k);
+      const on = during(t, 0, 3.0, 0.35) * e;
+      const tap = math.max(0, math.sin((t - 0.3) * TAU * 3.2)) ** 2 * during(t, 0.3, 2.7, 0.2) * e;
+      const away = during(t, 0.9, 2.1, 0.3) * e;
+      const b: Bones = [
+        [arm(-1), armAt(-1, VHIPS[0], VHIPS[1], on, down)],
+        [fore(-1), foreAt(-1, VHIPS[2], VHIPS[3], on)],
+        ['Head', ry(-0.45 * away).mul(rz(0.12 * on)).mul(rx(0.1 * on))],
+        ['Hips', rz(-0.06 * on)],
+      ];
+      const roll = -0.035 * on;
+      const lift = legs(shape, b, 0, roll, 0, 0, [0.16 * on, 0, 0.12 * on]);
+      b.push(['LeftFoot', rx(0.35 * tap)]);
+      return frame(b, lift, 0, 0, roll);
+    },
+  },
+
+  // A hair flip: the hand sweeps up behind her head as it tosses, then the chin stays high.
+  vi_flip: {
+    seconds: 2.2,
+    fn: (t, k, down, shape) => {
+      const e = envelope(k);
+      const sweep = during(t, 0.15, 0.85, 0.2) * e;
+      const toss = curve(t, [0, 0, 0.3, 0, 0.5, 1, 0.75, -0.25, 1.0, 0]) * e;
+      const after = during(t, 0.7, 2.1, 0.3) * e;
+      const b: Bones = [
+        [arm(-1), armAt(-1, 0.85, 0.15, sweep, down)],
+        [fore(-1), foreAt(-1, 1.7, 0.1, sweep)],
+        ['Head', rz(-0.35 * toss).mul(ry(0.3 * toss)).mul(rx(0.18 * after + 0.08 * toss))],
+        ['neck', rz(-0.12 * toss)],
+        ['Spine01', ry(-0.1 * toss)],
+      ];
+      return frame(b, legs(shape, b, 0, 0.02 * toss, 0, 0), 0, 0, 0.02 * toss);
+    },
+  },
+
+  // Talk to the hand: palm out at you, head turned away, chin up.
+  vi_dismiss: {
+    seconds: 2.4,
+    fn: (t, k, down, shape) => {
+      const e = envelope(k);
+      const out = curve(t, [0, 0, 0.12, -0.1, 0.32, 1.1, 0.42, 1, 1.9, 1, 2.3, 0]) * e;
+      const away = during(t, 0.2, 2.2, 0.25) * e;
+      const b: Bones = [
+        [arm(-1), armAt(-1, 0.1, 2.2, out, down)],
+        [fore(-1), foreAt(-1, 0.05, 0.05, out)],
+        ['LeftHand', rz(-1.2 * out)],
+        ['Head', rx(0.2 * away)],
+      ];
+      head(b, -0.75 * away);
+      const pitch = -0.05 * away;
+      return frame(b, legs(shape, b, pitch, 0, 0, 0, undefined, [0.1 * away, 0, 0.2 * away]), 0, pitch, 0);
+    },
+  },
+
+  // A mocking laugh: hand to her chest, head thrown back, shoulders shaking.
+  vi_scoff: {
+    seconds: 2.6,
+    fn: (t, k, down, shape) => {
+      const e = envelope(k);
+      const on = during(t, 0.05, 2.5, 0.3) * e;
+      const shake = math.abs(math.sin(t * TAU * 3)) * during(t, 0.3, 2.1, 0.3) * e;
+      const b: Bones = [
+        [arm(-1), armAt(-1, -0.6, 1.7, on, down)],
+        [fore(-1), foreAt(-1, 1.35, 0.55, on)],
+        ['Head', rx(0.35 * on + 0.08 * shake)],
+        ['Spine01', rx(0.1 * on + 0.04 * shake)],
+        ['LeftShoulder', rz(-0.06 * shake)],
+        ['RightShoulder', rz(0.06 * shake)],
+      ];
+      const pitch = -0.06 * on;
+      return frame(b, legs(shape, b, pitch, 0, 0, 0.04 * shake), 0, pitch, 0);
+    },
+  },
 };
 
 // ---- poses ---------------------------------------------------------------------------------
@@ -718,4 +843,31 @@ export const POSES: Record<string, MoveFn> = {
     const lift = legs(shape, b, pitch, 0, 0, e * 0.3 * crouch + 0.02 * (1 + breath) * p, [1.15 * p + 0.4 * air, 0.1 * p, 1.5 * p + 0.7 * air], [-0.4 * p + 0.4 * air, 0.05 * p, 1.75 * p + 0.7 * air]);
     return frame(b, lift + 0.35 * air + 0.05 * p, 0, pitch);
   },
+  // Violet on the podium: hand on her hip, chin high, head tilted, weight on one leg, a slow
+  // unimpressed look over the crowd.
+  po_vi_smug: (t, k, down, shape) => {
+    const e = envelope(k);
+    const up = ramp(t, 0, 0.5) * e;
+    const look = math.sin(t * TAU * 0.1) * ramp(t, 1, 2) * e;
+    const b: Bones = [
+      [arm(-1), armAt(-1, VHIPS[0], VHIPS[1], up, down)],
+      [fore(-1), foreAt(-1, VHIPS[2], VHIPS[3], up)],
+      ['Head', rx(0.18 * up).mul(rz(0.12 * up)).mul(ry(0.35 * look))],
+      ['Spine01', rx(0.05 * up)],
+      ['Hips', rz(-0.07 * up)],
+    ];
+    const roll = -0.04 * up;
+    return frame(b, legs(shape, b, 0, roll, 0, 0, [0.18 * up, 0.04 * up, 0.35 * up]), 0, 0, roll);
+  },
+};
+
+/** The face Violet wears through each of her moves. */
+export const EMOTE_FACE: Record<string, 'laugh' | 'smirk' | 'surprised'> = {
+  vi_eyeroll: 'smirk',
+  vi_nails: 'smirk',
+  vi_tap: 'smirk',
+  vi_flip: 'smirk',
+  vi_dismiss: 'smirk',
+  vi_scoff: 'laugh',
+  po_vi_smug: 'smirk',
 };

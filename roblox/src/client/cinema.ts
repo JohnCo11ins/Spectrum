@@ -201,7 +201,7 @@ export function startCinema(): void {
       const id = p.GetAttribute('Cos_pose');
       // No pose chosen: each animal has its own (launch phase 7, item 129).
       const animal = p.GetAttribute('Animal');
-      const fallback = animal === 'Cow' ? 'po_flex' : animal === 'Pig' ? 'po_hips' : 'po_cheer';
+      const fallback = animal === 'Cow' ? 'po_flex' : animal === 'Pig' ? 'po_hips' : animal === 'Violet' ? 'po_vi_smug' : 'po_cheer';
       if (c) victoryPose(c, typeIs(id, 'string') ? id : fallback);
       if (c) posed.push(c);
     }

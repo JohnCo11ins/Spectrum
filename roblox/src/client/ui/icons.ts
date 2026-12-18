@@ -153,6 +153,7 @@ export const HERO_BACKDROP: Record<AnimalId, [Color3, Color3]> = {
   Chicken: [Color3.fromRGB(255, 206, 96), Color3.fromRGB(228, 128, 36)],
   Pig: [Color3.fromRGB(250, 168, 196), Color3.fromRGB(206, 78, 124)],
   Cow: [Color3.fromRGB(140, 200, 250), Color3.fromRGB(48, 112, 200)],
+  Violet: [Color3.fromRGB(200, 160, 250), Color3.fromRGB(110, 52, 190)],
 };
 
 /** Each weapon's card colour, from its muzzle flash or splat: light at the top, deep at the bottom. */

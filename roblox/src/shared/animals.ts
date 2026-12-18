@@ -3,9 +3,9 @@
  * second squared (Roblox gravity is 196.2). Health and damage-taken multipliers match the web
  * game's balance table (balance/armor.csv).
  */
-export type AnimalId = 'Chicken' | 'Pig' | 'Cow';
+export type AnimalId = 'Chicken' | 'Pig' | 'Cow' | 'Violet';
 
-export const ANIMAL_IDS: readonly AnimalId[] = ['Chicken', 'Pig', 'Cow'];
+export const ANIMAL_IDS: readonly AnimalId[] = ['Chicken', 'Pig', 'Cow', 'Violet'];
 
 export interface AnimalDef {
   id: AnimalId;
@@ -101,5 +101,27 @@ export const ANIMALS: Record<AnimalId, AnimalDef> = {
     takeExplosive: 0.85,
     takeBullet: 1.15,
     takeEnergy: 1,
+  },
+  // The first human hero (art/violet): a nimble all-rounder, quicker than Hamhock and tougher
+  // than Eggbert, with a strong jetpack and good steering in the air.
+  Violet: {
+    id: 'Violet',
+    displayName: 'Violet',
+    role: 'Skirmisher: quick on foot and in the air, steady under fire.',
+    health: 100,
+    walkSpeed: 20.5,
+    mass: 0.95,
+    jetAccel: 232,
+    jetEnergy: 100,
+    jetDrain: 32,
+    jetRegen: 24,
+    jetCruise: 88,
+    jetClimb: 43,
+    airControl: 64,
+    slideFriction: 0.025,
+    drag: 0.00105,
+    takeExplosive: 1.05,
+    takeBullet: 1,
+    takeEnergy: 0.95,
   },
 };

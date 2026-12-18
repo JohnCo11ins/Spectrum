@@ -34,6 +34,7 @@ const TANK: Record<AnimalId, { at: Vector3; size: Vector3 }> = {
   Chicken: { at: new Vector3(0.265, 0.0, 0.245), size: new Vector3(0.14, 0.49, 0.14) },
   Pig: { at: new Vector3(0.285, 0.027, 0.2), size: new Vector3(0.16, 0.535, 0.16) },
   Cow: { at: new Vector3(0.24, 0.16, 0.21), size: new Vector3(0.17, 0.54, 0.17) },
+  Violet: { at: new Vector3(0.0358, 0.1658, 0.05), size: new Vector3(0.05, 0.175, 0.05) },
 };
 
 const FIT: Record<AnimalId, Fit> = {
@@ -54,6 +55,13 @@ const FIT: Record<AnimalId, Fit> = {
     headWidth: 1.55 / 6.8,
     face: new Vector3(0, 2.38, -1.17).div(6.8),
     eyeSpan: 0.794 / 6.8,
+  },
+  // Measured on art/violet (1.9 m tall in Blender).
+  Violet: {
+    crown: new Vector3(0, 0.4474, -0.01),
+    headWidth: 0.19 / 1.9,
+    face: new Vector3(0, 0.3895, -0.0868),
+    eyeSpan: 0.088 / 1.9,
   },
 };
 

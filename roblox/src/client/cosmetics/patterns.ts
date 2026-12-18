@@ -36,6 +36,8 @@ const SKIN: Record<AnimalId, [number, number, number]> = {
   Chicken: [232, 232, 230],
   Pig: [240, 182, 176],
   Cow: [232, 234, 234],
+  // Violet's suit purple: patterns go on her outfit.
+  Violet: [92, 56, 140],
 };
 
 const originals = new Map<MeshPart, SurfaceAppearance>();

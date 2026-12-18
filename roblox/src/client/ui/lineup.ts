@@ -47,7 +47,7 @@ function team(parent: Frame, t: number, left: boolean): Frame {
     if (i >= (more > 0 ? 7 : 8)) return;
     const cell = make('Frame', { BackgroundTransparency: 1, LayoutOrder: i }, grid);
     const a = p.GetAttribute('Animal');
-    const icon = animalIcon((a === 'Pig' || a === 'Cow' ? a : 'Chicken') as AnimalId, 70, cell, color);
+    const icon = animalIcon((a === 'Pig' || a === 'Cow' || a === 'Violet' ? a : 'Chicken') as AnimalId, 70, cell, color);
     icon.AnchorPoint = new Vector2(0.5, 0);
     icon.Position = UDim2.fromScale(0.5, 0);
     // A long name shrinks a little before it's cut short (playtest #67), and you are marked (#66).

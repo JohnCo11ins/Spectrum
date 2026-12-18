@@ -53,7 +53,7 @@ function respawnTip(): string {
 function animalOfId(userId: number): AnimalId {
   const p = playerById(userId);
   const a = p?.GetAttribute('Animal');
-  return a === 'Pig' || a === 'Cow' ? a : 'Chicken';
+  return a === 'Pig' || a === 'Cow' || a === 'Violet' ? a : 'Chicken';
 }
 
 /** A name for the feed, cut short with "…" so a long one can't push the line off the screen (UI audit D25). */
