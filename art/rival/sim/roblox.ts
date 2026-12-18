@@ -25,7 +25,10 @@ const X = new V3(1), Y = new V3(0, 1), Z = new V3(0, 0, 1);
 class CF {
   R: M = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   Position: V3;
-  constructor(x: V3 | number = 0, y = 0, z = 0) { this.Position = typeof x === 'number' ? new V3(x, y, z) : x; }
+  constructor(x: V3 | number = 0, y = 0, z = 0, a?: number, b = 0, c = 0, w = 1) {
+    this.Position = typeof x === 'number' ? new V3(x, y, z) : x;
+    if (a !== undefined) this.R = [1 - 2 * (b * b + c * c), 2 * (a * b - w * c), 2 * (a * c + w * b), 2 * (a * b + w * c), 1 - 2 * (a * a + c * c), 2 * (b * c - w * a), 2 * (a * c - w * b), 2 * (b * c + w * a), 1 - 2 * (a * a + b * b)];
+  }
   static of(R: M, p = new V3()) { const c = new CF(p); c.R = R; return c; }
   static Angles(x: number, y: number, z: number) { return CF.of(mm(mm(axis(X, x), axis(Y, y)), axis(Z, z))); }
   static fromEulerAnglesYXZ(x: number, y: number, z: number) { return CF.of(mm(mm(axis(Y, y), axis(X, x)), axis(Z, z))); }
@@ -55,6 +58,7 @@ const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 // Luau's string.sub and string.find in place of JavaScript's legacy HTML helper.
 Object.defineProperty(String.prototype, 'sub', { value(this: string, a: number, b: number) { return this.slice(a - 1, b); } });
 Object.defineProperty(String.prototype, 'find', { value(this: string, s: string) { const i = this.indexOf(s); return [i < 0 ? undefined : i + 1]; } });
+Object.defineProperty(String.prototype, 'byte', { value(this: string, i: number) { return [this.charCodeAt(i - 1)]; } });
 export class FakeBone {
   Transform = new CF(); Parent?: unknown; kids: FakeBone[] = [];
   constructor(public Name: string, public CFrame: CF) {}

@@ -47,6 +47,7 @@ for i, p in enumerate(frames):
         M[b.name] = D @ Matrix.Translation(R.translation) @ d @ Matrix.Translation(-R.translation) @ R
         arm.pose.bones[b.name].rotation_mode = 'QUATERNION'; arm.pose.bones[b.name].matrix_basis = R.inverted() @ (D.inverted() @ M[b.name])
     B = Matrix.Translation((0, 0, p['up'] * H)) @ Cen @ mat(p['body']) @ Cen.inverted(); arm.matrix_world = B @ base
+    gun.hide_render = not p.get('weapon')
     if p.get('weapon'): gun.matrix_world = B @ Cen @ mat(p['weapon'])
     x, z = p['floor']; floor.location = ((x * H) % (2 * T), (-z * H) % (2 * T), lo.z - .002)
     if tc.body != p['label']: tc.body = p['label']

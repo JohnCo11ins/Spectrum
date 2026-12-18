@@ -27,6 +27,21 @@ const idle = (id: string): Part => ({ label: id, s: LEN[id] + 0.7, at: { 0: () =
 const emote = (id: string, s: number): Part => ({ label: id.slice(3), s: s + 0.4, at: { 0: () => rig.emote(id) } });
 const shots = (from: number, n: number, gap: number, kick: number) => Object.fromEntries([...Array(n)].map((_, i) => [from + i * gap, () => rig.fire(kick)]));
 const air = { move: Move.Jet, grounded: false };
+const gaits: Part[] = [
+  { label: 'ready', s: 0.6 },
+  { label: 'walk', s: 3, on: () => V(0, 0, -4) },
+  { label: 'jog', s: 2, on: () => V(0, 0, -12) },
+  { label: 'run and shoot', s: 2.4, on: () => V(0, 0, -20.5), at: shots(0.1, 10, 0.22, 1) },
+  { label: 'run, then sprint', s: 5, on: () => V(0, 0, -20.5) },
+  { label: 'strafe', s: 2.4, on: (t) => V(t < 1.2 ? 17 : -17, 0, 0) },
+  { label: 'back', s: 1.5, on: () => V(0, 0, 15) },
+  { label: 'diagonal', s: 1.5, on: () => V(13, 0, -13) },
+  { label: 'stop', s: 0.8 },
+];
+const dances: Part[] = [
+  { label: 'standing', s: 0.6 },
+  ...([['vi_catwalk', 4.2], ['em_allnight', 8.2], ['em_crystal', 6.2], ['em_denim', 8.4], ['em_pound', 2.4]] as const).filter(([a]) => !calm || a !== 'vi_catwalk').map(([a, b]) => emote(a, b)),
+];
 const combat: Part[] = [
   { label: 'ready', s: 1.2 },
   { label: 'single shots', s: 2.4, at: shots(0.3, 3, 0.65, 1.6) },
@@ -58,7 +73,7 @@ const still = { velocity: new V3(), move: Move.Walk, grounded: true, aimYaw: 0, 
 Object.assign(rig, { time: 10, nextIdle: 99 });
 for (let i = 0; i < 72; i++) rig.step({ dt, ...still } as never);
 let n = 0;
-for (const p of which === 'idle' ? idles : combat) {
+for (const p of { idle: idles, combat, gait: gaits, dance: dances }[which as 'idle']) {
   const todo = Object.entries(p.at ?? {}).map(([k, fn]) => [+k, fn] as const).sort((a, b) => a[0] - b[0]);
   for (let i = 0; i < Math.round(p.s * 72); i++, n++) {
     const t = i * dt;
@@ -85,7 +100,7 @@ for (const p of which === 'idle' ? idles : combat) {
       }
       last.set(name, R);
     }
-    if (n % 3 === 0) frames.push({ label: p.label, floor: [floor.X, floor.Z], up, body: f(rig.body as never), weapon: rig.weapon && f(rig.weapon as never), bones: Object.fromEntries([...made].map(([k, b]) => [k, b.Transform.R.map((x) => +x.toFixed(5))])) });
+    if (n % 3 === 0) frames.push({ label: p.label, floor: [floor.X, floor.Z], up, body: f(rig.body as never), weapon: rig.weapon && !rig.stowed && f(rig.weapon as never), bones: Object.fromEntries([...made].map(([k, b]) => [k, b.Transform.R.map((x) => +x.toFixed(5))])) });
   }
 }
 writeFileSync(`${dir}/clip_${which}.json`, JSON.stringify(frames));

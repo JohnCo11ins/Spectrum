@@ -188,6 +188,11 @@ add('emote', 1, 'em_salute', 'Salute');
 add('emote', 2, 'em_spin', 'Twirl');
 add('emote', 2, 'em_taunt', 'Come At Me');
 add('emote', 3, 'em_disco', 'Disco Fever');
+// Violet's and Flint's bodies only; an animal does a move of its own instead (PEOPLE_ONLY in emotes.ts).
+add('emote', 2, 'em_crystal', 'Crystal Beads');
+add('emote', 2, 'em_pound', 'Ground Pound');
+add('emote', 3, 'em_allnight', 'All Night');
+add('emote', 3, 'em_denim', 'Denim Pop');
 
 add('pose', 0, 'po_cheer', 'Arms Up', true);
 add('pose', 0, 'po_wave', 'Big Wave');
