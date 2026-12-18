@@ -3,7 +3,7 @@ import bpy, random
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-o = bpy.data.objects['Mesh_0']; me = o.data; arm = bpy.data.objects['Armature']
+o = (bpy.data.objects.get('Mesh_0') or bpy.data.objects['Violet']); me = o.data; arm = bpy.data.objects['Armature']
 P = np.array([v.co for v in me.vertices]); lo, hi = P.min(0), P.max(0); c = (lo + hi) / 2; h = hi[2] - lo[2]
 g = lambda p: tuple(round(float(x), 4) for x in (-(p[0] - c[0]) / h, (p[2] - c[2]) / h, (p[1] - c[1]) / h))
 B = {b.name: b.head_local for b in arm.data.bones}
@@ -29,4 +29,4 @@ for f in polys:
 
 import json
 bones = {b.name: {'p': b.parent.name if b.parent else None, 'at': g(b.head_local)} for b in arm.data.bones}
-json.dump(bones, open(__file__.replace('measure.py', 'work/bones.json'), 'w'))
+json.dump(bones, open(__import__('os').environ.get('BONES') or __file__.replace('measure.py', 'work/bones.json'), 'w'))

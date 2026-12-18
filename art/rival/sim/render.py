@@ -1,9 +1,9 @@
 """Contact sheet of work/poses.json on the built model, front three-quarter and back three-quarter."""
 import bpy, json, math, os, sys
 from mathutils import Matrix, Vector
-W = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'work')
+W = (os.environ.get('WORK') or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'work'))
 poses = json.load(open(f'{W}/poses.json')); rest = json.load(open(f'{W}/bones.json'))
-o = bpy.data.objects['Mesh_0']; arm = bpy.data.objects['Armature']; sc = bpy.context.scene
+o = (bpy.data.objects.get('Mesh_0') or bpy.data.objects['Violet']); arm = bpy.data.objects['Armature']; sc = bpy.context.scene
 P = [v.co for v in o.data.vertices]; lo = Vector(map(min, zip(*P))); hi = Vector(map(max, zip(*P))); c = (lo + hi) / 2; H = hi.z - lo.z
 C = Matrix(((-1, 0, 0), (0, 0, 1), (0, 1, 0)))  # blender -> game
 def rot(r): return (C.transposed() @ Matrix((r[0:3], r[3:6], r[6:9])) @ C).to_4x4()

@@ -38,6 +38,7 @@ class CF {
   VectorToObjectSpace(v: V3) { return mv(tr(this.R), v); }
   VectorToWorldSpace(v: V3) { return mv(this.R, v); }
   ToEulerAnglesYXZ() { const r = this.R; return [Math.asin(Math.max(-1, Math.min(1, -r[5]))), Math.atan2(r[2], r[8]), Math.atan2(r[3], r[4])]; }
+  ToAxisAngle() { const r = this.R; return [new V3(), Math.acos(Math.max(-1, Math.min(1, (r[0] + r[4] + r[8] - 1) / 2)))]; }
   Lerp(o: CF, t: number) {
     const d = mm(tr(this.R), o.R), a = Math.acos(Math.max(-1, Math.min(1, (d[0] + d[4] + d[8] - 1) / 2)));
     let u = new V3(d[7] - d[5], d[2] - d[6], d[3] - d[1]);
