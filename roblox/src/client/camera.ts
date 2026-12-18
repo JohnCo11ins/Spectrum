@@ -7,7 +7,7 @@ import {
   tiltFor,
 } from 'shared/camerafeel';
 import { matchState } from 'shared/net';
-import { AIM_ASSIST_SCALE, motionScale, type StickCurve } from 'shared/settings';
+import { AIM_ASSIST_SCALE, gyroFlips, motionScale, type StickCurve } from 'shared/settings';
 import { WEAPONS } from 'shared/weapons';
 import { aimZoom } from './aimarc';
 import { moveStatus } from './controller';
@@ -280,7 +280,7 @@ export function startCamera(): void {
           if (gyroLast) {
             const [rx, ry] = gyroLast.Inverse().mul(rot).ToEulerAnglesYXZ();
             yaw += math.clamp(ry, -0.2, 0.2) * 1.2;
-            pitch += math.clamp(rx, -0.2, 0.2) * 1.2;
+            pitch += math.clamp(rx, -0.2, 0.2) * 1.2 * (gyroFlips(settings) ? -1 : 1);
           }
           gyroLast = rot;
         }

@@ -1,11 +1,12 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
-import { TEAM_COLORS, matchState } from 'shared/net';
+import { matchState } from 'shared/net';
 import { budget, fxScale } from './fxbudget';
 import { currentLook } from './sky';
 import { FX } from './fxstyle';
 import { Pool, TEX, emitter, fade, grow, kit } from './weaponfx';
 import { onEggCapture } from './modes/kit';
 import { everyone } from 'shared/roster';
+import { matchColor, mySide } from './ui/style';
 
 /**
  * Effects on the round's objectives (plan 4.14 to 4.17), all drawn on the client from the parts
@@ -45,7 +46,7 @@ const captureKit = new Pool(
 
 /** The burst when an egg is brought home, confetti in the scoring team's colour. */
 export function captureBurst(at: Vector3, team: number): void {
-  captureKit.fire(new CFrame(at), 1, TEAM_COLORS[team] ?? FX.gold);
+  captureKit.fire(new CFrame(at), 1, team >= 0 ? matchColor(team, mySide()) : FX.gold);
   const light = new Instance('PointLight');
   light.Color = FX.butter;
   light.Range = 40;
@@ -429,7 +430,7 @@ export function startObjectiveFx(): void {
       // as the server's full-size egg floating a step behind (playtest #191).
       if (part) carryEgg(part, t, status === 'carried');
       // A golden column over each egg wherever it is, tinted for its team when carried.
-      placeBeacon(eggBeacons[t], part?.Position, status === 'carried' ? TEAM_COLORS[t].Lerp(FX.gold, 0.5) : FX.gold, math.sin(clock * 3));
+      placeBeacon(eggBeacons[t], part?.Position, status === 'carried' ? matchColor(t, mySide()).Lerp(FX.gold, 0.5) : FX.gold, math.sin(clock * 3));
     }
 
     // ---- hill
@@ -451,12 +452,12 @@ export function startObjectiveFx(): void {
       if (ringTimer <= 0) {
         ringTimer = held ? 0.9 : 1.6;
         const h = num('hillHolder', -1);
-        hillRing(top.sub(new Vector3(0, 13, 0)), h >= 0 ? TEAM_COLORS[h] : h === -1 ? FX.butter : FX.cream);
+        hillRing(top.sub(new Vector3(0, 13, 0)), h >= 0 ? matchColor(h, mySide()) : h === -1 ? FX.butter : FX.cream);
       }
     } else if (hillStraw) hillStraw.Rate = 0;
     {
       const h = num('hillHolder', -1);
-      placeBeacon(hillBeacon, ring && hillPart ? top : undefined, h >= 0 ? TEAM_COLORS[h] : FX.butter, math.sin(clock * 2));
+      placeBeacon(hillBeacon, ring && hillPart ? top : undefined, h >= 0 ? matchColor(h, mySide()) : FX.butter, math.sin(clock * 2));
     }
     // ---- twister
     const zrSent = state.GetAttribute('zoneR');

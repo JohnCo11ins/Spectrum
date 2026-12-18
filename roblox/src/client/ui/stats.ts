@@ -19,7 +19,7 @@ export function statsTab(parent: Frame, v: ProfileView): void {
     ['KNOCKOUTS', `${s.knockouts}`, 'crackedEgg'],
     ['ASSISTS', `${s.assists}`, 'heart'],
     ['FAVOURITE WEAPON', weapon !== undefined ? (WEAPONS[weapon as WeaponId]?.displayName ?? weapon) : '', 'pitchfork'],
-    ['FAVOURITE ANIMAL', animal !== undefined ? (ANIMALS[animal as AnimalId]?.displayName ?? animal) : '', 'egg'],
+    ['FAVOURITE HERO', animal !== undefined ? (ANIMALS[animal as AnimalId]?.displayName ?? animal) : '', 'egg'],
     ['WIN RATE', s.matches > 0 ? `${math.floor((s.wins / s.matches) * 100 + 0.5)}%` : '', 'flag'],
     ['FRIENDS BROUGHT', `${v.profile.referrals}`, 'flags'],
   ];
@@ -48,7 +48,7 @@ export function statsTab(parent: Frame, v: ProfileView): void {
 
   // Records for each animal and each weapon, filling the rest of the tab (UI audit C51).
   const y0 = 296;
-  title(parent, { Text: 'MATCHES BY ANIMAL', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(300, 24), Position: UDim2.fromOffset(4, y0), TextColor3: C.hay });
+  title(parent, { Text: 'MATCHES BY HERO', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(300, 24), Position: UDim2.fromOffset(4, y0), TextColor3: C.hay });
   ANIMAL_IDS.forEach((id, i) => {
     const row = make('Frame', { BackgroundColor3: C.woodDark, BackgroundTransparency: 0.2, Size: UDim2.fromOffset(300, 56), Position: UDim2.fromOffset(4, y0 + 32 + i * 64) }, parent);
     corner(row, 12);

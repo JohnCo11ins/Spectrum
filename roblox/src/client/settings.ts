@@ -1,6 +1,7 @@
 import { GuiService, Players, UserInputService } from '@rbxts/services';
 import { TEAM_COLORS, matchState, remote } from 'shared/net';
 import {
+  GYRO_INVERTS,
   BIND_ACTIONS,
   BIND_NAMES,
   DEFAULT_KEYS,
@@ -35,9 +36,11 @@ import { setEffectsChoice } from './fxbudget';
 import { FEEDBACK_MAX, type FeedbackKind } from 'shared/feedback';
 import { setBusVolume } from './sound';
 import { padName } from './padnames';
+import { inputKind, labelIn } from './holding';
+import { RECOVER_DELAY } from 'shared/recovery';
 
 const pct = (v: number) => `${math.floor(v * 100 + 0.5)}%`;
-import { BODY, C, body, button, corner, isPhone, make, plate, popIn, screen, setSelected, setUiPrefs, stroke, teamColor, setColorblind, title, LAYER } from './ui/style';
+import { BODY, C, body, button, corner, isPhone, make, plate, popIn, screen, setSelected, setUiPrefs, stroke, sideColor, teamColor, setColorblind, title, LAYER } from './ui/style';
 import { backdrop, closeButton, confirm, keepScroll, keyCap, scrollArea, setBusy, slider, toggleSwitch, tooltip } from './ui/kit';
 import { animalIcon, glyphIcon, modeIcon } from './ui/icons';
 import { play } from './sound';
@@ -71,9 +74,10 @@ function howToPlay(parent: Instance): void {
   scrollArea(scroll, undefined, true);
   make('UIListLayout', { Padding: new UDim(0, 10), SortOrder: Enum.SortOrder.LayoutOrder }, scroll);
   let order = 0;
-  const raw = playerSettings().keys;
+  // In the words, keys and buttons of whatever the player is holding.
+  const kind = inputKind();
   const k = {} as Record<BindAction, string>;
-  for (const a of BIND_ACTIONS) k[a] = raw[a].gsub('^Left', '')[0].gsub('^Right', '')[0];
+  for (const a of BIND_ACTIONS) k[a] = labelIn(playerSettings(), a);
   const head = (text: string) =>
     title(scroll, { Text: text, LayoutOrder: order++, Size: new UDim2(1, -12, 0, 24), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
   /** A grid of cards: a picture on the left, a name and one or two lines beside it. */
@@ -90,25 +94,45 @@ function howToPlay(parent: Instance): void {
       body(card, { Text: c.line, Position: UDim2.fromOffset(80, 32), Size: UDim2.fromOffset(200, 44), TextScaled: false, TextSize: 14, TextWrapped: true, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.light });
     });
   };
-  const cap = (label: string) => (f: Frame) => keyCap(f, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5) }, label);
+  const cap = (label: string) => (f: Frame) => {
+    const c = keyCap(f, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5) }, label);
+    // A long name ("Alt/Option") shrinks to the picture's place rather than covering the words.
+    if (c.Size.X.Offset > 60) c.Size = UDim2.fromOffset(60, 30);
+  };
   const icon = (kind: Parameters<typeof drawIcon>[1]) => (f: Frame) => drawIcon(f, kind, 44, C.hay, C.pill);
   head('CONTROLS');
-  cards([
-    { name: 'MOVE', line: 'W A S D to run, Space to jump. Controller: left stick and A.', picture: cap('WASD') },
-    { name: 'SHOOT', line: 'Click to fire. Controller: right trigger.', picture: icon('crosshair') },
-    { name: 'FLY', line: `Jump, then hold ${k.jet} in the air for the jetpack.`, picture: icon('jet') },
-    { name: 'SLIDE', line: `${k.slide} slides, fast downhill.`, picture: icon('slide') },
-    { name: 'SWITCH WEAPON', line: `1 and 2, or ${k.cycle}. Controller: Y.`, picture: icon('swap') },
-    { name: 'RELOAD', line: `${k.reload} reloads. Controller: X.`, picture: icon('reload') },
-    { name: 'MOUSE POINTER', line: `Hold ${k.cursor}${k.cursor === 'Alt' ? ' (Option on a Mac)' : ''} to use the menus mid-match.`, picture: cap(k.cursor) },
-    { name: 'PING', line: `${k.ping} marks a spot for your team.`, picture: cap(k.ping) },
-  ]);
+  if (kind === 'touch')
+    cards([
+      { name: 'MOVE', line: 'Drag on the left of the screen to run. Drag on the right to look.', picture: icon('hero') },
+      { name: 'SHOOT', line: 'Hold FIRE.', picture: icon('crosshair') },
+      { name: 'FLY', line: 'Tap JET to jump, then hold it in the air for the jetpack.', picture: icon('jet') },
+      { name: 'SLIDE', line: 'Hold SLIDE while running. Fast downhill.', picture: icon('slide') },
+      { name: 'SWITCH WEAPON', line: 'Tap SWAP.', picture: icon('swap') },
+      { name: 'RELOAD', line: 'Tap RELOAD.', picture: icon('reload') },
+      { name: 'YOUR HERO', line: 'Tap HERO to change hero or weapons.', picture: icon('hero') },
+      { name: 'PING', line: 'Tap TALK, then PING, to mark a spot for your team.', picture: icon('eye') },
+    ]);
+  else {
+    const pad = kind === 'pad';
+    cards([
+      { name: 'MOVE', line: pad ? `Left stick to run, ${k.jet} to jump.` : 'W A S D to run, Space to jump.', picture: cap(pad ? 'L' : 'WASD') },
+      { name: 'SHOOT', line: pad ? 'Right trigger fires, left trigger aims.' : 'Click to fire, right click to aim.', picture: icon('crosshair') },
+      { name: 'FLY', line: `Jump, then hold ${k.jet} in the air for the jetpack.`, picture: icon('jet') },
+      { name: 'SLIDE', line: `${k.slide} slides, fast downhill.`, picture: icon('slide') },
+      { name: 'SWITCH WEAPON', line: pad ? `${k.cycle} swaps your two weapons.` : `1 and 2, or ${k.cycle}.`, picture: icon('swap') },
+      { name: 'RELOAD', line: `${k.reload} reloads.`, picture: icon('reload') },
+      pad
+        ? { name: 'YOUR HERO', line: `${k.hero} changes hero or weapons.`, picture: icon('hero') }
+        : { name: 'MOUSE POINTER', line: `Hold ${k.cursor} to use the menus mid-match.`, picture: cap(k.cursor) },
+      { name: 'PING', line: `${k.ping} marks a spot for your team.`, picture: cap(k.ping) },
+    ]);
+  }
   head('STAYING UP');
   cards([
     { name: 'THE JETPACK', line: 'Refills on the ground. Run it dry and it overheats until half full.', picture: (f) => glyphIcon('fuel', 56, f) },
-    { name: 'HEALTH', line: '5 seconds without damage or firing and you heal by yourself.', picture: (f) => glyphIcon('heart', 56, f) },
+    { name: 'HEALTH', line: `${RECOVER_DELAY} seconds without damage or firing and you heal by yourself.`, picture: (f) => glyphIcon('heart', 56, f) },
   ]);
-  head('ANIMALS');
+  head('HEROES');
   cards(ANIMAL_IDS.map((id) => ({ name: ANIMALS[id].displayName.upper(), line: ANIMALS[id].role, picture: (f: Frame) => animalIcon(id, 56, f, C.dark) })));
   head('GAME MODES');
   cards(MODE_IDS.map((id) => ({ name: MODES[id].name.upper(), line: MODES[id].tagline, picture: (f: Frame) => modeIcon(id, 56, f) })));
@@ -255,7 +279,7 @@ const FEEDS: KillFeed[] = ['all', 'team', 'mine', 'off'];
 
 /** What each page's RESET puts back (UX audit C9). Keys have their own reset. */
 const PAGE_FIELDS: Record<string, (keyof PlayerSettings)[]> = {
-  Controls: ['sensitivity', 'invertY', 'fov', 'aimSensitivity', 'jetToggle', 'aimToggle', 'slideToggle', 'vibration', 'autoFire', 'gyroAim', 'aimAssist', 'deadzone', 'stickCurve'],
+  Controls: ['sensitivity', 'invertY', 'fov', 'aimSensitivity', 'jetToggle', 'aimToggle', 'slideToggle', 'vibration', 'autoFire', 'gyroAim', 'gyroInvert', 'aimAssist', 'deadzone', 'stickCurve'],
   Gameplay: ['damageNumbers', 'killFeed', 'crossColor', 'crossShape', 'crossSize'],
   Graphics: ['quality', 'effects', 'motion', 'showStats'],
   Sound: ['effectsVolume', 'interfaceVolume', 'ambienceVolume', 'musicVolume', 'alertVolume'],
@@ -424,11 +448,12 @@ export function startSettings(): void {
         ? [{ name: 'Touch auto-fire', info: 'Fires by itself while your crosshair is on an enemy.', value: () => (current.autoFire ? 'On' : 'Off'), step: () => set({ autoFire: !current.autoFire }), on: () => current.autoFire }]
         : []),
       ...(UserInputService.GyroscopeEnabled
-        ? [{ name: 'Tilt to aim', info: 'Tilt the phone to fine-tune your aim (UX audit C13).', value: () => (current.gyroAim ? 'On' : 'Off'), step: () => set({ gyroAim: !current.gyroAim }), on: () => current.gyroAim }]
+        ? [{ name: 'Tilt to aim', info: 'Tilt the phone to fine-tune your aim.', value: () => (current.gyroAim ? 'On' : 'Off'), step: () => set({ gyroAim: !current.gyroAim }), on: () => current.gyroAim },
+          { name: 'Invert tilt', info: 'Which way tilting up and down moves your aim.', value: () => (current.gyroInvert === 'match' ? 'Same as look' : current.gyroInvert === 'on' ? 'On' : 'Off'), step: (d: number) => set({ gyroInvert: cycle(GYRO_INVERTS, current.gyroInvert, d) }) }]
         : []),
     ],
     Gameplay: [
-      { name: 'Damage numbers', info: 'Numbers float up from animals you hit.', value: () => (current.damageNumbers ? 'On' : 'Off'), step: () => set({ damageNumbers: !current.damageNumbers }), on: () => current.damageNumbers },
+      { name: 'Damage numbers', info: 'Numbers float up from whoever you hit.', value: () => (current.damageNumbers ? 'On' : 'Off'), step: () => set({ damageNumbers: !current.damageNumbers }), on: () => current.damageNumbers },
       { name: 'Knockouts in the feed', info: 'Which knockouts show at the top right, or none.', value: () => FEED_NAMES[current.killFeed], step: (d) => set({ killFeed: cycle(FEEDS, current.killFeed, d) }) },
       // So it shows on bright farm scenes (UX audit C8).
       { name: 'Crosshair colour', info: 'Pick one that stands out for you.', value: () => NAMES[current.crossColor], step: (d) => set({ crossColor: cycle(CROSS_COLORS, current.crossColor, d) }) },
@@ -513,11 +538,11 @@ export function startSettings(): void {
       if (r.name === 'Colour-blind colours') {
         body(body0, { Text: 'Your team and theirs:', TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: 14, Size: UDim2.fromOffset(200, 20), Position: UDim2.fromOffset(0, y - 6), TextColor3: C.muted });
         for (const t of [0, 1]) {
-          const sw = make('Frame', { BackgroundColor3: teamColor(t), BorderSizePixel: 0, Position: UDim2.fromOffset(X + t * 140, y - 10), Size: UDim2.fromOffset(128, 26) }, body0);
+          const sw = make('Frame', { BackgroundColor3: sideColor(t === 0), BorderSizePixel: 0, Position: UDim2.fromOffset(X + t * 140, y - 10), Size: UDim2.fromOffset(128, 26) }, body0);
           corner(sw, 8);
           stroke(sw, C.dark, 1.5);
-          title(sw, { Text: t === 0 ? 'RED BARN' : 'BLUE BARN', Size: UDim2.fromScale(1, 1), TextScaled: false, TextSize: 14, TextColor3: C.light });
-          refreshers.push(() => (sw.BackgroundColor3 = teamColor(t)));
+          title(sw, { Text: t === 0 ? 'YOUR TEAM' : 'THEIR TEAM', Size: UDim2.fromScale(1, 1), TextScaled: false, TextSize: 14, TextColor3: C.light });
+          refreshers.push(() => (sw.BackgroundColor3 = sideColor(t === 0)));
         }
         y += 26;
       }
@@ -640,6 +665,7 @@ export function startSettings(): void {
     if (current.comfortDone) return;
     const card = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(560, 330) }, C.hay);
     backdrop(card);
+    settingsStatus.comfort = true;
     title(card, { Text: 'COMFORT CHECK', Position: UDim2.fromOffset(28, 16), Size: UDim2.fromOffset(400, 34), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
     body(card, { Text: 'Three quick choices. You can change them any time in Settings.', Position: UDim2.fromOffset(28, 52), Size: UDim2.fromOffset(500, 20), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream });
     const choice = (y: number, name: string, value: () => string, step: (d: number) => void) => {
@@ -657,11 +683,29 @@ export function startSettings(): void {
     choice(140, 'Colour-blind colours', () => NAMES[current.colorblind], (d) => set({ colorblind: cycle(BLINDS, current.colorblind, d) }));
     choice(192, 'Text and button size', () => NAMES[current.uiSize], (d) => set({ uiSize: cycle(UI_SIZES, current.uiSize, d) }));
     const done = button(card, { Text: 'DONE', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -18), Size: UDim2.fromOffset(200, 46) }, C.hay);
+    done.SetAttribute('PadFirst', true);
     popIn(card);
-    done.Activated.Connect(() => {
-      set({ comfortDone: true });
+    const links: RBXScriptConnection[] = [];
+    const shut = () => {
+      for (const l of links) l.Disconnect();
       card.Destroy();
-    });
+      // A moment later, so the same press of Enter can't also press PLAY in the lobby behind.
+      task.delay(0.2, () => (settingsStatus.comfort = false));
+    };
+    const finish = () => {
+      set({ comfortDone: true });
+      shut();
+    };
+    done.Activated.Connect(finish);
+    links.push(
+      UserInputService.InputBegan.Connect((input, typing) => {
+        if (!typing && input.KeyCode === Enum.KeyCode.Return) finish();
+      }),
+      // Off to a match with it still up (a friend called): it asks again next time.
+      Players.LocalPlayer.GetAttributeChangedSignal('InLobby').Connect(() => {
+        if (Players.LocalPlayer.GetAttribute('InLobby') !== true) shut();
+      }),
+    );
   });
   // In Studio, DevSettings (a tab's name) opens Settings on that tab, to look at it from a script.
   if (game.GetService('RunService').IsStudio())

@@ -1,6 +1,6 @@
 import { CollectionService, Players, RunService, Workspace } from '@rbxts/services';
 import { HILL_RADIUS } from 'shared/hill';
-import { TEAM_COLORS } from 'shared/net';
+import { matchColor, mySide } from '../ui/style';
 import { fxScale } from '../fxbudget';
 import { FX } from '../fxstyle';
 import { TEX, emitter, fade, grow } from '../weaponfx';
@@ -58,6 +58,25 @@ function sleepSites(x: number, z: number, clock: number): void {
         d.Color = live ? own : own.Lerp(Color3.fromRGB(150, 140, 120), 0.45);
       }
     }
+  }
+}
+
+/** The stakes last tinted: they're planted again each time the haystack moves. */
+let tinted: Instance | undefined;
+
+/** The server lights the hill in the holder's barn colour; on this screen it's friend or foe. */
+function tintHill(color: Color3): void {
+  const marker = Workspace.FindFirstChild('HillRing') as BasePart | undefined;
+  const beam = marker?.FindFirstChild('HillBeacon') as BasePart | undefined;
+  const stakes = marker?.FindFirstChild('HillStakes');
+  if (beam) beam.Color = color;
+  if (!marker || (marker.Color === color && stakes === tinted)) return;
+  marker.Color = color;
+  tinted = stakes;
+  for (const d of stakes?.GetDescendants() ?? []) {
+    if (d.IsA('SurfaceAppearance') && d.Parent?.Name === 'teamcloth') d.Color = color;
+    else if (d.IsA('BasePart') && d.Name === 'HillLamp') d.Color = color;
+    else if (d.IsA('PointLight')) d.Color = color;
   }
 }
 
@@ -182,6 +201,7 @@ export function startHaystack(): void {
       held = 0;
     }
     held += dt;
+    if (h >= 0) tintHill(matchColor(h, mySide()));
     const fill = h >= 0 ? math.clamp(held / FILL_SECONDS, 0, 1) : 0;
     layRing(ring!, x, z, HILL_RADIUS, heights);
     // On snow, pale butter and cream vanish: a deep straw orange instead (playtest #164).
@@ -192,12 +212,12 @@ export function startHaystack(): void {
       const t = i / SEGMENTS;
       if (h >= 0) {
         const lit = t < fill;
-        s.Color = lit ? TEAM_COLORS[h] : empty;
+        s.Color = lit ? matchColor(h, mySide()) : empty;
         s.Transparency = lit ? 0 : 0.4;
       } else if (h === -2) {
         // Contested: flicker between the two teams' colours.
         const flip = math.floor(clock * 8 + i * 0.5) % 2 === 0;
-        s.Color = flip ? TEAM_COLORS[0] : TEAM_COLORS[1];
+        s.Color = flip ? matchColor(0, mySide()) : matchColor(1, mySide());
         s.Transparency = 0.15;
       } else {
         s.Color = idle;

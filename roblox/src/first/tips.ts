@@ -2,25 +2,68 @@
  * Loading-screen and lobby tips: one list for both (UI audit A23, E26). It sits in
  * ReplicatedFirst and imports nothing, so the loading screen can read it before the rest of the
  * game arrives.
+ *
+ * A tip about the controls says it in the words of what's in the player's hands, and is left out
+ * where it makes no sense. {hero}, {photo} and so on stand for the player's own key for that
+ * action; the loading screen doesn't know the keys yet, so it leaves those tips out.
  */
-export const TIPS = [
-  'Slide down hills to build speed, then jet off the top.',
-  'Splash weapons hit round corners: aim at their feet.',
-  'Chickens fly highest, pigs slide fastest, cows take the most.',
-  'Shoot the ground under you to egg-jump.',
-  'Hold Tab in a round to see the scoreboard.',
-  'Press H to change your hero and loadout.',
-  'Press K in a round for photo mode.',
-  'Run your jetpack dry and it overheats: land to cool it down.',
-  'Stay out of a fight for 5 seconds and you heal by yourself.',
-  'Hold Alt (Option on a Mac) to free the mouse pointer mid-match.',
-  'Pick a weapon in the loadout to see it fire.',
-  'Your settings are under the cog at the top left.',
+export type TipInput = 'keys' | 'pad' | 'touch';
+
+interface TipDef {
+  /** The same words on everything. */
+  all?: string;
+  keys?: string;
+  pad?: string;
+  touch?: string;
+}
+
+export const TIPS: TipDef[] = [
+  { all: 'Slide down hills to build speed, then jet off the top.' },
+  { all: 'Splash weapons hit round corners: aim at their feet.' },
+  // One for each hero, true to the numbers in shared/animals.ts.
+  { all: 'Eggbert is the quickest on foot and in the air, and the easiest to knock out.' },
+  { all: 'Hamhock slides further than anyone: use every hill.' },
+  { all: 'Big Moo has the most health, and is the hardest to knock back.' },
+  { all: 'Violet is almost as quick as Eggbert, with a little more health.' },
+  { all: 'Flint slides nearly as far as Hamhock, and stays steady when hit.' },
+  { all: 'Shoot the ground under you to egg-jump.' },
+  { keys: 'Hold Tab in a match to see the scoreboard.', pad: 'Hold the View button in a match to see the scoreboard.', touch: 'Tap SCORES in a match to see the scoreboard.' },
+  { keys: 'Press {hero} to change your hero and loadout.', pad: 'Press {hero} to change your hero and loadout.', touch: 'Tap HERO to change your hero and loadout.' },
+  { keys: 'Press {photo} in a match for photo mode.' },
+  { all: 'Run your jetpack dry and it overheats: land to cool it down.' },
+  { all: 'Stay out of a fight for 5 seconds and you heal by yourself.' },
+  { keys: 'Hold {cursor} to free the mouse pointer in a match.' },
+  { all: 'Pick a weapon in the loadout to see it fire.' },
+  { keys: 'Your settings are under the cog at the top left.', pad: 'Press {settings} to open your settings.', touch: 'Your settings are under the cog at the top left.' },
 ];
 
+/** Put the player's own keys in. Undefined when a key is needed and there's no way to know it. */
+function fill(words: string, label?: (action: string) => string): string | undefined {
+  const parts = words.split('{');
+  let out = parts[0];
+  for (let i = 1; i < parts.size(); i++) {
+    if (!label) return undefined;
+    const bits = parts[i].split('}');
+    out += label(bits[0]) + (bits[1] ?? '');
+  }
+  return out;
+}
+
+/** Every tip that makes sense on this kind of input, in its words. */
+export function tipsFor(input: TipInput, label?: (action: string) => string): string[] {
+  const out: string[] = [];
+  for (const t of TIPS) {
+    const words = t.all ?? t[input];
+    const line = words !== undefined ? fill(words, label) : undefined;
+    if (line !== undefined) out.push(line);
+  }
+  return out;
+}
+
 /** A tip other than `last`, so the same one never shows twice in a row. */
-export function nextTip(last?: string): string {
-  let pick = TIPS[math.random(0, TIPS.size() - 1)];
-  while (pick === last && TIPS.size() > 1) pick = TIPS[math.random(0, TIPS.size() - 1)];
+export function nextTip(input: TipInput, last?: string): string {
+  const all = tipsFor(input);
+  let pick = all[math.random(0, all.size() - 1)];
+  while (pick === last && all.size() > 1) pick = all[math.random(0, all.size() - 1)];
   return pick;
 }

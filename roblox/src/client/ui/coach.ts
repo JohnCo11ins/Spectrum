@@ -2,14 +2,14 @@ import { Players, UserInputService, Workspace } from '@rbxts/services';
 import { COMBAT_AT, RECOVER_DELAY } from 'shared/recovery';
 import { Move } from 'shared/rig';
 import { HINT_MATCHES, isNewPlayer } from 'shared/onboarding';
-import { keyLabel } from '../binds';
+import { inputKind, keyLabel } from '../binds';
 import { moveStatus } from '../controller';
 import { markTip, onboard } from '../onboarding';
 import { weaponStatus } from '../weapons';
 import { aimZoom } from '../aimarc';
 import { lineupStatus } from './lineup';
 import type { HudContext } from './context';
-import { C, body, button, corner, glass, make, popIn, stroke, title } from './style';
+import { C, body, button, corner, glass, isPhone, make, popIn, stroke, title } from './style';
 import { drawIcon } from './draw';
 import { keyCap } from './kit';
 
@@ -24,14 +24,7 @@ import { keyCap } from './kit';
  */
 const player = Players.LocalPlayer;
 
-type Input = 'keys' | 'pad' | 'touch';
-
-function inputKind(): Input {
-  const t = UserInputService.GetLastInputType();
-  if (t === Enum.UserInputType.Touch) return 'touch';
-  if (t.Name.find('Gamepad')[0] !== undefined) return 'pad';
-  return UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled ? 'touch' : 'keys';
-}
+type Input = ReturnType<typeof inputKind>;
 
 interface Step {
   text: (i: Input) => string;
@@ -79,13 +72,13 @@ interface Tip {
 }
 const TIPS = {
   overheat: (): Tip => ({ head: 'JETPACK OVERHEATED', line: 'Land to cool it. It works again at half a tank.' }),
-  recover: (): Tip => ({ head: 'HEALING', line: 'Stay out of the fight for 5 seconds to heal.' }),
+  recover: (): Tip => ({ head: 'HEALING', line: `Stay out of the fight for ${RECOVER_DELAY} seconds to heal.` }),
   slide: (): Tip => ({ head: 'DOWNHILL!', line: 'Hold to slide and build speed.', key: inputKind() === 'touch' ? undefined : keyLabel('slide') }),
   cursor: (): Tip => ({ head: 'MOUSE POINTER', line: 'Hold for the pointer and the menu buttons.', key: keyLabel('cursor') }),
   // Leaping from the crop-duster for the first time (launch phase 5, item 54).
   skydive: (): Tip => ({ head: 'SKYDIVING!', line: 'Steer as you fall. Hold just before landing.', key: inputKind() === 'touch' ? undefined : keyLabel('jet') }),
   // A first knockout, ever (UX audit O15).
-  firstko: (): Tip => ({ head: 'YOUR FIRST KNOCKOUT!', line: 'Nice shot. Knockouts earn XP and coins for the Locker.' }),
+  firstko: (): Tip => ({ head: 'YOUR FIRST KNOCKOUT!', line: 'Nice shot. Knockouts earn XP, and XP unlocks looks for the Locker.' }),
 } as const;
 
 export class Coach {
@@ -277,7 +270,9 @@ export class Coach {
     // Falling from the crop-duster (battle royales).
     if (live && ctx.root && ctx.mode?.objective === 'survival' && ctx.root.AssemblyLinearVelocity.Y < -30 && ctx.hum?.FloorMaterial === Enum.Material.Air) this.tip('skydive');
     // The mouse pointer key, on a keyboard player's second life or later (item 97).
-    if (live && kind === 'keys' && this.spawns >= 2) this.tip('cursor');
+    if (live && kind === 'keys' && !isPhone() && this.spawns >= 2) this.tip('cursor');
+    // Put the mouse down for a controller or the screen: the pointer tip means nothing now.
+    if (this.tipId === 'cursor' && kind !== 'keys') this.tipUntil = 0;
 
     // What the card shows.
     let show = false;
@@ -308,7 +303,7 @@ export class Coach {
       show = true;
       const def = ctx.mode;
       this.head.Text = def ? `YOUR GOAL · ${def.name.upper()}` : 'YOUR GOAL';
-      this.text.Text = `${def ? def.tagline : 'Knock out the other animals.'}\nNobody can hurt you while you learn.`;
+      this.text.Text = `${def ? def.tagline : 'Knock out the other team.'}\nNobody can hurt you while you learn.`;
     } else if (coach) {
       show = true;
       this.head.Text = 'HOW TO PLAY';

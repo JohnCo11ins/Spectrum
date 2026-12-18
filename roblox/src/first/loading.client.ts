@@ -1,5 +1,6 @@
 // Services straight from the game: imports would wait for ReplicatedStorage, which arrives later.
 const ContentProvider = game.GetService('ContentProvider');
+const UserInputService = game.GetService('UserInputService');
 const Players = game.GetService('Players');
 const ReplicatedFirst = game.GetService('ReplicatedFirst');
 const ReplicatedStorage = game.GetService('ReplicatedStorage');
@@ -22,7 +23,12 @@ const FONT = Enum.Font.FredokaOne;
 // The shared tip list (first/tips.ts), read straight from its module: it imports nothing, so it
 // doesn't wait for ReplicatedStorage either (UI audit A23).
 const tipsModule = (script.Parent as Instance).WaitForChild('tips') as ModuleScript;
-const { nextTip } = require(tipsModule) as { nextTip: (last?: string) => string };
+const { nextTip } = require(tipsModule) as { nextTip: (input: 'keys' | 'pad' | 'touch', last?: string) => string };
+/** What the player is holding, so a tip never names a key they don't have. */
+function holding(): 'keys' | 'pad' | 'touch' {
+  if (UserInputService.GetLastInputType().Name.find('Gamepad')[0] !== undefined) return 'pad';
+  return UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled ? 'touch' : 'keys';
+}
 
 // The lobby song starts here, on the loading screen; client/music.ts takes the same Sound over
 // once the game is in, so it never restarts.
@@ -190,7 +196,7 @@ const tipPlate = frame(gui, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.
 round(tipPlate, 14);
 stroke(tipPlate, HAY, 1.5, 0.5);
 text(tipPlate, { Text: 'TIP', Position: UDim2.fromScale(0.03, 0.12), Size: UDim2.fromScale(0.1, 0.34), TextColor3: HAY, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
-const tip = text(tipPlate, { Text: nextTip(), Position: UDim2.fromScale(0.03, 0.48), Size: UDim2.fromScale(0.94, 0.38), Font: Enum.Font.BuilderSansBold, TextStrokeTransparency: 1, TextColor3: CREAM, TextXAlignment: Enum.TextXAlignment.Left });
+const tip = text(tipPlate, { Text: nextTip(holding()), Position: UDim2.fromScale(0.03, 0.48), Size: UDim2.fromScale(0.94, 0.38), Font: Enum.Font.BuilderSansBold, TextStrokeTransparency: 1, TextColor3: CREAM, TextXAlignment: Enum.TextXAlignment.Left });
 
 const started = os.clock();
 let shown = 0.05;
@@ -226,12 +232,12 @@ while (true) {
   bar.Size = UDim2.fromScale(shown, 1);
   const hudUp = player.FindFirstChild('PlayerGui')?.FindFirstChild('CluckstormHud') !== undefined;
   // Which step of three, and a clock once it's slow, so a slow phone never looks frozen (UX audit R10).
-  const step = !loaded ? (queue > 0 ? `1 of 3: Loading the map (${queue} left)` : '1 of 3: Loading the map') : !hudUp ? '2 of 3: Meeting the animals' : '3 of 3: Opening the barn doors';
+  const step = !loaded ? (queue > 0 ? `1 of 3: Loading the map (${queue} left)` : '1 of 3: Loading the map') : !hudUp ? '2 of 3: Meeting the heroes' : '3 of 3: Opening the barn doors';
   const took = os.clock() - started;
   stepLabel.Text = took > 8 ? `${step} · ${math.floor(took)}s, still going` : `${step}…`;
   if (os.clock() - tipAt > 4) {
     tipAt = os.clock();
-    tip.Text = nextTip(tip.Text);
+    tip.Text = nextTip(holding(), tip.Text);
   }
   // At least a short look at the art, then go once the game and the HUD are ready.
   const hudReady = player.FindFirstChild('PlayerGui')?.FindFirstChild('CluckstormHud') !== undefined;

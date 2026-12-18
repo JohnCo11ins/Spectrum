@@ -9,7 +9,7 @@
 export const BADGES = {
   firstMatch: { id: 0, name: 'Fresh from the Coop', how: 'Finish your first match' },
   firstWin: { id: 0, name: 'Top of the Pecking Order', how: 'Win a match' },
-  jetKnockout: { id: 0, name: 'Air Strike', how: 'Knock out an animal while flying your jetpack' },
+  jetKnockout: { id: 0, name: 'Air Strike', how: 'Knock out an opponent while flying your jetpack' },
   level10: { id: 0, name: 'Seasoned Farmhand', how: 'Reach level 10' },
   eggCapture: { id: 0, name: 'Egg Thief', how: 'Bring the enemy golden egg home' },
 } as const;

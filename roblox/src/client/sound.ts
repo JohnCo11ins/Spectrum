@@ -98,6 +98,12 @@ export const CUES = C({
   // Flint: the same placeholders, lower.
   hurtFlint: { ids: [9113487341, 9113487470], vol: 0.55, pitch: [0.8, 0.9], range: 120, gap: 0.5 },
   koFlint: { ids: [9120728815, 9120729007], vol: 0.9, pitch: [0.8, 0.88], range: 240, with: ['poof'] },
+  // Picked in the lobby: a short, calm take, never the hurt one. Violet and Flint gear up until they have voices.
+  pickChicken: { ids: [9112824481, 9112824496], vol: 0.5, pitch: [1, 1.08], bus: 'ui', slice: [1, 30, 0.9], gap: 0.2 },
+  pickPig: { ids: [9117351896, 9117357588, 9117344600], vol: 0.45, pitch: [0.8, 0.86], bus: 'ui', gap: 0.2 },
+  pickCow: { ids: [9113630137, 9113629819], vol: 0.5, pitch: [0.84, 0.9], bus: 'ui', gap: 0.2 },
+  pickViolet: { ids: [9117396156], vol: 0.55, pitch: [1.12, 1.18], bus: 'ui', gap: 0.2 },
+  pickFlint: { ids: [9117396156], vol: 0.55, pitch: [0.84, 0.9], bus: 'ui', gap: 0.2 },
   bell: { ids: [9125934750], vol: 0.6, pitch: [1, 1.05], range: 200 },
   poof: { ids: [9117841338, 9117841516], vol: 0.6, pitch: [0.9, 1.1], range: 160 },
   knockback: { ids: [9120728815, 9120729007], vol: 0.5, pitch: [0.9, 1.05], bus: 'ui', gap: 0.2 },
@@ -157,6 +163,8 @@ export const CUES = C({
   fuelLow: { ids: [9117060347], vol: 0.35, pitch: [1.7, 1.7], bus: 'ui', gap: 0.45 },
   win: { ids: [9114898444, 9114898328], vol: 0.75, bus: 'ui', with: ['cheer'] },
   lose: { ids: [9119198150, 9119197913], vol: 0.6, bus: 'ui' },
+  // Nobody won: one plain toll of the farm bell.
+  draw: { ids: [9125934750], vol: 0.6, pitch: [0.9, 0.9], bus: 'ui' },
   planeHum: { ids: [9116930239], vol: 0.6, range: 900 },
   twister: { ids: [9113732197], vol: 0.9, range: 700 },
 

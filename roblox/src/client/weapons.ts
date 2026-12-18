@@ -1,6 +1,7 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { bounceOff, characterOf, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
-import { TEAM_COLORS, remote } from 'shared/net';
+import { remote } from 'shared/net';
+import { sideColor } from './ui/style';
 import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponDef, type WeaponId } from 'shared/weapons';
 import { blast, bounced, placeShot, releaseShot, shotHit, shotPart, shotPose, shotTick, tintShot, tracer, wakeShot } from './arsenalfx';
 import { hitFx, lockMarker } from './weaponhits';
@@ -133,7 +134,7 @@ function enemyColor(id: number): Color3 | undefined {
   const mine = player.GetAttribute('Team');
   const theirs = playerById(id)?.GetAttribute('Team');
   if (!typeIs(mine, 'number') || !typeIs(theirs, 'number') || mine < 0 || theirs < 0 || mine === theirs) return undefined;
-  return TEAM_COLORS[theirs];
+  return sideColor(false);
 }
 
 /** Whether `id` is someone who can hurt us: anyone but ourselves and our team. */

@@ -1,8 +1,9 @@
 import { Players, RunService } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
-import { matchState, TEAM_NAMES } from 'shared/net';
+import { matchState } from 'shared/net';
+import { sideName } from 'shared/sides';
 import { animalIcon } from './icons';
-import { C, body, corner, make, screen, sign, stroke, teamColor, title, tween, LAYER } from './style';
+import { C, body, corner, make, screen, sign, stroke, matchColor, mySide, title, tween, LAYER } from './style';
 import { emptyState } from './kit';
 import { everyone } from 'shared/roster';
 import { lobbyStatus } from './lobby';
@@ -22,10 +23,12 @@ const TOP = 66;
 export const lineupStatus = { until: 0, onShow: undefined as (() => void) | undefined, hidden: false };
 
 function team(parent: Frame, t: number, left: boolean): Frame {
-  const color = teamColor(t);
+  // Friend or foe, like the names over heads once it starts.
+  const mine = mySide();
+  const color = matchColor(t, mine);
   const panel = sign(parent, { AnchorPoint: new Vector2(left ? 1 : 0, 0), Position: new UDim2(0.5, left ? -44 : 44, 0.36, TOP), Size: UDim2.fromOffset(400, 306) }, 3);
   make('Frame', { BackgroundColor3: color, BorderSizePixel: 0, Size: new UDim2(1, -24, 0, 8), Position: UDim2.fromOffset(12, 56) }, panel);
-  title(panel, { Text: TEAM_NAMES[t].upper(), Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 40), TextColor3: color.Lerp(C.cream, 0.35) });
+  title(panel, { Text: sideName(t, mine).upper(), Position: UDim2.fromOffset(0, 12), Size: new UDim2(1, 0, 0, 40), TextColor3: color.Lerp(C.cream, 0.35) });
   const grid = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 76), Size: new UDim2(1, -32, 1, -90) }, panel);
   // Four to a row, so eight make two full rows inside the frame (it was 3, 3 and 2 hanging out, playtest #65).
   make('UIGridLayout', { CellSize: UDim2.fromOffset(84, 104), CellPadding: UDim2.fromOffset(4, 6), HorizontalAlignment: left ? Enum.HorizontalAlignment.Right : Enum.HorizontalAlignment.Left }, grid);
@@ -61,7 +64,7 @@ function team(parent: Frame, t: number, left: boolean): Frame {
     }
   });
   // Nobody on this side yet: say so plainly, in the middle (UI audit B29).
-  if (people.size() === 0) emptyState(panel, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 110), Size: UDim2.fromOffset(360, 90) }, 'NOBODY YET', 'Animals join this side as the match fills.');
+  if (people.size() === 0) emptyState(panel, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 110), Size: UDim2.fromOffset(360, 90) }, 'NOBODY YET', 'Players join this side as the match fills.');
   return panel;
 }
 
