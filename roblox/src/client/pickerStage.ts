@@ -11,6 +11,8 @@ import { Wear } from './cosmetics/wear';
 import { HeldProp } from './held';
 import { PracticeRange } from './range';
 import { EyeLids } from './eyes';
+import { isAIId } from 'shared/roster';
+import { stageSeason, stageTime, type StageSeason, type StageTime } from 'shared/stagelook';
 import { DEFAULT_LOADOUT, isWeaponId } from 'shared/weapons';
 
 /**
@@ -38,6 +40,27 @@ const IDLE: Record<AnimalId, string[]> = {
   // Calm and unimpressed, with his own.
   Flint: ['fl_scarf', 'fl_leave', 'fl_dust', 'fl_wait', 'fl_yawn', 'fl_salute'],
 };
+
+/** Where up to three friends stand, either side of the hero and a step behind. */
+const PARTY_SPOTS: readonly (readonly [number, number])[] = [[-1, -2.6], [1, -2.6], [-1.75, -5.2]];
+/** Seconds between the hero's answers to being tapped. */
+const POKE_EVERY = 1.6;
+/** Seconds the hero stays turned the way you left them. */
+const TURN_KEPT = 4;
+
+/** A friend on the stage, in their own outfit. */
+interface Mate {
+  who: Player;
+  id: AnimalId;
+  body: Model;
+  mesh: BasePart;
+  rig: AnimalRig;
+  wear: Wear;
+  held: HeldProp;
+  height: number;
+  idleAt: number;
+  spot: number;
+}
 
 interface Actor {
   id: AnimalId;
@@ -181,6 +204,7 @@ export class PickerStage {
   /** The shooting lane next door (AAA audit 6.6): while it's open the hero stands there instead. */
   readonly range = new PracticeRange();
   private savedFov = 70;
+  private time: StageTime = 'golden';
   private savedLight?: { clock: number; brightness: number; ambient: Color3; outdoor: Color3; effects: Map<PostEffect, boolean> };
   /**
    * 'picker' frames the hero a little left (stats on the right); 'lobby' stands it in the middle;
@@ -196,6 +220,16 @@ export class PickerStage {
   private frameX = 0.12;
   /** In the lobby the hero plays a little emote now and then (launch phase 7, item 137). */
   private idleAt = 0;
+  /** How far the player has turned the hero, and when they last did (AAA audit 7.9). */
+  private turned = 0;
+  private turnedAt = -99;
+  private pokedAt = -99;
+  /** The party standing with you (AAA audit 7.1). */
+  private mates: Mate[] = [];
+  private party: Player[] = [];
+  /** Share of the screen's width, either side of the middle, that the lobby's panels leave clear. */
+  gap = 1;
+  private wide = 0;
 
   constructor() {
     this.model.Name = 'PickerStage';
@@ -265,7 +299,231 @@ export class PickerStage {
     straw.Acceleration = new Vector3(0.3, -1.2, 0);
     straw.EmissionDirection = Enum.NormalId.Bottom;
     straw.Parent = air;
+    this.decorate(at);
     this.model.Parent = undefined;
+  }
+
+  /**
+   * The time of year and of day (AAA audit 7.18): two loft windows with the sky in them, something
+   * of the season along the back wall, and the light. Golden hour is the look for most of the day.
+   */
+  private decorate(at: (x: number, y: number, z: number) => CFrame): void {
+    const m = this.model;
+    const now = os.date('*t');
+    const forced = RunService.IsStudio() ? Workspace.GetAttribute('DevStage') : undefined;
+    const [fs, ft] = typeIs(forced, 'string') ? forced.split(',') : [];
+    const season = (fs as StageSeason | undefined) ?? stageSeason(now.month);
+    const time = (ft as StageTime | undefined) ?? stageTime(now.hour);
+    this.time = time;
+    const SKY: Record<StageTime, Color3> = { morning: Color3.fromRGB(214, 226, 236), golden: Color3.fromRGB(240, 138, 62), night: Color3.fromRGB(34, 40, 66) };
+    const BEAM: Record<StageTime, Color3> = { morning: Color3.fromRGB(232, 236, 244), golden: Color3.fromRGB(255, 196, 120), night: Color3.fromRGB(150, 176, 240) };
+    const wood = Color3.fromRGB(92, 60, 42);
+    for (const s of [-1, 1]) {
+      const pane = part({ Size: new Vector3(4.6, 4.6, 0.2), CFrame: at(s * 6.4, 12.6, -13.35), Material: Enum.Material.Neon, Color: SKY[time].Lerp(new Color3(0, 0, 0), time === 'night' ? 0.15 : 0.22) }, m);
+      for (const [w, h, x, y] of [[5.2, 0.45, 0, 2.4], [5.2, 0.45, 0, -2.4], [0.45, 5.2, 2.4, 0], [0.45, 5.2, -2.4, 0], [0.25, 4.6, 0, 0], [4.6, 0.25, 0, 0]])
+        part({ Size: new Vector3(w, h, 0.4), CFrame: at(s * 6.4 + x, 12.6 + y, -13.2), Material: Enum.Material.Wood, Color: TRIM }, m);
+      const shine = new Instance('SpotLight');
+      shine.Face = Enum.NormalId.Back;
+      shine.Angle = 70;
+      shine.Range = 34;
+      shine.Brightness = time === 'night' ? 1.6 : 1.3;
+      shine.Color = BEAM[time];
+      shine.Shadows = false;
+      shine.Parent = pane;
+      if (time === 'night')
+        for (const [x, y] of [[-1.5, 1.4], [0.9, 1.7], [1.6, 0.4], [-0.8, -0.9], [1.1, -1.5]])
+          part({ Shape: Enum.PartType.Ball, Size: new Vector3(0.14, 0.14, 0.14), CFrame: at(s * 6.4 + x, 12.6 + y, -13.2), Material: Enum.Material.Neon, Color: Color3.fromRGB(255, 246, 220) }, m);
+      // A lantern on each side, lit after dark.
+      const lantern = part({ Size: new Vector3(0.8, 1.1, 0.8), CFrame: at(s * 11.4, 8.4, -12.6), Material: time === 'night' ? Enum.Material.Neon : Enum.Material.Glass, Color: time === 'night' ? Color3.fromRGB(255, 190, 96) : Color3.fromRGB(226, 206, 160) }, m);
+      part({ Size: new Vector3(1.1, 0.25, 1.1), CFrame: at(s * 11.4, 9.05, -12.6), Material: Enum.Material.Metal, Color: wood }, m);
+      part({ Size: new Vector3(0.2, 0.2, 1.3), CFrame: at(s * 11.4, 9.3, -13), Material: Enum.Material.Metal, Color: wood }, m);
+      if (time === 'night') {
+        const glow = new Instance('PointLight');
+        glow.Color = Color3.fromRGB(255, 186, 104);
+        glow.Range = 16;
+        glow.Brightness = 1.4;
+        glow.Shadows = false;
+        glow.Parent = lantern;
+      }
+    }
+    this.seasonal(season, at);
+  }
+
+  private seasonal(season: StageSeason, at: (x: number, y: number, z: number) => CFrame): void {
+    const m = this.model;
+    const ball = (x: number, y: number, z: number, size: Vector3, color: Color3, material: Enum.Material = Enum.Material.SmoothPlastic) => {
+      const p = part({ Size: size, CFrame: at(x, y, z), Material: material, Color: color }, m);
+      const mesh = new Instance('SpecialMesh');
+      mesh.MeshType = Enum.MeshType.Sphere;
+      mesh.Parent = p;
+    };
+    const drift = (texture: string, color: Color3, size: number, rate: number) => {
+      // Past the windows, behind the hero: the weather outside, blowing in a little.
+      const from = part({ Size: new Vector3(20, 0.2, 2), CFrame: at(0, 15.2, -11.5), Transparency: 1 }, m);
+      const e = new Instance('ParticleEmitter');
+      e.Texture = texture;
+      e.Color = new ColorSequence(color);
+      e.Size = new NumberSequence(size);
+      e.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0.2), new NumberSequenceKeypoint(0.8, 0.3), new NumberSequenceKeypoint(1, 1)]);
+      e.Lifetime = new NumberRange(7, 10);
+      e.Rate = rate;
+      e.Speed = new NumberRange(0.8, 1.6);
+      e.SpreadAngle = new Vector2(20, 20);
+      e.Rotation = new NumberRange(0, 360);
+      e.RotSpeed = new NumberRange(-60, 60);
+      e.Acceleration = new Vector3(0.12, -0.15, 0.1);
+      e.EmissionDirection = Enum.NormalId.Bottom;
+      e.Parent = from;
+    };
+    if (season === 'autumn') {
+      const skin = Color3.fromRGB(226, 120, 40);
+      for (const [x, z, s] of [[-5.2, -11.4, 2], [-3.6, -12, 1.4], [5, -11.6, 1.8], [6.6, -11.2, 1.2], [-12.5, -10.5, 2.2]]) {
+        ball(x, s * 0.4, z, new Vector3(s, s * 0.82, s), skin, Enum.Material.Plastic);
+        part({ Size: new Vector3(0.22, 0.5, 0.22), CFrame: at(x, s * 0.82 + 0.15, z), Material: Enum.Material.Wood, Color: Color3.fromRGB(96, 110, 52) }, m);
+      }
+      drift('rbxasset://textures/particles/smoke_main.dds', Color3.fromRGB(214, 110, 44), 0.22, 1.6);
+    } else if (season === 'winter') {
+      const snow = Color3.fromRGB(240, 246, 252);
+      for (const [x, z, s] of [[-5.5, -12.4, 5], [5.5, -12.4, 5.4], [-12, -12.2, 5], [12, -12.2, 4.6]]) ball(x, 0.1, z, new Vector3(s, 1.5, 2.4), snow, Enum.Material.Snow);
+      // A wreath on each window, clear of the logo in the middle.
+      for (const side of [-1, 1])
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * math.pi * 2;
+          const x = side * 6.4 + math.cos(a);
+          const y = 12.6 + math.sin(a);
+          ball(x, y, -12.95, new Vector3(0.72, 0.72, 0.45), Color3.fromRGB(58, 104, 62), Enum.Material.Grass);
+          if (i % 3 === 0) ball(x, y, -12.7, new Vector3(0.3, 0.3, 0.3), Color3.fromRGB(206, 54, 46));
+        }
+      drift('rbxasset://textures/particles/sparkles_main.dds', snow, 0.16, 7);
+    } else {
+      const petals = season === 'spring' ? [Color3.fromRGB(250, 170, 196), Color3.fromRGB(255, 240, 246), Color3.fromRGB(186, 150, 236)] : [Color3.fromRGB(255, 200, 50)];
+      const heart = season === 'spring' ? Color3.fromRGB(255, 214, 96) : Color3.fromRGB(96, 60, 34);
+      for (const side of [-1, 1]) {
+        part({ Size: new Vector3(5, 1.1, 1.5), CFrame: at(side * 6, 0.55, -12.4), Material: Enum.Material.WoodPlanks, Color: Color3.fromRGB(134, 94, 60) }, m);
+        for (let i = 0; i < 5; i++) {
+          const x = side * 6 - 2 + i;
+          const h = season === 'summer' ? 3 + (i % 2) * 0.8 : 1.1 + (i % 3) * 0.3;
+          const size = season === 'summer' ? 1.5 : 0.7;
+          part({ Size: new Vector3(0.16, h, 0.16), CFrame: at(x, 1.1 + h / 2, -12.4), Material: Enum.Material.Grass, Color: Color3.fromRGB(84, 140, 66) }, m);
+          ball(x, 1.1 + h, -12.35, new Vector3(size, size, 0.3), petals[i % petals.size()]);
+          ball(x, 1.1 + h, -12.15, new Vector3(size * 0.5, size * 0.5, 0.25), heart);
+        }
+      }
+      if (season === 'spring') drift('rbxasset://textures/particles/smoke_main.dds', petals[0], 0.16, 1.4);
+    }
+  }
+
+  // ---- the party (AAA audit 7.1) ----
+
+  /** The friends to stand with the hero; anyone past the third has only their name on the list. */
+  setParty(list: Player[]): void {
+    this.party = list.filter((_, i) => i < PARTY_SPOTS.size());
+  }
+
+  /** Where each friend's head is on the screen, for the name over it. */
+  partySpots(): { who: Player; x: number; y: number }[] {
+    const cam = Workspace.CurrentCamera;
+    const out: { who: Player; x: number; y: number }[] = [];
+    if (!cam || !pickerStatus.open || this.framing !== 'lobby' || this.range.active) return out;
+    for (const m of this.mates) {
+      const [p, on] = cam.WorldToViewportPoint(m.mesh.Position.add(new Vector3(0, m.height * 0.62, 0)));
+      if (on && p.Z > 0) out.push({ who: m.who, x: p.X, y: p.Y });
+    }
+    return out;
+  }
+
+  private dropMate(m: Mate): void {
+    m.body.Destroy();
+    m.held.set(undefined);
+  }
+
+  private syncParty(): void {
+    const show = this.framing === 'lobby' && !this.range.active;
+    for (let i = this.mates.size() - 1; i >= 0; i--) {
+      const m = this.mates[i];
+      const spot = this.party.indexOf(m.who);
+      if (show && spot >= 0 && here(m.who) && heroOf(m.who) === m.id) {
+        m.spot = spot;
+        continue;
+      }
+      this.dropMate(m);
+      this.mates.remove(i);
+    }
+    if (!show) return;
+    const bodies = ReplicatedStorage.FindFirstChild('AnimalBodies');
+    if (!bodies) return;
+    this.party.forEach((who, spot) => {
+      if (!here(who) || this.mates.some((m) => m.who === who)) return;
+      const id = heroOf(who);
+      const template = bodies.FindFirstChild(id);
+      if (!template || !template.IsA('Model')) return;
+      const body = template.Clone();
+      const mesh = body.FindFirstChild('AnimalPart');
+      if (!mesh || !mesh.IsA('BasePart')) return body.Destroy();
+      for (const d of body.GetDescendants()) if (d.IsA('BasePart')) d.Anchored = true;
+      body.PrimaryPart = mesh;
+      body.Parent = this.model;
+      const rig = new AnimalRig(id, mesh, new CFrame(), 0);
+      if (this.teamColor) for (const d of mesh.GetDescendants()) if (d.IsA('SurfaceAppearance')) d.Color = this.teamColor;
+      this.mates.push({ who, id, body, mesh, rig, wear: Wear.forPlayer(mesh as MeshPart, id, who), held: new HeldProp(body, rig, who), height: mesh.Size.Y, idleAt: os.clock() + 2 + math.random() * 6, spot });
+      rig.heroLand();
+    });
+  }
+
+  private stepParty(dt: number, side: number): void {
+    this.syncParty();
+    for (const m of this.mates) {
+      const [x, z] = PARTY_SPOTS[m.spot];
+      if (os.clock() > m.idleAt) {
+        const own = IDLE[m.id];
+        m.rig.emote(own[math.random(0, own.size() - 1)]);
+        m.idleAt = os.clock() + 8 + math.random() * 8;
+      }
+      m.rig.step({ dt, velocity: Vector3.zero, move: Move.Walk, grounded: true, aimYaw: 0, aimPitch: 0, rootYaw: 0, dead: false });
+      const at = ORIGIN.add(new Vector3(x * side, m.height / 2, z));
+      m.mesh.CFrame = new CFrame(at).mul(CFrame.Angles(0, math.pi - x * 0.22, 0)).mul(m.rig.body);
+      m.wear.step(dt);
+      const gun = m.who.GetAttribute('Loadout');
+      const first = typeIs(gun, 'string') ? gun.split(',')[0] : undefined;
+      m.held.set(isWeaponId(first) ? first : DEFAULT_LOADOUT[0]);
+      m.held.step(m.mesh.CFrame);
+    }
+  }
+
+  // ---- touching the hero (AAA audit 7.9) ----
+
+  /** Turn the hero by this many radians. */
+  turnBy(by: number): void {
+    this.turned += by;
+    this.turnedAt = os.clock();
+  }
+
+  /** Is this spot on the screen on the hero? */
+  overHero(at: Vector2): boolean {
+    const cam = Workspace.CurrentCamera;
+    const a = this.actors.find((x) => x.id === this.hero);
+    if (!cam || !a || !pickerStatus.open || this.framing !== 'lobby' || this.range.active) return false;
+    const [head] = cam.WorldToViewportPoint(a.base.Position.add(new Vector3(0, a.height / 2, 0)));
+    const [foot] = cam.WorldToViewportPoint(a.base.Position.sub(new Vector3(0, a.height / 2, 0)));
+    const tall = foot.Y - head.Y;
+    return at.Y > head.Y - tall * 0.1 && at.Y < foot.Y + tall * 0.05 && math.abs(at.X - head.X) < tall * 0.42;
+  }
+
+  /** Your hero does this emote. */
+  emote(id: string): void {
+    this.actors.find((x) => x.id === this.hero)?.rig.emote(id);
+    this.idleAt = os.clock() + 8;
+  }
+
+  /** Tapped: one of their own moves, now and then. Says whether they answered. */
+  poke(): boolean {
+    const a = this.actors.find((x) => x.id === this.hero);
+    if (!a || this.hop < 1 || os.clock() - this.pokedAt < POKE_EVERY) return false;
+    this.pokedAt = os.clock();
+    const own = IDLE[a.id];
+    a.rig.emote(own[math.random(0, own.size() - 1)]);
+    this.idleAt = os.clock() + 8;
+    return true;
   }
 
   /** Builds the turntable and stands the animals on it, once the server's bodies arrive. */
@@ -337,6 +595,7 @@ export class PickerStage {
     this.endAct();
     this.hero = id;
     this.hop = 0;
+    this.turned = 0;
     this.dress(id);
     // In hero select their ability plays once they have landed.
     this.demoAt = os.clock() + 1.1;
@@ -539,6 +798,8 @@ export class PickerStage {
     } else {
       this.endAct();
       this.range.close();
+      for (const m of this.mates) this.dropMate(m);
+      this.mates = [];
       this.lock = 0;
       this.model.Parent = undefined;
       if (cam) cam.FieldOfView = this.savedFov;
@@ -571,7 +832,8 @@ export class PickerStage {
     };
     Lighting.ClockTime = 13;
     Lighting.Brightness = 2;
-    Lighting.Ambient = Color3.fromRGB(55, 60, 70);
+    // Warm for golden hour; cooler and a little dimmer by night, with the hero's lights as they were.
+    Lighting.Ambient = this.time === 'night' ? Color3.fromRGB(44, 50, 74) : this.time === 'morning' ? Color3.fromRGB(58, 62, 70) : Color3.fromRGB(66, 58, 56);
     Lighting.OutdoorAmbient = Color3.fromRGB(128, 135, 145);
   }
 
@@ -633,7 +895,9 @@ export class PickerStage {
     if (this.key) this.key.Brightness = 4 + this.lock * 7;
     if (this.rim) this.rim.Brightness = 3.4 + this.lock * 9;
     const push = 1 - 0.16 * math.sin(math.min(1, this.lock * 1.2) * math.pi * 0.5);
-    const want = (h * (lobby ? 3.3 : 2.9) + 3) * push;
+    // With friends beside you the camera stands further back, to fit them all in.
+    this.wide += ((!lobby ? 0 : this.mates.size() > 2 ? 2 : this.mates.size() > 0 ? 1 : 0) - this.wide) * math.min(1, dt * 3);
+    const want = (h * (lobby ? 3.3 : 2.9) + 3) * push * (1 + this.wide * 0.22);
     const back = math.min(want, CAMERA_MAX_Z);
     const from = look.add(new Vector3(math.sin(this.drift * 0.25) * h * 0.25, h * 0.22, back));
     if (!(win && win.AbsoluteSize.Y > 10 && a)) {
@@ -641,6 +905,9 @@ export class PickerStage {
       cam.Focus = cam.CFrame;
       cam.FieldOfView = math.deg(2 * math.atan((math.tan(math.rad(20)) * want) / back));
     }
+    // Friends stand as far out as the space between the menu's panels allows.
+    const half = math.tan(math.rad(20)) * want * (cam.ViewportSize.X / math.max(1, cam.ViewportSize.Y)) * this.gap;
+    this.stepParty(dt, math.clamp(half * (this.mates.size() > 2 ? 0.52 : 0.72), h * 0.55, h * 1.35));
     if (!a) return;
     // Hop in: dropped from above with a small bounce.
     const wasUp = this.hop < 0.6;
@@ -672,7 +939,15 @@ export class PickerStage {
       dead: false,
     });
     // Turned so it faces the camera (+Z) at spin 0, swinging gently either side.
-    const face = act.face ?? math.sin(a.spin) * 0.6 * (1 - this.lock);
+    // Left as the player turned them for a moment, then round to the front again.
+    const since = os.clock() - this.turnedAt;
+    if (since > TURN_KEPT) {
+      this.turned = this.turned % (math.pi * 2);
+      if (this.turned > math.pi) this.turned -= math.pi * 2;
+      this.turned *= math.max(0, 1 - dt * 2.5);
+    }
+    const sway = math.clamp((since - TURN_KEPT) / 2, 0, 1);
+    const face = act.face ?? this.turned + math.sin(a.spin) * 0.6 * sway * (1 - this.lock);
     a.mesh.CFrame = a.base.add(new Vector3(0, lift, 0)).add(act.off).mul(CFrame.Angles(0, face + math.pi, 0)).mul(a.rig.body);
     a.wear.step(dt);
     if (a.id === 'Violet') {
@@ -691,6 +966,18 @@ export class PickerStage {
     a.held.set(this.windowFocus === 'head' ? undefined : this.firstWeapon());
     a.held.step(a.mesh.CFrame);
   }
+}
+
+/** Still in the server. The AI players the DevParty test stands in aren't in Players at all. */
+function here(p: Player): boolean {
+  return isAIId(p.UserId) || p.Parent !== undefined;
+}
+
+/** The hero a player has picked. */
+function heroOf(p: Player): AnimalId {
+  const v = p.GetAttribute('Animal');
+  for (const id of ANIMAL_IDS) if (id === v) return id;
+  return 'Chicken';
 }
 
 let shared: PickerStage | undefined;

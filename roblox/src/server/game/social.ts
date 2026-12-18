@@ -2,7 +2,8 @@ import { AnalyticsService, DataStoreService, Players, RunService } from '@rbxts/
 import { GROUP_ITEM } from 'shared/cosmetics';
 import { NO_TEAM } from 'shared/match';
 import { matchState, remote } from 'shared/net';
-import { PHRASES, validPing } from 'shared/social';
+import { InviteBook, NUDGE_EVERY, isDoing, leaderOf } from 'shared/party';
+import { PHRASES, PING_ANSWERED, PING_SECONDS, isPingKind, validPing } from 'shared/social';
 import { GROUP_ID } from 'shared/store';
 import type { ProfileApi } from './events';
 import { allow } from './limits';
@@ -62,7 +63,17 @@ export function friendTeam(id: number, teamOf: (id: number) => number | undefine
   return undefined;
 }
 
+/** Who this player joined up with by invitation, as "id,id": every client reads it to draw the party. */
+function partyWith(p: Player, id: number, on: boolean): void {
+  const raw = p.GetAttribute('PartyWith');
+  const list = typeIs(raw, 'string') && raw !== '' ? raw.split(',') : [];
+  if (list.includes(`${id}`) === on) return;
+  const now = on ? [...list, `${id}`] : list.filter((x) => x !== `${id}`);
+  p.SetAttribute('PartyWith', now.size() > 0 ? now.join(',') : undefined);
+}
+
 export function startSocial(api: ProfileApi): void {
+  const book = new InviteBook();
   const referrals = RunService.IsStudio() ? undefined : DataStoreService.GetDataStore('Referrals');
 
   const credit = (p: Player, n: number) => {
@@ -76,6 +87,8 @@ export function startSocial(api: ProfileApi): void {
   };
 
   const joined = (p: Player) => {
+    // Whoever has been here longest leads the party.
+    p.SetAttribute('JoinedAt', os.clock());
     // Who they came with: an invite or following someone into this server.
     const [okJoin, data] = pcall(() => p.GetJoinData());
     if (okJoin && typeIs(data, 'table')) {
@@ -118,6 +131,8 @@ export function startSocial(api: ProfileApi): void {
   Players.PlayerRemoving.Connect((p) => {
     for (const f of friends.get(p.UserId) ?? new Set<number>()) friends.get(f)?.delete(p.UserId);
     friends.delete(p.UserId);
+    book.forget(p.UserId);
+    for (const o of Players.GetPlayers()) partyWith(o, p.UserId, false);
   });
 
   // A player who came through an invite finished their first match: thank whoever invited them.
@@ -145,12 +160,70 @@ export function startSocial(api: ProfileApi): void {
     for (const o of audience(p)) chat.FireClient(o, p.UserId, i);
   });
   const ping = remote('Ping');
+  const answer = remote('PingReply');
+  /** Pings still standing, so a teammate can answer one (AAA audit 7.15). */
+  const standing = new Map<number, { by: Player; until: number; answered: Set<number> }>();
+  let serial = 0;
   ping.OnServerEvent.Connect((p, at, kind) => {
     const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     if (!typeIs(at, 'Vector3') || !root || !validPing(root.Position, at) || !allow(p, 'Ping', 1, 3)) return;
-    // Which kind (UX audit S11): an enemy spotted, or a place to go.
-    const k = kind === 'enemy' ? 'enemy' : 'go';
-    for (const o of audience(p)) ping.FireClient(o, p.UserId, at, k);
+    // Which kind (UX audit S11): an enemy, a place to go, or something to take.
+    const k = isPingKind(kind) ? kind : 'go';
+    const now = os.clock();
+    for (const [id, s] of standing) if (s.until < now) standing.delete(id);
+    serial++;
+    standing.set(serial, { by: p, until: now + PING_SECONDS, answered: new Set() });
+    for (const o of audience(p)) ping.FireClient(o, p.UserId, at, k, serial);
+  });
+  answer.OnServerEvent.Connect((p, id) => {
+    if (!typeIs(id, 'number') || !allow(p, 'PingReply', 1, 3)) return;
+    const s = standing.get(id);
+    if (!s || s.by === p || !s.by.Parent || s.until < os.clock() || s.answered.has(p.UserId)) return;
+    const team = audience(s.by);
+    if (!team.includes(p)) return;
+    s.answered.add(p.UserId);
+    s.until += PING_ANSWERED;
+    for (const o of team) answer.FireClient(o, id, p.UserId);
+  });
+
+  // What each player in the lobby has open, for their party to see (AAA audit 7.11).
+  remote('Doing').OnServerEvent.Connect((p, what) => {
+    if (isDoing(what) && allow(p, 'Doing', 2, 6)) p.SetAttribute('Doing', what);
+  });
+  // The leader hurries a friend along.
+  const nudge = remote('Nudge');
+  const nudged = new Map<string, number>();
+  nudge.OnServerEvent.Connect((p, id) => {
+    if (!typeIs(id, 'number') || !allow(p, 'Nudge', 1, 4)) return;
+    const to = friendsHere(p.UserId).find((f) => f.UserId === id);
+    if (!to || to.GetAttribute('InLobby') !== true) return;
+    const at = (o: Player) => ({ id: o.UserId, at: (o.GetAttribute('JoinedAt') as number | undefined) ?? math.huge });
+    if (leaderOf([p, ...friendsHere(p.UserId)].map(at)) !== p.UserId) return;
+    const key = `${p.UserId}>${id}`;
+    if (os.clock() - (nudged.get(key) ?? -99) < NUDGE_EVERY) return;
+    nudged.set(key, os.clock());
+    nudge.FireClient(to, p.UserId);
+  });
+
+  // Playing again with a good teammate (AAA audit 7.12): asked on the end screen, and they say yes
+  // or no. Their own client turns down anyone they have blocked without showing it.
+  const invite = remote('PartyInvite');
+  invite.OnServerEvent.Connect((p, what, id) => {
+    if (!typeIs(id, 'number') || !allow(p, 'PartyInvite', 0.5, 4)) return;
+    const other = Players.GetPlayerByUserId(id);
+    if (!other || other === p) return;
+    if (what === 'ask') {
+      const team = p.GetAttribute('Team');
+      if (!typeIs(team, 'number') || team === NO_TEAM || other.GetAttribute('Team') !== team) return;
+      if (friendsHere(p.UserId).includes(other)) return;
+      if (book.ask(p.UserId, id, os.clock()) === 'ok') invite.FireClient(other, 'asked', p.UserId);
+    } else if (what === 'yes' && book.accept(id, p.UserId, os.clock())) {
+      join(p, other);
+      partyWith(p, id, true);
+      partyWith(other, p.UserId, true);
+      invite.FireClient(other, 'joined', p.UserId);
+      invite.FireClient(p, 'joined', id);
+    } else if (what === 'no') book.refuse(id, p.UserId);
   });
 
   // Joining a friend in another server (UX audit S5): the party here is asked to come too, so

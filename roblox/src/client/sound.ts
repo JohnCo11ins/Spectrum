@@ -79,6 +79,12 @@ export const CUES = C({
   loadBuzz: { ids: [9113414621], vol: 0.3, bus: 'ui', slice: [0, 1.5, 0.5] },
   // The last quarter of a magazine: a small click over each shot, rising to the last (6.11).
   lastRound: { ids: [9117048600, 9117048602], vol: 0.3, bus: 'ui', gap: 0.05 },
+  // Pings (AAA audit 7.16): two low knocks for danger, one clear note for a place, a light chime
+  // for something to take, and a soft double for "on my way". Placed the way they lie.
+  pingDanger: { ids: [9117060347], vol: 0.6, pitch: [0.78, 0.78], range: 100 },
+  pingGo: { ids: [9117060347], vol: 0.5, pitch: [1.5, 1.5], range: 100 },
+  pingItem: { ids: [15675043410], vol: 0.5, pitch: [1.6, 1.6], range: 100 },
+  pingAnswer: { ids: [15675055424], vol: 0.45, pitch: [1.15, 1.15], bus: 'ui' },
   // A turnip closing in: the beeps come faster as it nears (6.18).
   chaseBeep: { ids: [9117060347], vol: 0.4, bus: 'ui', gap: 0.05 },
 

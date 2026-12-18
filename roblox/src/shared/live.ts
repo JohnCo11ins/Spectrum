@@ -21,9 +21,9 @@ export const NEWS: { version: string; date: string; lines: string[] }[] = [
     version: '1.0',
     date: 'Launch',
     lines: [
-      'Welcome to Cluckstorm! Pick a chicken, pig or cow and fly into battle.',
+      'Welcome to Cluckstorm! Five heroes, twelve farm weapons and a jetpack each.',
       'Weekly challenges, a Stats tab and a farm store in the Locker.',
-      'Quick chat (X) and pings (Z) to talk to your team.',
+      'Play with friends: invite teammates after a match, or make a custom match with a code.',
     ],
   },
 ];

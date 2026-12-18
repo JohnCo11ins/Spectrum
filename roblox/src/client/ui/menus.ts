@@ -27,3 +27,9 @@ export const padTabs = new Map<string, (dir: number) => void>();
 export function backToLobby(): void {
   remote('ToLobby').FireServer();
 }
+
+/** The quick chat and emote wheel is up: the pointer is free, and the right stick turns the wheel, not the view. */
+export const wheelStatus = { open: false };
+
+/** Open the Locker on one of its tabs (set by locker.ts). */
+export const lockerPage: { show?: (tab: 'SEASON' | 'CHALLENGES' | 'LOCKER') => void } = {};

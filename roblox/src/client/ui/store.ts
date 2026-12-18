@@ -1,7 +1,7 @@
 import { MarketplaceService, Players } from '@rbxts/services';
 import { PREMIUM_ROAD, RARITY_RGB, item, type ProfileView } from 'shared/cosmetics';
 import { PACKS, PASSES } from 'shared/store';
-import { C, TYPE, body, button, corner, make, stroke, ticket, title } from './style';
+import { C, TYPE, body, button, corner, make, stroke, title, plate } from './style';
 import { scrollArea, toast, tooltip } from './kit';
 import { itemIcon } from '../cosmetics/icons';
 
@@ -76,7 +76,7 @@ export function storeTab(parent: Frame, v: ProfileView): void {
   const ownedSet = new Set(v.profile.owned);
   // A row: the name, one line on it, and what's inside as small pictures you can hover for names (UI audit C54).
   const card = (name: string, blurb: string, ids: string[], note?: string) => {
-    const t = ticket(list, { Size: new UDim2(1, -20, 0, ids.size() > 0 ? 124 : 84), LayoutOrder: order++ }, C.hayDark);
+    const t = plate(list, { Size: new UDim2(1, -20, 0, ids.size() > 0 ? 124 : 84), LayoutOrder: order++ }, C.hayDark);
     title(t, { Text: name, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay, TextStrokeTransparency: 1, Size: new UDim2(1, -230, 0, 28), Position: UDim2.fromOffset(28, 6) });
     body(t, { Text: blurb, TextWrapped: true, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.cream, Size: new UDim2(1, -230, 0, 22), Position: UDim2.fromOffset(28, 36), TextSize: TYPE.small });
     if (note !== undefined) body(t, { Text: note, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted, TextSize: TYPE.small, Size: new UDim2(1, -230, 0, 18), Position: UDim2.fromOffset(28, 58) });

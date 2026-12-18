@@ -11,7 +11,7 @@ import { heroPortrait } from './portrait';
 import { latestProfile } from '../onboarding';
 import { chasingUs } from '../weapons';
 import { animalIcon, glyphIcon, setSurround, weaponCard, weaponSilhouette } from './icons';
-import { C, MOTION, body, button, hurtColor, corner, guiOf, isPhone, make, plate, popIn, sideColor, slideIn, stroke, matchColor, mySide, ticket, title, tween } from './style';
+import { C, MOTION, body, button, hurtColor, corner, guiOf, isPhone, make, plate, popIn, sideColor, slideIn, stroke, matchColor, mySide, title, tween } from './style';
 import { fighterById, playerById } from 'shared/roster';
 import { inputKind, usingPad, keyLabel } from '../binds';
 import type { BindAction } from 'shared/settings';
@@ -380,7 +380,7 @@ export class News {
     this.order++;
     // A dark pill (UI overhaul): the attacker's face and name in their colour, what did it, then
     // the victim's face and name. Your own knockouts get a full gold rim.
-    const t = ticket(this.feed, { Size: UDim2.fromOffset(0, 32), AutomaticSize: Enum.AutomaticSize.X, LayoutOrder: this.order }, attacker >= 0 ? nameColor(attacker) : C.creamDark);
+    const t = plate(this.feed, { Size: UDim2.fromOffset(0, 32), AutomaticSize: Enum.AutomaticSize.X, LayoutOrder: this.order }, attacker >= 0 ? nameColor(attacker) : C.creamDark);
     if (!mine) t.SetAttribute('Spare', true);
     if (mine) (t.FindFirstChild('Rim') as UIStroke).Transparency = 0;
     if (mine) (t.FindFirstChild('Rim') as UIStroke).Thickness = 2;
@@ -464,7 +464,7 @@ export class News {
     // weaker line in the feed (UI audit D23). It wraps to two lines rather than running off the edge.
     const lower = text.lower();
     const glyph = lower.find('egg')[0] !== undefined ? 'egg' : lower.find('haystack')[0] !== undefined ? 'haystack' : lower.find('twister')[0] !== undefined ? 'twister' : 'flags';
-    const t = ticket(this.feed, { Size: UDim2.fromOffset(330, 0), AutomaticSize: Enum.AutomaticSize.Y, LayoutOrder: this.order }, C.hay);
+    const t = plate(this.feed, { Size: UDim2.fromOffset(330, 0), AutomaticSize: Enum.AutomaticSize.Y, LayoutOrder: this.order }, C.hay);
     const ic = glyphIcon(glyph, 24, t, C.hay);
     ic.AnchorPoint = new Vector2(0, 0.5);
     ic.Position = new UDim2(0, 16, 0.5, 0);
@@ -502,7 +502,7 @@ export class News {
     }
     this.bannerBusy = true;
     const [text, color, glyph] = item;
-    const t = ticket(this.bannerHolder, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromOffset(460, 54) }, color);
+    const t = plate(this.bannerHolder, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromOffset(460, 54) }, color);
     const icon = glyphIcon(glyph, 44, t, color);
     icon.Position = UDim2.fromOffset(22, 5);
     setSurround(icon, PILL);

@@ -18,7 +18,7 @@ import { PATTERNS } from './patterns';
 
 const EMOTE_GLYPH: Record<string, string> = {
   em_wave: '👋', em_strut: '🐓', em_moo: '🐄', em_laugh: '😂', em_flex: '💪', em_shuffle: '🕺',
-  em_salute: '🫡', em_spin: '🌀', em_taunt: '😜', em_disco: '🪩',
+  em_salute: '🫡', em_spin: '🌀', em_taunt: '😜', em_disco: '🕺',
   em_crystal: '💎', em_pound: '👊', em_allnight: '🌙', em_denim: '👖',
   po_cheer: '🙌', po_wave: '👋', po_hips: '😤', po_bow: '🙇', po_flex: '💪', po_point: '👉',
   po_salute: '🫡', po_thinker: '🤔', po_crossed: '😎', po_hero: '🦸',

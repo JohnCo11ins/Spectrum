@@ -1,5 +1,6 @@
 import { SPOTLIGHT_XP, newHeroRecord, type HeroRecord } from './heroes';
 import { ANIMAL_IDS } from './animals';
+import { CUSTOM_XP } from './custom';
 import { cleanPairs, healXp } from './arsenal';
 import { isTipId } from './onboarding';
 import type { Rng } from './rng';
@@ -273,7 +274,15 @@ export const VIP_XP = 0.1;
  * A match's XP. `finished` is false for a player who left early (item 19): they keep what they
  * earned so far, without the finishing bonus.
  */
-export function roundXp(r: { knockouts: number; score: number; won: boolean; seconds: number; finished?: boolean; firstWin?: boolean; vip?: boolean; friends?: boolean; spotlight?: boolean; healed?: number }): { total: number; parts: [string, number][] } {
+export function roundXp(r: { knockouts: number; score: number; won: boolean; seconds: number; finished?: boolean; firstWin?: boolean; vip?: boolean; friends?: boolean; spotlight?: boolean; healed?: number; custom?: boolean }): { total: number; parts: [string, number][] } {
+  if (r.custom) {
+    // A custom match pays half, with no daily bonuses to be had in it (AAA audit 7.20).
+    const full = roundXp({ ...r, custom: false, firstWin: false, spotlight: false });
+    const half = full.parts.map(([name, n]): [string, number] => [name, math.floor(n * CUSTOM_XP)]);
+    let sum = 0;
+    for (const [, n] of half) sum += n;
+    return { total: sum, parts: half };
+  }
   const parts: [string, number][] = [];
   parts.push(['Played', 60 + math.floor(math.min(r.seconds, 900) / 15) * 4]);
   if (r.knockouts > 0) parts.push(['Knockouts', math.min(r.knockouts, 40) * 15]);

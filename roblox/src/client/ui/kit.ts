@@ -253,6 +253,8 @@ export function confirm(question: string, detail: string, yes: string, onYes: ()
 
 // ---------------------------------------------------------------- tooltips
 
+/** Seconds a finger rests on something before its note shows. */
+const LONG_PRESS = 0.45;
 let tipCanvas: Frame | undefined;
 let tipFrame: Frame | undefined;
 let tipLabel: TextLabel | undefined;
@@ -292,10 +294,40 @@ export function tooltip(target: GuiObject, text: string | (() => string)): void 
     const mine = ++token;
     task.delay(0.35, () => mine === token && target.Visible && show());
   };
-  target.MouseEnter.Connect(later);
+  // Things that aren't buttons can be picked with a controller too, unless they sit inside one.
+  if (!target.IsA('GuiButton'))
+    task.defer(() => {
+      if (target.FindFirstAncestorWhichIsA('GuiButton') === undefined) target.Selectable = true;
+    });
+  // A finger's touch also sends MouseEnter; holding covers that.
+  target.MouseEnter.Connect(() => UserInputService.GetLastInputType() !== Enum.UserInputType.Touch && later());
   target.SelectionGained.Connect(later);
   target.MouseLeave.Connect(() => { token++; hide(); });
   target.SelectionLost.Connect(() => { token++; hide(); });
+  // A finger has no hover: hold it there instead (AAA audit 7.8). A button that has shown its note
+  // doesn't also press when the finger lifts.
+  target.InputBegan.Connect((input) => {
+    if (input.UserInputType !== Enum.UserInputType.Touch) return;
+    const mine = ++token;
+    let shownByHold = false;
+    const was = target.Interactable;
+    const ended = input.GetPropertyChangedSignal('UserInputState').Connect(() => {
+      if (input.UserInputState !== Enum.UserInputState.End && input.UserInputState !== Enum.UserInputState.Cancel) return;
+      ended.Disconnect();
+      if (mine === token) token++;
+      if (shownByHold) {
+        // Long enough to finish reading.
+        task.delay(1.2, hide);
+        task.defer(() => (target.Interactable = was));
+      } else hide();
+    });
+    task.delay(LONG_PRESS, () => {
+      if (mine !== token || !target.Visible || !target.IsDescendantOf(game)) return;
+      shownByHold = true;
+      if (target.IsA('GuiButton')) target.Interactable = false;
+      show();
+    });
+  });
   // Pressed: it has done its job, and the button may be gone.
   if (target.IsA('GuiButton')) target.Activated.Connect(() => { token++; hide(); });
   target.AncestryChanged.Connect(() => { if (!target.IsDescendantOf(game)) { token++; hide(); } });

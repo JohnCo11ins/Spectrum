@@ -5,6 +5,7 @@ import {
 } from 'shared/cosmetics';
 import { onKnockout, onLeaveMatch } from './events';
 import { startStore } from './store';
+import { custom } from './custom';
 import { friendsHere, startSocial } from './social';
 import { startOps } from './ops';
 import { matchState, remote } from 'shared/net';
@@ -192,7 +193,7 @@ export function startProfiles(): void {
   /** Count towards today's and this week's challenges; finishing one pays its XP. */
   const count = (p: Player, stat: string, n: number) => {
     const prof = profiles.get(p);
-    if (!prof || n <= 0) return;
+    if (!prof || n <= 0 || custom.match) return;
     roll(prof);
     let changed = false;
     const tick = (list: ChallengeDef[], progress: Record<string, number>, done: string[]) => {
@@ -279,7 +280,7 @@ export function startProfiles(): void {
   onKnockout((id, weapon) => {
     const p = Players.GetPlayerByUserId(id);
     const prof = p && profiles.get(p);
-    if (!prof) return;
+    if (!prof || custom.match) return;
     prof.stats.knockouts++;
     const hero = heroRecord(p, prof);
     if (hero) hero.kos++;
@@ -484,6 +485,7 @@ export function startProfiles(): void {
       finished: false,
       healed: (p.GetAttribute('Healed') as number | undefined) ?? 0,
       vip: p.GetAttribute('VIP') === true,
+      custom: custom.match !== undefined,
     });
     addXp(p, prof, xp.total);
   }
@@ -503,23 +505,23 @@ export function startProfiles(): void {
       const score = (p.GetAttribute('Score') as number | undefined) ?? 0;
       const team = p.GetAttribute('Team');
       const won = (typeIs(winnerTeam, 'number') && winnerTeam >= 0 && team === winnerTeam) || winnerPlayer === p.UserId;
-      const firstWin = won && prof.firstWinDay !== today();
+      const firstWin = won && !custom.match && prof.firstWinDay !== today();
       if (firstWin) prof.firstWinDay = today();
       const withFriends = friendsHere(p.UserId).some((f) => f.GetAttribute('InLobby') !== true);
       // The hero of the day pays once, for the first match finished as them (AAA audit 5.20).
       const played = p.Character?.GetAttribute('Animal') ?? p.GetAttribute('Animal');
-      const spot = played === spotlight(today()) && prof.spotlightDay !== today();
+      const spot = !custom.match && played === spotlight(today()) && prof.spotlightDay !== today();
       if (spot) prof.spotlightDay = today();
-      const xp = roundXp({ knockouts, score, won, seconds, firstWin, vip: p.GetAttribute('VIP') === true, friends: withFriends, spotlight: spot, healed: (p.GetAttribute('Healed') as number | undefined) ?? 0 });
+      const xp = roundXp({ knockouts, score, won, seconds, firstWin, vip: p.GetAttribute('VIP') === true, friends: withFriends, spotlight: spot, healed: (p.GetAttribute('Healed') as number | undefined) ?? 0, custom: custom.match !== undefined });
       const hero = heroRecord(p, prof);
       if (hero) {
         hero.matches++;
-        if (won) hero.wins++;
+        if (won && !custom.match) hero.wins++;
         showHeroes(p, prof);
       }
       // Lifetime numbers (item 25); knockouts are counted as they happen.
       prof.stats.matches++;
-      if (won) prof.stats.wins++;
+      if (won && !custom.match) prof.stats.wins++;
       prof.stats.assists += (p.GetAttribute('Assists') as number | undefined) ?? 0;
       const animal = p.GetAttribute('Animal');
       if (typeIs(animal, 'string')) prof.stats.animals[animal] = (prof.stats.animals[animal] ?? 0) + 1;

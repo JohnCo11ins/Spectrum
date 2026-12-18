@@ -1,4 +1,4 @@
-import { Players, RunService, UserInputService } from '@rbxts/services';
+import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { matchState, remote } from 'shared/net';
 import { sideName, sideWords } from 'shared/sides';
 import type { AnimalId } from 'shared/animals';
@@ -7,10 +7,11 @@ import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround } from './icons';
 import { jobBadge, trimOf } from './herocard';
 import { medallion } from './portrait';
-import { C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sideColor, sign, slideIn, stroke, sunburst, matchColor, title, tween, LAYER } from './style';
+import { setDisabled, C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sideColor, sign, slideIn, stroke, sunburst, matchColor, title, tween, LAYER } from './style';
 import { scrollArea, tooltip } from './kit';
 import { everyone, isAIId } from 'shared/roster';
 import { openReport } from '../ops';
+import { blockedIds, inParty } from '../party';
 import { drawIcon } from './draw';
 import { backToLobby } from './menus';
 import { metres } from 'shared/hud';
@@ -664,6 +665,26 @@ export class EndScreen {
       body(t, { Text: who ? `${who.DisplayName}  ·  ${n} ${n === 1 ? (ONE[unit] ?? unit) : unit}` : 'Nobody this time', Position: UDim2.fromOffset(76, 32), Size: UDim2.fromOffset(SIDE_W - 90, 22), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
       task.delay(0.5 + i * 0.2, () => t.Parent && slideIn(t, 'left'));
     });
+    // Teammates worth playing with again (AAA audit 7.12): real ones who aren't with you already.
+    const dev = RunService.IsStudio() && Workspace.GetAttribute('DevParty') !== undefined;
+    const people = dev ? top : Players.GetPlayers();
+    const mates = teamGame ? people.filter((p) => p !== player && p.GetAttribute('Team') === myTeam && !inParty(p)) : [];
+    if (mates.size() > 0) {
+      const blocked = blockedIds();
+      const row = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 150), Size: UDim2.fromOffset(620, 40), ZIndex: 5 }, this.root);
+      make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Center, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 8), SortOrder: Enum.SortOrder.LayoutOrder }, row);
+      title(row, { Text: 'INVITE TO PARTY', Size: UDim2.fromOffset(150, 22), TextScaled: false, TextSize: 17, TextColor3: C.hay, ZIndex: 5 });
+      mates.filter((p) => !blocked.has(p.UserId)).filter((_, i) => i < 3).forEach((p, i) => {
+        const b = button(row, { Text: `+ ${p.DisplayName}`, LayoutOrder: i + 1, Size: UDim2.fromOffset(146, 36), ZIndex: 5 }, C.secondary);
+        make('UITextSizeConstraint', { MaxTextSize: 16 }, b);
+        tooltip(b, `Ask ${p.DisplayName} to stay with you for the next match`);
+        b.Activated.Connect(() => {
+          remote('PartyInvite').FireServer('ask', p.UserId);
+          b.Text = 'ASKED';
+          setDisabled(b, true);
+        });
+      });
+    }
     // Narrow screens (phones): the side panels would cover the podium, so the awards step aside.
     const fit = () => {
       const k = (this.root.Parent?.FindFirstChild('Fit') as UIScale | undefined)?.Scale ?? 1;

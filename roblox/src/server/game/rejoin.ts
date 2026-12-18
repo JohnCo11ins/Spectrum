@@ -1,6 +1,7 @@
 import { MemoryStoreService, Players, ReplicatedStorage, RunService, TeleportService } from '@rbxts/services';
 import { MODES, type ModeId } from 'shared/modes';
 import { remote } from 'shared/net';
+import { custom } from './custom';
 
 /**
  * When the connection or the server lets a player down (UX audit R3, R4).
@@ -67,7 +68,7 @@ export function startRejoin(): void {
 
   // Closing for an update: a warning, then everyone moves together.
   game.BindToClose(() => {
-    if (holding) return;
+    if (holding && !custom.match) return;
     closing = true;
     const everyone = Players.GetPlayers();
     if (everyone.size() === 0) return;
