@@ -743,6 +743,10 @@ export class AnimalRig {
   private sinceFire = 99;
   private heroT = 0;
   private heroW = 0;
+  /** Flint settled low behind his weapon while he's shooting, 0..1. */
+  private settle = 0;
+  /** Flint's stepping direction, eased (shorter while it turns, so the stride shortens too). */
+  private stepDir = new Vector3(0, 0, -1);
   private shakeT = 0;
   /** A scan idle sweeps the shouldered weapon with the chest. */
   private scanYaw = 0;
@@ -982,7 +986,12 @@ export class AnimalRig {
 
     // Movement direction in body space, for directional stepping.
     const facing = ry(this.yaw);
-    const dir = speed > 0.5 ? facing.VectorToObjectSpace(flat.Unit) : new Vector3(0, 0, -1);
+    let dir = speed > 0.5 ? facing.VectorToObjectSpace(flat.Unit) : new Vector3(0, 0, -1);
+    if (s.calm) {
+      // Changing direction swings his legs round over a few frames instead of flicking them across.
+      this.stepDir = this.stepDir.Lerp(dir, 1 - math.exp(-11 * dt));
+      dir = this.stepDir;
+    }
 
     // ---- body lean ----------------------------------------------------------------------
     const flatAccel = new Vector3(accel.X, 0, accel.Z);
@@ -1204,7 +1213,8 @@ export class AnimalRig {
       new Vector3(
         0,
         -this.drop - landDrop + landHop - braceDrop + bobY - deathDrop + this.hipDrop + spawnLift + (mv ? mv.lift * this.mesh.Size.Y * 0.4 : 0) -
-          this.heroW * this.legLength * (s.calm ? 0.3 : 0.42),
+          this.heroW * this.legLength * (s.calm ? 0.3 : 0.42) -
+          this.settle * this.legLength * 0.06,
         0,
       ),
     );
@@ -1250,14 +1260,14 @@ export class AnimalRig {
     // Walk and run: legs swing along the direction of travel, so strafing and backpedalling
     // step the right way. Knees lift on the forward swing; the hips bob, roll and twist.
     if (g > 0.01) {
-      const axis = dir.Cross(Y); // positive rotation moves the foot toward `dir`
+      const axis = dir.Magnitude > 1e-3 ? dir.Cross(Y) : new Vector3(1, 0, 0); // positive rotation moves the foot toward `dir`
       const sideways = math.abs(dir.X);
       for (const side of [-1, 1]) {
         const pre = side < 0 ? 'Left' : 'Right';
         const ph = this.phase + (side < 0 ? 0 : math.pi);
         // Hurt: the right leg is favoured, taking short careful steps.
         const favour = side > 0 ? 1 - this.hurt * 0.55 : 1;
-        const swing = s.thigh * g * math.sin(ph) * favour;
+        const swing = s.thigh * g * math.sin(ph) * favour * math.min(1, dir.Magnitude);
         const lift = math.max(0, math.cos(ph)) * g;
         add(`${pre}UpLeg` as BoneName, CFrame.fromAxisAngle(axis, swing).mul(rx(s.knee * 0.45 * lift)));
         add(`${pre}Leg` as BoneName, rx(-s.knee * lift * (1 - sideways * 0.4)));
@@ -1441,7 +1451,8 @@ export class AnimalRig {
         add(`${pre}Arm` as BoneName, rx(env * (0.9 + math.sin(p * 22) * 0.15)).mul(ry(-side * env * 0.5)));
         add(`${pre}ForeArm` as BoneName, ry(-side * env * 0.6));
       }
-      add('Head', rx(-env * 0.35));
+      // Flint reloads by feel, eyes up; the others look down at their hands.
+      add('Head', rx(-env * (s.calm ? 0.08 : 0.35)));
     }
 
     if (this.cheerT > 0 && s.human) {
@@ -1704,6 +1715,19 @@ export class AnimalRig {
       add('RightLeg', rx(-0.2 * stance));
       add('RightFoot', rx(0.26 * stance));
     }
+    // Each shot goes through him: the gun shoulder gives, the head stays on the target. While the
+    // shooting lasts he settles lower behind the weapon.
+    if (!this.viewmodel && !input.dead) {
+      const kick = math.clamp(this.recoil.x * 6, -0.35, 1.5);
+      add('Spine02', rx(0.05 * kick).mul(ry(-R * 0.07 * kick)));
+      add('Head', rx(-0.04 * kick).mul(ry(R * 0.05 * kick)));
+      this.settle = approach(this.settle, this.sinceFire < 1.6 && move === Move.Walk ? 1 : 0, this.sinceFire < 1.6 ? 9 : 2.5, dt);
+      if (this.settle > 0.01) {
+        this.fold(this.settle * this.legLength * 0.06, add);
+        add('Spine02', rx(-0.09 * this.settle));
+        add('Head', rx(0.06 * this.settle));
+      }
+    }
     // Running: leaning into it from the ankles with a straight back, head still.
     if (g > 0.01) {
       const run = math.clamp((speed - 8) / 14, 0, 1) * g;
@@ -1920,7 +1944,7 @@ export class AnimalRig {
   private holdPose(held: HeldWeapon, dt: number, dead: boolean, rec: number, add: (name: BoneName, cf: CFrame) => void): void {
     const human = this.style.human === true;
     const want = dead || (this.cheerT > 0 && !human) || this.wMove > 0.05 ? 0 : human ? 1 - this.relax : 1;
-    this.wHold = approach(this.wHold, want, want > 0 ? 8 : 12, dt);
+    this.wHold = approach(this.wHold, want, want > 0 ? 8 : this.style.calm && !dead ? 6 : 12, dt);
     const w = this.wHold;
     const R = this.right;
     const rifle = held.style === 'rifle';
@@ -1946,8 +1970,13 @@ export class AnimalRig {
     // a half turn so the barrel (+Z in the model) points forward (-Z).
     const swap = this.swapT > 0 ? math.sin((1 - this.swapT / 0.45) * math.pi) : 0;
     const reload = this.reloadT > 0 ? math.sin(math.clamp(1 - this.reloadT / this.reloadLen, 0, 1) * math.pi) : 0;
+    // Flint's handling, seen from outside (first person keeps its own): each shot drives the weapon
+    // back into his shoulder and lifts the muzzle, and he reloads in stages (changeMag).
+    const own = this.style.calm === true && !this.viewmodel;
+    const snap = own ? math.clamp(rec * 6, -0.35, 1.5) : 0;
+    const mag = own ? this.changeMag() : undefined;
     const turn = chest.Rotation
-      .mul(rx(this.aimPitch * 0.6 + rec * 0.02 - swap * 0.9 + reload * 0.35))
+      .mul(rx(this.aimPitch * 0.6 + rec * 0.02 + snap * 0.11 - swap * 0.9 + (mag ? mag.tilt * 0.4 : reload * 0.35)))
       .mul(
         this.viewmodel
           ? rifle
@@ -1960,7 +1989,7 @@ export class AnimalRig {
               ? ry(R * 0.55).mul(rx(-0.1))
               : I,
       )
-      .mul(rz(R * reload * 0.6))
+      .mul(rz(R * (mag ? mag.tilt * 0.75 : reload * 0.6)))
       .mul(ry(math.pi));
     const mid = right.sh.add(left.sh).div(2);
     const reach = (right.a + right.b + left.a + left.b) / 2;
@@ -1984,7 +2013,7 @@ export class AnimalRig {
         : rifle
           ? new Vector3(R * half * HOLD_SIDE.rifle, -reach * HOLD_DROP.rifle, ahead - reach * HOLD_OUT.rifle)
           : new Vector3(R * half * HOLD_SIDE.pistol, -reach * HOLD_DROP.pistol, ahead - reach * HOLD_OUT.pistol);
-    let at = mid.add(chest.Rotation.mul(startAt)).add(chest.Rotation.mul(new Vector3(0, -swap * reach * 0.3, rec * 0.03)));
+    let at = mid.add(chest.Rotation.mul(startAt)).add(chest.Rotation.mul(new Vector3(0, -swap * reach * 0.3 - (mag ? mag.tilt * reach * 0.2 + mag.knock * reach * 0.03 : 0), rec * 0.03 + snap * reach * 0.07)));
     let W = new CFrame(at).mul(turn).mul(new CFrame(held.grip.mul(-1)));
     // Pull the weapon toward any shoulder that can't reach its hold.
     // Reloading, the support hand goes to the magazine (Violet), or toward the grip.
@@ -1992,8 +2021,11 @@ export class AnimalRig {
       human
         ? new Vector3(held.grip.X, held.grip.Y - held.length * 0.06, held.grip.Z + held.length * 0.14)
         : new Vector3(held.grip.X, held.length * 0.15, 0),
-      reload,
+      mag ? mag.reach : reload,
     );
+    // The spare magazine comes off his belt, on the left hip.
+    const hips = pos.get('Hips');
+    const belt = hips ? hips.add(rot.get('Hips')!.mul(new Vector3(-R * half * 1.15, reach * 0.12, this.front * 0.75))) : undefined;
     for (let k = 0; k < 6; k++) {
       let shift = Vector3.zero;
       for (const [side, point] of [[right, held.grip], [left, supportAt]] as const) {
@@ -2015,7 +2047,7 @@ export class AnimalRig {
     const fwd = new Vector3(0, 0, -1);
     for (const pre of ['Right', 'Left'] as const) {
       const side = pre === 'Right' ? 1 : -1;
-      const target = pre === 'Right' ? W.mul(held.grip) : W.mul(supportAt);
+      const target = pre === 'Right' ? W.mul(held.grip) : mag && belt ? W.mul(supportAt).Lerp(belt, mag.belt) : W.mul(supportAt);
       const limb = pre === 'Right' ? right : left;
       const up = rot.get(`${pre}Shoulder` as BoneName);
       const restSh = this.restPos.get(`${pre}Arm` as BoneName)!;
@@ -2075,7 +2107,25 @@ export class AnimalRig {
     }
     const hand = new CFrame(handPos).mul(handRot);
     if (w > 0.99 || !this.inHand) this.inHand = hand.Inverse().mul(W);
+    if (own && !dead) {
+      // Lowered, Flint carries it by the grip at his side, muzzle forward and down.
+      const hang = final.rot.get('Spine')!.Rotation.mul(ry(-R * 0.12)).mul(rx(-0.95)).mul(ry(math.pi));
+      this.weapon = new CFrame(handPos).mul(hang.Lerp(W.Rotation, smooth(w))).mul(new CFrame(held.grip.mul(-1)));
+      return;
+    }
     this.weapon = w > 0.99 ? W : hand.mul(this.inHand);
+  }
+
+  /**
+   * Where Flint is in a reload: the weapon tips over and drops to his chest (tilt), the left hand
+   * goes to the magazine (reach), takes it down to his belt and brings a fresh one back (belt),
+   * knocks it home (knock), and the weapon comes back up to the shoulder.
+   */
+  private changeMag(): { tilt: number; reach: number; belt: number; knock: number } {
+    if (this.reloadT <= 0) return { tilt: 0, reach: 0, belt: 0, knock: 0 };
+    const p = math.clamp(1 - this.reloadT / this.reloadLen, 0, 1);
+    const on = (a: number, b: number, c: number, d: number) => smooth((p - a) / (b - a)) * (1 - smooth((p - c) / (d - c)));
+    return { tilt: on(0, 0.16, 0.78, 0.97), reach: on(0.04, 0.2, 0.8, 0.95), belt: on(0.24, 0.42, 0.5, 0.66), knock: on(0.66, 0.7, 0.71, 0.8) - on(0.2, 0.24, 0.25, 0.32) };
   }
 
   /**
