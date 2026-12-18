@@ -85,7 +85,8 @@ describe('player settings', () => {
     const d = cleanSettings(undefined);
     expect(d).toMatchObject({ aimAssist: 'normal', stickCurve: 'standard', aimToggle: false, slideToggle: false, captions: false, crossColor: 'white', crossShape: 'standard', comfortDone: false, killFeed: 'all' });
     expect(d.pad.slide).toBe('ButtonL1');
-    expect(d.pad.settings).toBe('ButtonR1');
+    expect(d.pad.ability).toBe('ButtonR1');
+    expect(d.pad.settings).toBe('DPadRight');
     expect(cleanSettings({ aimAssist: 'max', deadzone: 2, crossSize: 0, crossColor: 'black', killFeed: 'off', fov: 108, alertVolume: 0.34 })).toMatchObject({
       aimAssist: 'normal', deadzone: 0.35, crossSize: 0.6, crossColor: 'white', killFeed: 'off', fov: 108, alertVolume: 0.3,
     });

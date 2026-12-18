@@ -26,6 +26,13 @@ export const TIPS: TipDef[] = [
   { all: 'Big Moo has the most health, and is the hardest to knock back.' },
   { all: 'Violet is almost as quick as Eggbert, with a little more health.' },
   { all: 'Flint slides nearly as far as Hamhock, and stays steady when hit.' },
+  // And what each can do.
+  { keys: 'Press {ability} for your hero\'s ability. Each hero has a different one.', pad: 'Press {ability} for your hero\'s ability. Each hero has a different one.', touch: 'Tap the round button above SWAP for your hero\'s ability.' },
+  { all: 'Eggbert can Flap Dash in the air: save it for when you are spotted.' },
+  { all: 'Hamhock\'s Mud Rush throws enemies aside. Near an edge, that is all it takes.' },
+  { all: 'Stand behind Big Moo\'s Barn Door: you can shoot through it, they cannot.' },
+  { all: 'Violet can vanish for four seconds, even in the middle of a fight.' },
+  { all: 'Flint\'s Quick Draw reloads at once: save it for an empty weapon.' },
   { all: 'Shoot the ground under you to egg-jump.' },
   { keys: 'Hold Tab in a match to see the scoreboard.', pad: 'Hold the View button in a match to see the scoreboard.', touch: 'Tap SCORES in a match to see the scoreboard.' },
   { keys: 'Press {hero} to change your hero and loadout.', pad: 'Press {hero} to change your hero and loadout.', touch: 'Tap HERO to change your hero and loadout.' },

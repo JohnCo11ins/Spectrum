@@ -11,7 +11,10 @@ import { heroStage } from '../pickerStage';
 import { glyphIcon, weaponCard, type GlyphId } from './icons';
 import { tipsFor } from 'first/tips';
 import { BODY, C, DISPLAY, MOTION, TYPE, body, button, calmUi, corner, make, plate, popIn, screen, setDisabled, setSelected, slideIn, stroke, title, tween, LAYER } from './style';
-import { bar, keyCap, toast, tooltip } from './kit';
+import { keyCap, toast, tooltip } from './kit';
+import { ABILITIES } from 'shared/abilities';
+import { HEROES, JOB_NAMES, SPOTLIGHT_XP, spotlight } from 'shared/heroes';
+import { StatBars, dayNow, jobBadge, levelWith, trimOf } from './herocard';
 import { NEWS } from 'shared/live';
 import { lockerStatus, settingsStatus } from './menus';
 import { inputKind, keyLabel, usingPad } from '../binds';
@@ -68,20 +71,6 @@ const PLAYLIST_GLYPH: Record<PlaylistId, GlyphId> = {
   heist: 'egg',
   quick: 'clock',
 };
-
-/** The same stats, in the same order and colours, as the hero picker (UI audit C6). */
-const STATS = [
-  ['HEALTH', C.good],
-  ['SPEED', C.sky],
-  ['JETPACK', C.warn],
-  ['TOUGHNESS', Color3.fromRGB(205, 110, 200)],
-] as const;
-
-/** How hard a hero is to knock about and down: weight against the damage it takes. */
-export function toughness(id: AnimalId): number {
-  const d = ANIMALS[id];
-  return (d.mass * 2) / (d.takeBullet + d.takeExplosive);
-}
 
 function savedLoadout(): [WeaponId, WeaponId] {
   const saved = player.GetAttribute('Loadout');
@@ -184,16 +173,32 @@ export function startLobby(): void {
   stroke(strap, C.hay, 2, 0.3);
   title(strap, { Text: 'JETPACK FARMYARD SHOWDOWN', Position: UDim2.fromOffset(12, 3), Size: new UDim2(1, -24, 1, -6), TextColor3: C.hay, TextStrokeTransparency: 1 });
 
-  const card = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 80), Size: UDim2.fromOffset(340, 426) }, left);
+  const HERO_H = 482;
+  const card = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.25, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 80), Size: UDim2.fromOffset(340, HERO_H) }, left);
   corner(card, 14);
   stroke(card, C.cream, 2, 0.75);
-  const inner = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(18, 14), Size: new UDim2(1, -36, 1, -28) }, card);
-  heading(inner, 'YOUR HERO', 0, 304);
-  const heroName = title(inner, { Position: UDim2.fromOffset(0, 34), Size: UDim2.fromOffset(304, 40), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
-  const heroRole = body(inner, { Position: UDim2.fromOffset(0, 76), Size: UDim2.fromOffset(304, 18), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+  // On a short screen it shrinks to stay clear of the tip under it, as the modes do for PLAY.
+  const heroFit = make('UIScale', {}, card);
+  const fitHero = () => {
+    const k = (canvas.FindFirstChild('Fit') as UIScale | undefined)?.Scale ?? 1;
+    heroFit.Scale = math.clamp((left.AbsoluteSize.Y / math.max(0.01, k) - 80 - 78) / HERO_H, 0.6, 1);
+  };
+  left.GetPropertyChangedSignal('AbsoluteSize').Connect(fitHero);
+  task.defer(fitHero);
+  const inner = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(18, 12), Size: new UDim2(1, -36, 1, -24) }, card);
+  const jobSpot = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 4), Size: UDim2.fromOffset(44, 44) }, inner);
+  const heroName = title(inner, { Position: UDim2.fromOffset(54, 0), Size: UDim2.fromOffset(250, 34), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
+  const heroRole = body(inner, { Position: UDim2.fromOffset(54, 34), Size: UDim2.fromOffset(250, 18), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
 
-  // One badge per animal: click to switch.
-  const pick = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 104), Size: UDim2.fromOffset(304, 80) }, inner);
+  // A large card per hero, three to a row: click to switch. Scrolls past two rows (AAA audit 5.12).
+  const CELL_H = 88;
+  const pick = make('ScrollingFrame', {
+    Name: 'Heroes', BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(-6, 60), Size: UDim2.fromOffset(318, CELL_H * 2 + 14),
+    CanvasSize: UDim2.fromOffset(0, ANIMAL_IDS.size() > 6 ? math.ceil(ANIMAL_IDS.size() / 3) * (CELL_H + 6) + 8 : 0), ScrollBarThickness: ANIMAL_IDS.size() > 6 ? 6 : 0, ScrollBarImageColor3: C.hay,
+    ScrollingEnabled: ANIMAL_IDS.size() > 6,
+  }, inner);
+  make('UIGridLayout', { CellSize: UDim2.fromOffset(97, CELL_H), CellPadding: UDim2.fromOffset(6, 6), HorizontalAlignment: Enum.HorizontalAlignment.Center, SortOrder: Enum.SortOrder.LayoutOrder }, pick);
+  make('UIPadding', { PaddingTop: new UDim(0, 4) }, pick);
   // A new player (UX audit O3, O4, O16): a lighter lobby, and a hero suggested to start with.
   const fresh = () => {
     const m = player.GetAttribute('Matches');
@@ -204,15 +209,20 @@ export function startLobby(): void {
   const badges = new Map<AnimalId, [TextButton, UIStroke, TextLabel]>();
   const portraits = new Map<AnimalId, ReturnType<typeof heroPortrait>>();
   ANIMAL_IDS.forEach((id, i) => {
-    // All the heroes share the sign's width, however many there are.
-    const pitch = 310 / ANIMAL_IDS.size();
-    const b = make('TextButton', { BackgroundColor3: C.pill, BackgroundTransparency: 0.35, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(i * pitch, 0), Size: UDim2.fromOffset(pitch - 6, 80) }, pick);
+    const b = make('TextButton', { Name: id, LayoutOrder: i, BackgroundColor3: C.pill, BackgroundTransparency: 0.35, AutoButtonColor: false, Text: '' }, pick);
     corner(b, 12);
     const edge = stroke(b, C.hay, 3, 1);
-    const icon = heroPortrait(id, 52, b, C.dark);
+    const icon = heroPortrait(id, 62, b, C.dark);
     icon.frame.AnchorPoint = new Vector2(0.5, 0);
     icon.frame.Position = new UDim2(0.5, 0, 0, 4);
     portraits.set(id, icon);
+    const job = jobBadge(id, 20, b);
+    job.Position = UDim2.fromOffset(4, 4);
+    if (spotlight(dayNow()) === id) {
+      const tag = make('TextLabel', { BackgroundColor3: C.reward, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -2, 0, 2), Size: UDim2.fromOffset(46, 17), Font: DISPLAY, TextSize: TYPE.min, TextColor3: C.dark, Text: `+${SPOTLIGHT_XP}`, ZIndex: 6 }, b);
+      corner(tag, 9);
+      tooltip(tag, `Hero of the day: ${SPOTLIGHT_XP} bonus XP for your first match finished as ${ANIMALS[id].displayName}`);
+    }
     const name = title(b, { Text: ANIMALS[id].displayName.upper(), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -2), Size: new UDim2(1, -4, 0, 16), TextColor3: C.cream });
     b.MouseEnter.Connect(() => tween(b, MOTION.FADE, { BackgroundTransparency: 0.15 }));
     b.MouseLeave.Connect(() => tween(b, MOTION.FADE, { BackgroundTransparency: 0.35 }));
@@ -228,9 +238,9 @@ export function startLobby(): void {
       showHero();
     });
     // What each hero is like, on hover (UX audit O17).
-    tooltip(b, ANIMALS[id].role);
+    tooltip(b, () => `${JOB_NAMES[HEROES[id].job]}. ${ABILITIES[id].name}: ${ABILITIES[id].line} You are level ${levelWith(player, id)} with them.`);
     if (id === FIRST_HERO) {
-      const tag = make('TextLabel', { BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, 4, 0, -6), Size: UDim2.fromOffset(40, 18), Font: DISPLAY, TextScaled: true, TextColor3: C.dark, Text: 'TRY', Visible: false, ZIndex: 3 }, b);
+      const tag = make('TextLabel', { BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -2, 0, 22), Size: UDim2.fromOffset(40, 18), Font: DISPLAY, TextScaled: true, TextColor3: C.dark, Text: 'TRY', Visible: false, ZIndex: 6 }, b);
       corner(tag, 9);
       tooltip(tag, 'A good first hero: balanced, and easy to play');
       freshFns.push(() => (tag.Visible = fresh()));
@@ -238,57 +248,24 @@ export function startLobby(): void {
     badges.set(id, [b, edge, name]);
   });
 
-  const most = { speed: 0, jet: 0, health: 0, tough: 0 };
-  for (const id of ANIMAL_IDS) {
-    const d = ANIMALS[id];
-    most.speed = math.max(most.speed, d.walkSpeed);
-    most.jet = math.max(most.jet, d.jetEnergy / d.jetDrain);
-    most.health = math.max(most.health, d.health);
-    most.tough = math.max(most.tough, toughness(id));
-  }
-  const jetSeconds = (id: AnimalId) => math.floor((ANIMALS[id].jetEnergy / ANIMALS[id].jetDrain) * 10 + 0.5) / 10;
-  const fills: Frame[] = [];
-  // Each bar says its number when you rest on it (UI audit B6).
-  const exact = [
-    () => `${ANIMALS[hero].health} health (most ${most.health})`,
-    () => `${ANIMALS[hero].walkSpeed} walking speed (fastest ${most.speed})`,
-    () => `${jetSeconds(hero)} seconds of jetpack (most ${math.floor(most.jet * 10 + 0.5) / 10})`,
-    () => 'How hard it is to knock about: weight against the damage it takes',
-  ];
-  // Each stat's number beside its bar (UI audit C7), all on one scale out of 10; the exact
-  // figures are in the tooltips (four different units side by side, playtest #3).
-  const tenth = (v: number, top: number) => `${math.clamp(math.floor((v / math.max(top, 1e-3)) * 10 + 0.5), 1, 10)}/10`;
-  const numbers = [
-    () => tenth(ANIMALS[hero].health, most.health),
-    () => tenth(ANIMALS[hero].walkSpeed, most.speed),
-    () => tenth(jetSeconds(hero), most.jet),
-    () => tenth(toughness(hero), most.tough),
-  ];
-  const values: TextLabel[] = [];
-  STATS.forEach(([name, color], i) => {
-    const y = 194 + i * 24;
-    body(inner, { Text: name, Position: UDim2.fromOffset(0, y), Size: UDim2.fromOffset(96, 18), TextSize: TYPE.small, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
-    const b = bar(inner, { Position: UDim2.fromOffset(100, y + 4), Size: UDim2.fromOffset(150, 10) }, color, 0.5);
-    tooltip(b.frame, exact[i]);
-    fills.push(b.fill);
-    values.push(title(inner, { AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, y), Size: UDim2.fromOffset(48, 18), TextSize: TYPE.small, TextScaled: false, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Right }));
-  });
+  // The same bars as hero select, numbers and all (AAA audit 5.10).
+  const bars = new StatBars(inner, 0, 256, 304, 22, hero);
 
   // The two weapons you carry, and the way into the full picker.
-  body(inner, { Text: 'LOADOUT', Position: UDim2.fromOffset(0, 294), Size: UDim2.fromOffset(96, 18), TextSize: TYPE.small, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
-  const guns = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 314), Size: UDim2.fromOffset(150, 44) }, inner);
+  body(inner, { Text: 'LOADOUT', Position: UDim2.fromOffset(0, 350), Size: UDim2.fromOffset(96, 18), TextSize: TYPE.small, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
+  const guns = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 370), Size: UDim2.fromOffset(150, 44) }, inner);
   make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center }, guns);
-  const change = button(inner, { Text: 'WEAPONS', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, 316), Size: UDim2.fromOffset(150, 40) }, C.cream);
+  const change = button(inner, { Text: 'HERO & WEAPONS', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, 372), Size: UDim2.fromOffset(150, 40) }, C.cream);
   change.Activated.Connect(() => {
     lobbyStatus.loadout = true;
   });
   // What each does, in a word or two, without opening the picker (UX audit L11).
-  const roles = body(inner, { Text: '', Position: UDim2.fromOffset(0, 360), Size: UDim2.fromOffset(304, 16), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
+  const roles = body(inner, { Text: '', Position: UDim2.fromOffset(0, 418), Size: UDim2.fromOffset(304, 16), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
   // Your level, today's challenges and sacks at a glance, without opening the Locker (UX audit L21).
-  const glance = body(inner, { Text: '', Position: UDim2.fromOffset(0, 382), Size: UDim2.fromOffset(304, 16), TextSize: TYPE.small, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
+  const glance = body(inner, { Text: '', Position: UDim2.fromOffset(0, 438), Size: UDim2.fromOffset(304, 16), TextSize: TYPE.small, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
   tooltip(glance, 'Open the Locker for your challenges and feed sacks');
-  const seasonLeft = body(card, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -18, 0, 34), Size: UDim2.fromOffset(200, 14), TextScaled: false, TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Right });
-  const firstWin = title(card, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -18, 0, 16), Size: UDim2.fromOffset(170, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.reward, TextXAlignment: Enum.TextXAlignment.Right });
+  // The daily first-win bonus while it's there to win, and the season's end in its last two weeks.
+  const firstWin = title(inner, { Text: '', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, 351), Size: UDim2.fromOffset(200, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.reward, TextXAlignment: Enum.TextXAlignment.Right });
   let glanceSerial = -1;
   const showGlance = () => {
     if (latestProfile.serial === glanceSerial) return;
@@ -298,12 +275,8 @@ export function startLobby(): void {
     const done = v.challenges.filter((c) => c.done).size();
     const sacks = v.profile.sacks;
     glance.Text = `LEVEL ${v.level}  ·  ${done}/${v.challenges.size()} CHALLENGES DONE${sacks > 0 ? `  ·  ${sacks} SACK${sacks === 1 ? '' : 'S'} TO OPEN` : ''}`;
-    // The daily first-win bonus, while it's still there to win (UX audit P21).
-    firstWin.Text = v.profile.firstWinDay !== math.floor(os.time() / 86400) ? `FIRST WIN TODAY: +${FIRST_WIN_XP} XP` : '';
-    // The season's end, so there's a reason not to wait (UX audit P13).
     const days = math.ceil((SEASON_ENDS - os.time()) / 86400);
-    // Only in its last two weeks, when it's news; otherwise it crowded the first-win line (playtest #12).
-    seasonLeft.Text = days > 0 && days <= 14 ? `SEASON ENDS IN ${days} DAY${days === 1 ? '' : 'S'}` : '';
+    firstWin.Text = v.profile.firstWinDay !== math.floor(os.time() / 86400) ? `FIRST WIN TODAY: +${FIRST_WIN_XP} XP` : days > 0 && days <= 14 ? `SEASON ENDS IN ${days} DAY${days === 1 ? '' : 'S'}` : '';
   };
   let shownGuns = '';
   const showGuns = () => {
@@ -326,11 +299,16 @@ export function startLobby(): void {
   const showHero = () => {
     const d = ANIMALS[hero];
     heroName.Text = d.displayName.upper();
-    heroRole.Text = d.role.split(':')[0].upper() + (fresh() && hero === FIRST_HERO ? '  ·  GOOD FIRST PICK' : '');
-    values.forEach((v, i) => (v.Text = numbers[i]()));
+    heroRole.Text = `${JOB_NAMES[HEROES[hero].job].upper()}  ·  ${fresh() && hero === FIRST_HERO ? 'GOOD FIRST PICK' : ABILITIES[hero].name.upper()}`;
+    jobSpot.ClearAllChildren();
+    jobBadge(hero, 44, jobSpot);
+    bars.show(hero);
     for (const [id, [b, edge, name]] of badges) {
       const on = id === hero;
-      edge.Transparency = on ? 0 : 1;
+      // Picked: gold. The rest wear the trim you have earned with them, if any (5.19).
+      const trim = trimOf(player, id);
+      edge.Color = on ? C.hay : (trim ?? C.hay);
+      edge.Transparency = on ? 0 : trim ? 0.3 : 1;
       b.BackgroundColor3 = on ? C.secondary : C.pill;
       name.TextColor3 = on ? C.hay : C.cream;
       portraits.get(id)?.pick(on);
@@ -739,7 +717,7 @@ export function startLobby(): void {
     }
   });
   let gleamAt = os.clock() + 1.5;
-  const conn = RunService.RenderStepped.Connect(() => {
+  const conn = RunService.RenderStepped.Connect((dt) => {
     if (closed) return;
     showGlance();
     // The full picker opens over the lobby on the same stage; the lobby steps aside for it.
@@ -760,12 +738,7 @@ export function startLobby(): void {
         showHero();
       }
     }
-    const d = ANIMALS[hero];
-    const shares = [d.health / most.health, d.walkSpeed / most.speed, d.jetEnergy / d.jetDrain / most.jet, toughness(hero) / most.tough];
-    fills.forEach((f, i) => {
-      const want = math.clamp(shares[i], 0.08, 1);
-      f.Size = UDim2.fromScale(f.Size.X.Scale + (want - f.Size.X.Scale) * 0.15, 1);
-    });
+    bars.step(dt);
     // Long enough to read a long tip (UX audit L12); held while the pointer is over it.
     if (os.clock() - tipAt > 12 && !overTip) {
       tipAt = os.clock();

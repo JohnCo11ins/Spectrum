@@ -12,6 +12,8 @@ import { Rng } from 'shared/rng';
 import { allow } from './limits';
 import { LEARNING_ATTR, LEARNING_SECONDS, isNewPlayer, isTipId } from 'shared/onboarding';
 import { isWeaponId } from 'shared/weapons';
+import { ANIMAL_IDS } from 'shared/animals';
+import { heroLevel, heroLevelAttr, heroPoints, newHeroRecord, spotlight, type HeroRecord } from 'shared/heroes';
 import { forgetFunnel, funnelStep } from './funnel';
 import { SaveStore } from './saves';
 
@@ -95,6 +97,22 @@ export function startProfiles(): void {
   };
   Players.PlayerRemoving.Connect((p) => learnOver.delete(p));
 
+  /** This player's record with the hero they are playing (AAA audit 5.19). */
+  const heroRecord = (p: Player, prof: Profile): HeroRecord | undefined => {
+    const id = p.Character?.GetAttribute('Animal') ?? p.GetAttribute('Animal');
+    if (!ANIMAL_IDS.some((x) => x === id)) return undefined;
+    let r = prof.heroes[id as string];
+    if (!r) prof.heroes[id as string] = r = newHeroRecord();
+    return r;
+  };
+  /** Their level with each hero, for everyone to see (the trim on tags and the scoreboard). */
+  const showHeroes = (p: Player, prof: Profile) => {
+    for (const id of ANIMAL_IDS) {
+      const r = prof.heroes[id];
+      if (r) p.SetAttribute(heroLevelAttr(id), heroLevel(heroPoints(r)).level);
+    }
+  };
+
   const wear = (p: Player, prof: Profile) => {
     for (const slot of SLOTS) {
       const id = prof.equipped[slot];
@@ -102,6 +120,7 @@ export function startProfiles(): void {
     }
     p.SetAttribute('Level', levelOf(prof.xp).level);
     p.SetAttribute('Matches', prof.matches);
+    showHeroes(p, prof);
     setLearning(p, prof);
   };
 
@@ -260,6 +279,8 @@ export function startProfiles(): void {
     const prof = p && profiles.get(p);
     if (!prof) return;
     prof.stats.knockouts++;
+    const hero = heroRecord(p, prof);
+    if (hero) hero.kos++;
     // A bonk isn't one of the weapons in the career list.
     if (isWeaponId(weapon)) prof.stats.weapons[weapon] = (prof.stats.weapons[weapon] ?? 0) + 1;
   });
@@ -379,7 +400,20 @@ export function startProfiles(): void {
 
   // Movement for challenges: time jetting and the number of slides, from the pose relay.
   const jet = new Map<Player, number>();
+  // And time in matches with each hero, added up every ten seconds.
+  let heroFor = 0;
   RunService.Heartbeat.Connect((dt) => {
+    heroFor += dt;
+    if (heroFor >= 10) {
+      if (state.GetAttribute('phase') === 'live')
+        for (const [p, prof] of profiles) {
+          const hero = p.GetAttribute('InLobby') !== true && p.Character ? heroRecord(p, prof) : undefined;
+          if (!hero) continue;
+          hero.time += math.floor(heroFor);
+          touch(p);
+        }
+      heroFor = 0;
+    }
     for (const p of Players.GetPlayers()) {
       const c = p.Character;
       if (c?.GetAttribute('Move') === 1) jet.set(p, (jet.get(p) ?? 0) + dt);
@@ -445,7 +479,17 @@ export function startProfiles(): void {
       const firstWin = won && prof.firstWinDay !== today();
       if (firstWin) prof.firstWinDay = today();
       const withFriends = friendsHere(p.UserId).some((f) => f.GetAttribute('InLobby') !== true);
-      const xp = roundXp({ knockouts, score, won, seconds, firstWin, vip: p.GetAttribute('VIP') === true, friends: withFriends });
+      // The hero of the day pays once, for the first match finished as them (AAA audit 5.20).
+      const played = p.Character?.GetAttribute('Animal') ?? p.GetAttribute('Animal');
+      const spot = played === spotlight(today()) && prof.spotlightDay !== today();
+      if (spot) prof.spotlightDay = today();
+      const xp = roundXp({ knockouts, score, won, seconds, firstWin, vip: p.GetAttribute('VIP') === true, friends: withFriends, spotlight: spot });
+      const hero = heroRecord(p, prof);
+      if (hero) {
+        hero.matches++;
+        if (won) hero.wins++;
+        showHeroes(p, prof);
+      }
       // Lifetime numbers (item 25); knockouts are counted as they happen.
       prof.stats.matches++;
       if (won) prof.stats.wins++;

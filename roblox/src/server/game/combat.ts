@@ -26,6 +26,9 @@ import {
 } from 'shared/weapons';
 import { Breakables } from './breakables';
 import { NECK_ATTR, animalOf } from './characters';
+import { QUICK_SHARE, VANISH_UNTIL, vanished } from 'shared/abilities';
+import { Abilities } from './abilities';
+import { Doors } from './doors';
 import { LagComp } from './lagcomp';
 import { allow, finiteVector } from './limits';
 import { funnelStep } from './funnel';
@@ -59,6 +62,8 @@ interface Arsenal {
   nextFire: Map<WeaponId, number>;
   reloadingUntil: number;
   reloading?: WeaponId;
+  /** Quick Draw: until when the next shot halves the wait after it. */
+  quickUntil?: number;
   /** The weapon last fired: the one in hand, near enough, for loot swaps. */
   lastUsed?: WeaponId;
 }
@@ -133,7 +138,13 @@ export class Combat {
     this.hurt(attacker, victim, amount, WEAPONS.BeeZapper, undefined, at),
   );
 
+  /** The doors being held up, and the heroes' abilities (AAA audit phase 5). */
+  readonly doors: Doors;
+  readonly abilities: Abilities;
+
   constructor(private readonly rules: CombatRules) {
+    this.doors = new Doors(rules.isAlly, (who) => this.abilities.ended(who));
+    this.abilities = new Abilities(this);
     remote('Fire').OnServerEvent.Connect((player, weapon, origin, direction) => {
       // The fastest weapon fires about 12 times a second; anything far past that is junk.
       if (allow(player, 'Fire', 30, 40)) this.onFire(asFighter(player), weapon, origin, direction);
@@ -261,7 +272,39 @@ export class Combat {
     }
   }
 
+  // ---- what the abilities need (abilities.ts) ----
+
+  mayHurt(a: Fighter, v: Fighter): boolean {
+    return this.rules.canHurt(a, v);
+  }
+
+  /** Is there a wall, or the other side's door, between the two spots? */
+  blocked(who: Fighter, from: Vector3, to: Vector3): boolean {
+    return this.walled(from, to) || this.doors.between(who, from, to);
+  }
+
+  /** Knock `victim` aside: `def`'s damage, and thrown at `v`. */
+  shove(who: Fighter, victim: Fighter, def: WeaponDef, dir: Vector3, v: Vector3): void {
+    this.dropShield(who);
+    inCombat(who);
+    const at = (victim.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position;
+    if (this.hurt(who, victim, def.directDamage, def, dir, at) > 0) this.push(victim, v);
+  }
+
+  /** Quick Draw: `weapon` is full again now, and the next shot within `seconds` halves the wait after it. */
+  quickDraw(who: Fighter, weapon: WeaponId, seconds: number): boolean {
+    const a = this.arsenals.get(who);
+    if (!a || !a.loadout.includes(weapon)) return false;
+    if (a.reloading === weapon) this.stopReload(who, a);
+    a.mag.set(weapon, WEAPONS[weapon].magazine);
+    a.quickUntil = os.clock() + seconds;
+    this.ammo(who, weapon, WEAPONS[weapon].magazine, false);
+    return true;
+  }
+
   clear(): void {
+    this.doors.clear();
+    this.abilities.clear();
     this.shots = [];
     this.props.clear();
   }
@@ -307,6 +350,7 @@ export class Combat {
     b.next = math.max(now, b.next) + MELEE.fireInterval;
     b.n++;
     this.bonks.set(who, b);
+    this.doors.drop(who);
     who.Character!.SetAttribute('Melee', b.n);
     inCombat(who);
     this.dropShield(who);
@@ -326,7 +370,7 @@ export class Combat {
       const d = to.Magnitude - box.Size.X / 2;
       if (d >= bestD) continue;
       if (to.Magnitude > 2 && math.acos(math.clamp(to.Unit.Dot(dir), -1, 1)) > math.rad(MELEE_CONE)) continue;
-      if (to.Magnitude > 1 && this.walled(root.Position, at)) continue;
+      if (to.Magnitude > 1 && this.blocked(who, root.Position, at)) continue;
       best = f;
       bestAt = at;
       bestD = d;
@@ -375,7 +419,11 @@ export class Combat {
       this.startReload(player, id);
       return;
     }
-    a.nextFire.set(id, math.max(now, ready) + def.fireInterval);
+    const quick = a.quickUntil !== undefined && now < a.quickUntil;
+    a.quickUntil = undefined;
+    a.nextFire.set(id, math.max(now, ready) + def.fireInterval * (quick ? QUICK_SHARE : 1));
+    // You can't hold up a door and shoot.
+    this.doors.drop(player);
     a.lastUsed = id;
     const dir = direction.Unit;
     const shots = math.min(def.burst ?? 1, left);
@@ -421,6 +469,7 @@ export class Combat {
     // Shots pass through teammates (except healing ones, which are meant for them).
     const friends = def.heal === undefined ? this.friendsOf(player) : [];
     for (const f of friends) if (f.Character) skip.push(f.Character);
+    for (const d of this.doors.openTo(player)) skip.push(d);
     // A player's shot meets other animals where that player saw them (lagcomp.ts), so the real
     // bodies are left out of the line and the rewound copies are tested instead.
     const human = asPlayer(player);
@@ -460,7 +509,8 @@ export class Combat {
         } else for (const g of ghostHits) hits.push(g);
       }
       stops.push(stop);
-      if (surface) this.props.strike(surface.Instance, surface.Position, player);
+      if (surface && !this.doors.strike(surface.Instance, def.directDamage * rangeShare(def, stop.sub(origin).Magnitude)))
+        this.props.strike(surface.Instance, surface.Position, player);
       for (const h of hits) if (h.victim) count(h.victim, h.at, this.headshot(h.victim, def, origin, d, h.seen));
     }
     this.tracerRemote.FireAllClients(player.UserId, def.id, origin, stops);
@@ -498,7 +548,7 @@ export class Combat {
       if (p === player || !this.rules.canHurt(player, p)) continue;
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       const hum = p.Character?.FindFirstChildOfClass('Humanoid');
-      if (!root || !hum || hum.Health <= 0) continue;
+      if (!root || !hum || hum.Health <= 0 || this.unseen(p)) continue;
       const to = root.Position.sub(origin);
       if (to.Magnitude > (def.lockRange ?? 200)) continue;
       const angle = math.acos(math.clamp(to.Unit.Dot(dir), -1, 1));
@@ -508,6 +558,11 @@ export class Combat {
       }
     }
     return best;
+  }
+
+  /** Vanished: nothing can lock on, or keep chasing. */
+  private unseen(f: Fighter): boolean {
+    return vanished(Workspace.GetServerTimeNow(), f.Character?.GetAttribute(VANISH_UNTIL));
   }
 
   private healOne(healer: Fighter, ally: Fighter, amount: number, at: Vector3, weapon: WeaponId): void {
@@ -541,6 +596,8 @@ export class Combat {
       }
     }
 
+    this.doors.step(now);
+    this.abilities.step();
     this.props.step(dt);
     const keep: Shot[] = [];
     // Every animal's hit box, for the near-miss check below.
@@ -558,11 +615,12 @@ export class Combat {
       // Shots fly through teammates.
       const friends = this.friendsOf(s.shooter);
       for (const f of friends) if (f.Character) skip.push(f.Character);
+      for (const d of this.doors.openTo(s.shooter)) skip.push(d);
       // A player's shot meets other animals where that player saw them (lagcomp.ts).
       if (s.lag !== undefined) for (const b of aiBodies) skip.push(b);
       params.FilterDescendantsInstances = skip;
       params.FilterType = Enum.RaycastFilterType.Exclude;
-      const chase = s.target?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      const chase = s.target && !this.unseen(s.target) ? (s.target.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined) : undefined;
       const from = s.pos;
       let hit: RaycastResult | undefined = flyStep(s, s.def, dt, params, chase?.Position);
       let victim = hit ? this.playerFromPart(hit.Instance) : undefined;
@@ -602,7 +660,7 @@ export class Combat {
           keep.push(s);
           continue;
         }
-        if (!victim && hit) this.props.strike(hit.Instance, hit.Position, s.shooter);
+        if (!victim && hit && !this.doors.strike(hit.Instance, s.def.directDamage + s.def.splashDamage)) this.props.strike(hit.Instance, hit.Position, s.shooter);
         const crit = victim !== undefined && this.headshot(victim, s.def, from, s.vel, seen, SHOT_HEAD);
         const direct = s.def.directDamage * rangeShare(s.def, where.sub(s.from).Magnitude) * (crit ? s.def.crit! : 1);
         let landed = victim !== undefined && direct > 0 && this.hurt(s.shooter, victim, direct, s.def, s.vel.Unit, where, crit) > 0;
@@ -643,7 +701,7 @@ export class Combat {
       const offset = (seen ?? root.Position).sub(at);
       const dist = offset.Magnitude;
       if (dist >= s.def.splashRadius) continue;
-      if (dist > 1 && this.walled(at, at.add(offset))) continue;
+      if (dist > 1 && this.blocked(s.shooter, at, at.add(offset))) continue;
       // A direct hit takes the direct damage and the splash, as in the browser game.
       let dmg = splashAt(s.def, dist);
       if (p === s.shooter) dmg *= SELF_DAMAGE;

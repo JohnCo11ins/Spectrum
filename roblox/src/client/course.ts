@@ -67,6 +67,8 @@ export function startCourse(): void {
   const bestText = title(sign, { Text: '', Size: UDim2.fromScale(1, 0.42), Position: UDim2.fromScale(0, 0.54), TextColor3: C.light });
 
   const load = (farm: Instance) => {
+    // Off the old hoop first, or it goes with it and can't be used again.
+    sign.Parent = undefined;
     for (const r of rings) r.model.Destroy();
     rings = [];
     at = 0;

@@ -1,0 +1,320 @@
+import { Players, RunService, Workspace } from '@rbxts/services';
+import {
+  ABILITIES, ABILITY_AT, ABILITY_READY, ABILITY_UNTIL, DOORS, DOOR_SIZE, MUD, MUD_RADIUS, MUD_SECONDS, VANISH_MATE, othersSide, readiness,
+  type AbilityDef,
+} from 'shared/abilities';
+import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
+import { remote } from 'shared/net';
+import { eachFighter } from 'shared/roster';
+import { cursorStatus, onAction } from './binds';
+import { moveAbility, moveStatus } from './controller';
+import { pickerStatus } from './pickerStage';
+import { play } from './sound';
+import { hiddenFromMe, isVanished } from './vanish';
+import { MUD_BROWN, doorPieces, featherPool, mudPool, returnPool, smokePool, sparkPool, splinterPool, type DoorPiece } from './abilityfx';
+import { detail } from './weaponfx';
+import { quickDraw, weaponStatus } from './weapons';
+
+/**
+ * The heroes' abilities on this screen (AAA audit phase 5): the key, the count until it's back
+ * (read by the HUD and the phone button), and how everyone's abilities look: Eggbert's feathers,
+ * Hamhock's mud, Big Moo's door, Violet's purple smoke and Flint's spark. The server stamps each
+ * use on the character (server/game/abilities.ts); our own is drawn the moment the key goes down.
+ */
+const player = Players.LocalPlayer;
+const abilityRemote = remote('Ability');
+
+function heroOf(c: Instance | undefined): AnimalId {
+  const a = c?.GetAttribute('Animal');
+  return ANIMAL_IDS.find((id) => id === a) ?? 'Chicken';
+}
+
+function num(c: Instance | undefined, key: string): number | undefined {
+  const v = c?.GetAttribute(key);
+  return typeIs(v, 'number') ? v : undefined;
+}
+
+/** Pressed here, and the server hasn't said so yet: the count starts at once all the same. */
+let pressed: { body: Model; at: number; confirmed: boolean } | undefined;
+
+export interface AbilityState {
+  def: AbilityDef;
+  /** 0 just used, 1 ready. */
+  share: number;
+  /** Seconds until it's back. */
+  left: number;
+  /** Going on now, and how much of it is left, 1 to 0. */
+  active: boolean;
+  going: number;
+}
+
+export function abilityState(): AbilityState {
+  const c = player.Character;
+  const def = ABILITIES[heroOf(c ?? player)];
+  const now = Workspace.GetServerTimeNow();
+  let ready = num(c, ABILITY_READY);
+  let ends = num(c, ABILITY_UNTIL);
+  if (pressed && pressed.body === c && !pressed.confirmed && now - pressed.at < 1) {
+    ready = pressed.at + def.cooldown;
+    ends = pressed.at + def.seconds;
+  }
+  const left = math.max(0, (ready ?? 0) - now);
+  const run = ends !== undefined ? math.max(0, ends - now) : 0;
+  return { def, share: readiness(now, ready, def.cooldown), left, active: run > 0, going: math.clamp(run / def.seconds, 0, 1) };
+}
+
+function press(): void {
+  const c = player.Character;
+  const hum = c?.FindFirstChildOfClass('Humanoid');
+  const cam = Workspace.CurrentCamera;
+  if (!c || !hum || !cam || hum.Health <= 0 || pickerStatus.open || cursorStatus.free || player.GetAttribute('InLobby') === true) return;
+  const s = abilityState();
+  if (s.share < 1) {
+    play('dryFire', { vol: 0.5 });
+    return;
+  }
+  const dir = hum.MoveDirection.Magnitude > 0.3 ? hum.MoveDirection.Unit : cam.CFrame.LookVector;
+  pressed = { body: c, at: Workspace.GetServerTimeNow(), confirmed: false };
+  abilityRemote.FireServer(dir, weaponStatus.current);
+  if (s.def.id === 'flapDash') moveAbility.dash?.();
+  else if (s.def.id === 'mudRush') moveAbility.rush?.();
+  else if (s.def.id === 'quickDraw') quickDraw(weaponStatus.current, s.def.seconds);
+  show(c, s.def);
+}
+
+// ---- how each one looks ------------------------------------------------------------------------
+
+/** One use of an ability, as everyone sees it. */
+function show(c: Model, def: AbilityDef): void {
+  const root = c.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  if (!root) return;
+  const at = root.Position;
+  const own = c === player.Character;
+  if (def.id === 'flapDash') {
+    const v = root.AssemblyLinearVelocity;
+    // Feathers stream out behind: the holder's up axis points back along the dash.
+    const back = v.Magnitude > 20 ? v.Unit.mul(-1) : root.CFrame.LookVector.mul(-1);
+    featherPool.fire(CFrame.lookAt(at, at.add(back), math.abs(back.Y) > 0.95 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1, undefined, detail(at, 5));
+    play('flapDash', { at: root });
+  } else if (def.id === 'mudRush') {
+    play('mudRush', { at: root });
+    // Mud thrown up either side for as long as it lasts.
+    task.spawn(() => {
+      for (let i = 0; i < math.floor(def.seconds / 0.09); i++) {
+        if (!root.Parent) return;
+        const p = root.Position.sub(new Vector3(0, 2, 0));
+        mudPool.fire(new CFrame(p), 1, undefined, detail(p, 5) * 0.7);
+        task.wait(0.09);
+      }
+    });
+  } else if (def.id === 'barnDoor') play('barnDoor', { at: root });
+  else if (def.id === 'vanish') {
+    smokePool.fire(new CFrame(at), 1, undefined, detail(at, 10));
+    play('vanish', { at: root });
+    // In your own eyes the cloud alone would blind you: a thinner one, and the veil at the edges.
+    if (own && moveStatus.firstPerson) vanishVeil.until = os.clock() + def.seconds;
+  } else {
+    const hand = c.FindFirstChild('HeldWeapon', true);
+    const p = hand && hand.IsA('BasePart') && !(own && moveStatus.firstPerson) ? hand.Position : at.add(root.CFrame.LookVector.mul(2));
+    sparkPool.fire(new CFrame(p), 1, undefined, detail(p, 3));
+    play('quickDraw', { at: root });
+  }
+}
+
+/** Read by the screen effects: purple at the edges while you are vanished in first person. */
+export const vanishVeil = { until: 0 };
+
+// ---- Vanish: fading a body out and back ----------------------------------------------------------
+
+type Fading = BasePart | Decal;
+type Switched = ParticleEmitter | Trail | Beam | Light | Highlight | BillboardGui | Sparkles;
+
+/** One vanished animal on this screen: what its pieces were before, so they come back as they were. */
+class Veil {
+  private readonly was = new Map<Fading, number>();
+  private readonly set = new Map<Fading, number>();
+  private readonly off = new Map<Switched, boolean>();
+  private k = 0;
+  private puffed = false;
+  /** Nothing of them may show here (an enemy). */
+  private hides = false;
+
+  constructor(private readonly character: Model) {}
+
+  /** Returns whether there is anything left to do. */
+  step(dt: number): boolean {
+    const c = this.character;
+    if (!c.Parent) return false;
+    const on = isVanished(c);
+    if (!on && !this.puffed) {
+      this.puffed = true;
+      const root = c.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      if (root && (c.FindFirstChildOfClass('Humanoid')?.Health ?? 0) > 0) {
+        returnPool.fire(new CFrame(root.Position), 1, undefined, detail(root.Position, 5));
+        play('vanishEnd', { at: root });
+      }
+    }
+    if (on) this.puffed = false;
+    // Gone inside the first puff of smoke; back over a third of a second.
+    this.k = math.clamp(this.k + (on ? dt / 0.12 : -dt / 0.3), 0, 1);
+    const hidden = hiddenFromMe(c);
+    const own = c === player.Character;
+    if (on) this.hides = hidden;
+    const goal = this.hides ? 1 : VANISH_MATE;
+    // First person hides your own body already (controller.ts).
+    if (!(own && moveStatus.firstPerson)) {
+      for (const d of c.GetDescendants()) {
+        if (d.IsA('BasePart') || d.IsA('Decal')) {
+          const now = d.LocalTransparencyModifier;
+          const mine = this.set.get(d);
+          if (mine === undefined || math.abs(mine - now) > 1e-3) this.was.set(d, own ? 0 : now);
+          const base = this.was.get(d) ?? 0;
+          const v = math.max(base, goal * this.k);
+          d.LocalTransparencyModifier = v;
+          this.set.set(d, d.LocalTransparencyModifier);
+        } else if (
+          this.hides && on &&
+          (d.IsA('ParticleEmitter') || d.IsA('Trail') || d.IsA('Beam') || d.IsA('Light') || d.IsA('Highlight') || d.IsA('BillboardGui') || d.IsA('Sparkles'))
+        ) {
+          if (d.Enabled) {
+            this.off.set(d, true);
+            d.Enabled = false;
+          }
+        }
+      }
+    }
+    if (on || this.k > 0) return true;
+    this.restore();
+    return false;
+  }
+
+  restore(): void {
+    for (const [d, v] of this.was) if (d.Parent) d.LocalTransparencyModifier = v;
+    for (const [d] of this.off) if (d.Parent) d.Enabled = true;
+    this.was.clear();
+    this.off.clear();
+  }
+}
+
+// ---- Barn Door: the planks ------------------------------------------------------------------------
+
+interface Planks {
+  part: BasePart;
+  model: Model;
+  pieces: DoorPiece[];
+  raise: number;
+  flash: number;
+  health: number;
+}
+const planks = new Map<BasePart, Planks>();
+
+function buildDoor(part: BasePart): void {
+  const foe = othersSide(part.GetAttribute('By'), part.GetAttribute('Team'), player.UserId, player.GetAttribute('Team'));
+  const own = part.GetAttribute('By') === player.UserId;
+  const [model, pieces] = doorPieces(foe ? 'foe' : own ? 'own' : 'mate');
+  model.Parent = Workspace;
+  planks.set(part, { part, model, pieces, raise: 0, flash: 0, health: 1 });
+  part.GetAttributeChangedSignal('Health').Connect(() => {
+    const p = planks.get(part);
+    const left = part.GetAttribute('Health');
+    if (!p || !typeIs(left, 'number')) return;
+    p.flash = 1;
+    p.health = left;
+    play('barnDoorHit', { at: part.Position });
+  });
+}
+
+function stepDoors(dt: number): void {
+  for (const [part, d] of planks) {
+    if (!part.IsDescendantOf(Workspace)) {
+      const broke = d.health <= 0.1;
+      const at = d.pieces[0].part.Position;
+      if (broke) splinterPool.fire(new CFrame(at), 1, undefined, detail(at, 8));
+      play(broke ? 'barnDoorBreak' : 'creak', { at });
+      d.model.Destroy();
+      planks.delete(part);
+      continue;
+    }
+    d.raise = math.min(1, d.raise + dt / 0.16);
+    d.flash = math.max(0, d.flash - dt * 5);
+    const up = 1 - (1 - d.raise) ** 2;
+    // Swings up from the ground, and shudders when hit.
+    const cf = part.CFrame.mul(new CFrame(0, (up - 1) * DOOR_SIZE[1] * 0.6, d.flash * 0.12)).mul(CFrame.Angles((1 - up) * 0.9, 0, 0));
+    for (const p of d.pieces) {
+      p.part.CFrame = cf.mul(p.off);
+      // Worn down, it lets the light through.
+      p.part.Transparency = math.clamp(p.clear + (1 - d.health) * 0.35 - d.flash * 0.15, 0, 0.95);
+    }
+  }
+}
+
+// ---- Mud Rush: the splats it leaves ------------------------------------------------------------
+
+function buildMud(part: BasePart): void {
+  const pieces: Part[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = math.random() * math.pi * 2;
+    const r = i === 0 ? 0 : MUD_RADIUS * (0.35 + math.random() * 0.3);
+    const d = i === 0 ? MUD_RADIUS * 1.5 : MUD_RADIUS * (0.7 + math.random() * 0.4);
+    const p = new Instance('Part');
+    p.Shape = Enum.PartType.Cylinder;
+    p.Anchored = true;
+    p.CanCollide = false;
+    p.CanQuery = false;
+    p.CanTouch = false;
+    p.CastShadow = false;
+    // Not glass: lit from above that goes white, and mud is dark.
+    p.Material = Enum.Material.SmoothPlastic;
+    p.Color = MUD_BROWN.Lerp(new Color3(0, 0, 0), math.random() * 0.2);
+    p.Size = new Vector3(0.06, d, d);
+    p.CFrame = part.CFrame.mul(new CFrame(math.cos(a) * r, 0.05 + i * 0.015, math.sin(a) * r)).mul(CFrame.Angles(0, 0, math.pi / 2));
+    p.Parent = Workspace;
+    pieces.push(p);
+  }
+  mudPool.fire(part.CFrame, 1, undefined, detail(part.Position, 5) * 0.6);
+  task.delay(MUD_SECONDS - 0.8, () => {
+    for (let i = 1; i <= 8; i++) {
+      for (const p of pieces) p.Transparency = i / 8;
+      task.wait(0.1);
+    }
+    for (const p of pieces) p.Destroy();
+  });
+}
+
+/** Call `fn` for each part that is or comes into the server's folder `name`. */
+function eachPart(name: string, fn: (p: BasePart) => void): void {
+  task.spawn(() => {
+    const folder = Workspace.WaitForChild(name);
+    const add = (p: Instance) => p.IsA('BasePart') && fn(p);
+    folder.ChildAdded.Connect(add);
+    for (const p of folder.GetChildren()) add(p);
+  });
+}
+
+export function startAbilities(): void {
+  onAction('ability', press);
+  const veils = new Map<Model, Veil>();
+  eachFighter((f) => {
+    const watch = (c: Model) => {
+      c.GetAttributeChangedSignal(ABILITY_AT).Connect(() => {
+        if (c.GetAttribute(ABILITY_AT) === undefined) return;
+        const def = ABILITIES[heroOf(c)];
+        if (def.id === 'vanish' && !veils.has(c)) veils.set(c, new Veil(c));
+        // Our own was drawn as the key went down.
+        if (pressed && pressed.body === c && !pressed.confirmed) {
+          pressed.confirmed = true;
+          return;
+        }
+        show(c, def);
+      });
+    };
+    f.CharacterAdded.Connect(watch);
+    if (f.Character) watch(f.Character);
+  });
+  eachPart(DOORS, buildDoor);
+  eachPart(MUD, buildMud);
+  RunService.RenderStepped.Connect((dt) => {
+    stepDoors(dt);
+    for (const [c, v] of veils) if (!v.step(dt)) veils.delete(c);
+  });
+}

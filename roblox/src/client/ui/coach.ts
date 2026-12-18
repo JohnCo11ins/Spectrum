@@ -1,4 +1,5 @@
 import { Players, UserInputService, Workspace } from '@rbxts/services';
+import { ABILITY_AT } from 'shared/abilities';
 import { COMBAT_AT, RECOVER_DELAY } from 'shared/recovery';
 import { Move } from 'shared/rig';
 import { HINT_MATCHES, isNewPlayer } from 'shared/onboarding';
@@ -46,6 +47,7 @@ const STEPS: Step[] = [
   { text: (i) => (i === 'touch' ? 'Tap the fire button to shoot' : i === 'pad' ? 'Pull the right trigger to shoot' : 'Click to shoot'), key: (i) => (i === 'pad' ? 'RT' : 'Click') },
   { text: (i) => (i === 'touch' ? 'Tap the reload button to fill up' : 'Press to reload'), key: () => keyLabel('reload') },
   { text: (i) => (i === 'touch' ? 'Tap the weapon button to switch weapons' : 'Press 1 or 2, or this key, to switch weapons'), key: () => keyLabel('cycle') },
+  { text: (i) => (i === 'touch' ? 'Tap the ability button for your hero\'s own move' : 'Press for your hero\'s own move'), key: () => keyLabel('ability') },
   { text: (i) => (i === 'touch' ? 'While running, tap the slide button to slide' : 'While running, HOLD to slide'), key: () => keyLabel('slide') },
 ];
 /** Seconds on one step before it moves on by itself, so nobody is stuck on it. */
@@ -55,9 +57,9 @@ const GOAL_SECONDS = 4;
 
 /** The three keys most worth knowing after a spawn, as caps (UI audit E14). */
 function hintKeys(i: Input): [string, string][] {
-  if (i === 'pad') return [[keyLabel('jet'), 'Hold to fly'], [keyLabel('slide'), 'Slide'], [keyLabel('reload'), 'Reload'], [keyLabel('ping'), 'Ping']];
+  if (i === 'pad') return [[keyLabel('jet'), 'Hold to fly'], [keyLabel('slide'), 'Slide'], [keyLabel('ability'), 'Ability'], [keyLabel('reload'), 'Reload'], [keyLabel('ping'), 'Ping']];
   // Slide early (UX audit C1); ping and quick chat for talking to the team (M26).
-  return [[keyLabel('jet'), 'Hold in the air to fly'], [keyLabel('slide'), 'Slide'], [keyLabel('reload'), 'Reload'], [keyLabel('ping'), 'Ping'], [keyLabel('chat'), 'Quick chat']];
+  return [[keyLabel('jet'), 'Hold in the air to fly'], [keyLabel('slide'), 'Slide'], [keyLabel('ability'), 'Ability'], [keyLabel('reload'), 'Reload'], [keyLabel('ping'), 'Ping'], [keyLabel('chat'), 'Quick chat']];
 }
 
 /**
@@ -241,6 +243,8 @@ export class Coach {
       } else if (s === 6) {
         if (weaponStatus.current !== this.weaponAt) this.advance();
       } else if (s === 7) {
+        if (ctx.character?.GetAttribute(ABILITY_AT) !== undefined) this.advance();
+      } else if (s === 8) {
         if (moveStatus.sliding) this.advance();
       }
     }

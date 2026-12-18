@@ -3,6 +3,7 @@ import { fxScale } from '../fxbudget';
 import { FX } from '../fxstyle';
 import { TEX, emitter, fade, grow } from '../weaponfx';
 import { deco, modeId } from './kit';
+import { hiddenFromMe } from '../vanish';
 import { everyone } from 'shared/roster';
 
 /**
@@ -177,7 +178,7 @@ export function startBrawl(): void {
     }
     const head = leader?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     const alive = (leader?.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) > 0;
-    if (leader && head && alive) {
+    if (leader && head && alive && !hiddenFromMe(leader.Character)) {
       crown ??= buildCrown();
       // Sat on the top of the animal's head (the top of its body mesh).
       const body = leader.Character!.FindFirstChild('AnimalPart', true) as BasePart | undefined;
@@ -212,10 +213,11 @@ export function startBrawl(): void {
       }
       if (!fx) continue;
       const hot = n >= 5;
-      fx.trail.Enabled = n >= 3;
+      const hidden = hiddenFromMe(c);
+      fx.trail.Enabled = n >= 3 && !hidden;
       fx.trail.Color = hot ? new ColorSequence(Color3.fromRGB(255, 220, 90), Color3.fromRGB(255, 70, 20)) : new ColorSequence(FX.butter, FX.gold);
-      fx.fire.Rate = hot ? 40 * scale + 6 : 0;
-      fx.embers.Rate = hot ? 12 * scale : 0;
+      fx.fire.Rate = hot && !hidden ? 40 * scale + 6 : 0;
+      fx.embers.Rate = hot && !hidden ? 12 * scale : 0;
     }
     for (const [c, fx] of streaks)
       if (!c.Parent) streaks.delete(c);

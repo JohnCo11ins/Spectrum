@@ -1,12 +1,16 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
-import { eachFighter, everyone } from 'shared/roster';
+import { eachFighter, everyone, playerFromCharacter } from 'shared/roster';
 import { healthColor, sideColor } from './ui/style';
 import type { AnimalId } from 'shared/animals';
 import { steppedShare } from 'shared/hud';
 import { animalIcon, setSurround } from './ui/icons';
+import { drawIcon } from './ui/draw';
+import { trimOf } from './ui/herocard';
+import { HEROES } from 'shared/heroes';
 import { weaponStatus } from './weapons';
 import { matchState } from 'shared/net';
 import { characterOf } from 'shared/ballistics';
+import { hiddenFromMe, openDoors } from './vanish';
 
 /**
  * Name tags over other players' animals (and the AI animals'): small, in the player's colour,
@@ -192,13 +196,25 @@ function stepFace(tag: Tag, show: boolean): void {
     chip.BackgroundColor3 = tag.bar.BackgroundColor3;
     chip.BorderSizePixel = 0;
     chip.AnchorPoint = new Vector2(1, 0);
-    chip.Size = UDim2.fromOffset(22, 22);
+    chip.Size = UDim2.fromOffset(42, 22);
     const round = new Instance('UICorner');
     round.CornerRadius = new UDim(0, 6);
     round.Parent = chip;
     const icon = animalIcon(id, 20, chip);
     icon.Position = UDim2.fromOffset(1, 1);
     setSurround(icon, chip.BackgroundColor3);
+    // Their job beside the face, and the trim they have earned round both.
+    const job = drawIcon(chip, HEROES[id].job, 14, Color3.fromRGB(255, 246, 225), chip.BackgroundColor3);
+    job.AnchorPoint = new Vector2(0, 0.5);
+    job.Position = new UDim2(0, 24, 0.5, 0);
+    const who = playerFromCharacter(tag.character);
+    const trim = who ? trimOf(who, id) : undefined;
+    if (trim) {
+      const rim = new Instance('UIStroke');
+      rim.Color = trim;
+      rim.Thickness = 1.5;
+      rim.Parent = chip;
+    }
     chip.Parent = tag.gui;
     tag.face = chip;
   } else if (!show && tag.face) {
@@ -233,10 +249,10 @@ export function startTags(): void {
       params.FilterDescendantsInstances = ignore;
     }
     // Who the crosshair is on. Walls stop the ray, so it never gives away someone hidden.
-    aim.FilterDescendantsInstances = player.Character ? [player.Character, cam] : [cam];
+    aim.FilterDescendantsInstances = player.Character ? [player.Character, cam, ...openDoors(player.Character)] : [cam];
     const seen = Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(AIM_RANGE), aim);
     const onto = seen && characterOf(seen.Instance);
-    const target = onto && tags.get(onto);
+    const target = onto && !hiddenFromMe(onto) && tags.get(onto);
     if (target && !target.mate) target.aimUntil = os.clock() + AIM_SECONDS;
     const ended = matchState().GetAttribute('phase') === 'ended';
     const mine = player.GetAttribute('Team');
@@ -274,7 +290,7 @@ export function startTags(): void {
       const marked = tag.mate && (named || near.has(character));
       // None over the results: markers and the winner's own tag showed through the panels and
       // behind the title (playtest #86, #150, #32, #125).
-      tag.gui.Enabled = !dead && (named || marked) && !ended;
+      tag.gui.Enabled = !dead && !hiddenFromMe(character) && (named || marked) && !ended;
       // Team modes: names in friend or foe colours, lightened a touch so they read on fog.
       const color = teams ? (tag.mate ? ally : foe).Lerp(new Color3(1, 1, 1), 0.25) : tag.own;
       tag.label.TextColor3 = color;

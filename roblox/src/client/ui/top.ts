@@ -4,6 +4,7 @@ import { clockText, toCanvas, type HudContext } from './context';
 import { glyphIcon, modeIcon } from './icons';
 import { REQUIRE_OWN_EGG } from 'shared/flag';
 import { C, MOTION, calmUi, corner, make, matchColor, sideColor, stroke, teamColor, plate, title, tween } from './style';
+import { isVanished } from '../vanish';
 import { everyone, playerById } from 'shared/roster';
 import { LAST_NOUN } from 'shared/results';
 import { goalNow } from 'shared/goal';
@@ -578,7 +579,7 @@ export class Compass {
     if (ctx.mode && ctx.mode.teams > 0) {
       const mates: [number, Player, Vector3][] = [];
       for (const p of everyone()) {
-        if (p === player || p.GetAttribute('Team') !== ctx.myTeam) continue;
+        if (p === player || p.GetAttribute('Team') !== ctx.myTeam || isVanished(p.Character)) continue;
         const r = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
         if (r) mates.push([r.Position.sub(here).Magnitude, p, r.Position]);
       }

@@ -207,6 +207,18 @@ export const CUES = C({
   goat: { ids: [9113443288, 9113442867, 9113442509], vol: 0.5, pitch: [0.95, 1.1], range: 120, bus: 'amb', voices: 3 },
   duck: { ids: [9126164777, 9126164779], vol: 0.45, pitch: [1, 1.15], range: 110, bus: 'amb', voices: 3 },
   hens: { ids: [9112824481, 9112824496], vol: 0.45, range: 110, bus: 'amb', slice: [0, 30, 4] },
+  // ------------------------------------------------------------------ the heroes' abilities
+  // Built from recordings already in the game.
+  flapDash: { ids: [9113444620, 9125386815, 9125386730], vol: 0.9, pitch: [1.1, 1.25], range: 160, with: ['slideLeap'] },
+  mudRush: { ids: [9125703162], vol: 0.9, pitch: [0.8, 0.9], range: 160, with: ['slideLeap'] },
+  barnDoor: { ids: [9120728815, 9120729007], vol: 1, pitch: [0.7, 0.78], range: 180, with: ['creak'] },
+  barnDoorHit: { ids: [9118729926, 9118730532], vol: 0.5, pitch: [0.6, 0.7], range: 120, gap: 0.08 },
+  barnDoorBreak: { ids: [9120728815, 9120729007], vol: 1.1, pitch: [0.9, 1], range: 220, with: ['barnDoorHit'] },
+  vanish: { ids: [9117841338, 9117841516], vol: 0.9, pitch: [0.62, 0.7], range: 170, with: ['slideLeap'] },
+  vanishEnd: { ids: [9117841338, 9117841516], vol: 0.45, pitch: [1.25, 1.35], range: 100 },
+  quickDraw: { ids: [9113104176], vol: 0.9, pitch: [1.35, 1.45], range: 110 },
+  heroLock: { ids: [15675043410], vol: 0.6, pitch: [0.8, 0.8], bus: 'ui', with: ['barnDoorHit'] },
+  abilityReady: { ids: [15675043410], vol: 0.3, pitch: [1.5, 1.5], bus: 'ui' },
   // Ambience beds (looped, 2D, cross-faded by time of day, weather and season).
   ambDay: { ids: [9112777716], vol: 0.5, bus: 'amb' },
   ambBirds: { ids: [9116969466], vol: 0.35, bus: 'amb' },

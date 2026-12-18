@@ -1,6 +1,7 @@
 import { HttpService, Players, Workspace } from '@rbxts/services';
 import type { FarmMap, MapPlace } from 'shared/farmmap';
 import { aroundYou, markFade } from 'shared/hud';
+import { isVanished } from '../vanish';
 import { everyone } from 'shared/roster';
 import { matchState } from 'shared/net';
 import { actionDown, cursorStatus, keyLabel, onAction } from '../binds';
@@ -202,7 +203,8 @@ function mates(ctx: HudContext): [Player, Vector3][] {
   const out: [Player, Vector3][] = [];
   if (!ctx.mode || ctx.mode.teams <= 0 || ctx.myTeam < 0) return out;
   for (const p of everyone()) {
-    if (p === player || p.GetAttribute('Team') !== ctx.myTeam) continue;
+    // Vanished: off the map for everyone, her own team too.
+    if (p === player || p.GetAttribute('Team') !== ctx.myTeam || isVanished(p.Character)) continue;
     const r = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     if (r && (p.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) > 0) out.push([p, r.Position]);
   }

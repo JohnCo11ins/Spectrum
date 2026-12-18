@@ -48,6 +48,7 @@ import { backdrop, closeButton, confirm, keepScroll, keyCap, scrollArea, setBusy
 import { animalIcon, glyphIcon, modeIcon } from './ui/icons';
 import { play } from './sound';
 import { ANIMALS, ANIMAL_IDS } from 'shared/animals';
+import { ABILITIES } from 'shared/abilities';
 import { MODES, MODE_IDS } from 'shared/modes';
 import { drawIcon } from './ui/draw';
 
@@ -110,6 +111,7 @@ function howToPlay(parent: Instance): void {
       { name: 'SHOOT', line: 'Hold FIRE.', picture: icon('crosshair') },
       { name: 'FLY', line: 'Tap JET to jump, then hold it in the air for the jetpack.', picture: icon('jet') },
       { name: 'SLIDE', line: 'Hold SLIDE while running. Stand still and it crouches.', picture: icon('slide') },
+      { name: 'HERO ABILITY', line: 'Tap the round button above SWAP. Each hero has their own.', picture: icon('star') },
       { name: 'SWITCH WEAPON', line: 'Tap SWAP.', picture: icon('swap') },
       { name: 'RELOAD', line: 'Tap RELOAD.', picture: icon('reload') },
       { name: 'BONK', line: 'Tap BONK to hit someone right in front of you.', picture: icon('star') },
@@ -123,6 +125,7 @@ function howToPlay(parent: Instance): void {
       { name: 'SHOOT', line: pad ? 'Right trigger fires, left trigger aims.' : 'Click to fire, right click to aim.', picture: icon('crosshair') },
       { name: 'FLY', line: `Jump, then hold ${k.jet} in the air for the jetpack.`, picture: icon('jet') },
       { name: 'SLIDE', line: `${k.slide} slides while you run, and crouches when still.`, picture: icon('slide') },
+      { name: 'HERO ABILITY', line: `${k.ability} uses it. Each hero has their own.`, picture: cap(k.ability) },
       { name: 'SWITCH WEAPON', line: pad ? `${k.cycle} swaps your two weapons.` : `1 and 2, or ${k.cycle}.`, picture: icon('swap') },
       { name: 'RELOAD', line: `${k.reload} reloads. Firing calls it off.`, picture: icon('reload') },
       { name: 'BONK', line: `${k.melee} hits someone right in front of you.`, picture: icon('star') },
@@ -149,7 +152,7 @@ function howToPlay(parent: Instance): void {
     { name: 'HEALTH', line: `${RECOVER_DELAY} seconds without damage or firing and you heal by yourself.`, picture: (f) => glyphIcon('heart', 56, f) },
   ]);
   head('HEROES');
-  cards(ANIMAL_IDS.map((id) => ({ name: ANIMALS[id].displayName.upper(), line: ANIMALS[id].role, picture: (f: Frame) => animalIcon(id, 56, f, C.dark) })));
+  cards(ANIMAL_IDS.map((id) => ({ name: ANIMALS[id].displayName.upper(), line: `${ABILITIES[id].name}: ${ABILITIES[id].line}`, picture: (f: Frame) => animalIcon(id, 56, f, C.dark) })));
   head('GAME MODES');
   cards(MODE_IDS.map((id) => ({ name: MODES[id].name.upper(), line: MODES[id].tagline, picture: (f: Frame) => modeIcon(id, 56, f) })));
 }
@@ -789,7 +792,7 @@ export function startSettings(): void {
     // Escape or B closes it even when Roblox (or the note box) has also seen the key (item 155).
     if (settingsStatus.open && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) return toggle();
     if (processed) return;
-    // The settings key, or its controller button (right bumper unless moved: UX audit C5).
+    // The settings key, or its controller button (D-pad right unless moved: UX audit C5).
     if (input.KeyCode.Name === current.keys.settings) toggle();
     // Its controller button only opens it: in menus the bumpers also step through tabs.
     else if (current.pad.settings !== '' && input.KeyCode.Name === current.pad.settings && !settingsStatus.open && !lockerStatus.open) toggle();

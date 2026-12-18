@@ -7,6 +7,7 @@ import { C, body, corner, make, screen, sign, stroke, matchColor, mySide, title,
 import { emptyState } from './kit';
 import { everyone } from 'shared/roster';
 import { lobbyStatus } from './lobby';
+import { jobBadge, trimOf } from './herocard';
 
 /**
  * The team lineup (plan 10.12): in the last seconds of a team round's countdown both teams slide
@@ -53,6 +54,10 @@ function team(parent: Frame, t: number, left: boolean): Frame {
     const icon = animalIcon((a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : 'Chicken') as AnimalId, 70, cell, color);
     icon.AnchorPoint = new Vector2(0.5, 0);
     icon.Position = UDim2.fromScale(0.5, 0);
+    // Their job at the corner of the portrait, in the trim they have earned (AAA audit 5.13, 5.19).
+    const heroId = (a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : 'Chicken') as AnimalId;
+    const job = jobBadge(heroId, 24, cell, trimOf(p, heroId) ?? C.hay);
+    job.Position = UDim2.fromOffset(58, 48);
     // A long name shrinks a little before it's cut short (playtest #67), and you are marked (#66).
     const me = p === Players.LocalPlayer;
     const name = body(cell, { Text: me ? 'YOU' : p.DisplayName, Position: UDim2.fromOffset(-4, 78), Size: new UDim2(1, 8, 0, 22), TextColor3: me ? C.hay : C.cream, TextScaled: true, TextTruncate: Enum.TextTruncate.AtEnd });

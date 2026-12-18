@@ -315,7 +315,7 @@ export class News {
     }
     // The weapon as a flat silhouette in the attacker's colour (UI audit D22).
     if (isWeaponId(weapon)) weaponSilhouette(weapon, 48, 22, row, attacker >= 0 ? nameColor(attacker) : C.light).LayoutOrder = n++;
-    else if (weapon === 'Melee') word('BONK!', attacker >= 0 ? nameColor(attacker) : C.light);
+    else if (weapon === 'Melee' || weapon === 'MudRush') word(weapon === 'Melee' ? 'BONK!' : 'MUD RUSH!', attacker >= 0 ? nameColor(attacker) : C.light);
     else glyphIcon('crackedEgg', 26, row, C.hay).LayoutOrder = n++;
     // What kind of hit (AAA audit 2.13), by shape as well as colour: a round dot for a blast, a diamond for energy.
     const kind = isWeaponId(weapon) ? WEAPONS[weapon].damageType : 'bullet';
@@ -337,7 +337,7 @@ export class News {
 
     if (first) this.banner(`FIRST CLUCK: ${nameOf(attacker).upper()}`, C.hay, 'crackedEgg');
     if (attacker === player.UserId && streak >= 2) this.banner(streakName(streak), C.hay, 'crown');
-    if (attacker === player.UserId && (isWeaponId(weapon) || weapon === 'Melee') && victim !== player.UserId && streak < 2 && !first) {
+    if (attacker === player.UserId && (isWeaponId(weapon) || weapon === 'Melee' || weapon === 'MudRush') && victim !== player.UserId && streak < 2 && !first) {
       // A quiet line for your own knockouts.
       this.banner(`KNOCKED OUT ${nameOf(victim).upper()}`, C.cream, 'crackedEgg', true);
     }
@@ -359,6 +359,7 @@ export class News {
     const hum = who?.Character?.FindFirstChildOfClass('Humanoid');
     let line = `${nameOf(attacker, 18)} got you`;
     if (weapon === 'Melee') line += ' with a bonk';
+    else if (weapon === 'MudRush') line += ' with a Mud Rush';
     else if (isWeaponId(weapon)) line += ` with the ${WEAPONS[weapon].displayName}`;
     if (them && me) line += ` from ${distanceText(them.Position.sub(me.Position).Magnitude)}`;
     if (hum && hum.Health > 0) line += `. They had ${math.ceil(hum.Health)} health left`;
