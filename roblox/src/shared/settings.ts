@@ -39,8 +39,8 @@ export type CrossShape = 'standard' | 'dot' | 'plus';
 export const CROSS_SHAPES: CrossShape[] = ['standard', 'dot', 'plus'];
 
 /** Things a key can be bound to. Weapon slots stay on 1 and 2. */
-export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat' | 'melee';
-export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'melee', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat'];
+export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat' | 'melee' | 'map';
+export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'melee', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat', 'map'];
 export const BIND_NAMES: Record<BindAction, string> = {
   jet: 'Jetpack (jumps too)',
   slide: 'Slide (crouch when still)',
@@ -57,6 +57,7 @@ export const BIND_NAMES: Record<BindAction, string> = {
   cursor: 'Mouse pointer (hold; Option on a Mac)',
   ping: 'Ping a spot for your team',
   chat: 'Quick chat',
+  map: 'Map of the farm',
 };
 /** Default keys, by Enum.KeyCode name. */
 export const DEFAULT_KEYS: Record<BindAction, string> = {
@@ -75,6 +76,7 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
   cursor: 'LeftAlt',
   ping: 'Z',
   chat: 'X',
+  map: 'M',
 };
 /**
  * Default controller buttons, by Enum.KeyCode name (launch phase 3, item 86). Settings has the
@@ -82,7 +84,7 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
  * trigger, as in most shooters, so slide moved to the left bumper (C4). The bonk took the left
  * stick's click, where most shooters keep it near to hand; swapping shoulders can be given a button.
  */
-export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'melee', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'settings', 'locker', 'photo'];
+export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'melee', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'settings', 'locker', 'photo', 'map'];
 export const DEFAULT_PAD: Record<string, string> = {
   jet: 'ButtonA',
   slide: 'ButtonL1',
@@ -98,6 +100,7 @@ export const DEFAULT_PAD: Record<string, string> = {
   settings: 'ButtonR1',
   locker: '',
   photo: '',
+  map: '',
 };
 /** Buttons a controller action can move to. Right trigger fires, left trigger aims, B and Start belong to menus. */
 export const PAD_BUTTONS = ['ButtonA', 'ButtonX', 'ButtonY', 'ButtonL1', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
@@ -196,6 +199,10 @@ export interface PlayerSettings {
   autoShoulder: boolean;
   /** Field of view while aiming, for everything but the railgun's scope (3.13). */
   aimFov: number;
+  /** The round map in the corner (4.7). */
+  minimap: boolean;
+  /** The scoreboard and the full map open and close on a press instead of being held (4.22). */
+  boardToggle: boolean;
   /** Best time round the farm run in seconds, 0 for none yet (3.20). */
   courseBest: number;
 }
@@ -245,6 +252,8 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   shoulder: 'right',
   autoShoulder: false,
   aimFov: 56,
+  minimap: true,
+  boardToggle: false,
   courseBest: 0,
 };
 
@@ -297,7 +306,7 @@ export function cleanSettings(raw: unknown): PlayerSettings {
     out.deadzone = math.clamp(math.floor(r.deadzone * 100 + 0.5) / 100, DEADZONE_RANGE[0], DEADZONE_RANGE[1]);
   if (typeIs(r.crossSize, 'number') && r.crossSize === r.crossSize)
     out.crossSize = math.clamp(math.floor(r.crossSize * 10 + 0.5) / 10, CROSS_SIZE_RANGE[0], CROSS_SIZE_RANGE[1]);
-  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'runningTotal', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone', 'autoShoulder'] as const) {
+  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'runningTotal', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone', 'autoShoulder', 'minimap', 'boardToggle'] as const) {
     const v = r[k];
     if (typeIs(v, 'boolean')) out[k] = v;
   }

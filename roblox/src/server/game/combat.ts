@@ -515,6 +515,7 @@ export class Combat {
     if (!hum || hum.Health <= 0 || hum.Health >= hum.MaxHealth) return;
     const gain = math.min(amount, hum.MaxHealth - hum.Health);
     hum.Health += gain;
+    bump(healer, 'Healed', gain);
     const args = [healer.UserId, ally.UserId, math.floor(gain + 0.5), 'heal', false, at, 'energy', weapon] as const;
     this.tellHit(healer, ...args);
     this.tellHit(ally, ...args);

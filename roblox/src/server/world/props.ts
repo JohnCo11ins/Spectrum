@@ -1,5 +1,6 @@
 import { planCourse } from 'shared/course';
-import { CollectionService, Workspace } from '@rbxts/services';
+import { mapOf } from 'shared/farmmap';
+import { CollectionService, HttpService, Workspace } from '@rbxts/services';
 import { breathe } from './breathe';
 import { contactShadow } from './ground';
 import { BALE, HOME_BARN, TREE, heightAt, homeBarnFloor, homeBarnPoint, type FarmPlan, type Prop } from 'shared/mapgen';
@@ -145,6 +146,8 @@ export function buildProps(plan: FarmPlan): Folder {
   const moss = season.snow ? Color3.fromRGB(236, 240, 244) : K.moss;
   const folder = new Instance('Folder');
   folder.Name = 'Farm';
+  // The farm from above, for each player's maps (AAA audit 4.7, 4.8).
+  folder.SetAttribute('Map', HttpService.JSONEncode(mapOf(plan)));
   // In the world from the start, so the farm streams to players piece by piece as it is built.
   folder.Parent = Workspace;
   let coopTeam = 0;

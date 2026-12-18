@@ -11,6 +11,7 @@ import { startle } from './worldfx';
 import { impulses, shake } from './camshake';
 import { cursorStatus, inputGate, inputKind, onAction } from './binds';
 import { playerSettings } from './settings';
+import { boardStatus } from './ui/menus';
 import { SHAKE } from 'shared/camerafeel';
 import { Loop, play, type CueName } from './sound';
 import { playerById, playerFromCharacter } from 'shared/roster';
@@ -77,6 +78,10 @@ export interface WeaponStatus {
   slots: WeaponId[];
   ammo: Map<WeaponId, number>;
   reloading: Map<WeaponId, boolean>;
+  /** When each reload began, for the ring round the crosshair and the bar in the corner (AAA audit 4.2). */
+  reloadAt: Map<WeaponId, number>;
+  /** When the weapon in hand last changed (4.3). */
+  swapAt: number;
   /** How far a spin-up weapon has spun, 0 to 1. */
   spin: number;
   /** Seconds left on the hitmarker, and the last damage dealt. */
@@ -99,6 +104,8 @@ export const weaponStatus: WeaponStatus = {
   slots: [...DEFAULT_LOADOUT],
   ammo: new Map(DEFAULT_LOADOUT.map((id) => [id, WEAPONS[id].magazine] as [WeaponId, number])),
   reloading: new Map(),
+  reloadAt: new Map(),
+  swapAt: -10,
   spin: 0,
   hitmarker: 0,
   lastDamage: 0,
@@ -457,6 +464,9 @@ function tryFire(fresh = false): boolean {
   return true;
 }
 
+/** A weapon just swapped to can't fire for this long. */
+export const SWAP_SECONDS = 0.25;
+
 /** The weapon held before this one, for the swap key (UX audit M8). */
 let previous: WeaponId | undefined;
 
@@ -466,9 +476,10 @@ function selectWeapon(id: WeaponId): void {
     weaponStatus.spin = 0;
     play('swap');
     previous = weaponStatus.current;
+    weaponStatus.swapAt = os.clock();
   }
   weaponStatus.current = id;
-  nextFire = math.max(nextFire, os.clock() + 0.25); // a short swap delay
+  nextFire = math.max(nextFire, os.clock() + SWAP_SECONDS); // a short swap delay
 }
 
 function cycle(step: number): void {
@@ -580,7 +591,10 @@ export function startWeapons(): void {
   remote('Ammo').OnClientEvent.Connect((id: unknown, left: unknown, reloading: unknown) => {
     if (!isWeaponId(id) || !typeIs(left, 'number')) return;
     const was = weaponStatus.reloading.get(id) === true;
-    if (reloading === true && !was) play('reload');
+    if (reloading === true && !was) {
+      weaponStatus.reloadAt.set(id, os.clock());
+      play('reload');
+    }
     // Not for one called off part way.
     else if (reloading !== true && was && left >= WEAPONS[id].magazine) play('reloaded');
     weaponStatus.ammo.set(id, left);
@@ -625,7 +639,8 @@ export function startWeapons(): void {
       triggerHeld = false;
   });
   UserInputService.InputChanged.Connect((input, processed) => {
-    if (!processed && input.UserInputType === Enum.UserInputType.MouseWheel)
+    // With the scoreboard up the wheel scrolls it (AAA audit 4.21).
+    if (!processed && !boardStatus.open && input.UserInputType === Enum.UserInputType.MouseWheel)
       cycle(input.Position.Z > 0 ? -1 : 1);
   });
   readArmed();

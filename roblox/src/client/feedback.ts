@@ -1,7 +1,7 @@
 import { Players, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
 import { WEAPONS, type DamageType, type WeaponId } from 'shared/weapons';
-import { weaponStatus } from './weapons';
+import { SWAP_SECONDS, weaponStatus } from './weapons';
 import { moveStatus } from './controller';
 import { bodyHit } from './weaponfx';
 import { playerById } from 'shared/roster';
@@ -87,6 +87,9 @@ interface FloatNumber {
 const FUEL_SEGMENTS = 14;
 const FUEL_SPAN = 84;
 const FUEL_RADIUS = 46;
+/** The reload ring (AAA audit 4.2): thin pieces all the way round, just outside the crosshair. */
+const RELOAD_SEGMENTS = 28;
+const RELOAD_RADIUS = 33;
 const EMPTY_FUEL = Color3.fromRGB(40, 30, 24);
 
 export class CombatFeedback {
@@ -112,6 +115,8 @@ export class CombatFeedback {
   private readonly fuel: Frame;
   private readonly fuelSegs: Frame[] = [];
   private fuelShow = 0;
+  private readonly reload: Frame;
+  private readonly reloadSegs: Frame[] = [];
   private readonly size: UIScale;
   /** A ring that bursts out on a hit to the head (AAA audit 2.2). */
   private readonly burst: Frame;
@@ -155,6 +160,15 @@ export class CombatFeedback {
       });
       round(seg, 0.5);
       this.fuelSegs.push(seg);
+    }
+    this.reload = frame(root, { Size: UDim2.fromOffset(0, 0), BackgroundTransparency: 1, Visible: false });
+    for (let i = 0; i < RELOAD_SEGMENTS; i++) {
+      const a = math.rad(-90 + (360 * (i + 0.5)) / RELOAD_SEGMENTS);
+      const seg = frame(this.reload, {
+        AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(math.cos(a) * RELOAD_RADIUS, math.sin(a) * RELOAD_RADIUS),
+        Size: UDim2.fromOffset(2, 8), Rotation: math.deg(a),
+      });
+      this.reloadSegs.push(seg);
     }
     // Centre dot.
     this.dot = frame(root, { AnchorPoint: new Vector2(0.5, 0.5), Size: new UDim2(0, 5, 0, 5) });
@@ -339,7 +353,21 @@ export class CombatFeedback {
     // The player's crosshair: colour, shape and size (UX audit C8).
     const s = playerSettings();
     const ink = CROSS_INK[s.crossColor];
-    this.size.Scale = s.crossSize;
+    // Swapping weapons: dim while it can't fire, then back with a small snap (AAA audit 4.3).
+    const sinceSwap = os.clock() - weaponStatus.swapAt;
+    const dim = sinceSwap < SWAP_SECONDS ? 0.65 : 0;
+    const snap = math.clamp(1 - (sinceSwap - SWAP_SECONDS) / 0.12, 0, 1);
+    this.size.Scale = s.crossSize * (dim > 0 ? 0.9 : 1 + snap * 0.2);
+    const reloading = weaponStatus.reloading.get(weapon) === true;
+    this.reload.Visible = reloading;
+    if (reloading) {
+      const done = math.clamp((os.clock() - (weaponStatus.reloadAt.get(weapon) ?? 0)) / math.max(0.1, WEAPONS[weapon].reloadSeconds), 0, 1);
+      this.reloadSegs.forEach((seg, i) => {
+        const lit = math.clamp(done * RELOAD_SEGMENTS - i, 0, 1);
+        seg.BackgroundColor3 = EMPTY_FUEL.Lerp(INK, lit);
+        seg.BackgroundTransparency = 0.6 - 0.5 * lit;
+      });
+    }
     this.burstT = math.min(1, this.burstT + dt * 3.5);
     this.burst.Visible = this.burstT < 1;
     if (this.burst.Visible) {
@@ -355,7 +383,9 @@ export class CombatFeedback {
     const pxPerDeg = cam ? cam.ViewportSize.Y / cam.FieldOfView : 10;
     this.kick = math.max(0, this.kick - dt * (egg ? 4 : 5));
     this.ring.Visible = egg && s.crossShape === 'standard';
-    (this.ring.FindFirstChildOfClass('UIStroke') as UIStroke).Color = ink;
+    const ringEdge = this.ring.FindFirstChildOfClass('UIStroke') as UIStroke;
+    ringEdge.Color = ink;
+    ringEdge.Transparency = math.max(0.15, dim);
     const ringSize = 26 + this.kick * 10;
     this.ring.Size = new UDim2(0, ringSize, 0, ringSize);
     // The Corn Popper keeps the gap it was tuned with; wider weapons show their real cone.
@@ -369,6 +399,8 @@ export class CombatFeedback {
       const o = plus ? offsets[i].Unit.mul(7) : offsets[i];
       t.Position = UDim2.fromOffset(o.X, o.Y);
       t.BackgroundColor3 = ink;
+      t.BackgroundTransparency = dim;
+      (t.FindFirstChildOfClass('UIStroke') as UIStroke).Transparency = dim;
     });
 
     // Hitmarker: grows out a touch and fades.
@@ -396,6 +428,8 @@ export class CombatFeedback {
       m.Size = vertical ? new UDim2(0, thick, 0, long) : new UDim2(0, long, 0, thick);
     });
     this.dot.BackgroundColor3 = sure ? this.markColor : ink;
+    this.dot.BackgroundTransparency = sure ? 0 : dim;
+    (this.dot.FindFirstChildOfClass('UIStroke') as UIStroke).Transparency = sure ? 0 : dim;
 
     // Damage numbers: pop in large, settle, rise and fade.
     for (let i = this.numbers.size() - 1; i >= 0; i--) {

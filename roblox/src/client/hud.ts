@@ -9,7 +9,9 @@ import { CombatFeedback } from './feedback';
 import { settingsStatus } from './settings';
 import { chatStatus } from './social';
 import { lockerStatus } from './ui/locker';
-import { cornerButtons } from './ui/menus';
+import { boardStatus, cornerButtons } from './ui/menus';
+import { FullMap, RoundMap } from './ui/farmmap';
+import { Sides } from './ui/sides';
 import { EndScreen, Scoreboard } from './ui/boards';
 import { readContext } from './ui/context';
 import { lobbyStatus, startLobby } from './ui/lobby';
@@ -17,7 +19,7 @@ import { News } from './ui/news';
 import { startSaveNote } from './ui/savenote';
 import { Coach } from './ui/coach';
 import { Picker } from './ui/picker';
-import { C, guiOf, make, screen, title, LAYER } from './ui/style';
+import { C, calmUi, guiOf, make, screen, title, LAYER } from './ui/style';
 import { lineupStatus } from './ui/lineup';
 import { Compass, Markers, ScoreBar } from './ui/top';
 import { startTouch } from './ui/touch';
@@ -56,6 +58,12 @@ export function startHud(): void {
   const scoreBar = new ScoreBar(canvas, top);
   const compass = new Compass(top);
   const markers = new Markers(canvas);
+  const sides = new Sides(top);
+  const roundMap = new RoundMap(canvas);
+  const fullMap = new FullMap();
+  // How far the HUD's groups have slid off for a menu: 0 in place, 1 gone (AAA audit 4.14).
+  let away = 1;
+  const topRest = top.Position;
   const news = new News(canvas);
   const coach = new Coach(canvas);
   weaponStatus.onFire = (id) => {
@@ -178,7 +186,14 @@ export function startHud(): void {
     const ready = !loading && ctx.mode !== undefined && ctx.character?.GetAttribute('Animal') !== undefined;
     lineupStatus.hidden = pickerUp;
     // Photo mode (ui/photo.ts) sets the input gate and wants a clear screen.
-    gui.Enabled = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked;
+    const clear = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked;
+    // The lobby and the title card change the whole scene, so the HUD is simply gone; for the rest it slides.
+    if (calmUi() || lobbyStatus.open || cinemaStatus.titleCard) away = clear ? 0 : 1;
+    else away = math.clamp(away + (clear ? -dt : dt) / 0.15, 0, 1);
+    gui.Enabled = away < 1;
+    const eased = away * away;
+    vitals.slide(eased);
+    top.Position = topRest.add(UDim2.fromOffset(0, -eased * 190));
     topGui.Enabled = gui.Enabled && ready;
     const veilOn = loading && gui.Enabled;
     veil.BackgroundTransparency = math.clamp(veil.BackgroundTransparency + (veilOn ? -dt * 4 : dt * 2), 0.05, 1);
@@ -188,14 +203,19 @@ export function startHud(): void {
       scoreBar.step(ctx);
       compass.step(ctx);
       markers.step(ctx);
+      sides.step(ctx);
+      roundMap.step(ctx, ready, eased);
       news.step(ctx);
       coach.update(ctx);
-      feedback.step(dt, weaponStatus.current, ctx.alive && scopeStatus.lens < 0.3);
+      feedback.step(dt, weaponStatus.current, clear && ctx.alive && scopeStatus.lens < 0.3);
     }
     // With the HUD off (lobby, hero picker, end screen) the crosshair and its jet fuel bar go too:
     // they live on their own layer, which used to stay up over the hero on the stage.
     else feedback.step(dt, weaponStatus.current, false);
     scoreboard.step(ctx);
+    fullMap.step(ctx, clear && ready && (phase === 'live' || phase === 'countdown'));
+    // The board and the map cover the middle: nothing else may take the wheel or the arrow keys.
+    boardStatus.open = scoreboard.isOpen();
 
     let msg = '';
     if (phase === 'waiting')

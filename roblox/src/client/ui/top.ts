@@ -3,9 +3,13 @@ import { matchState } from 'shared/net';
 import { clockText, toCanvas, type HudContext } from './context';
 import { glyphIcon, modeIcon } from './icons';
 import { REQUIRE_OWN_EGG } from 'shared/flag';
-import { C, corner, make, matchColor, sideColor, stroke, teamColor, plate, title } from './style';
+import { C, MOTION, calmUi, corner, make, matchColor, sideColor, stroke, teamColor, plate, title, tween } from './style';
 import { everyone, playerById } from 'shared/roster';
 import { LAST_NOUN } from 'shared/results';
+import { goalNow } from 'shared/goal';
+import { distanceText, markFade } from 'shared/hud';
+import { livePings } from '../pings';
+import { RollNumber } from './roll';
 
 /**
  * Top of the HUD (plan 9.07, 9.09, 9.10, 9.14):
@@ -43,7 +47,7 @@ function num(key: string, fallback = 0): number {
 }
 
 /** A two-sided bar: each side's fill grows from the middle toward its end. */
-function raceBar(parent: Instance, y: number): [Frame, Frame, TextLabel, TextLabel] {
+function raceBar(parent: Instance, y: number): [Frame, Frame, RollNumber, RollNumber] {
   // A thicker bar with an outlined track, so it reads even near zero (UI audit D4).
   const back = make('Frame', { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, y), Size: UDim2.fromOffset(300, 20), BackgroundColor3: C.dark, BackgroundTransparency: 0.1, BorderSizePixel: 0 }, parent);
   corner(back, 10);
@@ -59,8 +63,8 @@ function raceBar(parent: Instance, y: number): [Frame, Frame, TextLabel, TextLab
       TextXAlignment: side === 0 ? Enum.TextXAlignment.Left : Enum.TextXAlignment.Right, TextColor3: C.light, ZIndex: 3, Text: '',
     });
   make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: new UDim2(0, 3, 1, 6), BackgroundColor3: C.cream, BorderSizePixel: 0 }, back);
-  const la = title(parent, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(0.5, -158, 0, y - 8), Size: UDim2.fromOffset(60, 30), TextXAlignment: Enum.TextXAlignment.Right });
-  const lb = title(parent, { Position: new UDim2(0.5, 158, 0, y - 8), Size: UDim2.fromOffset(60, 30), TextXAlignment: Enum.TextXAlignment.Left });
+  const la = new RollNumber(parent, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(0.5, -158, 0, y - 8), Size: UDim2.fromOffset(60, 30) }, { TextXAlignment: Enum.TextXAlignment.Right });
+  const lb = new RollNumber(parent, { Position: new UDim2(0.5, 158, 0, y - 8), Size: UDim2.fromOffset(60, 30) }, { TextXAlignment: Enum.TextXAlignment.Left });
   return [a, b, la, lb];
 }
 
@@ -71,15 +75,23 @@ export class ScoreBar {
   private readonly objective: TextLabel;
   private readonly icon: Frame;
   private iconMode?: string;
-  private readonly race: [Frame, Frame, TextLabel, TextLabel];
+  private readonly race: [Frame, Frame, RollNumber, RollNumber];
+  /** Captures so far for each side, as drawn dots (AAA audit 4.11). */
+  private readonly pips: Frame[][] = [[], []];
+  private readonly pipRows: Frame[] = [];
+  /** The last scores shown, left and right, to notice a new point; and what they were the scores of. */
+  private had: [number, number] = [0, 0];
+  private hadFor = '';
   private readonly eggs: Frame;
   private readonly eggIcons: Frame[] = [];
   private readonly eggText: TextLabel[] = [];
   private readonly left: Frame;
   private readonly leftText: TextLabel;
   private readonly place: TextLabel;
-  /** Golden Egg Heist: what to do with the egg you're carrying. */
-  private readonly carryTip: TextLabel;
+  /** One short thing to do now, under the score (AAA audit 4.16). It steps back once read (4.15). */
+  private readonly goal: TextLabel;
+  private goalText = '';
+  private goalAt = 0;
   private readonly timeScale: UIScale;
 
   constructor(canvas: Frame, top = canvas) {
@@ -97,12 +109,15 @@ export class ScoreBar {
 
     this.eggs = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, 0, 0, 30), Position: UDim2.fromOffset(0, 52), Visible: false }, this.board);
     for (let i = 0; i < 2; i++) {
-      const holder = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(i === 0 ? 1 : 0, 0), Position: new UDim2(0.5, i === 0 ? -20 : 20, 0, 0), Size: UDim2.fromOffset(160, 30) }, this.eggs);
+      const holder = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(i === 0 ? 1 : 0, 0), Position: new UDim2(0.5, i === 0 ? -14 : 14, 0, 0), Size: UDim2.fromOffset(146, 30) }, this.eggs);
       const ic = glyphIcon('egg', 28, holder, teamColor(i));
       ic.AnchorPoint = new Vector2(i === 0 ? 1 : 0, 0);
       ic.Position = UDim2.fromScale(i === 0 ? 1 : 0, 0);
       this.eggIcons.push(ic);
-      this.eggText.push(title(holder, { Position: UDim2.fromOffset(i === 0 ? 0 : 34, 4), Size: UDim2.fromOffset(124, 22), TextXAlignment: i === 0 ? Enum.TextXAlignment.Right : Enum.TextXAlignment.Left }));
+      this.eggText.push(title(holder, { Position: UDim2.fromOffset(i === 0 ? 0 : 34, 4), Size: UDim2.fromOffset(110, 22), TextXAlignment: i === 0 ? Enum.TextXAlignment.Right : Enum.TextXAlignment.Left }));
+      const row = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(i === 0 ? 1 : 0, 0.5), Position: new UDim2(i === 0 ? 0 : 1, i === 0 ? -8 : 8, 0.5, 0), Size: UDim2.fromOffset(40, 14) }, holder);
+      make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: i === 0 ? Enum.HorizontalAlignment.Right : Enum.HorizontalAlignment.Left, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 4) }, row);
+      this.pipRows.push(row);
     }
     this.left = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, 0, 0, 30), Position: UDim2.fromOffset(0, 52), Visible: false }, this.board);
     const crack = glyphIcon('crackedEgg', 28, this.left, C.dark);
@@ -110,21 +125,95 @@ export class ScoreBar {
     crack.Position = new UDim2(0.5, -6, 0, 0);
     this.leftText = title(this.left, { Position: new UDim2(0.5, 4, 0, 3), Size: UDim2.fromOffset(180, 24), TextXAlignment: Enum.TextXAlignment.Left });
     // Just under the compass, in the top strip's own column (UI audit D9).
-    this.carryTip = title(top, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, TOP_Y + 126), Size: UDim2.fromOffset(620, 30), TextColor3: C.hay, Visible: false });
+    this.goal = title(top, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, TOP_Y + 124), Size: UDim2.fromOffset(0, 28), AutomaticSize: Enum.AutomaticSize.X, TextScaled: false, TextSize: 18, TextColor3: C.hay, Visible: false });
+    make('UIPadding', { PaddingLeft: new UDim(0, 14), PaddingRight: new UDim(0, 14) }, this.goal);
     // On a dark pill, so it reads against bright barn walls and sky.
-    this.carryTip.BackgroundColor3 = C.dark;
-    this.carryTip.BackgroundTransparency = 0.25;
-    corner(this.carryTip, 10);
+    this.goal.BackgroundColor3 = C.dark;
+    this.goal.BackgroundTransparency = 0.25;
+    corner(this.goal, 10);
     // On its own dark pill and above the markers, which were drawn over the number (playtest #114).
     this.place = title(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 200), Size: UDim2.fromOffset(520, 60), TextColor3: C.hay, Visible: false, BackgroundColor3: C.dark, BackgroundTransparency: 0.2, ZIndex: 30 });
     corner(this.place, 14);
     make('UIPadding', { PaddingTop: new UDim(0, 8), PaddingBottom: new UDim(0, 8) }, this.place);
   }
 
+  /** The two sides' ends of the race: how far along, the number, and a flash and "+1" when it goes up (AAA audit 4.6). */
+  private showRace(ctx: HudContext, l: number, r: number, full: number, cl: Color3, cr: Color3, plus = true): void {
+    const [a, b, la, lb] = this.race;
+    a.Size = UDim2.fromScale(math.clamp(l / full, 0, 1) * 0.5, 1);
+    b.Size = UDim2.fromScale(math.clamp(r / full, 0, 1) * 0.5, 1);
+    a.BackgroundColor3 = cl;
+    b.BackgroundColor3 = cr;
+    la.set(`${l}`, cl);
+    lb.set(`${r}`, cr);
+    if (plus) this.scored(ctx, l, r, cl, cr, (s) => (s === 0 ? la.holder : lb.holder));
+  }
+
+  private scored(ctx: HudContext, l: number, r: number, cl: Color3, cr: Color3, by: (side: number) => GuiObject): void {
+    const key = `${ctx.mode?.id}/${ctx.myTeam}/${ctx.phase}`;
+    if (this.hadFor === key)
+      [l, r].forEach((n, s) => {
+        const more = n - this.had[s];
+        if (more <= 0) return;
+        const color = s === 0 ? cl : cr;
+        const flash = make('Frame', { BackgroundColor3: color, BackgroundTransparency: 0.45, BorderSizePixel: 0, Position: UDim2.fromScale(s * 0.5, 0), Size: UDim2.fromScale(0.5, 1), ZIndex: 0 }, this.board);
+        corner(flash, 12);
+        tween(flash, new TweenInfo(0.45), { BackgroundTransparency: 1 });
+        task.delay(0.5, () => flash.Destroy());
+        if (calmUi()) return;
+        const spot = by(s);
+        const up = title(spot.Parent as GuiObject, { Text: `+${more}`, AnchorPoint: spot.AnchorPoint, Position: spot.Position.add(UDim2.fromOffset(0, 26)), Size: UDim2.fromOffset(60, 24), TextColor3: color.Lerp(C.light, 0.4), TextXAlignment: s === 0 ? Enum.TextXAlignment.Right : Enum.TextXAlignment.Left, ZIndex: 5 });
+        tween(up, new TweenInfo(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position: up.Position.add(UDim2.fromOffset(0, -20)), TextTransparency: 1, TextStrokeTransparency: 1 });
+        task.delay(0.75, () => up.Destroy());
+      });
+    this.hadFor = key;
+    this.had = [l, r];
+  }
+
+  /** The line under the score: what to do now. */
+  private showGoal(ctx: HudContext, mine: number): void {
+    const mode = ctx.mode!;
+    const on = ctx.phase === 'live' && ctx.alive && (mode.teams === 0 || ctx.myTeam >= 0);
+    this.goal.Visible = on;
+    if (!on) {
+      this.goalText = '';
+      return;
+    }
+    const them = 1 - ctx.myTeam;
+    const carrier = playerById(state.GetAttribute(`egg${them}Carrier`));
+    const p = ctx.root?.Position;
+    const out = p ? new Vector2(p.X - num('zoneX'), p.Z - num('zoneZ')).Magnitude > num('zoneR', 1e6) : false;
+    const [text, urgent] = goalNow({
+      objective: mode.objective, teams: mode.teams, overtime: state.GetAttribute('overtime') === true, myTeam: ctx.myTeam, mine, limit: mode.scoreLimit,
+      holder: num('hillHolder', -1), moveIn: num('hillMoveIn', 99),
+      ownEgg: (state.GetAttribute(`egg${ctx.myTeam}`) as string | undefined) ?? 'home', carrying: carrier === player, needOwnEgg: REQUIRE_OWN_EGG,
+      runner: carrier !== undefined && carrier !== player ? carrier.DisplayName : undefined,
+      outside: out, closing: state.GetAttribute('zoneClosing') === true,
+    });
+    if (text !== this.goalText) {
+      this.goalText = text;
+      this.goalAt = os.clock();
+      this.goal.Text = text;
+    }
+    this.goal.TextColor3 = urgent ? C.hay : C.cream;
+    const faint = urgent ? 0 : math.clamp((os.clock() - this.goalAt - 6) / 0.6, 0, 1);
+    this.goal.TextTransparency = faint * 0.45;
+    this.goal.TextStrokeTransparency = 0.4 + faint * 0.6;
+    this.goal.BackgroundTransparency = 0.25 + faint * 0.45;
+  }
+
   step(ctx: HudContext): void {
     const mode = ctx.mode;
     this.board.Visible = mode !== undefined;
-    if (!mode) return;
+    if (!mode) {
+      this.goal.Visible = false;
+      return;
+    }
+    // Your team is always on the left, whichever it is (AAA audit 4.5).
+    const first = ctx.myTeam === 1 ? 1 : 0;
+    const second = 1 - first;
+    const ours = matchColor(first, ctx.myTeam);
+    const theirs = matchColor(second, ctx.myTeam);
     if (this.iconMode !== mode.id) {
       this.iconMode = mode.id;
       this.icon.ClearAllChildren();
@@ -149,27 +238,21 @@ export class ScoreBar {
     sideB.Text = '';
     const teamWar = mode.objective === 'survival' && mode.teams > 0;
     const showRace = mode.objective === 'knockouts' || mode.objective === 'hill' || teamWar;
-    for (const g of [a.Parent as Frame, la, lb]) g.Visible = showRace;
+    for (const g of [a.Parent as Frame, la.holder, lb.holder]) g.Visible = showRace;
     this.eggs.Visible = mode.objective === 'flag';
     this.left.Visible = mode.objective === 'survival' && mode.teams === 0;
     this.place.Visible = false;
-    if (mode.objective !== 'flag') this.carryTip.Visible = false;
+    const own = mode.teams > 0 ? (scores[first] ?? 0) : ((player.GetAttribute('Score') as number | undefined) ?? 0);
+    this.showGoal(ctx, own);
     // Which end of the race is your team (playtest #47).
-    if (mode.teams > 0 && showRace && ctx.myTeam >= 0) (ctx.myTeam === 0 ? sideA : sideB).Text = 'YOU';
+    if (mode.teams > 0 && showRace && ctx.myTeam >= 0) sideA.Text = 'YOU';
 
     let obj = '';
     // Something to act on now: the line turns gold.
     let urgent = false;
     if (mode.objective === 'knockouts' && mode.teams > 0) {
       const limit = math.max(1, mode.scoreLimit);
-      a.Size = UDim2.fromScale(math.clamp(scores[0] / limit, 0, 1) * 0.5, 1);
-      b.Size = UDim2.fromScale(math.clamp(scores[1] / limit, 0, 1) * 0.5, 1);
-      a.BackgroundColor3 = matchColor(0, ctx.myTeam);
-      b.BackgroundColor3 = matchColor(1, ctx.myTeam);
-      la.Text = `${scores[0]}`;
-      lb.Text = `${scores[1]}`;
-      la.TextColor3 = matchColor(0, ctx.myTeam);
-      lb.TextColor3 = matchColor(1, ctx.myTeam);
+      this.showRace(ctx, scores[first] ?? 0, scores[second] ?? 0, limit, ours, theirs);
       // Your place on your team, without opening the scoreboard (UX audit M15).
       const mates = everyone().filter((p) => p.GetAttribute('Team') === ctx.myTeam);
       // Only once you have a knockout: at 0 the place was a meaningless tie that kept changing (playtest #46, #50, #84).
@@ -180,15 +263,7 @@ export class ScoreBar {
       const me = (player.GetAttribute('Score') as number | undefined) ?? 0;
       let best = 0;
       for (const p of everyone()) if (p !== player) best = math.max(best, (p.GetAttribute('Score') as number | undefined) ?? 0);
-      const limit = math.max(1, mode.scoreLimit);
-      a.Size = UDim2.fromScale(math.clamp(me / limit, 0, 1) * 0.5, 1);
-      b.Size = UDim2.fromScale(math.clamp(best / limit, 0, 1) * 0.5, 1);
-      a.BackgroundColor3 = C.hay;
-      b.BackgroundColor3 = C.creamDark;
-      la.Text = `${me}`;
-      lb.Text = `${best}`;
-      la.TextColor3 = C.hay;
-      lb.TextColor3 = C.cream;
+      this.showRace(ctx, me, best, math.max(1, mode.scoreLimit), C.hay, C.creamDark);
       sideA.Text = 'YOU';
       sideB.Text = 'LEADER';
       const place = ordinal(placeAmong(everyone()));
@@ -196,18 +271,11 @@ export class ScoreBar {
       obj = me === 0 && best === 0 ? `First to ${mode.scoreLimit}` : me === best ? `Tied for the lead · first to ${mode.scoreLimit}` : me > best ? `You lead · first to ${mode.scoreLimit}` : `You: ${place} · leader has ${best} · first to ${mode.scoreLimit}`;
     } else if (mode.objective === 'hill') {
       const limit = math.max(1, mode.scoreLimit);
-      a.Size = UDim2.fromScale(math.clamp(scores[0] / limit, 0, 1) * 0.5, 1);
-      b.Size = UDim2.fromScale(math.clamp(scores[1] / limit, 0, 1) * 0.5, 1);
-      a.BackgroundColor3 = matchColor(0, ctx.myTeam);
-      b.BackgroundColor3 = matchColor(1, ctx.myTeam);
-      la.Text = `${scores[0]}`;
-      lb.Text = `${scores[1]}`;
-      la.TextColor3 = matchColor(0, ctx.myTeam);
-      lb.TextColor3 = matchColor(1, ctx.myTeam);
+      this.showRace(ctx, scores[first] ?? 0, scores[second] ?? 0, limit, ours, theirs);
       const h = num('hillHolder', -1);
       urgent = h !== -1;
       // Says what the numbers are: points for holding it, not knockouts (playtest #158).
-      obj = h >= 0 ? (h === ctx.myTeam ? `Your team holds it: scoring! · first to ${limit}` : 'They hold the haystack!') : h === -2 ? 'Haystack contested!' : `Hold the haystack to score · first to ${limit}`;
+      obj = h >= 0 ? (h === ctx.myTeam ? `Your team holds it: scoring! · first to ${limit}` : 'They hold the haystack!') : h === -2 ? 'Haystack contested!' : `Holding it alone scores · first to ${limit}`;
       // The last 10 seconds before it moves (launch phase 5, item 47); the marker for where it
       // goes shows at the same time (targets(), item 48).
       const moveIn = num('hillMoveIn', 99);
@@ -218,58 +286,56 @@ export class ScoreBar {
       }
       // Pulse the holder's side.
       const beat = (math.sin(os.clock() * 6) + 1) / 2;
-      if (h === 0) a.BackgroundColor3 = matchColor(0, ctx.myTeam).Lerp(C.light, beat * 0.35);
-      if (h === 1) b.BackgroundColor3 = matchColor(1, ctx.myTeam).Lerp(C.light, beat * 0.35);
+      if (h === first) a.BackgroundColor3 = ours.Lerp(C.light, beat * 0.35);
+      if (h === second) b.BackgroundColor3 = theirs.Lerp(C.light, beat * 0.35);
     } else if (mode.objective === 'flag') {
-      for (let i = 0; i < 2; i++) {
+      for (const side of [0, 1]) {
+        const i = side === 0 ? first : second;
+        const color = side === 0 ? ours : theirs;
         const status = (state.GetAttribute(`egg${i}`) as string | undefined) ?? 'home';
-        const caps = scores[i] ?? 0;
-        const pipsText = string.rep('●', caps) + string.rep('○', math.max(0, mode.scoreLimit - caps));
         // Whose egg, not HOME and HOME (playtest #181).
-        const whose = ctx.myTeam < 0 ? '' : i === ctx.myTeam ? 'OURS ' : 'THEIRS ';
-        this.eggText[i].Text = i === 0 ? `${whose}${status.upper()}  ${pipsText}` : `${pipsText}  ${whose}${status.upper()}`;
-        this.eggText[i].TextColor3 = matchColor(i, ctx.myTeam);
-        const ring = this.eggIcons[i].FindFirstChildOfClass('UIStroke');
-        if (ring) ring.Color = matchColor(i, ctx.myTeam);
+        const whose = ctx.myTeam < 0 ? '' : side === 0 ? 'OURS ' : 'THEIRS ';
+        this.eggText[side].Text = `${whose}${status.upper()}`;
+        this.eggText[side].TextColor3 = color;
+        const pips = this.pips[side];
+        while (pips.size() < mode.scoreLimit) {
+          const pip = make('Frame', { Size: UDim2.fromOffset(9, 9), BorderSizePixel: 0 }, this.pipRows[side]);
+          corner(pip, 6);
+          stroke(pip, color, 1.5);
+          pips.push(pip);
+        }
+        const caps = scores[i] ?? 0;
+        pips.forEach((pip, n) => {
+          // Filled from the middle outwards on both sides.
+          const got = side === 0 ? mode.scoreLimit - 1 - n < caps : n < caps;
+          pip.Visible = n < mode.scoreLimit;
+          pip.BackgroundColor3 = color;
+          pip.BackgroundTransparency = got ? 0 : 1;
+          (pip.FindFirstChildOfClass('UIStroke') as UIStroke).Color = color;
+        });
+        const ring = this.eggIcons[side].FindFirstChildOfClass('UIStroke');
+        if (ring) ring.Color = color;
         const away = status !== 'home';
-        this.eggIcons[i].BackgroundColor3 = away ? C.bad.Lerp(C.cream, (math.sin(os.clock() * 8) + 1) / 4) : C.cream;
+        this.eggIcons[side].BackgroundColor3 = away ? C.bad.Lerp(C.cream, (math.sin(os.clock() * 8) + 1) / 4) : C.cream;
       }
+      this.scored(ctx, scores[first] ?? 0, scores[second] ?? 0, ours, theirs, (s) => this.pipRows[s]);
       const mine = (state.GetAttribute(`egg${ctx.myTeam}`) as string | undefined) ?? 'home';
-      // Dropped in the field: touching it sends it home, which nobody knew (UX audit G9).
-      // Who has it, by name (playtest #189).
+      // What has happened; what to do about it is on the line below (showGoal). Who has it, by name (playtest #189).
       const thief = playerById(state.GetAttribute(`egg${ctx.myTeam}Carrier`))?.DisplayName;
       const runner = playerById(state.GetAttribute(`egg${1 - ctx.myTeam}Carrier`));
-      obj = mine === 'dropped' ? 'Your egg is on the ground! Touch it to send it home'
-        : mine !== 'home' ? (thief !== undefined ? `${thief} has your egg! Get it back!` : 'Your egg is gone! Get it back!')
-        : runner !== undefined && runner !== player ? `${runner.DisplayName} has their egg! Cover them home`
-        : 'Steal their egg and bring it home';
-      urgent = mine !== 'home' || (runner !== undefined && runner !== player);
-      // Carrying their egg: say plainly what scores it, and (if REQUIRE_OWN_EGG is on) that your
-      // own egg must be home too, which was easy to miss when it had been taken as well.
-      const enemy = 1 - ctx.myTeam;
-      const carrying = ctx.myTeam >= 0 && state.GetAttribute(`egg${enemy}Carrier`) === player.UserId && ctx.phase === 'live';
-      this.carryTip.Visible = carrying;
-      if (carrying) {
-        const away = REQUIRE_OWN_EGG && mine !== 'home';
-        this.carryTip.Text = away
-          ? 'They have your egg! It must be home before you can score'
-          : 'You have their egg! Take it to the stage in your barn. You run faster with it';
-        this.carryTip.TextColor3 = away ? C.bad.Lerp(C.cream, 0.35 + (math.sin(os.clock() * 6) + 1) / 6) : C.hay;
-      }
+      obj = mine === 'dropped' ? 'Your egg is on the ground!'
+        : mine !== 'home' ? (thief !== undefined ? `${thief} has your egg!` : 'Your egg is gone!')
+        : runner === player ? 'You have their egg! You run faster with it'
+        : runner !== undefined ? `${runner.DisplayName} has their egg!`
+        : `First to ${mode.scoreLimit} captures`;
+      urgent = mine !== 'home' || runner !== undefined;
     } else if (teamWar) {
       // Barnyard War: how many each team still has in, out of a full side.
       const left = ((state.GetAttribute('teamAlive') as string | undefined) ?? '').split(',').map((s) => tonumber(s) ?? 0);
       const side = math.max(1, mode.teamSize);
-      a.Size = UDim2.fromScale(math.clamp((left[0] ?? 0) / side, 0, 1) * 0.5, 1);
-      b.Size = UDim2.fromScale(math.clamp((left[1] ?? 0) / side, 0, 1) * 0.5, 1);
-      a.BackgroundColor3 = matchColor(0, ctx.myTeam);
-      b.BackgroundColor3 = matchColor(1, ctx.myTeam);
-      la.Text = `${left[0] ?? 0}`;
-      lb.Text = `${left[1] ?? 0}`;
-      la.TextColor3 = matchColor(0, ctx.myTeam);
-      lb.TextColor3 = matchColor(1, ctx.myTeam);
+      this.showRace(ctx, left[first] ?? 0, left[second] ?? 0, side, ours, theirs, false);
       // The numbers are animals still in, not points (playtest #130).
-      obj = ctx.myTeam >= 0 ? `Last team standing wins · ${left[ctx.myTeam] ?? 0} of yours still in` : 'Last team standing wins';
+      obj = ctx.myTeam >= 0 ? `${left[ctx.myTeam] ?? 0} of yours still in` : 'Last team standing wins';
       [obj, urgent] = twisterLine(ctx, obj);
     } else if (mode.objective === 'survival') {
       const alive = num('alive');
@@ -309,7 +375,7 @@ function twisterLine(ctx: HudContext, otherwise: string): [string, boolean] {
       const dps = num('zoneDps', 0);
       const hp = ctx.hum?.Health ?? 0;
       const lasts = dps > 0 ? `  ·  health lasts ${math.max(1, math.floor(hp / dps))}s` : '';
-      return [`OUTSIDE THE TWISTER! ${math.floor(d)} studs to safety${lasts}`, true];
+      return [`OUTSIDE THE TWISTER! ${distanceText(d)} to safety${lasts}`, true];
     }
   }
   const at = state.GetAttribute('zoneAt');
@@ -328,7 +394,7 @@ interface Mark {
 }
 
 /** Things worth finding: where they are in the world and how they look. */
-interface Target {
+export interface Target {
   key: string;
   at: Vector3;
   glyph: 'haystack' | 'egg' | 'twister';
@@ -341,7 +407,7 @@ interface Target {
   dim?: boolean;
 }
 
-function targets(ctx: HudContext): Target[] {
+export function targets(ctx: HudContext): Target[] {
   const out: Target[] = [];
   if (ctx.phase !== 'live' || !ctx.mode) return out;
   const hx = state.GetAttribute('hillX');
@@ -384,7 +450,7 @@ export class Markers {
     // The next haystack is smaller and says NEXT, so it can't pass for the live one (playtest #161).
     if (t.dim) make('UIScale', { Scale: 0.75 }, holder);
     // A word before the number says what it is (the twister's "191" had no label, playtest #109).
-    const dist = title(holder, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 40), Size: UDim2.fromOffset(t.label !== undefined ? 96 : 52, 20), BackgroundColor3: C.pill, BackgroundTransparency: 0.2, TextScaled: false, TextSize: 15 });
+    const dist = title(holder, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 40), Size: UDim2.fromOffset(t.label !== undefined ? 116 : 62, 20), BackgroundColor3: C.pill, BackgroundTransparency: 0.2, TextScaled: false, TextSize: 15 });
     corner(dist, 10);
     const arrow = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 19), Size: UDim2.fromOffset(12, 12), Rotation: 45, BackgroundColor3: t.color, BorderSizePixel: 0, ZIndex: 0 }, holder);
     stroke(arrow, C.dark, 1.5);
@@ -404,7 +470,7 @@ export class Markers {
       m.arrow.BackgroundColor3 = t.color;
       if (!ctx.cam) continue;
       const [p, inFront] = toCanvas(this.canvas, ctx.cam, t.at);
-      const margin = 48;
+      const margin = 60;
       const centre = size.div(2);
       let at = p;
       const edge = !inFront || p.X < margin || p.X > size.X - margin || p.Y < margin + 90 || p.Y > size.Y - margin - 120;
@@ -426,7 +492,7 @@ export class Markers {
       m.holder.Position = UDim2.fromOffset(at.X, at.Y);
       m.holder.Visible = true;
       const d = ctx.root ? math.floor(t.at.sub(ctx.root.Position).Magnitude) : 0;
-      m.dist.Text = t.label !== undefined ? `${t.label} ${d}` : `${d}`;
+      m.dist.Text = t.label !== undefined ? `${t.label} ${distanceText(d)}` : distanceText(d);
       // Close up, the marker fades so it doesn't sit on top of the thing itself.
       const fade = edge ? 0 : math.clamp((40 - d) / 25, 0, 0.8);
       m.icon.BackgroundTransparency = t.dim ? math.max(fade, 0.45) : fade;
@@ -476,7 +542,7 @@ export class Compass {
     for (const t of this.ticks) this.place(t, t.GetAttribute('Heading') as number, heading);
     const here = ctx.root?.Position ?? ctx.cam.CFrame.Position;
     const seen = new Set<string>();
-    const dot = (key: string, at: Vector3, color: Color3, size: number) => {
+    const dot = (key: string, at: Vector3, color: Color3, size: number, fade = 0) => {
       seen.add(key);
       let f = this.dots.get(key);
       if (!f) {
@@ -486,6 +552,8 @@ export class Compass {
         this.dots.set(key, f);
       }
       f.BackgroundColor3 = color;
+      f.BackgroundTransparency = fade;
+      (f.FindFirstChildOfClass('UIStroke') as UIStroke).Transparency = fade;
       const d = at.sub(here);
       this.place(f, (math.deg(math.atan2(d.X, -d.Z)) + 360) % 360, heading);
     };
@@ -504,6 +572,8 @@ export class Compass {
       const d = t.at.sub(here);
       this.place(g, (math.deg(math.atan2(d.X, -d.Z)) + 360) % 360, heading);
     }
+    // Pings in their sender's colour, for as long as the marker stands (AAA audit 4.9).
+    for (const p of livePings()) dot(p.key, p.at, p.color, 12, 1 - markFade(p.until - os.clock()));
     // Only the six nearest teammates: a big team piled a heap of dots round N (playtest #129, #144).
     if (ctx.mode && ctx.mode.teams > 0) {
       const mates: [number, Player, Vector3][] = [];

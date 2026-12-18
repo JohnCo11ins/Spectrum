@@ -9,7 +9,7 @@ import { corner, make } from './style';
  * `cut` is the colour used for holes (a camera's lens, a lock's keyhole): the colour behind it.
  */
 export type DrawnIcon =
-  | 'gear' | 'camera' | 'check' | 'cross' | 'left' | 'right' | 'lock' | 'star'
+  | 'gear' | 'camera' | 'check' | 'cross' | 'left' | 'right' | 'up' | 'down' | 'lock' | 'star'
   | 'crosshair' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero' | 'clock'
   | 'sound' | 'book' | 'access';
 
@@ -94,6 +94,14 @@ export function drawIcon(parent: Instance, kind: DrawnIcon, size: number, color:
     case 'right':
       line(box, 0.38, 0.2, 0.66, 0.5, w * 1.2, color);
       line(box, 0.66, 0.5, 0.38, 0.8, w * 1.2, color);
+      break;
+    case 'up':
+      line(box, 0.2, 0.62, 0.5, 0.34, w * 1.2, color);
+      line(box, 0.5, 0.34, 0.8, 0.62, w * 1.2, color);
+      break;
+    case 'down':
+      line(box, 0.2, 0.38, 0.5, 0.66, w * 1.2, color);
+      line(box, 0.5, 0.66, 0.8, 0.38, w * 1.2, color);
       break;
     case 'lock':
       ring(box, 0.5, 0.36, 0.2, 0.1, color);

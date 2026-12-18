@@ -96,8 +96,10 @@ export function startLineup(): void {
     lineupStatus.onShow?.();
     const root = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, canvas);
     shown = root;
-    const red = team(root, 0, true);
-    const blue = team(root, 1, false);
+    // Yours on the left, as beside the score (AAA audit 4.5).
+    const first = mySide() === 1 ? 1 : 0;
+    const left1 = team(root, first, true);
+    const right1 = team(root, 1 - first, false);
     const vs = title(root, { Text: 'VS', AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0.36, TOP + 153), Size: UDim2.fromOffset(80, 64), TextColor3: C.hay });
     // In from the sides, out again the same way.
     const homes = new Map<Frame, UDim2>();
@@ -107,14 +109,14 @@ export function startLineup(): void {
       f.Position = new UDim2(at.X.Scale, at.X.Offset + from, at.Y.Scale, at.Y.Offset);
       tween(f, new TweenInfo(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position: at });
     };
-    slideIn(red, -900);
-    slideIn(blue, 900);
+    slideIn(left1, -900);
+    slideIn(right1, 900);
     vs.TextTransparency = 1;
     tween(vs, new TweenInfo(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { TextTransparency: 0 });
     leave = () => {
       lineupStatus.until = os.clock() + 0.3;
       const out = new TweenInfo(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
-      for (const [f, at] of homes) tween(f, out, { Position: new UDim2(at.X.Scale, at.X.Offset + (f === red ? -900 : 900), at.Y.Scale, at.Y.Offset) });
+      for (const [f, at] of homes) tween(f, out, { Position: new UDim2(at.X.Scale, at.X.Offset + (f === left1 ? -900 : 900), at.Y.Scale, at.Y.Offset) });
       tween(vs, new TweenInfo(0.2), { TextTransparency: 1, TextStrokeTransparency: 1 });
       task.delay(0.35, () => root.Destroy());
     };

@@ -1,4 +1,5 @@
 import { GuiService, Players, TweenService } from '@rbxts/services';
+import { healthBand } from 'shared/hud';
 
 /**
  * Cluckstorm's UI style guide, as code so every screen follows it (rewritten for the UI audit,
@@ -105,6 +106,8 @@ export const LAYER = {
   captions: 3,
   picker: 5,
   endScreen: 6,
+  /** The whole farm, while its key is held (AAA audit 4.8). */
+  map: 7,
   scoreboard: 8,
   lineup: 12,
   lobbyShade: 15,
@@ -161,6 +164,23 @@ export function setColorblind(mode: string): void {
 export function sideColor(mate: boolean): Color3 {
   const set = TEAM_SETS[teamSet];
   return mate ? set[1] : set[0];
+}
+
+/** Health plenty, hurt and nearly out, for each colourblind setting: the first and last never rely on red against green (AAA audit 4.18). */
+const HEALTH_SETS: Record<string, [Color3, Color3, Color3]> = {
+  standard: [C.good, C.hay, C.bad],
+  deuteranopia: [Color3.fromRGB(90, 170, 245), Color3.fromRGB(255, 224, 110), Color3.fromRGB(232, 96, 30)],
+  protanopia: [Color3.fromRGB(90, 170, 245), Color3.fromRGB(255, 232, 130), Color3.fromRGB(240, 120, 40)],
+  tritanopia: [Color3.fromRGB(70, 200, 190), Color3.fromRGB(245, 210, 215), Color3.fromRGB(230, 50, 90)],
+};
+
+export function healthColor(share: number): Color3 {
+  return HEALTH_SETS[teamSet][healthBand(share)];
+}
+
+/** Being hit: the colour of nearly out. */
+export function hurtColor(): Color3 {
+  return HEALTH_SETS[teamSet][2];
 }
 
 export function teamColor(team: number): Color3 {

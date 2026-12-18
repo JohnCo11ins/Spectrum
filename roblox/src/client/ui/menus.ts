@@ -8,6 +8,9 @@ export const lockerStatus = { open: false };
 /** `comfort`: the one-time comfort card is up over the lobby, so nothing may start behind it. */
 export const settingsStatus = { open: false, comfort: false };
 
+/** The scoreboard is up: the mouse wheel, arrow keys and right stick scroll it. */
+export const boardStatus = { open: false };
+
 /**
  * The menu buttons in the top-left corner (settings, Locker, photo). In a match they step aside
  * until the pointer is let out (UI audit D1): see hud.ts.

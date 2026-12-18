@@ -4,7 +4,9 @@ import { play } from './sound';
 import { remote } from 'shared/net';
 import { fighterFromPart, playerById } from 'shared/roster';
 import { toast } from './ui/kit';
-import { CHAT_SECONDS, PHRASES, PING_RANGE, PING_SECONDS } from 'shared/social';
+import { addPing } from './pings';
+import { distanceText, markFade } from 'shared/hud';
+import { CHAT_SECONDS, PHRASES, PING_RANGE } from 'shared/social';
 import { lobbyStatus } from './ui/lobby';
 import { BODY, C, DISPLAY, body, button, corner, isPhone, make, screen, stroke, matchColor, mySide, title, LAYER } from './ui/style';
 
@@ -118,9 +120,11 @@ export function startSocial(): void {
     b.AlwaysOnTop = true;
     b.Size = UDim2.fromOffset(120, 76);
     b.StudsOffsetWorldSpace = new Vector3(0, 2.5, 0);
+    // On the compass and both maps too, for as long (AAA audit 4.9).
+    const mark = addPing(at, color);
     const pin = make('Frame', { BackgroundColor3: color, AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromOffset(28, 28), Rotation: 45 }, b);
     corner(pin, 6);
-    stroke(pin, C.light, 3, 0);
+    const rim = stroke(pin, C.light, 3, 0);
     const label = make('TextLabel', {
       BackgroundTransparency: 1, Font: BODY, TextSize: 15, TextColor3: C.light, TextStrokeTransparency: 0.3,
       Position: UDim2.fromOffset(0, 36), Size: new UDim2(1, 0, 0, 36), TextYAlignment: Enum.TextYAlignment.Top,
@@ -130,11 +134,16 @@ export function startSocial(): void {
     const born = os.clock();
     const conn = RunService.RenderStepped.Connect(() => {
       const cam = Workspace.CurrentCamera;
-      const d = cam ? math.floor(cam.CFrame.Position.sub(at).Magnitude) : 0;
-      label.Text = `${enemy ? 'ENEMY' : 'GO HERE'} · ${who ? who.DisplayName : ''}\n${d} studs`;
+      const d = cam ? cam.CFrame.Position.sub(at).Magnitude : 0;
+      label.Text = `${enemy ? 'ENEMY' : 'GO HERE'} · ${who ? who.DisplayName : ''}\n${distanceText(d)}`;
+      const clear = 1 - markFade(mark.until - os.clock());
+      pin.BackgroundTransparency = clear;
+      rim.Transparency = clear;
+      label.TextTransparency = clear;
+      label.TextStrokeTransparency = 0.3 + clear * 0.7;
       const k = (os.clock() - born) % 1;
       pin.Size = UDim2.fromOffset(28 + k * 6, 28 + k * 6);
-      if (os.clock() - born > PING_SECONDS) {
+      if (os.clock() > mark.until) {
         conn.Disconnect();
         b.Destroy();
         anchor.Destroy();
