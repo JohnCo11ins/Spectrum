@@ -83,6 +83,12 @@ interface FloatNumber {
   done: boolean;
 }
 
+/** The fuel arc: how many pieces, how far round (degrees) and how far out. */
+const FUEL_SEGMENTS = 14;
+const FUEL_SPAN = 84;
+const FUEL_RADIUS = 46;
+const EMPTY_FUEL = Color3.fromRGB(40, 30, 24);
+
 export class CombatFeedback {
   private readonly root: Frame;
   private readonly dot: Frame;
@@ -102,9 +108,9 @@ export class CombatFeedback {
   private readonly numbers: FloatNumber[] = [];
   private readonly pool: FloatNumber[] = [];
   private readonly layer: ScreenGui;
-  /** A small jet fuel gauge beside the crosshair (launch phase 3, item 90). */
+  /** Jet fuel as a thin arc round the right of the crosshair (launch item 90, AAA audit 3.9), bottom to top. */
   private readonly fuel: Frame;
-  private readonly fuelFill: Frame;
+  private readonly fuelSegs: Frame[] = [];
   private fuelShow = 0;
   private readonly size: UIScale;
   /** A ring that bursts out on a hit to the head (AAA audit 2.2). */
@@ -138,17 +144,18 @@ export class CombatFeedback {
     bs.Color = GOLD;
     bs.Thickness = 2.5;
     bs.Parent = this.burst;
-    // Jet fuel: a short upright bar right of the crosshair, there only while it isn't full.
-    this.fuel = frame(root, {
-      AnchorPoint: new Vector2(0, 0.5),
-      Position: UDim2.fromOffset(34, 0),
-      Size: UDim2.fromOffset(5, 34),
-      BackgroundColor3: Color3.fromRGB(40, 30, 24),
-      BackgroundTransparency: 0.5,
-    });
-    round(this.fuel, 0.5);
-    this.fuelFill = frame(this.fuel, { AnchorPoint: new Vector2(0, 1), Position: UDim2.fromScale(0, 1), Size: UDim2.fromScale(1, 1), BackgroundColor3: Color3.fromRGB(255, 196, 64) });
-    round(this.fuelFill, 0.5);
+    this.fuel = frame(root, { Size: UDim2.fromOffset(0, 0), BackgroundTransparency: 1 });
+    for (let i = 0; i < FUEL_SEGMENTS; i++) {
+      const a = math.rad(FUEL_SPAN / 2 - (FUEL_SPAN * (i + 0.5)) / FUEL_SEGMENTS);
+      const seg = frame(this.fuel, {
+        AnchorPoint: new Vector2(0.5, 0.5),
+        Position: UDim2.fromOffset(math.cos(a) * FUEL_RADIUS, math.sin(a) * FUEL_RADIUS),
+        Size: UDim2.fromOffset(3, 7),
+        Rotation: math.deg(a),
+      });
+      round(seg, 0.5);
+      this.fuelSegs.push(seg);
+    }
     // Centre dot.
     this.dot = frame(root, { AnchorPoint: new Vector2(0.5, 0.5), Size: new UDim2(0, 5, 0, 5) });
     round(this.dot, 0.5);
@@ -313,19 +320,21 @@ export class CombatFeedback {
   step(dt: number, weapon: WeaponId, visible: boolean): void {
     this.root.Visible = visible;
     const fuel = math.clamp(moveStatus.energy / math.max(1, moveStatus.maxEnergy), 0, 1);
-    // Only when it matters (UI audit D10): the bar in the corner shows fuel the rest of the time.
-    const wantFuel = fuel < 0.35 || moveStatus.overheated ? 1 : 0;
+    // Only when it matters (UI audit D10): flying, or under 30%. The bar in the corner shows it the rest of the time.
+    const wantFuel = fuel < 0.3 || moveStatus.overheated || moveStatus.thrusting ? 1 : 0;
     this.fuelShow += (wantFuel - this.fuelShow) * math.min(1, dt * (wantFuel > 0 ? 12 : 3));
     this.fuel.Visible = this.fuelShow > 0.02;
-    this.fuel.BackgroundTransparency = 1 - 0.5 * this.fuelShow;
-    this.fuelFill.BackgroundTransparency = 1 - this.fuelShow;
-    this.fuelFill.Size = UDim2.fromScale(1, fuel);
     // Red and pulsing while overheated, like the bar in the corner.
-    this.fuelFill.BackgroundColor3 = moveStatus.overheated
+    const fuelInk = moveStatus.overheated
       ? Color3.fromRGB(230, 70, 50).Lerp(Color3.fromRGB(255, 150, 120), (math.sin(os.clock() * 10) + 1) / 2)
       : fuel < 0.25
         ? Color3.fromRGB(240, 120, 50)
         : Color3.fromRGB(255, 196, 64);
+    this.fuelSegs.forEach((seg, i) => {
+      const lit = math.clamp(fuel * FUEL_SEGMENTS - i, 0, 1);
+      seg.BackgroundColor3 = EMPTY_FUEL.Lerp(fuelInk, lit);
+      seg.BackgroundTransparency = 1 - this.fuelShow * (0.4 + 0.5 * lit);
+    });
     this.layer.Enabled = this.gui.Enabled;
     // The player's crosshair: colour, shape and size (UX audit C8).
     const s = playerSettings();

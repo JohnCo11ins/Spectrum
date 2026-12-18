@@ -76,6 +76,7 @@ export class Vitals {
   private readonly jetMark: Frame;
   private readonly jetHot: TextLabel;
   private wasHot = false;
+  private fuelSpent = false;
   private readonly shieldMark: TextLabel;
   private wasLow = false;
   private readonly healMark: Frame;
@@ -335,8 +336,14 @@ export class Vitals {
         popIn(this.jetHot);
         play('dryFire');
         play('poof');
-      }
+      } else play('jetReady'); // working again (AAA audit 3.8)
       this.wasHot = hot;
+    }
+    // A soft click as the tank fills right up, if a good part of it had gone (AAA audit 3.8).
+    if (fuel < 0.85) this.fuelSpent = true;
+    else if (this.fuelSpent && fuel >= 0.999) {
+      this.fuelSpent = false;
+      if (ctx.alive) play('jetFull');
     }
     if (hot) this.jetFill.BackgroundTransparency = 0.15 + ((math.sin(os.clock() * 9) + 1) / 2) * 0.35;
     // Running low (UX audit M2): below a quarter while flying the bar flashes red (the beeps are

@@ -311,7 +311,7 @@ class Tracked {
     const cam = Workspace.CurrentCamera;
     // Our own animal aims where we look, except while a scripted camera (intro, victory) circles it.
     if (this.local_ && cam && cam.CameraType === Enum.CameraType.Custom) {
-      move = moveStatus.sliding ? Move.Slide : moveStatus.thrusting ? Move.Jet : Move.Walk;
+      move = ownMove();
       aimYaw = yawOf(cam.CFrame.LookVector);
       aimPitch = math.asin(math.clamp(cam.CFrame.LookVector.Y, -1, 1));
     } else {
@@ -471,6 +471,11 @@ function trackedFor(userId: unknown): Tracked | undefined {
 }
 
 
+/** How our own animal is moving, for its rig and for everyone else's screen. */
+function ownMove(): Move {
+  return moveStatus.sliding ? Move.Slide : moveStatus.thrusting ? Move.Jet : moveStatus.crouching ? Move.Crouch : Move.Walk;
+}
+
 export function startAnimals(): void {
   const watch = (p: Player) => {
     p.CharacterAdded.Connect(track);
@@ -535,7 +540,7 @@ export function startAnimals(): void {
     const cam = Workspace.CurrentCamera;
     if (!cam || !player.Character) return;
     const pitch = math.asin(math.clamp(cam.CFrame.LookVector.Y, -1, 1));
-    const move = moveStatus.sliding ? Move.Slide : moveStatus.thrusting ? Move.Jet : Move.Walk;
+    const move = ownMove();
     pose.FireServer(math.floor(pitch * 100) / 100, move, weaponStatus.current);
   });
 }

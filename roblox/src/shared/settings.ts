@@ -31,6 +31,7 @@ export const STICK_CURVES: StickCurve[] = ['standard', 'precise', 'linear'];
 /** Single-shot weapons keep firing while the trigger is held (AAA audit 2.7): 'auto' is on for touch only. */
 export type HoldFire = 'auto' | 'on' | 'off';
 export const HOLD_FIRES: HoldFire[] = ['auto', 'on', 'off'];
+export type Shoulder = 'right' | 'left';
 /** Crosshair look (UX audit C8). */
 export type CrossColor = 'white' | 'yellow' | 'green' | 'pink' | 'cyan';
 export const CROSS_COLORS: CrossColor[] = ['white', 'yellow', 'green', 'pink', 'cyan'];
@@ -41,8 +42,8 @@ export const CROSS_SHAPES: CrossShape[] = ['standard', 'dot', 'plus'];
 export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat' | 'melee';
 export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'melee', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat'];
 export const BIND_NAMES: Record<BindAction, string> = {
-  jet: 'Jetpack',
-  slide: 'Slide',
+  jet: 'Jetpack (jumps too)',
+  slide: 'Slide (crouch when still)',
   reload: 'Reload',
   cycle: 'Swap weapon (to the last one)',
   melee: 'Bonk (close-range hit)',
@@ -189,6 +190,14 @@ export interface PlayerSettings {
   showStats: boolean;
   /** The first-time comfort check has been answered (C23). */
   comfortDone: boolean;
+  /** Which shoulder the camera sits over, as last swapped (AAA audit 3.11). */
+  shoulder: Shoulder;
+  /** The camera swaps shoulders by itself beside a wall (3.12). */
+  autoShoulder: boolean;
+  /** Field of view while aiming, for everything but the railgun's scope (3.13). */
+  aimFov: number;
+  /** Best time round the farm run in seconds, 0 for none yet (3.20). */
+  courseBest: number;
 }
 
 export const DEFAULT_SETTINGS: PlayerSettings = {
@@ -233,9 +242,14 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   gyroInvert: 'match',
   showStats: false,
   comfortDone: false,
+  shoulder: 'right',
+  autoShoulder: false,
+  aimFov: 56,
+  courseBest: 0,
 };
 
 export const FOV_RANGE: [number, number] = [60, 110];
+export const AIM_FOV_RANGE: [number, number] = [40, 70];
 export const DEADZONE_RANGE: [number, number] = [0.05, 0.35];
 export const CROSS_SIZE_RANGE: [number, number] = [0.6, 1.8];
 export const SENSITIVITY_RANGE: [number, number] = [0.2, 3];
@@ -283,10 +297,14 @@ export function cleanSettings(raw: unknown): PlayerSettings {
     out.deadzone = math.clamp(math.floor(r.deadzone * 100 + 0.5) / 100, DEADZONE_RANGE[0], DEADZONE_RANGE[1]);
   if (typeIs(r.crossSize, 'number') && r.crossSize === r.crossSize)
     out.crossSize = math.clamp(math.floor(r.crossSize * 10 + 0.5) / 10, CROSS_SIZE_RANGE[0], CROSS_SIZE_RANGE[1]);
-  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'runningTotal', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone'] as const) {
+  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'runningTotal', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone', 'autoShoulder'] as const) {
     const v = r[k];
     if (typeIs(v, 'boolean')) out[k] = v;
   }
+  out.shoulder = oneOf(r.shoulder, ['right', 'left'] as Shoulder[]) ?? out.shoulder;
+  if (typeIs(r.aimFov, 'number') && r.aimFov === r.aimFov) out.aimFov = math.clamp(math.floor(r.aimFov + 0.5), AIM_FOV_RANGE[0], AIM_FOV_RANGE[1]);
+  // Hundredths of a second; nobody gets round in under five.
+  if (typeIs(r.courseBest, 'number') && r.courseBest >= 5 && r.courseBest < 3600) out.courseBest = math.floor(r.courseBest * 100 + 0.5) / 100;
   if (isPlaylistId(r.playlist)) out.playlist = r.playlist;
   out.aiSkill = oneOf(r.aiSkill, ['easy', 'normal', 'hard']) ?? out.aiSkill;
   if (typeIs(r.pad, 'table')) {
@@ -354,6 +372,18 @@ export function rebind(keys: Record<BindAction, string>, action: BindAction, key
   for (const a of BIND_ACTIONS) if (a !== action && out[a] === key) out[a] = keys[action];
   out[action] = key;
   return out;
+}
+
+/**
+ * The jetpack on a key of its own, or back on the jump key (AAA audit 3.2). Space always jumps, so
+ * moving the jetpack off it is all it takes.
+ */
+export function splitJet(keys: Record<BindAction, string>, apart: boolean): Record<BindAction, string> {
+  if (!apart) return rebind(keys, 'jet', DEFAULT_KEYS.jet);
+  if (keys.jet !== DEFAULT_KEYS.jet) return keys;
+  const used = new Set<string>();
+  for (const a of BIND_ACTIONS) used.add(keys[a]);
+  return { ...keys, jet: SPARE_KEYS.find((k) => !used.has(k)) ?? 'E' };
 }
 
 /** Put `action` on controller `button`; an action already there swaps to `action`'s old button. */

@@ -1,6 +1,8 @@
 import { remote } from 'shared/net';
 import { finite } from './limits';
 import { isWeaponId } from 'shared/weapons';
+import { Move } from 'shared/rig';
+import { setCrouched } from './characters';
 
 /**
  * Relays each animal's aim pitch, movement state (walking, jetting, sliding, in the air) and weapon from
@@ -17,7 +19,8 @@ export function startPoseRelay(): void {
     const character = player.Character;
     if (!character) return;
     character.SetAttribute('AimPitch', math.clamp(pitch, -1.4, 1.4));
-    character.SetAttribute('Move', math.clamp(math.floor(move), 0, 3));
+    character.SetAttribute('Move', math.clamp(math.floor(move), 0, 4));
+    setCrouched(character, math.floor(move) === Move.Crouch);
     if (isWeaponId(weapon)) character.SetAttribute('Weapon', weapon);
   });
 }

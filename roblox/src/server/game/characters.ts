@@ -1,6 +1,7 @@
 import { AssetService, CollectionService, Players, ReplicatedStorage, Workspace } from '@rbxts/services';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { TEAM_COLORS } from 'shared/net';
+import { CROUCH_DROP } from 'shared/moves';
 import { asFighter, asPlayer, type AIPlayer, type Fighter } from 'shared/roster';
 
 /**
@@ -594,6 +595,29 @@ function addHitbox(character: Model, root: BasePart, humanoid: Humanoid, animal:
   weld.Part1 = box;
   weld.Parent = box;
   box.Parent = character;
+}
+
+/**
+ * Crouching lowers the hit shape as far as it lowers the body everyone sees (AAA audit 3.7): the
+ * top comes down, the base stays on the ground, and the head box goes with the neck.
+ */
+export function setCrouched(character: Model, on: boolean): void {
+  const box = character.FindFirstChild('Hitbox');
+  if (!box || !box.IsA('BasePart') || (box.GetAttribute('Low') === true) === on) return;
+  const animal = character.GetAttribute('Animal');
+  const id = ANIMAL_IDS.find((a) => a === animal);
+  const weld = box.FindFirstChildOfClass('WeldConstraint');
+  const root = character.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  if (id === undefined || !weld || !root) return;
+  const drop = CROUCH_DROP[id] * (on ? 1 : -1);
+  const at = root.CFrame.ToObjectSpace(box.CFrame);
+  weld.Enabled = false;
+  box.Size = box.Size.sub(new Vector3(0, drop, 0));
+  box.CFrame = root.CFrame.mul(new CFrame(0, -drop / 2, 0)).mul(at);
+  weld.Enabled = true;
+  const neck = box.GetAttribute(NECK_ATTR);
+  if (typeIs(neck, 'Vector3')) box.SetAttribute(NECK_ATTR, neck.sub(new Vector3(0, drop / 2, 0)));
+  box.SetAttribute('Low', on);
 }
 
 /**

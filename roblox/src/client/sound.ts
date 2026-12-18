@@ -132,6 +132,15 @@ export const CUES = C({
   slideRock: { ids: [9125883965], vol: 0.45, range: 80 },
   slideWater: { ids: [9120610116], vol: 0.45, range: 80 },
   speedWind: { ids: [9125742262], vol: 0.5, bus: 'sfx' },
+  // Finer movement (AAA audit phase 3): leaping out of a slide, a landing timed into one, a pull-up.
+  slideLeap: { ids: [9120006280, 9120007971], vol: 0.35, pitch: [1.3, 1.45], range: 90, gap: 0.2 },
+  slideLanding: { ids: [9120006280, 9120007971], vol: 0.4, pitch: [0.85, 0.95], range: 90, gap: 0.2, with: ['slideChime'] },
+  slideChime: { ids: [9125934750], vol: 0.22, pitch: [1.9, 1.95], bus: 'ui', slice: [0, 0, 0.8], gap: 0.2 },
+  climb: { ids: [9113470014, 9113470020], vol: 0.4, pitch: [1, 1.15], range: 70, gap: 0.2 },
+  jetFull: { ids: [9114702107], vol: 0.22, pitch: [1.5, 1.5], bus: 'ui', gap: 0.5 },
+  jetReady: { ids: [9117396156], vol: 0.5, pitch: [1.3, 1.3], bus: 'ui', gap: 0.5, with: ['slideChime'] },
+  // The farm run: each hoop, and the finish.
+  hoop: { ids: [9125934750], vol: 0.35, pitch: [1.5, 1.5], bus: 'ui', slice: [0, 0, 1], gap: 0.1 },
   jetIgnite: { ids: [9120006280, 9120007971, 9120009750], vol: 0.55, pitch: [1.1, 1.25], range: 140, gap: 0.2 },
   jetRoar: { ids: [9119414091], vol: 0.6, range: 160 },
   jetFire: { ids: [9112906396], vol: 0.5, range: 110 },
@@ -348,6 +357,7 @@ export const CAPTIONS: Partial<Record<string, string>> = {
   go: 'Go!',
   clockTick: 'Time running out',
   fuelLow: 'Jetpack fuel low',
+  jetReady: 'Jetpack ready',
   lowAmmo: 'Ammo low',
   thunder: 'Thunder',
   boomBig: 'Big explosion',
