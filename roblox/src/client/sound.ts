@@ -83,6 +83,19 @@ export const CUES = C({
 
   // ------------------------------------------------------------------ combat
   hitConfirm: { ids: [15675059323], vol: 0.55, pitch: [1, 1.08], bus: 'ui', gap: 0.05 },
+  // The three kinds of hit (AAA audit 2.3): a tick, a thud and a crackle. Head hits ring a small bell
+  // over the top; a shielded animal gives a dull bonk; an assist is a softer knockout sting.
+  hitHeavy: { ids: [15675059323], vol: 0.45, pitch: [0.7, 0.74], bus: 'ui', gap: 0.05, with: ['hitThud'] },
+  hitThud: { ids: [9120728815, 9120729007], vol: 0.45, pitch: [1.15, 1.3], bus: 'ui', gap: 0.05 },
+  hitEnergy: { ids: [15675059323], vol: 0.4, pitch: [1.3, 1.36], bus: 'ui', gap: 0.05, with: ['hitCrackle'] },
+  hitCrackle: { ids: [9113414621], vol: 0.35, pitch: [1.9, 2.1], bus: 'ui', slice: [0, 1.5, 0.4], gap: 0.08 },
+  hitHead: { ids: [9125934750], vol: 0.6, pitch: [2.3, 2.4], bus: 'ui', slice: [0, 0, 1.1], gap: 0.08 },
+  hitShield: { ids: [9118729926, 9118730532], vol: 0.4, pitch: [0.8, 0.88], bus: 'ui', gap: 0.12 },
+  assist: { ids: [15675043410], vol: 0.3, pitch: [1.25, 1.25], bus: 'ui', gap: 0.2 },
+  bonkSwing: { ids: [9120006280, 9120007971], vol: 0.3, pitch: [1.6, 1.8], bus: 'ui', gap: 0.2 },
+  bonkHit: { ids: [9118729926, 9118730532], vol: 0.7, pitch: [1, 1.15], range: 120 },
+  // Flung by a blast: a rising whistle under the cry.
+  koLaunch: { ids: [9120690417, 9120693293], vol: 0.3, pitch: [1.25, 1.45], range: 160, slice: [0, 0, 1.2] },
   koConfirm: { ids: [15675043410], vol: 0.6, bus: 'ui' },
   hurt: { ids: [9113487341, 9113487470], vol: 0.6, pitch: [0.95, 1.1], bus: 'ui', gap: 0.12 },
   hurtChicken: { ids: [9112824481, 9112824496], vol: 0.6, pitch: [1.25, 1.4], range: 120, slice: [1, 30, 0.45], gap: 0.5 },

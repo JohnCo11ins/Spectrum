@@ -3,8 +3,7 @@ import type { AnimalId } from 'shared/animals';
 
 /**
  * Team gear drawn on this client for every animal, following the animated body each frame: a
- * pennant flying from the jetpack in the player's colour (their team's, or their own accent in
- * free-for-all). Also the hay puff an animal drops out of when it spawns.
+ * pennant flying from the jetpack in their side's colour as you see it, yours or the enemy's. Also the hay puff an animal drops out of when it spawns.
  */
 
 /** Distance from the spine bone back to the jetpack, in studs. */
@@ -57,6 +56,11 @@ export class Gear {
       }
     }
     this.folder.Parent = mesh.Parent;
+  }
+
+  /** The pennant in another colour: the player changed their colours, or whose side this is. */
+  setColor(color: Color3): void {
+    if (this.flag) this.flag.Color = color;
   }
 
   step(dt: number, speed: number): void {

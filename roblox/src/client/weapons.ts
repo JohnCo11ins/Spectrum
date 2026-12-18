@@ -2,17 +2,18 @@ import { Players, RunService, UserInputService, Workspace } from '@rbxts/service
 import { bounceOff, characterOf, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
 import { remote } from 'shared/net';
 import { sideColor } from './ui/style';
-import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponDef, type WeaponId } from 'shared/weapons';
+import { DEFAULT_LOADOUT, MELEE, WEAPONS, isWeaponId, type WeaponDef, type WeaponId } from 'shared/weapons';
 import { blast, bounced, placeShot, releaseShot, shotHit, shotPart, shotPose, shotTick, tintShot, tracer, wakeShot } from './arsenalfx';
 import { hitFx, lockMarker } from './weaponhits';
 import { pickerStatus } from './pickerStage';
 import { emptyPuff, muzzleFlash, muzzlePoint, spinGlow, warnLanding } from './weaponfx';
 import { startle } from './worldfx';
-import { shake } from './camshake';
-import { cursorStatus, inputGate, onAction } from './binds';
+import { impulses, shake } from './camshake';
+import { cursorStatus, inputGate, inputKind, onAction } from './binds';
+import { playerSettings } from './settings';
 import { SHAKE } from 'shared/camerafeel';
 import { Loop, play, type CueName } from './sound';
-import { playerById } from 'shared/roster';
+import { playerById, playerFromCharacter } from 'shared/roster';
 import { track } from './fxstats';
 
 /** Each weapon's shot, and the burst of the ones that explode. */
@@ -87,6 +88,10 @@ export interface WeaponStatus {
   onFire?: (id: WeaponId) => void;
   /** Called on each of our own shots for the weapon's kick, at once rather than on the server's echo. */
   onKick?: (id: WeaponId) => void;
+  /** Our own screen saw a shot land on an enemy; the server hasn't said yet (AAA audit 2.4). */
+  onSeen?: () => void;
+  /** Called as we bonk. */
+  onMelee?: () => void;
 }
 
 export const weaponStatus: WeaponStatus = {
@@ -103,6 +108,7 @@ export const weaponStatus: WeaponStatus = {
 const player = Players.LocalPlayer;
 const fireRemote = remote('Fire');
 const reloadRemote = remote('Reload');
+const meleeRemote = remote('Melee');
 
 interface Visual extends Flight {
   part: BasePart;
@@ -187,9 +193,57 @@ let nextFire = 0;
 let triggerHeld = false;
 
 /** For the touch fire button: hold the trigger down or let go. */
-export function setTrigger(on: boolean): void {
+export function setTrigger(on: boolean, pressed = true): void {
   triggerHeld = on;
-  if (on) tryFire();
+  if (!on) return;
+  if (pressed) press();
+  else tryFire();
+}
+
+/** A click a touch too early still counts: it is kept this long and fires when the weapon is ready (AAA audit 2.6). */
+const REMEMBER = 0.15;
+let clickUntil = 0;
+function press(): void {
+  clickUntil = tryFire(true) ? 0 : os.clock() + REMEMBER;
+}
+
+/** Held fire on single-shot weapons (2.7): a little slower than a good clicker. */
+const HELD_PACE = 0.15;
+function keepsFiring(def: WeaponDef): boolean {
+  if (def.auto || def.spinUp !== undefined) return true;
+  const want = playerSettings().holdFire;
+  if (want === 'off' || (want === 'auto' && inputKind() !== 'touch')) return false;
+  return os.clock() >= nextFire + def.fireInterval * HELD_PACE;
+}
+
+let askedReload = 0;
+function askReload(id: WeaponId): void {
+  if (os.clock() - askedReload < 0.3) return;
+  askedReload = os.clock();
+  reloadRemote.FireServer(id);
+}
+
+/** Our shot went into `model` on this screen: a faint marker now, if it's a living enemy. */
+function sawHit(model: Model, def: WeaponDef): void {
+  if (def.directDamage <= 0) return;
+  const who = playerFromCharacter(model);
+  const hum = model.FindFirstChildOfClass('Humanoid');
+  if (who && hum && hum.Health > 0 && hostile(who.UserId)) weaponStatus.onSeen?.();
+}
+
+/** A quick bonk with whatever is in hand (2.16): the server finds who it lands on. */
+let nextMelee = 0;
+function melee(): void {
+  const cam = Workspace.CurrentCamera;
+  const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+  const now = os.clock();
+  if (!cam || !hum || hum.Health <= 0 || now < nextMelee || pickerStatus.open || cursorStatus.free) return;
+  nextMelee = now + MELEE.fireInterval;
+  // The weapon is busy being swung.
+  nextFire = math.max(nextFire, now + 0.35);
+  meleeRemote.FireServer(cam.CFrame.LookVector);
+  play('bonkSwing');
+  weaponStatus.onMelee?.();
 }
 
 /**
@@ -338,6 +392,7 @@ function shootLocal(def: WeaponDef): void {
     for (let i = 0; i < (def.pellets ?? 1); i++) {
       const tr = traceLine(aim.origin, spreadDir(aim.dir, def.spread), def, skip);
       stops.push(tr.stop);
+      for (const h of tr.hits) sawHit(h.model, def);
       if (tr.surface) {
         shotHit(def.id, tr.surface);
         impactAt(tr.surface.Position, tr.surface.Material, 1 / math.sqrt(def.pellets ?? 1));
@@ -347,22 +402,29 @@ function shootLocal(def: WeaponDef): void {
   }
 }
 
-function tryFire(): void {
+/** Pull the trigger. `fresh`: an actual press, not the trigger still being held. False if the weapon wasn't ready. */
+function tryFire(fresh = false): boolean {
   const id = weaponStatus.current;
   const def = WEAPONS[id];
   const hum = player.Character?.FindFirstChildOfClass('Humanoid');
-  if (!hum || hum.Health <= 0) return;
+  if (!hum || hum.Health <= 0) return false;
   const now = os.clock();
-  if (now < nextFire || weaponStatus.reloading.get(id)) return;
-  if (def.spinUp !== undefined && weaponStatus.spin < 1) return;
+  if (now < nextFire) return false;
   const left = weaponStatus.ammo.get(id) ?? 0;
+  if (weaponStatus.reloading.get(id)) {
+    // Shots still in it: a press calls the reload off (2.8), here and on the server. Holding doesn't,
+    // or reloading with the trigger down would never finish.
+    if (!fresh || left <= 0) return false;
+    weaponStatus.reloading.set(id, false);
+  }
+  if (def.spinUp !== undefined && weaponStatus.spin < 1) return false;
   if (left <= 0) {
-    play('dryFire');
-    reloadRemote.FireServer(id);
-    return;
+    if (fresh || def.auto) play('dryFire');
+    askReload(id);
+    return true;
   }
   const aim = aimRay();
-  if (!aim) return;
+  if (!aim) return false;
   nextFire = now + def.fireInterval;
   const shots = math.min(def.burst ?? 1, left);
   weaponStatus.ammo.set(id, left - shots);
@@ -377,6 +439,7 @@ function tryFire(): void {
     });
   fireRemote.FireServer(id, aim.origin, aim.dir);
   shake(SHAKE.ownShot * math.clamp(def.kick, 0.3, 2.6));
+  impulses.climb += def.climb ?? 0;
   for (let i = 0; i < shots; i++) {
     if (i === 0) {
       shootLocal(def);
@@ -390,6 +453,7 @@ function tryFire(): void {
         weaponStatus.onKick?.(id);
       });
   }
+  return true;
 }
 
 /** The weapon held before this one, for the swap key (UX audit M8). */
@@ -440,6 +504,8 @@ function flight(v: Visual, dt: number): boolean {
       v.offset = Vector3.zero;
     } else {
       stop = true;
+      const body = v.shooterId === player.UserId ? characterOf(hit.Instance) : undefined;
+      if (body) sawHit(body, v.def);
       // Exploding shots burst where the server says; the others mark where they land.
       if (v.def.splashRadius <= 0) {
         shotHit(v.def.id, hit);
@@ -514,13 +580,14 @@ export function startWeapons(): void {
     if (!isWeaponId(id) || !typeIs(left, 'number')) return;
     const was = weaponStatus.reloading.get(id) === true;
     if (reloading === true && !was) play('reload');
-    else if (reloading !== true && was) play('reloaded');
+    // Not for one called off part way.
+    else if (reloading !== true && was && left >= WEAPONS[id].magazine) play('reloaded');
     weaponStatus.ammo.set(id, left);
     weaponStatus.reloading.set(id, reloading === true);
   });
-  remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown, damage: unknown, kind: unknown, _ko: unknown, at: unknown, _dtype: unknown, weapon: unknown) => {
-    if (typeIs(damage, 'number') && damage > 0) hitFx(victim, kind, at, weapon);
-    if (!typeIs(damage, 'number') || kind === 'heal') return;
+  remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown, damage: unknown, kind: unknown, _ko: unknown, at: unknown, dtype: unknown, weapon: unknown, crit: unknown) => {
+    if (typeIs(damage, 'number') && damage > 0) hitFx(victim, kind, at, weapon, dtype, crit === true);
+    if (!typeIs(damage, 'number') || kind === 'heal' || kind === 'shield') return;
     if (attacker === player.UserId && victim !== player.UserId) {
       weaponStatus.hitmarker = 0.25;
       weaponStatus.lastDamage = damage;
@@ -537,7 +604,7 @@ export function startWeapons(): void {
     const k = input.KeyCode;
     if (input.UserInputType === Enum.UserInputType.MouseButton1 || k === Enum.KeyCode.ButtonR2) {
       triggerHeld = true;
-      tryFire();
+      press();
     } else if (k === Enum.KeyCode.One) selectWeapon(weaponStatus.slots[0]);
     else if (k === Enum.KeyCode.Two && weaponStatus.slots.size() > 1) selectWeapon(weaponStatus.slots[1]);
 
@@ -547,6 +614,7 @@ export function startWeapons(): void {
     if (previous !== undefined && previous !== weaponStatus.current && weaponStatus.slots.includes(previous)) selectWeapon(previous);
     else cycle(1);
   });
+  onAction('melee', melee);
   onAction('reload', () => reloadRemote.FireServer(weaponStatus.current));
   UserInputService.InputEnded.Connect((input) => {
     if (
@@ -576,7 +644,9 @@ export function startWeapons(): void {
       const holding = triggerHeld && !pickerStatus.open;
       weaponStatus.spin = math.clamp(weaponStatus.spin + (holding ? dt / def.spinUp : -dt / (def.spinUp * 1.5)), 0, 1);
     }
-    if (triggerHeld && (def.auto || def.spinUp !== undefined)) tryFire();
+    if (clickUntil > os.clock()) {
+      if (tryFire(true)) clickUntil = 0;
+    } else if (triggerHeld && keepsFiring(def)) tryFire();
     stepVisuals(dt);
     weaponStatus.hitmarker = math.max(0, weaponStatus.hitmarker - dt);
     weaponStatus.hurt = math.max(0, weaponStatus.hurt - dt);

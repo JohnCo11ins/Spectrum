@@ -1,6 +1,8 @@
 import { CollectionService, ContentProvider, Players, RunService, Workspace } from '@rbxts/services';
 import { remote, matchState } from 'shared/net';
 import type { AnimalId } from 'shared/animals';
+import { hitFamily, hitPitch } from 'shared/hits';
+import { WEAPONS, isWeaponId } from 'shared/weapons';
 import { Loop, allSoundIds, play, type CueName } from './sound';
 import { playerById } from 'shared/roster';
 import { moveStatus } from './controller';
@@ -17,7 +19,8 @@ import { C } from './ui/style';
  * the Pumpkin Lobber's bounces; a dirt or water hit where pellets, seeds and rails land; and each
  * weapon's own burst (egg splat with a shell crack, a turnip's dirt blast, a pumpkin's crack, the
  * Big Thump's huge boom).
- * Combat (here): a tick when your shot lands, a stinger when it knocks an animal out, a thump when
+ * Combat (here): a tick, thud or crackle when your shot lands (by the kind of weapon, rising as they
+ * run out of health), a small bell on a head hit, a dull bonk off a spawn shield, a stinger when it knocks an animal out, a thump when
  * you're hit with your animal's own cry, a cry from every animal knocked out (a squawk, a squeal, a
  * moo and its bell) with a poof, and a rush of air when you're knocked back.
  * Movement (client/movefx.ts, client/controller.ts, client/jetfx.ts): footsteps by animal and
@@ -63,12 +66,25 @@ export function knockoutCry(animal: AnimalId, at: Vector3): void {
 }
 
 function combat(): void {
-  remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown, damage: unknown, kind: unknown, ko: unknown) => {
+  remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown, damage: unknown, kind: unknown, ko: unknown, at: unknown, _dtype: unknown, weapon: unknown, crit: unknown, left: unknown) => {
     if (!typeIs(damage, 'number') || kind === 'heal') return;
     const me = player.UserId;
+    if (kind === 'shield') {
+      if (attacker === me) play('hitShield');
+      return;
+    }
+    if (weapon === 'Melee' && typeIs(at, 'Vector3')) play('bonkHit', { at });
     if (attacker === me && victim !== me) {
       if (ko === true) play('koConfirm');
-      else play('hitConfirm', { pitch: 1 + math.clamp(damage / 120, 0, 0.25) });
+      else {
+        // The pitch climbs as they run out of health, so you can hear a fight nearly won.
+        const up = hitPitch(typeIs(left, 'number') ? left : 1);
+        const family = weapon === 'Melee' ? 'heavy' : isWeaponId(weapon) ? hitFamily(WEAPONS[weapon]) : 'light';
+        if (family === 'heavy') play('hitHeavy', { pitch: 0.72 * up });
+        else if (family === 'energy') play('hitEnergy', { pitch: 1.3 * up });
+        else play('hitConfirm', { pitch: up });
+        if (crit === true) play('hitHead');
+      }
     }
     if (victim === me && ko !== true) play('hurt', { vol: math.clamp(0.6 + damage / 60, 0.6, 1.3) });
     // Every animal cries out where it's hit (launch phase 7, item 143), placed in 3D.
@@ -82,7 +98,8 @@ function combat(): void {
 function news(): void {
   remote('Announce').OnClientEvent.Connect((kind: unknown, ...args: unknown[]) => {
     if (kind === 'ko') {
-      const [attacker, , , first, streak] = args;
+      const [attacker, , , first, streak, assists] = args;
+      if (typeIs(assists, 'table') && (assists as defined[]).includes(player.UserId)) play('assist');
       if (attacker === player.UserId && typeIs(streak, 'number') && streak >= 2) play('streak');
       else if (first === true) play('banner');
     } else if (kind === 'banner') {

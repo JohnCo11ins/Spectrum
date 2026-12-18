@@ -17,6 +17,7 @@ import { HeldProp } from './held';
 const HELD_SCALE = 1.25;
 import { Splats } from './splats';
 import { weaponStatus } from './weapons';
+import { sideColor } from './ui/style';
 import { perf } from './perf';
 import { eachFighter, playerById, playerFromCharacter } from 'shared/roster';
 
@@ -43,7 +44,7 @@ export const animTime = { scale: 1 };
  * their colour, and every animal a soft back light in its colour so a dark jetpack doesn't
  * vanish against dark ground.
  */
-function teamLook(character: Model, mesh: MeshPart, own: boolean, color?: Color3): void {
+function teamLook(character: Model, mesh: MeshPart, own: boolean, color?: Color3): PointLight | undefined {
   const mine = player.GetAttribute('Team');
   const theirs = character.GetAttribute('Team');
   const friendly = own || (typeIs(mine, 'number') && mine >= 0 && mine === theirs);
@@ -60,7 +61,7 @@ function teamLook(character: Model, mesh: MeshPart, own: boolean, color?: Color3
       style(d);
     });
   }
-  if (!color) return;
+  if (!color) return undefined;
   const at = new Instance('Attachment');
   at.Name = 'RimLight';
   at.Position = new Vector3(0, mesh.Size.Y * 0.15, mesh.Size.Z * 0.75);
@@ -71,6 +72,20 @@ function teamLook(character: Model, mesh: MeshPart, own: boolean, color?: Color3
   light.Range = mesh.Size.Y * 0.9;
   light.Shadows = false;
   light.Parent = at;
+  return light;
+}
+
+/**
+ * The colour to draw an animal's team gear in (pennant, harness, jetpack trim and glow): friend or
+ * foe, as on names and markers, so the whole game uses one pair of colours. The server's barn
+ * colour made a teammate in the Red Barn look like an enemy. In the solo modes, their own.
+ */
+function gearColor(character: Model, own: boolean): Color3 | undefined {
+  const team = character.GetAttribute('Team');
+  const mine = player.GetAttribute('Team');
+  if (typeIs(team, 'number') && team >= 0 && (own || (typeIs(mine, 'number') && mine >= 0))) return sideColor(own || team === mine);
+  const color = character.GetAttribute('Color');
+  return typeIs(color, 'Color3') ? color : undefined;
 }
 
 function isWeapon(id: unknown): id is WeaponId {
@@ -105,6 +120,9 @@ class Tracked {
   private readonly emoteWatch: RBXScriptConnection;
   private readonly splats: Splats;
   private readonly held: HeldProp;
+  private readonly glow?: PointLight;
+  private painted?: Color3;
+  private repaintAt = 0;
   /** Your own animal only: the first-person arms. */
   private readonly view?: ViewModel;
 
@@ -131,13 +149,14 @@ class Tracked {
     this.params.FilterType = Enum.RaycastFilterType.Exclude;
     this.reach = math.abs(rest.Position.Y) + mesh.Size.Y / 2 + 1.5;
 
-    const color = character.GetAttribute('Color');
+    const color = gearColor(character, local_);
     // The pennant shows a team: none in the solo modes, where it read as stray geometry or as
     // a teammate's flag (playtest #24, #94).
     const team = character.GetAttribute('Team');
-    const flag = typeIs(color, 'Color3') && typeIs(team, 'number') && team >= 0 ? color : undefined;
+    const flag = typeIs(team, 'number') && team >= 0 ? color : undefined;
     this.gear = new Gear(mesh, animal, flag, local_);
-    teamLook(character, mesh, local_, typeIs(color, 'Color3') ? color : undefined);
+    this.glow = teamLook(character, mesh, local_, color);
+    this.recolor();
     const spine = mesh.FindFirstChild('Spine', true);
     if (spine && spine.IsA('Bone')) this.jet = new JetFx(mesh, spine, animal, character);
     const head = mesh.FindFirstChild('Head', true);
@@ -155,7 +174,9 @@ class Tracked {
       else if (name === 'Reload' && !local_ && typeIs(v, 'string')) {
         const w = v.split(':')[0];
         if (isWeapon(w)) this.rig.reload(WEAPONS[w].reloadSeconds);
+        else this.rig.stopReload();
       }
+      else if (name === 'Melee' && !local_) this.rig.melee();
       else if (name === 'DevPose' && RunService.IsStudio()) this.rig.victoryPose(typeIs(v, 'string') ? v : undefined);
     });
     this.moveFx = new MoveFx(
@@ -163,7 +184,7 @@ class Tracked {
       animal,
       math.abs(rest.Position.Y) + mesh.Size.Y / 2,
       math.max(1, mesh.Size.Y / 2 + rest.Position.Y),
-      typeIs(color, 'Color3') ? color : undefined,
+      color,
       fresh,
     );
     // In matches weapons are drawn a quarter bigger than life, and held out toward the right
@@ -190,6 +211,18 @@ class Tracked {
       this.eyes?.hit();
       this.splats.hit(lost);
     });
+  }
+
+  /** Team gear in the colours this player sees sides in; again when they or the sides change. */
+  private recolor(): void {
+    const color = gearColor(this.character, this.local_);
+    if (!color || color === this.painted) return;
+    this.painted = color;
+    this.gear?.setColor(color);
+    if (this.glow) this.glow.Color = color;
+    // The skins' straps and trim take the SurfaceAppearance's colour (server/game/characters.ts tintGear).
+    for (const d of this.mesh.GetDescendants())
+      if (d.IsA('SurfaceAppearance') && d.Parent?.Name.sub(1, 5) !== 'Face_') d.Color = color;
   }
 
   /**
@@ -304,12 +337,20 @@ class Tracked {
       groundY: near ? ground!.Position.Y : undefined,
       groundAt: near ? (at: Vector3) => this.probe(at) : undefined,
     };
+    if (input.dead) {
+      const how = this.character.GetAttribute('KnockedHow');
+      this.rig.fall = how === 'launch' || how === 'spin' ? how : 'crumple';
+    }
     // Ears, comb and bell only swing on animals near enough to see them.
     this.rig.soft = detailed;
     this.rig.step(input);
     this.view?.step(input, moveStatus.firstPerson && this.humanoid.Health > 0 && !pickerStatus.open);
     this.weld.C0 = this.rig.body;
     this.held.step(this.root.CFrame.mul(this.rig.body));
+    if (os.clock() > this.repaintAt) {
+      this.repaintAt = os.clock() + 1;
+      this.recolor();
+    }
     this.gear?.step(frameDt, this.root.AssemblyLinearVelocity.Magnitude);
     const dead = this.humanoid.Health <= 0;
     this.splats.step(frameDt, this.humanoid.Health / math.max(this.humanoid.MaxHealth, 1), dist < 120);
@@ -351,6 +392,16 @@ class Tracked {
   /** Violet laughs (the other heroes have no face to change). */
   laugh(seconds: number): void {
     this.eyes?.laugh(seconds);
+  }
+
+  melee(): void {
+    this.rig.melee();
+    this.view?.rig.melee();
+  }
+
+  stopReload(): void {
+    this.rig.stopReload();
+    this.view?.rig.stopReload();
   }
 
   reload(seconds: number): void {
@@ -457,8 +508,12 @@ export function startAnimals(): void {
   weaponStatus.onKick = (id) => {
     if (kickOf(id) > 0) trackedFor(player.UserId)?.fire(math.clamp(kickOf(id), 0.3, 3));
   };
-  remote('Ammo').OnClientEvent.Connect((weapon: unknown, _left: unknown, reloading: unknown) => {
-    if (reloading !== true || !isWeapon(weapon)) return;
+  weaponStatus.onMelee = () => trackedFor(player.UserId)?.melee();
+  remote('Ammo').OnClientEvent.Connect((weapon: unknown, left: unknown, reloading: unknown) => {
+    if (!isWeapon(weapon)) return;
+    // A shot called the reload off (AAA audit 2.8).
+    if (reloading !== true && typeIs(left, 'number') && left < WEAPONS[weapon].magazine) trackedFor(player.UserId)?.stopReload();
+    if (reloading !== true) return;
     trackedFor(player.UserId)?.reload(WEAPONS[weapon].reloadSeconds);
   });
   remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown) => {

@@ -263,6 +263,7 @@ export class Brain {
   private aim: Vector3;
   private errYaw = 0;
   private errPitch = 0;
+  private bonkAt = 0;
   private errAt = 0;
   private pauseUntil = 0;
   /** Bursts: it fires for a second or so, then lets go briefly, like a person on the trigger. */
@@ -1228,6 +1229,13 @@ export class Brain {
     if (!seen || !r || outOfReach) return;
     if (now - this.targetSince < sk.reaction / this.k()) return;
     if (now < this.pauseUntil) return;
+    // Right on top of them: a bonk now and then, as a person would, and the only answer up close
+    // for an animal holding something that would blow it up too.
+    if (now >= this.bonkAt && r.Position.sub(origin).Magnitude < 7) {
+      this.bonkAt = now + 1.2 + math.random() * 2;
+      this.world.combat.melee(this.ai, r.Position.sub(this.root.Position).Unit);
+      return;
+    }
     const arsenal = this.world.combat.arsenal(this.ai, this.weapon);
     if (!arsenal || !arsenal.ready || arsenal.reloading === this.weapon) return;
     if ((arsenal.mag.get(this.weapon) ?? 0) <= 0) {

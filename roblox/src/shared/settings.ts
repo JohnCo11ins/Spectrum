@@ -28,6 +28,9 @@ export function gyroFlips(s: { invertY: boolean; gyroInvert: GyroInvert }): bool
   return s.gyroInvert === 'match' ? s.invertY : s.gyroInvert === 'on';
 }
 export const STICK_CURVES: StickCurve[] = ['standard', 'precise', 'linear'];
+/** Single-shot weapons keep firing while the trigger is held (AAA audit 2.7): 'auto' is on for touch only. */
+export type HoldFire = 'auto' | 'on' | 'off';
+export const HOLD_FIRES: HoldFire[] = ['auto', 'on', 'off'];
 /** Crosshair look (UX audit C8). */
 export type CrossColor = 'white' | 'yellow' | 'green' | 'pink' | 'cyan';
 export const CROSS_COLORS: CrossColor[] = ['white', 'yellow', 'green', 'pink', 'cyan'];
@@ -35,13 +38,14 @@ export type CrossShape = 'standard' | 'dot' | 'plus';
 export const CROSS_SHAPES: CrossShape[] = ['standard', 'dot', 'plus'];
 
 /** Things a key can be bound to. Weapon slots stay on 1 and 2. */
-export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat';
-export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat'];
+export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat' | 'melee';
+export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'melee', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat'];
 export const BIND_NAMES: Record<BindAction, string> = {
   jet: 'Jetpack',
   slide: 'Slide',
   reload: 'Reload',
   cycle: 'Swap weapon (to the last one)',
+  melee: 'Bonk (close-range hit)',
   view: 'First / third person',
   shoulder: 'Swap shoulder',
   hero: 'Hero and loadout',
@@ -59,6 +63,7 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
   slide: 'LeftShift',
   reload: 'R',
   cycle: 'Q',
+  melee: 'F',
   view: 'V',
   shoulder: 'C',
   hero: 'H',
@@ -73,16 +78,18 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
 /**
  * Default controller buttons, by Enum.KeyCode name (launch phase 3, item 86). Settings has the
  * right bumper; Locker and Photo can be given a button (UX audit C5). Aiming is the left
- * trigger, as in most shooters, so slide moved to the left bumper (C4).
+ * trigger, as in most shooters, so slide moved to the left bumper (C4). The bonk took the left
+ * stick's click, where most shooters keep it near to hand; swapping shoulders can be given a button.
  */
-export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'settings', 'locker', 'photo'];
+export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'melee', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'settings', 'locker', 'photo'];
 export const DEFAULT_PAD: Record<string, string> = {
   jet: 'ButtonA',
   slide: 'ButtonL1',
   reload: 'ButtonX',
   cycle: 'ButtonY',
   view: 'ButtonR3',
-  shoulder: 'ButtonL3',
+  melee: 'ButtonL3',
+  shoulder: '',
   hero: 'DPadUp',
   emote: 'DPadDown',
   ping: 'DPadLeft',
@@ -95,7 +102,7 @@ export const DEFAULT_PAD: Record<string, string> = {
 export const PAD_BUTTONS = ['ButtonA', 'ButtonX', 'ButtonY', 'ButtonL1', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
 
 /** Touch buttons a player can move and resize (launch phase 3, item 99). */
-export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero', 'aim'] as const;
+export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero', 'aim', 'melee'] as const;
 export type TouchButton = (typeof TOUCH_BUTTONS)[number];
 /** A moved touch button: its centre as a share of the screen, and its size against the default. */
 export interface TouchPlace {
@@ -105,7 +112,7 @@ export interface TouchPlace {
 }
 
 /** Keys a newly added action takes when its default is already bound by the player. */
-const SPARE_KEYS = ['G', 'N', 'M', 'J', 'U', 'Y', 'I', 'O', 'T', 'F'];
+const SPARE_KEYS = ['E', 'G', 'N', 'M', 'J', 'U', 'Y', 'I', 'O', 'T', 'F'];
 
 /** Keys that can't be bound: the game, Roblox and the weapon slots use them. */
 export const RESERVED_KEYS = ['Escape', 'Tab', 'One', 'Two', 'Three', 'W', 'A', 'S', 'D', 'Slash', 'Backquote', 'F9', 'F11', 'Unknown'];
@@ -143,6 +150,9 @@ export interface PlayerSettings {
   vibration: boolean;
   /** Numbers that float up from animals you hit (launch phase 4, item 75). */
   damageNumbers: boolean;
+  /** One number per enemy that grows with each hit, instead of one for every hit (AAA audit 2.14). */
+  runningTotal: boolean;
+  holdFire: HoldFire;
   /** Which knockouts the feed shows (item 151). */
   killFeed: KillFeed;
   /** Controller button for each action that has one, by Enum.KeyCode name. */
@@ -200,6 +210,8 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   autoFire: true,
   vibration: true,
   damageNumbers: true,
+  runningTotal: false,
+  holdFire: 'auto',
   killFeed: 'all',
   pad: { ...DEFAULT_PAD },
   touch: {},
@@ -263,6 +275,7 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   out.uiSize = oneOf(r.uiSize, UI_SIZES) ?? out.uiSize;
   out.aimAssist = oneOf(r.aimAssist, AIM_ASSISTS) ?? out.aimAssist;
   out.gyroInvert = oneOf(r.gyroInvert, GYRO_INVERTS) ?? out.gyroInvert;
+  out.holdFire = oneOf(r.holdFire, HOLD_FIRES) ?? out.holdFire;
   out.stickCurve = oneOf(r.stickCurve, STICK_CURVES) ?? out.stickCurve;
   out.crossColor = oneOf(r.crossColor, CROSS_COLORS) ?? out.crossColor;
   out.crossShape = oneOf(r.crossShape, CROSS_SHAPES) ?? out.crossShape;
@@ -270,7 +283,7 @@ export function cleanSettings(raw: unknown): PlayerSettings {
     out.deadzone = math.clamp(math.floor(r.deadzone * 100 + 0.5) / 100, DEADZONE_RANGE[0], DEADZONE_RANGE[1]);
   if (typeIs(r.crossSize, 'number') && r.crossSize === r.crossSize)
     out.crossSize = math.clamp(math.floor(r.crossSize * 10 + 0.5) / 10, CROSS_SIZE_RANGE[0], CROSS_SIZE_RANGE[1]);
-  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone'] as const) {
+  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'runningTotal', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone'] as const) {
     const v = r[k];
     if (typeIs(v, 'boolean')) out[k] = v;
   }

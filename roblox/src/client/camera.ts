@@ -1,3 +1,4 @@
+import { climbStep, newClimb } from 'shared/recoil';
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import {
   assistFor,
@@ -106,6 +107,20 @@ export function assistTarget(cam: CFrame, cone: number, range: number, ignore: I
   return best;
 }
 
+/** Is another living enemy within a fight's reach? */
+function enemyNear(): boolean {
+  const me = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  if (!me) return false;
+  const team = player.GetAttribute('Team');
+  for (const p of everyone()) {
+    if (p === player || (typeIs(team, 'number') && team >= 0 && p.GetAttribute('Team') === team)) continue;
+    const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const hum = p.Character?.FindFirstChildOfClass('Humanoid');
+    if (root && hum && hum.Health > 0 && root.Position.sub(me.Position).Magnitude < 90) return true;
+  }
+  return false;
+}
+
 /**
  * Point the camera the way the server turned a new animal (its SpawnLook): toward the fight and
  * clear of walls (playtest #41, #154). Without this the camera kept the last view, so a fresh
@@ -161,6 +176,7 @@ export function startCamera(): void {
   let dropView = 0;
   let walkY: number | undefined;
   let gyroLast: CFrame | undefined;
+  const climb = newClimb();
   // Which view suits which weapon, said once each (UX audit M24).
   const hinted = new Set<string>();
   let hintFor = '';
@@ -185,7 +201,9 @@ export function startCamera(): void {
   // Weight on knockouts: a few frames held still and a small punch in.
   player.GetAttributeChangedSignal('Knockouts').Connect(() => {
     const k = (player.GetAttribute('Knockouts') as number | undefined) ?? 0;
-    if (k > knockouts) freezeFrame(0.09);
+    // Only for the last enemy about: with others still shooting, a stopped view costs the next
+    // fight (AAA audit 2.9). Shorter or none for players who turned motion down (2.10).
+    if (k > knockouts && !enemyNear()) freezeFrame(0.09 * motionScale(playerSettings().motion));
     knockouts = k;
   });
 
@@ -285,6 +303,9 @@ export function startCamera(): void {
           gyroLast = rot;
         }
       } else gyroLast = undefined;
+      // A sprayed weapon climbs and settles (AAA audit 2.20); pulling down against it counts.
+      pitch += math.rad(climbStep(climb, impulses.climb, math.deg(p0 - pitch), dt));
+      impulses.climb = 0;
       pitch = math.clamp(pitch, -MAX_PITCH, MAX_PITCH);
       if (math.abs(wrap(yaw - y1)) > 1e-5 || math.abs(pitch - p1) > 1e-5) {
         const look = lookOf(yaw, pitch);

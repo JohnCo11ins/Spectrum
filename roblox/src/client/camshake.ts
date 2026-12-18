@@ -1,8 +1,8 @@
 /**
- * Camera impulses any script can ask for: shake and the knockout hit-stop. client/camera.ts reads
+ * Camera impulses any script can ask for: shake, the knockout hit-stop and a sprayed weapon's climb (degrees). client/camera.ts reads
  * and fades them each frame (kept apart so weapons and effects don't depend on the camera).
  */
-export const impulses = { trauma: 0, hitStop: 0, fovPunch: 0 };
+export const impulses = { trauma: 0, hitStop: 0, fovPunch: 0, climb: 0 };
 
 /** Shake the camera: 0..1, stronger shakes win over weaker ones and fade over about half a second. */
 export function shake(amount: number): void {

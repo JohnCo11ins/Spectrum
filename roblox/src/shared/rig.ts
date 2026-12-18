@@ -1,3 +1,4 @@
+import type { FallStyle } from './hits';
 import type { AnimalId } from './animals';
 import { CLIP_BONES, CLIP_DIGITS, CLIP_RATE, CLIPS, GAITS, type ClipId } from './clips';
 import { armAt, DEFAULT_LEGS, EMOTE_FACE, EMOTES, FLINT_HAND, foreAt, PEOPLE_ONLY, POSES, type LegShape, type MoveFrame } from './emotes';
@@ -490,6 +491,9 @@ const VIOLET_HAND: Record<string, { from: BoneName; at: [number, number, number]
   brow: { from: 'Head', at: [0.05, 0.0, 0.14], elbow: [0.8, -0.8, 0.2], hand: rx(0.3) },
 };
 
+/** A bonk, start to finish. */
+const MELEE_SECONDS = 0.45;
+
 /** A damped spring, for reactions that overshoot and settle (hits, recoil). */
 class Spring {
   x = 0;
@@ -692,6 +696,9 @@ export class AnimalRig {
   private tumbleAxis = 1;
   private deathT = 0;
   private deathStyle = 0;
+  /** How to go down (shared/hits.ts fallStyle), set by whoever drives the rig. */
+  fall: FallStyle = 'crumple';
+  private meleeT = 0;
 
   constructor(
     readonly animal: AnimalId,
@@ -923,6 +930,27 @@ export class AnimalRig {
   /** Changed weapon: a quick holster-and-draw with the arms. */
   swap(): void {
     this.swapT = 0.45;
+  }
+
+  /** A quick bonk with whatever is in hand (AAA audit 2.16): wind up, a lunge forward, and back. */
+  melee(): void {
+    this.emoteId = undefined;
+    this.reloadT = 0;
+    this.sinceFire = 0;
+    this.meleeT = MELEE_SECONDS;
+  }
+  /** Where a bonk is: back (negative) as it winds up, then out to 1 as it lands. */
+  private swing(): number {
+    if (this.meleeT <= 0) return 0;
+    const p = 1 - this.meleeT / MELEE_SECONDS;
+    if (p < 0.22) return -0.45 * smooth(p / 0.22);
+    if (p < 0.42) return -0.45 + 1.45 * smooth((p - 0.22) / 0.2);
+    return 1 - smooth((p - 0.42) / 0.58);
+  }
+
+  /** The reload was called off: hands back on the weapon. */
+  stopReload(): void {
+    this.reloadT = 0;
   }
 
   /** The weapon now in hand (undefined for none): the arms reach for it from now on. */
@@ -1347,6 +1375,16 @@ export class AnimalRig {
         deathDrop = (this.animal === 'Cow' ? 1.35 : 1.25) * this.wDead;
       }
     }
+    // Flung by a blast: up, over backwards and down. Spun by a heavy hit: round like a top as it drops.
+    let deathYaw = 0;
+    if (input.dead && this.fall === 'launch') {
+      const u = math.clamp(this.deathT / 0.8, 0, 1);
+      deathPitch += TAU * smooth(u);
+      deathDrop -= 4 * 3.5 * u * (1 - u);
+    } else if (input.dead && this.fall === 'spin') {
+      const u = math.clamp(this.deathT / 0.9, 0, 1);
+      deathYaw = TAU * 2 * this.deathStyle * (1 - (1 - u) ** 3);
+    }
     const tumble = this.tumbleT > 0 ? smooth(1 - this.tumbleT / 0.75) * TAU * this.tumbleAxis : 0;
     const hp = this.hitPitch.step(dt);
     const hr = this.hitRoll.step(dt);
@@ -1377,7 +1415,7 @@ export class AnimalRig {
         ? new CFrame(0, -feet, 0).mul(rx(tipPitch)).mul(rz(tipRoll)).mul(new CFrame(0, feet, 0))
         : I;
     this.body = new CFrame(pos)
-      .mul(ry(angleDiff(this.yaw, rootYaw)))
+      .mul(ry(angleDiff(this.yaw, rootYaw) + deathYaw))
       .mul(rx(this.slopePitch))
       .mul(rz(this.slopeRoll))
       .mul(rx(this.pitch + hp * 0.04 + deathPitch + tumble + this.brace * 0.25))
@@ -1599,6 +1637,14 @@ export class AnimalRig {
     for (const side of [-1, 1]) {
       const pre = side < 0 ? 'Left' : 'Right';
       add(`${pre}Arm` as BoneName, rx(rec * 0.05));
+    }
+    if (this.meleeT > 0) {
+      this.meleeT -= dt;
+      // The body turns in behind it and leans after it.
+      const k = this.swing();
+      add('Spine02', rx(-0.2 * math.max(0, k)).mul(ry(this.right * 0.3 * k)));
+      add('Spine01', ry(this.right * 0.15 * k));
+      add('RightArm', rx(0.5 * math.max(0, k)));
     }
     if (this.swapT > 0) {
       this.swapT -= dt;
@@ -2425,6 +2471,8 @@ export class AnimalRig {
     // weapon back into the shoulder and lifts the muzzle, and they reload in stages (changeMag).
     const own = human && !this.viewmodel;
     const violet = own && !this.style.calm;
+    // A bonk: the weapon comes back, then shoves out butt-end across the front.
+    const bonk = this.swing();
     const snap = own ? math.clamp(rec * 6, -0.35, 1.5) * (violet ? 1.15 : 1) : 0;
     const mag = own ? this.changeMag() : undefined;
     const turn = chest.Rotation
@@ -2442,6 +2490,7 @@ export class AnimalRig {
               : I,
       )
       .mul(rz(R * (mag ? mag.tilt * 0.75 : reload * 0.6)))
+      .mul(ry(R * 0.9 * bonk).mul(rx(0.35 * bonk)))
       .mul(ry(math.pi));
     const mid = right.sh.add(left.sh).div(2);
     const reach = (right.a + right.b + left.a + left.b) / 2;
@@ -2465,7 +2514,8 @@ export class AnimalRig {
         : rifle
           ? new Vector3(R * half * HOLD_SIDE.rifle, -reach * HOLD_DROP.rifle, ahead - reach * HOLD_OUT.rifle)
           : new Vector3(R * half * HOLD_SIDE.pistol, -reach * HOLD_DROP.pistol, ahead - reach * HOLD_OUT.pistol);
-    let at = mid.add(chest.Rotation.mul(startAt)).add(chest.Rotation.mul(new Vector3(0, -swap * reach * 0.3 - (mag ? mag.tilt * reach * 0.2 + mag.knock * reach * 0.03 : 0), rec * 0.03 + snap * reach * 0.07)));
+    let at = mid.add(chest.Rotation.mul(startAt)).add(chest.Rotation.mul(new Vector3(0, -swap * reach * 0.3 - (mag ? mag.tilt * reach * 0.2 + mag.knock * reach * 0.03 : 0), rec * 0.03 + snap * reach * 0.07)))
+      .add(chest.Rotation.mul(new Vector3(-R * half * 0.5 * bonk, reach * 0.18 * math.abs(bonk), -reach * 0.5 * bonk)));
     let W = new CFrame(at).mul(turn).mul(new CFrame(held.grip.mul(-1)));
     // Pull the weapon toward any shoulder that can't reach its hold.
     // Reloading, the support hand goes to the magazine (Violet), or toward the grip.

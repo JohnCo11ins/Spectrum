@@ -1,28 +1,37 @@
 import { Players, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
-import { WEAPONS, type WeaponId } from 'shared/weapons';
+import { WEAPONS, type DamageType, type WeaponId } from 'shared/weapons';
+import { weaponStatus } from './weapons';
 import { moveStatus } from './controller';
 import { bodyHit } from './weaponfx';
 import { playerById } from 'shared/roster';
 import { playerSettings } from './settings';
 import type { CrossColor } from 'shared/settings';
+import { NEARLY_OUT } from 'shared/hits';
+import { DAMAGE_INK, SILVER } from './damagelook';
 
 /**
  * Combat feedback on screen: the crosshair, the hitmarker and floating damage numbers.
  *
  * The crosshair changes with the weapon. The Egg Launcher shows a ring around a dot (it lobs a
  * single shot); the Corn Popper shows four ticks set at its real spread, which open up while you
- * move and kick out a little with every shot. Hits flash an X over the crosshair: small and cream
- * for splash, larger and gold for a direct hit, red with a pop for a knockout. Damage pops up
- * where it landed, yolk-orange for eggs and butter-yellow for popcorn, bigger on direct hits.
+ * move and kick out a little with every shot. Hits flash an X over the crosshair (AAA audit, phase
+ * 2): faint the moment this screen sees one, then solid when the server agrees. Small for splash,
+ * larger for a direct hit, gold with a ring for the head, thick and warm when they're nearly out, red
+ * with a pop for a knockout, silver for an assist, and grey with a little shield when nothing gets
+ * through. Damage pops up where it landed: cream for pellets, orange and tilted for blasts, aqua for
+ * energy, gold with a "!" for the head.
  */
 
 const INK = Color3.fromRGB(255, 250, 240);
 const SHADOW = Color3.fromRGB(40, 30, 20);
 const GOLD = Color3.fromRGB(255, 214, 70);
 const KO_RED = Color3.fromRGB(255, 70, 50);
-const EGG_ORANGE = Color3.fromRGB(255, 170, 40);
-const POP_YELLOW = Color3.fromRGB(255, 232, 120);
+/** Nearly knocked out: hits turn warm. */
+const WARM = Color3.fromRGB(255, 140, 60);
+const SHIELD_GREY = Color3.fromRGB(170, 172, 178);
+/** In the one-total mode, a number waits this long for another hit. */
+const TOTAL_SECONDS = 1;
 
 const player = Players.LocalPlayer;
 
@@ -70,6 +79,8 @@ interface FloatNumber {
   /** Whose hit it was on, and the running total, so quick hits on one animal add up (UX audit M25). */
   victim: number;
   total: number;
+  /** It ended in a knockout: the next hit on them starts afresh. */
+  done: boolean;
 }
 
 export class CombatFeedback {
@@ -82,6 +93,11 @@ export class CombatFeedback {
   private mark = 0;
   private markScale = 1;
   private markColor = INK;
+  private markThick = 3;
+  /** Seconds left on the faint marker: this screen saw a hit the server hasn't confirmed. */
+  private seenT = 0;
+  private readonly shield: Frame;
+  private shieldT = 0;
   private kick = 0;
   private readonly numbers: FloatNumber[] = [];
   private readonly pool: FloatNumber[] = [];
@@ -91,7 +107,7 @@ export class CombatFeedback {
   private readonly fuelFill: Frame;
   private fuelShow = 0;
   private readonly size: UIScale;
-  /** A ring that bursts out on a direct hit, so it reads apart from splash (UX audit M9). */
+  /** A ring that bursts out on a hit to the head (AAA audit 2.2). */
   private readonly burst: Frame;
   private burstT = 1;
 
@@ -177,16 +193,39 @@ export class CombatFeedback {
       this.marks.push(m);
     }
 
+    // A little shield under the crosshair: a square top and a pointed foot, dark behind light.
+    this.shield = frame(root, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(0, 34), Size: UDim2.fromOffset(20, 24), BackgroundTransparency: 1, Visible: false });
+    for (const [color, w] of [[SHADOW, 20], [SHIELD_GREY, 14]] as const) {
+      const top = frame(this.shield, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(10, 8), Size: UDim2.fromOffset(w, w * 0.6), BackgroundColor3: color, ZIndex: w === 20 ? 2 : 4 });
+      round(top, 0.15);
+      frame(this.shield, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromOffset(10, 13), Size: UDim2.fromOffset(w * 0.7, w * 0.7), Rotation: 45, BackgroundColor3: color, ZIndex: w === 20 ? 2 : 4 });
+    }
+
+    weaponStatus.onSeen = () => (this.seenT = 0.3);
+    remote('Announce').OnClientEvent.Connect((kind: unknown, ...args: unknown[]) => {
+      const helpers = args[5];
+      if (kind !== 'ko' || !typeIs(helpers, 'table') || !(helpers as defined[]).includes(player.UserId)) return;
+      if (this.mark > 0) return;
+      this.show(SILVER, 0.35, 0.9, 3);
+    });
     remote('Hit').OnClientEvent.Connect(
-      (attacker: unknown, victim: unknown, damage: unknown, kind: unknown, ko: unknown, at: unknown, dtype: unknown) => {
+      (attacker: unknown, victim: unknown, damage: unknown, kind: unknown, ko: unknown, at: unknown, dtype: unknown, _weapon: unknown, crit: unknown, left: unknown) => {
         if (attacker !== player.UserId || victim === player.UserId || !typeIs(damage, 'number')) return;
         if (kind === 'heal') {
-          if (typeIs(at, 'Vector3') && damage > 0) this.float(at, damage, false, false, false, -1, true);
+          if (typeIs(at, 'Vector3') && damage > 0) this.float(at, damage, false, false, 'bullet', false, false, -1, true);
           return;
         }
+        if (kind === 'shield') {
+          this.seenT = 0;
+          this.show(SHIELD_GREY, 0.25, 0.85, 3);
+          this.shieldT = 0.6;
+          return;
+        }
+        const low = typeIs(left, 'number') && left < NEARLY_OUT;
+        const look: DamageType = dtype === 'explosive' || dtype === 'energy' ? dtype : 'bullet';
         const direct = kind === 'direct';
-        this.hit(direct, ko === true);
-        if (typeIs(at, 'Vector3') && damage > 0) this.float(at, damage, direct, ko === true, dtype === 'explosive', typeIs(victim, 'number') ? victim : -1);
+        this.hit(direct, ko === true, crit === true, low);
+        if (typeIs(at, 'Vector3') && damage > 0) this.float(at, damage, direct, ko === true, look, crit === true, low, typeIs(victim, 'number') ? victim : -1);
         // Every direct hit shows on the body: feathers or hair, and popcorn for bullets (plan 2.05).
         if (typeIs(at, 'Vector3') && direct)
           bodyHit(at, typeIs(victim, 'number') ? playerById(victim)?.Character?.GetAttribute('Animal') : undefined, dtype === 'bullet');
@@ -195,25 +234,42 @@ export class CombatFeedback {
   }
 
   /** Flash the hitmarker. */
-  private hit(direct: boolean, ko: boolean): void {
-    this.mark = ko ? 0.45 : 0.22;
-    this.markScale = ko ? 1.7 : direct ? 1.25 : 0.85;
-    this.markColor = ko ? KO_RED : direct ? GOLD : INK;
-    if (direct && !ko) this.burstT = 0;
+  private hit(direct: boolean, ko: boolean, crit: boolean, low: boolean): void {
+    this.seenT = 0;
+    // A spray's next pellet doesn't wipe a knockout or a head hit off the screen at once.
+    if (!ko && this.mark > 0.12 && (this.markColor === KO_RED || (this.markColor === GOLD && !crit))) return;
+    if (ko) this.show(KO_RED, 0.45, 1.7, 4);
+    else if (crit) this.show(GOLD, 0.3, 1.5, 4);
+    else this.show(low ? WARM : INK, 0.22, direct ? 1.15 : 0.85, low ? 5 : 3);
+    if (crit && !ko) this.burstT = 0;
+  }
+
+  private show(color: Color3, seconds: number, scale: number, thick: number): void {
+    this.markColor = color;
+    this.mark = seconds;
+    this.markScale = scale;
+    this.markThick = thick;
   }
 
   /** A damage number popping up where the hit landed. */
-  private float(at: Vector3, damage: number, direct: boolean, ko: boolean, egg: boolean, victim: number, heal = false): void {
+  private float(at: Vector3, damage: number, direct: boolean, ko: boolean, look: DamageType, crit: boolean, low: boolean, victim: number, heal = false): void {
     // Settings can turn them off (launch phase 4, item 75); the hitmarker and its sound stay.
-    if (!playerSettings().damageNumbers) return;
+    const s = playerSettings();
+    if (!s.damageNumbers) return;
+    const total = s.runningTotal && !heal && victim >= 0;
     // Another hit on the same animal while its number is still fresh: add to it (UX audit M25).
-    const fresh = !heal && victim >= 0 ? this.numbers.find((x) => x.victim === victim && x.t < 0.45) : undefined;
+    const fresh = !heal && victim >= 0 ? this.numbers.find((x) => x.victim === victim && !x.done && x.t < (total ? TOTAL_SECONDS : 0.45)) : undefined;
     if (fresh) {
       fresh.total += damage;
-      fresh.text.Text = ko ? `${fresh.total}  KO!` : `${fresh.total}`;
+      fresh.text.Text = ko ? `${fresh.total}  KO!` : crit ? `${fresh.total}!` : `${fresh.total}`;
       if (ko) fresh.text.TextColor3 = KO_RED;
+      else if (crit) fresh.text.TextColor3 = GOLD;
+      else if (low || total) fresh.text.TextColor3 = low ? WARM : DAMAGE_INK[look];
+      fresh.done = ko;
       fresh.t = 0;
-      fresh.life = ko ? 1.3 : 0.9;
+      fresh.life = ko ? 1.3 : total ? TOTAL_SECONDS * 1.5 : 0.9;
+      // One total stays with them as they move.
+      if (total) fresh.base = at.add(new Vector3(0, 2, 0));
       fresh.scale = math.min(1.5, fresh.scale + 0.08);
       return;
     }
@@ -229,17 +285,20 @@ export class CombatFeedback {
       text.TextStrokeTransparency = 0;
       text.ZIndex = 5;
       text.Parent = this.layer;
-      n = { text, t: 0, life: 0.9, rise: 0, drift: 0, base: at, scale: 1, victim: -1, total: 0 };
+      n = { text, t: 0, life: 0.9, rise: 0, drift: 0, base: at, scale: 1, victim: -1, total: 0, done: false };
     }
+    n.done = ko;
     n.victim = heal ? -1 : victim;
     n.total = damage;
-    n.text.Text = heal ? `+${damage}` : ko ? `${damage}  KO!` : `${damage}`;
-    n.text.TextColor3 = heal ? Color3.fromRGB(120, 230, 110) : ko ? KO_RED : egg ? EGG_ORANGE : POP_YELLOW;
-    n.scale = ko ? 1.3 : direct ? 1.1 : 0.8;
+    n.text.Text = heal ? `+${damage}` : ko ? `${damage}  KO!` : crit ? `${damage}!` : `${damage}`;
+    n.text.TextColor3 = heal ? Color3.fromRGB(120, 230, 110) : ko ? KO_RED : crit ? GOLD : low ? WARM : DAMAGE_INK[look];
+    // Blasts land tilted, so they read apart without the colour.
+    n.text.Rotation = look === 'explosive' && !heal ? (math.random() < 0.5 ? -10 : 10) : 0;
+    n.scale = ko ? 1.3 : crit ? 1.45 : direct ? 1.1 : 0.8;
     n.t = 0;
-    n.life = ko ? 1.3 : 0.9;
-    n.rise = 3 + math.random() * 1.5;
-    n.drift = (math.random() - 0.5) * 2.5;
+    n.life = ko ? 1.3 : total ? TOTAL_SECONDS * 1.5 : 0.9;
+    n.rise = total ? 0.6 : 3 + math.random() * 1.5;
+    n.drift = total ? 0 : (math.random() - 0.5) * 2.5;
     n.base = at.add(new Vector3(0, 2, 0));
     n.text.Visible = false;
     this.numbers.push(n);
@@ -305,20 +364,29 @@ export class CombatFeedback {
 
     // Hitmarker: grows out a touch and fades.
     this.mark = math.max(0, this.mark - dt);
-    const on = this.mark > 0;
-    const f = on ? this.mark / 0.22 : 0;
-    const d = (8 + (1 - math.min(f, 1)) * 5) * this.markScale;
+    this.seenT = math.max(0, this.seenT - dt);
+    const sure = this.mark > 0;
+    const on = sure || this.seenT > 0;
+    const f = sure ? this.mark / 0.22 : 0;
+    // Only seen here so far: small, thin and see-through, and gone by itself if the server disagrees.
+    const scale = sure ? this.markScale : 0.8;
+    const thick = sure ? this.markThick : 2;
+    const clear = sure ? math.clamp(1 - f * 1.4, 0, 1) : 1 - 0.45 * math.min(1, this.seenT / 0.2);
+    const d = (8 + (sure ? 1 - math.min(f, 1) : 0) * 5) * scale;
+    this.shieldT = math.max(0, this.shieldT - dt);
+    this.shield.Visible = this.shieldT > 0;
     const mo = [new Vector2(0, -d), new Vector2(d, 0), new Vector2(0, d), new Vector2(-d, 0)];
     this.marks.forEach((m, i) => {
       m.Visible = on;
       m.Position = UDim2.fromOffset(mo[i].X, mo[i].Y);
-      m.BackgroundColor3 = this.markColor;
-      m.BackgroundTransparency = on ? math.clamp(1 - f * 1.4, 0, 1) : 1;
+      m.BackgroundColor3 = sure ? this.markColor : INK;
+      m.BackgroundTransparency = on ? clear : 1;
+      (m.FindFirstChildOfClass('UIStroke') as UIStroke).Transparency = on ? clear : 1;
       const vertical = i % 2 === 0;
-      const long = math.floor(10 * this.markScale);
-      m.Size = vertical ? new UDim2(0, 3, 0, long) : new UDim2(0, long, 0, 3);
+      const long = math.floor(10 * scale);
+      m.Size = vertical ? new UDim2(0, thick, 0, long) : new UDim2(0, long, 0, thick);
     });
-    this.dot.BackgroundColor3 = on ? this.markColor : ink;
+    this.dot.BackgroundColor3 = sure ? this.markColor : ink;
 
     // Damage numbers: pop in large, settle, rise and fade.
     for (let i = this.numbers.size() - 1; i >= 0; i--) {

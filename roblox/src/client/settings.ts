@@ -27,6 +27,7 @@ import {
   UI_SIZE_SCALE,
   AIM_ASSISTS,
   STICK_CURVES,
+  HOLD_FIRES,
   CROSS_COLORS,
   CROSS_SHAPES,
   CROSS_SIZE_RANGE,
@@ -109,6 +110,7 @@ function howToPlay(parent: Instance): void {
       { name: 'SLIDE', line: 'Hold SLIDE while running. Fast downhill.', picture: icon('slide') },
       { name: 'SWITCH WEAPON', line: 'Tap SWAP.', picture: icon('swap') },
       { name: 'RELOAD', line: 'Tap RELOAD.', picture: icon('reload') },
+      { name: 'BONK', line: 'Tap BONK to hit someone right in front of you.', picture: icon('star') },
       { name: 'YOUR HERO', line: 'Tap HERO to change hero or weapons.', picture: icon('hero') },
       { name: 'PING', line: 'Tap TALK, then PING, to mark a spot for your team.', picture: icon('eye') },
     ]);
@@ -120,7 +122,9 @@ function howToPlay(parent: Instance): void {
       { name: 'FLY', line: `Jump, then hold ${k.jet} in the air for the jetpack.`, picture: icon('jet') },
       { name: 'SLIDE', line: `${k.slide} slides, fast downhill.`, picture: icon('slide') },
       { name: 'SWITCH WEAPON', line: pad ? `${k.cycle} swaps your two weapons.` : `1 and 2, or ${k.cycle}.`, picture: icon('swap') },
-      { name: 'RELOAD', line: `${k.reload} reloads.`, picture: icon('reload') },
+      { name: 'RELOAD', line: `${k.reload} reloads. Firing calls it off.`, picture: icon('reload') },
+      { name: 'BONK', line: `${k.melee} hits someone right in front of you.`, picture: icon('star') },
+      { name: 'HEAD HITS', line: 'The railgun, chili and sunflower do half as much again on the head.', picture: icon('crosshair') },
       pad
         ? { name: 'YOUR HERO', line: `${k.hero} changes hero or weapons.`, picture: icon('hero') }
         : { name: 'MOUSE POINTER', line: `Hold ${k.cursor} to use the menus mid-match.`, picture: cap(k.cursor) },
@@ -279,8 +283,8 @@ const FEEDS: KillFeed[] = ['all', 'team', 'mine', 'off'];
 
 /** What each page's RESET puts back (UX audit C9). Keys have their own reset. */
 const PAGE_FIELDS: Record<string, (keyof PlayerSettings)[]> = {
-  Controls: ['sensitivity', 'invertY', 'fov', 'aimSensitivity', 'jetToggle', 'aimToggle', 'slideToggle', 'vibration', 'autoFire', 'gyroAim', 'gyroInvert', 'aimAssist', 'deadzone', 'stickCurve'],
-  Gameplay: ['damageNumbers', 'killFeed', 'crossColor', 'crossShape', 'crossSize'],
+  Controls: ['sensitivity', 'invertY', 'fov', 'aimSensitivity', 'jetToggle', 'aimToggle', 'slideToggle', 'vibration', 'autoFire', 'holdFire', 'gyroAim', 'gyroInvert', 'aimAssist', 'deadzone', 'stickCurve'],
+  Gameplay: ['damageNumbers', 'runningTotal', 'killFeed', 'crossColor', 'crossShape', 'crossSize'],
   Graphics: ['quality', 'effects', 'motion', 'showStats'],
   Sound: ['effectsVolume', 'interfaceVolume', 'ambienceVolume', 'musicVolume', 'alertVolume'],
   Accessibility: ['colorblind', 'uiSize', 'calmMenus', 'captions', 'motion'],
@@ -438,6 +442,7 @@ export function startSettings(): void {
       // Toggles for every held action, for players who can't hold a button (UX audit C6).
       { name: 'Aim', info: 'Hold to aim, or press once to start and stop.', value: () => (current.aimToggle ? 'Press to toggle' : 'Hold'), step: () => set({ aimToggle: !current.aimToggle }) },
       { name: 'Slide', info: 'Hold to slide, or press once to start and stop.', value: () => (current.slideToggle ? 'Press to toggle' : 'Hold'), step: () => set({ slideToggle: !current.slideToggle }) },
+      { name: 'Hold to keep firing', info: 'Single-shot weapons fire again while you hold.', value: () => (current.holdFire === 'auto' ? 'On touch only' : current.holdFire === 'on' ? 'On' : 'Off'), step: (d) => set({ holdFire: cycle(HOLD_FIRES, current.holdFire, d) }) },
       { name: 'Vibration', info: 'Controller and phone buzz on hits and knockouts.', value: () => (current.vibration ? 'On' : 'Off'), step: () => set({ vibration: !current.vibration }), on: () => current.vibration },
       // Controllers (UX audit C2, C3).
       { name: 'Controller aim assist', info: 'How much the aim slows and pulls on an enemy.', value: () => NAMES[current.aimAssist] ?? 'Normal', step: (d) => set({ aimAssist: cycle(AIM_ASSISTS, current.aimAssist, d) }) },
@@ -454,6 +459,7 @@ export function startSettings(): void {
     ],
     Gameplay: [
       { name: 'Damage numbers', info: 'Numbers float up from whoever you hit.', value: () => (current.damageNumbers ? 'On' : 'Off'), step: () => set({ damageNumbers: !current.damageNumbers }), on: () => current.damageNumbers },
+      { name: 'One growing total', info: 'Hits on the same enemy add up in one number.', value: () => (current.runningTotal ? 'On' : 'Off'), step: () => set({ runningTotal: !current.runningTotal }), on: () => current.runningTotal },
       { name: 'Knockouts in the feed', info: 'Which knockouts show at the top right, or none.', value: () => FEED_NAMES[current.killFeed], step: (d) => set({ killFeed: cycle(FEEDS, current.killFeed, d) }) },
       // So it shows on bright farm scenes (UX audit C8).
       { name: 'Crosshair colour', info: 'Pick one that stands out for you.', value: () => NAMES[current.crossColor], step: (d) => set({ crossColor: cycle(CROSS_COLORS, current.crossColor, d) }) },

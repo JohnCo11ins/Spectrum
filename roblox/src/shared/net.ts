@@ -14,7 +14,9 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Projectile(shooter: number, weapon: WeaponId, origin: Vector3, direction: Vector3, target: number)
  *   Tracer(shooter: number, weapon: WeaponId, origin: Vector3, stops: Vector3[])  (hitscan lines)
  *   Explosion(position: Vector3, weapon: WeaponId)
- *   Hit(attacker: number, victim: number, damage: number)      (attacker and victim only)
+ *   Hit(attacker, victim, damage, kind: direct | splash | heal | shield, knockedOut, where, damageType, weapon id,
+ *       headHit: boolean, health left as a share)      (attacker and victim only)
+ *   Melee(direction: Vector3) (from a client: a close-range bonk)
  *   Knockback(velocity: Vector3)                              (to the animal knocked back)
  *   Feed(text: string)                                        (kill feed and match news)
  *   Ammo(weapon: WeaponId, inMag: number, reloading: boolean) (to the shooter)
@@ -82,6 +84,7 @@ export const REMOTES = [
   'ServerClosing',
   'Slowed',
   'Scope',
+  'Melee',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

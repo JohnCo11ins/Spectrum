@@ -278,15 +278,38 @@ function pollenStreak(character: Model): void {
 
 // ---------------------------------------------------------------- hits on animals
 
+/** A hit on the head (AAA audit 2.2): a small gold burst. */
+const critPool = new Pool(
+  (at) =>
+    kit(at, [
+      [{ texture: TEX.glint, color: new ColorSequence(Color3.fromRGB(255, 245, 190), Color3.fromRGB(255, 200, 50)), size: grow(1.5, 0),
+        transparency: fade(0, 1), lifetime: [0.22, 0.38], speed: [9, 17], spread: 180, drag: 3, light: 1, zoff: 1, spin: [-200, 200] }, 9],
+      [{ texture: TEX.ring, color: Color3.fromRGB(255, 220, 90), size: grow(0.6, 4), transparency: fade(0.1, 1), lifetime: [0.2, 0.2], light: 0.8, zoff: 1 }, 1],
+    ]),
+  6,
+);
+
+/** Energy landing (2.13): quick aqua sparks, against the popcorn of a pellet and the burst of a blast. */
+const zapPool = new Pool(
+  (at) =>
+    kit(at, [
+      [{ texture: TEX.sparks, color: new ColorSequence(Color3.fromRGB(220, 255, 255), Color3.fromRGB(70, 200, 230)), size: grow(0.35, 0.1),
+        transparency: fade(0, 1), lifetime: [0.15, 0.3], speed: [12, 22], spread: 180, drag: 4, light: 1, zoff: 0.6, orient: STREAK, squash: 1.5 }, 6],
+    ]),
+  8,
+);
+
 /**
  * What a hit by `weapon` does to the animal (plan 3.29, 3.34, 3.37): a chili leaves a little flame,
  * the Bee Zapper a pollen streak behind the throw, the Patch Can sparkles on a teammate it heals
  * and steam off an enemy it stings.
  */
-export function hitFx(victim: unknown, kind: unknown, at: unknown, weapon: unknown): void {
+export function hitFx(victim: unknown, kind: unknown, at: unknown, weapon: unknown, dtype?: unknown, crit = false): void {
   if (!typeIs(at, 'Vector3')) return;
   const k = detail(at, 2);
   const char = typeIs(victim, 'number') ? playerById(victim)?.Character : undefined;
+  if (crit) critPool.fire(new CFrame(at), 1, undefined, k);
+  else if (dtype === 'energy' && kind === 'direct') zapPool.fire(new CFrame(at), 1, undefined, k);
   if (kind === 'heal') healPool.fire(new CFrame(at), 1, undefined, k);
   else if (weapon === 'PatchCan') steamPool.fire(new CFrame(at), 1, undefined, k);
   else if (weapon === 'ChiliSizzler' && kind === 'direct') flamePool.fire(new CFrame(at), 1, undefined, k);
