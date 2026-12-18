@@ -13,7 +13,7 @@ import { WEAPONS } from 'shared/weapons';
 import { aimZoom } from './aimarc';
 import { moveStatus } from './controller';
 import { pickerStatus } from './pickerStage';
-import { playerSettings } from './settings';
+import { noteSettings, playerSettings } from './settings';
 import { weaponStatus } from './weapons';
 import { freezeFrame, impulses, shake } from './camshake';
 import { inputGate, keyLabel, onAction } from './binds';
@@ -159,7 +159,10 @@ export function startCamera(): void {
   let applied = false;
   let lookBefore: Vector3 | undefined;
   let fov = playerSettings().fov;
-  let shoulder = 1;
+  // Automatic swapping (AAA audit 3.12): swapped over for now, and how long the player's own side has been clear.
+  let swapped = false;
+  let clearT = 0;
+  let wallCheck = 0;
   let shoulderX = SHOULDER_X;
   let smoothDist = -1;
   let smoothRoot: Vector3 | undefined;
@@ -174,6 +177,10 @@ export function startCamera(): void {
   let frozen: CFrame | undefined;
   let knockouts = (player.GetAttribute('Knockouts') as number | undefined) ?? 0;
   let dropView = 0;
+  // The drop view is for the first fall of a life, and over as soon as you look about (AAA audit 3.16).
+  let dropFor: Model | undefined;
+  let dropState: 'ready' | 'on' | 'done' = 'ready';
+  let lookedBy = 0;
   let walkY: number | undefined;
   let gyroLast: CFrame | undefined;
   const climb = newClimb();
@@ -196,7 +203,11 @@ export function startCamera(): void {
     toast(def.displayName.upper(), line);
   });
 
-  onAction('shoulder', () => (shoulder = -shoulder));
+  // Kept between visits (AAA audit 3.11). Pressed while the camera has swapped by itself, it keeps that side.
+  onAction('shoulder', () => {
+    if (swapped) swapped = false;
+    noteSettings({ shoulder: playerSettings().shoulder === 'right' ? 'left' : 'right' });
+  });
 
   // Weight on knockouts: a few frames held still and a small punch in.
   player.GetAttributeChangedSignal('Knockouts').Connect(() => {
@@ -271,6 +282,7 @@ export function startCamera(): void {
         dy *= look * k;
         dp *= look * k;
       }
+      if (dropState === 'on') lookedBy += math.abs(dy) + math.abs(dp);
       let yaw = y0 + dy;
       let pitch = p0 + dp;
       if (pad) {
@@ -318,6 +330,25 @@ export function startCamera(): void {
 
     // Shoulder: eased across when swapped.
     if (!first) {
+      const own = settings.shoulder === 'left' ? -1 : 1;
+      if (!settings.autoShoulder) swapped = false;
+      else if (os.clock() >= wallCheck) {
+        wallCheck = os.clock() + 0.1;
+        const params = new RaycastParams();
+        params.FilterType = Enum.RaycastFilterType.Exclude;
+        params.FilterDescendantsInstances = [character!, cam];
+        params.RespectCanCollide = true;
+        const head = root.Position.add(new Vector3(0, 1.5, 0));
+        const right = new Vector3(base.RightVector.X, 0, base.RightVector.Z);
+        const open = (side: number) => Workspace.Raycast(head, right.mul(side * (SHOULDER_X + 1.6)), params) === undefined;
+        if (open(own)) clearT += 0.1;
+        else {
+          clearT = 0;
+          if (open(-own)) swapped = true;
+        }
+        if (clearT >= 1) swapped = false;
+      }
+      const shoulder = swapped ? -own : own;
       shoulderX += (SHOULDER_X * shoulder - shoulderX) * math.min(1, dt * 10);
       hum.CameraOffset = new Vector3(shoulderX, hum.CameraOffset.Y, hum.CameraOffset.Z);
     }
@@ -381,15 +412,23 @@ export function startCamera(): void {
     // Battle royale drop (8.16): high above the farm, pull the camera up and back for a map view.
     const survival = state.GetAttribute('mode') === 'battle_royale' || state.GetAttribute('mode') === 'royale_teams';
     let wantDrop = 0;
-    if (survival && !first && v.Y < -5) {
+    if (character !== dropFor) {
+      dropFor = character;
+      dropState = 'ready';
+      lookedBy = 0;
+    }
+    if (dropState === 'on' && (lookedBy > math.rad(4) || moveStatus.thrusting || hum.FloorMaterial !== Enum.Material.Air)) dropState = 'done';
+    if (survival && !first && v.Y < -5 && dropState !== 'done') {
       const params = new RaycastParams();
       params.FilterType = Enum.RaycastFilterType.Exclude;
       params.FilterDescendantsInstances = [character!];
       const below = Workspace.Raycast(root.Position, new Vector3(0, -400, 0), params);
       const h = below ? root.Position.Y - below.Position.Y : 400;
       wantDrop = math.clamp((h - 50) / 80, 0, 1);
+      if (wantDrop > 0) dropState = 'on';
     }
-    dropView += (wantDrop - dropView) * math.min(1, dt * 2);
+    // Eased up gently; handed back a good deal quicker.
+    dropView += (wantDrop - dropView) * math.min(1, dt * (dropState === 'done' ? 6 : 2));
     if (dropView > 0.01) {
       const flat = new Vector3(rot.LookVector.X, 0, rot.LookVector.Z);
       const back = flat.Magnitude > 1e-3 ? flat.Unit : new Vector3(0, 0, -1);

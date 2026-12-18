@@ -1,4 +1,5 @@
 import type { FallStyle } from './hits';
+import { CROUCH_DROP } from './moves';
 import type { AnimalId } from './animals';
 import { CLIP_BONES, CLIP_DIGITS, CLIP_RATE, CLIPS, GAITS, type ClipId } from './clips';
 import { armAt, DEFAULT_LEGS, EMOTE_FACE, EMOTES, FLINT_HAND, foreAt, PEOPLE_ONLY, POSES, type LegShape, type MoveFrame } from './emotes';
@@ -27,6 +28,8 @@ export const enum Move {
   Jet = 1,
   Slide = 2,
   Air = 3,
+  /** Low and still, or creeping (AAA audit 3.7). */
+  Crouch = 4,
 }
 
 /** What the rig needs to know each frame. */
@@ -632,6 +635,7 @@ export class AnimalRig {
   private breath = 0;
   private puff = 0;
   private crouch = 0;
+  private wCrouch = 0;
 
   // Blends between whole-body states, each 0..1.
   private wJet = 0;
@@ -1036,7 +1040,10 @@ export class AnimalRig {
     const v = input.velocity;
     const flat = new Vector3(v.X, 0, v.Z);
     const speed = flat.Magnitude;
-    let move = input.move;
+    // Crouching is standing or walking with the legs folded. Not for the first-person arms: the camera drops instead.
+    const low = input.move === Move.Crouch;
+    let move = low ? Move.Walk : input.move;
+    this.wCrouch = approach(this.wCrouch, low && !input.dead && !this.viewmodel ? 1 : 0, 12, dt);
     // Off the ground counts as in the air only after a moment, or when clearly jumping or
     // falling: running over bumps and down steps used to flick the legs into the air pose.
     this.airT = input.grounded ? 0 : this.airT + dt;
@@ -1208,6 +1215,10 @@ export class AnimalRig {
       // Flat out with nobody to shoot at, she puts her head down and sprints.
       const flatOut = moving && input.grounded && speed > s.runSpeed * 0.9 && -dir.Z > 0.85 && this.sinceFire > 2.5 && this.reloadT <= 0 && this.hurt < 0.1;
       this.sprint = approach(this.sprint, flatOut ? 1 : 0, flatOut ? 1.8 : this.sinceFire < 0.3 ? 14 : 5, dt);
+    } else if (!s.human && !this.viewmodel) {
+      // The animals lean into it too, once they're past their usual run (AAA audit 3.18).
+      const flatOut = moving && input.grounded && speed > s.runSpeed * 1.06;
+      this.sprint = approach(this.sprint, flatOut ? 1 : 0, flatOut ? 3 : 8, dt);
     }
     // Turning on the spot shuffles the feet a step or two instead of spinning on them.
     const shuffle =
@@ -1236,7 +1247,7 @@ export class AnimalRig {
     const g = this.gait * wWalk;
     // Slow movement crouches a little (a sneak).
     this.crouch = approach(this.crouch, moving && !placed && speed < s.runSpeed * 0.45 ? 1 : 0, 5, dt);
-    const crouchDrop = this.crouch * 0.25 * wWalk;
+    const crouchDrop = math.max(this.crouch * 0.25, this.wCrouch * math.min(CROUCH_DROP[this.animal], this.legLength * 0.6)) * wWalk;
     // The hips ride as low as the standing leg's swing needs, so that foot stays on the ground
     // through the stride (a straight leg at an angle reaches less far down), plus each animal's
     // own bounce on top.

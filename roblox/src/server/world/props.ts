@@ -1,3 +1,4 @@
+import { planCourse } from 'shared/course';
 import { CollectionService, Workspace } from '@rbxts/services';
 import { breathe } from './breathe';
 import { contactShadow } from './ground';
@@ -270,6 +271,10 @@ export function buildProps(plan: FarmPlan): Folder {
   }
   pastures.Parent = folder;
   folder.SetAttribute('FarmName', plan.name);
+  // The farm run's hoops (AAA audit 3.20), for each player's own screen to draw. The count goes last: it says they're all there.
+  const hoops = planCourse(plan);
+  hoops.forEach((h, i) => folder.SetAttribute(`Hoop${i + 1}`, new CFrame(h.x, h.y, h.z).mul(CFrame.Angles(0, h.yaw, 0))));
+  folder.SetAttribute('Hoops', hoops.size());
   return folder;
 }
 

@@ -440,6 +440,7 @@ function tryFire(fresh = false): boolean {
   fireRemote.FireServer(id, aim.origin, aim.dir);
   shake(SHAKE.ownShot * math.clamp(def.kick, 0.3, 2.6));
   impulses.climb += def.climb ?? 0;
+  impulses.firedAt = os.clock();
   for (let i = 0; i < shots; i++) {
     if (i === 0) {
       shootLocal(def);

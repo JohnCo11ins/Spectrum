@@ -57,8 +57,8 @@ export class LagComp {
       alive.set(ai, true);
       let g = this.ghosts.get(ai);
       if (g && g.box.Size !== box.Size) {
-        this.drop(g);
-        g = undefined;
+        // Crouching: the same animal, a different height. Its history stays, so ducking can't shake off a shot.
+        g.box.Size = box.Size;
       }
       if (!g) {
         const part = new Instance('Part');

@@ -1,6 +1,7 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { GRAVITY } from 'shared/movement';
 import { WEAPONS, type WeaponDef } from 'shared/weapons';
+import { DEFAULT_SETTINGS } from 'shared/settings';
 import { pickerStatus } from './pickerStage';
 import { aimRay, weaponStatus } from './weapons';
 import { playerSettings } from './settings';
@@ -14,10 +15,9 @@ import { SCOPE_FOV, scopeStatus, touchAim } from './scopeState';
 
 const DOTS = 28;
 const STEP = 0.06; // seconds of flight between dots
-const ZOOM_FOV = 56;
 
 /** The aiming zoom: how far in (0..1) and to what field of view. */
-export const aimZoom = { amount: 0, fov: ZOOM_FOV };
+export const aimZoom = { amount: 0, fov: DEFAULT_SETTINGS.aimFov };
 
 const player = Players.LocalPlayer;
 
@@ -109,7 +109,7 @@ export function startAimArc(): void {
       zoom = math.clamp(zoom + (aiming ? dt : -dt) * 6, 0, 1);
       aimZoom.amount = zoom * zoom * (3 - 2 * zoom);
       // The railgun's scope (scope.ts) takes it deeper once the lens is up.
-      aimZoom.fov = weaponStatus.current === 'PeaRailgun' ? 34 + (SCOPE_FOV - 34) * scopeStatus.lens : ZOOM_FOV;
+      aimZoom.fov = weaponStatus.current === 'PeaRailgun' ? 34 + (SCOPE_FOV - 34) * scopeStatus.lens : playerSettings().aimFov;
     }
     scopeStatus.wanted = aiming && weaponStatus.current === 'PeaRailgun';
 

@@ -3,6 +3,8 @@ import { moveStatus } from './controller';
 import { fxScale } from './fxbudget';
 import { pickerStatus } from './pickerStage';
 import { matchState } from 'shared/net';
+import { motionScale } from 'shared/settings';
+import { playerSettings } from './settings';
 
 /**
  * Effects drawn on the screen itself (plan 4.07, 4.21, 4.22):
@@ -156,8 +158,9 @@ export function startScreenFx(): void {
       e.BackgroundTransparency = 1 - strength;
     }
 
-    // Wind streaks above about 70 studs/s.
-    const fast = math.clamp((moveStatus.speed - 70) / 70, 0, 1) * (fxScale() >= 0.5 ? 1 : 0);
+    // Wind streaks: faint from about 45 studs/s, full by 120 (AAA audit 3.14), and as much of them as
+    // the player's motion setting keeps.
+    const fast = math.clamp((moveStatus.speed - 45) / 75, 0, 1) ** 1.3 * (fxScale() >= 0.5 ? 1 : 0) * motionScale(playerSettings().motion);
     const size = gui.AbsoluteSize;
     for (const s of streaks) {
       s.f.Visible = fast > 0;

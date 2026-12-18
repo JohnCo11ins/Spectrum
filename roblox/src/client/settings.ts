@@ -1,6 +1,8 @@
 import { GuiService, Players, UserInputService } from '@rbxts/services';
 import { TEAM_COLORS, matchState, remote } from 'shared/net';
 import {
+  AIM_FOV_RANGE,
+  splitJet,
   GYRO_INVERTS,
   BIND_ACTIONS,
   BIND_NAMES,
@@ -107,7 +109,7 @@ function howToPlay(parent: Instance): void {
       { name: 'MOVE', line: 'Drag on the left of the screen to run. Drag on the right to look.', picture: icon('hero') },
       { name: 'SHOOT', line: 'Hold FIRE.', picture: icon('crosshair') },
       { name: 'FLY', line: 'Tap JET to jump, then hold it in the air for the jetpack.', picture: icon('jet') },
-      { name: 'SLIDE', line: 'Hold SLIDE while running. Fast downhill.', picture: icon('slide') },
+      { name: 'SLIDE', line: 'Hold SLIDE while running. Stand still and it crouches.', picture: icon('slide') },
       { name: 'SWITCH WEAPON', line: 'Tap SWAP.', picture: icon('swap') },
       { name: 'RELOAD', line: 'Tap RELOAD.', picture: icon('reload') },
       { name: 'BONK', line: 'Tap BONK to hit someone right in front of you.', picture: icon('star') },
@@ -120,7 +122,7 @@ function howToPlay(parent: Instance): void {
       { name: 'MOVE', line: pad ? `Left stick to run, ${k.jet} to jump.` : 'W A S D to run, Space to jump.', picture: cap(pad ? 'L' : 'WASD') },
       { name: 'SHOOT', line: pad ? 'Right trigger fires, left trigger aims.' : 'Click to fire, right click to aim.', picture: icon('crosshair') },
       { name: 'FLY', line: `Jump, then hold ${k.jet} in the air for the jetpack.`, picture: icon('jet') },
-      { name: 'SLIDE', line: `${k.slide} slides, fast downhill.`, picture: icon('slide') },
+      { name: 'SLIDE', line: `${k.slide} slides while you run, and crouches when still.`, picture: icon('slide') },
       { name: 'SWITCH WEAPON', line: pad ? `${k.cycle} swaps your two weapons.` : `1 and 2, or ${k.cycle}.`, picture: icon('swap') },
       { name: 'RELOAD', line: `${k.reload} reloads. Firing calls it off.`, picture: icon('reload') },
       { name: 'BONK', line: `${k.melee} hits someone right in front of you.`, picture: icon('star') },
@@ -131,6 +133,15 @@ function howToPlay(parent: Instance): void {
       { name: 'PING', line: `${k.ping} marks a spot for your team.`, picture: cap(k.ping) },
     ]);
   }
+  head('MOVING FASTER');
+  cards([
+    { name: 'SLIDE, THEN JUMP', line: 'Jumping out of a slide keeps its speed, and a bit more.', picture: icon('slide') },
+    { name: 'SLIDE AS YOU LAND', line: 'Press slide just before you touch down to turn the fall into speed.', picture: icon('slide') },
+    { name: 'CLIMB', line: 'Run or fly at a fence, bale or porch and you pull yourself up.', picture: icon('hero') },
+    { name: 'SPRINT', line: 'Run three seconds without firing and you speed up.', picture: icon('hero') },
+    { name: 'JET BURST', line: 'While flying, move and press slide for a quick dash. It costs fuel.', picture: icon('jet') },
+    { name: 'THE FARM RUN', line: 'A row of gold hoops at the edge of the farm. Beat your best time.', picture: icon('star') },
+  ]);
   head('STAYING UP');
   cards([
     { name: 'THE JETPACK', line: 'Refills on the ground. Run it dry and it overheats until half full.', picture: (f) => glyphIcon('fuel', 56, f) },
@@ -159,6 +170,15 @@ export const touchEditor = { open: () => {} };
 /** Change some settings from elsewhere (the touch layout editor): applied at once and saved. */
 export function changeSettings(patch: Partial<PlayerSettings>): void {
   apply(cleanSettings({ ...current, ...patch }), true);
+}
+
+/**
+ * Remember something small that nothing on screen needs told about (a shoulder, a best time):
+ * saved, without redrawing the HUD and menus mid-fight.
+ */
+export function noteSettings(patch: Partial<PlayerSettings>): void {
+  current = cleanSettings({ ...current, ...patch });
+  remote('Settings').FireServer(current);
 }
 
 /** Called now and whenever the settings change. */
@@ -283,7 +303,7 @@ const FEEDS: KillFeed[] = ['all', 'team', 'mine', 'off'];
 
 /** What each page's RESET puts back (UX audit C9). Keys have their own reset. */
 const PAGE_FIELDS: Record<string, (keyof PlayerSettings)[]> = {
-  Controls: ['sensitivity', 'invertY', 'fov', 'aimSensitivity', 'jetToggle', 'aimToggle', 'slideToggle', 'vibration', 'autoFire', 'holdFire', 'gyroAim', 'gyroInvert', 'aimAssist', 'deadzone', 'stickCurve'],
+  Controls: ['sensitivity', 'invertY', 'fov', 'aimSensitivity', 'jetToggle', 'aimToggle', 'slideToggle', 'vibration', 'autoFire', 'holdFire', 'gyroAim', 'gyroInvert', 'aimAssist', 'deadzone', 'stickCurve', 'aimFov', 'autoShoulder'],
   Gameplay: ['damageNumbers', 'runningTotal', 'killFeed', 'crossColor', 'crossShape', 'crossSize'],
   Graphics: ['quality', 'effects', 'motion', 'showStats'],
   Sound: ['effectsVolume', 'interfaceVolume', 'ambienceVolume', 'musicVolume', 'alertVolume'],
@@ -438,6 +458,10 @@ export function startSettings(): void {
         range: { min: FOV_RANGE[0], max: FOV_RANGE[1], step: 5, get: () => current.fov, set: (v) => set({ fov: v }) } },
       { name: 'Aiming look speed', info: 'How fast you turn while aiming.', value: () => `${math.floor(current.aimSensitivity * 100 + 0.5)}%`, step: () => {},
         range: { min: AIM_SENSITIVITY_RANGE[0], max: AIM_SENSITIVITY_RANGE[1], step: 0.1, get: () => current.aimSensitivity, set: (v) => set({ aimSensitivity: v }) } },
+      { name: 'Aiming field of view', info: 'Lower zooms in more. The railgun scope keeps its own.', value: () => `${current.aimFov}°`, step: () => {},
+        range: { min: AIM_FOV_RANGE[0], max: AIM_FOV_RANGE[1], step: 1, get: () => current.aimFov, set: (v) => set({ aimFov: v }) } },
+      { name: 'Camera swaps shoulder by itself', info: 'Beside a wall it looks round the open side.', value: () => (current.autoShoulder ? 'On' : 'Off'), step: () => set({ autoShoulder: !current.autoShoulder }), on: () => current.autoShoulder },
+      { name: 'Jetpack key', info: 'On the jump key, or on a key of its own.', value: () => (current.keys.jet === DEFAULT_KEYS.jet ? 'Same as jump' : `Its own: ${current.keys.jet}`), step: () => { set({ keys: splitJet(current.keys, current.keys.jet === DEFAULT_KEYS.jet) }); } },
       { name: 'Jetpack', info: 'Hold to fly, or tap once to start and stop.', value: () => (current.jetToggle ? 'Press to toggle' : 'Hold'), step: () => set({ jetToggle: !current.jetToggle }) },
       // Toggles for every held action, for players who can't hold a button (UX audit C6).
       { name: 'Aim', info: 'Hold to aim, or press once to start and stop.', value: () => (current.aimToggle ? 'Press to toggle' : 'Hold'), step: () => set({ aimToggle: !current.aimToggle }) },
