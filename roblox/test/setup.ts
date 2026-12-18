@@ -57,3 +57,17 @@ export {};
 
 // Luau's string.upper, under roblox-ts's name for it.
 Object.defineProperty(String.prototype, 'upper', { value(this: string) { return this.toUpperCase(); }, configurable: true });
+
+// Luau's string.sub (counted from 1, negatives from the end) and tonumber.
+Object.defineProperty(String.prototype, 'sub', {
+  value(this: string, i: number, j = -1) {
+    const n = this.length;
+    const from = i < 0 ? Math.max(n + i, 0) : Math.max(i - 1, 0);
+    return this.slice(from, j < 0 ? n + j + 1 : j);
+  },
+  configurable: true,
+});
+(globalThis as unknown as { tonumber: (v: unknown) => number | undefined }).tonumber = (v) => {
+  const n = typeof v === 'string' && v.trim() === '' ? NaN : Number(v);
+  return Number.isNaN(n) ? undefined : n;
+};

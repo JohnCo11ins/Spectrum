@@ -34,7 +34,7 @@ import { allow, finiteVector } from './limits';
 import { funnelStep } from './funnel';
 /** How recent a hit must be to count as an assist when someone else finishes the animal off. */
 const ASSIST_SECONDS = 8;
-import { AIRemoving, asFighter, bodies, asPlayer, fighterFromCharacter, fighterFromPart, fighters, isAI, type AIPlayer, type Fighter } from 'shared/roster';
+import { AIRemoving, asFighter, bodies, asPlayer, fighterById, fighterFromCharacter, fighterFromPart, fighters, isAI, type AIPlayer, type Fighter } from 'shared/roster';
 
 /**
  * Server-side weapons. Clients ask to fire; the server checks the request (alive, rate, ammo,
@@ -123,6 +123,8 @@ export class Combat {
   private readonly lagComp = new LagComp();
   /** Who has hurt each animal lately, by UserId, and when: for assists (launch phase 4, item 79). */
   private readonly recentHits = new Map<Fighter, Map<number, number>>();
+  /** Who has healed each animal lately, by UserId, and when: their patient's knockout is an assist for them (AAA audit 6.16). */
+  private readonly recentHeals = new Map<Fighter, Map<number, number>>();
   private readonly reloadCount = new Map<Fighter, number>();
   /** When each animal may bonk again, and how many times it has (stamped on the body for everyone to see). */
   private readonly bonks = new Map<Fighter, { next: number; n: number }>();
@@ -172,6 +174,7 @@ export class Combat {
       this.reloadCount.delete(f);
       this.bonks.delete(f);
       this.recentHits.delete(f);
+      this.recentHeals.delete(f);
     };
     Players.PlayerRemoving.Connect((p) => forget(asFighter(p)));
     AIRemoving.Connect((ai) => forget(ai));
@@ -528,15 +531,18 @@ export class Combat {
 
   /**
    * The animals that helped knock out `victim`: everyone but the knocker-out who hurt it in the
-   * last ASSIST_SECONDS. Clears the list, so each knockout counts once.
+   * last ASSIST_SECONDS, and whoever healed the knocker-out in that time. Clears the list, so each
+   * knockout counts once.
    */
   assistsOn(victim: Fighter, killer: number): number[] {
     const hits = this.recentHits.get(victim);
     this.recentHits.delete(victim);
     const out: number[] = [];
-    if (!hits) return out;
     const now = os.clock();
-    for (const [id, at] of hits) if (id !== killer && id !== victim.UserId && now - at < ASSIST_SECONDS) out.push(id);
+    if (hits) for (const [id, at] of hits) if (id !== killer && id !== victim.UserId && now - at < ASSIST_SECONDS) out.push(id);
+    const by = fighterById(killer);
+    const healers = by && by !== victim ? this.recentHeals.get(by) : undefined;
+    if (healers) for (const [id, at] of healers) if (id !== victim.UserId && now - at < ASSIST_SECONDS && !out.includes(id)) out.push(id);
     return out;
   }
 
@@ -571,6 +577,9 @@ export class Combat {
     const gain = math.min(amount, hum.MaxHealth - hum.Health);
     hum.Health += gain;
     bump(healer, 'Healed', gain);
+    const list = this.recentHeals.get(ally) ?? new Map<number, number>();
+    list.set(healer.UserId, os.clock());
+    this.recentHeals.set(ally, list);
     const args = [healer.UserId, ally.UserId, math.floor(gain + 0.5), 'heal', false, at, 'energy', weapon] as const;
     this.tellHit(healer, ...args);
     this.tellHit(ally, ...args);

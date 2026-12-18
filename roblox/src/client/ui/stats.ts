@@ -6,6 +6,8 @@ import { TRIM_COLORS } from './herocard';
 import { C, TYPE, body, corner, make, stroke, title } from './style';
 import { emptyState } from './kit';
 import { glyphIcon, weaponCard, type GlyphId } from './icons';
+import { KEEPSAKE_WORD, dressCard } from './arms';
+import { nextKeepsake } from 'shared/arsenal';
 import { heroPortrait } from './portrait';
 
 /** Lifetime numbers in the Locker (launch phase 8, item 25). */
@@ -75,7 +77,11 @@ export function statsTab(parent: Frame, v: ProfileView): void {
     corner(cell, 12);
     const card = weaponCard(id, 76, 44, cell, false, false);
     card.Position = UDim2.fromOffset(6, 6);
-    body(cell, { Text: WEAPONS[id].displayName, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd, TextScaled: false, Size: UDim2.fromOffset(104, 24), Position: UDim2.fromOffset(90, 16), TextSize: 17, TextColor3: C.light });
+    body(cell, { Text: WEAPONS[id].displayName, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd, TextScaled: false, Size: UDim2.fromOffset(104, 22), Position: UDim2.fromOffset(90, 8), TextSize: 17, TextColor3: C.light });
+    // The way to the next keepsake (AAA audit 6.15).
+    dressCard(card, id);
+    const to = nextKeepsake(n);
+    body(cell, { Text: to ? `${KEEPSAKE_WORD[to[1]]} at ${to[0]}` : 'All three earned', TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: TYPE.small, Size: UDim2.fromOffset(110, 18), Position: UDim2.fromOffset(90, 30), TextColor3: C.cream });
     title(cell, { Text: `${n}`, TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(40, 28), Position: new UDim2(1, -48, 0, 14), TextColor3: n > 0 ? C.hay : C.muted });
   }
 }

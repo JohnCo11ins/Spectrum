@@ -9,6 +9,9 @@ export interface WeaponTally {
   shots: number;
   damage: number;
   knockouts: number;
+  /** How many carried it at the end of a match, and how many of those won (AAA audit 6.19). */
+  picks?: number;
+  wins?: number;
 }
 
 export interface AnimalTally {
@@ -60,6 +63,23 @@ export function tallyDamage(t: BalanceTally, weaponId: string, ai: boolean, amou
   if (amount > 0) weapon(t, weaponId, ai).damage += amount;
 }
 
+/** Someone finished a match carrying `weaponId`. */
+export function tallyPick(t: BalanceTally, weaponId: string, ai: boolean, won: boolean): void {
+  const w = weapon(t, weaponId, ai);
+  w.picks = (w.picks ?? 0) + 1;
+  if (won) w.wins = (w.wins ?? 0) + 1;
+}
+
+/** What the review looks at: how often it is taken, how often it wins, and knockouts each time it is carried. */
+export function weaponRates(t: BalanceTally, weaponId: string, ai = false): { pick: number; win: number; kos: number } {
+  let all = 0;
+  for (const [k, w] of pairs(t.weapons)) if (((k as string).sub(-3) === '.ai') === ai) all += w.picks ?? 0;
+  const w = t.weapons[key(weaponId, ai)];
+  const picks = w?.picks ?? 0;
+  // Everyone carries two, so a weapon everyone took has a rate of 1.
+  return { pick: all > 0 ? (picks * 2) / all : 0, win: picks > 0 ? (w!.wins ?? 0) / picks : 0, kos: picks > 0 ? w!.knockouts / picks : 0 };
+}
+
 /** A knockout with `weaponId`, by an animal of kind `by` on `victim` (each person or AI). */
 export function tallyKnockout(t: BalanceTally, weaponId: string, by: string, byAI: boolean, victim: string, victimAI: boolean): void {
   weapon(t, weaponId, byAI).knockouts++;
@@ -76,6 +96,8 @@ export function mergeTally(a: BalanceTally, b: BalanceTally): BalanceTally {
       o.shots += w.shots ?? 0;
       o.damage = math.floor(o.damage + (w.damage ?? 0) + 0.5);
       o.knockouts += w.knockouts ?? 0;
+      if (w.picks !== undefined) o.picks = (o.picks ?? 0) + w.picks;
+      if (w.wins !== undefined) o.wins = (o.wins ?? 0) + w.wins;
     }
     for (const [k, x] of pairs(src.animals ?? {})) {
       const o = (out.animals[k as string] ??= { knockouts: 0, knockedOut: 0 });

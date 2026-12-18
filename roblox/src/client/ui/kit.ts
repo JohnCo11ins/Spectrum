@@ -258,7 +258,7 @@ let tipFrame: Frame | undefined;
 let tipLabel: TextLabel | undefined;
 let tipOwner: GuiObject | undefined;
 
-function canvasScale(canvas: Frame): number {
+export function canvasScale(canvas: Frame): number {
   return (canvas.FindFirstChild('Fit') as UIScale | undefined)?.Scale ?? 1;
 }
 
@@ -296,6 +296,8 @@ export function tooltip(target: GuiObject, text: string | (() => string)): void 
   target.SelectionGained.Connect(later);
   target.MouseLeave.Connect(() => { token++; hide(); });
   target.SelectionLost.Connect(() => { token++; hide(); });
+  // Pressed: it has done its job, and the button may be gone.
+  if (target.IsA('GuiButton')) target.Activated.Connect(() => { token++; hide(); });
   target.AncestryChanged.Connect(() => { if (!target.IsDescendantOf(game)) { token++; hide(); } });
 }
 

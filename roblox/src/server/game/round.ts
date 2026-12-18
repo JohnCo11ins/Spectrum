@@ -37,7 +37,8 @@ import { ANIMAL_IDS } from 'shared/animals';
 import { spawnAIAnimal, spawnAnimal } from './characters';
 import { aiPlayers, asFighter, asPlayer, fighterById, fighters, isAI, type Fighter } from 'shared/roster';
 import { AIDirector } from '../ai/director';
-import { Combat, CREDIT_SECONDS, inCombat } from './combat';
+import { Combat, CREDIT_SECONDS, inCombat, loadoutOf } from './combat';
+import { tallyPick } from 'shared/balance';
 import { MoveGuard } from './guard';
 import { Announcer, serverNow } from './announcer';
 import { Loot } from './loot';
@@ -1248,6 +1249,11 @@ export class Rounds {
         this.news.banner('gold', 'SUDDEN DEATH!');
         this.broadcast(`Tied! Sudden death: the next ${what} wins.`);
       } else if (e.kind === 'end') {
+        for (const f of fighters()) {
+          if (f.GetAttribute('Spectating') === true || f.GetAttribute('InLobby') === true) continue;
+          const won = f.UserId === e.winnerPlayer || (e.winnerTeam >= 0 && f.GetAttribute('Team') === e.winnerTeam);
+          for (const id of this.combat.arsenal(f)?.loadout ?? loadoutOf(f)) tallyPick(this.combat.balance.tally, id, isAI(f), won);
+        }
         this.combat.balance.finish(this.mode.id);
         this.endTimer = END_SCREEN_SECONDS;
         // A draw says how close it was (UX audit E15).

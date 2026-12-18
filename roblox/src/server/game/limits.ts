@@ -2,7 +2,7 @@ import { Players } from '@rbxts/services';
 import { remote } from 'shared/net';
 
 /** Buttons a person presses: when one is ignored for being too fast, say so (UX audit R15). */
-const PRESSED = new Set(['Vote', 'Emote', 'Ready', 'Equip', 'OpenSack', 'Reroll', 'Outfit', 'Loadout', 'ChooseAnimal', 'SpawnPick', 'Report', 'QuickChat', 'AISkill']);
+const PRESSED = new Set(['Vote', 'Emote', 'Ready', 'Equip', 'OpenSack', 'Reroll', 'Outfit', 'Pair', 'Loadout', 'ChooseAnimal', 'SpawnPick', 'Report', 'QuickChat', 'AISkill']);
 const toldAt = new Map<Player, number>();
 
 /**

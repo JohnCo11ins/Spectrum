@@ -16,7 +16,7 @@ import { HeldProp } from './held';
 
 const HELD_SCALE = 1.25;
 import { Splats } from './splats';
-import { weaponStatus } from './weapons';
+import { INSPECT_SECONDS, weaponStatus } from './weapons';
 import { sideColor } from './ui/style';
 import { perf } from './perf';
 import { hiddenFromMe } from './vanish';
@@ -347,6 +347,13 @@ class Tracked {
     this.rig.step(input);
     this.view?.step(input, moveStatus.firstPerson && this.humanoid.Health > 0 && !pickerStatus.open);
     this.weld.C0 = this.rig.body;
+    if (this.local_) {
+      this.held.spin = weaponStatus.spin;
+      const began = weaponStatus.inspectAt;
+      // Turned over in the hands, for anyone playing in third person.
+      const p = began !== undefined ? math.clamp((os.clock() - began) / INSPECT_SECONDS, 0, 1) : 0;
+      this.held.turn = p * p * (3 - 2 * p) * math.pi * 2;
+    }
     this.held.step(this.root.CFrame.mul(this.rig.body));
     if (os.clock() > this.repaintAt) {
       this.repaintAt = os.clock() + 1;

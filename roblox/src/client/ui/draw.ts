@@ -14,7 +14,9 @@ export type DrawnIcon =
   | 'sound' | 'book' | 'access'
   // The heroes' abilities and jobs (shared/abilities.ts, shared/heroes.ts): the same ids.
   | 'flapDash' | 'mudRush' | 'barnDoor' | 'vanish' | 'quickDraw'
-  | 'flanker' | 'allRounder' | 'tank' | 'duelist';
+  | 'flanker' | 'allRounder' | 'tank' | 'duelist'
+  // What each weapon is for (shared/arsenal.ts): the same ids.
+  | 'close' | 'medium' | 'long' | 'support';
 
 type Box = Frame;
 
@@ -231,6 +233,25 @@ export function drawIcon(parent: Instance, kind: DrawnIcon, size: number, color:
       line(box, 0.62, 0.08, 0.3, 0.52, w * 1.15, color);
       line(box, 0.3, 0.52, 0.7, 0.46, w * 1.15, color);
       line(box, 0.7, 0.46, 0.38, 0.92, w * 1.15, color);
+      break;
+    case 'close':
+      // A burst spreading from one corner: short and wide.
+      for (const y of [0.16, 0.5, 0.84]) line(box, 0.2, 0.5, 0.72, y, w, color);
+      disc(box, 0.18, 0.5, 0.15, color);
+      break;
+    case 'medium':
+      // Three rounds on their way.
+      for (const x of [0.18, 0.5, 0.82]) disc(box, x, 0.5, 0.13, color);
+      break;
+    case 'long':
+      // A long arrow.
+      line(box, 0.08, 0.5, 0.9, 0.5, w, color);
+      line(box, 0.9, 0.5, 0.64, 0.26, w, color);
+      line(box, 0.9, 0.5, 0.64, 0.74, w, color);
+      break;
+    case 'support':
+      line(box, 0.5, 0.2, 0.5, 0.8, w * 1.7, color);
+      line(box, 0.2, 0.5, 0.8, 0.5, w * 1.7, color);
       break;
     case 'flanker':
       // An arrow curling round.

@@ -1,3 +1,5 @@
+import { KEEPSAKES } from 'shared/arsenal';
+import { WEAPONS, isWeaponId } from 'shared/weapons';
 import { onProfile } from '../onboarding';
 import { Players, ReplicatedStorage, RunService, UserInputService, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
@@ -353,7 +355,10 @@ function popups(canvas: Frame): void {
     } else if (kind === 'group' && typeIs(a, 'string')) note('GROUP MEMBER', `${item(a)?.name ?? 'A name card'} unlocked. Thanks for joining!`, C.hayDark, item(a));
     else if (kind === 'invite' && typeIs(a, 'number')) note('FRIEND BROUGHT!', `A friend you invited played a match: +${a} feed sack${a === 1 ? '' : 's'}`, C.reward);
     else if (kind === 'challenge' && typeIs(a, 'string')) note('CHALLENGE DONE', `${a}  +${b} XP`, C.reward);
-    else if (kind === 'sackXp' && typeIs(a, 'number')) note('YOU HAVE EVERYTHING!', `No items left to find, so this sack gave +${a} XP`, C.reward);
+    else if (kind === 'keepsake' && isWeaponId(a) && typeIs(b, 'number') && KEEPSAKES[b - 1]) {
+      const [count, what] = KEEPSAKES[b - 1];
+      note(`${WEAPONS[a].displayName.upper()}: ${count} KNOCKOUTS`, `${what === 'charm' ? 'A golden egg now hangs from it' : what === 'trim' ? 'Its card now has a gold trim' : 'A gold star now shows with your knockouts'}`, C.reward);
+    } else if (kind === 'sackXp' && typeIs(a, 'number')) note('YOU HAVE EVERYTHING!', `No items left to find, so this sack gave +${a} XP`, C.reward);
     else if (kind === 'welcome')
       // Back on a new day (UX audit P22, P21): what's waiting.
       note('WELCOME BACK!', `New challenges are waiting${typeIs(a, 'number') && a > 0 ? `  ·  first win today: +${a} XP` : ''}`, C.reward);

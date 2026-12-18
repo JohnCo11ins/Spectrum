@@ -39,8 +39,8 @@ export type CrossShape = 'standard' | 'dot' | 'plus';
 export const CROSS_SHAPES: CrossShape[] = ['standard', 'dot', 'plus'];
 
 /** Things a key can be bound to. Weapon slots stay on 1 and 2. */
-export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat' | 'melee' | 'map' | 'ability';
-export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'ability', 'reload', 'cycle', 'melee', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat', 'map'];
+export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat' | 'melee' | 'map' | 'ability' | 'inspect';
+export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'ability', 'reload', 'cycle', 'melee', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat', 'map', 'inspect'];
 export const BIND_NAMES: Record<BindAction, string> = {
   jet: 'Jetpack (jumps too)',
   slide: 'Slide (crouch when still)',
@@ -59,6 +59,7 @@ export const BIND_NAMES: Record<BindAction, string> = {
   ping: 'Ping a spot for your team',
   chat: 'Quick chat',
   map: 'Map of the farm',
+  inspect: 'Look over your weapon',
 };
 /** Default keys, by Enum.KeyCode name. */
 export const DEFAULT_KEYS: Record<BindAction, string> = {
@@ -79,6 +80,7 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
   ping: 'Z',
   chat: 'X',
   map: 'M',
+  inspect: 'I',
 };
 /**
  * Default controller buttons, by Enum.KeyCode name (launch phase 3, item 86). The
@@ -88,7 +90,7 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
  * trigger, as in most shooters, so slide moved to the left bumper (C4). The bonk took the left
  * stick's click, where most shooters keep it near to hand; swapping shoulders can be given a button.
  */
-export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'melee', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'ability', 'settings', 'locker', 'photo', 'map'];
+export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'melee', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'ability', 'settings', 'locker', 'photo', 'map', 'inspect'];
 export const DEFAULT_PAD: Record<string, string> = {
   jet: 'ButtonA',
   slide: 'ButtonL1',
@@ -106,6 +108,7 @@ export const DEFAULT_PAD: Record<string, string> = {
   locker: '',
   photo: '',
   map: '',
+  inspect: '',
 };
 /** Buttons a controller action can move to. Right trigger fires, left trigger aims, B and Start belong to menus. */
 export const PAD_BUTTONS = ['ButtonA', 'ButtonX', 'ButtonY', 'ButtonL1', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];

@@ -12,6 +12,7 @@ import { Rng } from 'shared/rng';
 import { allow } from './limits';
 import { LEARNING_ATTR, LEARNING_SECONDS, isNewPlayer, isTipId } from 'shared/onboarding';
 import { isWeaponId } from 'shared/weapons';
+import { KEEPSAKE_ATTR, PAIR_NAMES, SAVED_PAIRS, cleanPairs, keepsakes, packKeepsakes, packPair, readPair } from 'shared/arsenal';
 import { ANIMAL_IDS } from 'shared/animals';
 import { heroLevel, heroLevelAttr, heroPoints, newHeroRecord, spotlight, type HeroRecord } from 'shared/heroes';
 import { forgetFunnel, funnelStep } from './funnel';
@@ -120,6 +121,7 @@ export function startProfiles(): void {
     }
     p.SetAttribute('Level', levelOf(prof.xp).level);
     p.SetAttribute('Matches', prof.matches);
+    p.SetAttribute(KEEPSAKE_ATTR, packKeepsakes(prof.stats.weapons));
     showHeroes(p, prof);
     setLearning(p, prof);
   };
@@ -282,7 +284,14 @@ export function startProfiles(): void {
     const hero = heroRecord(p, prof);
     if (hero) hero.kos++;
     // A bonk isn't one of the weapons in the career list.
-    if (isWeaponId(weapon)) prof.stats.weapons[weapon] = (prof.stats.weapons[weapon] ?? 0) + 1;
+    if (!isWeaponId(weapon)) return;
+    const kos = (prof.stats.weapons[weapon] ?? 0) + 1;
+    prof.stats.weapons[weapon] = kos;
+    // A keepsake for the weapon at set counts (AAA audit 6.15).
+    if (keepsakes(kos) > keepsakes(kos - 1)) {
+      p.SetAttribute(KEEPSAKE_ATTR, packKeepsakes(prof.stats.weapons));
+      reward.FireClient(p, 'keepsake', weapon, keepsakes(kos));
+    }
   });
 
   Players.PlayerAdded.Connect((p) => {
@@ -344,6 +353,23 @@ export function startProfiles(): void {
         p.SetAttribute(slotAttr(s), id);
       }
     } else return;
+    touch(p);
+    push(p);
+  });
+
+  // Saved weapon pairs (AAA audit 6.7): keep the two given, or step a kept pair to the next name.
+  remote('Pair').OnServerEvent.Connect((p, action, hero, spot, a, b) => {
+    const prof = profiles.get(p);
+    if (!prof || !ANIMAL_IDS.some((x) => x === hero) || !typeIs(spot, 'number') || spot < 1 || spot > SAVED_PAIRS || spot % 1 !== 0) return;
+    if (!allow(p, 'Pair', 3, 8)) return;
+    const list = cleanPairs(prof.pairs[hero as string]);
+    const old = readPair(list[spot - 1]);
+    if (action === 'save') {
+      if (!isWeaponId(a) || !isWeaponId(b) || a === b) return;
+      list[spot - 1] = packPair({ weapons: [a, b], name: old?.name ?? 0 });
+    } else if (action === 'name' && old) list[spot - 1] = packPair({ weapons: old.weapons, name: (old.name + 1) % PAIR_NAMES.size() });
+    else return;
+    prof.pairs[hero as string] = list;
     touch(p);
     push(p);
   });
@@ -456,6 +482,7 @@ export function startProfiles(): void {
       won: false,
       seconds,
       finished: false,
+      healed: (p.GetAttribute('Healed') as number | undefined) ?? 0,
       vip: p.GetAttribute('VIP') === true,
     });
     addXp(p, prof, xp.total);
@@ -483,7 +510,7 @@ export function startProfiles(): void {
       const played = p.Character?.GetAttribute('Animal') ?? p.GetAttribute('Animal');
       const spot = played === spotlight(today()) && prof.spotlightDay !== today();
       if (spot) prof.spotlightDay = today();
-      const xp = roundXp({ knockouts, score, won, seconds, firstWin, vip: p.GetAttribute('VIP') === true, friends: withFriends, spotlight: spot });
+      const xp = roundXp({ knockouts, score, won, seconds, firstWin, vip: p.GetAttribute('VIP') === true, friends: withFriends, spotlight: spot, healed: (p.GetAttribute('Healed') as number | undefined) ?? 0 });
       const hero = heroRecord(p, prof);
       if (hero) {
         hero.matches++;

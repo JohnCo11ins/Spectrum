@@ -131,6 +131,7 @@ export function startHud(): void {
   UserInputService.InputBegan.Connect((input) => {
     if (input.KeyCode !== Enum.KeyCode.Escape && input.KeyCode !== Enum.KeyCode.ButtonB) return;
     if (!pickerShown || settingsStatus.open || lockerStatus.open) return;
+    if (picker.practising()) return picker.leavePractice();
     if (lobbyStatus.open) lobbyStatus.loadout = false;
     else {
       pickerOpen = false;
