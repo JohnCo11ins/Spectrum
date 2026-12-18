@@ -199,14 +199,16 @@ export function startLobby(): void {
   const badges = new Map<AnimalId, [TextButton, UIStroke, TextLabel]>();
   const portraits = new Map<AnimalId, ReturnType<typeof heroPortrait>>();
   ANIMAL_IDS.forEach((id, i) => {
-    const b = make('TextButton', { BackgroundColor3: C.pill, BackgroundTransparency: 0.35, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(i * 104, 0), Size: UDim2.fromOffset(96, 80) }, pick);
+    // All the heroes share the sign's width, however many there are.
+    const pitch = 310 / ANIMAL_IDS.size();
+    const b = make('TextButton', { BackgroundColor3: C.pill, BackgroundTransparency: 0.35, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(i * pitch, 0), Size: UDim2.fromOffset(pitch - 6, 80) }, pick);
     corner(b, 12);
     const edge = stroke(b, C.hay, 3, 1);
-    const icon = heroPortrait(id, 58, b, C.dark);
+    const icon = heroPortrait(id, 52, b, C.dark);
     icon.frame.AnchorPoint = new Vector2(0.5, 0);
-    icon.frame.Position = new UDim2(0.5, 0, 0, 2);
+    icon.frame.Position = new UDim2(0.5, 0, 0, 4);
     portraits.set(id, icon);
-    const name = title(b, { Text: ANIMALS[id].displayName.upper(), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -2), Size: new UDim2(1, -8, 0, 16), TextColor3: C.cream });
+    const name = title(b, { Text: ANIMALS[id].displayName.upper(), AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -2), Size: new UDim2(1, -4, 0, 16), TextColor3: C.cream });
     b.MouseEnter.Connect(() => tween(b, MOTION.FADE, { BackgroundTransparency: 0.15 }));
     b.MouseLeave.Connect(() => tween(b, MOTION.FADE, { BackgroundTransparency: 0.35 }));
     b.Activated.Connect(() => {
@@ -215,7 +217,7 @@ export function startLobby(): void {
       remote('ChooseAnimal').FireServer(id);
       player.SetAttribute('HeroPick', id);
       // A cluck, oink or moo as the hero steps up (UX audit L10).
-      playCue(id === 'Chicken' ? 'hurtChicken' : id === 'Pig' ? 'hurtPig' : id === 'Cow' ? 'hurtCow' : 'hurtViolet');
+      playCue(id === 'Chicken' ? 'hurtChicken' : id === 'Pig' ? 'hurtPig' : id === 'Cow' ? 'hurtCow' : id === 'Violet' ? 'hurtViolet' : 'hurtFlint');
       stage.show(id);
       popIn(b);
       showHero();

@@ -36,7 +36,7 @@ export function readContext(dt: number): HudContext {
     phase: (state.GetAttribute('phase') as string | undefined) ?? 'waiting',
     timeLeft: (state.GetAttribute('timeLeft') as number | undefined) ?? 0,
     myTeam: (player.GetAttribute('Team') as number | undefined) ?? -1,
-    animal: a === 'Pig' || a === 'Cow' || a === 'Violet' ? a : 'Chicken',
+    animal: a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : 'Chicken',
     character,
     hum,
     root,

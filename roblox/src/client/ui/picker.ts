@@ -24,6 +24,7 @@ const TIPS: Record<AnimalId, string> = {
   Pig: 'Slide down hills for speed, then turn and fight.',
   Cow: 'Hold the middle and soak the hits for your team.',
   Violet: 'Strike, jet away before they turn, and strike again.',
+  Flint: 'Take your time, pick one target and finish it.',
 };
 
 /** The same stats, order and capitals as the lobby (UI audit C6, C29). */
@@ -90,12 +91,12 @@ export class Picker {
 
     // Animals: seed packets down the left.
     ANIMAL_IDS.forEach((id, i) => {
-      const p = glass('TextButton', this.root, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 30, 0.42, (i - 1) * 116), Size: UDim2.fromOffset(250, 104) });
+      const p = glass('TextButton', this.root, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 30, 0.45, (i - (ANIMAL_IDS.size() - 1) / 2) * 100), Size: UDim2.fromOffset(250, 92) });
       const icon = heroPortrait(id, 76, p, C.dark);
-      icon.frame.Position = UDim2.fromOffset(12, 14);
+      icon.frame.Position = UDim2.fromOffset(12, 8);
       this.portraits.set(id, icon);
-      title(p, { Text: ANIMALS[id].displayName.upper(), Position: UDim2.fromOffset(100, 30), Size: UDim2.fromOffset(140, 28), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
-      body(p, { Text: ANIMALS[id].role.split(':')[0].upper(), Position: UDim2.fromOffset(100, 60), Size: UDim2.fromOffset(140, 16), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
+      title(p, { Text: ANIMALS[id].displayName.upper(), Position: UDim2.fromOffset(100, 24), Size: UDim2.fromOffset(140, 28), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
+      body(p, { Text: ANIMALS[id].role.split(':')[0].upper(), Position: UDim2.fromOffset(100, 54), Size: UDim2.fromOffset(140, 16), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
       // Which hero you're playing now: a gold tag on the packet's top edge (UI audit C23).
       const star = make('Frame', { Name: 'Star', BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -12, 0, 0), Size: UDim2.fromOffset(112, 26), Visible: false, ZIndex: 5 }, p);
       corner(star, 999);

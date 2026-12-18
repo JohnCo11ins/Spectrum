@@ -38,6 +38,8 @@ const SKIN: Record<AnimalId, [number, number, number]> = {
   Cow: [232, 234, 234],
   // Violet's suit purple: patterns go on her outfit.
   Violet: [92, 56, 140],
+  // Flint's black leather: patterns go on the duster.
+  Flint: [46, 42, 42],
 };
 
 const originals = new Map<MeshPart, SurfaceAppearance>();

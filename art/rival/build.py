@@ -77,7 +77,7 @@ def setw(i, d):
     """Four strongest weights, summing to one."""
     top = sorted(((n, w) for n, w in d.items() if w > 1e-4), key=lambda t: -t[1])[:4]
     s = sum(w for _, w in top)
-    for g in list(me.vertices[i].groups): byidx[g.group].remove([i])
+    for k in [g.group for g in me.vertices[i].groups]: byidx[k].remove([i])  # indices first: the list shifts as it empties
     for n, w in top: G[n].add([i], w / s, 'REPLACE')
 SLIT = HEM + 0.30
 for i in skirt:
@@ -91,6 +91,13 @@ for i in skirt:
     for n, w in (('CoatFL', left * (1 - back)), ('CoatFR', (1 - left) * (1 - back)), ('CoatBL', left * back), ('CoatBR', (1 - left) * back)):
         d[n] = w * keep * (1 - low); d[n + '2'] = w * keep * low
     setw(i, d)
+# The trousers' seat is never seen; drawn in, it doesn't come through the coat when he sits or kneels.
+for i, p in enumerate(P):
+    if i in skirt or not CUT - 0.22 < p.z < CUT + 0.02: continue
+    k = 0.4 * sstep(CUT - 0.22, CUT - 0.1, p.z) * (1 - sstep(CUT - 0.02, CUT + 0.02, p.z)) * sstep(-0.05, 0.04, p.y)
+    if k <= 0: continue
+    ax = 0.09 if p.x > 0 else -0.09
+    me.vertices[i].co.x += (ax - p.x) * k * 0.6; me.vertices[i].co.y += (0.0 - p.y) * k
 print('BUILD skirt verts', len(skirt), 'hem', round(HEM, 2), 'mid', round(MID, 2), 'top', round(TOP, 2))
 # Just above, the belt area was pulled about by the thighs: ease it onto the hips.
 for i, p in enumerate(P):
