@@ -20,6 +20,7 @@
  * out from rest, and looping parts are periodic, so nothing snaps at the start, at a loop seam
  * or when the rig fades the move out.
  */
+import { CLIPS, type ClipId } from './clips';
 
 export interface MoveFrame {
   bones: [string, CFrame][];
@@ -1016,5 +1017,3 @@ export const EMOTE_FACE: Record<string, 'laugh' | 'smirk' | 'surprised'> = {
   em_denim: 'laugh',
   po_vi_smug: 'smirk',
 };
-import { CLIPS, type ClipId } from './clips';
-
