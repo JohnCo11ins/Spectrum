@@ -85,6 +85,18 @@ export interface CombatRules {
   felled?: (attacker: Fighter, victim: Fighter, head: boolean, saved: boolean) => void;
   /** `attacker` landed a hit on another animal (for the end-of-round awards). */
   splat?: (attacker: Fighter) => void;
+  /** Zombie survival: the Rotters, which shots hit as well as animals (server/game/horde.ts). */
+  horde?: () => HordeTargets | undefined;
+}
+
+/** What shots can hit in zombie survival besides animals: the Rotters, as upright capsules. */
+export interface HordeTargets {
+  /** Rotters along a line from `from` (unit `dir`) within `reach` studs, nearest first; `radius` fattens the line. */
+  line(from: Vector3, dir: Vector3, reach: number, radius: number): { id: number; at: Vector3; dist: number; head: boolean }[];
+  /** `by` hit Rotter `id`. `mark` is told whether it went down and how much was dealt. Returns whether it landed. */
+  hit(by: Fighter, id: number, amount: number, def: WeaponDef, at: Vector3, crit: boolean, mark: (ko: boolean, dealt: number) => void): boolean;
+  /** A blast at `at` caught whatever Rotters were in reach. Returns whether it hurt any. */
+  blast(by: Fighter, at: Vector3, def: WeaponDef, mark: (ko: boolean, dealt: number, where: Vector3) => void): boolean;
 }
 
 const SELF_DAMAGE = 0.5;
@@ -424,7 +436,14 @@ export class Combat {
       bestAt = at;
       bestD = d;
     }
-    if (best && bestAt) this.hurt(who, best, MELEE.directDamage, MELEE, dir, bestAt.add(new Vector3(0, 1, 0)));
+    if (best && bestAt) {
+      this.hurt(who, best, MELEE.directDamage, MELEE, dir, bestAt.add(new Vector3(0, 1, 0)));
+      return;
+    }
+    // Zombie survival: a bonk lands on the nearest Rotter in front.
+    const horde = this.rules.horde?.();
+    const z = horde?.line(root.Position, dir, MELEE.range!, 1.5)[0];
+    if (horde && z) horde.hit(who, z.id, MELEE.directDamage, MELEE, z.at, false, this.rotterMark(who, MELEE, z.at, false, 'direct'));
   }
 
   /** Does a shot from `from` along `dir` go through `victim`'s head? `seen`: where the shooter saw its hit box. */
@@ -528,6 +547,7 @@ export class Combat {
     }
     const stops: Vector3[] = [];
     const struck = new Map<Fighter, { n: number; at: Vector3; crit: boolean }>();
+    const rotterHits = new Map<number, { n: number; at: Vector3; crit: boolean }>();
     const count = (victim: Fighter, at: Vector3, crit: boolean) => {
       const prev = struck.get(victim);
       struck.set(victim, { n: (prev?.n ?? 0) + 1, at: prev?.at ?? at, crit: crit || prev?.crit === true });
@@ -557,6 +577,20 @@ export class Combat {
           surface = undefined;
         } else for (const g of ghostHits) hits.push(g);
       }
+      // Zombie survival: a Rotter in front of where the line stopped takes the pellet.
+      const horde = def.heal === undefined ? this.rules.horde?.() : undefined;
+      if (horde) {
+        const along = horde.line(origin, d, stop.sub(origin).Magnitude, 0);
+        for (const z of along) {
+          const prev = rotterHits.get(z.id);
+          rotterHits.set(z.id, { n: (prev?.n ?? 0) + 1, at: prev?.at ?? z.at, crit: z.head || prev?.crit === true });
+          if (!def.pierce) break;
+        }
+        if (along.size() > 0 && !def.pierce) {
+          stop = along[0].at;
+          surface = undefined;
+        }
+      }
       stops.push(stop);
       if (surface && !this.doors.strike(surface.Instance, def.directDamage * rangeShare(def, stop.sub(origin).Magnitude)))
         this.props.strike(surface.Instance, surface.Position, player);
@@ -572,7 +606,22 @@ export class Combat {
       const amount = def.directDamage * (def.once ? 1 : s.n) * rangeShare(def, s.at.sub(origin).Magnitude) * (s.crit ? def.crit! : 1);
       if (amount > 0 && this.hurt(player, victim, amount, def, dir, s.at, s.crit) > 0) landed = true;
     }
+    const horde = this.rules.horde?.();
+    if (horde)
+      for (const [id, s] of rotterHits) {
+        const crit = s.crit && def.crit !== undefined;
+        const amount = def.directDamage * (def.once ? 1 : s.n) * rangeShare(def, s.at.sub(origin).Magnitude) * (crit ? def.crit! : 1);
+        if (amount > 0 && horde.hit(player, id, amount, def, s.at, crit, this.rotterMark(player, def, s.at, crit, 'direct'))) landed = true;
+      }
     if (landed) bump(player, 'ShotsHit', 1);
+  }
+
+  /** Hit feedback for a shot that struck a Rotter: the same marker and number as hitting an animal. */
+  private rotterMark(attacker: Fighter, def: WeaponDef, at: Vector3, crit: boolean, kind: 'direct' | 'splash'): (ko: boolean, dealt: number) => void {
+    return (ko, dealt) => {
+      if (dealt > 0) bump(attacker, 'Damage', dealt);
+      this.tellHit(attacker, attacker.UserId, 0, math.floor(dealt + 0.5), kind, ko, at, def.damageType, def.id, crit, 1);
+    };
   }
 
   /**
@@ -720,6 +769,20 @@ export class Combat {
           }
         }
       }
+      // Zombie survival: a Rotter before whatever it hit (or where it got to) stops it.
+      const horde = this.rules.horde?.();
+      if (!victim && horde) {
+        const to = (hit ? hit.Position : s.pos).sub(from);
+        const z = to.Magnitude > 0.01 ? horde.line(from, to.Unit, to.Magnitude, SHOT_RADIUS)[0] : undefined;
+        if (z) {
+          const crit = z.head && s.def.crit !== undefined;
+          const direct = s.def.directDamage * rangeShare(s.def, z.at.sub(s.from).Magnitude) * (crit ? s.def.crit! : 1);
+          let landed = direct > 0 && horde.hit(s.shooter, z.id, direct, s.def, z.at, crit, this.rotterMark(s.shooter, s.def, z.at, crit, 'direct'));
+          if (s.def.splashRadius > 0 && this.explode(z.at, s)) landed = true;
+          if (landed) bump(s.shooter, 'ShotsHit', 1);
+          continue;
+        }
+      }
       if (hit || victim) {
         const where = at ?? s.pos;
         if (!victim && hit && s.def.bounce !== undefined && s.t < s.def.lifetime) {
@@ -760,6 +823,8 @@ export class Combat {
     let landed = false;
     this.explosionRemote.FireAllClients(at, s.id, s.shooter.UserId);
     this.props.blast(at, s.def.splashRadius * 0.8, s.shooter);
+    const horde = this.rules.horde?.();
+    if (horde && horde.blast(s.shooter, at, s.def, (ko, dealt, where) => this.rotterMark(s.shooter, s.def, where, false, 'splash')(ko, dealt))) landed = true;
     for (const p of fighters()) {
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (!root) continue;

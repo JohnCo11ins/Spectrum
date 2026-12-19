@@ -189,6 +189,8 @@ export class AIDirector {
     const mode = this.hooks.mode();
     // Nobody here to play with them: no AI animals.
     if (Players.GetPlayers().size() === 0 || custom.match?.ai === 'none') return 0;
+    // Zombie survival is players against the Rotters: AI teammates come in a later phase.
+    if (mode.objective === 'extract') return 0;
     let n = mode.maxPlayers;
     if (RunService.IsStudio()) {
       const cap = Workspace.GetAttribute('DevBots');

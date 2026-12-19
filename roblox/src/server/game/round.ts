@@ -13,6 +13,8 @@ import {
 } from 'shared/flag';
 import { HILL_CONTESTED, HILL_RADIUS, hillRate, startHill, stepHill, type HillState } from 'shared/hill';
 import { HOME_BARN, type Biome, heightAt, homeBarnFloor, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
+import { planMountain } from 'shared/mountain';
+import { HordeMode } from './horde';
 import { COUNTDOWN_SECONDS, Match, NO_TEAM, SHIELD_ATTR, SPAWN_SHIELD_SECONDS, type MatchEvent } from 'shared/match';
 import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS } from 'shared/net';
@@ -98,6 +100,17 @@ export class Rounds {
   private readonly feed = remote('Feed');
   private readonly guard = new MoveGuard();
   private readonly combat: Combat;
+  /** Last Chopper Out (zombie survival): the Rotters, fence and rescue on Chopper Hill. */
+  private readonly horde = new HordeMode(this.state, {
+    killed: (by) => {
+      const mp = this.match?.player(by.UserId);
+      if (!mp || this.match.phase !== 'live') return;
+      mp.knockouts++;
+      mp.score++;
+    },
+    rescued: () => this.handleMatchEvents(this.match.endRescue(true)),
+    say: (text) => this.broadcast(text),
+  });
   private stateClock = 0;
   private zoneTick = 0;
   private endTimer = 0;
@@ -159,6 +172,7 @@ export class Rounds {
       pushAI: (ai, v) => this.ai.push(ai, v),
       // A new loadout is handed over at once before the match starts
       // (or still at base, just after a respawn); otherwise at the next spawn.
+      horde: () => (this.horde.active() ? this.horde : undefined),
       rearmNow: (p) => {
         if (this.match === undefined || this.match.phase !== 'live') return true;
         if (p.GetAttribute(YARD_ATTR) !== undefined) return true;
@@ -344,7 +358,7 @@ export class Rounds {
     // Studio play-tests can pin the farm with a DevSeed attribute (same layout every round, for comparisons).
     const seed = typeIs(fixed, 'number') && fixed > 0 ? fixed : this.rng.int(1, 2147483646);
     const teams = this.mode.teams > 0 ? 2 : 1;
-    this.plan = planFarm(seed, {
+    this.plan = this.mode.objective === 'extract' ? planMountain(seed) : planFarm(seed, {
       teams,
       // A heist barn has room for 16 spots a side, so a team never stacks up in it (playtest #179).
       spawnsPerTeam: this.mode.objective === 'flag' ? 16 : teams === 2 ? 8 : 24,
@@ -884,6 +898,7 @@ export class Rounds {
   // ---- objectives ----------------------------------------------------------
 
   private clearObjectives(): void {
+    this.horde.clear();
     this.loot.clear();
     clearBases();
     this.planeLine = undefined;
@@ -940,6 +955,7 @@ export class Rounds {
         this.state.SetAttribute(`base${t}Z`, b.z);
       });
     }
+    if (this.mode.objective === 'extract') this.horde.setup(this.plan);
     if (this.mode.objective === 'survival') {
       this.loot.setup(this.plan, this.rng);
       this.zoneStages = planZone(this.plan.seed, this.plan.half);
@@ -1073,6 +1089,7 @@ export class Rounds {
   private stepObjectives(dt: number): void {
     if (this.match.phase !== 'live') return;
     this.sky.step(dt, this.zone !== undefined && this.zone.stage >= this.zoneStages.size() - 2);
+    this.horde.step(dt, this.match.phase === 'live');
     if (this.zone) {
       const stageWas = this.zone.stage;
       this.zone = stepZone(this.zone, this.zoneStages, dt, this.plan.half);
@@ -1384,6 +1401,8 @@ export class Rounds {
               ? `${w?.DisplayName ?? 'Someone'} is the last ${LAST_NOUN[tostring(w?.Character?.GetAttribute('Animal') ?? '')] ?? 'one'} standing!`
               : `${w?.DisplayName ?? 'Someone'} wins!`;
         }
+        if (this.mode.objective === 'extract')
+          text = this.match.rescued ? 'Rescued! The chopper made it off the hill.' : 'Overrun! The Rotters took the hill.';
         if (this.match.mercy) {
           text = `${TEAM_NAMES[e.winnerTeam] ?? 'A team'} wins early: too far ahead to catch!`;
           this.state.SetAttribute('mercy', true);

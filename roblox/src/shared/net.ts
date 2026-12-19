@@ -115,6 +115,9 @@ export const REMOTES = [
   'Moment',
   'Praise',
   'Train',
+  // Zombie survival (server/game/horde.ts): Rotter snapshots, and kills for the bursts.
+  'Horde',
+  'HordeDie',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

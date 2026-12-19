@@ -67,6 +67,8 @@ export class Match {
   overtime = false;
   /** Ended early on the mercy rule (UX audit G3). */
   mercy = false;
+  /** Zombie survival: the chopper got everyone off the hill. */
+  rescued = false;
 
   constructor(readonly mode: ModeDef) {
     for (let t = 0; t < mode.teams; t++) this.teamScores.push(0);
@@ -204,11 +206,26 @@ export class Match {
         else this.addPlayerScore(a, 1);
       }
     }
-    if (this.mode.respawnSeconds >= 0) v.respawnIn = this.mode.respawnSeconds;
-    else {
+    if (this.mode.respawnSeconds >= 0) {
+      v.respawnIn = this.mode.respawnSeconds;
+      // Zombie survival: everyone down at once and the hill is lost.
+      if (this.mode.objective === 'extract' && this.aliveCount() === 0) this.finish();
+    } else {
       v.place = this.aliveCount() + 1;
       this.events.push({ kind: 'eliminated', player: v.id, place: v.place });
       this.checkLastStanding();
+    }
+    return this.drain();
+  }
+
+  /**
+   * Zombie survival is over: `rescued` when the chopper lifts off with the players, false when the
+   * Rotters overran the hill.
+   */
+  endRescue(rescued: boolean): MatchEvent[] {
+    if (this.phase === 'live') {
+      this.rescued = rescued;
+      this.finish();
     }
     return this.drain();
   }
@@ -284,6 +301,7 @@ export class Match {
     for (let t = 0; t < this.teamScores.size(); t++) this.teamScores[t] = 0;
     this.overtime = false;
     this.mercy = false;
+    this.rescued = false;
     this.setPhase('live', this.mode.timeLimit);
   }
 
@@ -311,7 +329,10 @@ export class Match {
     if (this.phase !== 'live') return;
     this.winnerTeam = NO_TEAM;
     this.winnerPlayer = -1;
-    if (this.mode.objective === 'survival' && this.mode.teams > 0) {
+    if (this.mode.objective === 'extract') {
+      this.winnerTeam = this.rescued ? 0 : NO_TEAM;
+      if (this.rescued) for (const [, p] of this.players) p.place = 1;
+    } else if (this.mode.objective === 'survival' && this.mode.teams > 0) {
       // Last team standing; on time, the team with more animals still in.
       const alive: number[] = [];
       for (let t = 0; t < this.mode.teams; t++) alive.push(0);
