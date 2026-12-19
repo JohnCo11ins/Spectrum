@@ -249,28 +249,7 @@ export function startSocial(): void {
     task.delay(0.2, () => voiceOf(who, ON_MY_WAY));
   });
 
-  // Phones: one TALK button under the locker that opens CHAT and PING beneath it, rather than a
-  // second row of buttons in the corner (UI audit E19).
-  if (isPhone() || (UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled)) {
-    const talk = button(canvas, { Text: 'TALK', Size: UDim2.fromOffset(90, 40), Position: UDim2.fromOffset(12, 60), TextSize: 16 }, C.cream);
-    const menu = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(12, 106), Size: UDim2.fromOffset(110, 92), Visible: false }, canvas);
-    const chatBtn = button(menu, { Text: 'CHAT', Size: UDim2.fromOffset(110, 42), Position: UDim2.fromOffset(0, 0), TextSize: 16 }, C.secondary);
-    const pingBtn = button(menu, { Text: 'PING', Size: UDim2.fromOffset(110, 42), Position: UDim2.fromOffset(0, 48), TextSize: 16 }, C.secondary);
-    talk.Activated.Connect(() => (menu.Visible = !menu.Visible));
-    chatBtn.Activated.Connect(() => {
-      menu.Visible = false;
-      openWheel('QUICK CHAT', false);
-    });
-    pingBtn.Activated.Connect(() => {
-      menu.Visible = false;
-      ping();
-    });
-    // Not in the lobby menu, where it covered the logo: there's no one to ping there.
-    RunService.Heartbeat.Connect(() => {
-      talk.Visible = !lobbyStatus.open && !cinemaStatus.podium && !cinemaStatus.nextFarm;
-      if (lobbyStatus.open) menu.Visible = false;
-    });
-  }
+  // Phones: CHAT, PING and EMOTE are touch buttons like the rest (ui/touch.ts, AAA audit 12.6).
 
   // ---- friends in other servers (lobby) -------------------------------------------------
   // A pill under the logo that opens into the list: who, as which hero, in what, and whether there

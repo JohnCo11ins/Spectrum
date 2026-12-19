@@ -10,7 +10,7 @@ import { corner, make } from './style';
  */
 export type DrawnIcon =
   | 'gear' | 'camera' | 'check' | 'cross' | 'left' | 'right' | 'up' | 'down' | 'lock' | 'star' | 'favourite'
-  | 'crosshair' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero' | 'clock'
+  | 'crosshair' | 'scope' | 'level' | 'more' | 'hand' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero' | 'clock'
   | 'steps' | 'pad' | 'sound' | 'book' | 'access' | 'thumb'
   // The heroes' abilities and jobs (shared/abilities.ts, shared/heroes.ts): the same ids.
   | 'flapDash' | 'mudRush' | 'barnDoor' | 'vanish' | 'quickDraw'
@@ -144,6 +144,31 @@ export function drawIcon(parent: Instance, kind: DrawnIcon, size: number, color:
       line(box, 0.04, 0.5, 0.2, 0.5, 0.08, color);
       line(box, 0.8, 0.5, 0.96, 0.5, 0.08, color);
       disc(box, 0.5, 0.5, 0.07, color);
+      break;
+    case 'scope':
+      // A scope's glass with its cross hairs reaching in from the rim.
+      ring(box, 0.5, 0.5, 0.42, 0.11, color);
+      for (const [x1, y1, x2, y2] of [[0.5, 0.1, 0.5, 0.38], [0.5, 0.62, 0.5, 0.9], [0.1, 0.5, 0.38, 0.5], [0.62, 0.5, 0.9, 0.5]]) line(box, x1, y1, x2, y2, 0.07, color);
+      disc(box, 0.5, 0.5, 0.06, color);
+      break;
+    case 'level':
+      // The horizon, with an arrow down to it and one up.
+      line(box, 0.08, 0.5, 0.92, 0.5, w * 0.8, color);
+      line(box, 0.32, 0.12, 0.5, 0.32, w * 0.8, color);
+      line(box, 0.5, 0.32, 0.68, 0.12, w * 0.8, color);
+      line(box, 0.32, 0.88, 0.5, 0.68, w * 0.8, color);
+      line(box, 0.5, 0.68, 0.68, 0.88, w * 0.8, color);
+      break;
+    case 'more':
+      for (const x of [0.18, 0.5, 0.82]) disc(box, x, 0.5, 0.11, color);
+      break;
+    case 'hand':
+      // A pointing hand: one finger up, the rest folded, and the thumb out to the side.
+      rect(box, 0.46, 0.34, 0.17, 0.6, color, 0.5);
+      rect(box, 0.56, 0.68, 0.5, 0.42, color, 0.35);
+      line(box, 0.36, 0.72, 0.2, 0.54, 0.15, color);
+      for (const x of [0.62, 0.76]) rect(box, x, 0.5, 0.13, 0.26, color, 0.5);
+      for (const x of [0.55, 0.69]) line(box, x, 0.5, x, 0.62, 0.025, cut);
       break;
     case 'jet':
       // Two chevrons pointing up: lift.

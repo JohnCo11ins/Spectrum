@@ -1,3 +1,7 @@
+import { isOpen } from 'shared/firstmatches';
+import { enterYard } from '../yard';
+import { yardStatus } from '../yardStatus';
+import { sackIcon } from './season';
 import { talks } from 'shared/lines';
 import { heroMoment } from '../herovoice';
 import { GuiService, Players, RunService, SocialService, UserInputService, Workspace } from '@rbxts/services';
@@ -19,7 +23,7 @@ import { cardFrame } from '../cosmetics/cards';
 import { itemIcon } from '../cosmetics/icons';
 import { tipsFor } from 'first/tips';
 import { BODY, C, DISPLAY, MOTION, TYPE, body, button, calmUi, corner, make, plate, popIn, screen, setDisabled, setSelected, slideIn, stroke, title, tween, LAYER } from './style';
-import { bar, canvasScale, keyCap, toast, tooltip } from './kit';
+import { backdrop, bar, canvasScale, keyCap, toast, tooltip } from './kit';
 import { ABILITIES } from 'shared/abilities';
 import { HEROES, JOB_NAMES, SPOTLIGHT_XP, spotlight } from 'shared/heroes';
 import { StatBars, dayNow, jobBadge, levelWith, trimOf } from './herocard';
@@ -28,7 +32,7 @@ import { lockerPage, lockerStatus, settingsStatus, wheelStatus } from './menus';
 import { inputKind, keyLabel, usingPad } from '../binds';
 import type { BindAction } from 'shared/settings';
 import type { CueName } from '../sound';
-import { latestProfile } from '../onboarding';
+import { latestProfile, markTip, onboard } from '../onboarding';
 import { FIRST_WIN_XP, RARITY_RGB, SEASON, SEASON_ENDS, item } from 'shared/cosmetics';
 import { ROAD_LEVELS, gainAt, nextBonus } from 'shared/wardrobe';
 import { play as playCue } from '../sound';
@@ -56,6 +60,8 @@ export const lobbyStatus = {
   open: false,
   /** The full hero and loadout picker is up over the lobby (hud.ts runs it). */
   loadout: false,
+  /** The touch buttons are being moved about: everything here steps aside (touch.ts). */
+  arranging: false,
   /** Straight to the practice lane, and back here when it's left (AAA audit 7.10). */
   practice: false,
   /** The hero was settled in the lobby: no need to open the picker again before the match. */
@@ -283,9 +289,9 @@ export function startLobby(): void {
   const prizeEdge = stroke(prize, C.cream, 2, 0.2);
   const road = make('TextButton', { BackgroundTransparency: 1, Text: '', Size: UDim2.fromScale(1, 1), ZIndex: 6 }, you);
   corner(road, 12);
-  road.Activated.Connect(() => lockerPage.show?.('SEASON'));
+  road.Activated.Connect(() => isOpen('season', player.GetAttribute('Matches')) && lockerPage.show?.('SEASON'));
   let prizeWords = '';
-  tooltip(road, () => `${prizeWords}Click to see the season road`);
+  tooltip(road, () => (isOpen('season', player.GetAttribute('Matches')) ? `${prizeWords}Click to see the season road` : 'The season road opens after three matches'));
   let shownArt = '';
   const showArt = () => {
     const id = player.GetAttribute('Cos_card');
@@ -661,6 +667,11 @@ export function startLobby(): void {
       glyphIcon('jetpack', 70, f, C.hay).Position = UDim2.fromOffset(6, 8);
     },
   };
+  // What a first match earns (AAA audit 12.18).
+  const sackPage: Page = {
+    head: 'YOUR FIRST SACK', line: () => 'Finish one match to open it. There is a new look inside.',
+    art: (f) => sackIcon(f, 82, f.ZIndex + 1, 1),
+  };
   const newsPages: Page[] = [];
   const latest = NEWS[0];
   let newsLine = 0;
@@ -699,8 +710,8 @@ export function startLobby(): void {
   let note = 0;
   let notes: Page[] = [];
   const showNote = (by = 1) => {
-    const want = fresh() ? [tipPage] : [...newsPages, tipPage];
-    if (want.size() !== notes.size()) {
+    const want = fresh() ? [sackPage, tipPage] : [...newsPages.filter((p) => p.head !== 'THIS SEASON' || isOpen('season', player.GetAttribute('Matches'))), tipPage];
+    if (want.size() !== notes.size() || want[0] !== notes[0]) {
       notes = want;
       note = 0;
     } else note = (note + by + notes.size()) % notes.size();
@@ -730,7 +741,7 @@ export function startLobby(): void {
   const applyFresh = () => {
     for (const fn of freshFns) fn();
     showHero();
-    if ((notes.size() === 1) !== fresh()) showNote();
+    if ((notes[0] === sackPage) !== fresh()) showNote();
   };
   applyFresh();
 
@@ -948,7 +959,7 @@ export function startLobby(): void {
     }
     // The Locker and Settings draw over the lobby: its panels step aside rather than poke out
     // round their edges (UI audit C21).
-    gui.Enabled = !covered && !lockerStatus.open && !settingsStatus.open;
+    gui.Enabled = !covered && !lockerStatus.open && !settingsStatus.open && !lobbyStatus.arranging;
     shadeGui.Enabled = !covered;
     padHints.Visible = usingPad();
     if (!covered) {
@@ -972,9 +983,10 @@ export function startLobby(): void {
     }
   });
 
-  const join = () => {
+  /** Into the match, or by way of the practice yard (AAA audit 12.16); or to the yard and back here. */
+  const join = (by: 'match' | 'yard' | 'yardOnly' = 'match') => {
     // Nothing is picked for the player: PLAY waits for a mode.
-    if (closed || !isPickable(player.GetAttribute('MyVote'))) {
+    if (closed || (by !== 'yardOnly' && !isPickable(player.GetAttribute('MyVote')))) {
       if (!closed) popIn(nextCard);
       return;
     }
@@ -991,20 +1003,44 @@ export function startLobby(): void {
     closeCustom();
     lobbyStatus.chose = true;
     remote('ChooseAnimal').FireServer(hero);
-    remote('Ready').FireServer();
+    yardStatus.open = undefined;
+    if (by === 'match') remote('Ready').FireServer();
     stage.setOpen(false);
     stage.framing = 'picker';
     gui.Destroy();
     shadeGui.Destroy();
+    if (by === 'yard') enterYard(() => remote('Ready').FireServer());
+    else if (by === 'yardOnly') enterYard(() => startLobby());
   };
-  play.Activated.Connect(join);
+  yardStatus.open = () => join('yardOnly');
+  // Never played: shown how first, unless they know already.
+  const offerHome = make('Frame', { Name: 'Offer', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 20 }, canvas);
+  const press = () => {
+    if (closed) return;
+    if (!fresh() || !onboard.known || onboard.tips.has('coach') || !isPickable(player.GetAttribute('MyVote'))) return join();
+    if (offerHome.FindFirstChild('Card')) return join('yard');
+    const card = plate(offerHome, { Name: 'Card', AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(520, 214), ZIndex: 21 }, C.hay);
+    backdrop(card);
+    title(card, { Text: 'FIRST TIME HERE?', Position: UDim2.fromOffset(24, 18), Size: new UDim2(1, -48, 0, 36), TextColor3: C.hay, ZIndex: 22 });
+    body(card, { Text: 'Learn to fly and shoot in two minutes.', Position: UDim2.fromOffset(24, 62), Size: new UDim2(1, -48, 0, 24), ZIndex: 22 });
+    const yes = button(card, { Text: 'SHOW ME HOW', Position: UDim2.fromOffset(24, 106), Size: UDim2.fromOffset(472, 48), ZIndex: 22 }, C.hay);
+    yes.SetAttribute('PadFirst', true);
+    const no = button(card, { Text: 'I KNOW HOW TO PLAY', Position: UDim2.fromOffset(120, 164), Size: UDim2.fromOffset(280, 34), ZIndex: 22 }, C.secondary);
+    yes.Activated.Connect(() => join('yard'));
+    no.Activated.Connect(() => {
+      markTip('coach');
+      join();
+    });
+    popIn(card);
+  };
+  play.Activated.Connect(press);
   tooltip(play, 'Or press Enter');
   // Enter plays, for keyboard players (UX audit L24); not while typing in chat or over a menu.
   links.push(
     UserInputService.InputBegan.Connect((input, typing) => {
       if (typing || input.KeyCode !== Enum.KeyCode.Return) return;
       if (!inFront()) return;
-      join();
+      press();
     }),
   );
 

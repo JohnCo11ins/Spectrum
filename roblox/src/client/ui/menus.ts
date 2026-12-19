@@ -31,5 +31,8 @@ export function backToLobby(): void {
 /** The quick chat and emote wheel is up: the pointer is free, and the right stick turns the wheel, not the view. */
 export const wheelStatus = { open: false };
 
+/** Open or shut the scoreboard (set by boards.ts), for the phone's SCORES button. */
+export const scoresPage: { toggle?: () => void } = {};
+
 /** Open the Locker on one of its tabs (set by locker.ts). */
 export const lockerPage: { show?: (tab: 'SEASON' | 'CHALLENGES' | 'LOCKER') => void } = {};

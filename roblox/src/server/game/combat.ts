@@ -1,3 +1,4 @@
+import { YARD_ATTR } from 'shared/yard';
 import { EGG_GUARD_ATTR, EGG_GUARD_SHARE } from 'shared/flag';
 import { SHIELD_ATTR } from 'shared/match';
 import { LEARNING_ATTR } from 'shared/onboarding';
@@ -441,7 +442,7 @@ export class Combat {
     if (!isWeaponId(weapon) || !typeIs(origin, 'Vector3') || !typeIs(direction, 'Vector3')) return;
     if (!finiteVector(origin) || !finiteVector(direction)) return;
     const real = asPlayer(player);
-    if (real) funnelStep(real, 'fired');
+    if (real && real.GetAttribute(YARD_ATTR) === undefined) funnelStep(real, 'fired');
     const id = weapon;
     const def = WEAPONS[id];
     const a = this.arsenals.get(player);
@@ -497,7 +498,7 @@ export class Combat {
 
   private shoot(player: Fighter, def: WeaponDef, origin: Vector3, dir: Vector3): void {
     // Accuracy counts shots meant to hurt (healing ones aren't misses).
-    if (def.heal === undefined) {
+    if (def.heal === undefined && player.GetAttribute(YARD_ATTR) === undefined) {
       bump(player, 'Shots', 1);
       tallyShot(this.balance.tally, def.id, isAI(player));
       // Firing ends spawn protection (item 60).

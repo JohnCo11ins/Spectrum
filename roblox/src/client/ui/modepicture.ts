@@ -4,7 +4,7 @@ import type { PlaylistId } from 'shared/playlists';
 import { AnimalRig, Move } from 'shared/rig';
 import type { WeaponId } from 'shared/weapons';
 import { HeldProp } from '../held';
-import { art, type Tints } from '../showfarm';
+import { art, type Tints, goldenEgg } from '../showfarm';
 import { make } from './style';
 
 /**
@@ -123,7 +123,7 @@ function dress(world: Instance, kind: Scene['prop'], leaf: Color3): void {
   } else {
     // The golden egg on its stage, in the barn.
     put('eggstage', at(0.2, 0, -5, math.pi), 0.42, cloth(rgb(200, 150, 50)));
-    put('goldenegg', at(0.2, 3.1, -5), 1.1);
+    goldenEgg(world, at(0.2, 3.1, -5), 1.1, HOME);
     put('homebarn', at(0, 0, -44, math.pi), 0.62);
     put('balesquare', at(-11, 0, -14, 0.4), 0.7);
     put('baleround', at(11, 0, -14, 1), 0.65);

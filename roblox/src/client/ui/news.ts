@@ -1,3 +1,6 @@
+import { abilityState } from '../abilities';
+import { moveStatus } from '../controller';
+import { LOSING_STREAK, LOSING_TIPS, losingTip, type Fall, type LosingTip } from 'shared/losing';
 import { flashScale } from '../fxbudget';
 import { Players, UserInputService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS, ANIMALS, type AnimalId } from 'shared/animals';
@@ -10,7 +13,7 @@ import { BY_JOB, PAIR_NAMES, READY_NAMES, READY_PAIRS, SAVED_PAIRS, SHORT_NAME, 
 import { KEEPSAKE_GOLD, chosenPair, dressCard, pairCards, savedPairs } from './arms';
 import { heroPortrait } from './portrait';
 import { latestProfile } from '../onboarding';
-import { chasingUs } from '../weapons';
+import { chasingUs, weaponStatus } from '../weapons';
 import { animalIcon, glyphIcon, setSurround, weaponCard, weaponSilhouette } from './icons';
 import { C, MOTION, body, button, hurtColor, corner, guiOf, isPhone, make, plate, popIn, sideColor, slideIn, stroke, matchColor, mySide, title, tween } from './style';
 import { fighterById, playerById } from 'shared/roster';
@@ -143,6 +146,12 @@ export class News {
   private wasDead = false;
   /** What knocked you out last, for the respawn card (UX audit K5). */
   private lastFall?: string;
+  /** Knockouts taken since we last gave one, and the tips given this match (AAA audit 12.17). */
+  private losses = 0;
+  private gave = -1;
+  private readonly given = new Set<LosingTip>();
+  /** How we were doing a moment before, while still up. */
+  private last = { still: false, reloading: false, overheated: false, power: false };
   /** Your knockouts in a row, to mark the streak ending (K17). */
   private myStreak = 0;
 
@@ -437,6 +446,23 @@ export class News {
   }
 
   /** "Gravy got you with the Corn Popper from 11 m, 12 health left" (UX audit K5). */
+  /** What happened, for choosing a tip. */
+  private fall(ctx: HudContext): Fall {
+    const how = player.GetAttribute('FellHow');
+    const by = fighterById(player.GetAttribute('KnockedOutBy'));
+    const hum = by?.Character?.FindFirstChildOfClass('Humanoid');
+    const them = by?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const me = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    const health = player.GetAttribute('KnockedOutHealth');
+    return {
+      how: how === 'self' || how === 'fall' || how === 'storm' ? how : 'shot',
+      distance: them && me ? them.Position.sub(me.Position).Magnitude : undefined,
+      still: this.last.still, reloading: this.last.reloading, overheated: this.last.overheated, powerReady: this.last.power,
+      untouched: hum !== undefined && typeIs(health, 'number') && health >= hum.MaxHealth * 0.9,
+      team: (ctx.mode?.teams ?? 0) > 0,
+    };
+  }
+
   private whyFell(attacker: number, weapon: unknown): string | undefined {
     // Knocked out with no one to blame: say what did it (UX audit K14).
     if (attacker < 0 || attacker === player.UserId) {
@@ -625,6 +651,15 @@ export class News {
     l.holder.Position = UDim2.fromOffset(math.cos(a) * (view.X / 2 - 70), math.sin(a) * (view.Y / 2 - 90));
   }
 
+  /** No news of a match going on elsewhere while in the practice yard. */
+  setQuiet(on: boolean): void {
+    this.feed.Visible = !on;
+    if (on) this.bannerHolder.Visible = false;
+    else if (this.quiet) this.bannerHolder.Visible = true;
+    this.quiet = on;
+  }
+  private quiet = false;
+
   step(ctx: HudContext): void {
     this.stepLock(ctx);
     for (let i = this.wedges.size() - 1; i >= 0; i--) {
@@ -639,6 +674,19 @@ export class News {
       }
     }
 
+    const kos = (player.GetAttribute('Knockouts') as number | undefined) ?? 0;
+    if (kos > this.gave) this.losses = 0;
+    this.gave = kos;
+    if (ctx.phase !== 'live') {
+      this.losses = 0;
+      this.given.clear();
+    }
+    if (ctx.alive && ctx.hum)
+      this.last = {
+        still: ctx.hum.MoveDirection.Magnitude < 0.1 && ctx.hum.FloorMaterial !== Enum.Material.Air, reloading: weaponStatus.reloading.get(weaponStatus.current) === true,
+        overheated: moveStatus.overheated, power: abilityState().share >= 1,
+      };
+
     // Respawn screen: only between lives in modes that respawn.
     const at = player.GetAttribute('RespawnAt');
     const left = typeIs(at, 'number') ? at - Workspace.GetServerTimeNow() : -1;
@@ -647,6 +695,19 @@ export class News {
       // Why you lost the fight, when we know; a tip otherwise.
       // The knockout news can arrive just after the screen: ask again for a moment.
       this.respawnTip.Text = this.lastFall ?? this.whyFell(-1, undefined) ?? respawnTip();
+      this.respawnTip.TextColor3 = C.cream;
+      this.losses++;
+      if (this.losses >= LOSING_STREAK) {
+        // Once the news of who did it is in.
+        task.delay(0.35, () => {
+          if (!this.waiting) return;
+          const tip = losingTip(this.fall(ctx), this.given);
+          if (!tip) return;
+          this.given.add(tip);
+          this.respawnTip.Text = `TRY THIS: ${LOSING_TIPS[tip]}`;
+          this.respawnTip.TextColor3 = C.hay;
+        });
+      }
       this.lastFall = undefined;
       this.loadout = chosenPair();
       this.editing = 0;

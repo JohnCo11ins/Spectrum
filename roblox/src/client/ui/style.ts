@@ -564,12 +564,16 @@ export function tween<T extends Instance>(inst: T, info: TweenInfo, goal: Partia
 }
 
 /** The player's menu choices: how big to draw, and whether menus stay still (UI audit A24, A25). */
-export const uiPrefs = { size: 1, calm: false };
+export const uiPrefs = { size: 1, calm: false, tv: false };
+/** On a TV: how much bigger everything is drawn, and the margin left round the edge (AAA audit 12.20). */
+const TV_SCALE = 1.2;
+const TV_MARGIN = 0.04;
 const fits: (() => void)[] = [];
 
 /** Apply the size and calm-menus settings; every screen refits at once. */
-export function setUiPrefs(size: number, calm: boolean): void {
-  const changed = size !== uiPrefs.size;
+export function setUiPrefs(size: number, calm: boolean, tv = false): void {
+  const changed = size !== uiPrefs.size || tv !== uiPrefs.tv;
+  uiPrefs.tv = tv;
   uiPrefs.size = size;
   uiPrefs.calm = calm;
   if (changed) for (const f of [...fits]) f();
@@ -650,15 +654,17 @@ export function screen(name: string, order = 0, edgeToEdge = false, minScale = 0
   }, gui);
   const scale = make('UIScale', { Name: 'Fit' }, canvas);
   const fit = () => {
-    const size = gui.AbsoluteSize;
-    if (size.X < 1 || size.Y < 1) return;
+    const whole = gui.AbsoluteSize;
+    if (whole.X < 1 || whole.Y < 1) return;
+    // A TV can cut the edges off: everything but the full-screen washes keeps clear of them.
+    const size = uiPrefs.tv && !edgeToEdge ? whole.mul(1 - TV_MARGIN * 2) : whole;
     // Its canvas then shrinks, so a larger minimum suits only things pinned to the edges.
     // A screen that also covers Roblox's top bar scales as if it didn't, so it matches the others.
     const bar = insets === Enum.ScreenInsets.DeviceSafeInsets ? GuiService.TopbarInset.Max.Y : 0;
-    const base = uiScale(new Vector2(size.X, size.Y - bar));
+    const base = uiScale(new Vector2(size.X, size.Y - bar)) * (uiPrefs.tv ? TV_SCALE : 1);
     // The player's size choice (UI audit A25), but never so big a 1100×640 layout no longer fits.
     const roomy = math.min(size.X / 1100, (size.Y - bar) / 640);
-    const k = math.max(base, math.min(base * uiPrefs.size, roomy), minScale);
+    const k = math.max(uiPrefs.tv ? math.max(math.min(base, roomy), base / TV_SCALE) : base, math.min(base * uiPrefs.size, roomy), minScale);
     scale.Scale = k;
     canvas.Size = UDim2.fromOffset(size.X / k, size.Y / k);
   };

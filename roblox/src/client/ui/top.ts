@@ -1,3 +1,4 @@
+import { inYard, yardStatus } from '../yardStatus';
 import { Players, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
 import { clockText, toCanvas, type HudContext } from './context';
@@ -398,7 +399,7 @@ interface Mark {
 export interface Target {
   key: string;
   at: Vector3;
-  glyph: 'haystack' | 'egg' | 'twister';
+  glyph: 'haystack' | 'egg' | 'twister' | 'here';
   color: Color3;
   /** Markers only (the compass shows teammates too). */
   marker: boolean;
@@ -410,6 +411,9 @@ export interface Target {
 
 export function targets(ctx: HudContext): Target[] {
   const out: Target[] = [];
+  // Where the coach is sending you (AAA audit 12.14).
+  if (yardStatus.light) out.push({ key: 'coach', at: yardStatus.light.add(new Vector3(0, 7, 0)), glyph: 'here', color: C.hay, marker: true, label: 'HERE' });
+  if (inYard()) return out;
   if (ctx.phase !== 'live' || !ctx.mode) return out;
   const hx = state.GetAttribute('hillX');
   if (typeIs(hx, 'number')) {

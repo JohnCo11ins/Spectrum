@@ -13,3 +13,12 @@ export const SCOPE_FOV = 14;
  * since phones have no right mouse button and the fire button sits where a second finger would.
  */
 export const touchAim = { taps: 0 };
+
+/**
+ * What the thumbs on the touch buttons ask of the view (ui/touch.ts to camera.ts, AAA audit 12.1 and
+ * 12.10): pixels dragged since the last frame with a thumb that landed on FIRE, and when LEVEL was tapped.
+ */
+export const touchLook = { x: 0, y: 0, levelAt: -10, firing: false };
+
+/** The touch buttons on the screen, by what they do, so the coach's hand can point at them (12.14). */
+export const touchSpots = new Map<string, GuiObject>();

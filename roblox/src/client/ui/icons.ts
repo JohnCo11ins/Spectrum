@@ -19,6 +19,7 @@ export type GlyphId =
   | 'crackedEgg' // a knockout
   | 'haystack' // the hill
   | 'twister' // the battle royale storm
+  | 'here' // a fat gold arrow, pointing down at where to go
   | 'flag' // a team or base
   | 'crown' // the winner
   | 'corn' // health pickup
@@ -88,6 +89,10 @@ function glyphModel(id: GlyphId): Model {
         const r = 0.35 + i * 0.22;
         part(m, { Shape: Enum.PartType.Cylinder, Size: new Vector3(0.32, r * 2, r * 2), CFrame: new CFrame(math.sin(i) * 0.12, -1 + i * 0.36, 0).mul(CFrame.Angles(0, 0, math.pi / 2)), Color: Color3.fromRGB(150 + i * 12, 160 + i * 10, 175 + i * 8), Transparency: 0.1 });
       }
+      break;
+    case 'here':
+      part(m, { Size: new Vector3(0.8, 1.2, 0.4), CFrame: new CFrame(0, 0.6, 0), Color: gold });
+      for (const s of [-1, 1]) part(m, { Size: new Vector3(0.62, 1.5, 0.4), CFrame: new CFrame(s * 0.42, -0.4, 0).mul(CFrame.Angles(0, 0, math.rad(s * -45))), Color: gold });
       break;
     case 'flag':
       part(m, { Size: new Vector3(0.14, 2.4, 0.14), CFrame: new CFrame(-0.6, 0, 0), Color: C.creamDark });

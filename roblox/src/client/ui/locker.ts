@@ -1,3 +1,4 @@
+import { isOpen, newlyOpen, type Opening } from 'shared/firstmatches';
 import { Players, RunService, UserInputService } from '@rbxts/services';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { KEEPSAKES } from 'shared/arsenal';
@@ -57,6 +58,13 @@ function myHero(): AnimalId {
 function leaving(): (() => boolean) | undefined {
   return lobbyStatus.open ? () => !lobbyStatus.open : undefined;
 }
+
+/** What to say as each part of the menu opens for a new player (AAA audit 12.19). */
+const OPENED: Record<Opening, [string, string]> = {
+  locker: ['THE LOCKER IS OPEN', 'Wear what you find, from the lobby'],
+  challenges: ['CHALLENGES ARE OPEN', 'Three a day for bonus XP, in the Locker'],
+  season: ['THE SEASON ROAD IS OPEN', 'A reward at every level, in the Locker'],
+};
 
 function unbox(canvas: Frame, id: string, hold = 0, card = false): void {
   const it = item(id);
@@ -146,16 +154,16 @@ function popups(canvas: Frame): void {
       note('THANK YOU!', got.size() > 0 ? `${a}: ${got.size()} new item${got.size() === 1 ? '' : 's'} in your locker` : `${a}: you had everything already`, C.reward, got[0] !== undefined ? item(got[0]) : undefined);
     } else if (kind === 'group' && typeIs(a, 'string')) note('GROUP MEMBER', `${item(a)?.name ?? 'A name card'} unlocked. Thanks for joining!`, C.hayDark, item(a));
     else if (kind === 'invite' && typeIs(a, 'number')) note('FRIEND BROUGHT!', `A friend you invited played a match: +${a} feed sack${a === 1 ? '' : 's'}`, C.reward);
-    else if (kind === 'challenge' && typeIs(a, 'string')) note('CHALLENGE DONE', `${a}  +${b} XP`, C.reward);
+    else if (kind === 'challenge' && typeIs(a, 'string')) isOpen('challenges', player.GetAttribute('Matches')) && note('CHALLENGE DONE', `${a}  +${b} XP`, C.reward);
     else if (kind === 'keepsake' && isWeaponId(a) && typeIs(b, 'number') && KEEPSAKES[b - 1]) {
       const [count, what] = KEEPSAKES[b - 1];
       note(`${WEAPONS[a].displayName.upper()}: ${count} KNOCKOUTS`, `${what === 'charm' ? 'A golden egg now hangs from it' : what === 'trim' ? 'Its card now has a gold trim' : 'A gold star now shows with your knockouts'}`, C.reward);
-    } else if (kind === 'welcome')
+    } else if (kind === 'welcome' && isOpen('challenges', player.GetAttribute('Matches')))
       // Back on a new day (UX audit P22, P21): what's waiting.
       note('WELCOME BACK!', `New challenges are waiting${typeIs(a, 'number') && a > 0 ? `  ·  first win today: +${a} XP` : ''}`, C.reward);
-    else if (kind === 'cprogress' && typeIs(a, 'string') && typeIs(b, 'number') && typeIs(c, 'number'))
+    else if (kind === 'cprogress' && isOpen('challenges', player.GetAttribute('Matches')) && typeIs(a, 'string') && typeIs(b, 'number') && typeIs(c, 'number'))
       note(c - b === 1 ? 'ONE TO GO!' : 'CHALLENGE HALFWAY', `${a}: ${b}/${c}`, C.reward);
-    else if (kind === 'tier') roadNote();
+    else if (kind === 'tier') isOpen('season', player.GetAttribute('Matches')) && roadNote();
     else if (kind === 'bonus' && typeIs(a, 'number') && typeIs(b, 'number')) note(a === 1 ? 'BONUS FEED SACK' : `${a} BONUS FEED SACKS`, `For levels past the season road. The next is at level ${b}`, C.reward);
     else if (kind === 'round' && typeIs(a, 'table')) {
       // The results are up with the same numbers on the XP bar.
@@ -218,7 +226,9 @@ export function startLocker(): void {
   // LB and RB step through the tabs on a controller (UI audit E24), starting on the open one (E22).
   padTabs.set('Locker', (dir) => {
     const list: Tab[] = storeOpen() ? ['LOCKER', 'SEASON', 'CHALLENGES', 'STATS', 'STORE'] : ['LOCKER', 'SEASON', 'CHALLENGES', 'STATS'];
-    tab = list[(list.indexOf(tab) + dir + list.size()) % list.size()];
+    const played = player.GetAttribute('Matches');
+    const seen = list.filter((t) => (t !== 'SEASON' || isOpen('season', played)) && (t !== 'CHALLENGES' || isOpen('challenges', played)));
+    tab = seen[(seen.indexOf(tab) + dir + seen.size()) % seen.size()];
     roadStep = undefined;
     build();
   });
@@ -314,6 +324,12 @@ export function startLocker(): void {
     setDisabled(openSack, view.profile.sacks <= 0);
     setDisabled(openAll, view.profile.sacks <= 1);
     if (storeTabButton) storeTabButton.Visible = storeOpen();
+    // One new page after each of the first matches (AAA audit 12.19).
+    const played = player.GetAttribute('Matches');
+    for (const [k, w] of [['CHALLENGES', 'challenges'], ['SEASON', 'season']] as const) {
+      const b = tabs.buttons.get(k);
+      if (b) b.Visible = isOpen(w, played);
+    }
     tabs.select(tab);
     for (const [k, b] of tabs.buttons) b.SetAttribute('PadFirst', k === tab);
     // Something new in the Locker, or waiting on the road (UX audit P15).
@@ -685,6 +701,8 @@ export function startLocker(): void {
   };
 
   const toggle = () => {
+    // Closed until a first match is done (AAA audit 12.19).
+    if (!lockerStatus.open && !isOpen('locker', player.GetAttribute('Matches'))) return toast('THE LOCKER', 'It opens after your first match.', C.hay);
     lockerStatus.open = !lockerStatus.open;
     panel.Visible = lockerStatus.open;
     if (lockerStatus.open) {
@@ -702,7 +720,8 @@ export function startLocker(): void {
   };
   open.Activated.Connect(toggle);
   lockerPage.show = (want) => {
-    tab = want;
+    const played = player.GetAttribute('Matches');
+    tab = (want === 'SEASON' && !isOpen('season', played)) || (want === 'CHALLENGES' && !isOpen('challenges', played)) ? 'LOCKER' : want;
     roadStep = undefined;
     if (!lockerStatus.open) toggle();
     else build();
@@ -744,10 +763,18 @@ export function startLocker(): void {
       build();
     });
 
+  let playedBefore: number | undefined;
   let remindedDay = -1;
   remote('Profile').OnClientEvent.Connect((v: unknown) => {
     view = v as ProfileView;
     onProfile(view);
+    // Something new on the menu since the last match (12.19).
+    const played = view.profile.matches;
+    const opened = playedBefore !== undefined ? newlyOpen(playedBefore, played) : [];
+    playedBefore = played;
+    open.SetAttribute('Shut', isOpen('locker', played) ? undefined : true);
+    for (const w of opened)
+      afterShows(matchState(), () => toast(OPENED[w][0], OPENED[w][1], C.reward));
     header();
     if (lockerStatus.open) {
       if (tab === 'LOCKER' && refreshLocker) refreshLocker();
@@ -756,7 +783,7 @@ export function startLocker(): void {
     // Unfinished challenges with under three hours to go: one reminder a day (UX audit P11).
     const left = (resetTimes(os.time()).daily - os.time()) / 3600;
     const todo = view.challenges.filter((c) => !c.done).size();
-    if (left <= 3 && todo > 0 && remindedDay !== view.profile.day) {
+    if (left <= 3 && todo > 0 && isOpen('challenges', played) && remindedDay !== view.profile.day) {
       remindedDay = view.profile.day;
       toast('CHALLENGES ENDING', `${todo} left today, new ones in ${math.max(1, math.ceil(left))}h`, C.reward);
     }

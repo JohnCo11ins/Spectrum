@@ -12,7 +12,7 @@ import {
   tiltFor,
 } from 'shared/camerafeel';
 import { matchState } from 'shared/net';
-import { AIM_ASSIST_SCALE, gyroFlips, motionScale, type StickCurve } from 'shared/settings';
+import { AIM_ASSIST_SCALE, gyroFlips, gyroOn, motionScale, type StickCurve } from 'shared/settings';
 import { WEAPONS } from 'shared/weapons';
 import { aimZoom } from './aimarc';
 import { moveStatus } from './controller';
@@ -20,7 +20,8 @@ import { pickerStatus } from './pickerStage';
 import { noteSettings, playerSettings } from './settings';
 import { weaponStatus } from './weapons';
 import { freezeFrame, impulses, shake } from './camshake';
-import { inputGate, keyLabel, onAction } from './binds';
+import { inputGate, inputKind, keyLabel, onAction } from './binds';
+import { touchLook } from './scopeState';
 import { toast } from './ui/kit';
 import { everyone } from 'shared/roster';
 import { hiddenFromMe } from './vanish';
@@ -42,6 +43,10 @@ const FEEL = 'CluckCamFeel';
 const BLEND_SECONDS = 0.3;
 const SHOULDER_X = 1.8;
 const MAX_PITCH = 1.35;
+/** How far a dragged thumb turns the view, in radians a pixel: the same as Roblox's own touch camera. */
+const TOUCH_TURN = new Vector2(math.rad(1), math.rad(0.66));
+/** Levelling the view (the LEVEL button) takes this long. */
+const LEVEL_SECONDS = 0.25;
 
 function gamepadActive(): boolean {
   const t = UserInputService.GetLastInputType();
@@ -296,6 +301,11 @@ export function startCamera(): void {
     const first = moveStatus.firstPerson;
     const focus = cam.Focus.Position;
     let base = cam.CFrame;
+    // A thumb that landed on FIRE and moved (AAA audit 12.1): taken every frame, so none is saved up.
+    const dragX = touchLook.x;
+    const dragY = touchLook.y;
+    touchLook.x = 0;
+    touchLook.y = 0;
 
     // Turning the view itself (kept): inverted look, gamepad sensitivity, aim assist.
     if (lookBefore) {
@@ -304,6 +314,14 @@ export function startCamera(): void {
       let dy = wrap(y1 - y0);
       let dp = p1 - p0;
       const pad = gamepadActive();
+      const touch = !pad && inputKind() === 'touch';
+      if (touch) {
+        dy -= dragX * TOUCH_TURN.X;
+        dp -= dragY * TOUCH_TURN.Y;
+        // Roblox leaves touch out of its own look speed, so the player's is put in here.
+        dy *= look;
+        dp *= look;
+      }
       if (settings.invertY) dp = -dp;
       if (pad) {
         const k = stickScale(settings.deadzone, settings.stickCurve);
@@ -314,10 +332,11 @@ export function startCamera(): void {
       if (dropState === 'on') lookedBy += math.abs(dy) + math.abs(dp);
       let yaw = y0 + dy;
       let pitch = p0 + dp;
-      if (pad) {
+      if (pad || touch) {
         const assist = assistFor(WEAPONS[weaponStatus.current]);
         // The player's strength (UX audit C2): off, low, normal or strong.
-        const power = AIM_ASSIST_SCALE[settings.aimAssist];
+        // Touch has a strength of its own, and half the pull: mostly a slowdown (AAA audit 12.2).
+        const power = AIM_ASSIST_SCALE[touch ? settings.touchAssist : settings.aimAssist];
         const target = power > 0 ? assistTarget(base, assist.cone, assist.range, [character!, cam]) : undefined;
         if (target) {
           // Friction: the view turns slower while it is over an enemy.
@@ -330,23 +349,27 @@ export function startCamera(): void {
           const [ty, tp] = yawPitch(away.Unit);
           const half = math.atan2(BODY_HALF, away.Magnitude);
           const turning = math.abs(dy) + math.abs(dp) > 1e-4;
-          const pull = assist.magnet * power * fade * dt * (turning ? 1 : 0.35);
+          const pull = assist.magnet * power * fade * dt * (touch ? (turning ? 0.5 : 0) : turning ? 1 : 0.35);
           yaw += math.clamp(edgeAngle(wrap(ty - yaw), half), -pull, pull);
           pitch += math.clamp(tp - pitch, -pull, pull);
         }
       }
       // Tilt the phone to fine-tune aim (UX audit C13): the change in the phone's turn since last frame.
-      if (settings.gyroAim && UserInputService.GyroscopeEnabled) {
+      // Only when asked: while aiming unless the player picks otherwise (AAA audit 12.11).
+      const firing = touchLook.firing || os.clock() - impulses.firedAt < 0.4;
+      if (settings.gyroAim && UserInputService.GyroscopeEnabled && gyroOn(settings.gyroWhen, aimZoom.amount > 0.3, firing)) {
         const [ok, rot] = pcall(() => UserInputService.GetDeviceRotation()[1]);
         if (ok && typeIs(rot, 'CFrame')) {
           if (gyroLast) {
             const [rx, ry] = gyroLast.Inverse().mul(rot).ToEulerAnglesYXZ();
-            yaw += math.clamp(ry, -0.2, 0.2) * 1.2;
-            pitch += math.clamp(rx, -0.2, 0.2) * 1.2 * (gyroFlips(settings) ? -1 : 1);
+            yaw += math.clamp(ry, -0.2, 0.2) * 1.2 * settings.gyroSpeed;
+            pitch += math.clamp(rx, -0.2, 0.2) * 1.2 * settings.gyroSpeed * (gyroFlips(settings) ? -1 : 1);
           }
           gyroLast = rot;
         }
       } else gyroLast = undefined;
+      // LEVEL: back to the horizon after tilting has carried the view up or down (12.10).
+      if (os.clock() - touchLook.levelAt < LEVEL_SECONDS) pitch -= pitch * math.min(1, dt * 14);
       // A sprayed weapon climbs and settles (AAA audit 2.20); pulling down against it counts.
       pitch += math.rad(climbStep(climb, impulses.climb, math.deg(p0 - pitch), dt));
       impulses.climb = 0;

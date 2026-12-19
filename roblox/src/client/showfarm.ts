@@ -62,9 +62,31 @@ export function art(parent: Instance, name: string, at: CFrame, tints?: Tints, s
   return m;
 }
 
+/** The golden egg itself, inside its bands and gems: the match builds it the same way (server/game/round.ts). */
+export function goldenEgg(parent: Instance, where: CFrame, scale: number, frame = SET): void {
+  art(parent, 'goldenegg', where, undefined, scale, 1, [], frame);
+  const egg = new Instance('Part');
+  egg.Name = 'Egg';
+  egg.Shape = Enum.PartType.Ball;
+  egg.Size = Vector3.one.mul(3 * scale);
+  egg.Anchored = true;
+  egg.CanCollide = false;
+  egg.CanQuery = false;
+  egg.CanTouch = false;
+  egg.Material = Enum.Material.Metal;
+  egg.Reflectance = 0.35;
+  egg.Color = rgb(255, 205, 50);
+  const mesh = new Instance('SpecialMesh');
+  mesh.MeshType = Enum.MeshType.Sphere;
+  mesh.Scale = new Vector3(1, 1.3, 1);
+  mesh.Parent = egg;
+  egg.CFrame = frame.mul(where);
+  egg.Parent = parent;
+}
+
 const at = (x: number, y: number, z: number, turn = 0) => new CFrame(x, y, z).mul(CFrame.Angles(0, turn, 0));
 
-export function light(parent: Instance, x: number, y: number, z: number, color: Color3, range: number, brightness: number): void {
+export function light(parent: Instance, x: number, y: number, z: number, color: Color3, range: number, brightness: number, frame = SET): void {
   const p = new Instance('Part');
   p.Anchored = true;
   p.CanCollide = false;
@@ -73,7 +95,7 @@ export function light(parent: Instance, x: number, y: number, z: number, color: 
   p.CastShadow = false;
   p.Transparency = 1;
   p.Size = Vector3.one;
-  p.CFrame = SET.mul(new CFrame(x, y, z));
+  p.CFrame = frame.mul(new CFrame(x, y, z));
   const l = new Instance('PointLight');
   l.Color = color;
   l.Range = range;
@@ -88,19 +110,19 @@ below.FilterType = Enum.RaycastFilterType.Include;
 below.FilterDescendantsInstances = [Workspace.Terrain];
 
 /** Is the set's ground there? Streaming, or the server clearing the land for a new farm, can take it away. */
-export function groundUp(): boolean {
-  return Workspace.Raycast(SET.mul(new Vector3(0, 20, 0)), new Vector3(0, -40, 0), below) !== undefined;
+export function groundUp(frame = SET): boolean {
+  return Workspace.Raycast(frame.mul(new Vector3(0, 20, 0)), new Vector3(0, -40, 0), below) !== undefined;
 }
 
 /** Real terrain, so it wears the farm's painted ground and its grass: a worn yard, a path, and grass round them. */
-export function layGround(season: string): void {
+export function layGround(season: string, frame = SET): void {
   const t = Workspace.Terrain;
   const snow = season === 'winter';
   const grass = snow ? Enum.Material.Snow : Enum.Material.Grass;
   // Roblox draws the surface about two studs over a block's top: these land at the heroes' feet.
-  t.FillBlock(SET.mul(new CFrame(0, -8.2, -84)), new Vector3(400, 12, 252), grass);
-  t.FillBlock(SET.mul(new CFrame(0, -7.7, 2)), new Vector3(62, 11.4, 76), snow ? Enum.Material.Snow : Enum.Material.Ground);
-  t.FillBlock(SET.mul(new CFrame(0, -7.65, -56)), new Vector3(22, 11.4, 92), Enum.Material.Sand);
+  t.FillBlock(frame.mul(new CFrame(0, -8.2, -84)), new Vector3(400, 12, 252), grass);
+  t.FillBlock(frame.mul(new CFrame(0, -7.7, 2)), new Vector3(62, 11.4, 76), snow ? Enum.Material.Snow : Enum.Material.Ground);
+  t.FillBlock(frame.mul(new CFrame(0, -7.65, -56)), new Vector3(22, 11.4, 92), Enum.Material.Sand);
 }
 
 export interface SetOpts {
@@ -109,10 +131,14 @@ export interface SetOpts {
   sides?: [Color3, Color3];
   /** Leave out the far trees and the small things, for a weak device. */
   plain?: boolean;
+  /** Somewhere other than the film set: the practice yard (client/yard.ts). */
+  frame?: CFrame;
 }
 
 /** The farm round the stage: barn, silo, windmill, hay, trees and far hills. */
 export function buildSet(opts: SetOpts): Model {
+  const frame = opts.frame ?? SET;
+  const put = (parent: Instance, name: string, where: CFrame, tints?: Tints, scale = 1, tall = 1, drop: string[] = []) => art(parent, name, where, tints, scale, tall, drop, frame);
   const m = new Instance('Model');
   m.Name = 'ShowStage';
   const look = lookOf(opts.season);
@@ -120,60 +146,60 @@ export function buildSet(opts: SetOpts): Model {
   const gold = rgb(226, 160, 52);
   const [left, right] = opts.sides ?? [gold, gold];
   const tree = (name: string, x: number, z: number, i: number, scale = 1) =>
-    art(m, name, at(x, -0.4, z, i * 1.9), { leaves: look.leaf[i % 3], leafcard: look.leaf[(i + 1) % 3], needles: rgb(200, 218, 200) }, scale, 1, look.snow ? [] : ['snow']);
+    put(m, name, at(x, -0.4, z, i * 1.9), { leaves: look.leaf[i % 3], leafcard: look.leaf[(i + 1) % 3], needles: rgb(200, 218, 200) }, scale, 1, look.snow ? [] : ['snow']);
 
   // The barn, its doors open on lamplight and the golden egg.
   const barn = -128;
-  art(m, 'homebarn', at(0, 0, barn, math.pi));
-  art(m, 'eggstage', at(0, 0.4, barn + 4, math.pi), { teamcloth: gold });
-  art(m, 'goldenegg', at(0, 6, barn + 4), undefined, 1.5);
-  art(m, 'chandelier', at(0, 19, barn + 14));
-  for (const s of [-1, 1]) light(m, s * 14, 13, barn + 10, rgb(255, 176, 92), 46, 1.3);
-  light(m, 0, 12, barn - 20, rgb(255, 176, 92), 46, 1.5);
-  light(m, 0, 8, barn + 36, rgb(255, 190, 110), 28, 0.7);
+  put(m, 'homebarn', at(0, 0, barn, math.pi));
+  put(m, 'eggstage', at(0, 0.4, barn + 4, math.pi), { teamcloth: gold });
+  goldenEgg(m, at(0, 6, barn + 4), 1.5, frame);
+  put(m, 'chandelier', at(0, 19, barn + 14));
+  for (const s of [-1, 1]) light(m, s * 14, 13, barn + 10, rgb(255, 176, 92), 46, 1.3, frame);
+  light(m, 0, 12, barn - 20, rgb(255, 176, 92), 46, 1.5, frame);
+  light(m, 0, 8, barn + 36, rgb(255, 190, 110), 28, 0.7, frame);
   for (const s of [-1, 1]) {
     const cloth = { teamcloth: s < 0 ? left : right };
-    art(m, 'barnbanner', at(s * 22, 24, barn + 33.2), cloth, 1.35);
-    art(m, 'basepole', at(s * 33, 0, -46), cloth);
-    art(m, 'bunting', CFrame.lookAt(new Vector3(s * 33, 19.5, -46), new Vector3(s * 23, 25, barn + 33)).mul(CFrame.Angles(0, math.pi / 2, 0)), cloth, 2.9);
-    art(m, 'baleround', at(s * 41, 0, -40, s * 1.2));
-    art(m, 'balesquare', at(s * 50, 0, -18, s * 0.5));
-    art(m, 'bale', at(s * 33, 1.3, -24, s * 0.6));
-    art(m, 'fencerail', at(s * 62, 0, -52, s * 0.1));
+    put(m, 'barnbanner', at(s * 22, 24, barn + 33.2), cloth, 1.35);
+    put(m, 'basepole', at(s * 33, 0, -46), cloth);
+    put(m, 'bunting', CFrame.lookAt(new Vector3(s * 33, 19.5, -46), new Vector3(s * 23, 25, barn + 33)).mul(CFrame.Angles(0, math.pi / 2, 0)), cloth, 2.9);
+    put(m, 'baleround', at(s * 41, 0, -40, s * 1.2));
+    put(m, 'balesquare', at(s * 50, 0, -18, s * 0.5));
+    put(m, 'bale', at(s * 33, 1.3, -24, s * 0.6));
+    put(m, 'fencerail', at(s * 62, 0, -52, s * 0.1));
     tree(`oaktree${w}`, s * 74, -78, s < 0 ? 0 : 1, 1.15);
     tree('rimpoplar', s * 47, -150, s < 0 ? 2 : 0, 1.2);
-    art(m, 'barrel', at(s * 27.5, 2, -36).mul(CFrame.Angles(0, 0, math.pi / 2)));
-    art(m, 'milkcans', at(s * 23.5, 0, -38, s));
+    put(m, 'barrel', at(s * 27.5, 2, -36).mul(CFrame.Angles(0, 0, math.pi / 2)));
+    put(m, 'milkcans', at(s * 23.5, 0, -38, s));
   }
-  art(m, 'silo', at(-50, 0, -142));
-  art(m, 'windmill', at(88, 0, -160, math.rad(150)));
-  const sails = art(m, 'windmillsails', at(88, 0, -160, math.rad(150)));
+  put(m, 'silo', at(-50, 0, -142));
+  put(m, 'windmill', at(88, 0, -160, math.rad(150)));
+  const sails = put(m, 'windmillsails', at(88, 0, -160, math.rad(150)));
   if (sails) {
     sails.Name = 'Sails';
     // Turned about their hub, not the mill's foot.
     sails.WorldPivot = new CFrame(sails.GetBoundingBox()[0].Position).mul(sails.GetPivot().Rotation);
   }
-  art(m, 'tractor', at(-29, 0, -62, 2.5), { paint_metal: rgb(58, 138, 66), paint: rgb(58, 138, 66) });
-  art(m, 'haycart', at(27, 0, -60, -0.7));
-  for (const [x, z, s, i] of [[-250, -330, 1, 0], [20, -420, 1.1, 1], [270, -310, 0.95, 2]]) art(m, 'farhill', at(x, -30, z, i * 1.7), { hill: look.hill, farleaves: look.snow ? rgb(90, 96, 90) : look.hedge }, s);
+  put(m, 'tractor', at(-29, 0, -62, 2.5), { body: rgb(58, 138, 66), hub: rgb(235, 130, 30) });
+  put(m, 'haycart', at(27, 0, -60, -0.7));
+  for (const [x, z, s, i] of [[-250, -330, 1, 0], [20, -420, 1.1, 1], [270, -310, 0.95, 2]]) put(m, 'farhill', at(x, -30, z, i * 1.7), { hill: look.hill, farleaves: look.snow ? rgb(90, 96, 90) : look.hedge }, s);
   if (!opts.plain) {
     for (const [x, z, i] of [[-112, -120, 1], [118, -96, 2], [-86, -176, 0], [66, -190, 1], [-128, -60, 2], [134, -40, 0]]) tree(i === 1 ? 'rimpine' : 'rimtree', x, z, i, 1.1);
     for (const s of [-1, 1])
       for (let i = 0; i < 4; i++) {
         const x = s * (35.5 + i * 2.3);
         const z = -30 - (i % 2) * 2.2;
-        if (!look.snow) art(m, 'sunflower', at(x, 0, z, -math.pi / 2 + s * 0.2 + i * 0.1), { stem: look.hedge }, 0.85 + (i % 3) * 0.1);
-        if (i < 3) art(m, ['bush', 'bush3', 'bush2'][i], at(s * (56 + i * 7), -0.3, -30 - i * 9, i), { leaves: look.leaf[2], leafcard: look.hedge }, 1.3);
-        if (!look.snow && i < 3) art(m, opts.season === 'autumn' ? ['pumpkin', 'pumpkin2', 'pumpkin3'][i] : 'flowers', at(s * (30.5 + i * 2.6), 0, -19 + i * 2.2, i * 2), { petals: look.petals, stem: look.hedge }, 1.2);
+        if (!look.snow) put(m, 'sunflower', at(x, 0, z, -math.pi / 2 + s * 0.2 + i * 0.1), { stem: look.hedge }, 0.85 + (i % 3) * 0.1);
+        if (i < 3) put(m, ['bush', 'bush3', 'bush2'][i], at(s * (56 + i * 7), -0.3, -30 - i * 9, i), { leaves: look.leaf[2], leafcard: look.hedge }, 1.3);
+        if (!look.snow && i < 3) put(m, opts.season === 'autumn' ? ['pumpkin', 'pumpkin2', 'pumpkin3'][i] : 'flowers', at(s * (30.5 + i * 2.6), 0, -19 + i * 2.2, i * 2), { petals: look.petals, stem: look.hedge }, 1.2);
       }
   }
   return m;
 }
 
 /** A row of straw bales to stand on, its tops at `h`. */
-export function strawRow(parent: Instance, x: number, z: number, count: number, gap: number, h: number): void {
+export function strawRow(parent: Instance, x: number, z: number, count: number, gap: number, h: number, frame = SET): void {
   const scale = gap / 4.6;
-  for (let i = 0; i < count; i++) art(parent, 'bale', at(x + (i - (count - 1) / 2) * gap, h / 2, z, i % 2 === 0 ? 0 : math.pi), undefined, scale, h / (2.7 * scale));
+  for (let i = 0; i < count; i++) art(parent, 'bale', at(x + (i - (count - 1) / 2) * gap, h / 2, z, i % 2 === 0 ? 0 : math.pi), undefined, scale, h / (2.7 * scale), [], frame);
 }
 
 // ---------------------------------------------------------------- the podium

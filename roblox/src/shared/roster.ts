@@ -1,4 +1,5 @@
 import { Players, ReplicatedStorage, RunService } from '@rbxts/services';
+import { YARD_ATTR } from './yard';
 
 /**
  * Everyone in the match: real players and the AI animals that fill the empty places.
@@ -171,9 +172,10 @@ export function asFighter(p: Player): Fighter {
   return p as unknown as Fighter;
 }
 
-/** Every real player and AI animal. */
+/** Every real player and AI animal. Someone in the practice yard (shared/yard.ts) has a body but is no part of the match: only their own screen counts them. */
 export function fighters(): Fighter[] {
-  const out = Players.GetPlayers() as unknown as Fighter[];
+  const me = RunService.IsClient() ? Players.LocalPlayer : undefined;
+  const out = Players.GetPlayers().filter((p) => p === me || p.GetAttribute(YARD_ATTR) === undefined) as unknown as Fighter[];
   for (const [, ai] of ais) out.push(ai);
   return out;
 }

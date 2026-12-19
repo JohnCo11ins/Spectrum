@@ -28,6 +28,23 @@ export const GYRO_INVERTS: GyroInvert[] = ['match', 'on', 'off'];
 export function gyroFlips(s: { invertY: boolean; gyroInvert: GyroInvert }): boolean {
   return s.gyroInvert === 'match' ? s.invertY : s.gyroInvert === 'on';
 }
+/** When tilting the phone moves the aim (AAA audit 12.11). */
+export const GYRO_WHENS = ['aiming', 'firing', 'always'] as const;
+export type GyroWhen = (typeof GYRO_WHENS)[number];
+export function gyroOn(when: GyroWhen, aiming: boolean, firing: boolean): boolean {
+  return when === 'always' || (when === 'aiming' ? aiming : firing);
+}
+/** The move stick on a touch screen: where the thumb lands, or always in its corner (12.4). */
+export const MOVE_STICKS = ['floating', 'fixed'] as const;
+export type MoveStick = (typeof MOVE_STICKS)[number];
+/** Bigger words and wider margins for a screen across the room (12.20). */
+export const TV_SIZES = ['auto', 'on', 'off'] as const;
+export type TvSize = (typeof TV_SIZES)[number];
+/** From this many pixels tall, a screen played with a controller counts as a TV. */
+export const TV_TALL = 1000;
+export function tvOn(pick: TvSize, console: boolean, pad: boolean, tall: number): boolean {
+  return pick === 'on' || (pick === 'auto' && (console || (pad && tall >= TV_TALL)));
+}
 export const STICK_CURVES: StickCurve[] = ['standard', 'precise', 'linear'];
 /** Single-shot weapons keep firing while the trigger is held (AAA audit 2.7): 'auto' is on for touch only. */
 export type HoldFire = 'auto' | 'on' | 'off';
@@ -151,13 +168,23 @@ export function padLayoutOf(pad: Record<string, string>): PadLayout | undefined 
 export const PAD_BUTTONS = ['ButtonR2', 'ButtonL2', 'ButtonA', 'ButtonX', 'ButtonY', 'ButtonL1', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
 
 /** Touch buttons a player can move and resize (launch phase 3, item 99). */
-export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero', 'aim', 'melee', 'ability'] as const;
+export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero', 'aim', 'melee', 'ability', 'fire2', 'ping', 'chat', 'emote', 'scores', 'level'] as const;
 export type TouchButton = (typeof TOUCH_BUTTONS)[number];
 /** A moved touch button: its centre as a share of the screen, and its size against the default. */
 export interface TouchPlace {
   x: number;
   y: number;
   size: number;
+  /** How solid it is drawn, 0.2 to 1 (AAA audit 12.5). */
+  see?: number;
+  /** Put away: not on the screen (12.6). */
+  off?: boolean;
+}
+/** Buttons that start put away: the rarely used ones wait in the drawer by the top bar (12.9), and the rest are extras. */
+export const TOUCH_AWAY: readonly TouchButton[] = ['view', 'hero', 'chat', 'emote', 'scores', 'fire2', 'level'];
+/** Is this button on the screen, given where the player put it? */
+export function touchShown(id: TouchButton, at?: TouchPlace): boolean {
+  return at ? at.off !== true : !TOUCH_AWAY.includes(id);
 }
 
 /** Keys a newly added action takes when its default is already bound by the player. */
@@ -206,8 +233,9 @@ export interface PlayerSettings {
   jetToggle: boolean;
   /** Touch: fire by itself while the crosshair is on an enemy (item 100). */
   autoFire: boolean;
-  /** Controller and phone vibration on hits and knockouts (item 110). */
+  /** Controller and phone vibration (item 110), and how strong, 0.1 to 1 (AAA audit 12.13). */
   vibration: boolean;
+  vibrationPower: number;
   /** Numbers that float up from animals you hit (launch phase 4, item 75). */
   damageNumbers: boolean;
   /** One number per enemy that grows with each hit, instead of one for every hit (AAA audit 2.14). */
@@ -277,6 +305,13 @@ export interface PlayerSettings {
   gyroAim: boolean;
   /** Which way tilting up and down goes: the same as Invert look, or its own choice. */
   gyroInvert: GyroInvert;
+  /** How far tilting turns the view (AAA audit 12.10), and when it does (12.11). */
+  gyroSpeed: number;
+  gyroWhen: GyroWhen;
+  /** The slowdown near enemies on a touch screen (12.2). */
+  touchAssist: AimAssist;
+  moveStick: MoveStick;
+  tvSize: TvSize;
   /** Frames a second and ping in a corner (C16). */
   showStats: boolean;
   /** The first-time comfort check has been answered (C23). */
@@ -326,6 +361,7 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   // On for phones: aiming and tapping fire at once is the hardest thing there (UX audit C12).
   autoFire: true,
   vibration: true,
+  vibrationPower: 0.8,
   damageNumbers: true,
   runningTotal: false,
   holdFire: 'auto',
@@ -370,6 +406,11 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   fightMusic: true,
   gyroAim: false,
   gyroInvert: 'match',
+  gyroSpeed: 1,
+  gyroWhen: 'aiming',
+  touchAssist: 'normal',
+  moveStick: 'floating',
+  tvSize: 'auto',
   showStats: false,
   comfortDone: false,
   shoulder: 'right',
@@ -392,6 +433,9 @@ export const HUD_OPACITY_RANGE: [number, number] = [0.4, 1];
 export const SENSITIVITY_RANGE: [number, number] = [0.2, 3];
 export const AIM_SENSITIVITY_RANGE: [number, number] = [0.2, 1.5];
 export const TOUCH_SIZE_RANGE: [number, number] = [0.6, 1.6];
+export const TOUCH_SEE_RANGE: [number, number] = [0.2, 1];
+export const GYRO_SPEED_RANGE: [number, number] = [0.2, 3];
+export const VIBRATION_RANGE: [number, number] = [0.1, 1];
 
 /** How much of each motion effect a setting keeps. */
 export function motionScale(m: Motion): number {
@@ -457,6 +501,12 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   out.uiSize = oneOf(r.uiSize, UI_SIZES) ?? out.uiSize;
   out.aimAssist = oneOf(r.aimAssist, AIM_ASSISTS) ?? out.aimAssist;
   out.gyroInvert = oneOf(r.gyroInvert, GYRO_INVERTS) ?? out.gyroInvert;
+  out.gyroWhen = oneOf(r.gyroWhen, [...GYRO_WHENS]) ?? out.gyroWhen;
+  out.gyroSpeed = num(r.gyroSpeed, GYRO_SPEED_RANGE, 0.1, out.gyroSpeed);
+  out.vibrationPower = num(r.vibrationPower, VIBRATION_RANGE, 0.1, out.vibrationPower);
+  out.touchAssist = oneOf(r.touchAssist, AIM_ASSISTS) ?? out.touchAssist;
+  out.moveStick = oneOf(r.moveStick, [...MOVE_STICKS]) ?? out.moveStick;
+  out.tvSize = oneOf(r.tvSize, [...TV_SIZES]) ?? out.tvSize;
   out.holdFire = oneOf(r.holdFire, HOLD_FIRES) ?? out.holdFire;
   out.stickCurve = oneOf(r.stickCurve, STICK_CURVES) ?? out.stickCurve;
   out.crossColor = oneOf(r.crossColor, CROSS_COLORS) ?? out.crossColor;
@@ -505,10 +555,13 @@ export function cleanSettings(raw: unknown): PlayerSettings {
     for (const b of TOUCH_BUTTONS) {
       const t = touch[b];
       if (!typeIs(t, 'table')) continue;
-      const { x, y, size } = t as Record<string, unknown>;
+      const { x, y, size, see, off } = t as Record<string, unknown>;
       if (!typeIs(x, 'number') || !typeIs(y, 'number') || !typeIs(size, 'number')) continue;
       if (x !== x || y !== y || size !== size) continue;
       out.touch[b] = { x: math.clamp(x, 0, 1), y: math.clamp(y, 0, 1), size: math.clamp(size, TOUCH_SIZE_RANGE[0], TOUCH_SIZE_RANGE[1]) };
+      if (typeIs(see, 'number') && see === see && see < 1) out.touch[b]!.see = math.max(see, TOUCH_SEE_RANGE[0]);
+      // Shooting can't be put away altogether.
+      if (off === true && b !== 'fire') out.touch[b]!.off = true;
     }
   }
   if (typeIs(r.keys, 'table')) {

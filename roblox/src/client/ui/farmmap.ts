@@ -128,7 +128,7 @@ class Pins {
   constructor(private readonly parent: Frame) {}
 
   /** At (x, y) from the middle. A `glyph` gets its picture, anything else a dot. */
-  put(key: string, x: number, y: number, color: Color3, size: number, glyph?: 'haystack' | 'egg' | 'twister', fade = 0): void {
+  put(key: string, x: number, y: number, color: Color3, size: number, glyph?: 'haystack' | 'egg' | 'twister' | 'here', fade = 0): void {
     this.seen.add(key);
     let f = this.pins.get(key);
     if (!f) {
@@ -270,7 +270,7 @@ export class RoundMap {
     this.land!.Position = new UDim2(0.5, -here.X * this.k, 0.5, -here.Z * this.k);
     this.circles!.step(ctx, this.k);
     const rim = this.size / 2 - 9;
-    const put = (id: string, at: Vector3, color: Color3, size: number, glyph?: 'haystack' | 'egg' | 'twister', fade?: number, keep = false) => {
+    const put = (id: string, at: Vector3, color: Color3, size: number, glyph?: 'haystack' | 'egg' | 'twister' | 'here', fade?: number, keep = false) => {
       const [x, y] = aroundYou((at.X - here.X) * this.k, (at.Z - here.Z) * this.k, heading);
       const far = math.sqrt(x * x + y * y) / rim;
       // Goals and pings wait at the rim; a teammate out of range just isn't on it.
@@ -358,7 +358,7 @@ export class FullMap {
       this.you.Position = new UDim2(0.5, p.X * this.k, 0.5, p.Z * this.k);
       this.you.Rotation = math.deg(headingOf(ctx.cam.CFrame.LookVector));
     }
-    const put = (id: string, at: Vector3, color: Color3, size: number, glyph?: 'haystack' | 'egg' | 'twister', fade?: number) =>
+    const put = (id: string, at: Vector3, color: Color3, size: number, glyph?: 'haystack' | 'egg' | 'twister' | 'here', fade?: number) =>
       this.pins.put(id, at.X * this.k, at.Z * this.k, color, size, glyph, fade);
     for (const t of targets(ctx)) if (t.marker) put(t.key, t.at, t.color, t.dim ? 22 : 28, t.glyph);
     const ally = sideColor(true).Lerp(C.light, 0.3);

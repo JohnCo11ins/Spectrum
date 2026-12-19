@@ -1,3 +1,5 @@
+import { isOpen } from 'shared/firstmatches';
+import { sackIcon } from './season';
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { matchState, remote } from 'shared/net';
 import { sideName, sideWords } from 'shared/sides';
@@ -12,7 +14,7 @@ import { everyone, isAIId, playerById } from 'shared/roster';
 import { openReport } from '../ops';
 import { blockedIds, inParty } from '../party';
 import { drawIcon, type DrawnIcon } from './draw';
-import { backToLobby } from './menus';
+import { backToLobby, scoresPage } from './menus';
 import { metres } from 'shared/hud';
 import { latestProfile, markTip, onboard } from '../onboarding';
 import { changeSettings, playerSettings } from '../settings';
@@ -106,7 +108,6 @@ export class Scoreboard {
   private holding = false;
   private readonly rows = new Map<string, Frame>();
   private refresh = 0;
-  private phoneButton?: TextButton;
   private readonly pingHead: TextLabel;
 
   constructor() {
@@ -138,11 +139,10 @@ export class Scoreboard {
       if (playerSettings().boardToggle && this.holding) this.holding = false;
       else open();
     });
-    // Phones have no Tab: a button by the locker opens it, and a tap anywhere on it closes it
-    // (launch phase 4, item 146).
+    // Phones have no Tab: a button in the touch controls' drawer opens it (AAA audit 12.9), and a
+    // tap anywhere on it closes it (launch phase 4, item 146).
+    scoresPage.toggle = () => (this.holding ? (this.holding = false) : open());
     if (UserInputService.TouchEnabled || isPhone()) {
-      this.phoneButton = button(canvas, { Text: 'SCORES', Size: UDim2.fromOffset(96, 40), Position: UDim2.fromOffset(232, 10), TextSize: 16 }, C.wood);
-      this.phoneButton.Activated.Connect(() => (this.holding ? (this.holding = false) : open()));
       const shut = make('TextButton', { Text: '', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 20 }, this.panel);
       shut.Activated.Connect(() => (this.holding = false));
     }
@@ -171,7 +171,6 @@ export class Scoreboard {
   }
 
   step(ctx: HudContext): void {
-    if (this.phoneButton) this.phoneButton.Visible = ctx.phase !== 'ended' && !cinemaStatus.titleCard && !cinemaStatus.nextFarm && player.GetAttribute('InLobby') !== true;
     this.panel.Visible = this.holding;
     if (!this.holding) return;
     this.scroll(ctx.dt);
@@ -508,7 +507,7 @@ export class EndScreen {
     // The nearest unfinished challenge, or when new ones come.
     const v = latestProfile.view;
     let challenge = '';
-    if (v) {
+    if (v && isOpen('challenges', v.profile.matches)) {
       let best: { text: string; progress: number; goal: number } | undefined;
       for (const c of v.challenges)
         if (!c.done && (!best || c.goal - c.progress < best.goal - best.progress)) best = c;
@@ -544,19 +543,33 @@ export class EndScreen {
     if (!onboard.known || !typeIs(m, 'number')) return;
     let head: string | undefined;
     let line = '';
+    // The sack promised in the lobby, to open here and now (AAA audit 12.18).
+    const first = m <= 1 && !onboard.tips.has('firstmatch');
+    if (first) markTip('firstmatch');
     if (won && m <= 5 && !onboard.tips.has('firstwin')) {
       markTip('firstwin');
       head = 'YOUR FIRST WIN!';
-      line = 'Wins pay extra XP. See what you have unlocked in the LOCKER, in the lobby.';
-    } else if (m <= 1 && !onboard.tips.has('firstmatch')) {
-      markTip('firstmatch');
+      line = 'Wins pay extra XP.';
+    } else if (first) {
       head = 'FIRST MATCH DONE!';
-      line = 'Next: PLAY AGAIN, or try another mode from the LOBBY. Your XP and feed sacks unlock looks in the LOCKER.';
+      line = 'The LOCKER is open now, in the lobby.';
     }
     if (head === undefined) return;
-    const card = plate(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 132), Size: UDim2.fromOffset(560, 64), ZIndex: 5 }, C.hay);
-    title(card, { Text: head, Position: UDim2.fromOffset(18, 6), Size: new UDim2(1, -36, 0, 22), TextColor3: C.hay, ZIndex: 6 });
-    body(card, { Text: line, Position: UDim2.fromOffset(18, 30), Size: new UDim2(1, -36, 0, 28), TextColor3: C.light, TextWrapped: true, ZIndex: 6 });
+    const card = plate(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 132), Size: UDim2.fromOffset(560, first ? 84 : 64), ZIndex: 5 }, C.hay);
+    const wide = first ? -300 : -36;
+    title(card, { Text: head, Position: UDim2.fromOffset(18, first ? 16 : 6), Size: new UDim2(1, wide, 0, 22), TextColor3: C.hay, ZIndex: 6 });
+    body(card, { Text: line, Position: UDim2.fromOffset(18, first ? 42 : 30), Size: new UDim2(1, wide, 0, 28), TextColor3: C.light, TextWrapped: true, ZIndex: 6 });
+    if (first) {
+      const pic = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -216, 0.5, 0), Size: UDim2.fromOffset(62, 62), ZIndex: 6 }, card);
+      sackIcon(pic, 62, 7, 1);
+      const go = button(card, { Text: 'OPEN YOUR SACK', AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -16, 0.5, 0), Size: UDim2.fromOffset(190, 52), ZIndex: 7 }, C.hay);
+      go.SetAttribute('PadFirst', true);
+      go.Activated.Connect(() => {
+        remote('OpenSack').FireServer();
+        go.Visible = false;
+        pic.Visible = false;
+      });
+    }
     task.delay(1.2, () => card.Parent && popIn(card));
   }
 

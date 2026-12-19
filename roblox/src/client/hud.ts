@@ -1,3 +1,5 @@
+import { SackPromise } from './ui/sackpromise';
+import { inYard, yardStatus } from './yardStatus';
 import { scopeStatus } from './scopeState';
 import { Players, RunService, StarterGui, UserInputService, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
@@ -73,9 +75,9 @@ export function startHud(): void {
   const topRest = top.Position;
   const news = new News(canvas);
   const coach = new Coach(canvas);
+  const promise = new SackPromise(canvas);
   weaponStatus.onFire = (id) => {
     feedback.fired(id);
-    coach.fired();
   };
   const scoreboard = new Scoreboard();
   const endScreen = new EndScreen();
@@ -166,7 +168,7 @@ export function startHud(): void {
     }
     lastPhase = phase;
     // Spawned into a match already under way (and not someone new, who gets the coach): its goal.
-    if (ctx.alive && !wasAlive && phase === 'live' && !sawStart && !goalShown && onboard.matches >= 1) {
+    if (ctx.alive && !wasAlive && phase === 'live' && !inYard() && !sawStart && !goalShown && onboard.matches >= 1) {
       goalShown = true;
       goalUntil = os.clock() + 5;
     }
@@ -187,10 +189,11 @@ export function startHud(): void {
     pickerShown = pickerUp;
 
     const ending = endScreen.step(ctx);
-    const building = typeIs(state.GetAttribute('building'), 'string');
+    const yard = inYard();
+    const building = !yard && typeIs(state.GetAttribute('building'), 'string');
     if (wasBuilding && !building) builtAt = os.clock();
     wasBuilding = building;
-    const loading = building || (os.clock() - builtAt < 4 && !grounded(ctx.root));
+    const loading = yard ? !yardStatus.on : building || (os.clock() - builtAt < 4 && !grounded(ctx.root));
     // The match HUD only once there is a match to show and an animal of your own in it.
     const ready = !loading && ctx.mode !== undefined && ctx.character?.GetAttribute('Animal') !== undefined;
     lineupStatus.hidden = pickerUp;
@@ -203,7 +206,7 @@ export function startHud(): void {
     const eased = away * away;
     vitals.slide(eased);
     top.Position = topRest.add(UDim2.fromOffset(0, -eased * 190));
-    topGui.Enabled = gui.Enabled && ready;
+    topGui.Enabled = gui.Enabled && ready && !yard;
     const veilOn = loading && gui.Enabled;
     veil.BackgroundTransparency = math.clamp(veil.BackgroundTransparency + (veilOn ? -dt * 4 : dt * 2), 0.05, 1);
     // The card for the next farm, over everything but the lobby (AAA audit 8.1).
@@ -225,20 +228,24 @@ export function startHud(): void {
     topFade.step(phase === 'live' && ctx.timeLeft <= 10 ? 1 : solid, dt);
     if (gui.Enabled) {
       vitals.step(watched ?? ctx, spectateStatus.arms, watched !== undefined);
-      scoreBar.step(ctx);
-      compass.step(ctx);
       markers.step(ctx);
-      sides.step(ctx);
-      roundMap.step(ctx, ready, eased);
+      if (!yard) {
+        scoreBar.step(ctx);
+        compass.step(ctx);
+        sides.step(ctx);
+      }
+      roundMap.step(ctx, ready && !yard, eased);
+      news.setQuiet(yard);
       news.step(ctx);
       coach.update(ctx);
+      promise.step(ctx, ready && !yard);
       feedback.step(dt, weaponStatus.current, clear && ctx.alive && scopeStatus.lens < 0.3);
     }
     // With the HUD off (lobby, hero picker, end screen) the crosshair and its jet fuel bar go too:
     // they live on their own layer, which used to stay up over the hero on the stage.
     else feedback.step(dt, weaponStatus.current, false);
     scoreboard.step(ctx);
-    fullMap.step(ctx, clear && ready && (phase === 'live' || phase === 'countdown'));
+    fullMap.step(ctx, clear && ready && !yard && (phase === 'live' || phase === 'countdown'));
     // The board and the map cover the middle: nothing else may take the wheel or the arrow keys.
     boardStatus.open = scoreboard.isOpen();
 
@@ -253,19 +260,19 @@ export function startHud(): void {
     }
     else if (phase === 'countdown') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
     // The next farm going up has a card of its own (ui/nextfarm.ts).
-    if (loading) msg = '';
-    const going = phase === 'live' && os.clock() < goUntil;
+    if (loading) msg = yard ? 'To the practice yard...' : '';
+    const going = phase === 'live' && !yard && os.clock() < goUntil;
     if (going) msg = 'GO!';
     big.Text = msg;
     big.TextColor3 = going ? C.hay : C.light;
     bigScale.Scale = going ? 1.6 - math.max(0, goUntil - os.clock() - 1.5) : 1;
-    const goal = phase === 'live' && os.clock() < goalUntil && ctx.mode !== undefined;
+    const goal = phase === 'live' && !yard && os.clock() < goalUntil && ctx.mode !== undefined;
     rules.Text = phase === 'countdown' && ctx.mode ? ctx.mode.tagline : goal && ctx.mode ? `${ctx.mode.name.upper()}: ${ctx.mode.tagline}` : '';
     edge.Visible = false;
     // Past the tree line the ground soon runs out (UX audit M18): say so before anyone flies off it.
     const half = state.GetAttribute('farmHalf');
     const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-    if (phase === 'live' && typeIs(half, 'number') && root)
+    if (phase === 'live' && !yard && typeIs(half, 'number') && root)
       edge.Visible = math.max(math.abs(root.Position.X), math.abs(root.Position.Z)) / half > 1.08;
     const heroNote = os.clock() < heroNoteUntil;
     hint.Visible = (barnStart && phase === 'countdown' && !pickerUp) || heroNote;
@@ -284,6 +291,6 @@ export function startHud(): void {
     // Touch screens have no pointer key, so they keep them.
     const inFight = phase === 'live' && ctx.alive && !lobbyStatus.open && !UserInputService.TouchEnabled;
     // Not over the results either: it has its own LOBBY button (playtest #37).
-    for (const b of cornerButtons) b.Visible = (!inFight || freeMouse) && !ending && !cinemaStatus.titleCard && !nextFarm.up();
+    for (const b of cornerButtons) b.Visible = b.GetAttribute('Shut') !== true && (!inFight || freeMouse) && !ending && !cinemaStatus.titleCard && !nextFarm.up();
   });
 }

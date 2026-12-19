@@ -1,3 +1,4 @@
+import { FIRST_SACKS } from 'shared/firstmatches';
 import { AnalyticsService, Players, RunService, Workspace } from '@rbxts/services';
 import {
   FIRST_WIN_XP, PRAISE_XP, ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, OUTFITS, SACKS_AT_ONCE, SACK_XP, SEASON, SEASON_ENDS, SEASON_ID, SLOTS, cleanProfile, rerollFor, todaysChallenges, item, levelOf, rollSack, roundXp,
@@ -525,7 +526,7 @@ export function startProfiles(): void {
     }
     for (const p of Players.GetPlayers()) {
       const c = p.Character;
-      if (c?.GetAttribute('Move') === 1) jet.set(p, (jet.get(p) ?? 0) + dt);
+      if (c?.GetAttribute('Move') === 1 && p.GetAttribute('InLobby') !== true) jet.set(p, (jet.get(p) ?? 0) + dt);
       const j = jet.get(p) ?? 0;
       if (j >= 5) {
         jet.set(p, j - 5);
@@ -537,7 +538,7 @@ export function startProfiles(): void {
     let last = c.GetAttribute('Move');
     c.GetAttributeChangedSignal('Move').Connect(() => {
       const m = c.GetAttribute('Move');
-      if (m === 2 && last !== 2) count(p, 'slides', 1);
+      if (m === 2 && last !== 2 && p.GetAttribute('InLobby') !== true) count(p, 'slides', 1);
       last = m;
     });
   };
@@ -666,6 +667,8 @@ export function startProfiles(): void {
       count(p, 'objective', score);
       if (won) count(p, 'wins', 1);
       funnelStep(p, 'finished');
+      // The sack promised in the lobby (AAA audit 12.18).
+      if (prof.matches === 0) prof.sacks += FIRST_SACKS;
       prof.matches++;
       p.SetAttribute('Matches', prof.matches);
       setLearning(p, prof);
