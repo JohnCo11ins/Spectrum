@@ -1,6 +1,7 @@
 import { Players, RunService } from '@rbxts/services';
 import { moveStatus } from './controller';
-import { fxScale } from './fxbudget';
+import { flashScale, fxScale } from './fxbudget';
+import { alertInk } from './ui/style';
 import { pickerStatus } from './pickerStage';
 import { matchState } from 'shared/net';
 import { motionScale } from 'shared/settings';
@@ -135,9 +136,10 @@ export function startScreenFx(): void {
       };
       // Builds in over the first few points below 30% rather than switching on.
       const come = math.clamp((0.3 - health) / 0.04, 0, 1);
-      pulse = (lub(0.08, 10) + lub(0.3, 12) * 0.7) * (0.55 + (0.3 - health) * 1.5) * come;
+      // Reduced flashes: a steady glow instead of the beat.
+      pulse = flashScale() < 1 ? 0.3 * come : (lub(0.08, 10) + lub(0.3, 12) * 0.7) * (0.55 + (0.3 - health) * 1.5) * come;
     }
-    const h = hurt * 0.75;
+    const h = hurt * (flashScale() < 1 ? 0.35 : 0.75);
     // Outside the twister (battle royales): the zone attributes on the match state.
     let storm = 0;
     const state = matchState();
@@ -146,11 +148,12 @@ export function startScreenFx(): void {
     if (typeIs(zr, 'number') && root && health > 0 && state.GetAttribute('phase') === 'live') {
       const zx = (state.GetAttribute('zoneX') as number | undefined) ?? 0;
       const zz = (state.GetAttribute('zoneZ') as number | undefined) ?? 0;
-      if (new Vector2(root.Position.X - zx, root.Position.Z - zz).Magnitude > zr) storm = 0.4 + (math.sin(os.clock() * 3) + 1) * 0.12;
+      if (new Vector2(root.Position.X - zx, root.Position.Z - zz).Magnitude > zr) storm = 0.4 + (flashScale() < 1 ? 0.12 : (math.sin(os.clock() * 3) + 1) * 0.12);
     }
     const strength = math.clamp(math.max(h, pulse, storm), 0, 0.6);
     // Blend the colours by their share instead of flipping between them.
-    let color = h + pulse > 0 ? PULSE.Lerp(HURT, h / (h + pulse)) : HURT;
+    const own = alertInk();
+    let color = own ?? (h + pulse > 0 ? PULSE.Lerp(HURT, h / (h + pulse)) : HURT);
     if (storm > math.max(h, pulse)) color = STORM;
     for (const e of edges) {
       e.Visible = strength > 0.005;
@@ -160,7 +163,7 @@ export function startScreenFx(): void {
 
     // Wind streaks: faint from about 45 studs/s, full by 120 (AAA audit 3.14), and as much of them as
     // the player's motion setting keeps.
-    const fast = math.clamp((moveStatus.speed - 45) / 75, 0, 1) ** 1.3 * (fxScale() >= 0.5 ? 1 : 0) * motionScale(playerSettings().motion);
+    const fast = math.clamp((moveStatus.speed - 45) / 75, 0, 1) ** 1.3 * (fxScale() >= 0.5 ? 1 : 0) * motionScale(playerSettings().speedFx);
     const size = gui.AbsoluteSize;
     for (const s of streaks) {
       s.f.Visible = fast > 0;

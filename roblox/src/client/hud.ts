@@ -8,7 +8,7 @@ import { NextFarm } from './ui/nextfarm';
 import { heroOf } from './showstage';
 import { spectateStatus } from './killcam';
 import { CombatFeedback } from './feedback';
-import { settingsStatus } from './settings';
+import { playerSettings, settingsStatus } from './settings';
 import { lockerStatus } from './ui/locker';
 import { boardStatus, cornerButtons, wheelStatus } from './ui/menus';
 import { FullMap, RoundMap } from './ui/farmmap';
@@ -27,7 +27,10 @@ import { startTouch } from './ui/touch';
 import { startPadNav } from './ui/padnav';
 import { startOverlapCheck } from './ui/overlapcheck';
 import { Vitals } from './ui/vitals';
+import { FadeLayer } from './ui/fadelayer';
+import { pointerStatus } from './ui/pointer';
 import { weaponStatus } from './weapons';
+import { moveStatus } from './controller';
 import { onboard } from './onboarding';
 
 /**
@@ -51,16 +54,19 @@ export function startHud(): void {
   const gui = guiOf(canvas);
   const feedback = new CombatFeedback(gui);
 
-  const vitals = new Vitals(canvas);
+  // The panels a player can make see-through (AAA audit 10.13). Markers, banners and warnings stay out of them.
+  const lowFade = new FadeLayer(canvas);
+  const vitals = new Vitals(lowFade.home);
   // The score box and compass sit higher, in the top strip beside Roblox's own buttons (only kept
   // clear of notches), so they cover less of the fight below.
   const top = screen('CluckstormHudTop', LAYER.hudTop, false, 0, Enum.ScreenInsets.DeviceSafeInsets);
   const topGui = guiOf(top);
-  const scoreBar = new ScoreBar(canvas, top);
-  const compass = new Compass(top);
+  const topFade = new FadeLayer(top);
+  const scoreBar = new ScoreBar(canvas, topFade.home);
+  const compass = new Compass(topFade.home);
   const markers = new Markers(canvas);
-  const sides = new Sides(top);
-  const roundMap = new RoundMap(canvas);
+  const sides = new Sides(topFade.home);
+  const roundMap = new RoundMap(lowFade.home);
   const fullMap = new FullMap();
   // How far the HUD's groups have slid off for a menu: 0 in place, 1 gone (AAA audit 4.14).
   let away = 1;
@@ -211,6 +217,12 @@ export function startHud(): void {
     const hum = body?.FindFirstChildOfClass('Humanoid');
     const watched = seen && body && hum && hum.Health > 0 ? { ...ctx, character: body, hum, root: body.FindFirstChild('HumanoidRootPart') as BasePart | undefined, animal: heroOf(seen), alive: true } : undefined;
     vitals.show(!loading && ctx.mode !== undefined && (watched !== undefined || (ready && ctx.alive)));
+    const solid = playerSettings().hudOpacity;
+    // Nearly out, out of ammo or overheated: that corner comes back in full. So does the clock at the end.
+    const share = ctx.hum ? ctx.hum.Health / math.max(1, ctx.hum.MaxHealth) : 1;
+    const urgent = share < 0.35 || moveStatus.overheated || weaponStatus.ammo.get(weaponStatus.current) === 0;
+    lowFade.step(urgent ? 1 : solid, dt);
+    topFade.step(phase === 'live' && ctx.timeLeft <= 10 ? 1 : solid, dt);
     if (gui.Enabled) {
       vitals.step(watched ?? ctx, spectateStatus.arms, watched !== undefined);
       scoreBar.step(ctx);
@@ -267,7 +279,7 @@ export function startHud(): void {
     const freeMouse = pickerUp || wheelStatus.open || settingsStatus.open || lobbyStatus.open || lockerStatus.open || news.waiting || spectateStatus.pointer || actionDown('cursor');
     cursorStatus.free = freeMouse;
     UserInputService.MouseBehavior = freeMouse ? Enum.MouseBehavior.Default : Enum.MouseBehavior.LockCenter;
-    UserInputService.MouseIconEnabled = freeMouse;
+    UserInputService.MouseIconEnabled = freeMouse && !pointerStatus.drawn;
     // Menu buttons step aside mid-fight on a computer, and come back with the pointer (UI audit D1).
     // Touch screens have no pointer key, so they keep them.
     const inFight = phase === 'live' && ctx.alive && !lobbyStatus.open && !UserInputService.TouchEnabled;

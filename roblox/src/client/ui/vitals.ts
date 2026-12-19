@@ -1,3 +1,4 @@
+import { flashScale } from '../fxbudget';
 import type { AnimalId } from 'shared/animals';
 import { WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { Players, Workspace } from '@rbxts/services';
@@ -180,7 +181,7 @@ export class Vitals {
   }
 
   constructor(canvas: Frame) {
-    this.canvasRef = canvas;
+    this.canvasRef = (canvas.FindFirstAncestor('Canvas') as Frame | undefined) ?? canvas;
     // Health and jet, bottom left (icon overhaul, phase 2): your hero's live face in a dark
     // socket, the health ring all round it, the number and the jet fuel beside it, and the speed
     // gauge further right, so nothing ever covers the face.
@@ -355,7 +356,7 @@ export class Vitals {
     // Hit: the face flinches and flashes red; a big hit rocks it harder.
     if (hp < this.lastHp - 0.005 && hp > 0) {
       this.face?.hit(this.lastHp - hp > 0.15);
-      this.hurtFlash.BackgroundTransparency = 0.45;
+      this.hurtFlash.BackgroundTransparency = flashScale() < 1 ? 0.75 : 0.45;
       this.hitAt = os.clock();
       // A big hit makes the number jump (AAA audit 4.1).
       if (this.lastHp - hp > 0.15) this.hpScale.Scale = 1.3;
@@ -508,7 +509,7 @@ export class Vitals {
     // A shot: the card kicks and flashes, the spent pip pops.
     if (left < this.lastAmmo && this.lastAmmo >= 0) {
       this.cardScale.Scale = 1.06;
-      this.fireFlash.BackgroundTransparency = 0.6;
+      this.fireFlash.BackgroundTransparency = 1 - 0.4 * flashScale();
       if (this.pips[left] && !big) popIn(this.pips[math.min(left, this.pips.size() - 1)]);
     }
     this.cardScale.Scale += (1 - this.cardScale.Scale) * math.min(1, ctx.dt * 14);

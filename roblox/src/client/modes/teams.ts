@@ -1,6 +1,6 @@
 import { RunService, Workspace } from '@rbxts/services';
 import { matchColor, mySide } from '../ui/style';
-import { fxScale } from '../fxbudget';
+import { fxScale, flashScale } from '../fxbudget';
 import { FX } from '../fxstyle';
 import { TEX, emitter, fade, grow } from '../weaponfx';
 import { deco, ground, num, state } from './kit';
@@ -49,12 +49,13 @@ function rocket(from: Vector3, height: number, color: Color3, delay: number): vo
       const flash = new Instance('PointLight');
       flash.Color = color;
       flash.Range = 60;
-      flash.Brightness = 6;
+      const peak = 6 * flashScale();
+      flash.Brightness = peak;
       flash.Parent = burstAt;
       play('fireworkPop', { at: shell.Position });
       task.spawn(() => {
         for (let i = 0; i < 15; i++) {
-          flash.Brightness = 6 * (1 - i / 15);
+          flash.Brightness = peak * (1 - i / 15);
           task.wait(0.04);
         }
       });

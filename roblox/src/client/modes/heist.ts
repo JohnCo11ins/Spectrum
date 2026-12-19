@@ -1,7 +1,7 @@
 import { Players, RunService, TweenService, Workspace } from '@rbxts/services';
 import { matchColor, mySide } from '../ui/style';
 import { shake } from '../camshake';
-import { fxScale } from '../fxbudget';
+import { fxScale, flashScale } from '../fxbudget';
 import { FX } from '../fxstyle';
 import { TEX, emitter, fade, grow } from '../weaponfx';
 import { deco, layRing, modeId, num, onEggCapture, segmentRing, state } from './kit';
@@ -130,11 +130,11 @@ function celebrate(at: Vector3, team: number): void {
   const color = team >= 0 ? matchColor(team, mySide()) : GOLD;
   const dome = deco(Workspace, new Vector3(4, 4, 4), color, Enum.Material.Neon, Enum.PartType.Ball);
   dome.CFrame = new CFrame(at);
-  dome.Transparency = 0.2;
+  dome.Transparency = flashScale() < 1 ? 0.8 : 0.2;
   const light = new Instance('PointLight');
   light.Color = color;
   light.Range = 60;
-  light.Brightness = 8;
+  light.Brightness = 8 * flashScale();
   light.Parent = dome;
   const info = new TweenInfo(1.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out);
   TweenService.Create(dome, info, { Size: new Vector3(90, 90, 90), Transparency: 1 }).Play();

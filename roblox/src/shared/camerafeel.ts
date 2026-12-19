@@ -55,6 +55,24 @@ export interface Assist {
   range: number;
 }
 
+/**
+ * The height on a body nearest to where you're looking (AAA audit 10.4): the eye's height, how far
+ * off they are on the flat, the slope of the look (up per stud), and the body's own low and high ends.
+ */
+export function nearestHeight(eye: number, flat: number, slope: number, low: number, high: number): number {
+  return math.clamp(eye + flat * slope, low, high);
+}
+
+/** What's left of an angle to the middle of a body once its own half-width (radians) is taken off: nothing while you're on it. */
+export function edgeAngle(angle: number, half: number): number {
+  return math.sign(angle) * math.max(0, math.abs(angle) - half);
+}
+
+/** Aim assist by distance: whole up close, gone at the weapon's assist range. */
+export function assistFade(distance: number, range: number): number {
+  return math.clamp((range - distance) / math.max(range * 0.6, 1), 0, 1);
+}
+
 export function assistFor(def: WeaponDef): Assist {
   if (def.heal !== undefined) return { friction: 0.25, magnet: 0.6, cone: 0.12, range: def.range ?? 40 };
   if (def.mode === 'hitscan' || def.mode === 'beam') {

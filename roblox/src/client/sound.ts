@@ -398,6 +398,16 @@ export const CAPTIONS: Partial<Record<string, string>> = {
 /** Set by ui/captions.ts: shown for each captioned cue, with where it came from if placed. */
 export const captionHook: { fn?: (text: string, at?: Vector3) => void } = {};
 
+/** What the sound ring marks (AAA audit 10.15): other people's feet, shots and jetpacks. */
+export type HeardKind = 'steps' | 'shot' | 'jet';
+const HEARD: Partial<Record<string, HeardKind>> = {
+  stepSoft: 'steps', stepHoof: 'steps', stepSnow: 'steps', stepWater: 'steps', jetIgnite: 'jet', jetRoar: 'jet',
+  fireEgg: 'shot', fireCorn: 'shot', fireThresher: 'shot', fireRail: 'shot', fireTurnip: 'shot', fireLob: 'shot', fireThump: 'shot',
+  fireChili: 'shot', firePip: 'shot', fireZap: 'shot', firePatch: 'shot', fireHay: 'shot',
+};
+/** Set by ui/soundring.ts: told of each one that really sounded from here, and how near it was (1 beside you, 0 at the edge of hearing). */
+export const heardHook: { fn?: (kind: HeardKind, at: Vector3, near: number) => void } = {};
+
 /** Sound a cue once. Returns the Sound, or undefined if it was skipped (too far, too soon). */
 export function play(name: CueName, opts: PlayOpts = {}): Sound | undefined {
   const cue: Cue = CUES[name];
@@ -412,6 +422,8 @@ export function play(name: CueName, opts: PlayOpts = {}): Sound | undefined {
   last.set(name, now);
   const words = CAPTIONS[name];
   if (words !== undefined && captionHook.fn) captionHook.fn(words, where);
+  const heard = HEARD[name];
+  if (heard !== undefined && where && heardHook.fn) heardHook.fn(heard, where, 1 - math.min(1, (listener()?.sub(where).Magnitude ?? 0) / (cue.range ?? 180)));
   const s = soundFor(name, cue, opts.vol ?? 1, opts.pitch);
   // Far bangs sound dull: the air takes the top off.
   const ear = listener();
@@ -474,7 +486,12 @@ export class Loop {
     this.sound.TimePosition = math.random() * 10;
     this.sound.Parent = parent ?? group(cue.bus ?? 'sfx');
     this.base = this.sound.GetAttribute('Gain') as number;
+    this.heard = HEARD[name];
+    this.range = cue.range ?? 180;
   }
+  private readonly heard?: HeardKind;
+  private readonly range: number;
+  private toldAt = 0;
   private readonly base: number;
 
   /** Ease toward `level` (0..1) with pitch `pitch`. */
@@ -485,6 +502,15 @@ export class Loop {
     if (v > 0 && !this.sound.IsPlaying) this.sound.Play();
     else if (v <= 0 && this.sound.IsPlaying) this.sound.Stop();
     this.sound.Volume = v;
+    // A jetpack running: told a few times a second while it can be heard.
+    if (this.heard !== undefined && v > 0 && this.level > 0.15 && heardHook.fn && os.clock() - this.toldAt > 0.3) {
+      this.toldAt = os.clock();
+      const on = this.sound.Parent;
+      const at = on?.IsA('Attachment') ? on.WorldPosition : on?.IsA('BasePart') ? on.Position : undefined;
+      const ear = listener();
+      const far = at && ear ? ear.sub(at).Magnitude / this.range : 1;
+      if (at && far < 1) heardHook.fn(this.heard, at, 1 - far);
+    }
     if (pitch !== undefined) this.sound.PlaybackSpeed = pitch;
   }
 

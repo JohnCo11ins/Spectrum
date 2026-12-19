@@ -1,6 +1,6 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
-import { budget, fxScale } from './fxbudget';
+import { budget, fxScale, flashScale } from './fxbudget';
 import { currentLook } from './sky';
 import { FX } from './fxstyle';
 import { Pool, TEX, emitter, fade, grow, kit } from './weaponfx';
@@ -50,14 +50,15 @@ export function captureBurst(at: Vector3, team: number): void {
   const light = new Instance('PointLight');
   light.Color = FX.butter;
   light.Range = 40;
-  light.Brightness = 6;
+  const peak = 6 * flashScale();
+  light.Brightness = peak;
   const holder = new Instance('Attachment');
   holder.WorldPosition = at;
   holder.Parent = Workspace.Terrain;
   light.Parent = holder;
   task.spawn(() => {
     for (let i = 0; i < 20; i++) {
-      light.Brightness = 6 * (1 - i / 20);
+      light.Brightness = peak * (1 - i / 20);
       task.wait(0.04);
     }
     holder.Destroy();

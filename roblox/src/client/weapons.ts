@@ -9,7 +9,7 @@ import { pickerStatus } from './pickerStage';
 import { emptyPuff, muzzleFlash, muzzlePoint, spinGlow, warnLanding } from './weaponfx';
 import { startle } from './worldfx';
 import { impulses, shake } from './camshake';
-import { cursorStatus, inputGate, inputKind, onAction } from './binds';
+import { cursorStatus, inputGate, inputKind, isAction, onAction } from './binds';
 import { playerSettings } from './settings';
 import { boardStatus } from './ui/menus';
 import { SHAKE } from 'shared/camerafeel';
@@ -722,14 +722,15 @@ export function startWeapons(): void {
   UserInputService.InputBegan.Connect((input, processed) => {
     // Clicks in the animal picker are for its buttons, not the trigger.
     if (processed || pickerStatus.open || inputGate.blocked || cursorStatus.free) return;
-    const k = input.KeyCode;
-    if (input.UserInputType === Enum.UserInputType.MouseButton1 || k === Enum.KeyCode.ButtonR2) {
-      triggerHeld = true;
-      press();
-    } else if (k === Enum.KeyCode.One) selectWeapon(weaponStatus.slots[0]);
-    else if (k === Enum.KeyCode.Two && weaponStatus.slots.size() > 1) selectWeapon(weaponStatus.slots[1]);
-
+    if (!isAction(input, 'fire')) return;
+    triggerHeld = true;
+    press();
   });
+  const slot = (i: number) => {
+    if (!pickerStatus.open && !cursorStatus.free && weaponStatus.slots.size() > i) selectWeapon(weaponStatus.slots[i]);
+  };
+  onAction('slot1', () => slot(0));
+  onAction('slot2', () => slot(1));
   // The swap key goes back to the last weapon held; the mouse wheel still steps through them all.
   onAction('cycle', () => {
     if (previous !== undefined && previous !== weaponStatus.current && weaponStatus.slots.includes(previous)) selectWeapon(previous);
@@ -745,11 +746,7 @@ export function startWeapons(): void {
   onAction('ability', stopInspect);
   onAction('reload', () => reloadRemote.FireServer(weaponStatus.current));
   UserInputService.InputEnded.Connect((input) => {
-    if (
-      input.UserInputType === Enum.UserInputType.MouseButton1 ||
-      input.KeyCode === Enum.KeyCode.ButtonR2
-    )
-      triggerHeld = false;
+    if (isAction(input, 'fire')) triggerHeld = false;
   });
   UserInputService.InputChanged.Connect((input, processed) => {
     // With the scoreboard up the wheel scrolls it (AAA audit 4.21).

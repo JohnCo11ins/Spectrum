@@ -6,6 +6,7 @@ import { rangeShare } from 'shared/hits';
 import { distanceText } from 'shared/hud';
 import { WEAPONS, WEAPON_ART, WEAPON_HOLD, splashAt, type WeaponDef, type WeaponId } from 'shared/weapons';
 import { blast, placeShot, releaseShot, shotHit, shotPart, shotPose, shotTick, tracer, wakeShot } from './arsenalfx';
+import { isAction } from './binds';
 import type { HeldProp } from './held';
 import { reloadOver, reloadStarted } from './reloadsounds';
 import { play, type CueName } from './sound';
@@ -278,15 +279,18 @@ export class PracticeRange {
     this.held = false;
     this.cons = [
       UserInputService.InputBegan.Connect((input, processed) => {
-        const k = input.KeyCode;
-        if (k === Enum.KeyCode.ButtonR2) this.pull(true);
-        else if (k === Enum.KeyCode.R || k === Enum.KeyCode.ButtonX) this.reload();
-        else if (k === Enum.KeyCode.Q || k === Enum.KeyCode.ButtonY) this.swap();
-        if (processed) return;
-        if (k === Enum.KeyCode.One) this.take(this.slots[0]);
-        else if (k === Enum.KeyCode.Two) this.take(this.slots[1]);
-        if (input.UserInputType === Enum.UserInputType.MouseButton1 || input.UserInputType === Enum.UserInputType.Touch) {
+        const mouse = input.UserInputType.Name.find('MouseButton')[0] !== undefined;
+        // The player's own keys and buttons; a click that went to a menu button isn't a shot.
+        if (processed && mouse) return;
+        if (isAction(input, 'reload')) this.reload();
+        else if (isAction(input, 'cycle')) this.swap();
+        else if (isAction(input, 'slot1')) this.take(this.slots[0]);
+        else if (isAction(input, 'slot2')) this.take(this.slots[1]);
+        else if (input.UserInputType === Enum.UserInputType.Touch && !processed) {
           this.point(input);
+          this.pull(true);
+        } else if (isAction(input, 'fire')) {
+          if (mouse) this.point(input);
           this.pull(true);
         }
       }),
@@ -296,8 +300,7 @@ export class PracticeRange {
         else if (input.KeyCode === Enum.KeyCode.Thumbstick2) this.stick = input.Position.Magnitude > 0.15 ? new Vector2(input.Position.X, -input.Position.Y) : Vector2.zero;
       }),
       UserInputService.InputEnded.Connect((input) => {
-        const t = input.UserInputType;
-        if (t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch || input.KeyCode === Enum.KeyCode.ButtonR2) this.pull(false);
+        if (input.UserInputType === Enum.UserInputType.Touch || isAction(input, 'fire')) this.pull(false);
       }),
     ];
   }

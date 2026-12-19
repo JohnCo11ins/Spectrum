@@ -7,9 +7,15 @@ import { UserInputService } from '@rbxts/services';
  */
 let cached = 1;
 /** The player's own choices (settings): a fixed graphics level (0 = follow Roblox), and fewer effects. */
-const override = { level: 0, reduced: false };
+const override = { level: 0, reduced: false, soft: false };
 
-export function setEffectsChoice(level: number, reduced: boolean): void {
+/** How bright sudden flashes are: 1, or a good deal less with "Reduce flashes" on (AAA audit 10.21). */
+export function flashScale(): number {
+  return override.soft ? 0.25 : 1;
+}
+
+export function setEffectsChoice(level: number, reduced: boolean, soft = false): void {
+  override.soft = soft;
   override.level = level;
   override.reduced = reduced;
   checked = 0;

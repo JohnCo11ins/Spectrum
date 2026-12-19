@@ -19,6 +19,29 @@ export function inputKind(): 'keys' | 'pad' | 'touch' {
   return UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled ? 'touch' : 'keys';
 }
 
+/** Names people know their keys and mouse buttons by. Alt is Option on a Mac (UX audit M14). */
+const PRETTY: Record<string, string> = {
+  LeftShift: 'Shift', RightShift: 'Right Shift', LeftControl: 'Ctrl', RightControl: 'Right Ctrl', LeftAlt: 'Alt/Option', RightAlt: 'Right Alt',
+  MouseButton1: 'Left click', MouseButton2: 'Right click', MouseButton3: 'Middle click', MouseBackButton: 'Mouse back',
+  One: '1', Two: '2', Three: '3', Four: '4', Five: '5', Six: '6', Seven: '7', Eight: '8', Nine: '9', Zero: '0',
+  CapsLock: 'Caps Lock', LeftBracket: '[', RightBracket: ']', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Minus: '-', Equals: '=', BackSlash: '\\',
+};
+
+/** What to call a key or mouse button. */
+export function keyName(key: string): string {
+  return key === '' ? 'None' : PRETTY[key] ?? key;
+}
+
+/**
+ * The name a key, mouse button or controller button is bound by: a key's own name, or
+ * "MouseButton3" and the like, which Roblox reports as a kind of input instead of a key.
+ */
+export function bindName(input: InputObject): string | undefined {
+  const t = input.UserInputType.Name;
+  if (t === 'MouseButton1' || t === 'MouseButton2' || t === 'MouseButton3') return t;
+  return input.KeyCode === Enum.KeyCode.Unknown ? undefined : input.KeyCode.Name;
+}
+
 /**
  * A display name for the key `s` gives an action, for hints ("R to reload"): the controller
  * button instead while a controller is in use (item 108).
@@ -28,8 +51,5 @@ export function labelIn(s: PlayerSettings, action: BindAction): string {
     const b = s.pad[action];
     if (b !== undefined && b !== '') return padName(b);
   }
-  const name = s.keys[action];
-  // Alt is Option on a Mac (UX audit M14).
-  const pretty: Record<string, string> = { LeftShift: 'Shift', RightShift: 'Shift', Space: 'Space', LeftControl: 'Ctrl', LeftAlt: 'Alt/Option', RightAlt: 'Alt/Option' };
-  return pretty[name] ?? name;
+  return keyName(s.keys[action]);
 }

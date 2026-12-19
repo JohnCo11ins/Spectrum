@@ -47,6 +47,7 @@ const luauMath = {
   cos: Math.cos,
   atan: Math.atan,
   atan2: Math.atan2,
+  sign: Math.sign,
   log: Math.log,
   min: Math.min,
   max: Math.max,

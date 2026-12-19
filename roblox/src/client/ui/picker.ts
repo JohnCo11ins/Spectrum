@@ -10,7 +10,7 @@ import {
   type WeaponJob, type WeaponPair,
 } from 'shared/arsenal';
 import { RangeStrip, chosenPair, dressCard, pairCards, savedPairs, weaponJobBadge } from './arms';
-import { inputKind } from '../binds';
+import { inputKind, keyLabel } from '../binds';
 import { heroStage } from '../pickerStage';
 import { animalIcon, weaponCard } from './icons';
 import { drawIcon } from './draw';
@@ -445,7 +445,7 @@ export class Picker {
     const st = this.stage.range.status;
     this.aimMark.Position = UDim2.fromOffset(st.aim.X, st.aim.Y);
     const kind = inputKind();
-    this.laneHint.Text = kind === 'touch' ? 'Touch a dummy to shoot it' : kind === 'pad' ? 'Right stick to aim, right trigger to shoot, Y to swap' : 'Point and click to shoot. 1 and 2 to swap, R to reload';
+    this.laneHint.Text = kind === 'touch' ? 'Touch a dummy to shoot it' : kind === 'pad' ? `Right stick to aim, ${keyLabel('fire')} to shoot, ${keyLabel('cycle')} to swap` : `Point, then ${keyLabel('fire')} to shoot. ${keyLabel('slot1')} and ${keyLabel('slot2')} to swap, ${keyLabel('reload')} to reload`;
     this.laneSlots.forEach((s, i) => {
       const id = this.chosen[i];
       if (s.shown !== id) {

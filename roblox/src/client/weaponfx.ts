@@ -1,6 +1,6 @@
 import { CollectionService, Lighting, Players, RunService, Workspace } from '@rbxts/services';
 import { perf } from './perf';
-import { fxScale } from './fxbudget';
+import { fxScale, flashScale } from './fxbudget';
 import { counted, track } from './fxstats';
 import { GRAVITY } from 'shared/movement';
 import { WEAPONS, WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
@@ -185,7 +185,8 @@ interface Glow {
 
 const glows: Glow[] = [];
 
-function glow(light: PointLight, peak: number, life: number, muzzle: boolean): void {
+function glow(light: PointLight, full: number, life: number, muzzle: boolean): void {
+  const peak = full * flashScale();
   let g = glows.find((x) => x.light === light);
   if (!g) {
     g = { light, peak, life, t: 0, muzzle, fresh: true };

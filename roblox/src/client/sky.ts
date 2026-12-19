@@ -2,7 +2,7 @@ import { CollectionService, Lighting, Players, RunService, Workspace } from '@rb
 import type { Weather } from 'shared/mapgen';
 import { type Look, NIGHT_CONTRAST, type RGB, WEATHER_LOOKS, airDensity, airHaze, resolveLook, timeAt, weatherBlend } from 'shared/looks';
 import { matchState } from 'shared/net';
-import { qualityLevel } from './fxbudget';
+import { qualityLevel, flashScale } from './fxbudget';
 import { play } from './sound';
 import { scopeStatus } from './scopeState';
 import { everyone } from 'shared/roster';
@@ -471,7 +471,7 @@ export function startSky(): void {
     if (strokes.size() > 0) {
       strikeAge += dt;
       while (strokes.size() > 0 && strokes[0][0] <= strikeAge) {
-        flashLevel = math.max(flashLevel, strokes[0][1]);
+        flashLevel = math.max(flashLevel, strokes[0][1] * flashScale());
         strokes.remove(0);
       }
     }

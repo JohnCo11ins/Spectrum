@@ -163,13 +163,31 @@ export function setColorblind(mode: string): void {
   teamSet = TEAM_SETS[mode] !== undefined ? mode : 'standard';
 }
 
+/** Colours a player can choose for friends, enemies and alerts (AAA audit 10.16). */
+export const OWN_INK: Record<string, Color3> = {
+  red: Color3.fromRGB(235, 70, 56), orange: Color3.fromRGB(245, 140, 40), yellow: Color3.fromRGB(250, 214, 60), lime: Color3.fromRGB(176, 226, 60),
+  green: Color3.fromRGB(70, 190, 80), teal: Color3.fromRGB(40, 180, 160), cyan: Color3.fromRGB(70, 210, 240), blue: Color3.fromRGB(70, 130, 240),
+  purple: Color3.fromRGB(160, 96, 236), pink: Color3.fromRGB(244, 110, 190), white: Color3.fromRGB(240, 240, 240),
+};
+const own: { friend?: Color3; foe?: Color3; alert?: Color3 } = {};
+export function setOwnColors(friend: string, foe: string, alert: string): void {
+  own.friend = OWN_INK[friend];
+  own.foe = OWN_INK[foe];
+  own.alert = OWN_INK[alert];
+}
+
+/** The player's own colour for being hit and nearly out, if they chose one. */
+export function alertInk(): Color3 | undefined {
+  return own.alert;
+}
+
 /**
  * Friend or foe, whatever barn you're in (playtest #186): your side always wears the palette's
  * blue, the other side its red, so red means enemy everywhere, as in the solo modes.
  */
 export function sideColor(mate: boolean): Color3 {
   const set = TEAM_SETS[teamSet];
-  return mate ? set[1] : set[0];
+  return mate ? own.friend ?? set[1] : own.foe ?? set[0];
 }
 
 /** Health plenty, hurt and nearly out, for each colourblind setting: the first and last never rely on red against green (AAA audit 4.18). */
@@ -181,12 +199,13 @@ const HEALTH_SETS: Record<string, [Color3, Color3, Color3]> = {
 };
 
 export function healthColor(share: number): Color3 {
-  return HEALTH_SETS[teamSet][healthBand(share)];
+  const band = healthBand(share);
+  return band === 2 && own.alert ? own.alert : HEALTH_SETS[teamSet][band];
 }
 
 /** Being hit: the colour of nearly out. */
 export function hurtColor(): Color3 {
-  return HEALTH_SETS[teamSet][2];
+  return own.alert ?? HEALTH_SETS[teamSet][2];
 }
 
 export function teamColor(team: number): Color3 {

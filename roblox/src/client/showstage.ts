@@ -265,7 +265,7 @@ export class ShowStage {
     }
     this.sails?.PivotTo(this.sails.GetPivot().mul(CFrame.Angles(0, 0, dt * 0.35)));
     // Reduced motion: one still view (UX audit C22).
-    const still = playerSettings().motion !== 'full';
+    const still = playerSettings().tilt !== 'full';
     const shot = this.camera(still ? 99 : t, cam.ViewportSize.X / math.max(1, cam.ViewportSize.Y));
     filmSky({ hour: this.calm ? DUSK : GOLDEN, focus: shot.at.sub(shot.look).Magnitude });
     cam.CameraType = Enum.CameraType.Scriptable;
