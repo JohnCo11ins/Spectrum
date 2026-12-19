@@ -325,7 +325,7 @@ interface Card {
  * The card flips by squeezing the holder's width to nothing and back, so everything wide on
  * the front is sized as a share of the card's width (not in pixels) and squeezes with it.
  */
-function buildCard(parent: Instance, it: Item, col: Color3, z: number): Card {
+function buildCard(parent: Instance, it: Item, col: Color3, z: number, xp?: number): Card {
   const W = 280;
   const H = 390;
   const holder = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(W, H), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0.5, -30), ZIndex: z }, parent);
@@ -374,13 +374,14 @@ function buildCard(parent: Instance, it: Item, col: Color3, z: number): Card {
   const plate = make('Frame', { BackgroundColor3: WHITE, BackgroundTransparency: 0.55, BorderSizePixel: 0, Size: new UDim2(190 / (W - 20), 0, 0, 190), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.36), ZIndex: z + 2 }, panel);
   corner(plate, 9999);
   make('UIStroke', { Color: col.Lerp(WHITE, 0.4), Thickness: 3, Transparency: 0.2 }, plate);
-  itemIcon(plate, it, 190);
+  if (xp !== undefined) make('TextLabel', { BackgroundTransparency: 1, Text: `+${xp}\nXP`, Font: DISPLAY, TextScaled: true, TextColor3: Color3.fromRGB(150, 92, 10), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(0.72, 0.62) }, plate);
+  else itemIcon(plate, it, 190);
   const view = plate.FindFirstChildWhichIsA('ViewportFrame');
   if (view) view.Size = UDim2.fromScale(1, 1);
   for (const d of plate.GetDescendants()) if (d.IsA('GuiObject')) d.ZIndex = z + 3;
   // Header: the slot.
   make('TextLabel', {
-    BackgroundTransparency: 1, Text: SLOT_NAMES[it.slot].upper(), Font: BODY, TextScaled: true, TextColor3: C.cream,
+    BackgroundTransparency: 1, Text: xp !== undefined ? 'FEED SACK' : SLOT_NAMES[it.slot].upper(), Font: BODY, TextScaled: true, TextColor3: C.cream,
     Size: new UDim2(1, -40, 0, 18), Position: UDim2.fromOffset(20, 10), ZIndex: z + 4,
   }, panel);
   // Rarity stars.
@@ -449,7 +450,21 @@ function buildCard(parent: Instance, it: Item, col: Color3, z: number): Card {
 /** Reveals played this visit: after the first, a click skips to the end (UX audit P6). */
 let revealsSeen = 0;
 
-export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => boolean, onSkip?: () => void): void {
+export interface RevealOpts {
+  hold?: number;
+  closeWhen?: () => boolean;
+  onSkip?: () => void;
+  /** Straight to the card, with no sack: a reward opened on the season road (AAA audit 9.11). */
+  card?: boolean;
+  /** Every item is already found, so the sack held this much XP: its own gold moment (9.17). */
+  xp?: number;
+}
+
+/** The light in a sack before it shows its hand (9.16). */
+const HIDDEN = Color3.fromRGB(255, 240, 205);
+
+export function reveal(canvas: Frame, it: Item, opts: RevealOpts = {}): void {
+  const { hold = 0, closeWhen, onSkip, xp } = opts;
   const canSkip = revealsSeen > 0 && hold === 0;
   revealsSeen++;
   let finished = false;
@@ -528,7 +543,17 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
   tween(spot, new TweenInfo(0.5), { ImageTransparency: 0.45 });
   const shadow = make('Frame', { BackgroundColor3: Color3.fromRGB(0, 0, 0), BackgroundTransparency: 1, BorderSizePixel: 0, Size: UDim2.fromOffset(120, 20), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0.5, FLOOR), ZIndex: Z + 3 }, stage);
   corner(shadow, 9999);
-  const sack = buildSack(stage, col, Z + 4);
+  // Plain warm light until just before it bursts, so nothing gives the rarity away (AAA audit 9.16).
+  let tint = HIDDEN;
+  const sack = buildSack(stage, HIDDEN, Z + 4);
+  const light = (c: Color3) => {
+    tint = c;
+    sack.leakGlow.ImageColor3 = c.Lerp(WHITE, 0.4);
+    for (const d of sack.leak.GetDescendants()) {
+      if (d.IsA('UIGradient')) d.Color = new ColorSequence(c, c.Lerp(WHITE, 0.7));
+      else if (d.IsA('Frame')) d.BackgroundColor3 = c;
+    }
+  };
   sack.straw.Position = new UDim2(0.5, 0, 0.5, FLOOR);
   sack.tuft.Position = new UDim2(0.5, 0, 0.5, FLOOR);
   const rest = new UDim2(0.5, 0, 0.5, FLOOR);
@@ -562,12 +587,15 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
     for (let i = 0; i < n; i++) {
       const a = -math.pi / 2 + (math.random() - 0.5) * 1.6;
       const sp = power * (0.5 + math.random() * 0.7);
-      const g = sparkle(14 + math.random() * 14, col.Lerp(WHITE, math.random() * 0.6), Z + 31);
+      const g = sparkle(14 + math.random() * 14, tint.Lerp(WHITE, math.random() * 0.6), Z + 31);
       bits.add(g, (math.random() - 0.5) * 50, mouthY(), math.cos(a) * sp, math.sin(a) * sp, { grav: 500, life: 0.9, spin: (math.random() - 0.5) * 400, shrink: true });
     }
   };
 
-  task.spawn(() => {
+  if (opts.card) {
+    sack.pivot.Visible = sack.straw.Visible = sack.tuft.Visible = shadow.Visible = false;
+    task.defer(() => alive && burstOpen());
+  } else task.spawn(() => {
     task.wait(0.7 + hold);
     const rock = Enum.EasingStyle.Sine;
     for (let i = 0; i < 3 && alive; i++) {
@@ -581,10 +609,20 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
       tween(sackScale, new TweenInfo(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale: big(1 + i * 0.03) });
       tween(leakScale, new TweenInfo(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale: 0.45 + i * 0.3 });
       tween(sack.leakGlow, new TweenInfo(0.25), { ImageTransparency: 0.55 - i * 0.2, Size: UDim2.fromOffset(110 + i * 60, 110 + i * 60) });
-      spark(4 + i * 4 + r * 2, 260 + i * 120);
+      spark(4 + i * 4, 260 + i * 120);
       task.wait(0.32 - i * 0.04);
     }
     if (!alive) return;
+    // The light climbs, a rarity at a time, and stops at what's inside.
+    for (let k = 0; k <= r; k++) {
+      light(rgbOf(RARITY_RGB[k]));
+      tween(sackScale, new TweenInfo(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale: big(1.06 + k * 0.04) });
+      tween(sack.pivot, new TweenInfo(0.05, rock, Enum.EasingDirection.InOut, 1, true), { Rotation: k % 2 === 0 ? 4 : -4 });
+      spark(6 + k * 5, 380 + k * 80);
+      play('countTick', { pitch: 1 + k * 0.25, vol: 0.8 });
+      task.wait(0.2 + k * 0.05);
+      if (!alive) return;
+    }
     // Swell, quivering, then burst.
     tween(sackScale, new TweenInfo(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale: big(1.25) });
     tween(sack.pivot, new TweenInfo(0.03, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, 5, true), { Rotation: 2.5 });
@@ -669,7 +707,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
     const haloRing = ring(halo, 520, col.Lerp(WHITE, 0.3), 2, Z + 7);
     haloRing.FindFirstChildOfClass('UIStroke')!.Transparency = 0.5;
 
-    const card = buildCard(stage, it, col, Z + 10);
+    const card = buildCard(stage, it, col, Z + 10, xp);
     const scale = make('UIScale', { Scale: 0.3 }, card.holder);
     tween(scale, new TweenInfo(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale: 1 });
     outro.push(() => {
@@ -770,7 +808,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
 
   const title = () => {
     // The rarity name, letter by letter, then what it is, then the buttons.
-    const word = RARITY_NAMES[it.rarity].upper();
+    const word = xp !== undefined ? 'FULL BARN' : RARITY_NAMES[it.rarity].upper();
     const row = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(600, 64), AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.5, 178), ZIndex: Z + 20 }, stage);
     outro.push(() => (row.Visible = false));
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Center, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 2) }, row);
@@ -791,7 +829,7 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
       });
     });
     const sub = make('TextLabel', {
-      BackgroundTransparency: 1, Text: `NEW ${ONE[it.slot]}!`, Font: DISPLAY, TextScaled: true, TextColor3: C.cream, TextTransparency: 1,
+      BackgroundTransparency: 1, Text: xp !== undefined ? 'YOU HAVE EVERY ITEM THERE IS' : `NEW ${ONE[it.slot]}!`, Font: DISPLAY, TextScaled: true, TextColor3: C.cream, TextTransparency: 1,
       Size: UDim2.fromOffset(400, 24), AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.5, 244), ZIndex: Z + 20,
     }, stage);
     outro.push(() => (sub.Visible = false));
@@ -800,15 +838,15 @@ export function reveal(canvas: Frame, it: Item, hold = 0, closeWhen?: () => bool
       if (!alive) return;
       finished = true;
       // EQUIP is the one main button; NICE! just closes, so it's the quiet one (UI audit C62).
-      const equip = button(stage, { Text: 'EQUIP', Size: UDim2.fromOffset(170, 52), AnchorPoint: new Vector2(1, 0), Position: new UDim2(0.5, -8, 0.5, 278), ZIndex: Z + 22 }, C.hay);
-      const ok = button(stage, { Text: 'NICE!', Size: UDim2.fromOffset(130, 44), Position: new UDim2(0.5, 8, 0.5, 282), ZIndex: Z + 22 }, C.secondary);
-      for (const b of [equip, ok]) {
+      const equip = xp === undefined ? button(stage, { Text: 'EQUIP', Size: UDim2.fromOffset(170, 52), AnchorPoint: new Vector2(1, 0), Position: new UDim2(0.5, -8, 0.5, 278), ZIndex: Z + 22 }, C.hay) : undefined;
+      const ok = button(stage, { Text: 'NICE!', Size: UDim2.fromOffset(130, 44), AnchorPoint: new Vector2(equip ? 0 : 0.5, 0), Position: new UDim2(0.5, equip ? 8 : 0, 0.5, 282), ZIndex: Z + 22 }, equip ? C.secondary : C.hay);
+      for (const b of equip ? [equip, ok] : [ok]) {
         outro.push(() => (b.Visible = false));
         const to = b.Position;
         b.Position = to.add(new UDim2(0, 0, 0, 60));
         tween(b, new TweenInfo(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position: to });
       }
-      equip.Activated.Connect(() => {
+      equip?.Activated.Connect(() => {
         remote('Equip').FireServer(it.slot, it.id);
         play('equip');
         close();

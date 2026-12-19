@@ -27,7 +27,8 @@ import { inputKind, keyLabel, usingPad } from '../binds';
 import type { BindAction } from 'shared/settings';
 import type { CueName } from '../sound';
 import { latestProfile } from '../onboarding';
-import { FIRST_WIN_XP, RARITY_RGB, SEASON, SEASON_ENDS, item, tierAt } from 'shared/cosmetics';
+import { FIRST_WIN_XP, RARITY_RGB, SEASON, SEASON_ENDS, item } from 'shared/cosmetics';
+import { ROAD_LEVELS, gainAt, nextBonus } from 'shared/wardrobe';
 import { play as playCue } from '../sound';
 
 /** What each hero says when picked. */
@@ -299,9 +300,9 @@ export function startLobby(): void {
     youLevel.Text = `${v.level}`;
     youTitle.Text = titleFor(v.level);
     xp.set(v.into / math.max(1, v.need));
-    const coming = SEASON[tierAt(v.level)];
-    const it = coming?.item !== undefined ? item(coming.item) : undefined;
-    const name = it ? it.name : coming ? 'a feed sack' : '';
+    const coming = gainAt(v.level < ROAD_LEVELS ? v.level + 1 : nextBonus(v.level));
+    const it = coming.item !== undefined ? item(coming.item) : undefined;
+    const name = it ? it.name : 'a feed sack';
     const sacks = v.profile.sacks;
     xpLine.Text = `${v.into} / ${v.need} XP${sacks > 0 ? `  ·  ${sacks} sack${sacks === 1 ? '' : 's'} to open` : name !== '' ? `  ·  Next: ${name}` : ''}`;
     prizeWords = name !== '' ? `Next reward: ${name}. ` : '';

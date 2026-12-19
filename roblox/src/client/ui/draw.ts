@@ -9,7 +9,7 @@ import { corner, make } from './style';
  * `cut` is the colour used for holes (a camera's lens, a lock's keyhole): the colour behind it.
  */
 export type DrawnIcon =
-  | 'gear' | 'camera' | 'check' | 'cross' | 'left' | 'right' | 'up' | 'down' | 'lock' | 'star'
+  | 'gear' | 'camera' | 'check' | 'cross' | 'left' | 'right' | 'up' | 'down' | 'lock' | 'star' | 'favourite'
   | 'crosshair' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero' | 'clock'
   | 'sound' | 'book' | 'access' | 'thumb'
   // The heroes' abilities and jobs (shared/abilities.ts, shared/heroes.ts): the same ids.
@@ -126,6 +126,17 @@ export function drawIcon(parent: Instance, kind: DrawnIcon, size: number, color:
       rect(box, 0.5, 0.5, 0.56, 0.56, color, 0.12);
       rect(box, 0.5, 0.5, 0.56, 0.56, color, 0.12, 45);
       break;
+    case 'favourite': {
+      // A five-pointed star: its five long strokes, filled in the middle.
+      const tip = (i: number): [number, number] => [0.5 + math.sin((i * math.pi * 2) / 5) * 0.4, 0.53 - math.cos((i * math.pi * 2) / 5) * 0.4];
+      for (let i = 0; i < 5; i++) {
+        const [x1, y1] = tip(i);
+        const [x2, y2] = tip(i + 2);
+        line(box, x1, y1, x2, y2, 0.13, color);
+      }
+      disc(box, 0.5, 0.53, 0.17, color);
+      break;
+    }
     case 'crosshair':
       ring(box, 0.5, 0.5, 0.3, 0.08, color);
       line(box, 0.5, 0.04, 0.5, 0.2, 0.08, color);
