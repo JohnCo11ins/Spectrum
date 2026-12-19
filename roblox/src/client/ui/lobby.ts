@@ -1,3 +1,5 @@
+import { talks } from 'shared/lines';
+import { heroMoment } from '../herovoice';
 import { GuiService, Players, RunService, SocialService, UserInputService, Workspace } from '@rbxts/services';
 import { NEW_AUTO_JOIN, isNewPlayer } from 'shared/onboarding';
 import { heroPortrait } from './portrait';
@@ -229,6 +231,8 @@ export function startLobby(): void {
       player.SetAttribute('HeroPick', id);
       // A cluck, oink or moo as the hero steps up (UX audit L10).
       playCue(PICKED[id]);
+      // Violet and Flint have a word as they step up (AAA audit 11.7).
+      if (talks(id)) heroMoment(id, 'pick', undefined, 1.5);
       stage.show(id);
       popIn(b);
       showHero();

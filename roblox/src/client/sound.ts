@@ -1,4 +1,6 @@
-import { Debris, SoundService, TweenService, Workspace } from '@rbxts/services';
+import { Debris, RunService, SoundService, TweenService, Workspace } from '@rbxts/services';
+import { JETS, MIX, STEPS, dulled, givesWay, type Side, type SoundMix } from 'shared/mix';
+import { LOBBY_SONG } from 'first/song';
 
 /**
  * The game's sound: one catalogue of cues and the player that sounds them.
@@ -9,15 +11,17 @@ import { Debris, SoundService, TweenService, Workspace } from '@rbxts/services';
  * and, for long recordings, starts at a random point and stops after a slice, so the hundredth
  * footstep or shot doesn't sound like a copy of the first.
  *
- * Sounds go through three groups that the settings menu turns up and down: effects (weapons,
- * hits, movement, the world's events), interface (menus, the HUD, round news) and ambience (the
- * farm, weather and wildlife). A soft compressor on the effects keeps big explosions from
- * swamping everything else. World sounds are placed in 3D, fade with distance and lose their top
+ * Sounds go through groups that the settings menu turns up and down: effects (weapons, hits,
+ * movement, the world's events), interface (menus, the HUD, round news), ambience (the farm, weather
+ * and wildlife), music, warning music and the heroes' voices, all inside one master group (AAA audit
+ * 11.15). Inside the effects are three more: danger, your own weapon, and the rest, which dips for a
+ * moment when danger sounds (11.5). Sounds behind a wall are muffled (11.4) and rooms echo (11.20).
+ * A soft compressor on the effects keeps big explosions from swamping everything else. World sounds are placed in 3D, fade with distance and lose their top
  * end far away, the way a far bang sounds dull; ones too far to hear aren't played at all.
  */
 
 /** 'alert' is the match-start sting, last-minute and sudden-death music, kept apart from the lobby tune (UX audit C20). */
-export type Bus = 'sfx' | 'ui' | 'amb' | 'music' | 'alert';
+export type Bus = 'sfx' | 'ui' | 'amb' | 'music' | 'alert' | 'voice';
 
 export interface Cue {
   /** Takes: audio asset ids. */
@@ -37,6 +41,8 @@ export interface Cue {
   gap?: number;
   /** Other cues sounded with it. */
   with?: string[];
+  /** Seconds a slice takes to fade at its end (default 0.15). */
+  tail?: number;
 }
 
 const C = <T extends Record<string, Cue>>(t: T) => t;
@@ -116,6 +122,16 @@ export const CUES = C({
   // Flung by a blast: a rising whistle under the cry.
   koLaunch: { ids: [9120690417, 9120693293], vol: 0.3, pitch: [1.25, 1.45], range: 160, slice: [0, 0, 1.2] },
   koConfirm: { ids: [15675043410], vol: 0.6, bus: 'ui' },
+  // A shot going past your ear (AAA audit 11.19).
+  whiz: { ids: [9120006280, 9120007971], vol: 0.75, pitch: [2, 2.35], range: 60, voices: 3, gap: 0.22, slice: [0, 0, 0.5] },
+  // Your own heart, nearly out of health (11.11): a low, soft pair of thuds.
+  heart: { ids: [9120728815], vol: 0.5, pitch: [0.5, 0.5], bus: 'ui', gap: 0.1 },
+  // Under an enemy's ability: a low knock you learn to look up for (11.10).
+  foeAbility: { ids: [9120728815, 9120729007], vol: 0.8, pitch: [0.52, 0.56], range: 230, voices: 3, gap: 0.1 },
+  // The animals' voices, one short note at a time (client/herovoice.ts strings them together).
+  voiceChicken: { ids: [9112824481, 9112824496], vol: 0.7, range: 110, bus: 'voice', slice: [1, 30, 0.3], voices: 6, gap: 0.04 },
+  voicePig: { ids: [9117351896, 9117357588, 9117344600], vol: 0.65, range: 110, bus: 'voice', slice: [0, 0, 0.5], tail: 0.1, voices: 5, gap: 0.04 },
+  voiceCow: { ids: [9113630137, 9113629819], vol: 0.7, range: 120, bus: 'voice', slice: [0, 0, 1.3], tail: 0.3, voices: 4, gap: 0.04 },
   hurt: { ids: [9113487341, 9113487470], vol: 0.6, pitch: [0.95, 1.1], bus: 'ui', gap: 0.12 },
   hurtChicken: { ids: [9112824481, 9112824496], vol: 0.6, pitch: [1.25, 1.4], range: 120, slice: [1, 30, 0.45], gap: 0.5 },
   hurtPig: { ids: [9117351896, 9117357588, 9117344600], vol: 0.6, pitch: [1, 1.15], range: 120, gap: 0.5 },
@@ -124,13 +140,13 @@ export const CUES = C({
   koChicken: { ids: [118653062220935], vol: 1, pitch: [1, 1.08], range: 240, with: ['poof'] },
   koPig: { ids: [9117369876, 9117370072, 9117370040], vol: 1, pitch: [1, 1.08], range: 240, with: ['poof'] },
   koCow: { ids: [9113628951, 9113626094, 9113626093], vol: 1.1, pitch: [0.95, 1.02], range: 280, slice: [0, 0, 2.6], with: ['bell'] },
-  // Violet: placeholder thuds until her own voice lines are picked (no animal cries for her).
+  // Violet: a soft thud under her own words (client/herovoice.ts), never an animal's cry.
   hurtViolet: { ids: [9113487341, 9113487470], vol: 0.6, pitch: [1.05, 1.2], range: 120, gap: 0.5 },
   koViolet: { ids: [9120728815, 9120729007], vol: 0.9, pitch: [1, 1.1], range: 240, with: ['poof'] },
-  // Flint: the same placeholders, lower.
+  // Flint: the same, lower.
   hurtFlint: { ids: [9113487341, 9113487470], vol: 0.55, pitch: [0.8, 0.9], range: 120, gap: 0.5 },
   koFlint: { ids: [9120728815, 9120729007], vol: 0.9, pitch: [0.8, 0.88], range: 240, with: ['poof'] },
-  // Picked in the lobby: a short, calm take, never the hurt one. Violet and Flint gear up until they have voices.
+  // Picked in the lobby: a short, calm take, never the hurt one. Violet and Flint gear up, and then speak.
   pickChicken: { ids: [9112824481, 9112824496], vol: 0.5, pitch: [1, 1.08], bus: 'ui', slice: [1, 30, 0.9], gap: 0.2 },
   pickPig: { ids: [9117351896, 9117357588, 9117344600], vol: 0.45, pitch: [0.8, 0.86], bus: 'ui', gap: 0.2 },
   pickCow: { ids: [9113630137, 9113629819], vol: 0.5, pitch: [0.84, 0.9], bus: 'ui', gap: 0.2 },
@@ -202,8 +218,10 @@ export const CUES = C({
   lowAmmo: { ids: [9117060347], vol: 0.3, pitch: [1.45, 1.45], bus: 'ui', gap: 0.6 },
   // The jetpack nearly empty while thrusting (item 142): a quick high beep.
   fuelLow: { ids: [9117060347], vol: 0.35, pitch: [1.7, 1.7], bus: 'ui', gap: 0.45 },
-  win: { ids: [9114898444, 9114898328], vol: 0.75, bus: 'ui', with: ['cheer'] },
-  lose: { ids: [9119198150, 9119197913], vol: 0.6, bus: 'ui' },
+  // The last eight beats of the lobby song, cheers and all; for a loss its quiet opening, slower and
+  // lower (AAA audit 11.14).
+  win: { ids: [LOBBY_SONG], vol: 0.85, pitch: [1, 1], bus: 'ui', slice: [100.14, 100.14, 5.2], tail: 0.1, with: ['cheer'] },
+  lose: { ids: [LOBBY_SONG], vol: 0.6, pitch: [0.84, 0.84], bus: 'ui', slice: [0, 0, 5.14], tail: 1.8 },
   // Nobody won: one plain toll of the farm bell.
   draw: { ids: [9125934750], vol: 0.6, pitch: [0.9, 0.9], bus: 'ui' },
   planeHum: { ids: [9116930239], vol: 0.6, range: 900 },
@@ -211,7 +229,10 @@ export const CUES = C({
 
   // ------------------------------------------------------------------ interface
   hover: { ids: [10066931761, 10066936758, 10066942189], vol: 0.25, bus: 'ui', gap: 0.05 },
-  click: { ids: [10066968815], vol: 0.45, bus: 'ui', gap: 0.05 },
+  click: { ids: [10066968815], vol: 0.45, pitch: [1, 1], bus: 'ui', gap: 0.05 },
+  // Going back is the same click, lower and softer; a button that can't be pressed knocks twice (11.18).
+  back: { ids: [10066968815], vol: 0.4, pitch: [0.74, 0.74], bus: 'ui', gap: 0.05 },
+  cant: { ids: [10066968815], vol: 0.4, pitch: [0.5, 0.5], bus: 'ui', gap: 0.05 },
   equip: { ids: [10066947742], vol: 0.5, bus: 'ui' },
   levelUp: { ids: [9116422213], vol: 0.7, bus: 'ui', with: ['golden'] },
   challenge: { ids: [9125492333, 9125492341], vol: 0.6, bus: 'ui', slice: [0, 0, 2.5] },
@@ -290,13 +311,28 @@ const GAIN: Record<number, number> = {
 };
 
 
+/** Inside the effects: what can hurt you, your own weapon, and everything else (AAA audit 11.5). */
+type Part = 'danger' | 'own' | 'rest';
+
+let top: SoundGroup | undefined;
+/** The group everything sits in: the master volume, the mute and the mix (11.15 to 11.17). */
+function masterGroup(): SoundGroup {
+  if (top) return top;
+  top = new Instance('SoundGroup');
+  top.Name = 'CluckMaster';
+  top.Volume = 1;
+  top.Parent = SoundService;
+  return top;
+}
+
+const NAMES: Record<Bus, string> = { sfx: 'CluckEffects', ui: 'CluckInterface', amb: 'CluckAmbience', music: 'CluckMusic', alert: 'CluckAlerts', voice: 'CluckVoices' };
 const groups = new Map<Bus, SoundGroup>();
 /** The sound group for a bus (client/music.ts plays its own looped tracks through 'music'). */
 export function group(bus: Bus): SoundGroup {
   let g = groups.get(bus);
   if (g) return g;
   g = new Instance('SoundGroup');
-  g.Name = bus === 'sfx' ? 'CluckEffects' : bus === 'ui' ? 'CluckInterface' : bus === 'music' ? 'CluckMusic' : bus === 'alert' ? 'CluckAlerts' : 'CluckAmbience';
+  g.Name = NAMES[bus];
   g.Volume = 1;
   if (bus === 'sfx') {
     // Glue: big bangs press the rest down a touch instead of clipping over it.
@@ -308,27 +344,250 @@ export function group(bus: Bus): SoundGroup {
     comp.GainMakeup = 2;
     comp.Parent = g;
   }
-  g.Parent = SoundService;
+  g.Parent = masterGroup();
   groups.set(bus, g);
   return g;
 }
 
+const parts = new Map<Part, SoundGroup>();
+function part(p: Part): SoundGroup {
+  let g = parts.get(p);
+  if (g) return g;
+  g = new Instance('SoundGroup');
+  g.Name = p === 'danger' ? 'CluckDanger' : p === 'own' ? 'CluckOwn' : 'CluckRest';
+  g.Volume = 1;
+  g.Parent = group('sfx');
+  parts.set(p, g);
+  return g;
+}
+
+// ---- the levels ----------------------------------------------------------------------------------
+
+const level: Record<Bus, number> = { sfx: 1, ui: 1, amb: 1, music: 1, alert: 1, voice: 1 };
+let announcer = 1;
+/** The announcer's own volume; spoken by client/speech.ts, outside the groups. */
+export function setAnnouncer(v: number): void {
+  announcer = math.clamp(v, 0, 1);
+}
+export function busLevel(bus: 'voice' | 'announcer'): number {
+  return bus === 'voice' ? level.voice : announcer;
+}
 /** Set a group's volume (0..1, from the settings menu). */
 export function setBusVolume(bus: Bus, v: number): void {
-  group(bus).Volume = math.clamp(v, 0, 1);
+  level[bus] = math.clamp(v, 0, 1);
+}
+
+const master = { volume: 1, muted: false, away: false, shown: 1 };
+/** The master volume and the mute (11.15). */
+export function setMaster(v: number, muted: boolean): void {
+  master.volume = math.clamp(v, 0, 1);
+  master.muted = muted;
+}
+/** The window isn't in front: everything drops right back (11.16). */
+export function setAway(away: boolean): void {
+  master.away = away;
+}
+/** How loud everything is right now, 0 to 1, for speech, which Roblox plays outside the sound groups. */
+export function masterLevel(): number {
+  return master.shown;
+}
+
+let mixFx: Instance[] = [];
+/** Full, Night or Phone speaker (11.17). */
+export function setMix(mix: SoundMix): void {
+  for (const fx of mixFx) fx.Destroy();
+  mixFx = [];
+  const m = MIX[mix];
+  if (!m) return;
+  const eq = new Instance('EqualizerSoundEffect');
+  eq.LowGain = m.low;
+  eq.MidGain = m.mid;
+  eq.HighGain = m.high;
+  eq.Priority = 1;
+  eq.Parent = masterGroup();
+  const comp = new Instance('CompressorSoundEffect');
+  comp.Threshold = m.threshold;
+  comp.Ratio = m.ratio;
+  comp.GainMakeup = m.makeup;
+  comp.Attack = 0.01;
+  comp.Release = 0.2;
+  comp.Priority = 0;
+  comp.Parent = masterGroup();
+  mixFx = [eq, comp];
+}
+
+/** What is dipping, how far (1 not at all) and until when. */
+const dip = { rest: { to: 1, until: 0, now: 1 }, music: { to: 1, until: 0, now: 1 } };
+/** Bring the rest of the sounds, or the music too, down to `to` for `seconds` (11.5). */
+export function duck(what: 'rest' | 'music', to: number, seconds: number): void {
+  const d = dip[what];
+  const now = os.clock();
+  d.to = now < d.until ? math.min(d.to, to) : to;
+  d.until = math.max(d.until, now + seconds);
+}
+
+/** Nearly out of health: far sounds soften (11.11). 0 not at all, 1 fully. */
+let faint = 0;
+export function setFaint(k: number): void {
+  faint = k;
+}
+
+/** The room you're in (11.20): how far inside you are (0 to 1) and roughly how big it is, in studs. */
+const room = { inside: 0, size: 20, now: 0 };
+export function setRoom(inside: number, size: number): void {
+  room.inside = inside;
+  if (inside > 0) room.size = size;
+}
+
+/** How much fighting there is near you, 0 to 1, for the quiet layer of music (11.12). */
+const fight = { heat: 0 };
+export function fightHeat(): number {
+  return fight.heat;
+}
+export function stirFight(by: number): void {
+  fight.heat = math.min(1, fight.heat + by);
+}
+
+function ease(now: number, want: number, rate: number, dt: number): number {
+  const v = now + (want - now) * math.min(1, dt * rate);
+  return math.abs(v - want) < 0.002 ? want : v;
+}
+
+function equalizer(parent: Instance): EqualizerSoundEffect {
+  const eq = new Instance('EqualizerSoundEffect');
+  eq.LowGain = 0;
+  eq.MidGain = 0;
+  eq.HighGain = 0;
+  eq.Enabled = false;
+  eq.Parent = parent;
+  return eq;
+}
+
+/** Moves every level toward where it should be, and looks for walls. Called once (client/mixer.ts). */
+export function startLevels(): void {
+  const restEq = equalizer(part('rest'));
+  const ambEq = equalizer(group('amb'));
+  const echo = new Instance('ReverbSoundEffect');
+  echo.DryLevel = 0;
+  echo.WetLevel = -80;
+  echo.Enabled = false;
+  echo.Parent = group('sfx');
+  let faintNow = 0;
+  let look = 0;
+  RunService.Heartbeat.Connect((dt) => {
+    const now = os.clock();
+    master.shown = ease(master.shown, master.muted ? 0 : master.volume * (master.away ? 0.15 : 1), 6, dt);
+    masterGroup().Volume = master.shown;
+    for (const [, d] of pairs(dip)) {
+      const want = now < d.until ? d.to : 1;
+      // Down at once, back up gently.
+      d.now = ease(d.now, want, want < d.now ? 20 : 3, dt);
+    }
+    faintNow = ease(faintNow, faint, 2.5, dt);
+    const soft = 1 - 0.3 * faintNow;
+    part('rest').Volume = dip.rest.now * soft;
+    for (const [bus, g] of groups) {
+      const by = bus === 'amb' ? (0.5 + 0.5 * dip.rest.now) * soft * dip.music.now : bus === 'music' ? dip.music.now * (0.6 + 0.4 * dip.rest.now) : 1;
+      g.Volume = level[bus] * by;
+    }
+    for (const eq of [restEq, ambEq]) {
+      eq.Enabled = faintNow > 0.01;
+      eq.HighGain = -14 * faintNow;
+      eq.MidGain = -3 * faintNow;
+    }
+    room.now = ease(room.now, room.inside, 2.2, dt);
+    echo.Enabled = room.now > 0.02;
+    if (echo.Enabled) {
+      echo.WetLevel = -34 + 22 * room.now;
+      echo.DecayTime = math.clamp(0.5 + room.size / 28, 0.6, 2.2);
+      echo.Density = 0.7;
+      echo.Diffusion = 0.8;
+    }
+    fight.heat = math.max(0, fight.heat - dt / 9);
+    look += dt;
+    const check = look >= 0.25;
+    if (check) look = 0;
+    stepMuffles(dt, check);
+  });
+}
+
+// ---- walls (11.4) ----------------------------------------------------------------------------------
+
+/** A sound that can be muffled: where it is, how far off, and how much wall is in the way. */
+interface Muffle {
+  sound: Sound;
+  eq: EqualizerSoundEffect;
+  at: () => Vector3 | undefined;
+  far: number;
+  range: number;
+  bright: number;
+  wall: number;
+  want: number;
+  /** A one-off sound rather than a running jetpack. */
+  once?: boolean;
+}
+const muffles: Muffle[] = [];
+/** The most one-off sounds whose walls are looked for at once. Jetpacks don't count: everyone has one, running or not. */
+const MUFFLES = 28;
+let once = 0;
+const wallParams = new RaycastParams();
+wallParams.FilterType = Enum.RaycastFilterType.Include;
+wallParams.RespectCanCollide = true;
+let wallFarm: Instance | undefined;
+
+/** 1 when something solid stands between you and `at`. */
+function walled(at: Vector3): number {
+  const ear = listener();
+  const farm = Workspace.FindFirstChild('Farm');
+  if (!ear || !farm) return 0;
+  if (farm !== wallFarm) {
+    wallFarm = farm;
+    wallParams.FilterDescendantsInstances = [farm, Workspace.Terrain];
+  }
+  // To about chest height: a sound at someone's feet isn't behind the ground it stands on.
+  const to = at.add(new Vector3(0, 2, 0)).sub(ear);
+  if (to.Magnitude < 8) return 0;
+  const hit = Workspace.Raycast(ear, to, wallParams);
+  return hit && hit.Distance < to.Magnitude - 4 ? 1 : 0;
+}
+
+function dress(m: Muffle): void {
+  const b = dulled(m.far, m.wall, m.bright);
+  m.eq.LowGain = b.low;
+  m.eq.MidGain = b.mid;
+  m.eq.HighGain = b.high;
+  m.eq.Enabled = b.low < -0.1 || b.mid < -0.1 || math.abs(b.high) > 0.1;
+}
+
+function stepMuffles(dt: number, check: boolean): void {
+  for (let i = muffles.size() - 1; i >= 0; i--) {
+    const m = muffles[i];
+    if (!m.sound.Parent) {
+      if (m.once) once--;
+      muffles.remove(i);
+      continue;
+    }
+    if (check && m.sound.IsPlaying) {
+      const at = m.at();
+      const ear = listener();
+      if (at && ear) {
+        m.far = math.min(1, ear.sub(at).Magnitude / m.range);
+        m.want = m.far < 1 ? walled(at) : 0;
+      }
+    }
+    if (m.wall !== m.want || (check && m.sound.IsPlaying)) {
+      m.wall = ease(m.wall, m.want, 7, dt);
+      dress(m);
+    }
+  }
 }
 
 const last = new Map<string, number>();
 const lastTake = new Map<string, number>();
-const playing = new Map<string, Sound[]>();
-let master = 1;
+/** What is sounding now, by cue and side, and how far off each was. */
+const playing = new Map<string, { s: Sound; d: number }[]>();
 
-/** Mute everything for a moment (the cinema intro, for one). 0..1. */
-export function setMaster(v: number): void {
-  master = v;
-}
-
-function soundFor(name: CueName, cue: Cue, vol: number, pitch: number | undefined): Sound {
+function soundFor(name: CueName, cue: Cue, vol: number, pitch: number | undefined, range = cue.range ?? 180, side?: Side): Sound {
   const s = new Instance('Sound');
   s.Name = name;
   let i = math.random(1, cue.ids.size()) - 1;
@@ -336,11 +595,10 @@ function soundFor(name: CueName, cue: Cue, vol: number, pitch: number | undefine
   lastTake.set(name, i);
   s.SoundId = `rbxassetid://${cue.ids[i]}`;
   s.SetAttribute('Gain', cue.vol * (GAIN[cue.ids[i]] ?? 1));
-  s.Volume = cue.vol * (GAIN[cue.ids[i]] ?? 1) * vol * master;
+  s.Volume = cue.vol * (GAIN[cue.ids[i]] ?? 1) * vol;
   const [lo, hi] = cue.pitch ?? [0.97, 1.03];
   s.PlaybackSpeed = pitch ?? lo + math.random() * (hi - lo);
-  s.SoundGroup = group(cue.bus ?? 'sfx');
-  const range = cue.range ?? 180;
+  s.SoundGroup = (cue.bus ?? 'sfx') === 'sfx' ? part(side === 'foe' ? 'danger' : side === 'own' ? 'own' : 'rest') : group(cue.bus ?? 'sfx');
   s.RollOffMode = Enum.RollOffMode.InverseTapered;
   s.RollOffMinDistance = math.max(4, range * 0.07);
   s.RollOffMaxDistance = range;
@@ -371,7 +629,18 @@ export interface PlayOpts {
   vol?: number;
   /** Fixed pitch, instead of the cue's random range. */
   pitch?: number;
+  /** Pitch on top of the cue's own. */
+  tune?: number;
+  /** Whose it is: a foe's is danger and sits over the rest, your own sits apart (AAA audit 11.5). */
+  side?: Side;
+  /** Studs it carries, instead of the cue's. */
+  range?: number;
 }
+
+/** Cues that mean danger however they're sounded: what dips the rest, how far and for how long. */
+const DANGER: Partial<Record<string, [number, number]>> = {
+  seekerWarn: [0.6, 0.6], chaseBeep: [0.6, 0.4], whiz: [0.7, 0.35], foeAbility: [0.45, 1.1], hurt: [0.75, 0.3], lockOn: [0.7, 0.4],
+};
 
 /**
  * Words for the sounds that warn of something (UX audit C7), shown by ui/captions.ts when the
@@ -408,59 +677,86 @@ const HEARD: Partial<Record<string, HeardKind>> = {
 /** Set by ui/soundring.ts: told of each one that really sounded from here, and how near it was (1 beside you, 0 at the edge of hearing). */
 export const heardHook: { fn?: (kind: HeardKind, at: Vector3, near: number) => void } = {};
 
+/** How near an enemy's steps or jet must be to dip everything else. */
+const CLOSE: Record<HeardKind, number> = { steps: 32, shot: 0, jet: 70 };
+
 /** Sound a cue once. Returns the Sound, or undefined if it was skipped (too far, too soon). */
 export function play(name: CueName, opts: PlayOpts = {}): Sound | undefined {
   const cue: Cue = CUES[name];
   const now = os.clock();
-  if (now - (last.get(name) ?? -1) < (cue.gap ?? 0.03)) return undefined;
+  const key = opts.side !== undefined ? `${name} ${opts.side}` : name;
+  if (now - (last.get(key) ?? -1) < (cue.gap ?? 0.03)) return undefined;
+  const range = opts.range ?? cue.range ?? 180;
   let where: Vector3 | undefined;
+  const ear = listener();
   if (opts.at !== undefined) {
     where = typeIs(opts.at, 'Vector3') ? opts.at : opts.at.IsA('Attachment') ? opts.at.WorldPosition : opts.at.Position;
-    const ear = listener();
-    if (ear && ear.sub(where).Magnitude > (cue.range ?? 180)) return undefined;
+    if (ear && ear.sub(where).Magnitude > range) return undefined;
   }
-  last.set(name, now);
+  const d = where && ear ? ear.sub(where).Magnitude : 0;
+  const heard = HEARD[name];
+  // Voice limit: the furthest footstep gives way to a nearer one; for the rest, the oldest does.
+  const list = playing.get(key) ?? [];
+  const most = heard === 'steps' && opts.side !== undefined ? STEPS[opts.side].voices : (cue.voices ?? 4);
+  if (list.size() >= most) {
+    let out: number | undefined = 0;
+    if (heard === 'steps') out = givesWay(list.map((p) => p.d), d);
+    if (out === undefined) return undefined;
+    const old = list.remove(out);
+    if (old && old.s.Parent) old.s.Destroy();
+  }
+  last.set(key, now);
   const words = CAPTIONS[name];
   if (words !== undefined && captionHook.fn) captionHook.fn(words, where);
-  const heard = HEARD[name];
-  if (heard !== undefined && where && heardHook.fn) heardHook.fn(heard, where, 1 - math.min(1, (listener()?.sub(where).Magnitude ?? 0) / (cue.range ?? 180)));
-  const s = soundFor(name, cue, opts.vol ?? 1, opts.pitch);
-  // Far bangs sound dull: the air takes the top off.
-  const ear = listener();
-  if (where && ear) {
-    const far = ear.sub(where).Magnitude / (cue.range ?? 180);
-    if (far > 0.35) {
-      const eq = new Instance('EqualizerSoundEffect');
-      eq.HighGain = -math.clamp((far - 0.35) * 30, 0, 18);
-      eq.MidGain = -math.clamp((far - 0.35) * 8, 0, 5);
-      eq.LowGain = 0;
-      eq.Parent = s;
+  if (heard !== undefined && where && heardHook.fn) heardHook.fn(heard, where, 1 - math.min(1, d / range));
+  const danger = DANGER[name];
+  if (danger) duck('rest', danger[0], danger[1]);
+  if (opts.side === 'foe' && heard !== undefined) {
+    if (d < CLOSE[heard]) duck('rest', heard === 'jet' ? 0.6 : 0.7, 0.35);
+    if (heard === 'shot' && d < 130) stirFight(0.05);
+  }
+  const s = soundFor(name, cue, opts.vol ?? 1, opts.pitch, range, opts.side);
+  if (opts.tune !== undefined) s.PlaybackSpeed *= opts.tune;
+  // Far bangs sound dull, the air taking the top off, and walls dull anything behind them.
+  if (where && opts.side !== 'own') {
+    const m: Muffle = { sound: s, eq: undefined!, at: () => where, far: math.min(1, d / range), range, bright: 0, wall: 0, want: 0 };
+    const important = range >= 60 && (cue.bus ?? 'sfx') !== 'amb' && once < MUFFLES;
+    if (important) m.wall = m.want = walled(where);
+    if (important || m.far > 0.35) {
+      m.eq = equalizer(s);
+      dress(m);
+    }
+    if (important) {
+      const on = opts.at!;
+      if (!typeIs(on, 'Vector3')) m.at = () => (on.IsA('Attachment') ? on.WorldPosition : on.Position);
+      m.once = true;
+      once++;
+      muffles.push(m);
     }
   }
   const slice = cue.slice;
   const life = (slice ? slice[2] : 8) / s.PlaybackSpeed + 0.5;
-  if (opts.at === undefined) s.Parent = group(cue.bus ?? 'sfx');
+  if (opts.at === undefined) s.Parent = s.SoundGroup;
   else if (typeIs(opts.at, 'Vector3')) s.Parent = pin(opts.at, life);
   else s.Parent = opts.at;
   if (slice) {
+    const tail = cue.tail ?? 0.15;
     s.TimePosition = slice[0] + math.random() * (slice[1] - slice[0]);
-    task.delay(math.max(0, slice[2] / s.PlaybackSpeed - 0.15), () => {
-      if (s.Parent) TweenService.Create(s, new TweenInfo(0.15), { Volume: 0 }).Play();
+    task.delay(math.max(0, slice[2] / s.PlaybackSpeed - tail), () => {
+      if (s.Parent) TweenService.Create(s, new TweenInfo(tail), { Volume: 0 }).Play();
     });
   }
   s.Play();
-  // Voice limit: the oldest of this cue gives way.
-  const list = playing.get(name) ?? [];
-  list.push(s);
-  while (list.size() > (cue.voices ?? 4)) {
-    const old = list.shift();
-    if (old && old.Parent) old.Destroy();
-  }
-  playing.set(name, list);
-  s.Ended.Connect(() => {
-    const i = list.indexOf(s);
+  const entry = { s, d };
+  list.push(entry);
+  playing.set(key, list);
+  const gone = () => {
+    const i = list.indexOf(entry);
     if (i >= 0) list.remove(i);
-  });
+  };
+  s.Ended.Connect(gone);
+  // A slice ends by fading, not by reaching the recording's end, so it gives its voice back here.
+  if (slice) task.delay(life, gone);
   Debris.AddItem(s, slice ? life : 12);
   for (const other of cue.with ?? []) play(other as CueName, { ...opts, pitch: undefined });
   return s;
@@ -468,15 +764,22 @@ export function play(name: CueName, opts: PlayOpts = {}): Sound | undefined {
 
 /**
  * A looping sound to steer: set its level (0..1) and pitch each frame; it starts when the level
- * rises above nothing and stops when it falls back, so idle loops cost nothing.
+ * rises above nothing and stops when it falls back, so idle loops cost nothing. With `side`, a
+ * jetpack's: whose it is is asked each time it starts, and an enemy's is sharper (AAA audit 11.3).
  */
 export class Loop {
   readonly sound: Sound;
   private level = 0;
+  private range: number;
+  private vol = 1;
+  private tune = 1;
+  private whose?: Side;
+  private muffle?: Muffle;
   constructor(
     name: CueName,
     parent?: Instance,
     private readonly fadeRate = 8,
+    private readonly side?: () => Side | undefined,
   ) {
     const cue: Cue = CUES[name];
     this.sound = soundFor(name, cue, 1, 1);
@@ -484,34 +787,63 @@ export class Loop {
     this.sound.Volume = 0;
     // A random start so two of the same loop never play in step.
     this.sound.TimePosition = math.random() * 10;
-    this.sound.Parent = parent ?? group(cue.bus ?? 'sfx');
+    this.sound.Parent = parent ?? this.sound.SoundGroup;
     this.base = this.sound.GetAttribute('Gain') as number;
     this.heard = HEARD[name];
-    this.range = cue.range ?? 180;
+    this.cueRange = cue.range ?? 180;
+    this.range = this.cueRange;
   }
   private readonly heard?: HeardKind;
-  private readonly range: number;
+  private readonly cueRange: number;
   private toldAt = 0;
   private readonly base: number;
+
+  private where(): Vector3 | undefined {
+    const on = this.sound.Parent;
+    return on?.IsA('Attachment') ? on.WorldPosition : on?.IsA('BasePart') ? on.Position : undefined;
+  }
+
+  /** It starts up: whose it is, and so how far, how loud and how sharp. */
+  private begin(): void {
+    const side = this.side?.();
+    if (side !== undefined && side !== this.whose) {
+      this.whose = side;
+      const j = JETS[side];
+      this.range = this.cueRange * (j.range / JETS.own.range);
+      this.vol = j.vol;
+      this.tune = j.pitch;
+      this.sound.SoundGroup = part(side === 'foe' ? 'danger' : side === 'own' ? 'own' : 'rest');
+      this.sound.RollOffMaxDistance = this.range;
+      this.sound.RollOffMinDistance = math.max(4, this.range * 0.07);
+    }
+    if (this.muffle || side === undefined || side === 'own') return;
+    const m: Muffle = { sound: this.sound, eq: equalizer(this.sound), at: () => this.where(), far: 0, range: this.range, bright: JETS[side].bright, wall: 0, want: 0 };
+    this.muffle = m;
+    muffles.push(m);
+  }
 
   /** Ease toward `level` (0..1) with pitch `pitch`. */
   set(level: number, dt: number, pitch?: number): void {
     this.level += (level - this.level) * math.min(1, dt * this.fadeRate);
     if (this.level < 0.005 && level <= 0) this.level = 0;
-    const v = this.base * this.level * master;
-    if (v > 0 && !this.sound.IsPlaying) this.sound.Play();
-    else if (v <= 0 && this.sound.IsPlaying) this.sound.Stop();
+    const v = this.base * this.level * this.vol;
+    if (v > 0 && !this.sound.IsPlaying) {
+      this.begin();
+      this.sound.Play();
+    } else if (v <= 0 && this.sound.IsPlaying) this.sound.Stop();
     this.sound.Volume = v;
     // A jetpack running: told a few times a second while it can be heard.
-    if (this.heard !== undefined && v > 0 && this.level > 0.15 && heardHook.fn && os.clock() - this.toldAt > 0.3) {
+    if (this.heard !== undefined && v > 0 && this.level > 0.15 && os.clock() - this.toldAt > 0.3) {
       this.toldAt = os.clock();
-      const on = this.sound.Parent;
-      const at = on?.IsA('Attachment') ? on.WorldPosition : on?.IsA('BasePart') ? on.Position : undefined;
+      const at = this.where();
       const ear = listener();
-      const far = at && ear ? ear.sub(at).Magnitude / this.range : 1;
-      if (at && far < 1) heardHook.fn(this.heard, at, 1 - far);
+      const d = at && ear ? ear.sub(at).Magnitude : math.huge;
+      if (at && d < this.range) {
+        heardHook.fn?.(this.heard, at, 1 - d / this.range);
+        if (this.whose === 'foe' && d < CLOSE[this.heard]) duck('rest', 0.6, 0.45);
+      }
     }
-    if (pitch !== undefined) this.sound.PlaybackSpeed = pitch;
+    if (pitch !== undefined) this.sound.PlaybackSpeed = pitch * this.tune;
   }
 
   destroy(): void {

@@ -51,7 +51,10 @@ import {
 } from 'shared/settings';
 import { setEffectsChoice } from './fxbudget';
 import { FEEDBACK_MAX, type FeedbackKind } from 'shared/feedback';
-import { setBusVolume } from './sound';
+import { setAnnouncer, setBusVolume, setMaster, setMix } from './sound';
+import { SOUND_MIXES, type SoundMix } from 'shared/mix';
+import { heroPhrase } from './herovoice';
+import { say as speak } from './speech';
 import { padName } from './padnames';
 import { bindName, inputKind, keyName, labelIn } from './holding';
 import { RECOVER_DELAY } from 'shared/recovery';
@@ -213,6 +216,9 @@ export function onSettings(fn: (s: PlayerSettings) => void): void {
 
 const QUALITY_LEVEL: Record<Quality, number> = { auto: 0, low: 2, medium: 5, high: 10 };
 
+/** The mix last set, so its effects aren't rebuilt for every other change. */
+let mixNow: SoundMix = 'full';
+
 function apply(s: PlayerSettings, send: boolean): void {
   current = s;
   UserInputService.MouseDeltaSensitivity = s.sensitivity;
@@ -227,6 +233,13 @@ function apply(s: PlayerSettings, send: boolean): void {
   setBusVolume('amb', s.ambienceVolume);
   setBusVolume('music', s.musicVolume);
   setBusVolume('alert', s.alertVolume);
+  setBusVolume('voice', s.voiceVolume);
+  setAnnouncer(s.announcerVolume);
+  setMaster(s.masterVolume, s.mute);
+  if (s.soundMix !== mixNow) {
+    mixNow = s.soundMix;
+    setMix(mixNow);
+  }
   // Team colours everywhere on this screen (pennants, outlines, markers) follow the choice.
   TEAM_COLORS[0] = teamColor(0);
   TEAM_COLORS[1] = teamColor(1);
@@ -249,6 +262,7 @@ const NAMES: Record<string, string> = {
   strong: 'Strong', precise: 'Precise', linear: 'Straight',
   white: 'White', yellow: 'Yellow', green: 'Green', pink: 'Pink', cyan: 'Cyan', dot: 'Dot only', plus: 'Plus',
   red: 'Red', orange: 'Orange', lime: 'Lime', teal: 'Teal', blue: 'Blue', purple: 'Purple',
+  night: 'Night', phone: 'Phone speaker',
   small: 'Small', system: "Your computer's", clear: 'None', soft: 'See-through', solid: 'Solid',
 };
 
@@ -504,13 +518,16 @@ export function startSettings(): void {
   };
   // Hear a volume while setting it (UI audit E4), at most a few times a second while dragging.
   const heard = new Map<string, number>();
-  const sample = (bus: string, cue: Parameters<typeof play>[0]) => {
-    if (os.clock() - (heard.get(bus) ?? 0) < 0.35) return;
+  const sample = (bus: string, cue: Parameters<typeof play>[0] | (() => void)) => {
+    // Speech takes longer to say than a bang.
+    const gap = typeIs(cue, 'string') ? 0.35 : 1.6;
+    if (os.clock() - (heard.get(bus) ?? -9) < gap) return;
     heard.set(bus, os.clock());
-    play(cue);
+    if (typeIs(cue, 'string')) play(cue);
+    else cue();
   };
-  type Num = 'sensitivity' | 'sensitivityY' | 'padSensitivity' | 'padSensitivityY' | 'aimSensitivity' | 'padAimSensitivity' | 'scopeSensitivity' | 'fov' | 'aimFov' | 'deadzone' | 'crossSize' | 'crossGap' | 'crossThick' | 'crossOutline' | 'crossOpacity' | 'hudOpacity' | 'effectsVolume' | 'interfaceVolume' | 'ambienceVolume' | 'musicVolume' | 'alertVolume';
-  type Flag = 'invertY' | 'linkLook' | 'autoShoulder' | 'boardToggle' | 'vibration' | 'autoFire' | 'gyroAim' | 'damageNumbers' | 'runningTotal' | 'minimap' | 'crossDot' | 'showStats' | 'calmMenus' | 'captions' | 'soundRing' | 'reduceFlashes';
+  type Num = 'sensitivity' | 'sensitivityY' | 'padSensitivity' | 'padSensitivityY' | 'aimSensitivity' | 'padAimSensitivity' | 'scopeSensitivity' | 'fov' | 'aimFov' | 'deadzone' | 'crossSize' | 'crossGap' | 'crossThick' | 'crossOutline' | 'crossOpacity' | 'hudOpacity' | 'effectsVolume' | 'interfaceVolume' | 'ambienceVolume' | 'musicVolume' | 'alertVolume' | 'masterVolume' | 'announcerVolume' | 'voiceVolume';
+  type Flag = 'invertY' | 'linkLook' | 'autoShoulder' | 'boardToggle' | 'vibration' | 'autoFire' | 'gyroAim' | 'damageNumbers' | 'runningTotal' | 'minimap' | 'crossDot' | 'showStats' | 'calmMenus' | 'captions' | 'soundRing' | 'reduceFlashes' | 'mute' | 'quietAway' | 'lowHealthSound' | 'fightMusic';
   // Sliders for anything with a range (UI audit E3).
   const slide = (name: string, info: string, key: Num, range: [number, number], step: number, say: (v: number) => string, after?: (v: number) => void): Row => ({
     name, info, keys: [key], value: () => say(current[key]), step: () => {},
@@ -519,7 +536,7 @@ export function startSettings(): void {
   const flag = (name: string, info: string, key: Flag): Row => ({
     name, info, keys: [key], value: () => (current[key] ? 'On' : 'Off'), step: () => set({ [key]: !current[key] }), on: () => current[key],
   });
-  const volume = (name: string, info: string, key: 'effectsVolume' | 'interfaceVolume' | 'ambienceVolume' | 'musicVolume' | 'alertVolume', cue: Parameters<typeof play>[0]): Row =>
+  const volume = (name: string, info: string, key: 'effectsVolume' | 'interfaceVolume' | 'ambienceVolume' | 'musicVolume' | 'alertVolume' | 'masterVolume' | 'announcerVolume' | 'voiceVolume', cue: Parameters<typeof play>[0] | (() => void)): Row =>
     slide(name, info, key, [0, 1], 0.1, pct, (v) => { set({ [key]: v }); sample(key, cue); });
   const tenth = (v: number) => string.format('%.1f', v);
   /** Left-right and up-down together while they're linked (AAA audit 10.1). */
@@ -692,12 +709,26 @@ export function startSettings(): void {
       flag('Frame rate and ping', 'Small numbers at the foot of the screen.', 'showStats'),
     ],
     Sound: [
+      head('EVERYTHING'),
+      volume('Master volume', 'Everything at once, over the ones below.', 'masterVolume', 'capture'),
+      flag('Mute', 'Silence, without losing your levels.', 'mute'),
+      { name: 'Listening on', info: 'Night and Phone speaker even out loud and quiet.', keys: ['soundMix'], value: () => (current.soundMix === 'full' ? 'Full' : NAMES[current.soundMix]), step: (d) => set({ soundMix: cycle([...SOUND_MIXES], current.soundMix, d) }) },
+      flag('Quiet in the background', 'Nearly silent while you use another window.', 'quietAway'),
+      head('LEVELS'),
       volume('Effects volume', 'Weapons, hits, footsteps and the jetpack.', 'effectsVolume', 'fireEgg'),
       volume('Menus and news volume', 'Buttons, round news and hit sounds.', 'interfaceVolume', 'hitConfirm'),
+      volume('Announcer volume', 'The voice that calls the match.', 'announcerVolume', () => speak('host', 'First cluck!', { wait: 2 })),
+      volume('Hero voices volume', 'What the heroes say, cluck, oink and moo.', 'voiceVolume', () => {
+        const a = Players.LocalPlayer.GetAttribute('Animal');
+        heroPhrase(ANIMAL_IDS.find((id) => id === a) ?? 'Chicken', 'Follow me!');
+      }),
       volume('Farm and weather volume', 'Animals, birds, wind and rain around the farm.', 'ambienceVolume', 'sheep'),
       volume('Music volume', 'The lobby song and the quiet music in a match.', 'musicVolume', 'click'),
       // The warnings apart from the tune (UX audit C20).
       volume('Warning music volume', 'The start, the last minute and sudden death.', 'alertVolume', 'matchSting'),
+      head('IN A FIGHT'),
+      flag('Low health sound', 'A heartbeat, and far sounds go soft.', 'lowHealthSound'),
+      flag('Fight music', 'Very quiet music that rises with a fight nearby.', 'fightMusic'),
     ],
     // Its own options rather than a copy of Graphics (UI audit E2).
     Accessibility: [

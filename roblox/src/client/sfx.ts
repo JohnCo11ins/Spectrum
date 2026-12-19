@@ -1,4 +1,4 @@
-import { CollectionService, ContentProvider, Players, RunService, Workspace } from '@rbxts/services';
+import { CollectionService, ContentProvider, Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { remote, matchState } from 'shared/net';
 import type { AnimalId } from 'shared/animals';
 import { hitFamily, hitPitch } from 'shared/hits';
@@ -9,6 +9,10 @@ import { moveStatus } from './controller';
 import { afterShows, cinemaStatus } from './showstatus';
 import { toast } from './ui/kit';
 import { C } from './ui/style';
+import { goesBack } from 'shared/mix';
+import { talks } from 'shared/lines';
+import { heroMoment } from './herovoice';
+import { stirFight } from './sound';
 
 /**
  * Where the game makes its sounds. Most are sounded where the thing happens (in brackets); the
@@ -64,7 +68,11 @@ const KO: Record<AnimalId, CueName> = { Chicken: 'koChicken', Pig: 'koPig', Cow:
 /** An animal's cry as it's knocked out (client/movefx.ts calls this where the burst goes off). */
 export function knockoutCry(animal: AnimalId, at: Vector3): void {
   play(KO[animal], { at });
+  if (talks(animal)) heroMoment(animal, 'down', at, 0);
 }
+
+/** When each talker last said something about being hit. */
+const yelped = new Map<unknown, number>();
 
 function combat(): void {
   remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown, damage: unknown, kind: unknown, ko: unknown, at: unknown, _dtype: unknown, weapon: unknown, crit: unknown, left: unknown) => {
@@ -91,7 +99,15 @@ function combat(): void {
     // Every animal cries out where it's hit (launch phase 7, item 143), placed in 3D.
     const a = animalOf(victim);
     const root = rootOf(victim);
-    if (a && root && ko !== true) play(HURT[a], { at: root });
+    if (a && root && ko !== true) {
+      play(HURT[a], { at: root });
+      // Violet and Flint have a word about it now and then, over the thud (AAA audit 11.8).
+      if (talks(a) && os.clock() - (yelped.get(victim) ?? -9) > 3) {
+        yelped.set(victim, os.clock());
+        heroMoment(a, 'hurt', victim === me ? undefined : root, 0);
+      }
+    }
+    if (victim === me || attacker === me) stirFight(0.12);
   });
   remote('Knockback').OnClientEvent.Connect(() => play('knockback'));
 }
@@ -202,7 +218,7 @@ function props(): void {
   });
 }
 
-/** Every button in the interface: a soft tick on hover, a click when pressed. */
+/** Every button in the interface: a soft tick on hover, and one of four related sounds when pressed (AAA audit 11.18). */
 function buttons(): void {
   const gui = player.WaitForChild('PlayerGui');
   const hook = (d: Instance) => {
@@ -213,9 +229,23 @@ function buttons(): void {
     d.Activated.Connect(() => {
       if (d.GetAttribute('Quiet') === true) return;
       if (d.GetAttribute('Sound') === 'tab') play('click', { pitch: 1.35, vol: 0.8 });
+      else if (d.GetAttribute('Sound') === 'back' || d.Name === 'Close' || (d.IsA('TextButton') && goesBack(d.Text))) play('back');
       else play('click');
     });
   };
+  // A button that is turned off never hears the press, so look for one under the pointer.
+  UserInputService.InputBegan.Connect((input) => {
+    const t = input.UserInputType;
+    if (t !== Enum.UserInputType.MouseButton1 && t !== Enum.UserInputType.Touch) return;
+    for (const o of (gui as PlayerGui).GetGuiObjectsAtPosition(input.Position.X, input.Position.Y)) {
+      if (!o.IsA('GuiButton')) continue;
+      if (!o.Interactable) {
+        play('cant');
+        task.delay(0.11, () => play('cant', { vol: 0.8 }));
+      }
+      return;
+    }
+  });
   gui.DescendantAdded.Connect(hook);
   for (const d of gui.GetDescendants()) hook(d);
 }

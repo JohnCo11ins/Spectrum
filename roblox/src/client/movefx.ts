@@ -5,6 +5,8 @@ import { budget, fxScale } from './fxbudget';
 import { TEX, emitter, fade, grow, splashPool, sparkPool, stain, surfaceColor } from './weaponfx';
 import { Loop, play, type CueName } from './sound';
 import { knockoutCry } from './sfx';
+import { sideOf } from './whose';
+import { STEPS } from 'shared/mix';
 
 /**
  * Movement effects for one animal (plan 4.05 to 4.09, 4.11, 4.12, 4.18), drawn on this client:
@@ -190,9 +192,10 @@ export class MoveFx {
     const crossed =
       stride < this.lastStride - 1 || (this.lastStride < math.pi && stride >= math.pi);
     this.lastStride = stride;
-    if (crossed && near && dist < 70 && ground && move === Move.Walk && speed > 5 && os.clock() - this.lastStep > 0.12) {
+    if (crossed && near && ground && move === Move.Walk && speed > 5 && os.clock() - this.lastStep > 0.12) {
       this.lastStep = os.clock();
-      this.footstep(ground, stride >= math.pi ? 1 : -1, flat);
+      this.stepSound(ground);
+      if (dist < 70) this.footstep(ground, stride >= math.pi ? 1 : -1, flat);
     }
   }
 
@@ -216,6 +219,14 @@ export class MoveFx {
     if (ROCK.has(ground.Material) && fall > 60) sparkPool.fire(new CFrame(ground.Position), k);
   }
 
+  /** An enemy's steps are louder, lower and heard from further off than a friend's (AAA audit 11.1, 11.2). */
+  private stepSound(ground: RaycastResult): void {
+    const side = (this.root.Parent?.IsA('Model') ? sideOf(this.root.Parent) : undefined) ?? 'mate';
+    const s = STEPS[side];
+    const weight = this.animal === 'Cow' ? 1.2 : this.animal === 'Pig' ? 1 : 0.8;
+    play(stepCue(ground.Material, this.animal), { at: ground.Position, vol: weight * s.vol, range: s.range, tune: s.pitch, side });
+  }
+
   private footstep(ground: RaycastResult, side: number, flat: Vector3): void {
     const right = flat.Magnitude > 0.1 ? flat.Unit.Cross(new Vector3(0, 1, 0)) : new Vector3(1, 0, 0);
     const foot = this.root.Position.add(right.mul(side * this.down * 0.35));
@@ -224,7 +235,6 @@ export class MoveFx {
     params.FilterDescendantsInstances = this.root.Parent ? [this.root.Parent] : [];
     const hit = Workspace.Raycast(foot, new Vector3(0, -this.down - 2, 0), params) ?? ground;
     const at = holder(hit.Position.add(new Vector3(0, 0.1, 0)), 1.2);
-    play(stepCue(hit.Material, this.animal), { at: hit.Position, vol: this.animal === 'Cow' ? 1.2 : this.animal === 'Pig' ? 1 : 0.8 });
     if (hit.Material === Enum.Material.Water) {
       groundRing(at, Color3.fromRGB(235, 245, 255), 2.5, 0.6);
       return;

@@ -1,3 +1,7 @@
+import { ON_MY_WAY, PING_SAID } from 'shared/lines';
+import { heroPhrase } from './herovoice';
+import { captionHook } from './sound';
+import { ANIMAL_IDS } from 'shared/animals';
 import { CollectionService, Players, RunService, TeleportService, UserInputService, Workspace } from '@rbxts/services';
 import { actionDown, onAction } from './binds';
 import { defaultItem, item, itemsIn } from 'shared/cosmetics';
@@ -73,6 +77,19 @@ function rootOf(p: Player | undefined): BasePart | undefined {
   return p?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
 }
 
+/** Someone's hero says a phrase: from their body, brought in close enough to hear, or flat if it's yours. */
+function voiceOf(who: Player | undefined, phrase: string): void {
+  const a = who?.GetAttribute('Animal');
+  const id = ANIMAL_IDS.find((x) => x === a);
+  const root = rootOf(who);
+  if (!who || !id) return;
+  const ear = Workspace.CurrentCamera?.CFrame.Position;
+  const way = root && ear ? root.Position.sub(ear) : undefined;
+  const at = who === player || !root ? undefined : ear && way && way.Magnitude > 25 ? ear.add(way.Unit.mul(25)) : root;
+  heroPhrase(id, phrase, at);
+  if (who !== player) captionHook.fn?.(`${who.DisplayName}: ${phrase}`, root?.Position);
+}
+
 export function startSocial(): void {
   const canvas = screen('Social', LAYER.social);
   // Billboards only draw straight under PlayerGui, not inside a ScreenGui.
@@ -117,7 +134,8 @@ export function startSocial(): void {
     stroke(f, colorOf(who), 3, 0);
     make('TextLabel', { BackgroundTransparency: 1, Font: DISPLAY, TextSize: 20, TextColor3: C.dark, Text: PHRASES[i], Size: UDim2.fromScale(1, 1) }, f);
     b.Parent = gui;
-    play('click');
+    // The speaker says it, or clucks it, from where they stand (AAA audit 11.9).
+    voiceOf(who, PHRASES[i]);
     task.delay(CHAT_SECONDS, () => b.Destroy());
   });
 
@@ -202,6 +220,7 @@ export function startSocial(): void {
     const from = ear && at.sub(ear).Magnitude > 20 ? ear.add(at.sub(ear).Unit.mul(20)) : at;
     play(tone === 'danger' ? 'pingDanger' : tone === 'item' ? 'pingItem' : 'pingGo', { at: from });
     if (tone === 'danger') task.delay(0.14, () => play('pingDanger', { at: from }));
+    task.delay(0.25, () => voiceOf(who, PING_SAID[kind]));
     const born = os.clock();
     const conn = RunService.RenderStepped.Connect(() => {
       const cam = Workspace.CurrentCamera;
@@ -227,6 +246,7 @@ export function startSocial(): void {
     if (!who || !typeIs(serial, 'number')) return;
     answerPing(serial, who.DisplayName);
     play('pingAnswer');
+    task.delay(0.2, () => voiceOf(who, ON_MY_WAY));
   });
 
   // Phones: one TALK button under the locker that opens CHAT and PING beneath it, rather than a

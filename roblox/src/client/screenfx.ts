@@ -1,3 +1,4 @@
+import { play, setFaint } from './sound';
 import { Players, RunService } from '@rbxts/services';
 import { moveStatus } from './controller';
 import { flashScale, fxScale } from './fxbudget';
@@ -127,8 +128,16 @@ export function startScreenFx(): void {
     hurt *= math.exp(-dt * 2.4);
     if (hurt < 0.01) hurt = 0;
     let pulse = 0;
+    const listening = playerSettings().lowHealthSound && player.GetAttribute('InLobby') !== true;
+    setFaint(listening && health < 0.3 ? math.clamp((0.3 - health) / 0.15, 0.4, 1) : 0);
     if (health < 0.3) {
+      const was = beat;
       beat = (beat + dt * (1.1 + (0.3 - health) * 3)) % 1;
+      // Heard as it is seen, softly (AAA audit 11.11).
+      if (listening) {
+        if (was < 0.08 && beat >= 0.08) play('heart', { vol: 0.8 });
+        else if (was < 0.3 && beat >= 0.3) play('heart', { vol: 0.5, tune: 1.15 });
+      }
       // Lub-dub: two quick beats then a rest, the edges rising and falling smoothly.
       const lub = (c: number, w: number) => {
         const x = math.clamp(1 - math.abs(beat - c) * w, 0, 1);

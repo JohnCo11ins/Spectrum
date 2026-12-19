@@ -2,6 +2,8 @@ import { Debris, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { budget, fxScale } from './fxbudget';
 import { piece } from './gear';
+import { sideOf } from './whose';
+import { JETS } from 'shared/mix';
 import { Loop, play } from './sound';
 
 /**
@@ -118,7 +120,7 @@ export class JetFx {
     private readonly mesh: BasePart,
     private readonly spine: Bone,
     animal: AnimalId,
-    character: Model,
+    private readonly character: Model,
   ) {
     this.at = NOZZLE[animal];
     this.folder = new Instance('Folder');
@@ -184,8 +186,8 @@ export class JetFx {
       RotSpeed: new NumberRange(-30, 30),
     });
     // A rocket engine's roar with burning flame over it, both rising with the heat.
-    this.roar = new Loop('jetRoar', this.nozzles[0].glow, 12);
-    this.flame = new Loop('jetFire', this.nozzles[0].glow, 12);
+    this.roar = new Loop('jetRoar', this.nozzles[0].glow, 12, () => sideOf(character));
+    this.flame = new Loop('jetFire', this.nozzles[0].glow, 12, () => sideOf(character));
 
     this.params.FilterType = Enum.RaycastFilterType.Exclude;
     this.params.FilterDescendantsInstances = [character, this.folder];
@@ -479,7 +481,9 @@ export class JetFx {
   }
 
   private ignite(): void {
-    play('jetIgnite', { at: this.nozzles[0].glow });
+    const side = sideOf(this.character);
+    const j = side ? JETS[side] : JETS.mate;
+    play('jetIgnite', { at: this.nozzles[0].glow, side, vol: j.vol, range: j.range, tune: j.pitch });
   }
 
   destroy(): void {

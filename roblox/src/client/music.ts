@@ -5,7 +5,9 @@ import { MODES, type ModeId } from 'shared/modes';
 import { LOBBY_SONG, LOBBY_SONG_LEVEL, LOBBY_SONG_NAME } from 'first/song';
 import { matchState } from 'shared/net';
 import { moveStatus } from './controller';
-import { group, play } from './sound';
+import { fightHeat, group, play } from './sound';
+import { playerSettings } from './settings';
+import { toNextBar, type Beat } from 'shared/mix';
 
 /**
  * Music (launch phase 7, items 138, 139 and 142).
@@ -26,21 +28,27 @@ const LOBBY = LOBBY_SONG; // "Banjo Beat", 106 s
  * Quiet underscore for the big moments of a match, all from the same family of pulsing pursuit
  * cues as the last-minute track (APMOfficial, licensed for any game). Most of a match is left to
  * the farm's own sounds; these only come in when something is at stake, and only one at a time,
- * the most pressing first.
+ * the most pressing first. `beat` is each track's tempo and first bar, measured from its waveform;
+ * the two without one have no clear beat, so they simply fade.
  */
-type Moment = 'final' | 'storm' | 'tight' | 'down' | 'opening';
-const MOMENTS: Record<Moment, { id: number; level: number; alert?: boolean }> = {
+type Moment = 'final' | 'storm' | 'tight' | 'down' | 'opening' | 'fight';
+const MOMENTS: Record<Moment, { id: number; level: number; alert?: boolean; beat?: Beat }> = {
   /** The last minute, sudden death and the twister's last circle. */
   final: { id: 9040214529, level: 0.5, alert: true }, // "Pulsing Pursuit (a 60)", 60 s
   /** The twister closing in (battle royales). */
-  storm: { id: 137942516335104, level: 0.34 }, // "High Stakes Pursuit - 60 - Pulse Only"
+  storm: { id: 137942516335104, level: 0.34, beat: { bpm: 179.75, first: 0.28 } }, // "High Stakes Pursuit - 60 - Pulse Only"
   /** The egg is being carried, the hill is fought over, or the score is close late on. */
-  tight: { id: 135420350721657, level: 0.3 }, // "Stealthy Pursuit Underscore Pulse Only", 191 s
+  tight: { id: 135420350721657, level: 0.3, beat: { bpm: 128, first: 0.045 } }, // "Stealthy Pursuit Underscore Pulse Only", 191 s
   /** Knocked out: waiting to come back, or watching. */
-  down: { id: 93503739011564, level: 0.24 }, // "Grave Pursuit Underscore Pulse Only", 164 s
+  down: { id: 93503739011564, level: 0.24, beat: { bpm: 179.75, first: 1.285 } }, // "Grave Pursuit Underscore Pulse Only", 164 s
   /** The first 40 seconds after GO, the rush to the fight. */
   opening: { id: 9040211223, level: 0.3 }, // "Pulsing Pursuit (b)", 111 s
+  /** A fight close by and nothing more pressing: barely there, and louder the hotter it gets (AAA audit 11.12). */
+  fight: { id: 135420350721657, level: 0.16, beat: { bpm: 128, first: 0.045 } },
 };
+/** How hot a fight has to be for its music to come in, and how far it has to cool to go. */
+const HOT = 0.35;
+const COOL = 0.08;
 const OPENING_SECONDS = 40;
 const LEVEL = { lobby: LOBBY_SONG_LEVEL };
 
@@ -88,6 +96,7 @@ export function startMusic(): void {
     if (!hum || hum.Health <= 0 || player.GetAttribute('Spectating') === true) return 'down';
     if (tight()) return 'tight';
     if (os.clock() - liveSince < OPENING_SECONDS) return 'opening';
+    if (playerSettings().fightMusic && fightHeat() > (want === 'fight' ? COOL : HOT)) return 'fight';
     return 'none';
   };
   /** Something is at stake: the egg on the move, the hill fought over, or a close score late on. */
@@ -106,10 +115,28 @@ export function startMusic(): void {
     return false;
   };
 
-  const fade = (s: Sound, to: number) => {
+  const fade = (s: Sound, to: number, secs = to > 0 ? 1.5 : 2.5) => {
     if (to > 0 && !s.IsPlaying) s.Play();
-    TweenService.Create(s, new TweenInfo(to > 0 ? 1.5 : 2.5), { Volume: to }).Play();
-    if (to === 0) task.delay(2.6, () => s.Volume === 0 && s.Stop());
+    TweenService.Create(s, new TweenInfo(secs), { Volume: to }).Play();
+    if (to === 0) task.delay(secs + 0.1, () => s.Volume === 0 && s.Stop());
+  };
+  /** Each change counts up, so one still waiting for its bar gives way to the next. */
+  let change = 0;
+  /**
+   * From one track to another of the family: wait for the bar line, then cross over quickly with the
+   * new one starting on a bar of its own, so the beat never stumbles (AAA audit 11.13).
+   */
+  const onTheBar = (from: Sound, a: Beat, to: Sound, b: Beat, level: number): void => {
+    const mine = change;
+    task.delay(toNextBar(a, from.TimePosition) / from.PlaybackSpeed, () => {
+      if (mine !== change) return;
+      if (!to.IsPlaying) {
+        to.Play();
+        to.TimePosition = b.first;
+      }
+      fade(to, level, 0.25);
+      fade(from, 0, 0.5);
+    });
   };
 
   RunService.Heartbeat.Connect((dt) => {
@@ -132,9 +159,25 @@ export function startMusic(): void {
     // The lobby song plays only in the lobby menu: pressing PLAY fades it out, whatever the
     // match is doing. In a live match, the most pressing moment's track, or nothing.
     const target = player.GetAttribute('InLobby') === true ? 'lobby' : now === 'live' ? moment() : 'none';
+    if (target === 'fight') {
+      const s = moments.get('fight')!;
+      // It swells and sinks with the fight while it plays.
+      if (want === 'fight') TweenService.Create(s, new TweenInfo(0.8), { Volume: MOMENTS.fight.level * math.clamp(0.4 + fightHeat() * 0.8, 0, 1) }).Play();
+    }
     if (target === want) return;
+    const was = want;
     want = target;
+    change++;
+    const old = was !== 'lobby' && was !== 'none' ? moments.get(was) : undefined;
+    const beatWas = was !== 'lobby' && was !== 'none' ? MOMENTS[was].beat : undefined;
+    const coming = want !== 'lobby' && want !== 'none' ? moments.get(want) : undefined;
+    const beatNext = want !== 'lobby' && want !== 'none' ? MOMENTS[want].beat : undefined;
+    const bars = old !== undefined && old.IsPlaying && beatWas !== undefined && coming !== undefined && beatNext !== undefined;
     fade(lobby, want === 'lobby' ? LEVEL.lobby : 0);
-    for (const [name, s] of moments) fade(s, want === name ? MOMENTS[name].level : 0);
+    for (const [name, s] of moments) {
+      if (bars && (s === old || s === coming)) continue;
+      fade(s, want === name ? MOMENTS[name].level * (name === 'fight' ? 0.5 : 1) : 0);
+    }
+    if (bars && old && coming && beatWas && beatNext) onTheBar(old, beatWas, coming, beatNext, MOMENTS[want as Moment].level);
   });
 }
