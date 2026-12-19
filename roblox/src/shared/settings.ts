@@ -1,3 +1,4 @@
+import { SOUND_MIXES, type SoundMix } from './mix';
 import { isPlaylistId } from './playlists';
 /**
  * A player's settings (plan 8.07, 8.18, 9.20), saved per player on the server
@@ -258,6 +259,20 @@ export interface PlayerSettings {
   reduceFlashes: boolean;
   /** The match-start sting, last minute and sudden-death music, apart from the lobby tune (C20). */
   alertVolume: number;
+  /** Everything at once, and silence at a press (AAA audit 11.15). */
+  masterVolume: number;
+  mute: boolean;
+  /** The announcer (11.6), and the heroes' words and clucks (11.7). */
+  announcerVolume: number;
+  voiceVolume: number;
+  /** Nearly silent while another window is in front (11.16). */
+  quietAway: boolean;
+  /** Full range, or loud and quiet brought together for the night or a phone's speaker (11.17). */
+  soundMix: SoundMix;
+  /** Softer far sounds and a heartbeat when nearly out of health (11.11). */
+  lowHealthSound: boolean;
+  /** A very quiet layer of music that rises with a fight nearby (11.12). */
+  fightMusic: boolean;
   /** Phones: tilt the phone to fine-tune aim (C13). */
   gyroAim: boolean;
   /** Which way tilting up and down goes: the same as Invert look, or its own choice. */
@@ -345,6 +360,14 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   pointer: 'medium',
   reduceFlashes: false,
   alertVolume: 0.6,
+  masterVolume: 1,
+  mute: false,
+  announcerVolume: 0.8,
+  voiceVolume: 0.8,
+  quietAway: true,
+  soundMix: 'full',
+  lowHealthSound: true,
+  fightMusic: true,
   gyroAim: false,
   gyroInvert: 'match',
   showStats: false,
@@ -407,7 +430,7 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   out.quality = oneOf(r.quality, ['auto', 'low', 'medium', 'high'] as Quality[]) ?? out.quality;
   out.colorblind = oneOf(r.colorblind, ['standard', 'deuteranopia', 'protanopia', 'tritanopia'] as Colorblind[]) ?? out.colorblind;
   out.effects = oneOf(r.effects, ['full', 'reduced'] as Effects[]) ?? out.effects;
-  for (const k of ['effectsVolume', 'interfaceVolume', 'ambienceVolume', 'musicVolume', 'alertVolume'] as const) {
+  for (const k of ['effectsVolume', 'interfaceVolume', 'ambienceVolume', 'musicVolume', 'alertVolume', 'masterVolume', 'announcerVolume', 'voiceVolume'] as const) {
     const v = r[k];
     // Whole tenths, so the menu's steps land exactly.
     if (typeIs(v, 'number') && v === v) out[k] = math.clamp(math.floor(v * 10 + 0.5) / 10, 0, 1);
@@ -425,6 +448,7 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   out.hudOpacity = share(r.hudOpacity, HUD_OPACITY_RANGE, out.hudOpacity);
   out.captionSize = oneOf(r.captionSize, UI_SIZES) ?? out.captionSize;
   out.captionBack = oneOf(r.captionBack, [...CAPTION_BACKS]) ?? out.captionBack;
+  out.soundMix = oneOf(r.soundMix, [...SOUND_MIXES]) ?? out.soundMix;
   out.pointer = oneOf(r.pointer, [...POINTERS]) ?? out.pointer;
   for (const k of ['friendColor', 'foeColor', 'alertColor'] as const) out[k] = oneOf(r[k], [...OWN_COLORS]) ?? out[k];
   // Friend and enemy can't share a colour.
@@ -441,7 +465,7 @@ export function cleanSettings(raw: unknown): PlayerSettings {
     out.deadzone = math.clamp(math.floor(r.deadzone * 100 + 0.5) / 100, DEADZONE_RANGE[0], DEADZONE_RANGE[1]);
   if (typeIs(r.crossSize, 'number') && r.crossSize === r.crossSize)
     out.crossSize = math.clamp(math.floor(r.crossSize * 10 + 0.5) / 10, CROSS_SIZE_RANGE[0], CROSS_SIZE_RANGE[1]);
-  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'runningTotal', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone', 'autoShoulder', 'minimap', 'boardToggle', 'linkLook', 'crossDot', 'soundRing', 'reduceFlashes'] as const) {
+  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'runningTotal', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone', 'autoShoulder', 'minimap', 'boardToggle', 'linkLook', 'crossDot', 'soundRing', 'reduceFlashes', 'mute', 'quietAway', 'lowHealthSound', 'fightMusic'] as const) {
     const v = r[k];
     if (typeIs(v, 'boolean')) out[k] = v;
   }

@@ -79,3 +79,14 @@ Object.defineProperty(String.prototype, 'sub', {
   const n = typeof v === 'string' && v.trim() === '' ? NaN : Number(v);
   return Number.isNaN(n) ? undefined : n;
 };
+
+// Luau's string.lower, find (plain text only) and byte, under roblox-ts's names.
+Object.defineProperty(String.prototype, 'lower', { value(this: string) { return this.toLowerCase(); }, configurable: true });
+Object.defineProperty(String.prototype, 'find', {
+  value(this: string, what: string, from = 1) {
+    const i = this.indexOf(what, from - 1);
+    return i < 0 ? [undefined] : [i + 1, i + what.length];
+  },
+  configurable: true,
+});
+Object.defineProperty(String.prototype, 'byte', { value(this: string, i = 1) { return [i > this.length ? undefined : this.charCodeAt(i - 1)]; }, configurable: true });

@@ -1,3 +1,5 @@
+import { ABILITY_SOUND } from 'shared/mix';
+import { sideOf } from './whose';
 import { Players, RunService, Workspace } from '@rbxts/services';
 import {
   ABILITIES, ABILITY_AT, ABILITY_READY, ABILITY_UNTIL, DOORS, DOOR_SIZE, MUD, MUD_RADIUS, MUD_SECONDS, VANISH_MATE, othersSide, readiness,
@@ -90,14 +92,19 @@ function show(c: Model, def: AbilityDef): void {
   if (!root) return;
   const at = root.Position;
   const own = c === player.Character;
+  // An enemy's ability is louder and lower, over a knock of its own; a friend's is light (AAA audit 11.10).
+  const side = sideOf(c) ?? 'mate';
+  const { vol, range, pitch } = ABILITY_SOUND[side];
+  const sound = { at: root, side, vol, range, tune: pitch };
+  if (side === 'foe') play('foeAbility', { at: root, side });
   if (def.id === 'flapDash') {
     const v = root.AssemblyLinearVelocity;
     // Feathers stream out behind: the holder's up axis points back along the dash.
     const back = v.Magnitude > 20 ? v.Unit.mul(-1) : root.CFrame.LookVector.mul(-1);
     featherPool.fire(CFrame.lookAt(at, at.add(back), math.abs(back.Y) > 0.95 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0)).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1, undefined, detail(at, 5));
-    play('flapDash', { at: root });
+    play('flapDash', sound);
   } else if (def.id === 'mudRush') {
-    play('mudRush', { at: root });
+    play('mudRush', sound);
     // Mud thrown up either side for as long as it lasts.
     task.spawn(() => {
       for (let i = 0; i < math.floor(def.seconds / 0.09); i++) {
@@ -107,17 +114,17 @@ function show(c: Model, def: AbilityDef): void {
         task.wait(0.09);
       }
     });
-  } else if (def.id === 'barnDoor') play('barnDoor', { at: root });
+  } else if (def.id === 'barnDoor') play('barnDoor', sound);
   else if (def.id === 'vanish') {
     smokePool.fire(new CFrame(at), 1, undefined, detail(at, 10));
-    play('vanish', { at: root });
+    play('vanish', sound);
     // In your own eyes the cloud alone would blind you: a thinner one, and the veil at the edges.
     if (own && moveStatus.firstPerson) vanishVeil.until = os.clock() + def.seconds;
   } else {
     const hand = c.FindFirstChild('HeldWeapon', true);
     const p = hand && hand.IsA('BasePart') && !(own && moveStatus.firstPerson) ? hand.Position : at.add(root.CFrame.LookVector.mul(2));
     sparkPool.fire(new CFrame(p), 1, undefined, detail(p, 3));
-    play('quickDraw', { at: root });
+    play('quickDraw', sound);
   }
 }
 

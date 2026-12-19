@@ -19,6 +19,9 @@ import { QUICK_SHARE } from 'shared/abilities';
 import { hiddenFromMe, isVanished, openDoors } from './vanish';
 import { track } from './fxstats';
 import { lastRounds } from 'shared/arsenal';
+import { passesBy } from 'shared/mix';
+import { sideOfId } from './whose';
+import { stirFight } from './sound';
 import { reloadOver, reloadStarted } from './reloadsounds';
 
 /** Each weapon's shot, and the burst of the ones that explode. */
@@ -46,7 +49,18 @@ const BURST: Partial<Record<WeaponId, CueName>> = {
 /** A shot going off: at the barrel, or the animal if there's no gun to see. */
 function fireSound(shooter: Player | undefined, id: WeaponId, origin?: Vector3): void {
   const at = muzzlePoint(shooter, id) ?? (shooter?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position ?? origin;
-  if (at) play(FIRE[id], { at });
+  if (at) play(FIRE[id], { at, side: shooter ? sideOfId(shooter.UserId, shooter.GetAttribute('Team')) : undefined });
+}
+
+/** An enemy's shot went from `a` to `b`: if that took it close past your ear, it whizzes there (AAA audit 11.19). */
+function whizBy(a: Vector3, b: Vector3, shooterId: number): boolean {
+  const ear = Workspace.CurrentCamera?.CFrame.Position;
+  if (!ear || !hostile(shooterId) || player.GetAttribute('InLobby') === true) return false;
+  const at = passesBy(a, b, ear);
+  if (!at) return false;
+  play('whiz', { at, side: 'foe' });
+  stirFight(0.1);
+  return true;
 }
 
 /** The air a shot pushes through as it flies, carried on the shot itself. */
@@ -149,6 +163,8 @@ interface Visual extends Flight {
   from: Vector3;
   /** Its collision filter, built once rather than every frame (weapon effects plan 1.06). */
   params: RaycastParams;
+  /** It has gone past your ear already. */
+  whizzed?: boolean;
   /** Takes away its landing warning, if it has one (plan 2.13). */
   unwarn?: () => void;
   /** Takes away its lock-on marker, if it has one (plan 3.17). */
@@ -403,6 +419,7 @@ function drawTrace(id: WeaponId, origin: Vector3, stops: Vector3[], shooter?: Pl
   tracer(id, barrel, stops, shooter ? enemyColor(shooter.UserId) : undefined, shooter);
   startle(barrel, 25);
   for (const s of stops) startle(s, 20);
+  if (shooter && shooter !== player) for (const s of stops) if (whizBy(barrel, s, shooter.UserId)) break;
 }
 
 function splat(at: Vector3, id: WeaponId, shooter = 0): void {
@@ -635,7 +652,10 @@ function flight(v: Visual, dt: number): boolean {
 function stepVisuals(dt: number): void {
   for (let i = visuals.size() - 1; i >= 0; i--) {
     const v = visuals[i];
-    if (flight(v, dt)) {
+    const was = v.pos;
+    const over = flight(v, dt);
+    if (!v.whizzed && v.shooterId > 0 && v.def.bounce === undefined) v.whizzed = whizBy(was, v.pos, v.shooterId);
+    if (over) {
       finish(v);
       continue;
     }

@@ -3,7 +3,7 @@ import type { Weather } from 'shared/mapgen';
 import { type Look, NIGHT_CONTRAST, type RGB, WEATHER_LOOKS, airDensity, airHaze, resolveLook, timeAt, weatherBlend } from 'shared/looks';
 import { matchState } from 'shared/net';
 import { qualityLevel, flashScale } from './fxbudget';
-import { play } from './sound';
+import { play, setRoom } from './sound';
 import { scopeStatus } from './scopeState';
 import { everyone } from 'shared/roster';
 
@@ -495,6 +495,8 @@ export function startSky(): void {
       indoorCheck = 0.25;
       const farm = Workspace.FindFirstChild('Farm');
       indoor = false;
+      let roomIn = 0;
+      let roomSize = 20;
       if (farm) {
         farmRay.FilterDescendantsInstances = [farm];
         const p = cam.CFrame.Position;
@@ -502,10 +504,23 @@ export function startSky(): void {
         // Under a roof with walls close on at least two sides counts as inside.
         if (up) {
           let walls = 0;
-          for (const d of WALLS) if (Workspace.Raycast(p, d, farmRay)) walls++;
+          let round = 0;
+          let wide = 0;
+          for (const d of WALLS) {
+            // Far walls still echo in a big barn, though only near ones make it dim.
+            const w = Workspace.Raycast(p, d.mul(2), farmRay);
+            if (!w) continue;
+            if (w.Distance <= d.Magnitude) walls++;
+            round++;
+            wide += w.Distance;
+          }
           indoor = walls >= 2;
+          // The echo comes in with each wall round you, so it fades at an open door (AAA audit 11.20).
+          roomIn = math.clamp((round / WALLS.size() - 0.4) / 0.5, 0, 1);
+          roomSize = round > 0 ? (wide / round) * 2 + up.Distance : 20;
         }
       }
+      setRoom(roomIn, roomSize);
     }
     const want = look.exposure + (indoor ? lerp(0.2, 0.1, nightNow) : 0);
     exposure = want + (exposure - want) * math.exp(-dt * 1.5);
