@@ -42,19 +42,39 @@ const SKIN: Record<AnimalId, [number, number, number]> = {
   Flint: [46, 42, 42],
 };
 
-const originals = new Map<MeshPart, SurfaceAppearance>();
-const painted = new Map<string, SurfaceAppearance>();
+/** The folder in a painted mesh where its own skin waits (it only shows as a direct child). */
+const NATURAL = 'NaturalSkin';
+const painted = new Map<string, EditableImage>();
 const wanted = new Map<MeshPart, string>();
-const pending = new Map<string, ((sa?: SurfaceAppearance) => void)[]>();
+const pending = new Map<string, (() => void)[]>();
 let unavailable = false;
 /**
- * At most this many colourways painted on one screen. Each is a full-size editable image, and a
- * 64-animal Barnyard War with AI in every colourway ran past Roblox's image memory budget
- * (playtest #153), which also added to its stutter. Your own animal is painted regardless; past
- * the budget other animals keep their natural colours.
+ * At most this many colourways painted on one screen. Roblox gives a game little memory for edited
+ * images (sixteen full-size ones fitted when measured). Your own animal is painted regardless;
+ * past this others keep their natural colours.
  */
-const BUDGET = 3;
-const otherMaps = new Map<AnimalId, Record<string, Content>>();
+const BUDGET = 10;
+/** How big a painted skin is kept: your own sharper than everyone else's. */
+const OWN_SIZE = 1024;
+const SKIN_SIZE = 512;
+
+/** A picture loaded for editing, shrunk to at most `size` across. */
+function load(content: Content, size: number): EditableImage | undefined {
+  const [ok, full] = pcall(() => AssetService.CreateEditableImageAsync(content));
+  if (!ok || !full) return undefined;
+  if (full.Size.X <= size) return full;
+  const [made, small] = pcall(() => {
+    const img = AssetService.CreateEditableImage({ Size: new Vector2(size, size) });
+    img?.DrawImageTransformed(Vector2.zero, new Vector2(size / full.Size.X, size / full.Size.Y), 0, full, {
+      CombineType: Enum.ImageCombineType.Overwrite,
+      PivotPoint: Vector2.zero,
+      // The typings leave this shape out.
+    } as unknown as DrawImageTransformedOptions);
+    return img;
+  });
+  full.Destroy();
+  return made ? small : undefined;
+}
 
 function hash(x: number, y: number): number {
   const n = math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -95,18 +115,10 @@ function colourAt(p: Pat, u: number, v: number): [number, number, number] {
   return [p.base[0] + (second[0] - p.base[0]) * k, p.base[1] + (second[1] - p.base[1]) * k, p.base[2] + (second[2] - p.base[2]) * k];
 }
 
-/** Whether an image came back with nothing in it, which makes a black, mirror-like animal. */
-function blank(image: EditableImage): boolean {
-  const [ok, buf] = pcall(() => image.ReadPixelsBuffer(new Vector2(0, math.floor(image.Size.Y / 2)), new Vector2(image.Size.X, 1)));
-  if (!ok) return true;
-  for (let i = 0; i < image.Size.X * 4; i++) if (buffer.readu8(buf, i) > 0) return false;
-  return true;
-}
-
-function paint(source: SurfaceAppearance, animal: AnimalId, id: string): SurfaceAppearance | undefined {
+function paint(source: SurfaceAppearance, animal: AnimalId, id: string, tint: Color3, size: number): EditableImage | undefined {
   const p = PATTERNS[id];
-  const [ok, image] = pcall(() => AssetService.CreateEditableImageAsync(source.ColorMapContent));
-  if (!ok || !image) {
+  const image = load(source.ColorMapContent, size);
+  if (!image) {
     // No image editing at all (the game setting is off), or out of image memory: only the
     // first means never trying again.
     if (painted.size() === 0) unavailable = true;
@@ -118,6 +130,7 @@ function paint(source: SurfaceAppearance, animal: AnimalId, id: string): Surface
   const skinLum = skin[0] * 0.3 + skin[1] * 0.59 + skin[2] * 0.11;
   const rows = 32;
   let recoloured = 0;
+  const out = buffer.create(w * h * 4);
   for (let y0 = 0; y0 < h; y0 += rows) {
     const n = math.min(rows, h - y0);
     const buf = image.ReadPixelsBuffer(new Vector2(0, y0), new Vector2(w, n));
@@ -128,6 +141,16 @@ function paint(source: SurfaceAppearance, animal: AnimalId, id: string): Surface
         const g = buffer.readu8(buf, i + 1);
         const b = buffer.readu8(buf, i + 2);
         const lum = r * 0.3 + g * 0.59 + b * 0.11;
+        // Team gear (straps and trim) is marked in the alpha channel. A picture straight on a mesh
+        // isn't tinted by it, so the team colour is painted in here.
+        const gear = buffer.readu8(buf, i + 3) / 255;
+        buffer.writeu8(buf, i + 3, 255);
+        if (gear > 0.02) {
+          buffer.writeu8(buf, i, math.floor(r * (1 - gear + gear * tint.R)));
+          buffer.writeu8(buf, i + 1, math.floor(g * (1 - gear + gear * tint.G)));
+          buffer.writeu8(buf, i + 2, math.floor(b * (1 - gear + gear * tint.B)));
+          if (gear > 0.5) continue;
+        }
         if (lum < 40) continue;
         // Is this the body colour, only lighter or darker? Compare the colour's direction.
         const s = lum / skinLum;
@@ -142,104 +165,109 @@ function paint(source: SurfaceAppearance, animal: AnimalId, id: string): Surface
         buffer.writeu8(buf, i + 2, math.clamp(math.floor(c[2] * s), 0, 255));
       }
     }
-    image.WritePixelsBuffer(new Vector2(0, y0), new Vector2(w, n), buf);
+    buffer.copy(out, y0 * w * 4, buf, 0, w * n * 4);
     task.wait();
   }
   // The picture came back empty (short of image memory): keep the natural coat, and try again
   // the next time someone wears this.
-  if (recoloured === 0) {
-    image.Destroy();
-    return undefined;
-  }
-  // Every map of a made-up skin must be an editable image: the animal's other maps are loaded
-  // once and shared by all its colourways. All of them or none: a skin missing its shine or bumps
-  // looks wrong, and used to be kept for the whole visit.
-  let maps = otherMaps.get(animal);
-  if (!maps) {
-    maps = {};
-    const loaded: EditableImage[] = [];
-    let whole = true;
-    for (const [key, content] of [
-      ['NormalMap', source.NormalMapContent],
-      ['MetalnessMap', source.MetalnessMapContent],
-      ['RoughnessMap', source.RoughnessMapContent],
-    ] as const) {
-      if (content.SourceType === Enum.ContentSourceType.None) continue;
-      const [got, img] = pcall(() => AssetService.CreateEditableImageAsync(content));
-      if (got && img) loaded.push(img);
-      if (!got || !img || blank(img)) {
-        whole = false;
-        break;
-      }
-      maps[key] = Content.fromObject(img);
-    }
-    if (!whole) {
-      for (const img of loaded) img.Destroy();
-      image.Destroy();
-      return undefined;
-    }
-    otherMaps.set(animal, maps);
-  }
-  const options: Record<string, Content> = { ColorMap: Content.fromObject(image) };
-  for (const [k, v] of pairs(maps)) options[k] = v;
-  const [made, sa] = pcall(() => AssetService.CreateSurfaceAppearanceAsync(options));
-  if (!made || !sa) {
-    unavailable = true;
-    return undefined;
-  }
-  sa.AlphaMode = source.AlphaMode;
-  return sa;
+  image.Destroy();
+  if (recoloured === 0) return undefined;
+  // Written once, into a picture of its own: ones shrunk or painted in pieces sometimes drew black
+  // although their pixels were right, and writing them again didn't help.
+  const [made, clean] = pcall(() => AssetService.CreateEditableImage({ Size: new Vector2(w, h) }));
+  if (!made || !clean) return undefined;
+  clean.WritePixelsBuffer(Vector2.zero, clean.Size, out);
+  return clean;
 }
 
-/** Dress a mesh in a colourway ('pat_natural' puts the original skin back). */
+/** An animal's own skin, whether it is showing or waiting under a colourway. */
+export function naturalSkin(mesh: Instance): SurfaceAppearance | undefined {
+  return mesh.FindFirstChildWhichIsA('SurfaceAppearance') ?? mesh.FindFirstChild(NATURAL)?.FindFirstChildWhichIsA('SurfaceAppearance');
+}
+
+const follows = new Map<MeshPart, RBXScriptConnection>();
+/** Which painted picture each mesh is wearing. */
+const wearing = new Map<MeshPart, string>();
+
+/** Show a painted picture on the mesh, or its own skin again. */
+function show(mesh: MeshPart, key?: string): void {
+  const skin = naturalSkin(mesh);
+  if (!skin) return;
+  const image = key !== undefined ? painted.get(key) : undefined;
+  // The typings don't have TextureContent yet.
+  const face = mesh as unknown as { TextureContent: Content };
+  if (key === undefined || !image) {
+    wearing.delete(mesh);
+    skin.Parent = mesh;
+    face.TextureContent = Content.none;
+    return;
+  }
+  let rest = mesh.FindFirstChild(NATURAL);
+  if (!rest) {
+    rest = new Instance('Folder');
+    rest.Name = NATURAL;
+    rest.Parent = mesh;
+  }
+  wearing.set(mesh, key);
+  face.TextureContent = Content.fromObject(image);
+  skin.Parent = rest;
+}
+
+/** Make room for a picture by dropping one nobody is wearing. */
+function room(): boolean {
+  if (painted.size() + pending.size() < BUDGET) return true;
+  const used = new Set<string>();
+  for (const [, key] of wearing) used.add(key);
+  for (const [key, image] of painted)
+    if (!used.has(key)) {
+      painted.delete(key);
+      image.Destroy();
+      return true;
+    }
+  return false;
+}
+
+/**
+ * Dress a mesh in a colourway ('pat_natural' puts the original skin back). The painted picture goes
+ * straight on the mesh. Skins built while the game runs (CreateSurfaceAppearanceAsync) are not used:
+ * partway through a visit Roblox can stop drawing them, and the animals turn to black mirrors.
+ */
 export function applyPattern(mesh: MeshPart, animal: AnimalId, id: string, own = true): void {
-  const current = mesh.FindFirstChildWhichIsA('SurfaceAppearance');
-  if (!current) return;
-  if (!originals.has(mesh)) {
-    originals.set(mesh, current);
+  const skin = naturalSkin(mesh);
+  if (!skin) return;
+  if (!wanted.has(mesh)) {
+    // Team colours are set on the skin (still found under the mesh while it waits): paint them in.
+    follows.set(mesh, skin.GetPropertyChangedSignal('Color').Connect(() => {
+      const now = wanted.get(mesh);
+      if (now !== undefined && PATTERNS[now]) applyPattern(mesh, animal, now, own);
+    }));
     mesh.Destroying.Connect(() => {
-      originals.delete(mesh);
       wanted.delete(mesh);
+      wearing.delete(mesh);
+      follows.get(mesh)?.Disconnect();
+      follows.delete(mesh);
     });
   }
-  const original = originals.get(mesh)!;
   wanted.set(mesh, id);
-  const swap = (to: SurfaceAppearance) => {
-    const now = mesh.FindFirstChildWhichIsA('SurfaceAppearance');
-    if (now === to) return;
-    to.Color = now?.Color ?? original.Color;
-    if (now && now !== original) now.Destroy();
-    else if (now) now.Parent = undefined;
-    to.Parent = mesh;
-  };
-  if (!PATTERNS[id] || unavailable) {
-    swap(original);
-    return;
-  }
-  const key = `${animal}:${id}`;
-  const done = painted.get(key);
-  if (done) {
-    swap(done.Clone());
-    return;
-  }
-  const want = (sa?: SurfaceAppearance) => {
-    if (!mesh.Parent || wanted.get(mesh) !== id) return;
-    swap(sa ? sa.Clone() : original);
+  if (!PATTERNS[id] || unavailable) return show(mesh);
+  const tint = skin.Color;
+  const key = `${animal}:${id}:${tint.ToHex()}`;
+  if (painted.has(key)) return show(mesh, key);
+  const want = () => {
+    if (mesh.Parent && wanted.get(mesh) === id && skin.Color === tint) show(mesh, key);
   };
   const queue = pending.get(key);
   if (queue) {
     queue.push(want);
     return;
   }
-  if (!own && painted.size() + pending.size() >= BUDGET) {
-    swap(original);
-    return;
-  }
+  if (!room() && !own) return show(mesh);
   pending.set(key, [want]);
   task.spawn(() => {
-    const sa = paint(original, animal, id);
-    if (sa) painted.set(key, sa);
-    for (const f of pending.get(key) ?? []) f(sa);
+    const image = paint(skin, animal, id, tint, own ? OWN_SIZE : SKIN_SIZE);
+    if (image) painted.set(key, image);
+    const waiting = pending.get(key) ?? [];
     pending.delete(key);
+    for (const f of waiting) f();
   });
 }

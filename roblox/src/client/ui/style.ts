@@ -330,20 +330,20 @@ export function plate(parent: Instance, props: Props<Frame>, accent: Color3 | un
 }
 
 /**
- * A gold ribbon for the biggest titles (a win, a level up), or a calm silver one for a match lost (AAA audit 8.16): a bright gold bar with dark lettering, a cream rim and a gleam that sweeps across it now and then.
+ * A gold ribbon for the biggest titles (a win, a level up), or a calm steel one for a match lost (AAA audit 8.16): a bright gold bar with dark lettering, a cream rim and a gleam that sweeps across it now and then.
  */
 export function ribbon(parent: Instance, props: Props<Frame>, text: string, silver = false): Frame {
   const f = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, ...props }, parent);
   corner(f, 14);
   const [hi, mid, lo] = silver
-    ? [Color3.fromRGB(240, 246, 255), Color3.fromRGB(188, 206, 230), Color3.fromRGB(120, 144, 180)]
+    ? [Color3.fromRGB(84, 100, 136), Color3.fromRGB(54, 66, 98), Color3.fromRGB(30, 38, 62)]
     : [Color3.fromRGB(255, 236, 150), Color3.fromRGB(255, 200, 70), Color3.fromRGB(226, 140, 30)];
   make('UIGradient', { Color: new ColorSequence([new ColorSequenceKeypoint(0, hi), new ColorSequenceKeypoint(0.5, mid), new ColorSequenceKeypoint(1, lo)]), Rotation: 90 }, f);
-  stroke(f, C.cream, 3, 0);
-  title(f, { Text: text, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.52), Size: new UDim2(1, -60, 0.72, 0), TextColor3: silver ? Color3.fromRGB(28, 40, 66) : Color3.fromRGB(70, 34, 14), TextStrokeColor3: silver ? Color3.fromRGB(240, 246, 255) : Color3.fromRGB(255, 240, 190), TextStrokeTransparency: 0.2, ZIndex: f.ZIndex + 2 });
+  stroke(f, silver ? Color3.fromRGB(176, 194, 226) : C.cream, silver ? 2 : 3, 0);
+  title(f, { Text: text, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.52), Size: new UDim2(1, -60, 0.72, 0), TextColor3: silver ? Color3.fromRGB(236, 242, 255) : Color3.fromRGB(70, 34, 14), TextStrokeColor3: silver ? Color3.fromRGB(16, 22, 40) : Color3.fromRGB(255, 240, 190), TextStrokeTransparency: 0.2, ZIndex: f.ZIndex + 2 });
   // The gleam: a slanted white band that crosses every few seconds.
   const clip = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ClipsDescendants: true, ZIndex: f.ZIndex + 1 }, f);
-  const gleam = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.55, BorderSizePixel: 0, Size: new UDim2(0, 46, 1.6, 0), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(-0.2, 0, 0.5, 0), Rotation: 18, ZIndex: f.ZIndex + 1 }, clip);
+  const gleam = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: silver ? 0.85 : 0.55, BorderSizePixel: 0, Size: new UDim2(0, 46, 1.6, 0), AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(-0.2, 0, 0.5, 0), Rotation: 18, ZIndex: f.ZIndex + 1 }, clip);
   make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.2), new NumberSequenceKeypoint(1, 1)]) }, gleam);
   task.spawn(() => {
     while (gleam.Parent) {

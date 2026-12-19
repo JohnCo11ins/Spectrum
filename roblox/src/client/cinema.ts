@@ -7,7 +7,8 @@ import { pickerStatus } from './pickerStage';
 import { outcome, ranked } from './ranking';
 import { highlight, Replay, takeClip, type ReplayOpts } from './replay';
 import { playerSettings } from './settings';
-import { podiumBlocks, podiumCamera, podiumSpots, showStage } from './showstage';
+import { podiumBlocks } from './showfarm';
+import { podiumCamera, podiumSpots, showStage } from './showstage';
 import { cinemaStatus, titleCard } from './showstatus';
 import { currentWeather } from './sky';
 import { HoldSkip } from './ui/skip';
@@ -309,6 +310,10 @@ export function startCinema(): void {
       // Long enough for the tail of the last blow, and of the best moment, to be recorded.
       task.delay(1.1, () => mine === endings && lastBlow());
     else if (owner === 'podium' || owner === 'replay') release();
+  });
+  // The next farm is going up: its own picture takes the set (ui/nextfarm.ts).
+  state.GetAttributeChangedSignal('building').Connect(() => {
+    if (state.GetAttribute('building') !== undefined && (owner === 'podium' || owner === 'replay')) clear();
   });
   player.GetAttributeChangedSignal('InLobby').Connect(() => {
     if (player.GetAttribute('InLobby') === true) clear();

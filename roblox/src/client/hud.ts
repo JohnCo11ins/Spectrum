@@ -189,7 +189,7 @@ export function startHud(): void {
     const ready = !loading && ctx.mode !== undefined && ctx.character?.GetAttribute('Animal') !== undefined;
     lineupStatus.hidden = pickerUp;
     // Photo mode (ui/photo.ts) sets the input gate and wants a clear screen.
-    const clear = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked;
+    const clear = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked && !nextFarm.up();
     // The lobby and the title card change the whole scene, so the HUD is simply gone; for the rest it slides.
     if (calmUi() || lobbyStatus.open || cinemaStatus.titleCard) away = clear ? 0 : 1;
     else away = math.clamp(away + (clear ? -dt : dt) / 0.15, 0, 1);
@@ -202,7 +202,9 @@ export function startHud(): void {
     veil.BackgroundTransparency = math.clamp(veil.BackgroundTransparency + (veilOn ? -dt * 4 : dt * 2), 0.05, 1);
     // The card for the next farm, over everything but the lobby (AAA audit 8.1).
     // The last match still counts as 'ended' while the farm goes up, so a build always shows it.
-    nextFarm.step((building || (loading && phase !== 'ended')) && !lobbyStatus.open && player.GetAttribute('InLobby') !== true);
+    const held = RunService.IsStudio() && Workspace.GetAttribute('DevHold') === true && nextFarm.up();
+    const here = !lobbyStatus.open && player.GetAttribute('InLobby') !== true;
+    nextFarm.step(held || ((building || (loading && phase !== 'ended') || nextFarm.fresh()) && here));
     // Out, and watching someone: their health, weapon and ammo in place of yours (8.12).
     const seen = !ctx.alive ? spectateStatus.watching : undefined;
     const body = seen?.Character;
@@ -270,6 +272,6 @@ export function startHud(): void {
     // Touch screens have no pointer key, so they keep them.
     const inFight = phase === 'live' && ctx.alive && !lobbyStatus.open && !UserInputService.TouchEnabled;
     // Not over the results either: it has its own LOBBY button (playtest #37).
-    for (const b of cornerButtons) b.Visible = (!inFight || freeMouse) && !ending && !cinemaStatus.titleCard;
+    for (const b of cornerButtons) b.Visible = (!inFight || freeMouse) && !ending && !cinemaStatus.titleCard && !nextFarm.up();
   });
 }

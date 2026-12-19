@@ -6,12 +6,13 @@ import { everyone } from 'shared/roster';
 import { handBack } from '../cinema';
 import { pickerStatus } from '../pickerStage';
 import { titleCard } from '../showstatus';
-import { heroOf, showStage, type ShowCamera, type StandSpec } from '../showstage';
+import { strawRow } from '../showfarm';
+import { heroOf, showStage, type ShowCamera, type StandSpec as AnySpec } from '../showstage';
 import { perf } from '../perf';
 import { toCanvas } from './context';
 import { jobBadge, trimOf } from './herocard';
 import { lobbyStatus } from './lobby';
-import { C, LAYER, TYPE, body, corner, make, matchColor, mySide, popIn, screen, slideIn, stroke, title } from './style';
+import { C, LAYER, TYPE, body, corner, make, matchColor, mySide, popIn, screen, slideIn, plate, stroke, title } from './style';
 
 /**
  * The lineup (plan 10.12; AAA audit 8.5, 8.6): in the last seconds of the countdown the real heroes
@@ -20,6 +21,8 @@ import { C, LAYER, TYPE, body, corner, make, matchColor, mySide, popIn, screen, 
  * it's you, last match's winner and the highest levels here. It's gone as GO fires, so GO and the
  * doors opening are never behind it (playtest #64, #178). It never takes the mouse.
  */
+/** Everyone in a lineup is somebody. */
+type StandSpec = AnySpec & { who: Player };
 const me = Players.LocalPlayer;
 const state = matchState();
 /** Seconds left on the countdown when it comes up, when it goes, and when the heroes start dressing for it. */
@@ -85,7 +88,7 @@ const cameraFor = (half: number, up: number): ShowCamera => (t, aspect) => {
   const fov = 38;
   const d = math.max(20, half / (math.tan(math.rad(fov / 2)) * math.max(1, aspect)));
   const k = math.max(0, 1 - t / 4.5);
-  return { at: new Vector3(k * 2.5, up + 2.6 + k * 0.8, d * (1 + k * 0.14)), look: new Vector3(0, up + d * 0.06, 0), fov };
+  return { at: new Vector3(k * 4, up + 0.4 + k * 1.2, d * (1 + k * 0.14)), look: new Vector3(0, up + d * 0.125, 0), fov };
 };
 
 export function startLineup(): void {
@@ -130,7 +133,10 @@ export function startLineup(): void {
       const deep = a.specs.size() > 4 || b.specs.size() > 4;
       const widest = math.max(2, math.min(4, math.max(a.specs.size(), b.specs.size())));
       showStage.prepare(specs, cameraFor(3.7 + (widest - 1) * 5.2 + (deep ? 5.6 : 3.4), deep ? 4.6 : 3.4), {
-        extras: (m) => deep && strawRow(m),
+        sides: [matchColor(first, mySide()), matchColor(1 - first, mySide())],
+        extras: (m) => {
+          if (deep) for (const s of [-1, 1]) strawRow(m, s * 14.1, -6.5, 4, 5.2, 3.2);
+        },
       });
     } else {
       specs = soloSpecs();
@@ -160,11 +166,9 @@ export function startLineup(): void {
       const first = mine === 1 ? 1 : 0;
       for (const [t, onLeft, extra] of [[first, true, more[0]], [1 - first, false, more[1]]] as const) {
         const color = matchColor(t, mine);
-        const f = make('Frame', { BackgroundColor3: color, BackgroundTransparency: 0.1, BorderSizePixel: 0, AnchorPoint: new Vector2(onLeft ? 0 : 1, 0), Position: onLeft ? UDim2.fromOffset(40, 40) : new UDim2(1, -40, 0, 40), Size: UDim2.fromOffset(330, 52) }, root);
-        corner(f, 12);
-        stroke(f, C.cream, 2.5, 0.1);
-        title(f, { Text: sideName(t, mine).upper(), Position: UDim2.fromOffset(16, 10), Size: new UDim2(1, extra > 0 ? -130 : -32, 0, 32), TextXAlignment: onLeft || extra > 0 ? Enum.TextXAlignment.Left : Enum.TextXAlignment.Right });
-        if (extra > 0) title(f, { Text: `+${extra} MORE`, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 15), Size: UDim2.fromOffset(100, 22), TextXAlignment: Enum.TextXAlignment.Right, TextColor3: C.light });
+        const f = plate(root, { AnchorPoint: new Vector2(onLeft ? 0 : 1, 0), Position: onLeft ? UDim2.fromOffset(40, 40) : new UDim2(1, -40, 0, 40), Size: UDim2.fromOffset(330, 52) }, color);
+        title(f, { Text: sideName(t, mine).upper(), Position: UDim2.fromOffset(16, 10), Size: new UDim2(1, extra > 0 ? -130 : -32, 0, 32), ZIndex: 3, TextColor3: color.Lerp(C.light, 0.35), TextXAlignment: onLeft || extra > 0 ? Enum.TextXAlignment.Left : Enum.TextXAlignment.Right });
+        if (extra > 0) title(f, { Text: `+${extra} MORE`, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 15), Size: UDim2.fromOffset(100, 22), TextXAlignment: Enum.TextXAlignment.Right, TextColor3: C.light, ZIndex: 3 });
         slideIn(f, onLeft ? 'left' : 'right');
       }
     }
@@ -214,10 +218,17 @@ export function startLineup(): void {
       }
       const cam = Workspace.CurrentCamera;
       if (!cam) return;
+      const placed: Vector2[] = [];
       for (const t of tags) {
         const head = showStage.headOf(t.who);
         if (!head) continue;
-        const [at, seen] = toCanvas(canvas, cam, head);
+        const [spot, seen] = toCanvas(canvas, cam, head);
+        // A name behind a tall hero in front sits above theirs, not under it.
+        let y = spot.Y;
+        const size = t.frame.Size;
+        for (const p of placed) if (math.abs(p.X - spot.X) < size.X.Offset + 4 && math.abs(p.Y - y) < size.Y.Offset + 4) y = p.Y - size.Y.Offset - 4;
+        const at = new Vector2(spot.X, y);
+        if (seen) placed.push(at);
         t.frame.Position = UDim2.fromOffset(at.X, at.Y);
         if (seen && !t.frame.Visible) {
           t.frame.Visible = true;
@@ -237,9 +248,4 @@ export function startLineup(): void {
       show(def, left);
     }
   });
-}
-
-/** The straw the second row stands on. */
-function strawRow(parent: Instance): void {
-  for (const s of [-1, 1]) showStage.straw(parent, s * 14.1, 1.6, -6.5, 22.6, 3.2, 4);
 }

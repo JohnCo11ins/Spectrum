@@ -207,6 +207,19 @@ export class ViewModel {
       part.CanTouch = false;
       part.CastShadow = false;
       if (paint) paint.Clone().Parent = part;
+      // In a colourway (cosmetics/patterns.ts) the body wears a picture instead: the arms follow it.
+      const from = this.source as unknown as { TextureContent: Content };
+      const to = part as unknown as { TextureContent: Content };
+      const follow = () => {
+        const worn = part.FindFirstChildOfClass('SurfaceAppearance');
+        const now = this.source.FindFirstChildOfClass('SurfaceAppearance');
+        to.TextureContent = from.TextureContent;
+        if (from.TextureContent.SourceType !== Enum.ContentSourceType.None) worn?.Destroy();
+        else if (!worn && now) now.Clone().Parent = part;
+      };
+      follow();
+      const link = (this.source as Instance).GetPropertyChangedSignal('TextureContent' as never).Connect(follow);
+      part.Destroying.Connect(() => link.Disconnect());
       part.Parent = model;
       // The bone's resting frame in the body's own space (its CFrame chain up to the mesh).
       let rest = bone.CFrame;

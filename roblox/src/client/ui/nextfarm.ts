@@ -1,40 +1,53 @@
 import { matchState } from 'shared/net';
-import { PLAYLISTS, type PlaylistId } from 'shared/playlists';
 import { MODES, type ModeId } from 'shared/modes';
 import { nextTip, tipsFor } from 'first/tips';
 import { inputKind, keyLabel } from '../binds';
-import { modePicture } from './modepicture';
-import { C, LAYER, TYPE, body, corner, make, plate, screen, stroke, sunburst, title, tween } from './style';
+import { handBack } from '../cinema';
+import { preparePoster, showStage } from '../showstage';
+import { cinemaStatus } from '../showstatus';
+import { C, LAYER, TYPE, body, make, plate, screen, title, tween } from './style';
 
 /**
- * The card between matches (AAA audit 8.1), while the next farm goes up: the game's first loading
- * screen over again (a farm sunrise with turning rays), with a picture of the mode in the new farm's
- * season, its name, what wins it, and one tip.
+ * The card between matches (AAA audit 8.1), while the next farm goes up: the game's real heroes
+ * ready for it on a corner of the new season's farm (client/showstage.ts), with the mode's name, what
+ * wins it, the farm, and one tip.
  */
 const state = matchState();
 const SEASON: Record<string, string> = { summer: 'SUMMER', autumn: 'AUTUMN', winter: 'WINTER', spring: 'SPRING' };
 const OUT = new TweenInfo(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
-
-/** The playlist whose picture suits a mode. */
-function pictureOf(mode: ModeId): PlaylistId {
-  if (mode === 'royale_teams') return 'war';
-  if (mode === 'battle_royale' || mode === 'free_for_all') return 'solo';
-  if (mode === 'capture_the_flag' || mode === 'king_of_the_hill') return 'heist';
-  return PLAYLISTS.find((p) => p.modes.includes(mode))?.id ?? 'teams';
-}
 
 export class NextFarm {
   private readonly canvas = screen('NextFarm', LAYER.nextFarm, true);
   private card?: CanvasGroup;
   private dots?: TextLabel;
   private tip?: string;
+  /** The heroes are on the set behind the card. */
+  private scene = false;
+  private sceneAt = 0;
 
+  up(): boolean {
+    return this.card !== undefined;
+  }
+
+  /** The heroes have only just come up: a farm built quickly still leaves them a moment. */
+  fresh(): boolean {
+    return this.scene && os.clock() - this.sceneAt < 2;
+  }
+
+  /** On while the farm goes up (held by a DevHold attribute on Workspace, in Studio, to look at it). */
   step(on: boolean): void {
     if (on !== (this.card !== undefined)) {
+      cinemaStatus.nextFarm = on;
       if (on) this.build();
       else {
         const c = this.card!;
         this.card = undefined;
+        // Straight to the new farm, under the last of the fade.
+        if (this.scene) {
+          this.scene = false;
+          showStage.close();
+          handBack();
+        }
         tween(c, OUT, { GroupTransparency: 1 });
         task.delay(0.4, () => c.Destroy());
       }
@@ -49,40 +62,45 @@ export class NextFarm {
     const season = typeIs(biome, 'string') ? biome : undefined;
     const farm = state.GetAttribute('nextFarm');
     const tagline = state.GetAttribute('nextTagline');
-    const card = make('CanvasGroup', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), Active: true }, this.canvas);
+    const card = make('CanvasGroup', { BackgroundTransparency: 1, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), Active: true }, this.canvas);
     this.card = card;
-    // The sunrise on a sheet of its own: a gradient on the card itself would tint all that's on it.
-    const sky = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), ZIndex: 0 }, card);
+    // Dark and warm until the heroes are standing on the new farm, then it clears and there they are.
+    const cover = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), ZIndex: 0 }, card);
+    make('UIGradient', { Rotation: 90, Color: new ColorSequence(Color3.fromRGB(74, 36, 18), Color3.fromRGB(22, 11, 7)) }, cover);
+    task.spawn(() => {
+      // The podium gives the set back in the same moment.
+      task.wait();
+      preparePoster(season);
+      const mine = showStage.settle(0.8);
+      if (!mine || this.card !== card) return;
+      showStage.open();
+      this.scene = true;
+      this.sceneAt = os.clock();
+      tween(cover, OUT, { BackgroundTransparency: 1 });
+    });
+    // Shade at the foot and the top for the words.
+    const shade = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), ZIndex: 1 }, card);
     make('UIGradient', {
       Rotation: 90,
-      Color: new ColorSequence([
-        new ColorSequenceKeypoint(0, Color3.fromRGB(255, 206, 110)),
-        new ColorSequenceKeypoint(0.45, Color3.fromRGB(240, 120, 56)),
-        new ColorSequenceKeypoint(1, Color3.fromRGB(96, 34, 22)),
-      ]),
-    }, sky);
-    sunburst(card, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.42), Size: UDim2.fromOffset(1500, 1500) }, Color3.fromRGB(255, 240, 190), 18);
+      Color: new ColorSequence(Color3.fromRGB(20, 10, 6)),
+      Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.35), new NumberSequenceKeypoint(0.22, 1), new NumberSequenceKeypoint(0.56, 1), new NumberSequenceKeypoint(0.82, 0.22), new NumberSequenceKeypoint(1, 0.05)]),
+    }, shade);
 
-    title(card, { Text: 'NEXT UP', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.5, -320), Size: UDim2.fromOffset(400, 26), TextColor3: C.cream, ZIndex: 3 });
-    title(card, { Text: (mode?.name ?? 'The next match').upper(), AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.5, -292), Size: UDim2.fromOffset(900, 56), TextColor3: C.hay, TextStrokeTransparency: 0, ZIndex: 3 });
-    const frame = plate(card, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.5, -222), Size: UDim2.fromOffset(640, 330), ZIndex: 3 });
-    const pic = modePicture(mode ? pictureOf(mode.id) : 'teams', frame, { Position: UDim2.fromOffset(14, 12), Size: new UDim2(1, -26, 1, -24), ZIndex: 4 }, season);
-    corner(pic, 9);
-    stroke(pic, C.hay, 1.5, 0.4);
-    // The farm's own name and season on the picture's foot.
-    const foot = make('Frame', { BackgroundColor3: C.panelBottom, BackgroundTransparency: 0.2, BorderSizePixel: 0, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 14, 1, -12), Size: new UDim2(1, -26, 0, 42), ZIndex: 6 }, frame);
-    corner(foot, 9);
-    title(foot, { Text: typeIs(farm, 'string') ? farm : 'The farm', Position: UDim2.fromOffset(16, 8), Size: new UDim2(1, -180, 0, 26), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light, ZIndex: 7 });
-    title(foot, { Text: season !== undefined ? (SEASON[season] ?? '') : '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 10), Size: UDim2.fromOffset(140, 22), TextXAlignment: Enum.TextXAlignment.Right, TextColor3: C.hay, ZIndex: 7 });
-
-    title(card, { Text: typeIs(tagline, 'string') ? tagline : (mode?.tagline ?? ''), AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.5, 122), Size: UDim2.fromOffset(860, 28), TextScaled: false, TextSize: TYPE.heading, TextColor3: C.light, TextStrokeTransparency: 0.1, ZIndex: 3 });
-    this.dots = title(card, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.5, 158), Size: UDim2.fromOffset(500, 22), TextScaled: false, TextSize: TYPE.body, TextColor3: C.cream, ZIndex: 3 });
+    const left = Enum.TextXAlignment.Left;
+    const right = Enum.TextXAlignment.Right;
+    const line = (props: Partial<WritableInstanceProperties<TextLabel>>) => title(card, { TextScaled: false, ZIndex: 3, ...props });
+    line({ Text: 'NEXT UP', Position: new UDim2(0, 44, 1, -236), Size: UDim2.fromOffset(400, 22), TextSize: TYPE.sub, TextXAlignment: left, TextColor3: C.cream });
+    line({ Text: (mode?.name ?? 'The next match').upper(), Position: new UDim2(0, 44, 1, -212), Size: new UDim2(0.62, -44, 0, 60), TextScaled: true, TextXAlignment: left, TextColor3: C.hay, TextStrokeTransparency: 0 });
+    line({ Text: typeIs(tagline, 'string') ? tagline : (mode?.tagline ?? ''), Position: new UDim2(0, 44, 1, -146), Size: new UDim2(0.62, -44, 0, 26), TextSize: TYPE.heading, TextXAlignment: left, TextColor3: C.light });
+    line({ Text: typeIs(farm, 'string') ? farm : 'The farm', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -44, 1, -196), Size: new UDim2(0.36, -44, 0, 34), TextSize: 28, TextXAlignment: right, TextColor3: C.light });
+    line({ Text: season !== undefined ? (SEASON[season] ?? '') : '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -44, 1, -222), Size: UDim2.fromOffset(300, 22), TextSize: TYPE.sub, TextXAlignment: right, TextColor3: C.hay });
+    this.dots = line({ AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -44, 1, -146), Size: UDim2.fromOffset(300, 24), TextSize: TYPE.sub, TextXAlignment: right, TextColor3: C.cream });
 
     const input = inputKind() === 'pad' ? 'pad' : inputKind() === 'touch' ? 'touch' : 'keys';
     // With the player's own keys in it, and not the one they saw last time.
     const all = tipsFor(input, (action) => keyLabel(action as Parameters<typeof keyLabel>[0])).filter((t) => t !== this.tip);
     this.tip = all.size() > 0 ? all[math.random(0, all.size() - 1)] : nextTip(input, this.tip);
-    const tip = plate(card, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0.5, 196), Size: UDim2.fromOffset(720, 68), ZIndex: 3 });
+    const tip = plate(card, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -28), Size: new UDim2(1, -88, 0, 68), ZIndex: 3 });
     title(tip, { Text: 'TIP', Position: UDim2.fromOffset(22, 8), Size: UDim2.fromOffset(80, 20), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay, ZIndex: 4 });
     body(tip, { Text: this.tip, Position: UDim2.fromOffset(22, 30), Size: new UDim2(1, -40, 0, 32), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, ZIndex: 4 });
   }

@@ -247,7 +247,7 @@ export function startSocial(): void {
     });
     // Not in the lobby menu, where it covered the logo: there's no one to ping there.
     RunService.Heartbeat.Connect(() => {
-      talk.Visible = !lobbyStatus.open && !cinemaStatus.podium;
+      talk.Visible = !lobbyStatus.open && !cinemaStatus.podium && !cinemaStatus.nextFarm;
       if (lobbyStatus.open) menu.Visible = false;
     });
   }

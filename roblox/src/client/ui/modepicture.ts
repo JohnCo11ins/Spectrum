@@ -4,11 +4,12 @@ import type { PlaylistId } from 'shared/playlists';
 import { AnimalRig, Move } from 'shared/rig';
 import type { WeaponId } from 'shared/weapons';
 import { HeldProp } from '../held';
+import { art, type Tints } from '../showfarm';
 import { make } from './style';
 
 /**
  * The picture on each mode's card in the lobby (AAA audit 7.4): the game's own heroes and
- * weapons, posed on a bit of farm and looked at through a small 3D window. They are set up once
+ * weapons, posed on a bit of the real farm and looked at through a small 3D window. They are set up once
  * and then hold still, so four of them cost next to nothing.
  */
 interface Player3D {
@@ -85,45 +86,47 @@ function block(world: Instance, size: Vector3, cf: CFrame, color: Color3, materi
   return make('Part', { Anchored: true, Size: size, CFrame: cf, Color: color, Material: material, Shape: shape }, world);
 }
 
-function dress(world: Instance, kind: Scene['prop']): void {
-  const red = rgb(176, 62, 48);
-  const white = rgb(240, 230, 210);
-  const straw = rgb(226, 190, 96);
-  const bale = (x: number, z: number, y = 1.1) => block(world, new Vector3(4, 2.2, 2.6), new CFrame(x, y, z).mul(CFrame.Angles(0, x * 0.1, 0)), straw, Enum.Material.Fabric);
+const HOME = new CFrame();
+const at = (x: number, y: number, z: number, turn = 0) => new CFrame(x, y, z).mul(CFrame.Angles(0, turn, 0));
+
+/** The farm's own models behind the heroes (John, Dec 18: no placeholder shapes). */
+function dress(world: Instance, kind: Scene['prop'], leaf: Color3): void {
+  const put = (name: string, cf: CFrame, scale = 1, tints?: Tints) => art(world, name, cf, tints, scale, 1, ['snow'], HOME);
+  const tree = { leaves: leaf, leafcard: leaf.Lerp(rgb(60, 60, 30), 0.25) };
+  const cloth = (c: Color3) => ({ teamcloth: c });
+  const red = rgb(200, 60, 48);
+  const blue = rgb(62, 118, 206);
+  put('farhill', at(-60, -24, -190), 0.5, { hill: leaf.Lerp(rgb(120, 140, 80), 0.6), farleaves: leaf });
+  put('farhill', at(120, -24, -200, 2), 0.5, { hill: leaf.Lerp(rgb(120, 140, 80), 0.6), farleaves: leaf });
   if (kind === 'pen') {
-    // Two barns facing each other across a fence.
+    // Your barn and theirs, and the fence between them.
     for (const s of [-1, 1]) {
-      block(world, new Vector3(9, 8, 7), new CFrame(s * 10, 4, -13), s < 0 ? red : rgb(62, 108, 176), Enum.Material.WoodPlanks);
-      for (const t of [-1, 1]) block(world, new Vector3(5.8, 0.6, 7.6), new CFrame(s * 10 + t * 2.4, 9.3, -13).mul(CFrame.Angles(0, 0, -t * 0.62)), rgb(82, 62, 54), Enum.Material.Wood);
-      block(world, new Vector3(3, 4.6, 0.3), new CFrame(s * 10, 2.3, -9.4), white, Enum.Material.WoodPlanks);
+      put('homebarn', at(s * 24, 0, -52, math.pi - s * 0.35), 0.42);
+      put('barnbanner', at(s * 12.5, 8.5, -12, -s * 0.3), 0.7, cloth(s < 0 ? blue : red));
+      put('basepole', at(s * 12.5, -2, -12.4), 0.5, cloth(s < 0 ? blue : red));
     }
-    for (let x = -6; x <= 6; x += 3) block(world, new Vector3(0.4, 2.6, 0.4), new CFrame(x, 1.3, -8), white, Enum.Material.Wood);
-    for (const y of [1, 2]) block(world, new Vector3(13, 0.4, 0.2), new CFrame(0, y, -8), white, Enum.Material.Wood);
+    put('fencerail', at(0, 0, -13), 0.8);
   } else if (kind === 'bales') {
-    bale(-9, -7);
-    bale(8.6, -8);
-    bale(8.2, -8, 3.3);
-    bale(-2.6, -10);
-    bale(1.8, -10);
-    bale(-0.4, -10, 3.3);
+    put('balesquare', at(-9, 0, -12, 0.3), 0.8);
+    put('baleround', at(10, 0, -13, 1), 0.75);
+    put('oaktree', at(-19, 0, -34), 0.9, tree);
+    put('silo', at(19, 0, -44), 0.5);
   } else if (kind === 'twister') {
-    for (let i = 0; i < 11; i++) {
-      const w = 1.6 + i * 1.15;
-      const d = block(world, new Vector3(1.5, w, w), new CFrame(7 + math.sin(i * 0.8) * 0.9, 0.8 + i * 1.35, -16).mul(CFrame.Angles(0, 0, math.pi / 2 + math.sin(i) * 0.14)), rgb(92, 84, 104).Lerp(rgb(170, 156, 166), i / 11), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder);
-      d.Transparency = 0.12;
+    for (let i = 0; i < 18; i++) {
+      const w = 1.4 + i * i * 0.045 + i * 0.35;
+      const d = block(world, new Vector3(1.3, w, w), new CFrame(8 + math.sin(i * 0.5) * 0.7, 0.6 + i * 0.95, -20).mul(CFrame.Angles(0, 0, math.pi / 2 + math.sin(i) * 0.1)), rgb(84, 76, 96).Lerp(rgb(160, 148, 160), i / 18), Enum.Material.Sand, Enum.PartType.Cylinder);
+      d.Transparency = 0.25;
     }
-    bale(-9, -8);
+    put('barn0', at(-18, 0, -40, math.pi + 0.5), 0.6);
+    put('balesquare', at(-11, 0, -13, 0.4), 0.7);
+    put('fencerail', at(6, 0, -12), 0.7);
   } else {
-    // The golden egg on its stand, with light round it.
-    block(world, new Vector3(0.8, 4.6, 4.6), new CFrame(0.2, 0.4, -2.4).mul(CFrame.Angles(0, 0, math.pi / 2)), rgb(120, 84, 56), Enum.Material.Wood, Enum.PartType.Cylinder);
-    const egg = block(world, new Vector3(3, 3, 3), new CFrame(0.2, 2.8, -2.4), rgb(255, 200, 50), Enum.Material.SmoothPlastic);
-    make('SpecialMesh', { MeshType: Enum.MeshType.Sphere, Scale: new Vector3(1, 1.3, 1) }, egg);
-    const shine = block(world, new Vector3(0.8, 1.3, 0.3), new CFrame(-0.5, 3.6, -1.1), rgb(255, 246, 206), Enum.Material.Neon);
-    make('SpecialMesh', { MeshType: Enum.MeshType.Sphere }, shine);
-    bale(-9, -8);
-    bale(9, -8);
-    block(world, new Vector3(34, 14, 1), new CFrame(0, 7, -13), red, Enum.Material.WoodPlanks);
-    for (const s of [-1, 1]) for (const t of [-1, 1]) block(world, new Vector3(0.7, 13, 0.3), new CFrame(s * 6, 6, -12.3).mul(CFrame.Angles(0, 0, t * 0.7)), white, Enum.Material.WoodPlanks);
+    // The golden egg on its stage, in the barn.
+    put('eggstage', at(0.2, 0, -5, math.pi), 0.42, cloth(rgb(200, 150, 50)));
+    put('goldenegg', at(0.2, 3.1, -5), 1.1);
+    put('homebarn', at(0, 0, -44, math.pi), 0.62);
+    put('balesquare', at(-11, 0, -14, 0.4), 0.7);
+    put('baleround', at(11, 0, -14, 1), 0.65);
   }
 }
 
@@ -148,9 +151,12 @@ export function modePicture(id: PlaylistId, parent: Instance, props: Partial<Wri
   const cam = make('Camera', { FieldOfView: 38, CFrame: CFrame.lookAt(scene.from, scene.at) }, vp);
   vp.CurrentCamera = cam;
   const world = make('WorldModel', {}, vp);
-  block(world, new Vector3(80, 1, 60), new CFrame(0, -0.5, -10), scene.ground, Enum.Material.Grass);
-  dress(world, scene.prop);
-
+  block(world, new Vector3(300, 1, 220), new CFrame(0, -0.5, -90), scene.ground, Enum.Material.Grass);
+  task.spawn(() => {
+    // The farm's models come with the game, not before it.
+    ReplicatedStorage.WaitForChild('Props', 30);
+    if (f.Parent) dress(world, scene.prop, season === 'winter' ? rgb(90, 110, 90) : season === 'autumn' ? rgb(206, 120, 44) : rgb(96, 142, 58));
+  });
   task.spawn(() => {
     const bodies = ReplicatedStorage.WaitForChild('AnimalBodies', 60);
     if (!bodies) return;

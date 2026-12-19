@@ -88,6 +88,21 @@ export function pauseSky(on: boolean): void {
   paused = on;
 }
 
+/** The light for a show on the film set (client/showfarm.ts): its own hour, always fair, whatever the farm's sky is doing. */
+export interface FilmLight {
+  hour: number;
+  /** How far off the stars stand, which is where it's sharp. */
+  focus: number;
+}
+let film: FilmLight | undefined;
+let light: ((dt: number) => void) | undefined;
+export function filmSky(to: FilmLight | undefined): void {
+  const cut = (to === undefined) !== (film === undefined);
+  film = to;
+  // The change of light lands in the same frame as the change of picture.
+  if (cut) light?.(0);
+}
+
 /** Soft focus for the kill cam and menus; off during play so distant enemies stay sharp. */
 export function setCinematic(on: boolean): void {
   cinematic = on;
@@ -364,8 +379,9 @@ export function startSky(): void {
   let lastWinter = false;
   const FADE_SECONDS = 3;
 
-  RunService.RenderStepped.Connect((dt) => {
-    if (paused) return;
+  const step = (dt: number) => {
+    // A show lights its set even while the hero picker has the sky stopped.
+    if (paused && !film) return;
     const now = Workspace.GetServerTimeNow();
     const clock0 = num('clock', 13);
     const clockAt = num('clockAt', now);
@@ -406,6 +422,14 @@ export function startSky(): void {
     } else {
       look = target;
       shownClock = ((clock % 24) + 24) % 24;
+    }
+    if (film) {
+      // Cut straight to the show's light, and straight back after it.
+      look = smoothLook(film.hour, 'clear', 'clear', 0, 0, winter);
+      shownClock = film.hour;
+      fadeT = 1;
+      strokes.clear();
+      flashLevel = 0;
     }
     shown = look;
     clockNow = shownClock;
@@ -520,11 +544,11 @@ export function startSky(): void {
     // Through the railgun's scope the eyecup, a hand's width from the eye, is out of focus and
     // the world through the glass is sharp (scope.ts).
     const scoped = scopeStatus.lens > 0.3;
-    dof.Enabled = cinematic || scoped;
-    dof.FocusDistance = scoped ? 200 : 14;
-    dof.InFocusRadius = scoped ? 199.4 : 12;
-    dof.NearIntensity = scoped ? 1 : 0;
-    dof.FarIntensity = scoped ? 0 : 0.35;
+    dof.Enabled = cinematic || scoped || (film !== undefined && q >= 5);
+    dof.FocusDistance = film ? film.focus : scoped ? 200 : 14;
+    dof.InFocusRadius = film ? 26 : scoped ? 199.4 : 12;
+    dof.NearIntensity = scoped && !film ? 1 : 0;
+    dof.FarIntensity = film ? 0.16 : scoped ? 0 : 0.35;
     // Wind in gusts: the strength breathes by about a sixth and the direction wanders a little
     // round the prevailing one, so grass, clouds and rain never move like a machine.
     const gust = 1 + math.noise(now * 0.13, 3.7) * 0.34;
@@ -550,7 +574,9 @@ export function startSky(): void {
       const rim = c.FindFirstChild('RimLight', true)?.FindFirstChildWhichIsA('PointLight');
       if (rim) rim.Brightness = 0.6 + look.gloom * 0.9;
     }
-  });
+  };
+  light = step;
+  RunService.RenderStepped.Connect(step);
   CollectionService.GetInstanceAddedSignal('Puddle').Connect((p) => {
     if (p.IsA('BasePart')) showPuddle(p);
   });

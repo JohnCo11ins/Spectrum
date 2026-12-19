@@ -22,7 +22,7 @@ import { ACCURACY_SHOTS, pickAwards, type AwardId, type AwardRow } from 'shared/
 import { xpSteps } from 'shared/xpbar';
 import { outcome, ranked } from '../ranking';
 import { play } from '../sound';
-import { podiumFront, showStage } from '../showstage';
+import { showStage } from '../showstage';
 import { cinemaStatus } from '../showstatus';
 import { toCanvas } from './context';
 import { modePicture } from './modepicture';
@@ -170,7 +170,7 @@ export class Scoreboard {
   }
 
   step(ctx: HudContext): void {
-    if (this.phoneButton) this.phoneButton.Visible = ctx.phase !== 'ended' && !cinemaStatus.titleCard && player.GetAttribute('InLobby') !== true;
+    if (this.phoneButton) this.phoneButton.Visible = ctx.phase !== 'ended' && !cinemaStatus.titleCard && !cinemaStatus.nextFarm && player.GetAttribute('InLobby') !== true;
     this.panel.Visible = this.holding;
     if (!this.holding) return;
     this.scroll(ctx.dt);
@@ -608,7 +608,7 @@ export class EndScreen {
     const place = top.indexOf(player);
     const footY = -(VOTE_H + 52);
     if (place >= 3) {
-      const pill = plate(this.root, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, footY), Size: UDim2.fromOffset(240, 30), ZIndex: 6, Name: 'Place' }, tint);
+      const pill = plate(this.root, { AnchorPoint: new Vector2(0.5, 1), Position: this.middle(footY), Size: UDim2.fromOffset(240, 30), ZIndex: 6, Name: 'Place' }, tint);
       title(pill, { Text: `YOU: #${place + 1} OF ${top.size()}`, Size: new UDim2(1, -16, 1, -6), Position: UDim2.fromOffset(8, 3), TextColor3: tint, ZIndex: 7 });
     }
     this.thisKnockouts = numAttr(player, 'Knockouts');
@@ -640,14 +640,14 @@ export class EndScreen {
     show();
   }
 
-  /** Names over the three on the podium, and what each did on the front of their step. */
+  /** Names over the three on the podium, with what each did under the name. */
   private winners(top: Player[], mine: number): void {
     top.filter((_, i) => i < 3).forEach((p, rank) => {
       const t = p.GetAttribute('Team');
       // Team games: names in friend-or-foe colours, so you see which side each is on (playtest #60).
       const color = mine >= 0 && typeIs(t, 'number') && t >= 0 ? sideColor(t === mine).Lerp(C.light, 0.3) : rank === 0 ? C.hay : C.light;
-      const f = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Size: UDim2.fromOffset(190, 30), ZIndex: 4 }, this.root);
-      title(f, { Text: p === player ? 'YOU' : p.DisplayName, TextScaled: false, TextSize: rank === 0 ? 26 : 21, TextTruncate: Enum.TextTruncate.AtEnd, Size: UDim2.fromScale(1, 1), TextColor3: color, TextStrokeTransparency: 0, ZIndex: 4 });
+      const f = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Size: UDim2.fromOffset(190, 58), ZIndex: 4 }, this.root);
+      title(f, { Text: p === player ? 'YOU' : p.DisplayName, TextScaled: false, TextSize: rank === 0 ? 26 : 21, TextTruncate: Enum.TextTruncate.AtEnd, Size: new UDim2(1, 0, 0, 30), TextColor3: color, TextStrokeTransparency: 0, ZIndex: 4 });
       // Click a real player's name to add them as a friend (UX audit S13), or report or block.
       if (p !== player && p.GetAttribute('AI') !== true) {
         const hit = make('TextButton', { Text: '', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 7 }, f);
@@ -655,25 +655,34 @@ export class EndScreen {
         hit.Activated.Connect(() => openReport(p));
       }
       this.floats.push({ frame: f, at: () => showStage.headOf(p) });
-      const pill = plate(this.root, { AnchorPoint: new Vector2(0.5, 0), Size: UDim2.fromOffset(166, 26), ZIndex: 4 }, undefined);
+      const pill = plate(f, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 32), Size: UDim2.fromOffset(150, 24), ZIndex: 4 }, undefined);
       body(pill, { Text: goalLine(p), Size: new UDim2(1, -28, 1, -6), Position: UDim2.fromOffset(16, 3), TextColor3: C.light, ZIndex: 5 });
-      this.floats.push({ frame: pill, at: () => (showStage.isOpen() ? podiumFront(rank) : undefined) });
     });
     // Level on the mode's goal: say what split them (playtest #36, #149).
     const shown = top.filter((_, i) => i < 3);
     let level = false;
     for (let i = 1; i < shown.size(); i++) if (goalLine(shown[i]) === goalLine(shown[i - 1])) level = true;
     if (level)
-      body(this.root, { Name: 'LevelNote', Text: 'Level scores are split by knockouts, then fewest falls', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -(VOTE_H + 34)), Size: UDim2.fromOffset(460, 16), TextColor3: C.cream, ZIndex: 5 });
+      body(this.root, { Name: 'LevelNote', Text: 'Level scores are split by knockouts, then fewest falls', AnchorPoint: new Vector2(0.5, 1), Position: this.middle(-(VOTE_H + 34)), Size: UDim2.fromOffset(460, 16), TextColor3: C.cream, ZIndex: 5 });
+  }
+
+  /** The vote cards' width, and whether they start at the left: on a squarer screen the middle would run under LOBBY. */
+  private voteRow(): [number, boolean] {
+    const n = PICKABLE.size();
+    const w = n * VOTE_W + (n - 1) * 8;
+    return [w, this.canvas.Size.X.Offset < w + 2 * (SIDE_W + 32)];
+  }
+
+  /** Over the middle of the vote cards, `y` from the foot. */
+  private middle(y: number): UDim2 {
+    const [w, tight] = this.voteRow();
+    return tight ? new UDim2(0, 12 + w / 2, 1, y) : new UDim2(0.5, 0, 1, y);
   }
 
   /** The vote for what's next, as pictures with their votes and the time left (AAA audit 8.19). */
   private voteCards(): void {
     this.cards.clear();
-    const n = PICKABLE.size();
-    const w = n * VOTE_W + (n - 1) * 8;
-    // On a squarer screen (a tablet) the middle would run under LOBBY, so the cards start at the left.
-    const tight = this.canvas.Size.X.Offset < w + 2 * (SIDE_W + 32);
+    const [w, tight] = this.voteRow();
     const row = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(tight ? 0 : 0.5, 1), Position: new UDim2(tight ? 0 : 0.5, tight ? 12 : 0, 1, -12), Size: UDim2.fromOffset(w, VOTE_H + 20), ZIndex: 5 }, this.root);
     this.voteTimer = title(row, { Text: 'VOTE FOR THE NEXT MODE', Size: new UDim2(1, 0, 0, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.hay, ZIndex: 6 });
     PICKABLE.forEach((list, i) => {

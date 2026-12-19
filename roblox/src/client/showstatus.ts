@@ -9,6 +9,8 @@ export const cinemaStatus = {
   titleCard: false,
   /** The winners are on the podium: the results can come up (AAA audit 8.13). */
   podium: false,
+  /** The card for the next farm is up (ui/nextfarm.ts). */
+  nextFarm: false,
 };
 
 /** Take the screen for a show, or give it back. The settings cog and the talk button step aside too. */
