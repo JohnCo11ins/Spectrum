@@ -61,11 +61,13 @@ export class TrailFx {
     private readonly owner: Player | undefined,
     /** Studs from the root down to the feet. */
     private readonly down: number,
+    /** What to show instead of what the owner wears (trying one on in the Locker). */
+    private readonly shows?: (slot: Slot) => string | undefined,
   ) {}
 
   step(dt: number, jetting: boolean, sliding: boolean, near: boolean): void {
-    const jet = wearing(this.owner, 'jetTrail');
-    const slide = wearing(this.owner, 'slideTrail');
+    const jet = this.shows ? this.shows('jetTrail') : wearing(this.owner, 'jetTrail');
+    const slide = this.shows ? this.shows('slideTrail') : wearing(this.owner, 'slideTrail');
     const cf = this.root.CFrame;
     const vel = this.root.AssemblyLinearVelocity;
 

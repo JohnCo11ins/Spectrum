@@ -1,8 +1,9 @@
 import { AnalyticsService, Players, RunService, Workspace } from '@rbxts/services';
 import {
-  FIRST_WIN_XP, PRAISE_XP, ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, OUTFITS, SACK_XP, SEASON, SEASON_ENDS, SEASON_ID, SLOTS, cleanProfile, rerollFor, todaysChallenges, item, levelOf, rollSack, roundXp,
+  FIRST_WIN_XP, PRAISE_XP, ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, OUTFITS, SACKS_AT_ONCE, SACK_XP, SEASON, SEASON_ENDS, SEASON_ID, SLOTS, cleanProfile, rerollFor, todaysChallenges, item, levelOf, rollSack, roundXp,
   slotAttr, tierAt, weekOf, weeklyFor, type ChallengeDef, type Profile, type ProfileView,
 } from 'shared/cosmetics';
+import { OUTFIT_NAMES, RECENT_KEPT, bonusSacks, favouriteLook, lookFor, nextBonus, packMatch, packOutfit, putOn, readOutfit, setLook, surpriseLook, useForAll } from 'shared/wardrobe';
 import { onKnockout, onLeaveMatch } from './events';
 import { startStore } from './store';
 import { custom } from './custom';
@@ -14,7 +15,7 @@ import { allow } from './limits';
 import { LEARNING_ATTR, LEARNING_SECONDS, isNewPlayer, isTipId } from 'shared/onboarding';
 import { isWeaponId } from 'shared/weapons';
 import { KEEPSAKE_ATTR, PAIR_NAMES, SAVED_PAIRS, cleanPairs, keepsakes, packKeepsakes, packPair, readPair } from 'shared/arsenal';
-import { ANIMAL_IDS } from 'shared/animals';
+import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { heroLevel, heroLevelAttr, heroPoints, newHeroRecord, spotlight, type HeroRecord } from 'shared/heroes';
 import { forgetFunnel, funnelStep } from './funnel';
 import { SaveStore } from './saves';
@@ -115,11 +116,19 @@ export function startProfiles(): void {
     }
   };
 
+  const known = (id: unknown): AnimalId | undefined => ANIMAL_IDS.find((x) => x === id);
+  /** The hero they have picked: the one the Locker dresses. */
+  const picked = (p: Player): AnimalId => known(p.GetAttribute('Animal')) ?? 'Chicken';
+  /** Show the outfit of the hero everyone sees (AAA audit 9.5): the one on the farm until they come back as another. */
+  const showLook = (p: Player, prof: Profile) => {
+    const c = p.Character;
+    const live = p.GetAttribute('InLobby') !== true && c && (c.FindFirstChildOfClass('Humanoid')?.Health ?? 0) > 0;
+    const look = lookFor(prof, (live ? known(c.GetAttribute('Animal')) : undefined) ?? picked(p));
+    for (const slot of SLOTS) p.SetAttribute(slotAttr(slot), look[slot]);
+  };
+
   const wear = (p: Player, prof: Profile) => {
-    for (const slot of SLOTS) {
-      const id = prof.equipped[slot];
-      p.SetAttribute(slotAttr(slot), id ?? undefined);
-    }
+    showLook(p, prof);
     p.SetAttribute('Level', levelOf(prof.xp).level);
     p.SetAttribute('Matches', prof.matches);
     p.SetAttribute(KEEPSAKE_ATTR, packKeepsakes(prof.stats.weapons));
@@ -143,11 +152,12 @@ export function startProfiles(): void {
     }
   };
 
-  /** Give items (packs, the group card, the Golden Road); returns the ones that were new. */
+  /** Give items (packs, the group card, the Golden Road, sacks); returns the ones that were new. */
   const give = (p: Player, prof: Profile, ids: string[]): string[] => {
     const added: string[] = [];
     for (const id of ids) if (item(id) && !prof.owned.includes(id)) {
       prof.owned.push(id);
+      prof.fresh.push(id);
       added.push(id);
     }
     return added;
@@ -160,7 +170,10 @@ export function startProfiles(): void {
     for (const r of PREMIUM_ROAD) {
       if (r.tier <= prof.premiumClaimed || r.tier > reached) continue;
       prof.premiumClaimed = r.tier;
-      if (r.item && give(p, prof, [r.item]).size() > 0) reward.FireClient(p, 'tier', r.tier, r.item, 0);
+      if (r.item && give(p, prof, [r.item]).size() > 0) {
+        prof.waiting.push(`g${r.tier}`);
+        reward.FireClient(p, 'tier', r.tier, r.item, 0);
+      }
     }
   };
 
@@ -170,9 +183,19 @@ export function startProfiles(): void {
     while (prof.claimed < reached) {
       prof.claimed++;
       const r = SEASON[prof.claimed - 1];
-      if (r.item && !prof.owned.includes(r.item)) prof.owned.push(r.item);
+      // Theirs at once, so nothing is ever lost; opening it on the road is the fun part (AAA audit 9.11).
+      if (r.item) give(p, prof, [r.item]);
       if (r.sacks) prof.sacks += r.sacks;
+      prof.waiting.push(`t${prof.claimed}`);
       reward.FireClient(p, 'tier', prof.claimed, r.item ?? '', r.sacks ?? 0);
+    }
+    // Past the end of the road: a feed sack every few levels (9.18).
+    const level = levelOf(prof.xp).level;
+    const due = bonusSacks(level) - prof.bonusGiven;
+    if (due > 0) {
+      prof.bonusGiven += due;
+      prof.sacks = math.min(999, prof.sacks + due);
+      reward.FireClient(p, 'bonus', due, nextBonus(level));
     }
   };
 
@@ -182,9 +205,8 @@ export function startProfiles(): void {
     const after = levelOf(prof.xp).level;
     if (after > before) {
       p.SetAttribute('Level', after);
-      // The tier reached at this level, so the level-up card can say what it unlocked (item 21).
-      const r = SEASON[tierAt(after) - 1];
-      reward.FireClient(p, 'level', after, r?.item ?? '', r?.sacks ?? 0);
+      // Both ends, so the level-up sign can show what every level in between brought (AAA audit 9.12).
+      reward.FireClient(p, 'level', after, before);
       claimTiers(p, prof);
       claimPremium(p, prof);
     }
@@ -230,12 +252,33 @@ export function startProfiles(): void {
     touch(p);
   };
 
+  /** Another of their favourites in each slot for this match, for those who asked (9.8). */
+  const shuffledAt = new Map<Player, number>();
+  const shuffleLook = (p: Player) => {
+    const prof = profiles.get(p);
+    if (!prof || !prof.shuffle || prof.favourites.size() === 0 || os.clock() - (shuffledAt.get(p) ?? -99) < 45) return;
+    shuffledAt.set(p, os.clock());
+    const hero = picked(p);
+    setLook(prof, hero, favouriteLook(rng, prof.favourites, lookFor(prof, hero)));
+    showLook(p, prof);
+    touch(p);
+    push(p);
+  };
+  Players.PlayerRemoving.Connect((p) => shuffledAt.delete(p));
+
   const load = (p: Player) => {
     const prof = saves.load(p);
     // Studio: a fresh profile each session, so the first-match help would show every time;
     // the Workspace attribute DevNewPlayer brings it back for testing.
     if (studio && Workspace.GetAttribute('DevNewPlayer') !== true && prof.matches === 0) prof.matches = 10;
-    if (studio) for (const it of ITEMS) if (!prof.owned.includes(it.id)) prof.owned.push(it.id);
+    // Everything to try on in Studio, or only every other item with DevOwnFew, to see locked ones.
+    if (studio) {
+      const few = Workspace.GetAttribute('DevOwnFew') === true;
+      ITEMS.forEach((it, i) => {
+        if (prof.owned.includes(it.id) || (few && i % 2 === 1)) return;
+        prof.owned.push(it.id);
+      });
+    }
     // Coming back (launch phase 9, item 185): the day of their last challenges is the last day
     // they played, so a gap of one day is a next-day return.
     if (prof.day > 0 && prof.matches > 0 && !studio) {
@@ -252,6 +295,13 @@ export function startProfiles(): void {
     claimTiers(p, prof);
     wear(p, prof);
     push(p);
+    // Another hero, another outfit (AAA audit 9.5).
+    p.GetAttributeChangedSignal('Animal').Connect(() => showLook(p, prof));
+    p.CharacterAdded.Connect(() => task.defer(() => showLook(p, prof)));
+    p.GetAttributeChangedSignal('InLobby').Connect(() => {
+      showLook(p, prof);
+      if (p.GetAttribute('InLobby') !== true) shuffleLook(p);
+    });
     funnelStep(p, 'lobby');
     task.delay(8, () => {
       if (profiles.get(p) === prof) seasonEnd(p, prof);
@@ -321,39 +371,68 @@ export function startProfiles(): void {
     if (!prof || !typeIs(slot, 'string') || !typeIs(id, 'string') || !allow(p, 'Equip', 4, 8)) return;
     const it = item(id);
     if (!it || it.slot !== slot || !prof.owned.includes(id)) return;
-    prof.equipped[it.slot] = id;
-    p.SetAttribute(slotAttr(it.slot), id);
+    putOn(prof, picked(p), it.slot, id);
+    showLook(p, prof);
     touch(p);
     push(p);
   });
 
-  // Saved outfits (UX audit P17): save what you have on, or put a saved look back on.
+  // The rest of the Locker (AAA audit 9.5, 9.7, 9.8): everything here only changes looks and lists.
+  remote('Wardrobe').OnServerEvent.Connect((p, action, a, b) => {
+    const prof = profiles.get(p);
+    if (!prof || !allow(p, 'Wardrobe', 5, 10)) return;
+    const hero = picked(p);
+    if (action === 'forAll') useForAll(prof, hero);
+    else if (action === 'surprise') setLook(prof, hero, surpriseLook(rng, new Set(prof.owned), lookFor(prof, hero)));
+    else if (action === 'shuffle' && typeIs(a, 'boolean')) prof.shuffle = a;
+    else if (action === 'filter' && typeIs(a, 'string') && a.size() <= 20) prof.filter = a;
+    else if (action === 'favourite' && typeIs(a, 'string') && prof.owned.includes(a)) {
+      prof.favourites = prof.favourites.filter((x) => x !== a);
+      if (b === true) prof.favourites.push(a);
+    } else if (action === 'seen' && typeIs(a, 'string')) {
+      const left = prof.fresh.filter((x) => item(x)?.slot !== a);
+      if (left.size() === prof.fresh.size()) return;
+      prof.fresh = left;
+    } else return;
+    showLook(p, prof);
+    touch(p);
+    push(p);
+  });
+
+  // Season rewards are already theirs; this only marks them opened (AAA audit 9.11).
+  remote('ClaimRoad').OnServerEvent.Connect((p, what) => {
+    const prof = profiles.get(p);
+    if (!prof || !typeIs(what, 'string') || !allow(p, 'ClaimRoad', 4, 8)) return;
+    if (what === 'all') prof.waiting = [];
+    else if (prof.waiting.includes(what)) prof.waiting = prof.waiting.filter((w) => w !== what);
+    else return;
+    touch(p);
+    push(p);
+  });
+
+  // Saved outfits (UX audit P17, AAA audit 9.6): save what you have on, put one back on, rename or clear it.
   remote('Outfit').OnServerEvent.Connect((p, action, index) => {
     const prof = profiles.get(p);
     if (!prof || !typeIs(index, 'number') || index < 1 || index > OUTFITS || index % 1 !== 0 || !allow(p, 'Outfit', 2, 4)) return;
     if (action === 'save') {
       while (prof.outfits.size() < index) prof.outfits.push('');
-      const parts: string[] = [];
-      for (const s of SLOTS) {
-        const id = prof.equipped[s];
-        if (id !== undefined) parts.push(`${s}=${id}`);
-      }
-      prof.outfits[index - 1] = parts.join(';');
-    } else if (action === 'wear') {
-      const saved = prof.outfits[index - 1];
-      if (saved === undefined || saved === '') return;
-      const want = new Map<string, string>();
-      for (const pair of saved.split(';')) {
-        const [s, id] = pair.split('=') as [string, string | undefined];
-        const it = id !== undefined ? item(id) : undefined;
-        if (it && it.slot === s && prof.owned.includes(it.id)) want.set(s, it.id);
-      }
-      for (const s of SLOTS) {
-        const id = want.get(s);
-        prof.equipped[s] = id;
-        p.SetAttribute(slotAttr(s), id);
-      }
-    } else return;
+      const old = readOutfit(prof.outfits[index - 1], index - 1);
+      const hero = picked(p);
+      prof.outfits[index - 1] = packOutfit({ look: lookFor(prof, hero), name: old?.name ?? (index - 1) % OUTFIT_NAMES.size(), hero });
+    } else {
+      const saved = readOutfit(prof.outfits[index - 1], index - 1);
+      if (!saved) return;
+      if (action === 'wear') {
+        for (const s of SLOTS) {
+          const id = saved.look[s];
+          if (id !== undefined && !prof.owned.includes(id)) saved.look[s] = undefined;
+        }
+        setLook(prof, picked(p), saved.look);
+        showLook(p, prof);
+      } else if (action === 'name') prof.outfits[index - 1] = packOutfit({ look: saved.look, name: (saved.name + 1) % OUTFIT_NAMES.size(), hero: saved.hero });
+      else if (action === 'clear') prof.outfits[index - 1] = '';
+      else return;
+    }
     touch(p);
     push(p);
   });
@@ -389,25 +468,28 @@ export function startProfiles(): void {
     push(p);
   });
 
-  remote('OpenSack').OnServerEvent.Connect((p) => {
+  // One sack, or all of them at once (AAA audit 9.15).
+  remote('OpenSack').OnServerEvent.Connect((p, all) => {
     const prof = profiles.get(p);
     if (!prof || prof.sacks <= 0 || !allow(p, 'OpenSack', 1, 2)) return;
     // In Studio everything is owned, so pretend only starters are, to show a real draw.
-    const owned = new Set(studio ? ITEMS.filter((i) => i.starter).map((i) => i.id) : prof.owned);
-    const got = rollSack(rng, owned);
-    if (!got) {
-      // Everything found: the sack turns into XP rather than doing nothing (UX audit P5).
+    const owned = new Set(studio && Workspace.GetAttribute('DevFullBarn') !== true ? ITEMS.filter((i) => i.starter).map((i) => i.id) : prof.owned);
+    const ids: string[] = [];
+    let xp = 0;
+    for (let n = all === true ? math.min(prof.sacks, SACKS_AT_ONCE) : 1; n > 0; n--) {
       prof.sacks--;
-      touch(p);
-      reward.FireClient(p, 'sackXp', SACK_XP);
-      addXp(p, prof, SACK_XP);
-      push(p);
-      return;
+      const got = rollSack(rng, owned);
+      if (got) {
+        owned.add(got.id);
+        ids.push(got.id);
+      }
+      // Everything found: the sack turns into XP rather than doing nothing (UX audit P5).
+      else xp += SACK_XP;
     }
-    prof.sacks--;
-    if (!prof.owned.includes(got.id)) prof.owned.push(got.id);
+    give(p, prof, ids);
+    unboxed.FireClient(p, ids, xp, all === true);
+    if (xp > 0) addXp(p, prof, xp);
     touch(p);
-    unboxed.FireClient(p, got.id);
     push(p);
   });
 
@@ -466,6 +548,18 @@ export function startProfiles(): void {
   Players.PlayerAdded.Connect(watchPlayer);
   for (const p of Players.GetPlayers()) watchPlayer(p);
 
+  // In Studio: DevXp on Workspace gives everyone that much XP, DevSacks that many feed sacks.
+  if (studio)
+    Workspace.AttributeChanged.Connect((name) => {
+      const n = Workspace.GetAttribute(name);
+      if ((name !== 'DevXp' && name !== 'DevSacks') || !typeIs(n, 'number')) return;
+      for (const [p, prof] of profiles) {
+        if (name === 'DevXp') addXp(p, prof, n);
+        else prof.sacks += n;
+        push(p);
+      }
+    });
+
   // The end of a round: XP for everyone who played, and the round's challenge counts.
   let liveSince = os.clock();
   /**
@@ -512,6 +606,7 @@ export function startProfiles(): void {
   onLeaveMatch(paidEarly);
   state.GetAttributeChangedSignal('phase').Connect(() => {
     const phase = state.GetAttribute('phase');
+    if (phase === 'countdown') for (const p of Players.GetPlayers()) if (p.GetAttribute('InLobby') !== true) shuffleLook(p);
     if (phase === 'live') {
       liveSince = os.clock();
       praised.clear();
@@ -548,6 +643,20 @@ export function startProfiles(): void {
       prof.stats.assists += (p.GetAttribute('Assists') as number | undefined) ?? 0;
       const animal = p.GetAttribute('Animal');
       if (typeIs(animal, 'string')) prof.stats.animals[animal] = (prof.stats.animals[animal] ?? 0) + 1;
+      if (!custom.match) {
+        // Aim, the best match, and the last few (AAA audit 9.21).
+        const shots = (p.GetAttribute('Shots') as number | undefined) ?? 0;
+        const hits = (p.GetAttribute('ShotsHit') as number | undefined) ?? 0;
+        prof.stats.shots += shots;
+        prof.stats.hits += math.min(hits, shots);
+        prof.stats.best = math.max(prof.stats.best, knockouts);
+        prof.recent.insert(0, packMatch({
+          mode: tostring(state.GetAttribute('mode') ?? ''), hero: known(played) ?? picked(p), won, knockouts,
+          assists: (p.GetAttribute('Assists') as number | undefined) ?? 0,
+          accuracy: shots >= 10 ? math.floor((math.min(hits, shots) / shots) * 100 + 0.5) : undefined,
+        }));
+        while (prof.recent.size() > RECENT_KEPT) prof.recent.remove(prof.recent.size() - 1);
+      }
       addXp(p, prof, xp.total);
       // Where this match leaves them, for the end screen's "N XP to level L" (UX audit E8).
       const after = levelOf(prof.xp);

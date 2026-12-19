@@ -9,6 +9,9 @@ import { blast, releaseShot, shotPart, tracer } from './arsenalfx';
 import { AnimalRig, Move } from 'shared/rig';
 import { Wear } from './cosmetics/wear';
 import { HeldProp } from './held';
+import { TrailFx, knockoutFx } from './cosmetics/fx';
+import { heroShows } from './looks';
+import type { Slot } from 'shared/cosmetics';
 import { PracticeRange } from './range';
 import { EyeLids } from './eyes';
 import { isAIId } from 'shared/roster';
@@ -48,6 +51,17 @@ const POKE_EVERY = 1.6;
 /** Seconds the hero stays turned the way you left them. */
 const TURN_KEPT = 4;
 
+/** What the window closes in on (AAA audit 9.3): how far up the hero, how much of their height, and how they turn. */
+export type StageFocus = 'body' | 'head' | 'back' | 'hands';
+const FOCUS: Record<StageFocus, { up: number; span: number; face: number; sway: number }> = {
+  body: { up: 0.5, span: 0.72, face: 0, sway: 0.6 },
+  head: { up: 0.76, span: 0.42, face: 0, sway: 0.5 },
+  back: { up: 0.56, span: 0.5, face: math.pi * 0.86, sway: 0.35 },
+  hands: { up: 0.5, span: 0.46, face: -0.5, sway: 0.25 },
+};
+/** In the Locker's window, seconds before the hero turns back and the zoom lets go. */
+const WINDOW_KEPT = 5;
+
 /** A friend on the stage, in their own outfit. */
 interface Mate {
   who: Player;
@@ -77,6 +91,8 @@ interface Actor {
   held?: HeldProp;
   /** Violet's faces (her moves change them). */
   eyes?: EyeLids;
+  /** The trails being tried on (AAA audit 9.1). */
+  trail?: TrailFx;
 }
 
 function part(props: Partial<WritableInstanceProperties<Part>>, parent: Instance): Part {
@@ -212,11 +228,15 @@ export class PickerStage {
    */
   framing: 'picker' | 'lobby' | 'window' = 'picker';
   window?: GuiObject;
-  /** In the window: 'head' zooms in on the face, for trying on hats and faces (UI audit C37). */
-  windowFocus: 'head' | 'body' = 'body';
+  /** In the window: what it closes in on, for what is being chosen (UI audit C37, AAA audit 9.3). */
+  windowFocus: StageFocus = 'body';
+  /** The player's own zoom in the window, 1 to 2.2 (9.2). */
+  private near = 1;
+  private nearNow = 1;
+  private readonly frameNow = { up: 0.5, span: 0.8, face: 0, sway: 0.6 };
+  private poseOff = 0;
   /** A move to show for a moment (the Locker's FLY and SLIDE, UX audit P18). */
   pose?: { move: Move; until: number };
-  private zoom = 0;
   private frameX = 0.12;
   /** In the lobby the hero plays a little emote now and then (launch phase 7, item 137). */
   private idleAt = 0;
@@ -496,6 +516,27 @@ export class PickerStage {
   turnBy(by: number): void {
     this.turned += by;
     this.turnedAt = os.clock();
+  }
+
+  /** Closer or further in the window; lets go with the turn. */
+  zoomBy(by: number): void {
+    this.near = math.clamp(this.near * (1 + by), 1, 2.2);
+    this.turnedAt = os.clock();
+  }
+
+  /** Something new is being tried on: show it now, and show what it does. */
+  tryOn(slot?: Slot, id?: string): void {
+    const a = this.actors.find((x) => x.id === this.hero);
+    if (!a) return;
+    a.wear?.refresh();
+    if (slot === undefined || id === undefined) return;
+    if (slot === 'jetTrail') this.pose = { move: Move.Jet, until: os.clock() + 3.5 };
+    else if (slot === 'slideTrail') this.pose = { move: Move.Slide, until: os.clock() + 3.5 };
+    else if (slot === 'emote') a.rig.emote(id);
+    else if (slot === 'pose') {
+      a.rig.victoryPose(id);
+      this.poseOff = os.clock() + 4;
+    } else if (slot === 'knockout') knockoutFx(id, a.base.Position.add(new Vector3(0, -a.height * 0.2, a.height * 0.5)));
   }
 
   /** Is this spot on the screen on the hero? */
@@ -855,7 +896,7 @@ export class PickerStage {
     if (this.actors.size() === 0) this.load();
     const a = this.actors.find((x) => x.id === this.hero);
     if (this.range.active && a) {
-      if (!a.held) a.held = new HeldProp(a.body, a.rig, Players.LocalPlayer);
+      if (!a.held) a.held = new HeldProp(a.body, a.rig, Players.LocalPlayer, () => heroShows(a.id, 'weaponSkin'));
       this.range.step(dt, { body: a.body, mesh: a.mesh, rig: a.rig, held: a.held, height: a.height });
       a.wear?.step(dt);
       return;
@@ -880,11 +921,18 @@ export class PickerStage {
       const cx = (win.AbsolutePosition.X + win.AbsoluteSize.X / 2) / view.X;
       const cy = (win.AbsolutePosition.Y + inset + win.AbsoluteSize.Y * 0.52) / view.Y;
       const share = win.AbsoluteSize.Y / view.Y;
-      this.zoom += ((this.windowFocus === 'head' ? 1 : 0) - this.zoom) * math.min(1, dt * 5);
-      const z = this.zoom;
-      const centre = ORIGIN.add(new Vector3(0, 0.8 + h * (0.5 + 0.22 * z), 0));
+      const to = FOCUS[this.windowFocus];
+      const now = this.frameNow;
+      const ease = math.min(1, dt * 5);
+      now.up += (to.up - now.up) * ease;
+      now.span += (to.span - now.span) * ease;
+      now.face += (to.face - now.face) * ease;
+      now.sway += (to.sway - now.sway) * ease;
+      if (os.clock() - this.turnedAt > WINDOW_KEPT) this.near = 1;
+      this.nearNow += (this.near - this.nearNow) * math.min(1, dt * 8);
+      const centre = ORIGIN.add(new Vector3(0, 0.8 + h * now.up, 0));
       const dist = CAMERA_MAX_Z;
-      const tanHalf = (h * (0.8 - 0.3 * z)) / dist / share;
+      const tanHalf = (h * now.span) / this.nearNow / dist / share;
       const aspect = view.X / view.Y;
       const camAt = centre.add(new Vector3(-(cx - 0.5) * 2 * dist * tanHalf * aspect, (cy - 0.5) * 2 * dist * tanHalf, dist));
       cam.CFrame = new CFrame(camAt);
@@ -926,7 +974,11 @@ export class PickerStage {
       this.idleAt = os.clock() + 7 + math.random() * 6;
     }
     // The hero wears what you have on, so the Locker's try-on and the lobby show your look.
-    if (!a.wear) a.wear = Wear.forPlayer(a.mesh as MeshPart, a.id, Players.LocalPlayer);
+    if (!a.wear) a.wear = new Wear(a.mesh as MeshPart, a.id, (slot) => heroShows(a.id, slot));
+    if (this.poseOff > 0 && (os.clock() > this.poseOff || !win)) {
+      this.poseOff = 0;
+      a.rig.victoryPose(undefined);
+    }
     const posed = this.pose && os.clock() < this.pose.until ? this.pose.move : act.move;
     a.rig.step({
       dt,
@@ -941,13 +993,14 @@ export class PickerStage {
     // Turned so it faces the camera (+Z) at spin 0, swinging gently either side.
     // Left as the player turned them for a moment, then round to the front again.
     const since = os.clock() - this.turnedAt;
-    if (since > TURN_KEPT) {
+    const kept = win ? WINDOW_KEPT : TURN_KEPT;
+    if (since > kept) {
       this.turned = this.turned % (math.pi * 2);
       if (this.turned > math.pi) this.turned -= math.pi * 2;
       this.turned *= math.max(0, 1 - dt * 2.5);
     }
-    const sway = math.clamp((since - TURN_KEPT) / 2, 0, 1);
-    const face = act.face ?? this.turned + math.sin(a.spin) * 0.6 * sway * (1 - this.lock);
+    const sway = math.clamp((since - kept) / 2, 0, 1);
+    const face = act.face ?? this.turned + (win ? this.frameNow.face : 0) + math.sin(a.spin) * (win ? this.frameNow.sway : 0.6) * sway * (1 - this.lock);
     a.mesh.CFrame = a.base.add(new Vector3(0, lift, 0)).add(act.off).mul(CFrame.Angles(0, face + math.pi, 0)).mul(a.rig.body);
     a.wear.step(dt);
     if (a.id === 'Violet') {
@@ -962,9 +1015,11 @@ export class PickerStage {
     }
     // The hero holds the first weapon of your loadout, so the stage shows what you'll carry
     // (it stood empty-handed beside the loadout, playtest #4). Not while trying on hats.
-    if (!a.held) a.held = new HeldProp(a.body, a.rig, Players.LocalPlayer);
-    a.held.set(this.windowFocus === 'head' ? undefined : this.firstWeapon());
+    if (!a.held) a.held = new HeldProp(a.body, a.rig, Players.LocalPlayer, () => heroShows(a.id, 'weaponSkin'));
+    a.held.set(win && (this.windowFocus === 'head' || this.windowFocus === 'back') ? undefined : this.firstWeapon());
     a.held.step(a.mesh.CFrame);
+    if (win && !a.trail) a.trail = new TrailFx(a.mesh, Players.LocalPlayer, a.height / 2, (slot) => heroShows(a.id, slot));
+    a.trail?.step(dt, win !== undefined && posed === Move.Jet, win !== undefined && posed === Move.Slide, true);
   }
 }
 

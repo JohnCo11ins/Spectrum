@@ -1,8 +1,10 @@
 import { Players, RunService } from '@rbxts/services';
 import { PREMIUM_ROAD, RARITY_NAMES, RARITY_RGB, SEASON, SEASON_ENDS, SEASON_NAME, SEASON_TIERS, item, tierAt, type Item, type ProfileView } from 'shared/cosmetics';
 import { itemIcon } from '../cosmetics/icons';
-import { C, DISPLAY, body, calmUi, corner, make, stroke, title, tween } from './style';
+import { BONUS_EVERY, ROAD_LEVELS, nextBonus } from 'shared/wardrobe';
+import { C, DISPLAY, TYPE, body, button, calmUi, corner, make, stroke, title, tween } from './style';
 import { drawIcon } from './draw';
+import { tooltip } from './kit';
 import { PASSES } from 'shared/store';
 
 /**
@@ -182,7 +184,7 @@ function pumpkin(parent: Instance, x: number, y: number, s: number, z: number): 
   box(parent, x, y - 11 * s, 4 * s, 7 * s, rgb(90, 120, 50), { AnchorPoint: new Vector2(0.5, 1), Rotation: 12, ZIndex: z });
 }
 
-function sackIcon(parent: Instance, size: number, z: number, n: number): void {
+export function sackIcon(parent: Instance, size: number, z: number, n: number): void {
   const s = size / 100;
   const holder = box(parent, size / 2, size / 2, size, size, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: z });
   for (let i = 0; i < 7; i++) box(holder, 50 * s + (i - 3) * 5 * s, 22 * s, 3 * s, 18 * s, rgb(246, 212, 120), { AnchorPoint: new Vector2(0.5, 1), Rotation: (i - 3) * 12, ZIndex: z });
@@ -311,9 +313,19 @@ interface Live {
   shimmer: UIGradient[];
   pulse?: { glow: Frame; arrow: Frame; card: Frame; base: number; height: number };
   rays?: Frame;
+  /** Cards waiting to be opened: they bob until they are (AAA audit 9.11). */
+  ready: { card: GuiObject; base: number; p: number }[];
 }
 
-function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean, live: Live): void {
+/** What pressing things on the road does, set by the Locker. */
+export interface RoadActions {
+  /** Look at a step's reward on your hero (AAA audit 9.9). */
+  look: (tier: number) => void;
+  /** Open a waiting reward: its step, or every one. */
+  claim: (tier: number | 'all') => void;
+}
+
+function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean, live: Live, waiting: boolean, act: RoadActions): void {
   const r = SEASON[tier - 1];
   const x = nodeX(tier);
   const y = roadY(x);
@@ -321,8 +333,9 @@ function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean
   const sack = r.sacks !== undefined && !grand;
   const it = r.item !== undefined ? item(r.item) : undefined;
   const cw = grand ? 150 : 120;
-  const ch = grand ? 190 : 156;
-  const lift = grand ? 70 : 56 + (tier % 2) * 18; // alternate heights so the row has rhythm
+  // Room for a name on two lines (AAA audit 9.10).
+  const ch = grand ? 202 : 170;
+  const lift = grand ? 62 : 50 + (tier % 2) * 18; // alternate heights so the row has rhythm
   const bottom = y - lift;
   const col = grand ? rgb(255, 200, 60) : sack ? rgb(214, 170, 80) : it ? rarityCol(it) : C.hay;
 
@@ -356,39 +369,50 @@ function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean
     live.shimmer.push(g);
   }
   // Inner panel in the rarity's colours.
-  const inner = box(card, cw / 2, 8, cw - 16, ch - 44, col, { AnchorPoint: new Vector2(0.5, 0), ZIndex: 8, ClipsDescendants: true });
+  const inner = box(card, cw / 2, 8, cw - 16, ch - 58, col, { AnchorPoint: new Vector2(0.5, 0), ZIndex: 8, ClipsDescendants: true });
   corner(inner, 9);
   make('UIGradient', {
     Color: new ColorSequence([new ColorSequenceKeypoint(0, col.Lerp(WHITE, 0.55)), new ColorSequenceKeypoint(0.6, col), new ColorSequenceKeypoint(1, col.Lerp(BLACK, 0.35))]),
     Rotation: 90,
   }, inner);
-  glowAt(inner, (cw - 16) / 2, (ch - 44) / 2 + 4, cw * 1.1, WHITE, 0.35, 8);
+  glowAt(inner, (cw - 16) / 2, (ch - 58) / 2 + 4, cw * 1.1, WHITE, 0.35, 8);
   // Rarity strip at the top.
   const label = grand ? 'GRAND PRIZE' : sack ? 'FEED SACK' : it ? RARITY_NAMES[it.rarity].upper() : '';
   const strip = box(inner, 0, 0, cw - 16, 18, col.Lerp(BLACK, 0.45), { BackgroundTransparency: 0.25, ZIndex: 9 });
   body(strip, { Text: label, Size: new UDim2(1, -8, 1, -4), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: C.cream });
   // The picture.
   const ps = grand ? 104 : 84;
-  const pic = box(inner, (cw - 16) / 2, 20 + (ch - 64 - ps) / 2, ps, ps, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), ZIndex: 10 });
+  const pic = box(inner, (cw - 16) / 2, 20 + (ch - 78 - ps) / 2, ps, ps, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), ZIndex: 10 });
   if (it && !sack) itemIcon(pic, it, ps);
   if (sack) sackIcon(pic, ps, 10, r.sacks ?? 1);
   if (grand) {
-    const extra = box(inner, cw - 30, ch - 66, 36, 36, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 12 });
+    const extra = box(inner, cw - 30, ch - 80, 36, 36, WHITE, { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 12 });
     sackIcon(extra, 36, 12, 3);
   }
   for (const d of pic.GetDescendants()) if (d.IsA('GuiObject')) d.ZIndex = math.max(d.ZIndex, 10);
   // Name plank.
-  const plank = box(card, cw / 2, ch - 8, cw - 12, 28, C.cream, { AnchorPoint: new Vector2(0.5, 1), ZIndex: 9 });
+  const plank = box(card, cw / 2, ch - 7, cw - 12, 42, C.cream, { AnchorPoint: new Vector2(0.5, 1), ZIndex: 9 });
   corner(plank, 6);
   vgrad(plank, C.cream, C.creamDark);
   stroke(plank, rgb(96, 62, 38), 2);
   const name = grand ? 'Golden Crown' : sack ? (r.sacks! > 1 ? `${r.sacks} Feed Sacks` : 'Feed Sack') : it ? it.name : '';
-  // Every name one size, cut short with "..." if long (UI audit C47).
-  body(plank, { Text: name, Size: new UDim2(1, -8, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: C.dark, TextScaled: false, TextSize: 16, TextTruncate: Enum.TextTruncate.AtEnd });
+  // Every name one size, over two lines when it's long (AAA audit 9.10).
+  body(plank, { Text: name, Size: new UDim2(1, -8, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: C.dark, TextScaled: false, TextSize: 16, TextWrapped: true, LineHeight: 0.92 });
   // Nails.
   for (const nx of [10, cw - 10]) blob(card, nx, 10, 6, 6, rgb(200, 190, 170), 9);
 
-  if (got) {
+  // The whole card is a button: open it if it's waiting, otherwise see it on your hero.
+  const press = make('TextButton', { Text: '', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 16 }, card);
+  press.Activated.Connect(() => (waiting ? act.claim(tier) : act.look(tier)));
+  tooltip(press, () => (waiting ? `Open your ${name}` : it && !sack ? `See ${name} on your hero` : 'What a feed sack can hold'));
+  if (waiting) {
+    const open = box(card, cw / 2, -14, 92, 30, C.reward, { AnchorPoint: new Vector2(0.5, 0), ZIndex: 14 });
+    corner(open, 15);
+    stroke(open, C.cream, 2);
+    title(open, { Text: 'OPEN!', Size: new UDim2(1, -10, 1, -6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 15, TextColor3: C.dark, TextStrokeTransparency: 1 });
+    glowAt(layer, x, bottom - ch / 2, 280, C.reward.Lerp(WHITE, 0.3), 0.35, 6);
+    live.ready.push({ card, base: bottom, p: tier });
+  } else if (got) {
     const tick = blob(card, cw - 6, 4, 32, 32, C.reward, 13);
     stroke(tick, C.cream, 3);
     drawIcon(tick, 'check', 22, C.light).ZIndex = 14;
@@ -414,7 +438,7 @@ function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean
 
 // ---------------------------------------------------------------- the road
 
-export function seasonRoad(parent: Frame, v: ProfileView): void {
+export function seasonRoad(parent: Frame, v: ProfileView, act: RoadActions): void {
   const dev = RunService.IsStudio() ? Players.LocalPlayer.GetAttribute('DevTier') : undefined;
   const tier = typeIs(dev, 'number') ? dev : tierAt(v.level);
   title(parent, { Text: SEASON_NAME.upper(), TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
@@ -427,13 +451,15 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
   });
   // How far the next step is, in matches (UX audit P12): about 300 XP a match.
   const toGo = math.max(1, math.ceil((v.need - v.into) / 300));
-  body(parent, { Text: `Every level moves your tractor one step. Next step in about ${toGo} match${toGo === 1 ? '' : 'es'}.`, TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 20), Position: UDim2.fromOffset(4, 34), TextColor3: C.cream });
+  const after = math.max(0, v.level - ROAD_LEVELS);
+  const waiting = v.profile.waiting;
+  body(parent, { Text: v.level >= ROAD_LEVELS ? `You finished the road! A bonus feed sack every ${BONUS_EVERY} levels: the next at level ${nextBonus(v.level)}.` : `Every level moves your tractor one step. Next step in about ${toGo} match${toGo === 1 ? '' : 'es'}. Press a reward to see it on your hero.`, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: TYPE.body, Size: UDim2.fromOffset(740, 20), Position: UDim2.fromOffset(4, 36), TextColor3: C.cream });
   // Progress along the season, top right.
-  title(parent, { Text: `STEP ${tier} / ${SEASON_TIERS}`, TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(200, 26), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -4, 0, 2), TextColor3: C.hay });
+  title(parent, { Text: after > 0 ? `BONUS LEVEL ${after}` : `STEP ${tier} / ${SEASON_TIERS}`, TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(200, 26), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -4, 0, 2), TextColor3: C.hay });
   const bar = box(parent, 0, 36, 320, 16, C.woodDark, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -4, 0, 38) });
   corner(bar, 8);
   stroke(bar, C.dark, 2);
-  const fill = box(bar, 0, 0, 0, 16, C.hay, { Size: UDim2.fromScale(math.max(tier / SEASON_TIERS, 0.02), 1) });
+  const fill = box(bar, 0, 0, 0, 16, C.hay, { Size: UDim2.fromScale(after > 0 ? math.max((after % BONUS_EVERY) / BONUS_EVERY, 0.02) : math.max(tier / SEASON_TIERS, 0.02), 1) });
   corner(fill, 8);
   vgrad(fill, rgb(255, 236, 140), C.hayDark);
   for (let i = 1; i < 8; i++) box(bar, 0, 0, 2, 16, C.dark, { Position: new UDim2(i / 8, -1, 0, 0), BackgroundTransparency: 0.6 });
@@ -574,7 +600,7 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
   for (let x = 205; x < W; x += 300) pumpkin(scroll, x, roadY(x) + 46, 1, 7);
 
   // Stone markers on the road and the reward cards.
-  const live: Live = { shimmer: [] };
+  const live: Live = { shimmer: [], ready: [] };
   for (let t = 1; t <= SEASON_TIERS; t++) {
     const x = nodeX(t);
     const got = t <= tier;
@@ -585,7 +611,7 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
     vgrad(stone, got ? rgb(255, 236, 150) : rgb(206, 198, 190), got ? rgb(220, 150, 30) : rgb(120, 112, 106));
     stroke(stone, got ? rgb(150, 90, 20) : rgb(80, 74, 70), 3);
     title(stone, { Text: `${t}`, Size: UDim2.fromScale(0.7, 0.6), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 8, TextColor3: got ? C.dark : C.cream, TextStrokeTransparency: got ? 1 : 0.4 });
-    rewardCard(scroll, t, got, t === tier + 1, live);
+    rewardCard(scroll, t, got, t === tier + 1, live, waiting.includes(`t${t}`), act);
   }
   // The start gate and the finish barn arch.
   for (const [gx, txt] of [[GATE_X, 'START'], [nodeX(SEASON_TIERS) + 170, 'FINISH']] as const) {
@@ -658,6 +684,12 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
   };
   arrow(-1);
   arrow(1);
+  // Open everything that's waiting at once (AAA audit 9.11).
+  if (waiting.size() > 0) {
+    const all = button(parent, { Text: waiting.size() > 1 ? `CLAIM ALL ${waiting.size()}` : 'OPEN REWARD', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 78), Size: UDim2.fromOffset(230, 46), ZIndex: 42 }, C.reward);
+    tooltip(all, 'They are already yours and safe. This opens them all.');
+    all.Activated.Connect(() => act.claim('all'));
+  }
   // Dragging the bar yourself takes over from the arrows.
   scroll.InputBegan.Connect((io) => {
     if (io.UserInputType !== Enum.UserInputType.MouseButton1 && io.UserInputType !== Enum.UserInputType.Touch) return;
@@ -734,6 +766,7 @@ export function seasonRoad(parent: Frame, v: ProfileView): void {
     for (const m of mills) m.Rotation = (m.Rotation + dt * 40) % 360;
 
     // Rewards.
+    for (const r of live.ready) r.card.Position = UDim2.fromOffset(r.card.Position.X.Offset, r.base - (math.sin(t * 3 + r.p) * 0.5 + 0.5) * 8);
     for (const g of live.shimmer) g.Rotation = (g.Rotation + dt * 120) % 360;
     if (live.rays) live.rays.Rotation = (live.rays.Rotation + dt * 10) % 360;
     if (live.pulse) {

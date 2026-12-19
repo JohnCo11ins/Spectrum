@@ -17,7 +17,8 @@ import { metres } from 'shared/hud';
 import { latestProfile, markTip, onboard } from '../onboarding';
 import { changeSettings, playerSettings } from '../settings';
 import { PICKABLE } from 'shared/playlists';
-import { PRAISE_XP, SEASON, item, resetTimes, tierAt } from 'shared/cosmetics';
+import { PRAISE_XP, item, resetTimes } from 'shared/cosmetics';
+import { gainAt } from 'shared/wardrobe';
 import { ACCURACY_SHOTS, pickAwards, type AwardId, type AwardRow } from 'shared/awards';
 import { xpSteps } from 'shared/xpbar';
 import { outcome, ranked } from '../ranking';
@@ -368,7 +369,8 @@ export class EndScreen {
     this.canvas = canvas;
     this.root = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Visible: false }, canvas);
     remote('Reward').OnClientEvent.Connect((kind: unknown, parts: unknown, b: unknown, c: unknown, d: unknown) => {
-      if ((kind === 'level' || kind === 'tier') && typeIs(c, 'number')) this.sacksWon += c;
+      if (kind === 'tier' && typeIs(c, 'number')) this.sacksWon += c;
+      if (kind === 'bonus' && typeIs(parts, 'number')) this.sacksWon += parts;
       if (kind !== 'round' || !typeIs(parts, 'table')) return;
       let total = 0;
       for (const [, n] of parts as [string, number][]) total += n;
@@ -489,8 +491,8 @@ export class EndScreen {
             play('countTick', { pitch: 1.5, vol: 0.5 });
             task.wait(secs);
             if (!s.up || !box.Parent) continue;
-            const got = SEASON[tierAt(s.level + 1) - 1];
-            const gift = got?.item !== undefined ? (item(got.item)?.name ?? '') : got?.sacks !== undefined ? `${got.sacks} feed sack${got.sacks === 1 ? '' : 's'}` : '';
+            const got = gainAt(s.level + 1);
+            const gift = got.item !== undefined ? (item(got.item)?.name ?? '') : got.sacks !== undefined ? `${got.sacks} feed sack${got.sacks === 1 ? '' : 's'}` : '';
             head.Text = `LEVEL ${s.level + 1}!${gift !== '' ? `  +${gift}` : ''}`;
             head.TextColor3 = C.reward;
             popIn(plateFrame);

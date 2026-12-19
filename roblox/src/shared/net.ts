@@ -77,6 +77,8 @@ export const REMOTES = [
   'OpenSack',
   'Reroll',
   'Outfit',
+  'Wardrobe',
+  'ClaimRoad',
   'Pair',
   'FriendJump',
   'SpawnPick',

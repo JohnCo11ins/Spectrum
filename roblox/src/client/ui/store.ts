@@ -1,7 +1,11 @@
-import { MarketplaceService, Players } from '@rbxts/services';
-import { PREMIUM_ROAD, RARITY_RGB, item, type ProfileView } from 'shared/cosmetics';
+import { MarketplaceService, Players, RunService, Workspace } from '@rbxts/services';
+import { PREMIUM_ROAD, item, type ProfileView, type Rarity } from 'shared/cosmetics';
 import { PACKS, PASSES } from 'shared/store';
-import { C, TYPE, body, button, corner, make, stroke, title, plate } from './style';
+import { C, TYPE, body, button, corner, make, plate, setSelected, stroke, title } from './style';
+import { drawIcon } from './draw';
+import { rarityColor } from './itemcard';
+import type { Showroom } from './showroom';
+import { play } from '../sound';
 import { scrollArea, toast, tooltip } from './kit';
 import { itemIcon } from '../cosmetics/icons';
 
@@ -58,57 +62,91 @@ function buyButton(parent: Instance, id: number, kind: Enum.InfoType, owned: boo
   });
 }
 
-export function storeTab(parent: Frame, v: ProfileView): void {
-  title(parent, { Text: 'FARM STORE', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
+/**
+ * Big cards, each with large pictures, exactly what's inside in words, the price, and a button to
+ * see it all on your hero first (AAA audit 9.20). `room` is the window your hero stands in.
+ */
+export function storeTab(parent: Frame, v: ProfileView, room: Showroom): void {
+  const x0 = room.w + 16;
+  const all = RunService.IsStudio() && Workspace.GetAttribute('DevStore') === true;
+  title(parent, { Text: 'FARM STORE', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(400, 30), Position: UDim2.fromOffset(x0, 0), TextColor3: C.hay });
+  // The packs' shared promise said once, under your hero (UI audit C56).
   body(parent, {
-    // The packs' shared promise said once here, not on every row (UI audit C56).
-    Text: 'Looks only: nothing here makes you stronger. Packs hold exactly the items shown, never a random draw, and skip ones you have. Feed sacks are never sold.',
-    TextXAlignment: Enum.TextXAlignment.Left, TextWrapped: true, Size: UDim2.fromOffset(1060, 40), Position: UDim2.fromOffset(4, 32), TextColor3: C.cream,
+    Text: 'Looks only: nothing here makes you stronger. A pack holds exactly what it lists, never a random draw. Feed sacks are never sold.',
+    TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextWrapped: true, TextScaled: false, TextSize: TYPE.small,
+    Size: UDim2.fromOffset(room.w, 80), Position: UDim2.fromOffset(2, room.h + 10), TextColor3: C.cream,
   });
+  room.caption({ name: 'YOUR LOOK', line: 'Press TRY ON to see a pack on your hero.' });
   const list = make('ScrollingFrame', {
-    BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 80), Size: new UDim2(1, 0, 1, -80),
+    BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(x0, 38), Size: new UDim2(1, -x0, 1, -38),
     CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y,
   }, parent);
-  // A fade at the foot says there's more below (UI audit B20).
   scrollArea(list, undefined, true);
-  make('UIListLayout', { Padding: new UDim(0, 10), SortOrder: Enum.SortOrder.LayoutOrder }, list);
+  make('UIPadding', { PaddingTop: new UDim(0, 4), PaddingLeft: new UDim(0, 4), PaddingBottom: new UDim(0, 8) }, list);
+  make('UIGridLayout', { CellSize: UDim2.fromOffset(364, 282), CellPadding: UDim2.fromOffset(14, 14), SortOrder: Enum.SortOrder.LayoutOrder }, list);
+  const have = new Set(v.profile.owned);
   let order = 0;
-  const ownedSet = new Set(v.profile.owned);
-  // A row: the name, one line on it, and what's inside as small pictures you can hover for names (UI audit C54).
-  const card = (name: string, blurb: string, ids: string[], note?: string) => {
-    const t = plate(list, { Size: new UDim2(1, -20, 0, ids.size() > 0 ? 124 : 84), LayoutOrder: order++ }, C.hayDark);
-    title(t, { Text: name, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay, TextStrokeTransparency: 1, Size: new UDim2(1, -230, 0, 28), Position: UDim2.fromOffset(28, 6) });
-    body(t, { Text: blurb, TextWrapped: true, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.cream, Size: new UDim2(1, -230, 0, 22), Position: UDim2.fromOffset(28, 36), TextSize: TYPE.small });
-    if (note !== undefined) body(t, { Text: note, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted, TextSize: TYPE.small, Size: new UDim2(1, -230, 0, 18), Position: UDim2.fromOffset(28, 58) });
-    ids.forEach((id, i) => {
-      const it = item(id);
+  const tryButtons: TextButton[] = [];
+  const card = (name: string, blurb: string, ids: string[], contents: string, id: number, kind: Enum.InfoType, owned: boolean) => {
+    const t = plate(list, { LayoutOrder: order++ }, undefined);
+    // Pictures on a band in the colour of the best thing inside.
+    let top = 0;
+    for (const i of ids) top = math.max(top, item(i)?.rarity ?? 0);
+    const tone = ids.size() > 0 ? rarityColor(top as Rarity) : C.hay;
+    const band = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Position: UDim2.fromOffset(8, 8), Size: new UDim2(1, -16, 0, 112), ZIndex: 2 }, t);
+    corner(band, 10);
+    make('UIGradient', { Color: new ColorSequence(tone.Lerp(new Color3(1, 1, 1), 0.35), tone.Lerp(new Color3(0, 0, 0), 0.4)), Rotation: 90 }, band);
+    const rows = ids.size() > 5 ? 2 : 1;
+    const per = math.ceil(ids.size() / rows);
+    const size = rows === 2 ? 48 : math.min(84, math.floor((332 - (per - 1) * 6) / math.max(1, per)));
+    const wide = per * size + (per - 1) * 6;
+    ids.forEach((iid, i) => {
+      const it = item(iid);
       if (!it) return;
-      const tone = Color3.fromRGB(RARITY_RGB[it.rarity][0], RARITY_RGB[it.rarity][1], RARITY_RGB[it.rarity][2]);
-      const pic = make('Frame', { BackgroundColor3: tone.Lerp(C.pill, 0.55), BorderSizePixel: 0, Size: UDim2.fromOffset(52, 52), Position: UDim2.fromOffset(28 + i * 60, 64) }, t);
-      corner(pic, 8);
-      stroke(pic, tone, 2);
-      itemIcon(pic, it, 52);
-      if (ownedSet.has(id)) {
-        const dim = make('Frame', { BackgroundColor3: new Color3(0, 0, 0), BackgroundTransparency: 0.55, Size: UDim2.fromScale(1, 1), ZIndex: pic.ZIndex + 4 }, pic);
-        corner(dim, 8);
+      const pic = make('Frame', {
+        BackgroundColor3: C.pill, BackgroundTransparency: 0.35, BorderSizePixel: 0, Size: UDim2.fromOffset(size, size), ZIndex: 3,
+        Position: new UDim2(0.5, -wide / 2 + (i % per) * (size + 6), 0.5, (math.floor(i / per) - rows / 2) * (size + 5) + 2),
+      }, band);
+      corner(pic, 10);
+      stroke(pic, rarityColor(it.rarity), 2);
+      itemIcon(pic, it, size);
+      if (have.has(iid)) {
+        const tick = make('Frame', { BackgroundColor3: C.good, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, 3, 1, 3), Size: UDim2.fromOffset(20, 20), ZIndex: 8 }, pic);
+        corner(tick, 10);
+        drawIcon(tick, 'check', 14, C.light, C.good);
       }
-      tooltip(pic, () => (ownedSet.has(id) ? `${it.name} (you have it)` : it.name));
+      tooltip(pic, () => (have.has(iid) ? `${it.name} (you have it)` : it.name));
     });
-    return t;
+    if (ids.size() === 0) drawIcon(band, 'star', 76, C.hay);
+    title(t, { Text: name, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay, TextStrokeTransparency: 1, Size: new UDim2(1, -28, 0, 26), Position: UDim2.fromOffset(14, 126) });
+    body(t, { Text: contents, TextWrapped: true, TextScaled: false, TextSize: TYPE.small, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.light, Size: new UDim2(1, -28, 0, 50), Position: UDim2.fromOffset(14, 154) });
+    body(t, { Text: blurb, TextScaled: false, TextSize: TYPE.small, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted, Size: new UDim2(1, -28, 0, 18), Position: UDim2.fromOffset(14, 206) });
+    buyButton(t, id, kind, owned, new UDim2(1, -12, 1, -50));
+    if (ids.size() === 0) return;
+    const on = button(t, { Text: 'TRY ON', AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 12, 1, -10), Size: UDim2.fromOffset(140, 40), TextSize: 18 }, C.secondary);
+    tryButtons.push(on);
+    let shown = false;
+    on.Activated.Connect(() => {
+      shown = !shown;
+      for (const b of tryButtons) {
+        setSelected(b, b === on && shown);
+        b.Text = b === on && shown ? 'TAKE OFF' : 'TRY ON';
+      }
+      // The last of a long list would hide the first: hats and faces win, then what's listed first.
+      room.tryOn(shown ? ids : []);
+      room.caption(shown ? { name, line: 'You are trying this on. Only you can see it.' } : { name: 'YOUR LOOK', line: 'Press TRY ON to see a pack on your hero.' });
+      play('equip');
+    });
   };
-  for (const pass of PASSES) {
-    if (pass.id === 0) continue;
-    const owned = pass.key === 'seasonPass' ? v.seasonPass : v.vip;
-    const t = pass.key === 'seasonPass'
-      ? card(pass.name.upper(), pass.blurb, PREMIUM_ROAD.map((r) => r.item!))
-      : card(pass.name.upper(), pass.blurb, [], 'A game pass: yours for good.');
-    buyButton(t, pass.id, Enum.InfoType.GamePass, owned, new UDim2(1, -20, 0.5, -20));
-  }
+  const words = (ids: string[]) => `Holds: ${ids.map((i) => item(i)?.name ?? '').join(', ')}.`;
   for (const pack of PACKS) {
-    if (pack.id === 0) continue;
-    const all = pack.items.every((id) => ownedSet.has(id));
-    const have = pack.items.filter((id) => ownedSet.has(id)).size();
-    const t = card(pack.name.upper(), `${pack.items.size()} cosmetics${have > 0 && !all ? `, ${have} of them already yours` : ''}.`, pack.items);
-    buyButton(t, pack.id, Enum.InfoType.Product, all, new UDim2(1, -20, 0.5, -20));
+    if (pack.id === 0 && !all) continue;
+    const got = pack.items.filter((id) => have.has(id)).size();
+    card(pack.name.upper(), got > 0 ? `You already have ${got} of these ${pack.items.size()}.` : 'Yours for good, for every hero.', pack.items, words(pack.items), pack.id, Enum.InfoType.Product, got === pack.items.size());
+  }
+  for (const pass of PASSES) {
+    if (pass.id === 0 && !all) continue;
+    const ids = pass.key === 'seasonPass' ? PREMIUM_ROAD.map((r) => r.item!) : [];
+    card(pass.name.upper(), pass.key === 'seasonPass' ? 'One every fifth step of this season road.' : 'A pass: yours for good.', ids, pass.blurb, pass.id, Enum.InfoType.GamePass, pass.key === 'seasonPass' ? v.seasonPass : v.vip);
   }
 }

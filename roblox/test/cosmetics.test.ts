@@ -147,9 +147,10 @@ describe('challenge swap and outfits (UX phase 7)', () => {
     expect(todaysChallenges(p)).toEqual(challengesFor(p.day));
   });
 
-  it('keeps up to three saved outfits', () => {
-    const p = cleanProfile({ outfits: ['hat=a', 5, 'c', 'd'] });
-    expect(p.outfits).toEqual(['hat=a', '', 'c']);
+  it('keeps up to ten saved outfits', () => {
+    const p = cleanProfile({ outfits: ['hat=a', 5, ...Array.from({ length: 20 }, (_, i) => `o${i}`)] });
+    expect(p.outfits.length).toBe(10);
+    expect(p.outfits.slice(0, 3)).toEqual(['hat=a', '', 'o0']);
   });
 });
 

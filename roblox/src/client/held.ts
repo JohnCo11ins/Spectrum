@@ -29,12 +29,14 @@ export class HeldProp {
     private readonly rig: AnimalRig,
     /** Whose skin to wear; found from the character when not given. */
     private readonly owner?: Player,
+    /** Which skin to show instead of the owner's (trying one on in the Locker). */
+    private readonly skinNow?: () => string | undefined,
   ) {}
 
   /** Tint the model with the owner's chosen skin (their Cos_weaponSkin attribute), if it changed. */
   private applySkin(force = false): void {
     const owner = this.owner ?? playerFromCharacter(this.character);
-    const want = owner?.GetAttribute('Cos_weaponSkin');
+    const want = this.skinNow ? this.skinNow() : owner?.GetAttribute('Cos_weaponSkin');
     const id = typeIs(want, 'string') && WEAPON_SKINS[want as WeaponSkinId] ? want : 'ws_classic';
     if (!this.part || (!force && id === this.skin)) return;
     this.skin = id;

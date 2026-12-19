@@ -260,9 +260,11 @@ export function levelOf(totalXp: number): { level: number; into: number; need: n
 /** XP for finishing a match, win or lose (launch phase 8, item 20). */
 export const FINISH_XP = 75;
 /** Saved outfits a player can keep (UX audit P17). */
-export const OUTFITS = 3;
-/** A feed sack opened once every item is owned turns into this much XP (UX audit P5). */
-export const SACK_XP = 250;
+export const OUTFITS = 10;
+/** A feed sack opened once every item is owned turns into this much XP (UX audit P5, AAA audit 9.17). */
+export const SACK_XP = 500;
+/** The most feed sacks opened in one go (AAA audit 9.15). */
+export const SACKS_AT_ONCE = 30;
 /** XP for each thumbs up from another player on the results screen (AAA audit 8.18). */
 export const PRAISE_XP = 10;
 /** XP for the first win of each day (item 24). */
@@ -515,7 +517,7 @@ export interface Profile {
   /** One swapped daily challenge a day (UX audit P9): the day, and "from>to" challenge ids. */
   rerollDay: number;
   reroll: string;
-  /** Saved looks (UX audit P17): up to three, each "slot=id;slot=id". */
+  /** Saved looks (UX audit P17): up to OUTFITS, each as shared/wardrobe.ts packs them. */
   outfits: string[];
   /** How far you've come with each hero (AAA audit 5.19), by animal id. */
   heroes: Record<string, HeroRecord>;
@@ -523,6 +525,21 @@ export interface Profile {
   spotlightDay: number;
   /** Saved weapon pairs by hero (6.7), each as shared/arsenal.ts packs them. */
   pairs: Record<string, string[]>;
+  /** What each hero wears (AAA audit 9.5), by animal id. `equipped` is the last look put together. */
+  looks: Record<string, Partial<Record<Slot, string>>>;
+  /** Items marked as favourites, and whether to wear a different one each match (9.7, 9.8). */
+  favourites: string[];
+  shuffle: boolean;
+  /** Items got and not looked at yet (9.7). */
+  fresh: string[];
+  /** The Locker's item filter, "owned:2": which items, and which rarity (9.7). */
+  filter: string;
+  /** Season rewards already yours and waiting to be opened (9.11): "t5" on the road, "g5" on the Golden Road. */
+  waiting: string[];
+  /** Bonus feed sacks given for levels past the season road (9.18). */
+  bonusGiven: number;
+  /** The last matches, newest first, each as shared/wardrobe.ts packs them (9.21). */
+  recent: string[];
 }
 
 export interface LifetimeStats {
@@ -534,6 +551,10 @@ export interface LifetimeStats {
   weapons: Record<string, number>;
   /** Matches by animal. */
   animals: Record<string, number>;
+  /** Shots fired and landed, for accuracy, and the most knockouts in one match (AAA audit 9.21). */
+  shots: number;
+  hits: number;
+  best: number;
 }
 
 /** How many receipts a profile remembers; Roblox retries a receipt within days, not hundreds of purchases. */
@@ -573,7 +594,7 @@ export function newProfile(): Profile {
     wprogress: {},
     wdone: [],
     firstWinDay: 0,
-    stats: { knockouts: 0, assists: 0, wins: 0, matches: 0, weapons: {}, animals: {} },
+    stats: { knockouts: 0, assists: 0, wins: 0, matches: 0, weapons: {}, animals: {}, shots: 0, hits: 0, best: 0 },
     premiumClaimed: 0,
     seasonSeen: 0,
     receipts: [],
@@ -584,6 +605,14 @@ export function newProfile(): Profile {
     heroes: {},
     spotlightDay: 0,
     pairs: {},
+    looks: {},
+    favourites: [],
+    shuffle: false,
+    fresh: [],
+    filter: '',
+    waiting: [],
+    bonusGiven: 0,
+    recent: [],
   };
 }
 
@@ -599,11 +628,19 @@ export function cleanProfile(raw: unknown): Profile {
   const owned = new Set(p.owned);
   if (typeIs(r.owned, 'table')) for (const id of r.owned as unknown[]) if (typeIs(id, 'string') && byId.has(id)) owned.add(id);
   p.owned = [...owned];
-  if (typeIs(r.equipped, 'table'))
-    for (const [slot, id] of pairs(r.equipped as Record<string, unknown>)) {
-      const it = typeIs(id, 'string') ? byId.get(id) : undefined;
-      if (it && it.slot === slot && owned.has(it.id)) p.equipped[it.slot] = it.id;
-    }
+  const look = (from: unknown): Partial<Record<Slot, string>> => {
+    const out: Partial<Record<Slot, string>> = {};
+    if (typeIs(from, 'table'))
+      for (const [slot, id] of pairs(from as Record<string, unknown>)) {
+        const it = typeIs(id, 'string') ? byId.get(id) : undefined;
+        if (it && it.slot === slot && owned.has(it.id)) out[it.slot] = it.id;
+      }
+    return out;
+  };
+  p.equipped = look(r.equipped);
+  // From before each hero had an outfit (AAA audit 9.5): they all keep the one look there was.
+  const looks = (typeIs(r.looks, 'table') ? r.looks : {}) as Record<string, unknown>;
+  for (const id of ANIMAL_IDS) p.looks[id] = look(typeIs(looks[id], 'table') ? looks[id] : r.equipped);
   if (typeIs(r.progress, 'table'))
     for (const [id, n] of pairs(r.progress as Record<string, unknown>)) if (typeIs(id, 'string') && typeIs(n, 'number')) p.progress[id] = n;
   if (typeIs(r.done, 'table')) for (const id of r.done as unknown[]) if (typeIs(id, 'string')) p.done.push(id);
@@ -618,7 +655,7 @@ export function cleanProfile(raw: unknown): Profile {
   if (typeIs(r.firstWinDay, 'number')) p.firstWinDay = math.floor(r.firstWinDay);
   if (typeIs(r.stats, 'table')) {
     const s = r.stats as unknown as Record<string, unknown>;
-    for (const k of ['knockouts', 'assists', 'wins', 'matches'] as const) {
+    for (const k of ['knockouts', 'assists', 'wins', 'matches', 'shots', 'hits', 'best'] as const) {
       const v = s[k];
       if (typeIs(v, 'number') && v === v) p.stats[k] = math.clamp(math.floor(v), 0, 1e9);
     }
@@ -650,6 +687,20 @@ export function cleanProfile(raw: unknown): Profile {
     const saved = r.pairs as unknown as Record<string, unknown>;
     for (const id of ANIMAL_IDS) if (saved[id] !== undefined) p.pairs[id] = cleanPairs(saved[id]);
   }
+  const idList = (from: unknown): string[] => {
+    const out: string[] = [];
+    if (typeIs(from, 'table')) for (const id of from as unknown[]) if (typeIs(id, 'string') && owned.has(id) && !out.includes(id)) out.push(id);
+    return out;
+  };
+  p.favourites = idList(r.favourites);
+  p.fresh = idList(r.fresh);
+  p.shuffle = r.shuffle === true;
+  if (typeIs(r.filter, 'string') && r.filter.size() <= 20) p.filter = r.filter;
+  if (typeIs(r.waiting, 'table'))
+    for (const w of r.waiting as unknown[]) if (typeIs(w, 'string') && w.size() <= 4 && p.waiting.size() < SEASON_TIERS * 2) p.waiting.push(w);
+  if (typeIs(r.bonusGiven, 'number')) p.bonusGiven = math.clamp(math.floor(r.bonusGiven), 0, 1e6);
+  if (typeIs(r.recent, 'table'))
+    for (const m of r.recent as unknown[]) if (typeIs(m, 'string') && m.size() <= 80 && p.recent.size() < 10) p.recent.push(m);
   return p;
 }
 
