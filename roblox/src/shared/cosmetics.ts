@@ -263,6 +263,8 @@ export const FINISH_XP = 75;
 export const OUTFITS = 3;
 /** A feed sack opened once every item is owned turns into this much XP (UX audit P5). */
 export const SACK_XP = 250;
+/** XP for each thumbs up from another player on the results screen (AAA audit 8.18). */
+export const PRAISE_XP = 10;
 /** XP for the first win of each day (item 24). */
 export const FIRST_WIN_XP = 300;
 /** Extra XP for a match played with a Roblox friend or party member, as a share (UX audit S18). */

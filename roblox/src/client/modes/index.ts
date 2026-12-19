@@ -18,11 +18,11 @@ export function startModeFx(): void {
   startTeams();
   startHeist();
   startLineup();
-  // The shared ending (10.18): the winning moment in slow motion, then the podium.
+  // The shared ending (10.18): the winning moment in slow motion; client/cinema.ts has the rest.
   let phase = state.GetAttribute('phase');
   state.GetAttributeChangedSignal('phase').Connect(() => {
     const now = state.GetAttribute('phase');
-    if (now === 'ended' && phase === 'live') slowMo(2, 0.25);
+    if (now === 'ended' && phase === 'live') slowMo(0.9, 0.25);
     phase = now;
   });
 }

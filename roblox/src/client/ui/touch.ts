@@ -12,6 +12,7 @@ import { C, button, corner, isPhone, make, screen, stroke, title, LAYER } from '
 import { confirm } from './kit';
 import { drawIcon, type DrawnIcon } from './draw';
 import { lobbyStatus } from './lobby';
+import { cinemaStatus } from '../showstatus';
 import { scopeStatus, touchAim } from '../scopeState';
 
 /**
@@ -306,7 +307,7 @@ export function startTouch(): void {
   // Game controls are put away in the lobby menu, where they sat over its panels (unless the
   // layout is being edited from Settings).
   const touchGui = canvas.Parent as ScreenGui;
-  RunService.Heartbeat.Connect(() => (touchGui.Enabled = !lobbyStatus.open || touchStatus.editing));
+  RunService.Heartbeat.Connect(() => (touchGui.Enabled = touchStatus.editing || (!lobbyStatus.open && !cinemaStatus.titleCard && !cinemaStatus.podium && !cinemaStatus.nextFarm)));
 
   // Hide Roblox's jump button: jet takes off from the ground too.
   task.spawn(() => {

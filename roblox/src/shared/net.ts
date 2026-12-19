@@ -47,6 +47,11 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   FriendServers(jobs: { [jobId]: friend's UserId }) (from a client); their cards back, see server/game/servers.ts
  *   Custom('make', options) / Custom('join', code) / Custom('leave') (from a client);
  *     Custom('made' | 'asked' | 'going' | 'fail', ...) back, see server/game/custom.ts
+ *   Recap(rows: FightRow[]) (to a player just knocked out: who hurt them and what they did back; shared/fights.ts)
+ *   Watch(userId | 0) (from a client: who they're watching while out);
+ *     Watch(userId, weapons: WeaponId[], left: number[], reloading: WeaponId | '') back, as it changes
+ *   Moment(who, from, to, words, score) (to everyone: the best moment of the match so far, in server time; shared/moments.ts)
+ *   Praise(userId) (from a client on the results screen); Praise(from: number, xp: number) (to the one praised)
  *   Feedback(kind, note, device) (from a client: a bug report or idea); Feedback(ok, message) back
  */
 export const REMOTES = [
@@ -102,6 +107,10 @@ export const REMOTES = [
   'PingReply',
   'FriendServers',
   'Custom',
+  'Recap',
+  'Watch',
+  'Moment',
+  'Praise',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

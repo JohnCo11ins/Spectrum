@@ -3,7 +3,9 @@ import { Players, RunService, StarterGui, UserInputService, Workspace } from '@r
 import type { AnimalId } from 'shared/animals';
 import { matchState } from 'shared/net';
 import { actionDown, cursorStatus, inputGate, keyLabel, onAction } from './binds';
-import { cinemaStatus } from './cinema';
+import { cinemaStatus } from './showstatus';
+import { NextFarm } from './ui/nextfarm';
+import { heroOf } from './showstage';
 import { spectateStatus } from './killcam';
 import { CombatFeedback } from './feedback';
 import { settingsStatus } from './settings';
@@ -72,6 +74,7 @@ export function startHud(): void {
   const scoreboard = new Scoreboard();
   const endScreen = new EndScreen();
   const picker = new Picker();
+  const nextFarm = new NextFarm();
   startTouch();
   startPadNav();
   startOverlapCheck();
@@ -186,7 +189,7 @@ export function startHud(): void {
     const ready = !loading && ctx.mode !== undefined && ctx.character?.GetAttribute('Animal') !== undefined;
     lineupStatus.hidden = pickerUp;
     // Photo mode (ui/photo.ts) sets the input gate and wants a clear screen.
-    const clear = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked;
+    const clear = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked && !nextFarm.up();
     // The lobby and the title card change the whole scene, so the HUD is simply gone; for the rest it slides.
     if (calmUi() || lobbyStatus.open || cinemaStatus.titleCard) away = clear ? 0 : 1;
     else away = math.clamp(away + (clear ? -dt : dt) / 0.15, 0, 1);
@@ -197,9 +200,19 @@ export function startHud(): void {
     topGui.Enabled = gui.Enabled && ready;
     const veilOn = loading && gui.Enabled;
     veil.BackgroundTransparency = math.clamp(veil.BackgroundTransparency + (veilOn ? -dt * 4 : dt * 2), 0.05, 1);
-    vitals.show(ready && ctx.alive);
+    // The card for the next farm, over everything but the lobby (AAA audit 8.1).
+    // The last match still counts as 'ended' while the farm goes up, so a build always shows it.
+    const held = RunService.IsStudio() && Workspace.GetAttribute('DevHold') === true && nextFarm.up();
+    const here = !lobbyStatus.open && player.GetAttribute('InLobby') !== true;
+    nextFarm.step(held || ((building || (loading && phase !== 'ended') || nextFarm.fresh()) && here));
+    // Out, and watching someone: their health, weapon and ammo in place of yours (8.12).
+    const seen = !ctx.alive ? spectateStatus.watching : undefined;
+    const body = seen?.Character;
+    const hum = body?.FindFirstChildOfClass('Humanoid');
+    const watched = seen && body && hum && hum.Health > 0 ? { ...ctx, character: body, hum, root: body.FindFirstChild('HumanoidRootPart') as BasePart | undefined, animal: heroOf(seen), alive: true } : undefined;
+    vitals.show(!loading && ctx.mode !== undefined && (watched !== undefined || (ready && ctx.alive)));
     if (gui.Enabled) {
-      vitals.step(ctx);
+      vitals.step(watched ?? ctx, spectateStatus.arms, watched !== undefined);
       scoreBar.step(ctx);
       compass.step(ctx);
       markers.step(ctx);
@@ -227,10 +240,8 @@ export function startHud(): void {
       msg = state.GetAttribute('customAI') === 'none' && need > 0 ? `Waiting for ${need} more player${need === 1 ? '' : 's'}: this match has no AI players` : have >= 1 ? 'Starting soon. AI players fill the empty places' : `Waiting for ${need} more player${need === 1 ? '' : 's'} to join`;
     }
     else if (phase === 'countdown') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
-    // The next farm going up (UX audit E16): everyone is held still for a moment, so say why.
-    const buildName = state.GetAttribute('building');
-    if (typeIs(buildName, 'string')) msg = `Building the farm for ${buildName}...`;
-    else if (loading && phase !== 'waiting') msg = 'Loading the farm...';
+    // The next farm going up has a card of its own (ui/nextfarm.ts).
+    if (loading) msg = '';
     const going = phase === 'live' && os.clock() < goUntil;
     if (going) msg = 'GO!';
     big.Text = msg;
@@ -261,6 +272,6 @@ export function startHud(): void {
     // Touch screens have no pointer key, so they keep them.
     const inFight = phase === 'live' && ctx.alive && !lobbyStatus.open && !UserInputService.TouchEnabled;
     // Not over the results either: it has its own LOBBY button (playtest #37).
-    for (const b of cornerButtons) b.Visible = (!inFight || freeMouse) && !ending;
+    for (const b of cornerButtons) b.Visible = (!inFight || freeMouse) && !ending && !cinemaStatus.titleCard && !nextFarm.up();
   });
 }

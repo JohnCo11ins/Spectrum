@@ -8,10 +8,9 @@ const TweenService = game.GetService('TweenService');
 
 /**
  * The loading screen (plan 9.21, UI overhaul), shown the moment the game starts instead of
- * Roblox's blank one: a bright farm sunrise with the sun's rays turning behind the logo, rolling
- * hills, feathers and golden eggs drifting up, the name in big gold letters, a golden egg rocking
- * beside a glossy gold loading bar, the name of today's farm once the server shares it, and
- * rotating tips on a dark plate in the game's house style. It runs from ReplicatedFirst before
+ * Roblox's blank one: the game's real heroes on its real farm as soon as they have arrived
+ * (client/poster.ts), the name in big gold letters,
+ * a glossy gold loading bar, the name of today's farm once the server shares it, and rotating tips on a dark plate in the game's house style. It runs from ReplicatedFirst before
  * anything else, so it uses nothing but Roblox itself.
  */
 const player = Players.LocalPlayer;
@@ -102,57 +101,22 @@ gui.DisplayOrder = 100;
 gui.ResetOnSpawn = false;
 gui.Parent = player.WaitForChild('PlayerGui');
 
-// Backdrop (UI overhaul): a bright farm sunrise, gold at the top to a deep ember at the foot,
-// with the sun's rays turning slowly behind the logo and rolling hills along the bottom.
-const sky = frame(gui, { Size: UDim2.fromScale(1, 1), BackgroundColor3: new Color3(1, 1, 1) });
+// Backdrop: a plain warm dark with the light behind the logo, for the second or two until the game's
+// own heroes are standing on the farm behind it (client/poster.ts); then it clears and there they are.
+const sky = frame(gui, { Size: UDim2.fromScale(1, 1), BackgroundColor3: new Color3(1, 1, 1), ZIndex: 0 });
 gradient(sky, new ColorSequence([
-  new ColorSequenceKeypoint(0, Color3.fromRGB(255, 206, 110)),
-  new ColorSequenceKeypoint(0.45, Color3.fromRGB(240, 120, 56)),
-  new ColorSequenceKeypoint(1, Color3.fromRGB(96, 34, 22)),
+  new ColorSequenceKeypoint(0, Color3.fromRGB(96, 44, 20)),
+  new ColorSequenceKeypoint(0.5, Color3.fromRGB(60, 27, 14)),
+  new ColorSequenceKeypoint(1, Color3.fromRGB(20, 10, 7)),
 ]));
-const sun = frame(sky, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.42), Size: UDim2.fromScale(1.6, 1.6), BackgroundTransparency: 1 });
-const sunAr = new Instance('UIAspectRatioConstraint');
-sunAr.Parent = sun;
-const RAYS = 18;
-for (let i = 0; i < RAYS; i++) {
-  // A frame turns about its own middle, so each ray sits in the top half of a full-size holder.
-  const arm = frame(sun, { Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1, Rotation: (360 / RAYS) * i });
-  const r = frame(arm, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromScale(0.06, 0.5), BackgroundColor3: Color3.fromRGB(255, 240, 190), BackgroundTransparency: 0.72 });
-  gradient(r, new ColorSequence(new Color3(1, 1, 1)), 90, new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.7, 0.5), new NumberSequenceKeypoint(1, 0.2)]));
-}
-const glow = frame(sky, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.42), Size: UDim2.fromScale(0.55, 0.55), BackgroundColor3: Color3.fromRGB(255, 244, 200), BackgroundTransparency: 0.25 });
-const glowAr = new Instance('UIAspectRatioConstraint');
-glowAr.Parent = glow;
-round(glow, 9999);
-gradient(glow, new ColorSequence(new Color3(1, 1, 1)), 0, new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.2), new NumberSequenceKeypoint(1, 1)]));
-// Rolling hills, far and near.
-for (const [y, h, c, x] of [[0.86, 0.5, Color3.fromRGB(70, 110, 46), 0.3], [0.9, 0.42, Color3.fromRGB(86, 132, 52), 0.78], [0.98, 0.4, Color3.fromRGB(50, 86, 34), 0.55]] as const) {
-  const hill = frame(sky, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(x, y), Size: UDim2.fromScale(1.1, h), BackgroundColor3: c });
-  round(hill, 9999);
-}
-
-// Feathers and little golden eggs drifting up through the light.
-interface Drift {
-  f: Frame;
-  x: number;
-  speed: number;
-  sway: number;
-  phase: number;
-}
-const drifts: Drift[] = [];
-for (let i = 0; i < 16; i++) {
-  const egg = i % 4 === 0;
-  const f = frame(sky, {
-    AnchorPoint: new Vector2(0.5, 0.5), Size: egg ? UDim2.fromOffset(14, 18) : UDim2.fromOffset(8, 22),
-    BackgroundColor3: egg ? HAY : Color3.fromRGB(255, 250, 240), BackgroundTransparency: egg ? 0.1 : 0.25,
-  });
-  round(f, 999);
-  drifts.push({ f, x: math.random(), speed: 0.03 + math.random() * 0.05, sway: 0.01 + math.random() * 0.03, phase: math.random() * 10 });
-  f.Position = UDim2.fromScale(drifts[i].x, math.random());
-}
+// Shade for the words at the top and the foot, over the farm.
+const shade = frame(gui, { Size: UDim2.fromScale(1, 1), BackgroundColor3: new Color3(1, 1, 1), ZIndex: 0 });
+gradient(shade, new ColorSequence(Color3.fromRGB(20, 10, 6)), 90, new NumberSequence([
+  new NumberSequenceKeypoint(0, 0.45), new NumberSequenceKeypoint(0.28, 1), new NumberSequenceKeypoint(0.6, 1), new NumberSequenceKeypoint(0.82, 0.25), new NumberSequenceKeypoint(1, 0.05),
+]));
 
 // The logo: big gold letters with a thick dark outline, bobbing gently.
-const logo = frame(gui, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.38), Size: UDim2.fromScale(0.62, 0.2), BackgroundTransparency: 1 });
+const logo = frame(gui, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.38), Size: UDim2.fromScale(0.5, 0.17), BackgroundTransparency: 1 });
 const logoAr = new Instance('UIAspectRatioConstraint');
 logoAr.AspectRatio = 4.4;
 logoAr.Parent = logo;
@@ -168,19 +132,10 @@ logoScale.Scale = 0.6;
 logoScale.Parent = logo;
 TweenService.Create(logoScale, new TweenInfo(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale: 1 }).Play();
 
-const farm = text(gui, { Text: 'Heading to the farm…', AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.56), Size: UDim2.fromScale(0.5, 0.04), Font: Enum.Font.FredokaOne, TextStrokeTransparency: 0.2, TextStrokeColor3: INK });
+const farm = text(gui, { Text: 'Heading to the farm…', AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.765), Size: UDim2.fromScale(0.5, 0.034), Font: Enum.Font.FredokaOne, TextStrokeTransparency: 0.2, TextStrokeColor3: INK });
 
-// A golden egg rocking on the left of a glossy gold bar.
-const egg = frame(gui, { AnchorPoint: new Vector2(1, 0.5), Position: UDim2.fromScale(0.31, 0.785), Size: UDim2.fromScale(0.04, 0.06), BackgroundColor3: HAY });
-const eggAr = new Instance('UIAspectRatioConstraint');
-eggAr.AspectRatio = 0.78;
-eggAr.Parent = egg;
-round(egg, 999);
-gradient(egg, new ColorSequence(Color3.fromRGB(255, 244, 180), Color3.fromRGB(220, 140, 26)), 35);
-stroke(egg, INK, 2.5, 0.1);
-const blades = [egg];
-
-const barBack = frame(gui, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.785), Size: UDim2.fromScale(0.36, 0.022), BackgroundColor3: Color3.fromRGB(40, 22, 14), BackgroundTransparency: 0.15 });
+// A glossy gold bar.
+const barBack = frame(gui, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.82), Size: UDim2.fromScale(0.36, 0.022), BackgroundColor3: Color3.fromRGB(40, 22, 14), BackgroundTransparency: 0.15 });
 round(barBack, 999);
 stroke(barBack, HAY, 2, 0.2);
 const bar = frame(barBack, { Size: UDim2.fromScale(0.05, 1), BackgroundColor3: new Color3(1, 1, 1), ClipsDescendants: true });
@@ -191,8 +146,8 @@ gradient(shine, new ColorSequence(new Color3(1, 1, 1)), 0, new NumberSequence([n
 
 // Tips on a dark plate in the house style.
 // What is happening now, under the bar (UI audit E27), so a slow connection still shows progress.
-const stepLabel = text(gui, { Text: 'Loading the map…', AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.802), Size: UDim2.fromScale(0.36, 0.026), Font: Enum.Font.BuilderSansBold, TextStrokeTransparency: 0.4, TextStrokeColor3: INK, TextColor3: CREAM });
-const tipPlate = frame(gui, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.835), Size: UDim2.fromScale(0.56, 0.09), BackgroundColor3: Color3.fromRGB(46, 28, 18), BackgroundTransparency: 0.12 });
+const stepLabel = text(gui, { Text: 'Loading the map…', AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.836), Size: UDim2.fromScale(0.36, 0.026), Font: Enum.Font.BuilderSansBold, TextStrokeTransparency: 0.4, TextStrokeColor3: INK, TextColor3: CREAM });
+const tipPlate = frame(gui, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0.87), Size: UDim2.fromScale(0.56, 0.09), BackgroundColor3: Color3.fromRGB(46, 28, 18), BackgroundTransparency: 0.12 });
 round(tipPlate, 14);
 stroke(tipPlate, HAY, 1.5, 0.5);
 text(tipPlate, { Text: 'TIP', Position: UDim2.fromScale(0.03, 0.12), Size: UDim2.fromScale(0.1, 0.34), TextColor3: HAY, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left });
@@ -211,20 +166,23 @@ task.spawn(() => {
   state?.GetAttributeChangedSignal('farm').Connect(show);
 });
 
+// The farm is up behind this screen: clear the sheet, and lift the logo off the heroes' faces.
+let logoY = 0.38;
+let posterAt = 0;
+const poster = () => {
+  if (player.GetAttribute('Poster') !== true || posterAt > 0) return;
+  posterAt = os.clock();
+  TweenService.Create(sky, new TweenInfo(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency: 1 }).Play();
+};
+player.GetAttributeChangedSignal('Poster').Connect(poster);
+
 const queued0 = math.max(1, ContentProvider.RequestQueueSize);
 while (true) {
   const dt = task.wait();
   const now = os.clock();
-  for (const b of blades) b.Rotation = math.sin(now * 3) * 18;
-  sun.Rotation = (now * 6) % 360;
-  logo.Position = UDim2.fromScale(0.5, 0.38 + math.sin(now * 1.6) * 0.008);
+  logo.Position = UDim2.fromScale(0.5, logoY + math.sin(now * 1.6) * 0.004);
   shine.Position = UDim2.fromScale(((now * 0.6) % 1.5) - 0.25, 0);
-  for (const d of drifts) {
-    let y = d.f.Position.Y.Scale - d.speed * dt;
-    if (y < -0.05) y = 1.05;
-    d.f.Position = UDim2.fromScale(d.x + math.sin(now * 1.3 + d.phase) * d.sway, y);
-    d.f.Rotation = math.sin(now * 2 + d.phase) * 35;
-  }
+  if (posterAt > 0) logoY += (0.17 - logoY) * math.min(1, dt * 5);
   const loaded = game.IsLoaded();
   const queue = ContentProvider.RequestQueueSize;
   const want = loaded ? math.clamp(1 - queue / math.max(queued0, queue + 1), 0.6, 1) : math.clamp(1 - queue / math.max(queued0, queue + 1), 0.05, 0.6);
@@ -243,10 +201,19 @@ while (true) {
   const hudReady = player.FindFirstChild('PlayerGui')?.FindFirstChild('CluckstormHud') !== undefined;
   // At most 12 seconds once the game has loaded (launch phase 2, item 37), 20 in all.
   const waited = os.clock() - started;
-  if (waited > 20 || (waited > 12 && loaded) || (waited > 2.5 && loaded && hudReady && queue < 8)) break;
+  // The farm gets a proper look once it's up; a device still fetching it after 11 seconds goes on without.
+  const held = posterAt > 0 && game.GetService('RunService').IsStudio() && game.GetService('Workspace').GetAttribute('DevHold') === true;
+  const seen = held ? false : posterAt > 0 ? os.clock() - posterAt > 2.4 : waited > 11;
+  if (held) continue;
+  if (waited > 20 || (waited > 12 && loaded) || (waited > 2.5 && loaded && hudReady && queue < 8 && seen)) break;
 }
 bar.Size = UDim2.fromScale(1, 1);
 task.wait(0.3);
+// Dark again before the farm goes, then the lobby comes up out of it.
+TweenService.Create(sky, new TweenInfo(0.3), { BackgroundTransparency: 0 }).Play();
+task.wait(0.34);
+player.SetAttribute('Poster', false);
+task.wait(0.1);
 const info = new TweenInfo(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
 for (const d of gui.GetDescendants()) {
   if (d.IsA('Frame')) TweenService.Create(d, info, { BackgroundTransparency: 1 }).Play();

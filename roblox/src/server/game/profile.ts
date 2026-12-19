@@ -1,6 +1,6 @@
 import { AnalyticsService, Players, RunService, Workspace } from '@rbxts/services';
 import {
-  FIRST_WIN_XP, ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, OUTFITS, SACK_XP, SEASON, SEASON_ENDS, SEASON_ID, SLOTS, cleanProfile, rerollFor, todaysChallenges, item, levelOf, rollSack, roundXp,
+  FIRST_WIN_XP, PRAISE_XP, ITEMS, PREMIUM_ROAD, RECEIPTS_KEPT, OUTFITS, SACK_XP, SEASON, SEASON_ENDS, SEASON_ID, SLOTS, cleanProfile, rerollFor, todaysChallenges, item, levelOf, rollSack, roundXp,
   slotAttr, tierAt, weekOf, weeklyFor, type ChallengeDef, type Profile, type ProfileView,
 } from 'shared/cosmetics';
 import { onKnockout, onLeaveMatch } from './events';
@@ -489,11 +489,34 @@ export function startProfiles(): void {
     });
     addXp(p, prof, xp.total);
   }
+  // One thumbs up for each other player on the results screen (AAA audit 8.18): a little XP for them.
+  const praised = new Set<string>();
+  remote('Praise').OnServerEvent.Connect((p, id) => {
+    if (!typeIs(id, 'number') || state.GetAttribute('phase') !== 'ended' || !allow(p, 'Praise', 4, 8)) return;
+    const to = Players.GetPlayerByUserId(id);
+    const prof = to && profiles.get(to);
+    const key = `${p.UserId}:${id}`;
+    if (!to || !prof || to === p || praised.has(key)) return;
+    // Both have to have played.
+    if (p.GetAttribute('Spectating') === true || to.GetAttribute('Spectating') === true || p.GetAttribute('InLobby') === true) return;
+    praised.add(key);
+    const xp = custom.match ? 0 : PRAISE_XP;
+    to.SetAttribute('Praised', ((to.GetAttribute('Praised') as number | undefined) ?? 0) + 1);
+    remote('Praise').FireClient(to, p.UserId, xp);
+    if (xp <= 0) return;
+    addXp(to, prof, xp);
+    touch(to);
+    push(to);
+  });
   // Going back to the lobby mid-match pays the same as leaving the game (UX audit K1).
   onLeaveMatch(paidEarly);
   state.GetAttributeChangedSignal('phase').Connect(() => {
     const phase = state.GetAttribute('phase');
-    if (phase === 'live') liveSince = os.clock();
+    if (phase === 'live') {
+      liveSince = os.clock();
+      praised.clear();
+      for (const p of Players.GetPlayers()) p.SetAttribute('Praised', undefined);
+    }
     if (phase !== 'ended') return;
     const seconds = os.clock() - liveSince;
     const winnerTeam = state.GetAttribute('winnerTeam');

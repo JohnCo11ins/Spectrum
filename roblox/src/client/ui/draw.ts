@@ -11,7 +11,7 @@ import { corner, make } from './style';
 export type DrawnIcon =
   | 'gear' | 'camera' | 'check' | 'cross' | 'left' | 'right' | 'up' | 'down' | 'lock' | 'star'
   | 'crosshair' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero' | 'clock'
-  | 'sound' | 'book' | 'access'
+  | 'sound' | 'book' | 'access' | 'thumb'
   // The heroes' abilities and jobs (shared/abilities.ts, shared/heroes.ts): the same ids.
   | 'flapDash' | 'mudRush' | 'barnDoor' | 'vanish' | 'quickDraw'
   | 'flanker' | 'allRounder' | 'tank' | 'duelist'
@@ -87,6 +87,13 @@ export function drawIcon(parent: Instance, kind: DrawnIcon, size: number, color:
     case 'check':
       line(box, 0.18, 0.52, 0.4, 0.74, w * 1.2, color);
       line(box, 0.4, 0.74, 0.84, 0.26, w * 1.2, color);
+      break;
+    case 'thumb':
+      // A thumbs up: the fist, its cuff, and the thumb leaning back.
+      rect(box, 0.6, 0.62, 0.5, 0.46, color, 0.28);
+      rect(box, 0.2, 0.64, 0.16, 0.46, color, 0.25);
+      line(box, 0.46, 0.44, 0.58, 0.18, 0.2, color);
+      for (const y of [0.52, 0.64, 0.76]) rect(box, 0.72, y, 0.2, 0.025, cut, 0.5);
       break;
     case 'cross':
       line(box, 0.24, 0.24, 0.76, 0.76, w, color);

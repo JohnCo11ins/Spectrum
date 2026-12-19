@@ -5,6 +5,7 @@ import { tallyDamage, tallyKnockout, tallyShot } from 'shared/balance';
 import { knockedOut } from './events';
 import { BalanceLog } from './balance';
 import { swapInto } from 'shared/loot';
+import { FightLog } from 'shared/fights';
 import { COMBAT_AT, recoverAmount } from 'shared/recovery';
 import { Players, Workspace } from '@rbxts/services';
 import { ANIMALS } from 'shared/animals';
@@ -79,6 +80,8 @@ export interface CombatRules {
   rearmNow: (player: Player) => boolean;
   /** An AI animal was knocked back (players are sent the Knockback remote instead). */
   pushAI?: (ai: AIPlayer, velocity: Vector3) => void;
+  /** `attacker` knocked `victim` out, for the moments worth replaying: to the head, or just in time for a teammate. */
+  felled?: (attacker: Fighter, victim: Fighter, head: boolean, saved: boolean) => void;
   /** `attacker` landed a hit on another animal (for the end-of-round awards). */
   splat?: (attacker: Fighter) => void;
 }
@@ -88,6 +91,9 @@ const SELF_DAMAGE = 0.5;
 const SHOT_RADIUS = 1.1;
 /** How much bigger than the head a flying shot's target is (it is a ball, not a line). */
 const SHOT_HEAD = 0.3;
+/** A teammate this low, and hurt this lately by the one knocked out, was saved by it. */
+const SAVE_SECONDS = 3;
+const SAVE_SHARE = 0.5;
 /** Seconds after a hit during which a knockout still credits the attacker. */
 export const CREDIT_SECONDS = 8;
 
@@ -111,6 +117,11 @@ export function inCombat(f: Fighter): void {
   f.SetAttribute(COMBAT_AT, now);
 }
 
+/** Keep the biggest of a number on an animal for the match. */
+function keepMost(f: Fighter, key: string, n: number): void {
+  if (n > ((f.GetAttribute(key) as number | undefined) ?? 0)) f.SetAttribute(key, math.floor(n));
+}
+
 /** Add to a number kept on an animal for the match (damage, shots, shots that landed). */
 function bump(f: Fighter, key: string, n: number): void {
   f.SetAttribute(key, ((f.GetAttribute(key) as number | undefined) ?? 0) + n);
@@ -123,6 +134,11 @@ export class Combat {
   private readonly lagComp = new LagComp();
   /** Who has hurt each animal lately, by UserId, and when: for assists (launch phase 4, item 79). */
   private readonly recentHits = new Map<Fighter, Map<number, number>>();
+  /** Who did what to whom since they last came back, for the damage summary (AAA audit 8.10). */
+  readonly fights = new FightLog();
+  /** Players out of the match, and who each is watching, to be told what they carry (8.12). */
+  private readonly watchers = new Map<Player, Fighter>();
+  private readonly watchRemote = remote('Watch');
   /** Who has healed each animal lately, by UserId, and when: their patient's knockout is an assist for them (AAA audit 6.16). */
   private readonly recentHeals = new Map<Fighter, Map<number, number>>();
   private readonly reloadCount = new Map<Fighter, number>();
@@ -169,7 +185,22 @@ export class Combat {
       player.SetAttribute('Loadout', `${a},${b}`);
       if (this.rules.rearmNow(player)) this.rearm(asFighter(player));
     });
+    this.watchRemote.OnServerEvent.Connect((player, id) => {
+      if (!typeIs(id, 'number') || !allow(player, 'Watch', 6, 10)) return;
+      // Only for someone who is out: a living player has no business knowing.
+      const up = (player.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) > 0;
+      const who = id === 0 || up || player.GetAttribute('InLobby') === true ? undefined : fighterById(id);
+      if (!who || who.UserId === player.UserId) {
+        this.watchers.delete(player);
+        return;
+      }
+      this.watchers.set(player, who);
+      this.showArms(player, who);
+    });
+    Players.PlayerRemoving.Connect((p) => this.watchers.delete(p));
     const forget = (f: Fighter) => {
+      for (const [w, who] of this.watchers) if (who === f) this.watchers.delete(w);
+      this.fights.forget(f.UserId);
       this.arsenals.delete(f);
       this.reloadCount.delete(f);
       this.bonks.delete(f);
@@ -205,6 +236,13 @@ export class Combat {
   private ammo(who: Fighter, id: WeaponId, left: number, reloading: boolean): void {
     const p = asPlayer(who);
     if (p) this.ammoRemote.FireClient(p, id, left, reloading);
+    for (const [w, f] of this.watchers) if (f === who) this.showArms(w, who);
+  }
+
+  /** What `who` carries, for someone watching them. */
+  private showArms(watcher: Player, who: Fighter): void {
+    const a = this.arsenals.get(who);
+    if (a) this.watchRemote.FireClient(watcher, who.UserId, a.loadout, a.loadout.map((id) => a.mag.get(id) ?? 0), a.reloading ?? '');
   }
 
   private tellHit(who: Fighter, ...args: unknown[]): void {
@@ -225,9 +263,14 @@ export class Combat {
     const loadout = loadoutOf(player);
     const mag = new Map<WeaponId, number>();
     for (const id of loadout) mag.set(id, WEAPONS[id].magazine);
+    // A new life: no scores to settle, and nobody to watch.
+    this.fights.forget(player.UserId);
+    const real = asPlayer(player);
+    if (real) this.watchers.delete(real);
     this.arsenals.set(player, { loadout, mag, nextFire: new Map(), reloadingUntil: 0 });
     player.SetAttribute('Armed', loadout.join(','));
     for (const id of loadout) this.ammo(player, id, WEAPONS[id].magazine, false);
+    for (const [w, f] of this.watchers) if (f === player) this.showArms(w, player);
   }
 
   /**
@@ -306,6 +349,8 @@ export class Combat {
   }
 
   clear(): void {
+    this.fights.clear();
+    this.watchers.clear();
     this.doors.clear();
     this.abilities.clear();
     this.shots = [];
@@ -546,6 +591,18 @@ export class Combat {
     return out;
   }
 
+  /** Was `victim` about to finish off one of `by`'s teammates? A teammate hurt by them in the last moments and low on health. */
+  private savedSomeone(by: Fighter, victim: Fighter): boolean {
+    const now = os.clock();
+    for (const [f, hits] of this.recentHits) {
+      const at = hits.get(victim.UserId);
+      if (f === by || at === undefined || now - at > SAVE_SECONDS || !this.rules.isAlly(by, f)) continue;
+      const hum = f.Character?.FindFirstChildOfClass('Humanoid');
+      if (hum && hum.Health > 0 && hum.Health < hum.MaxHealth * SAVE_SHARE) return true;
+    }
+    return false;
+  }
+
   /** The enemy a homing shot locks onto: the one nearest the aim, inside the cone and reach. */
   private lockOn(player: Fighter, def: WeaponDef, origin: Vector3, dir: Vector3): Fighter | undefined {
     let best: Fighter | undefined;
@@ -776,11 +833,21 @@ export class Combat {
     if (attacker !== victim) {
       this.rules.splat?.(attacker);
       // For the match result screen (launch phase 4, item 147).
-      if (dealt > 0) bump(attacker, 'Damage', dealt);
+      if (dealt > 0) {
+        bump(attacker, 'Damage', dealt);
+        this.fights.note(attacker.UserId, victim.UserId, def.id, dealt);
+        if (crit) bump(attacker, 'HeadHits', 1);
+        // How far a shot that landed had come, for the awards (splash doesn't count).
+        const here = (attacker.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position;
+        if (dir && at && here && isWeaponId(def.id)) keepMost(attacker, 'LongestShot', at.sub(here).Magnitude);
+      }
       tallyDamage(this.balance.tally, def.id, isAI(attacker), dealt);
       if (before > 0 && hum.Health <= 0) {
         tallyKnockout(this.balance.tally, def.id, animalOf(attacker), isAI(attacker), animalOf(victim), isAI(victim));
         if (!isAI(attacker)) knockedOut(attacker.UserId, def.id);
+        const saved = this.savedSomeone(attacker, victim);
+        if (saved) bump(attacker, 'Saves', 1);
+        this.rules.felled?.(attacker, victim, crit, saved);
       }
       victim.SetAttribute('LastWeapon', def.id);
       victim.SetAttribute('LastAttacker', attacker.UserId);

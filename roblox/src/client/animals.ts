@@ -461,13 +461,6 @@ const queue: (() => void)[] = [];
 const PER_FRAME = 3;
 
 /** Have this animal celebrate (the kill cam shows the victim their attacker cheering). */
-/** Hold (or with undefined, drop) a victory pose on an animal. */
-export function victoryPose(character: Model, id: string | undefined): void {
-  const t = tracked.get(character);
-  t?.rig.victoryPose(id);
-  if (id !== undefined) t?.laugh(4);
-}
-
 export function cheer(character: Model): void {
   const t = tracked.get(character);
   t?.rig.cheer();

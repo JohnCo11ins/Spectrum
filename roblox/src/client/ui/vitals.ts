@@ -1,5 +1,5 @@
 import type { AnimalId } from 'shared/animals';
-import { WEAPONS, type WeaponId } from 'shared/weapons';
+import { WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { Players, Workspace } from '@rbxts/services';
 import { JET_COOL_SHARE } from 'shared/movement';
 import { SHIELD_ATTR } from 'shared/match';
@@ -79,6 +79,14 @@ function rest(now: number, usedAt: number, dt: number): number {
   return os.clock() - usedAt < REST_AFTER ? math.max(0, now - dt * 8) : math.min(REST, now + dt * 1.5);
 }
 
+/** What someone you're watching carries (client/killcam.ts, AAA audit 8.12). */
+export interface WatchedArms {
+  slots: WeaponId[];
+  ammo: Map<WeaponId, number>;
+  reloading?: WeaponId;
+  reloadAt: number;
+}
+
 export class Vitals {
   private readonly segs: Frame[] = [];
   private readonly badge: Frame;
@@ -112,7 +120,9 @@ export class Vitals {
   // Ammo.
   private readonly ammoRoot: Frame;
   private weaponBadge?: Frame;
-  private badgeWeapon?: WeaponId;
+  private badgeWeapon?: string;
+  private arms?: WatchedArms;
+  private watching = false;
   private readonly weaponName: TextLabel;
   private readonly pipRow: Frame;
   private readonly count: TextLabel;
@@ -329,7 +339,10 @@ export class Vitals {
     this.ammoRoot.Position = new UDim2(1, -18, 1, -14 + away * 180);
   }
 
-  step(ctx: HudContext): void {
+  /** `arms` when it's someone else being watched: their health, weapon and ammo, and nothing that is only yours. */
+  step(ctx: HudContext, arms?: WatchedArms, watching = false): void {
+    this.arms = arms;
+    this.watching = watching;
     this.clearTouch();
     // The face follows the animal you are.
     if (ctx.animal !== this.badgeAnimal) {
@@ -375,9 +388,9 @@ export class Vitals {
     // Recovering out of combat: a green "+" beside the number that pulses gently.
     const at = Players.LocalPlayer.GetAttribute(COMBAT_AT);
     const idle = typeIs(at, 'number') ? Workspace.GetServerTimeNow() - at : math.huge;
-    const healing = hp > 0 && hp < 1 && idle >= RECOVER_DELAY;
+    const healing = !this.watching && hp > 0 && hp < 1 && idle >= RECOVER_DELAY;
     // Hurt and out of the fight: a count to when healing starts, so you know when it's safe (UX audit M11).
-    const soon = hp > 0 && hp < 1 && idle >= 1.5 && idle < RECOVER_DELAY;
+    const soon = !this.watching && hp > 0 && hp < 1 && idle >= 1.5 && idle < RECOVER_DELAY;
     const shield = ctx.character?.GetAttribute(SHIELD_ATTR);
     const shieldLeft = typeIs(shield, 'number') ? shield - Workspace.GetServerTimeNow() : 0;
     this.shieldMark.Visible = shieldLeft > 0 && hp > 0;
@@ -389,7 +402,7 @@ export class Vitals {
     else this.healMark.BackgroundTransparency = 0.1;
     this.hpText.TextColor3 = low ? color.Lerp(C.light, beat * 0.4) : C.light;
     // Low health says so in more than colour (UI audit D13): the number thumps with a heartbeat you can hear.
-    const alive = ctx.alive && hp > 0;
+    const alive = ctx.alive && hp > 0 && !this.watching;
     if (low && alive && os.clock() >= this.nextBeat) {
       this.nextBeat = os.clock() + (hp <= 0.15 ? 0.6 : 0.9);
       play('countTick', { pitch: 0.5 });
@@ -429,7 +442,7 @@ export class Vitals {
     this.wasLow = lowFuel;
     // Full and idle for a few seconds: the bar steps back until it's used again (AAA audit 4.15).
     if (fuel < 0.999 || moveStatus.thrusting || hot) this.jetAt = os.clock();
-    this.jetGroup.GroupTransparency = rest(this.jetGroup.GroupTransparency, this.jetAt, ctx.dt);
+    this.jetGroup.GroupTransparency = this.watching ? 1 : rest(this.jetGroup.GroupTransparency, this.jetAt, ctx.dt);
 
     this.stepAmmo(ctx);
     this.stepAbility(ctx);
@@ -437,9 +450,14 @@ export class Vitals {
   }
 
   private stepAmmo(ctx: HudContext): void {
-    const w = WEAPONS[weaponStatus.current];
-    if (w.id !== this.badgeWeapon) {
-      this.badgeWeapon = w.id;
+    const theirs = this.watching ? this.arms : undefined;
+    const held = this.watching ? ctx.character?.GetAttribute('Weapon') : weaponStatus.current;
+    const id: WeaponId = isWeaponId(held) ? held : weaponStatus.current;
+    const w = WEAPONS[id];
+    const slots = theirs?.slots ?? (this.watching ? [w.id] : weaponStatus.slots);
+    const key0 = `${w.id}:${slots.join(',')}`;
+    if (key0 !== this.badgeWeapon) {
+      this.badgeWeapon = key0;
       this.slotAt = os.clock();
       this.weaponBadge?.Destroy();
       this.weaponBadge = weaponCard(w.id, CARD_W, CARD_H, this.cardHolder);
@@ -450,7 +468,7 @@ export class Vitals {
       // The carried weapons as little weapon cards (UI audit D16): the one in hand bigger with a
       // gold edge, the other dimmed, so you can see what 2 or Q switches to.
       this.slotRow.GetChildren().forEach((c) => c.IsA('Frame') && c.Destroy());
-      weaponStatus.slots.forEach((id, i) => {
+      slots.forEach((id, i) => {
         const on = id === w.id;
         const s = weaponCard(id, on ? 60 : 52, on ? 34 : 30, this.slotRow, false, false);
         s.LayoutOrder = i;
@@ -462,10 +480,10 @@ export class Vitals {
       });
     }
     this.weaponName.Text = w.displayName.upper();
-    const left = weaponStatus.ammo.get(w.id) ?? 0;
-    const reloading = weaponStatus.reloading.get(w.id) === true;
+    const left = (this.watching ? theirs?.ammo.get(w.id) : weaponStatus.ammo.get(w.id)) ?? (this.watching ? w.magazine : 0);
+    const reloading = this.watching ? theirs?.reloading === w.id : weaponStatus.reloading.get(w.id) === true;
     // Reloading: a gold bar fills along the foot of the card.
-    const reloadFrom = weaponStatus.reloadAt.get(w.id) ?? 0;
+    const reloadFrom = (theirs ? theirs.reloadAt : weaponStatus.reloadAt.get(w.id)) ?? 0;
     this.slotAt = math.max(this.slotAt, weaponStatus.swapAt);
     this.slotRow.GroupTransparency = rest(this.slotRow.GroupTransparency, this.slotAt, ctx.dt);
     this.reloadBar.Visible = reloading;
@@ -504,7 +522,7 @@ export class Vitals {
     const lowAmmo = !reloading && left <= (w.magazine === 1 ? 0 : math.max(1, math.floor(w.magazine / 4)));
     const beat = lowAmmo ? (math.sin(os.clock() * (left === 0 ? 10 : 6)) + 1) / 2 : 0;
     this.count.TextColor3 = lowAmmo ? (left === 0 ? C.bad : C.warn).Lerp(C.light, beat * 0.35) : C.light;
-    this.hint.Visible = lowAmmo && ctx.alive;
+    this.hint.Visible = lowAmmo && ctx.alive && !this.watching;
     if (this.hint.Visible) {
       // The key can change (rebinding, or picking up a controller).
       const k = this.hint.FindFirstChild('Key')?.FindFirstChildWhichIsA('TextLabel');
@@ -515,9 +533,10 @@ export class Vitals {
   private stepAbility(ctx: HudContext): void {
     // On a phone the button under the thumb says all this itself (touch.ts).
     const touch = inputKind() === 'touch';
-    this.abSocket.Visible = !touch;
-    this.abKey.Visible = !touch;
-    if (touch) return;
+    const off = touch || this.watching;
+    this.abSocket.Visible = !off;
+    this.abKey.Visible = !off;
+    if (off) return;
     const ab = abilityState();
     const ready = ab.share >= 1;
     if (ab.def.id !== this.abFor) {
@@ -554,7 +573,7 @@ export class Vitals {
   }
 
   private stepSpeed(ctx: HudContext): void {
-    const fast = ctx.alive && moveStatus.free && moveStatus.speed > 30;
+    const fast = ctx.alive && !this.watching && moveStatus.free && moveStatus.speed > 30;
     this.speedShow = math.clamp(this.speedShow + (fast ? ctx.dt * 4 : -ctx.dt * 2), 0, 1);
     this.speedo.Visible = this.speedShow > 0.01;
     this.speedo.GroupTransparency = 1 - this.speedShow;
