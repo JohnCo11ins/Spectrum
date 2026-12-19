@@ -337,9 +337,9 @@ export const podiumCamera: ShowCamera = (t, aspect) => {
 
 // ---------------------------------------------------------------- the loading pictures
 
-/** Who stands where behind the loading screens: ready for a fight, weapons up. */
+/** Who stands where behind the loading screens: ready for a fight, weapons up, all with their feet on the ground. */
 const CAST: StandSpec[] = [
-  { hero: 'Chicken', gun: 'EggLauncher', at: new Vector3(0.4, 4.6, 3.5), face: 0.35, move: Move.Jet },
+  { hero: 'Chicken', gun: 'EggLauncher', at: new Vector3(0.4, 0, 3.5), face: 0.35 },
   { hero: 'Cow', gun: 'CornPopper', at: new Vector3(7.6, 0, -1), face: -0.35 },
   { hero: 'Pig', gun: 'PumpkinLobber', at: new Vector3(-7, 0, 0), face: 0.4 },
   { hero: 'Violet', gun: 'PeaRailgun', at: new Vector3(-13, 0, -3), face: 0.5 },
