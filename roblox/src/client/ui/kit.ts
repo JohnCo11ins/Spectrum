@@ -162,11 +162,15 @@ export function slider(
     const t = input.UserInputType;
     if (t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch) dragging = false;
   });
-  // A controller: left and right step it while it's picked.
+  // Left and right change it rather than moving on to something else.
+  track.NextSelectionLeft = track;
+  track.NextSelectionRight = track;
+  // A controller, or the arrow keys: left and right step it while it's picked.
   UserInputService.InputBegan.Connect((input) => {
     if (GuiService.SelectedObject !== track) return;
-    if (input.KeyCode === Enum.KeyCode.DPadLeft) setTo(v - step, true);
-    else if (input.KeyCode === Enum.KeyCode.DPadRight) setTo(v + step, true);
+    const k = input.KeyCode;
+    if (k === Enum.KeyCode.DPadLeft || k === Enum.KeyCode.Left) setTo(v - step, true);
+    else if (k === Enum.KeyCode.DPadRight || k === Enum.KeyCode.Right) setTo(v + step, true);
   });
   return { frame: f, set: (nv) => { v = nv; draw(); } };
 }
@@ -218,6 +222,8 @@ export function backdrop(panel: GuiObject): void {
 // ---------------------------------------------------------------- confirm
 
 let confirmCanvas: Frame | undefined;
+/** A question is up: the same press of Escape or B that answers it mustn't also close the menu behind. */
+export const confirmStatus = { open: false };
 
 /**
  * Ask "are you sure?" before something that can't be undone (UI audit B9). `yes` names the
@@ -228,6 +234,7 @@ export function confirm(question: string, detail: string, yes: string, onYes: ()
   confirmCanvas ??= make('Frame', { Name: 'Ask', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, screen('Confirm', LAYER.confirm));
   const canvas = confirmCanvas;
   canvas.ClearAllChildren();
+  confirmStatus.open = true;
   make('Frame', { BackgroundColor3: new Color3(0, 0, 0), BackgroundTransparency: 0.45, Active: true, Position: UDim2.fromScale(-1, -1), Size: UDim2.fromScale(3, 3) }, canvas);
   const p = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(480, 210), ZIndex: 2 }, C.bad);
   title(p, { Text: question, Position: UDim2.fromOffset(28, 18), Size: new UDim2(1, -48, 0, 34), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay, ZIndex: 3 });
@@ -235,6 +242,7 @@ export function confirm(question: string, detail: string, yes: string, onYes: ()
   const done = () => {
     canvas.ClearAllChildren();
     conn.Disconnect();
+    task.defer(() => (confirmStatus.open = false));
   };
   const no = button(p, { Text: 'CANCEL', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -200, 1, -20), Size: UDim2.fromOffset(140, 44), ZIndex: 3 }, C.secondary);
   const ok = button(p, { Text: yes, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -20), Size: UDim2.fromOffset(170, 44), TextColor3: C.light, ZIndex: 3 }, C.bad);
@@ -248,7 +256,7 @@ export function confirm(question: string, detail: string, yes: string, onYes: ()
   });
   popIn(p);
   // A controller starts on CANCEL, the safe choice.
-  if (UserInputService.GamepadEnabled) GuiService.SelectedObject = no;
+  if (UserInputService.GamepadEnabled || GuiService.SelectedObject !== undefined) GuiService.SelectedObject = no;
 }
 
 // ---------------------------------------------------------------- tooltips

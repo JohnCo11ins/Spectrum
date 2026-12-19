@@ -37,11 +37,24 @@ export type CrossColor = 'white' | 'yellow' | 'green' | 'pink' | 'cyan';
 export const CROSS_COLORS: CrossColor[] = ['white', 'yellow', 'green', 'pink', 'cyan'];
 export type CrossShape = 'standard' | 'dot' | 'plus';
 export const CROSS_SHAPES: CrossShape[] = ['standard', 'dot', 'plus'];
+/** How captions look: their size, and how solid the box behind them is (AAA audit 10.14). */
+export const CAPTION_BACKS = ['clear', 'soft', 'solid'] as const;
+export type CaptionBack = (typeof CAPTION_BACKS)[number];
+/** The mouse pointer in menus: the farm's own in three sizes, or the computer's (10.20). */
+export const POINTERS = ['small', 'medium', 'large', 'system'] as const;
+export type Pointer = (typeof POINTERS)[number];
+/** Colours a player can give friends, enemies and alerts (10.16); 'auto' follows the colour-blind choice. */
+export const OWN_COLORS = ['auto', 'red', 'orange', 'yellow', 'lime', 'green', 'teal', 'cyan', 'blue', 'purple', 'pink', 'white'] as const;
+export type OwnColor = (typeof OWN_COLORS)[number];
 
-/** Things a key can be bound to. Weapon slots stay on 1 and 2. */
-export type BindAction = 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat' | 'melee' | 'map' | 'ability' | 'inspect';
-export const BIND_ACTIONS: BindAction[] = ['jet', 'slide', 'ability', 'reload', 'cycle', 'melee', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat', 'map', 'inspect'];
+/** Things a key, a mouse button or a controller button can be bound to. */
+export type BindAction = 'fire' | 'aim' | 'slot1' | 'slot2' | 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat' | 'melee' | 'map' | 'ability' | 'inspect';
+export const BIND_ACTIONS: BindAction[] = ['fire', 'aim', 'slot1', 'slot2', 'jet', 'slide', 'ability', 'reload', 'cycle', 'melee', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat', 'map', 'inspect'];
 export const BIND_NAMES: Record<BindAction, string> = {
+  fire: 'Shoot',
+  aim: 'Aim',
+  slot1: 'First weapon',
+  slot2: 'Second weapon',
   jet: 'Jetpack (jumps too)',
   slide: 'Slide (crouch when still)',
   ability: "Your hero's ability",
@@ -63,6 +76,10 @@ export const BIND_NAMES: Record<BindAction, string> = {
 };
 /** Default keys, by Enum.KeyCode name. */
 export const DEFAULT_KEYS: Record<BindAction, string> = {
+  fire: 'MouseButton1',
+  aim: 'MouseButton2',
+  slot1: 'One',
+  slot2: 'Two',
   jet: 'Space',
   slide: 'LeftShift',
   ability: 'E',
@@ -90,8 +107,10 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
  * trigger, as in most shooters, so slide moved to the left bumper (C4). The bonk took the left
  * stick's click, where most shooters keep it near to hand; swapping shoulders can be given a button.
  */
-export const PAD_ACTIONS: BindAction[] = ['jet', 'slide', 'reload', 'cycle', 'view', 'melee', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'ability', 'settings', 'locker', 'photo', 'map', 'inspect'];
+export const PAD_ACTIONS: BindAction[] = ['fire', 'aim', 'jet', 'slide', 'reload', 'cycle', 'view', 'melee', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'ability', 'settings', 'locker', 'photo', 'map', 'inspect', 'slot1', 'slot2'];
 export const DEFAULT_PAD: Record<string, string> = {
+  fire: 'ButtonR2',
+  aim: 'ButtonL2',
   jet: 'ButtonA',
   slide: 'ButtonL1',
   ability: 'ButtonR1',
@@ -109,9 +128,26 @@ export const DEFAULT_PAD: Record<string, string> = {
   photo: '',
   map: '',
   inspect: '',
+  slot1: '',
+  slot2: '',
 };
-/** Buttons a controller action can move to. Right trigger fires, left trigger aims, B and Start belong to menus. */
-export const PAD_BUTTONS = ['ButtonA', 'ButtonX', 'ButtonY', 'ButtonL1', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
+/** What can't be left without a button: you could not play on without it. */
+const NEEDED: BindAction[] = ['fire', 'jet'];
+/** Ready-made controller layouts (AAA audit 10.10). */
+export type PadLayout = 'standard' | 'shoulder' | 'left';
+export const PAD_LAYOUTS: { id: PadLayout; name: string; line: string; pad: Record<string, string> }[] = [
+  { id: 'standard', name: 'Standard', line: 'Jump on A, slide on the left shoulder button.', pad: DEFAULT_PAD },
+  // Both thumbs stay on the sticks to jump, fly and slide.
+  { id: 'shoulder', name: 'Jump on shoulder', line: 'Jump and fly without taking a thumb off the sticks.', pad: { ...DEFAULT_PAD, jet: 'ButtonL1', slide: 'ButtonL3', melee: 'ButtonA' } },
+  { id: 'left', name: 'Left-handed', line: 'Shoot with the left trigger and aim with the right.', pad: { ...DEFAULT_PAD, fire: 'ButtonL2', aim: 'ButtonR2', slide: 'ButtonR1', ability: 'ButtonL1', view: 'ButtonL3', melee: 'ButtonR3' } },
+];
+/** The ready-made layout these buttons match, if any. */
+export function padLayoutOf(pad: Record<string, string>): PadLayout | undefined {
+  return PAD_LAYOUTS.find((l) => PAD_ACTIONS.every((a) => pad[a] === l.pad[a]))?.id;
+}
+
+/** Buttons a controller action can move to. B and Start belong to menus. */
+export const PAD_BUTTONS = ['ButtonR2', 'ButtonL2', 'ButtonA', 'ButtonX', 'ButtonY', 'ButtonL1', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
 
 /** Touch buttons a player can move and resize (launch phase 3, item 99). */
 export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero', 'aim', 'melee', 'ability'] as const;
@@ -126,14 +162,24 @@ export interface TouchPlace {
 /** Keys a newly added action takes when its default is already bound by the player. */
 const SPARE_KEYS = ['G', 'N', 'M', 'J', 'U', 'Y', 'I', 'O', 'T', 'F'];
 
-/** Keys that can't be bound: the game, Roblox and the weapon slots use them. */
-export const RESERVED_KEYS = ['Escape', 'Tab', 'One', 'Two', 'Three', 'W', 'A', 'S', 'D', 'Slash', 'Backquote', 'F9', 'F11', 'Unknown'];
+/** Keys that can't be bound: the game and Roblox use them. */
+export const RESERVED_KEYS = ['Escape', 'Tab', 'W', 'A', 'S', 'D', 'Slash', 'Backquote', 'F9', 'F11', 'Unknown'];
 
 export interface PlayerSettings {
-  /** Camera shake, tilt, speed widening and landing dips: full, reduced or off. */
-  motion: Motion;
-  /** Mouse look speed, 0.2 to 3 (1 is Roblox's own). */
+  /** Camera movement in three parts (AAA audit 10.19): shakes and landing dips, the view leaning and floating, and widening and wind streaks at speed. */
+  shake: Motion;
+  tilt: Motion;
+  speedFx: Motion;
+  /** Mouse look speed left and right, 0.2 to 3 (1 is Roblox's own), and up and down; the two move together while linked (10.1). */
   sensitivity: number;
+  sensitivityY: number;
+  linkLook: boolean;
+  /** A controller's own look speeds, and its speed while aiming (10.3). */
+  padSensitivity: number;
+  padSensitivityY: number;
+  padAimSensitivity: number;
+  /** Look speed through the railgun's scope (10.2). */
+  scopeSensitivity: number;
   /** Pushing the mouse or stick up looks down. */
   invertY: boolean;
   /** Field of view at rest, in degrees (it widens with speed unless motion is off). */
@@ -144,8 +190,9 @@ export interface PlayerSettings {
   colorblind: Colorblind;
   /** Fewer particles, flashes and screen effects. */
   effects: Effects;
-  /** Key for each action, by Enum.KeyCode name. */
+  /** Key for each action, by Enum.KeyCode name (or MouseButton1 to 3), and a second one for any that want it, '' for none (10.7). */
   keys: Record<BindAction, string>;
+  keys2: Record<BindAction, string>;
   /** Sound levels, 0 to 1: weapons and the action, menus and round news, the farm and weather. */
   effectsVolume: number;
   interfaceVolume: number;
@@ -191,6 +238,24 @@ export interface PlayerSettings {
   crossColor: CrossColor;
   crossShape: CrossShape;
   crossSize: number;
+  /** Its finer points (10.12): extra gap in pixels, how thick the lines are, the dark edge round them, the dot and how solid it all is. */
+  crossGap: number;
+  crossThick: number;
+  crossOutline: number;
+  crossDot: boolean;
+  crossOpacity: number;
+  /** How solid the match screen's panels are, 0.4 to 1; warnings always show in full (10.13). */
+  hudOpacity: number;
+  captionSize: UiSize;
+  captionBack: CaptionBack;
+  /** Marks round the crosshair for steps, shots and jetpacks you could hear (10.15). */
+  soundRing: boolean;
+  friendColor: OwnColor;
+  foeColor: OwnColor;
+  alertColor: OwnColor;
+  pointer: Pointer;
+  /** Softer explosions, reveals and low-health pulses (10.21). */
+  reduceFlashes: boolean;
   /** The match-start sting, last minute and sudden-death music, apart from the lobby tune (C20). */
   alertVolume: number;
   /** Phones: tilt the phone to fine-tune aim (C13). */
@@ -215,15 +280,28 @@ export interface PlayerSettings {
   courseBest: number;
 }
 
+/** No second keys. */
+export const NO_KEYS = {} as Record<BindAction, string>;
+for (const a of BIND_ACTIONS) NO_KEYS[a] = '';
+
 export const DEFAULT_SETTINGS: PlayerSettings = {
-  motion: 'full',
+  shake: 'full',
+  tilt: 'full',
+  speedFx: 'full',
   sensitivity: 1,
+  sensitivityY: 1,
+  linkLook: true,
+  padSensitivity: 1,
+  padSensitivityY: 1,
+  padAimSensitivity: 0.7,
+  scopeSensitivity: 0.7,
   invertY: false,
   fov: 70,
   quality: 'auto',
   colorblind: 'standard',
   effects: 'full',
   keys: { ...DEFAULT_KEYS },
+  keys2: { ...NO_KEYS },
   effectsVolume: 1,
   interfaceVolume: 0.8,
   ambienceVolume: 0.8,
@@ -252,6 +330,20 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   crossColor: 'white',
   crossShape: 'standard',
   crossSize: 1,
+  crossGap: 0,
+  crossThick: 3,
+  crossOutline: 1,
+  crossDot: true,
+  crossOpacity: 1,
+  hudOpacity: 1,
+  captionSize: 'normal',
+  captionBack: 'soft',
+  soundRing: false,
+  friendColor: 'auto',
+  foeColor: 'auto',
+  alertColor: 'auto',
+  pointer: 'medium',
+  reduceFlashes: false,
   alertVolume: 0.6,
   gyroAim: false,
   gyroInvert: 'match',
@@ -269,6 +361,11 @@ export const FOV_RANGE: [number, number] = [60, 110];
 export const AIM_FOV_RANGE: [number, number] = [40, 70];
 export const DEADZONE_RANGE: [number, number] = [0.05, 0.35];
 export const CROSS_SIZE_RANGE: [number, number] = [0.6, 1.8];
+export const CROSS_GAP_RANGE: [number, number] = [-3, 12];
+export const CROSS_THICK_RANGE: [number, number] = [1, 6];
+export const CROSS_OUTLINE_RANGE: [number, number] = [0, 3];
+export const CROSS_OPACITY_RANGE: [number, number] = [0.3, 1];
+export const HUD_OPACITY_RANGE: [number, number] = [0.4, 1];
 export const SENSITIVITY_RANGE: [number, number] = [0.2, 3];
 export const AIM_SENSITIVITY_RANGE: [number, number] = [0.2, 1.5];
 export const TOUCH_SIZE_RANGE: [number, number] = [0.6, 1.6];
@@ -278,18 +375,33 @@ export function motionScale(m: Motion): number {
   return m === 'full' ? 1 : m === 'reduced' ? 0.35 : 0;
 }
 
+const MOTIONS: Motion[] = ['full', 'reduced', 'off'];
+
+/** Whole hundredths within a range, or the usual value. */
+function share(v: unknown, range: [number, number], other: number): number {
+  return typeIs(v, 'number') && v === v ? math.clamp(math.floor(v * 100 + 0.5) / 100, range[0], range[1]) : other;
+}
+
 function oneOf<T extends string>(v: unknown, options: T[]): T | undefined {
   return options.find((o) => o === v);
 }
 
 /** Settings from anywhere (a save, a client) made safe: unknown or bad values fall back to defaults. */
 export function cleanSettings(raw: unknown): PlayerSettings {
-  const out: PlayerSettings = { ...DEFAULT_SETTINGS, keys: { ...DEFAULT_KEYS }, pad: { ...DEFAULT_PAD }, touch: {} };
+  const out: PlayerSettings = { ...DEFAULT_SETTINGS, keys: { ...DEFAULT_KEYS }, keys2: { ...NO_KEYS }, pad: { ...DEFAULT_PAD }, touch: {} };
   if (!typeIs(raw, 'table')) return out;
   const r = raw as Record<string, unknown>;
-  out.motion = oneOf(r.motion, ['full', 'reduced', 'off'] as Motion[]) ?? out.motion;
-  if (typeIs(r.sensitivity, 'number') && r.sensitivity === r.sensitivity)
-    out.sensitivity = math.clamp(r.sensitivity, SENSITIVITY_RANGE[0], SENSITIVITY_RANGE[1]);
+  // One motion choice became three: an older save's answer goes to all of them.
+  const motion = oneOf(r.motion, MOTIONS);
+  for (const k of ['shake', 'tilt', 'speedFx'] as const) out[k] = oneOf(r[k], MOTIONS) ?? motion ?? out[k];
+  const num = (v: unknown, range: [number, number], step: number, other: number) =>
+    typeIs(v, 'number') && v === v ? math.clamp(math.floor(v / step + 0.5) * step, range[0], range[1]) : other;
+  const look = (v: unknown, other: number) => (typeIs(v, 'number') && v === v ? math.clamp(v, SENSITIVITY_RANGE[0], SENSITIVITY_RANGE[1]) : other);
+  out.sensitivity = look(r.sensitivity, out.sensitivity);
+  // Speeds that used to share one number start from it.
+  out.sensitivityY = look(r.sensitivityY, out.sensitivity);
+  out.padSensitivity = look(r.padSensitivity, out.sensitivity);
+  out.padSensitivityY = look(r.padSensitivityY, out.padSensitivity);
   if (typeIs(r.invertY, 'boolean')) out.invertY = r.invertY;
   if (typeIs(r.fov, 'number') && r.fov === r.fov) out.fov = math.clamp(math.floor(r.fov + 0.5), FOV_RANGE[0], FOV_RANGE[1]);
   out.quality = oneOf(r.quality, ['auto', 'low', 'medium', 'high'] as Quality[]) ?? out.quality;
@@ -302,6 +414,21 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   }
   if (typeIs(r.aimSensitivity, 'number') && r.aimSensitivity === r.aimSensitivity)
     out.aimSensitivity = math.clamp(math.floor(r.aimSensitivity * 10 + 0.5) / 10, AIM_SENSITIVITY_RANGE[0], AIM_SENSITIVITY_RANGE[1]);
+  for (const k of ['padAimSensitivity', 'scopeSensitivity'] as const) {
+    const v = r[k];
+    out[k] = typeIs(v, 'number') && v === v ? math.clamp(math.floor(v * 10 + 0.5) / 10, AIM_SENSITIVITY_RANGE[0], AIM_SENSITIVITY_RANGE[1]) : out.aimSensitivity;
+  }
+  out.crossGap = num(r.crossGap, CROSS_GAP_RANGE, 1, out.crossGap);
+  out.crossThick = num(r.crossThick, CROSS_THICK_RANGE, 1, out.crossThick);
+  out.crossOutline = num(r.crossOutline, CROSS_OUTLINE_RANGE, 1, out.crossOutline);
+  out.crossOpacity = share(r.crossOpacity, CROSS_OPACITY_RANGE, out.crossOpacity);
+  out.hudOpacity = share(r.hudOpacity, HUD_OPACITY_RANGE, out.hudOpacity);
+  out.captionSize = oneOf(r.captionSize, UI_SIZES) ?? out.captionSize;
+  out.captionBack = oneOf(r.captionBack, [...CAPTION_BACKS]) ?? out.captionBack;
+  out.pointer = oneOf(r.pointer, [...POINTERS]) ?? out.pointer;
+  for (const k of ['friendColor', 'foeColor', 'alertColor'] as const) out[k] = oneOf(r[k], [...OWN_COLORS]) ?? out[k];
+  // Friend and enemy can't share a colour.
+  if (out.friendColor === out.foeColor && out.friendColor !== 'auto') out.friendColor = 'auto';
   out.killFeed = oneOf(r.killFeed, ['all', 'team', 'mine', 'off'] as KillFeed[]) ?? out.killFeed;
   out.uiSize = oneOf(r.uiSize, UI_SIZES) ?? out.uiSize;
   out.aimAssist = oneOf(r.aimAssist, AIM_ASSISTS) ?? out.aimAssist;
@@ -314,7 +441,7 @@ export function cleanSettings(raw: unknown): PlayerSettings {
     out.deadzone = math.clamp(math.floor(r.deadzone * 100 + 0.5) / 100, DEADZONE_RANGE[0], DEADZONE_RANGE[1]);
   if (typeIs(r.crossSize, 'number') && r.crossSize === r.crossSize)
     out.crossSize = math.clamp(math.floor(r.crossSize * 10 + 0.5) / 10, CROSS_SIZE_RANGE[0], CROSS_SIZE_RANGE[1]);
-  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'runningTotal', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone', 'autoShoulder', 'minimap', 'boardToggle'] as const) {
+  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'runningTotal', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone', 'autoShoulder', 'minimap', 'boardToggle', 'linkLook', 'crossDot', 'soundRing', 'reduceFlashes'] as const) {
     const v = r[k];
     if (typeIs(v, 'boolean')) out[k] = v;
   }
@@ -327,9 +454,11 @@ export function cleanSettings(raw: unknown): PlayerSettings {
   if (typeIs(r.pad, 'table')) {
     const pad = r.pad as Record<string, unknown>;
     const used = new Set<string>();
+    // Saved before shoot and aim could be moved: the triggers were theirs then, whatever it says.
+    const triggersFixed = pad.fire === undefined;
     for (const a of PAD_ACTIONS) {
       const b = pad[a];
-      if (typeIs(b, 'string') && (PAD_BUTTONS.includes(b) || b === '') && !used.has(b)) out.pad[a] = b;
+      if (typeIs(b, 'string') && (PAD_BUTTONS.includes(b) || (b === '' && !NEEDED.includes(a))) && !used.has(b) && !(triggersFixed && (b === 'ButtonR2' || b === 'ButtonL2'))) out.pad[a] = b;
       // An action added since this was saved, whose default the player gave to something else:
       // it takes a free button instead (ping and quick chat, launch phase 8).
       else if (b === undefined && used.has(out.pad[a])) out.pad[a] = PAD_BUTTONS.find((x) => !used.has(x)) ?? out.pad[a];
@@ -382,7 +511,51 @@ export function cleanSettings(raw: unknown): PlayerSettings {
       seen.set(out.keys[a], a);
     }
   }
+  if (typeIs(r.keys2, 'table')) {
+    const second = r.keys2 as Record<string, unknown>;
+    const used = new Set<string>();
+    for (const a of BIND_ACTIONS) used.add(out.keys[a]);
+    for (const a of BIND_ACTIONS) {
+      const k = second[a];
+      if (!typeIs(k, 'string') || k.size() === 0 || k.size() >= 24 || RESERVED_KEYS.includes(k) || used.has(k)) continue;
+      out.keys2[a] = k;
+      used.add(k);
+    }
+  }
   return out;
+}
+
+/** Which action already answers to `key`, other than `action` itself (AAA audit 10.5). */
+export function keyClash(s: { keys: Record<BindAction, string>; keys2: Record<BindAction, string> }, action: BindAction, key: string): BindAction | undefined {
+  return key === '' ? undefined : BIND_ACTIONS.find((a) => a !== action && (s.keys[a] === key || s.keys2[a] === key));
+}
+
+/**
+ * Give `action` the key `key` as its first or second key. Whatever had it takes `action`'s old
+ * one in exchange, so a first key is never left empty. A second key of '' clears it.
+ */
+export function bindKey(
+  s: { keys: Record<BindAction, string>; keys2: Record<BindAction, string> }, action: BindAction, key: string, second: boolean,
+): { keys: Record<BindAction, string>; keys2: Record<BindAction, string> } {
+  const keys = { ...s.keys };
+  const keys2 = { ...s.keys2 };
+  if (RESERVED_KEYS.includes(key) || (key === '' && !second)) return { keys, keys2 };
+  const mine = second ? keys2 : keys;
+  const old = mine[action];
+  if (old === key) return { keys, keys2 };
+  if (key !== '')
+    for (const a of BIND_ACTIONS) {
+      if (keys[a] === key) {
+        // Its only key, wanted as someone's new second key: there is nothing to give back, unless it has a second of its own.
+        if (old === '') {
+          if (a === action || keys2[a] === '') return { keys: { ...s.keys }, keys2: { ...s.keys2 } };
+          keys[a] = keys2[a];
+          keys2[a] = '';
+        } else keys[a] = old;
+      } else if (keys2[a] === key) keys2[a] = old;
+    }
+  mine[action] = key;
+  return { keys, keys2 };
 }
 
 /** Bind `action` to `key`; an action already on that key swaps to `action`'s old key. */
@@ -410,7 +583,12 @@ export function splitJet(keys: Record<BindAction, string>, apart: boolean): Reco
 export function rebindPad(pad: Record<string, string>, action: BindAction, button: string): Record<string, string> {
   if (!PAD_BUTTONS.includes(button) || !PAD_ACTIONS.includes(action)) return pad;
   const out = { ...pad };
-  for (const a of PAD_ACTIONS) if (a !== action && out[a] === button) out[a] = pad[action];
+  const had = PAD_ACTIONS.find((a) => a !== action && pad[a] === button);
+  if (had !== undefined) {
+    // Shooting and jumping can't be left with no button at all.
+    if (pad[action] === '' && NEEDED.includes(had)) return pad;
+    out[had] = pad[action];
+  }
   out[action] = button;
   return out;
 }

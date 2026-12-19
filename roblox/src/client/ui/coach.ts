@@ -43,10 +43,10 @@ const STEPS: Step[] = [
   { text: (i) => (i === 'touch' ? 'Drag on the left of the screen to move' : i === 'pad' ? 'Move with the left stick' : 'Move with W A S D') },
   { text: (i) => (i === 'touch' ? 'TAP the jump button to jump' : 'TAP to jump'), key: (i) => (i === 'keys' ? 'Space' : keyLabel('jet')) },
   { text: (i) => (i === 'touch' ? 'Jump, then HOLD the jump button to fly with your jetpack' : 'Jump, then HOLD to fly with your jetpack'), key: () => keyLabel('jet') },
-  { text: (i) => (i === 'pad' ? 'Hold the left trigger to aim' : 'Hold right click to aim'), key: (i) => (i === 'pad' ? 'LT' : 'Right click'), skip: (i) => i === 'touch' },
-  { text: (i) => (i === 'touch' ? 'Tap the fire button to shoot' : i === 'pad' ? 'Pull the right trigger to shoot' : 'Click to shoot'), key: (i) => (i === 'pad' ? 'RT' : 'Click') },
+  { text: () => 'Hold to aim', key: () => keyLabel('aim'), skip: (i) => i === 'touch' },
+  { text: (i) => (i === 'touch' ? 'Tap the fire button to shoot' : 'Press to shoot'), key: () => keyLabel('fire') },
   { text: (i) => (i === 'touch' ? 'Tap the reload button to fill up' : 'Press to reload'), key: () => keyLabel('reload') },
-  { text: (i) => (i === 'touch' ? 'Tap the weapon button to switch weapons' : 'Press 1 or 2, or this key, to switch weapons'), key: () => keyLabel('cycle') },
+  { text: (i) => (i === 'touch' ? 'Tap the weapon button to switch weapons' : 'Press to switch weapons'), key: () => keyLabel('cycle') },
   { text: (i) => (i === 'touch' ? 'Tap the ability button for your hero\'s own move' : 'Press for your hero\'s own move'), key: () => keyLabel('ability') },
   { text: (i) => (i === 'touch' ? 'While running, tap the slide button to slide' : 'While running, HOLD to slide'), key: () => keyLabel('slide') },
 ];

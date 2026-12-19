@@ -2,7 +2,10 @@ import { boardStatus, wheelStatus } from './ui/menus';
 import { climbStep, newClimb } from 'shared/recoil';
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import {
+  assistFade,
   assistFor,
+  edgeAngle,
+  nearestHeight,
   landingDip,
   landingShake,
   speedWiden,
@@ -81,8 +84,15 @@ function wrap(a: number): number {
   return a;
 }
 
-/** The nearest enemy point inside the weapon's assist cone, if any can be seen. */
+/** How far a body reaches either side of its middle, and below and above it, in studs. */
+const BODY_HALF = 1.1;
+const BODY_LOW = -1.6;
+const BODY_HIGH = 1.9;
+
+/** The nearest point on an enemy inside the weapon's assist cone, if any can be seen. */
 export function assistTarget(cam: CFrame, cone: number, range: number, ignore: Instance[]): Vector3 | undefined {
+  const aim = cam.LookVector;
+  const slope = aim.Y / math.max(0.05, new Vector2(aim.X, aim.Z).Magnitude);
   const myTeam = player.GetAttribute('Team');
   const params = new RaycastParams();
   params.FilterType = Enum.RaycastFilterType.Exclude;
@@ -97,7 +107,9 @@ export function assistTarget(cam: CFrame, cone: number, range: number, ignore: I
     const hum = c?.FindFirstChildOfClass('Humanoid');
     const root = c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
     if (!c || !hum || hum.Health <= 0 || !root || hiddenFromMe(c)) continue;
-    const at = root.Position.add(new Vector3(0, 0.6, 0));
+    const r = root.Position;
+    const flat = new Vector2(r.X - cam.Position.X, r.Z - cam.Position.Z).Magnitude;
+    const at = new Vector3(r.X, nearestHeight(cam.Position.Y, flat, slope, r.Y + BODY_LOW, r.Y + BODY_HIGH), r.Z);
     const to = at.sub(cam.Position);
     const d = to.Magnitude;
     if (d > range || d < 1) continue;
@@ -218,7 +230,7 @@ export function startCamera(): void {
     const k = (player.GetAttribute('Knockouts') as number | undefined) ?? 0;
     // Only for the last enemy about: with others still shooting, a stopped view costs the next
     // fight (AAA audit 2.9). Shorter or none for players who turned motion down (2.10).
-    if (k > knockouts && !enemyNear()) freezeFrame(0.09 * motionScale(playerSettings().motion));
+    if (k > knockouts && !enemyNear()) freezeFrame(0.09 * motionScale(playerSettings().shake));
     knockouts = k;
   });
 
@@ -237,7 +249,10 @@ export function startCamera(): void {
     const cam = Workspace.CurrentCamera;
     if (!cam) return;
     const settings = playerSettings();
-    const motion = motionScale(settings.motion);
+    // Three choices (AAA audit 10.19): shakes and dips, the view leaning and floating, and the rush of speed.
+    const shakes = motionScale(settings.shake);
+    const tilts = motionScale(settings.tilt);
+    const rush = motionScale(settings.speedFx);
     impulses.trauma = math.max(0, impulses.trauma - dt * 1.6);
     impulses.hitStop = math.max(0, impulses.hitStop - dt);
     impulses.fovPunch = math.max(0, impulses.fovPunch - dt * 5);
@@ -252,9 +267,9 @@ export function startCamera(): void {
     // Field of view: the player's choice, widened with speed, narrowed by aiming. The picker
     // stage sets its own.
     if (!pickerStatus.open && !inputGate.blocked) {
-      const want = settings.fov + speedWiden(alive ? v.Magnitude : 0) * motion;
+      const want = settings.fov + speedWiden(alive ? v.Magnitude : 0) * rush;
       fov += (want - fov) * math.min(1, dt * 6);
-      const punched = fov - 4 * fovPunch * motion;
+      const punched = fov - 4 * fovPunch * shakes;
       cam.FieldOfView = punched + (aimZoom.fov - punched) * aimZoom.amount;
     }
 
@@ -271,8 +286,11 @@ export function startCamera(): void {
       return;
     }
 
-    // Look speed: the player's own, eased toward their aiming speed while aiming (item 87).
-    const look = settings.sensitivity * (1 + (settings.aimSensitivity - 1) * aimZoom.amount);
+    // Look speed: the player's own, eased toward their aiming speed while aiming (item 87). The mouse
+    // and a controller each have theirs, and the railgun's scope another (AAA audit 10.2, 10.3).
+    const scoped = weaponStatus.current === 'PeaRailgun';
+    const aimed = (speed: number) => 1 + (speed - 1) * aimZoom.amount;
+    const look = settings.sensitivity * aimed(scoped ? settings.scopeSensitivity : settings.aimSensitivity);
     if (math.abs(UserInputService.MouseDeltaSensitivity - look) > 1e-3) UserInputService.MouseDeltaSensitivity = look;
 
     const first = moveStatus.firstPerson;
@@ -289,9 +307,10 @@ export function startCamera(): void {
       if (settings.invertY) dp = -dp;
       if (pad) {
         const k = stickScale(settings.deadzone, settings.stickCurve);
-        dy *= look * k;
-        dp *= look * k;
-      }
+        const aim = aimed(scoped ? settings.scopeSensitivity : settings.padAimSensitivity);
+        dy *= settings.padSensitivity * aim * k;
+        dp *= settings.padSensitivityY * aim * k;
+      } else if (settings.sensitivityY !== settings.sensitivity) dp *= settings.sensitivityY / settings.sensitivity;
       if (dropState === 'on') lookedBy += math.abs(dy) + math.abs(dp);
       let yaw = y0 + dy;
       let pitch = p0 + dp;
@@ -302,14 +321,17 @@ export function startCamera(): void {
         const target = power > 0 ? assistTarget(base, assist.cone, assist.range, [character!, cam]) : undefined;
         if (target) {
           // Friction: the view turns slower while it is over an enemy.
-          const friction = math.min(0.9, assist.friction * power);
+          const away = target.sub(base.Position);
+          const fade = assistFade(away.Magnitude, assist.range);
+          const friction = math.min(0.9, assist.friction * power * fade);
           yaw = y0 + dy * (1 - friction);
           pitch = p0 + dp * (1 - friction);
           // Magnetism: a gentle pull toward them, stronger while the stick is moving.
-          const [ty, tp] = yawPitch(target.sub(base.Position).Unit);
+          const [ty, tp] = yawPitch(away.Unit);
+          const half = math.atan2(BODY_HALF, away.Magnitude);
           const turning = math.abs(dy) + math.abs(dp) > 1e-4;
-          const pull = assist.magnet * power * dt * (turning ? 1 : 0.35);
-          yaw += math.clamp(wrap(ty - yaw), -pull, pull);
+          const pull = assist.magnet * power * fade * dt * (turning ? 1 : 0.35);
+          yaw += math.clamp(edgeAngle(wrap(ty - yaw), half), -pull, pull);
           pitch += math.clamp(tp - pitch, -pull, pull);
         }
       }
@@ -384,10 +406,10 @@ export function startCamera(): void {
         walkY = walkY === undefined ? root.Position.Y : walkY + (root.Position.Y - walkY) * math.min(1, dt * 7);
         walkY = math.clamp(walkY, root.Position.Y - 1.5, root.Position.Y + 1.5);
       } else walkY = undefined;
-      let lag = smoothRoot.sub(root.Position).mul(0.3 * motion);
+      let lag = smoothRoot.sub(root.Position).mul(0.3 * tilts);
       if (lag.Magnitude > 2) lag = lag.Unit.mul(2);
       pos = pos.add(lag);
-      if (walkY !== undefined) pos = pos.add(new Vector3(0, (walkY - root.Position.Y) * 0.8 * motion, 0));
+      if (walkY !== undefined) pos = pos.add(new Vector3(0, (walkY - root.Position.Y) * 0.8 * tilts, 0));
     } else smoothDist = -1;
 
     // First/third person: blend from where the camera was instead of cutting.
@@ -406,7 +428,7 @@ export function startCamera(): void {
 
     // Landing: a dip and a shake scaled by how fast the fall was.
     if (v.Y - prevVy > 25 && prevVy < -30) {
-      dipVel -= landingDip(-prevVy) * 14 * motion;
+      dipVel -= landingDip(-prevVy) * 14 * shakes;
       shake(landingShake(-prevVy));
     }
     prevVy = v.Y;
@@ -416,7 +438,7 @@ export function startCamera(): void {
 
     // Tilt into slides and sharp turns.
     const side = v.Dot(rot.RightVector);
-    const wantRoll = moveStatus.free || moveStatus.sliding ? tiltFor(side, moveStatus.sliding) * motion : 0;
+    const wantRoll = moveStatus.free || moveStatus.sliding ? tiltFor(side, moveStatus.sliding) * tilts : 0;
     roll += (wantRoll - roll) * math.min(1, dt * 6);
 
     // Battle royale drop (8.16): high above the farm, pull the camera up and back for a map view.
@@ -450,8 +472,8 @@ export function startCamera(): void {
 
     // Shake and jetpack rumble: small turns, noise-driven so they feel like a shudder, not jitter.
     const t = os.clock();
-    const s = impulses.trauma * impulses.trauma * motion;
-    const rumble = moveStatus.thrusting ? 0.0035 * motion : 0;
+    const s = impulses.trauma * impulses.trauma * shakes;
+    const rumble = moveStatus.thrusting ? 0.0035 * shakes : 0;
     const rx = (math.noise(t * 25, 1.3) * 0.06 * s) + math.noise(t * 40, 7.1) * rumble;
     const ry = (math.noise(t * 25, 4.7) * 0.06 * s) + math.noise(t * 40, 9.9) * rumble;
     const rz = math.noise(t * 25, 8.2) * 0.04 * s + roll;

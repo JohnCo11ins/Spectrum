@@ -9,7 +9,7 @@ import {
 import { CARRIER_SPEED, CARRYING_ATTR } from 'shared/flag';
 import { ABILITIES, ABILITY_UNTIL, CARRY_SHARE, DOOR_WALK, MUD_WALK, RUSH_SPEED, dashEnd, dashVelocity } from 'shared/abilities';
 import { inRushMud } from 'shared/patches';
-import { actionDown, inputGate, onAction } from './binds';
+import { actionDown, inputGate, onAction, takenElsewhere } from './binds';
 import { playerSettings } from './settings';
 import { impulses } from './camshake';
 import { play } from './sound';
@@ -143,9 +143,9 @@ class Controller {
       if (playerSettings().jetToggle) this.jetLatched = !this.jetLatched;
       this.jumpPressed();
     });
-    // Space and A jump whatever key the jetpack is on (3.2).
+    // Space and A jump whatever key the jetpack is on (3.2), unless the player gave them another job.
     UserInputService.InputBegan.Connect((input, processed) => {
-      if (!processed && !inputGate.blocked && (input.KeyCode === Enum.KeyCode.Space || input.KeyCode === Enum.KeyCode.ButtonA)) this.jumpPressed();
+      if (!processed && !inputGate.blocked && (input.KeyCode === Enum.KeyCode.Space || input.KeyCode === Enum.KeyCode.ButtonA) && !takenElsewhere(input.KeyCode.Name)) this.jumpPressed();
     });
     // Slide as a toggle (UX audit C6): a press starts it and the next stops it.
     onAction('slide', () => {

@@ -1,3 +1,4 @@
+import { flashScale } from '../fxbudget';
 import { Players, UserInputService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS, ANIMALS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
@@ -50,7 +51,7 @@ function respawnTip(): string {
     'Fences and haybales break: cover is never safe for long.',
   ];
   const kind = inputKind();
-  if (kind === 'keys') extra.push(`Swap weapons with 1 and 2, or ${keyLabel('cycle')} for the last one.`);
+  if (kind === 'keys') extra.push(`Swap weapons with ${keyLabel('slot1')} and ${keyLabel('slot2')}, or ${keyLabel('cycle')} for the last one.`);
   else if (kind === 'pad') extra.push(`Swap weapons with ${keyLabel('cycle')}.`);
   if (kind !== 'touch') extra.push(`Right up close, ${keyLabel('melee')} bonks for 30 damage.`);
   else extra.push('Right up close, tap BONK for 30 damage.');
@@ -599,7 +600,7 @@ export class News {
     l.holder.Visible = false;
     l.label.Visible = on;
     if (!on) return;
-    const flash = (math.cos(os.clock() * 14) + 1) / 2;
+    const flash = flashScale() < 1 ? 0 : (math.cos(os.clock() * 14) + 1) / 2;
     l.label.BackgroundTransparency = 0.1 + flash * 0.35;
     const shot = chasingUs();
     if (!shot || !ctx.root || !ctx.cam) {

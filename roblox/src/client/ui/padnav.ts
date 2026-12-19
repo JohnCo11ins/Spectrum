@@ -4,6 +4,7 @@ import { pickerStatus } from '../pickerStage';
 import { settingsStatus } from '../settings';
 import { lobbyStatus } from './lobby';
 import { lockerStatus } from './locker';
+import { confirmStatus } from './kit';
 import { padTabs } from './menus';
 import { C, make } from './style';
 
@@ -12,11 +13,15 @@ import { C, make } from './style';
  * in use, a button in it is picked out with a thick hay-coloured outline (its largest one, the
  * main action, to start), the stick and D-pad move between buttons as Roblox does, and A
  * presses. Closing the menu, or picking up the mouse, lets go.
+ *
+ * The arrow keys do the same for a keyboard, with Enter to press (AAA audit phase 10: everything can be
+ * used without a mouse): the first arrow in an open menu starts it, and moving the mouse ends it.
  */
 const player = Players.LocalPlayer;
 
 function openMenu(gui: Instance): ScreenGui | undefined {
   const names: [boolean, string][] = [
+    [confirmStatus.open, 'Confirm'],
     [settingsStatus.open, 'Settings'],
     [lockerStatus.open, 'Locker'],
     [lobbyStatus.open, 'Lobby'],
@@ -105,15 +110,32 @@ export function startPadNav(): void {
     });
   });
 
+  let arrows = false;
+  const ARROWS: Enum.KeyCode[] = [Enum.KeyCode.Up, Enum.KeyCode.Down, Enum.KeyCode.Left, Enum.KeyCode.Right];
+  UserInputService.InputBegan.Connect((input) => {
+    if (!arrows && ARROWS.includes(input.KeyCode) && UserInputService.GetFocusedTextBox() === undefined && openMenu(gui)) arrows = true;
+    // A page of reading has nothing on it to pick: up and down scroll it.
+    const sel = GuiService.SelectedObject;
+    if (sel?.IsA('ScrollingFrame') && (input.KeyCode === Enum.KeyCode.Up || input.KeyCode === Enum.KeyCode.Down)) {
+      sel.NextSelectionUp = sel;
+      sel.NextSelectionDown = sel;
+      sel.CanvasPosition = new Vector2(sel.CanvasPosition.X, math.max(0, sel.CanvasPosition.Y + (input.KeyCode === Enum.KeyCode.Down ? 90 : -90)));
+    }
+  });
+  UserInputService.InputChanged.Connect((input) => {
+    if (arrows && input.UserInputType === Enum.UserInputType.MouseMovement && input.Delta.Magnitude > 3) arrows = false;
+  });
+
   let last = 0;
   RunService.RenderStepped.Connect(() => {
     const now = os.clock();
     if (now - last < 0.15) return;
     last = now;
-    const pad = usingPad();
+    const pad = usingPad() || arrows;
     const menu = pad ? openMenu(gui) : undefined;
     const sel = GuiService.SelectedObject;
     if (!menu) {
+      arrows = false;
       // Our menus only: Roblox's own (its Escape menu) keeps its selection.
       if (sel && sel.IsDescendantOf(gui) && (!pad || !shown(sel))) GuiService.SelectedObject = undefined;
       return;

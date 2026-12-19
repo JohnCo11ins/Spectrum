@@ -1,3 +1,4 @@
+import { flashScale } from '../fxbudget';
 import { RunService } from '@rbxts/services';
 import { RARITY_NAMES, RARITY_RGB, SLOT_NAMES, type Item } from 'shared/cosmetics';
 import { remote } from 'shared/net';
@@ -651,7 +652,7 @@ export function reveal(canvas: Frame, it: Item, opts: RevealOpts = {}): void {
     for (const f of [sack.pivot, sack.straw, sack.tuft, shadow]) f.Destroy();
     tween(spot, new TweenInfo(0.3), { ImageTransparency: 1 });
     // Flash and shockwaves.
-    const flash = make('Frame', { BackgroundColor3: col.Lerp(WHITE, 0.8), BackgroundTransparency: 0.05, BorderSizePixel: 0, Size: new UDim2(4, 0, 4, 0), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: Z + 40 }, root);
+    const flash = make('Frame', { BackgroundColor3: col.Lerp(WHITE, 0.8), BackgroundTransparency: flashScale() < 1 ? 0.8 : 0.05, BorderSizePixel: 0, Size: new UDim2(4, 0, 4, 0), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: Z + 40 }, root);
     tween(flash, new TweenInfo(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency: 1 }).Completed.Connect(() => flash.Destroy());
     for (let w = 0; w < 2 + math.min(r, 2); w++) {
       task.delay(w * 0.09, () => {

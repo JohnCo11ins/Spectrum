@@ -505,7 +505,7 @@ export function startKillCam(): void {
       const focus = root.Position.add(new Vector3(0, height * 0.12, 0));
       const want = CFrame.lookAt(focus.add(around.mul(height * 1.25 + 3)).add(new Vector3(0, height * 0.1, 0)), focus);
       // Reduced motion: a cut to a still close-up, no swoop or circling (UX audit C22).
-      const calm = playerSettings().motion !== 'full';
+      const calm = playerSettings().tilt !== 'full';
       if (calm) {
         const still = CFrame.Angles(0, math.rad(-30), 0).VectorToWorldSpace(face);
         cam.CFrame = CFrame.lookAt(focus.add(still.mul(height * 1.25 + 3)).add(new Vector3(0, height * 0.1, 0)), focus);

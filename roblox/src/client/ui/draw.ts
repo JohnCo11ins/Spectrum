@@ -11,7 +11,7 @@ import { corner, make } from './style';
 export type DrawnIcon =
   | 'gear' | 'camera' | 'check' | 'cross' | 'left' | 'right' | 'up' | 'down' | 'lock' | 'star' | 'favourite'
   | 'crosshair' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero' | 'clock'
-  | 'sound' | 'book' | 'access' | 'thumb'
+  | 'steps' | 'pad' | 'sound' | 'book' | 'access' | 'thumb'
   // The heroes' abilities and jobs (shared/abilities.ts, shared/heroes.ts): the same ids.
   | 'flapDash' | 'mudRush' | 'barnDoor' | 'vanish' | 'quickDraw'
   | 'flanker' | 'allRounder' | 'tank' | 'duelist'
@@ -208,6 +208,22 @@ export function drawIcon(parent: Instance, kind: DrawnIcon, size: number, color:
       rect(box, 0.29, 0.5, 0.36, 0.62, color, 0.12, -6);
       rect(box, 0.71, 0.5, 0.36, 0.62, color, 0.12, 6);
       line(box, 0.5, 0.2, 0.5, 0.82, w * 0.6, cut);
+      break;
+    case 'steps':
+      // Two feet, one ahead of the other.
+      rect(box, 0.32, 0.62, 0.24, 0.4, color, 0.5, -8);
+      rect(box, 0.3, 0.9, 0.18, 0.13, color, 0.5);
+      rect(box, 0.68, 0.3, 0.24, 0.4, color, 0.5, 8);
+      rect(box, 0.7, 0.58, 0.18, 0.13, color, 0.5);
+      break;
+    case 'pad':
+      rect(box, 0.5, 0.48, 0.8, 0.4, color, 0.45);
+      rect(box, 0.2, 0.62, 0.26, 0.46, color, 0.5, 14);
+      rect(box, 0.8, 0.62, 0.26, 0.46, color, 0.5, -14);
+      rect(box, 0.3, 0.48, 0.2, 0.06, cut, 0.3);
+      rect(box, 0.3, 0.48, 0.06, 0.2, cut, 0.3);
+      disc(box, 0.65, 0.53, 0.045, cut);
+      disc(box, 0.76, 0.43, 0.045, cut);
       break;
     case 'access':
       // A figure with open arms in a ring.

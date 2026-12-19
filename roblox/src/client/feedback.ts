@@ -6,7 +6,7 @@ import { moveStatus } from './controller';
 import { bodyHit } from './weaponfx';
 import { playerById } from 'shared/roster';
 import { playerSettings } from './settings';
-import type { CrossColor } from 'shared/settings';
+import { Crosshair } from './crosshair';
 import { NEARLY_OUT } from 'shared/hits';
 import { DAMAGE_INK, SILVER } from './damagelook';
 import { reloadCue } from 'shared/arsenal';
@@ -38,15 +38,6 @@ const SHIELD_GREY = Color3.fromRGB(170, 172, 178);
 const TOTAL_SECONDS = 1;
 
 const player = Players.LocalPlayer;
-
-/** The crosshair colours a player can pick (UX audit C8). */
-const CROSS_INK: Record<CrossColor, Color3> = {
-  white: INK,
-  yellow: Color3.fromRGB(255, 230, 60),
-  green: Color3.fromRGB(90, 255, 110),
-  pink: Color3.fromRGB(255, 110, 220),
-  cyan: Color3.fromRGB(80, 235, 255),
-};
 
 function frame(parent: Instance, props: Partial<WritableInstanceProperties<Frame>>): Frame {
   const f = new Instance('Frame');
@@ -98,9 +89,7 @@ const EMPTY_FUEL = Color3.fromRGB(40, 30, 24);
 
 export class CombatFeedback {
   private readonly root: Frame;
-  private readonly dot: Frame;
-  private readonly ring: Frame;
-  private readonly ticks: Frame[] = [];
+  private readonly cross: Crosshair;
   private readonly marks: Frame[] = [];
   private readonly markHolder: Frame;
   private mark = 0;
@@ -192,32 +181,7 @@ export class CombatFeedback {
     room.Parent = this.cue;
     round(this.cue, 0.5);
     this.cue.Parent = root;
-    // Centre dot.
-    this.dot = frame(root, { AnchorPoint: new Vector2(0.5, 0.5), Size: new UDim2(0, 5, 0, 5) });
-    round(this.dot, 0.5);
-    stroke(this.dot);
-    // The egg ring: a thin open circle.
-    this.ring = frame(root, {
-      AnchorPoint: new Vector2(0.5, 0.5),
-      Size: new UDim2(0, 30, 0, 30),
-      BackgroundTransparency: 1,
-    });
-    round(this.ring, 0.5);
-    const rs = new Instance('UIStroke');
-    rs.Color = INK;
-    rs.Thickness = 2;
-    rs.Transparency = 0.15;
-    rs.Parent = this.ring;
-    // The popper ticks: up, right, down, left.
-    for (let i = 0; i < 4; i++) {
-      const vertical = i % 2 === 0;
-      const t = frame(root, {
-        AnchorPoint: new Vector2(0.5, 0.5),
-        Size: vertical ? new UDim2(0, 3, 0, 9) : new UDim2(0, 9, 0, 3),
-      });
-      stroke(t, 1);
-      this.ticks.push(t);
-    }
+    this.cross = new Crosshair(root);
     // Hitmarker: four short bars pointing in at 45 degrees.
     this.markHolder = frame(root, {
       AnchorPoint: new Vector2(0.5, 0.5),
@@ -374,7 +338,6 @@ export class CombatFeedback {
     this.layer.Enabled = this.gui.Enabled;
     // The player's crosshair: colour, shape and size (UX audit C8).
     const s = playerSettings();
-    const ink = CROSS_INK[s.crossColor];
     // Swapping weapons: dim while it can't fire, then back with a small snap (AAA audit 4.3).
     const sinceSwap = os.clock() - weaponStatus.swapAt;
     const dim = sinceSwap < SWAP_SECONDS ? 0.65 : 0;
@@ -417,27 +380,9 @@ export class CombatFeedback {
     const cam = Workspace.CurrentCamera;
     const pxPerDeg = cam ? cam.ViewportSize.Y / cam.FieldOfView : 10;
     this.kick = math.max(0, this.kick - dt * (egg ? 4 : 5));
-    this.ring.Visible = egg && s.crossShape === 'standard';
-    const ringEdge = this.ring.FindFirstChildOfClass('UIStroke') as UIStroke;
-    ringEdge.Color = ink;
-    ringEdge.Transparency = math.max(0.15, dim);
-    const ringSize = 26 + this.kick * 10;
-    this.ring.Size = new UDim2(0, ringSize, 0, ringSize);
     // The Corn Popper keeps the gap it was tuned with; wider weapons show their real cone.
     const spread = weapon === 'CornPopper' ? def.spread : def.spread / 2;
     const gap = spread * pxPerDeg + 4 + this.kick * 10;
-    const offsets = [new Vector2(0, -gap), new Vector2(gap, 0), new Vector2(0, gap), new Vector2(-gap, 0)];
-    // Plus: the ticks close in round the dot, fixed. Dot: the dot alone.
-    const plus = s.crossShape === 'plus';
-    this.ticks.forEach((t, i) => {
-      t.Visible = plus || (!egg && s.crossShape === 'standard');
-      const o = plus ? offsets[i].Unit.mul(7) : offsets[i];
-      t.Position = UDim2.fromOffset(o.X, o.Y);
-      t.BackgroundColor3 = ink;
-      t.BackgroundTransparency = dim;
-      (t.FindFirstChildOfClass('UIStroke') as UIStroke).Transparency = dim;
-    });
-
     // Hitmarker: grows out a touch and fades.
     this.mark = math.max(0, this.mark - dt);
     this.seenT = math.max(0, this.seenT - dt);
@@ -462,9 +407,7 @@ export class CombatFeedback {
       const long = math.floor(10 * scale);
       m.Size = vertical ? new UDim2(0, thick, 0, long) : new UDim2(0, long, 0, thick);
     });
-    this.dot.BackgroundColor3 = sure ? this.markColor : ink;
-    this.dot.BackgroundTransparency = sure ? 0 : dim;
-    (this.dot.FindFirstChildOfClass('UIStroke') as UIStroke).Transparency = sure ? 0 : dim;
+    this.cross.draw(s, { gap, ring: egg, ringSize: 26 + this.kick * 10, dim, hit: sure ? this.markColor : undefined });
 
     // Damage numbers: pop in large, settle, rise and fade.
     for (let i = this.numbers.size() - 1; i >= 0; i--) {

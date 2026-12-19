@@ -1,4 +1,4 @@
-import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
+import { Players, RunService, Workspace } from '@rbxts/services';
 import { GRAVITY } from 'shared/movement';
 import { WEAPONS, type WeaponDef } from 'shared/weapons';
 import { DEFAULT_SETTINGS } from 'shared/settings';
@@ -7,6 +7,7 @@ import { aimRay, hostile, stopInspect, weaponStatus } from './weapons';
 import { hiddenFromMe } from './vanish';
 import { bodies, fighters } from 'shared/roster';
 import { playerSettings } from './settings';
+import { actionDown, onAction } from './binds';
 import { SCOPE_FOV, scopeStatus, touchAim } from './scopeState';
 
 /**
@@ -107,10 +108,8 @@ export function startAimArc(): void {
   // Aim as a toggle (UX audit C6): a press starts it and the next stops it; so do dying and swapping.
   let latched = false;
   let latchedFor = weaponStatus.current;
-  const isAimInput = (input: InputObject) =>
-    input.UserInputType === Enum.UserInputType.MouseButton2 || input.KeyCode === Enum.KeyCode.ButtonL2;
-  UserInputService.InputBegan.Connect((input, processed) => {
-    if (processed || !isAimInput(input) || !playerSettings().aimToggle) return;
+  onAction('aim', () => {
+    if (!playerSettings().aimToggle) return;
     latched = !latched;
     latchedFor = weaponStatus.current;
   });
@@ -129,12 +128,10 @@ export function startAimArc(): void {
       tappedFor = weaponStatus.current;
     }
     if (tapped && (hum === undefined || hum.Health <= 0 || tappedFor !== weaponStatus.current)) tapped = false;
-    // The left trigger aims, as in most shooters (UX audit C4).
     if (latched && (hum === undefined || hum.Health <= 0 || latchedFor !== weaponStatus.current)) latched = false;
     const held = playerSettings().aimToggle
       ? latched
-      : UserInputService.IsMouseButtonPressed(Enum.UserInputType.MouseButton2) ||
-        UserInputService.IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL2);
+      : actionDown('aim');
     const aiming =
       (held || tapped) && !pickerStatus.open && zooms(WEAPONS[weaponStatus.current]) && hum !== undefined && hum.Health > 0;
 

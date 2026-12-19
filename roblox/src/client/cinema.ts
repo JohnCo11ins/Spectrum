@@ -210,7 +210,7 @@ export function startCinema(): void {
     skipTo = release;
     skip.show(true);
     // Reduced motion: each shot is one still picture (UX audit C22).
-    const still = playerSettings().motion !== 'full';
+    const still = playerSettings().tilt !== 'full';
     const total = shots.size() * SHOT;
     let t = 0;
     RunService.BindToRenderStep(BIND, Enum.RenderPriority.Camera.Value + 4, (dt) => {
@@ -290,7 +290,7 @@ export function startCinema(): void {
     const bits = typeIs(raw, 'string') ? raw.split(',').map((s) => tonumber(s)) : [];
     const [who, victim, at] = [bits[0], bits[1], bits[2]];
     const best = highlight.best;
-    if (who === undefined || at === undefined || playerSettings().motion !== 'full' || (best && best.who === who && best.clip.to > at)) return cluck();
+    if (who === undefined || at === undefined || playerSettings().tilt !== 'full' || (best && best.who === who && best.clip.to > at)) return cluck();
     const clip = takeClip(at - BLOW_LEAD, at + BLOW_TAIL);
     if (!clip.tracks.has(who)) return cluck();
     play({ clip, star: who, with: victim !== undefined && victim >= 0 ? [victim] : [], view: 'orbit', speed: BLOW_SPEED }, victim === -1 ? 'THE WINNING EGG' : 'THE FINAL BLOW', playerById(who), '', cluck);
