@@ -121,9 +121,10 @@ export function startLineup(): void {
   };
 
   let specs: StandSpec[] = [];
+  // Two sides face off; one side (zombie survival, everyone together) stands as a group.
   const dress = (def: ModeDef) => {
     const low = perf().lights <= 6;
-    if (def.teams > 0) {
+    if (def.teams > 1) {
       const first = mySide() === 1 ? 1 : 0;
       // A weak device dresses four a side.
       const a = sideSpecs(first, true, low ? 4 : 8);
@@ -154,7 +155,7 @@ export function startLineup(): void {
     root = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, canvas);
     const mine = mySide();
     tags = specs.map((s) => {
-      if (def.teams > 0) return tag(s.who, s.side ?? C.hay);
+      if (def.teams > 1) return tag(s.who, s.side ?? C.hay);
       const lv = levelOf(s.who);
       const sub = s.who.UserId === lastWinner ? 'LAST WINNER' : lv > 0 ? `LEVEL ${lv}` : s.who === me ? 'READY' : 'AI PLAYER';
       return tag(s.who, s.who.UserId === lastWinner ? C.hay : C.cream, sub);
@@ -162,7 +163,7 @@ export function startLineup(): void {
     title(root, { Text: def.name.upper(), AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 14), Size: UDim2.fromOffset(440, 30), TextColor3: C.hay, TextStrokeTransparency: 0 });
     // The beeps are client/sfx.ts's.
     clock = title(root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 46), Size: UDim2.fromOffset(160, 84), TextColor3: C.light, TextStrokeTransparency: 0 });
-    if (def.teams > 0) {
+    if (def.teams > 1) {
       const first = mine === 1 ? 1 : 0;
       for (const [t, onLeft, extra] of [[first, true, more[0]], [1 - first, false, more[1]]] as const) {
         const color = matchColor(t, mine);

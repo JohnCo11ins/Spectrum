@@ -218,21 +218,25 @@ function newChopper(folder: Instance): Chopper {
     rest.push(at);
     return parts.size() - 1;
   };
-  const olive = Color3.fromRGB(64, 74, 58);
-  const steel = Color3.fromRGB(56, 60, 64);
+  // A rescue chopper: white with a red band, so it reads at night (playtest: olive was a black shape).
+  const olive = Color3.fromRGB(232, 232, 226);
+  const steel = Color3.fromRGB(120, 124, 128);
   // Forward is -Z; the skids' bottom at 0.
-  add(piece(model, new Vector3(6.4, 5.6, 13), olive, Enum.Material.Metal), new CFrame(0, 4.6, 0));
-  add(piece(model, new Vector3(6, 4, 4), Color3.fromRGB(150, 196, 214), Enum.Material.Glass), new CFrame(0, 5.2, -7.4));
-  add(piece(model, new Vector3(1.6, 1.8, 14), olive, Enum.Material.Metal), new CFrame(0, 5.8, 13));
-  add(piece(model, new Vector3(0.5, 4, 2.4), olive, Enum.Material.Metal), new CFrame(0, 7.4, 19.6));
+  add(piece(model, new Vector3(6.4, 5.6, 13), olive), new CFrame(0, 4.6, 0));
+  add(piece(model, new Vector3(6, 4, 4), Color3.fromRGB(40, 54, 62), Enum.Material.Glass), new CFrame(0, 5.2, -7.4));
+  add(piece(model, new Vector3(1.6, 1.8, 14), olive), new CFrame(0, 5.8, 13));
+  add(piece(model, new Vector3(0.5, 4, 2.4), Color3.fromRGB(200, 44, 36)), new CFrame(0, 7.4, 19.6));
+  add(piece(model, new Vector3(6.5, 1.2, 13.1), Color3.fromRGB(200, 44, 36)), new CFrame(0, 3.4, 0));
   add(piece(model, new Vector3(1.2, 1.2, 1.2), steel, Enum.Material.Metal), new CFrame(0, 7.9, 0));
   for (const side of [-1, 1]) {
     add(piece(model, new Vector3(0.4, 0.4, 14), steel, Enum.Material.Metal), new CFrame(side * 3.2, 0.2, -0.5));
     add(piece(model, new Vector3(0.3, 2, 0.3), steel, Enum.Material.Metal), new CFrame(side * 3.2, 1.2, -3.5));
     add(piece(model, new Vector3(0.3, 2, 0.3), steel, Enum.Material.Metal), new CFrame(side * 3.2, 1.2, 3));
   }
-  // A white cross on each side, and a band of team-neutral hay yellow.
-  for (const side of [-1, 1]) add(piece(model, new Vector3(0.1, 2.2, 3.4), C.hay), new CFrame(side * 3.25, 4.6, 1));
+  // A hay-yellow panel on each side, and green and red running lights.
+  for (const side of [-1, 1]) add(piece(model, new Vector3(0.1, 2.2, 3.4), C.hay), new CFrame(side * 3.25, 5.4, 1));
+  add(piece(model, new Vector3(0.5, 0.5, 0.5), Color3.fromRGB(80, 255, 110), Enum.Material.Neon, Enum.PartType.Ball), new CFrame(3.3, 3.2, -5.6));
+  add(piece(model, new Vector3(0.5, 0.5, 0.5), Color3.fromRGB(255, 70, 60), Enum.Material.Neon, Enum.PartType.Ball), new CFrame(-3.3, 3.2, -5.6));
   for (const angle of [0, math.pi / 2]) rotor.push(add(piece(model, new Vector3(1, 0.2, 34), steel, Enum.Material.Metal), new CFrame(0, 8.6, 0).mul(CFrame.Angles(0, angle, 0))));
   for (const angle of [0, math.pi / 2]) tail.push(add(piece(model, new Vector3(0.2, 5, 0.6), steel, Enum.Material.Metal), new CFrame(0.45, 7.4, 20).mul(CFrame.Angles(angle, 0, 0))));
   const blink = piece(model, new Vector3(0.6, 0.6, 0.6), Color3.fromRGB(255, 60, 40), Enum.Material.Neon, Enum.PartType.Ball);
@@ -247,6 +251,11 @@ function newChopper(folder: Instance): Chopper {
   search.Shadows = false;
   search.Color = Color3.fromRGB(255, 246, 220);
   search.Parent = lamp;
+  const cabin = new Instance('PointLight');
+  cabin.Range = 18;
+  cabin.Brightness = 1.2;
+  cabin.Color = Color3.fromRGB(255, 230, 190);
+  cabin.Parent = parts[0];
   model.Parent = folder;
   return { model, parts, rest, rotor, tail, blink };
 }
@@ -287,14 +296,15 @@ interface Panel {
 
 function newPanel(): Panel {
   const gui = make('ScreenGui', { Name: 'HordeHud', ResetOnSpawn: false, DisplayOrder: 4, Enabled: false }, Players.LocalPlayer.WaitForChild('PlayerGui'));
-  const f = plate(gui, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 104), Size: UDim2.fromOffset(330, 64) }, Color3.fromRGB(150, 210, 70));
+  // Small and off to the left of the top bar, so the middle of the screen stays clear (playtest).
+  const f = plate(gui, { AnchorPoint: new Vector2(0, 0), Position: UDim2.fromOffset(16, 96), Size: UDim2.fromOffset(250, 52) }, Color3.fromRGB(150, 210, 70));
   const head = make('TextLabel', {
-    BackgroundTransparency: 1, Font: DISPLAY, TextSize: 24, TextColor3: C.light, Text: '',
-    Position: UDim2.fromOffset(18, 6), Size: new UDim2(1, -28, 0, 28), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3,
+    BackgroundTransparency: 1, Font: DISPLAY, TextSize: 20, TextColor3: C.light, Text: '',
+    Position: UDim2.fromOffset(16, 5), Size: new UDim2(1, -24, 0, 24), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3,
   }, f);
   const line = make('TextLabel', {
-    BackgroundTransparency: 1, Font: BODY, TextSize: 17, TextColor3: C.muted, Text: '',
-    Position: UDim2.fromOffset(18, 34), Size: new UDim2(1, -28, 0, 22), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3,
+    BackgroundTransparency: 1, Font: BODY, TextSize: 15, TextColor3: C.muted, Text: '',
+    Position: UDim2.fromOffset(16, 28), Size: new UDim2(1, -24, 0, 18), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3,
   }, f);
   return { gui, head, line };
 }
@@ -314,7 +324,8 @@ function showPanel(p: Panel): void {
   const wave = num('hordeWave');
   const waves = num('hordeWaves', WAVES.size());
   const left = num('hordeLeft');
-  const fence = `Fence ${num('fenceUp')}/20`;
+  const lives = num('lives');
+  const fence = `Fence ${num('fenceUp')}/20  ·  ${lives} ${lives === 1 ? 'life' : 'lives'}`;
   if (phase === 'setup') {
     p.head.Text = 'Get ready';
     p.line.Text = `First wave in ${clock(ends)}  ·  ${fence}`;

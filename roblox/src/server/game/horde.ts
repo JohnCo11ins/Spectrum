@@ -32,8 +32,10 @@ const TEST_MAX = 400;
 export interface HordeHooks {
   /** Credit `by` with a Rotter. */
   killed: (by: Fighter) => void;
-  /** The chopper lifted off with everyone. */
-  rescued: () => void;
+  /** The chopper lifted off: `saved` if anyone was on the pad and went with it. */
+  rescued: (saved: boolean) => void;
+  /** Times the team can still all go down together and carry on. */
+  lives: () => number;
   /** Say something to everyone (the feed and the announcer line). */
   say: (text: string) => void;
 }
@@ -54,13 +56,21 @@ function part(parent: Instance, size: Vector3, cf: CFrame, color: Color3, materi
 
 interface Section {
   model: Model;
+  /** The invisible sheet that stops animals (shots pass through it). */
   panel: Part;
+  /** The chain-link wires and the rails, which lean and fall with the panel. */
+  mesh: BasePart[];
+  /** Each mesh part's place relative to the standing panel. */
+  rel: CFrame[];
   posts: Part[];
   /** The panel standing, for putting it back and leaning it. */
   upright: CFrame;
   /** 3 whole, 2 dented, 1 torn, 0 down: the look last shown. */
   look: number;
 }
+
+/** Studs between the chain-link wires (across the diagonal). */
+const LINK = 1.7;
 
 export class HordeMode implements HordeTargets {
   private horde?: Horde;
@@ -74,6 +84,11 @@ export class HordeMode implements HordeTargets {
   private steps = 0;
   private testing = 0;
   private lastPhase = '';
+  /** When the chopper lifted off (os.clock), and whether anyone was aboard. */
+  private leftAt = -1;
+  private aboard = false;
+  private lastEnds = 0;
+  private lastLives = -1;
   private readonly snap = remote('Horde');
   private readonly die = remote('HordeDie');
 
@@ -122,7 +137,10 @@ export class HordeMode implements HordeTargets {
     this.folder = undefined;
     this.sections = [];
     this.lastPhase = '';
-    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift'])
+    this.leftAt = -1;
+    this.aboard = false;
+    this.lastLives = -1;
+    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives'])
       this.state.SetAttribute(k, undefined);
     // Empty snapshot: clients drop every Rotter they are drawing.
     this.snap.FireAllClients(buffer.create(2));
@@ -131,34 +149,66 @@ export class HordeMode implements HordeTargets {
   // ---------------------------------------------------------------- the hilltop
 
   private buildFence(folder: Folder): void {
-    const steel = Color3.fromRGB(150, 156, 160);
+    const steel = Color3.fromRGB(176, 182, 186);
     const half = math.pi / FENCE_SECTIONS;
     const chord = 2 * FENCE_R * math.sin(half);
+    const tall = 8;
     for (let i = 0; i < FENCE_SECTIONS; i++) {
       const s = fenceSection(i);
       const model = new Instance('Model');
       model.Name = `Fence${i}`;
       const y = TOP_Y;
-      // The panel: chain-link stands in as a see-through steel sheet. Shots pass through it.
-      const facing = CFrame.lookAt(new Vector3(s.x, y + 4.5, s.z), new Vector3(0, y + 4.5, 0));
-      const upright = facing;
-      const panel = part(model, new Vector3(chord, 8, 0.25), upright, steel, Enum.Material.DiamondPlate);
-      panel.Transparency = 0.45;
+      // Faces the middle; the sheet stops animals but not shots, and isn't drawn.
+      const upright = CFrame.lookAt(new Vector3(s.x, y + tall / 2 + 0.5, s.z), new Vector3(0, y + tall / 2 + 0.5, 0));
+      const panel = part(model, new Vector3(chord, tall, 0.25), upright, steel, Enum.Material.SmoothPlastic);
+      panel.Transparency = 1;
       panel.CanQuery = false;
       panel.CastShadow = false;
       panel.Name = 'Panel';
-      // A top rail, and a post at each end of the section.
-      const rail = part(model, new Vector3(chord, 0.35, 0.35), upright.mul(new CFrame(0, 4.1, 0)), steel, Enum.Material.Metal);
-      rail.CanQuery = false;
+      const mesh: BasePart[] = [];
+      const rel: CFrame[] = [];
+      const wire = (size: Vector3, at: CFrame, material = Enum.Material.Metal) => {
+        const w = part(model, size, upright.mul(at), steel, material, false);
+        w.CanQuery = false;
+        w.CastShadow = false;
+        mesh.push(w);
+        rel.push(at);
+      };
+      // Chain link: two sets of diagonal wires across the panel, clipped to its edges.
+      const hw = chord / 2;
+      const hh = tall / 2;
+      const step = LINK * math.sqrt(2);
+      for (const dir of [1, -1]) {
+        // Lines v = dir * u + c, for c across the whole panel.
+        for (let c = -hw - hh; c <= hw + hh; c += step) {
+          // Where the line meets the panel's edges.
+          let u0 = -hw;
+          let u1 = hw;
+          // v within [-hh, hh]: u within [(-hh - c) / dir, (hh - c) / dir].
+          const a = (-hh - c) / dir;
+          const b = (hh - c) / dir;
+          u0 = math.max(u0, math.min(a, b));
+          u1 = math.min(u1, math.max(a, b));
+          if (u1 - u0 < 0.3) continue;
+          const p0 = new Vector3(u0, dir * u0 + c, 0);
+          const p1 = new Vector3(u1, dir * u1 + c, 0);
+          const mid = p0.add(p1).div(2);
+          const len = p1.sub(p0).Magnitude;
+          wire(new Vector3(len, 0.09, 0.09), new CFrame(mid).mul(CFrame.Angles(0, 0, math.atan2(p1.Y - p0.Y, p1.X - p0.X))));
+        }
+      }
+      // A top rail and a bottom tension wire.
+      wire(new Vector3(chord, 0.32, 0.32), new CFrame(0, hh, 0));
+      wire(new Vector3(chord, 0.12, 0.12), new CFrame(0, -hh + 0.1, 0));
       const posts: Part[] = [];
       for (const side of [-1, 1]) {
         const a = s.angle + side * half;
-        const post = part(model, new Vector3(9.5, 0.6, 0.6), new CFrame(math.cos(a) * FENCE_R, y + 4.6, math.sin(a) * FENCE_R).mul(CFrame.Angles(0, 0, math.pi / 2)), steel, Enum.Material.Metal);
+        const post = part(model, new Vector3(tall + 1.5, 0.6, 0.6), new CFrame(math.cos(a) * FENCE_R, y + (tall + 1.5) / 2, math.sin(a) * FENCE_R).mul(CFrame.Angles(0, 0, math.pi / 2)), steel, Enum.Material.Metal);
         post.Shape = Enum.PartType.Cylinder;
         posts.push(post);
       }
       model.Parent = folder;
-      this.sections.push({ model, panel, posts, upright, look: 3 });
+      this.sections.push({ model, panel, mesh, rel, posts, upright, look: 3 });
     }
   }
 
@@ -202,6 +252,7 @@ export class HordeMode implements HordeTargets {
       const head = base.add(new Vector3(0, 18, 0));
       const aim = head.add(out.mul(60)).sub(new Vector3(0, 24, 0));
       const lamp = part(folder, new Vector3(3, 1.6, 1.2), CFrame.lookAt(head, aim), Color3.fromRGB(255, 244, 214), Enum.Material.Neon, false);
+      lamp.CanQuery = false;
       const light = new Instance('SpotLight');
       light.Face = Enum.NormalId.Front;
       light.Angle = 75;
@@ -210,7 +261,28 @@ export class HordeMode implements HordeTargets {
       light.Color = Color3.fromRGB(255, 240, 210);
       light.Shadows = false;
       light.Parent = lamp;
+      // A second lamp on each pole lights the hilltop itself (playtest: it stayed dark).
+      const inward = part(folder, new Vector3(2, 1.2, 1), CFrame.lookAt(head.sub(new Vector3(0, 1.4, 0)), new Vector3(0, TOP_Y, 0)), Color3.fromRGB(255, 236, 196), Enum.Material.Neon, false);
+      inward.CanQuery = false;
+      const glow = new Instance('SpotLight');
+      glow.Face = Enum.NormalId.Front;
+      glow.Angle = 100;
+      glow.Range = 70;
+      glow.Brightness = 2.2;
+      glow.Color = Color3.fromRGB(255, 226, 180);
+      glow.Shadows = false;
+      glow.Parent = inward;
     }
+    // A warm wash over the pad.
+    const over = part(folder, new Vector3(1, 1, 1), new CFrame(0, TOP_Y + 26, 0), Color3.fromRGB(0, 0, 0), Enum.Material.SmoothPlastic, false);
+    over.Transparency = 1;
+    over.CanQuery = false;
+    const wash = new Instance('PointLight');
+    wash.Range = 60;
+    wash.Brightness = 1.4;
+    wash.Color = Color3.fromRGB(255, 220, 170);
+    wash.Shadows = false;
+    wash.Parent = over;
   }
 
   /** Lean, darken and finally drop the fence sections as they lose health. */
@@ -223,19 +295,21 @@ export class HordeMode implements HordeTargets {
       const look = left <= 0 ? 0 : left < 0.34 ? 1 : left < 0.67 ? 2 : 3;
       if (look === sec.look) continue;
       sec.look = look;
+      let at: CFrame;
       if (look === 0) {
-        // Down: flat on the ground, inward, and nothing stops anyone any more.
-        sec.panel.CFrame = sec.upright.mul(new CFrame(0, -4.2, -4)).mul(CFrame.Angles(math.rad(-84), 0, 0));
+        // Down: flat on the ground, fallen inward, and nothing stops anyone any more.
+        at = sec.upright.mul(new CFrame(0, -4.2, -4.2)).mul(CFrame.Angles(math.rad(-86), 0, 0));
         sec.panel.CanCollide = false;
-        sec.panel.Color = Color3.fromRGB(96, 98, 100);
-        for (const p of sec.model.GetChildren()) if (p.IsA('BasePart') && p !== sec.panel && !sec.posts.includes(p as Part)) p.Destroy();
         sec.posts.forEach((p, k) => (p.CFrame = p.CFrame.mul(CFrame.Angles(0, 0, math.rad(k === 0 ? 18 : -14)))));
       } else {
-        // Pushed in a little more each time.
-        const lean = (3 - look) * 7;
-        sec.panel.CFrame = sec.upright.mul(new CFrame(0, -4, 0)).mul(CFrame.Angles(math.rad(-lean), 0, 0)).mul(new CFrame(0, 4, 0));
-        sec.panel.Color = look === 2 ? Color3.fromRGB(132, 136, 138) : Color3.fromRGB(112, 110, 104);
+        // Pushed in a little more each time, pivoting on its foot.
+        const lean = (3 - look) * 8;
+        at = sec.upright.mul(new CFrame(0, -4, 0)).mul(CFrame.Angles(math.rad(-lean), 0, 0)).mul(new CFrame(0, 4, 0));
       }
+      sec.panel.CFrame = at;
+      const tint = look === 3 ? Color3.fromRGB(176, 182, 186) : look === 2 ? Color3.fromRGB(150, 150, 146) : Color3.fromRGB(122, 112, 100);
+      Workspace.BulkMoveTo(sec.mesh, sec.rel.map((r) => at.mul(r)), Enum.BulkMoveMode.FireCFrameChanged);
+      for (const m of sec.mesh) m.Color = tint;
     }
   }
 
@@ -271,8 +345,16 @@ export class HordeMode implements HordeTargets {
       }
       this.showFence();
       if (run.phase === 'gone') {
-        this.hooks.rescued();
-        return;
+        // Lift-off: whoever is on the pad goes with it. The round ends a few seconds later, so
+        // everyone sees it fly away (playtest: it ended the moment it left).
+        if (this.leftAt < 0) {
+          this.leftAt = os.clock();
+          this.aboard = targets.some((t) => t.x * t.x + t.z * t.z < (PAD_R + 4) ** 2 && math.abs(t.y - TOP_Y) < 14);
+          this.hooks.say(this.aboard ? 'Lift-off! You made it out!' : 'The chopper left without you!');
+        } else if (os.clock() - this.leftAt > 5) {
+          this.hooks.rescued(this.aboard);
+          return;
+        }
       }
       this.stepCost += os.clock() - t0;
       this.steps++;
@@ -317,6 +399,17 @@ export class HordeMode implements HordeTargets {
         this.hooks.say('The chopper is down! Get to the pad!');
       }
     }
+    // Kept in step while the match counts down (playtest: "First wave in 0:00").
+    const ends = now + math.max(0, run.timeLeft);
+    if (math.abs(ends - this.lastEnds) > 0.5) {
+      this.lastEnds = ends;
+      this.state.SetAttribute('hordeEnds', ends);
+    }
+    const lives = this.hooks.lives();
+    if (this.lastLives >= 0 && lives < this.lastLives)
+      this.hooks.say(lives > 0 ? `Everyone's down! Back up in a moment: ${lives} ${lives === 1 ? 'life' : 'lives'} left.` : 'Everyone is down! Last life: one more and the hill is lost.');
+    this.lastLives = lives;
+    this.state.SetAttribute('lives', lives);
     this.state.SetAttribute('hordeLeft', h.size() + (run.phase === 'wave' ? run.left : 0));
     this.state.SetAttribute('fenceUp', h.standing());
   }

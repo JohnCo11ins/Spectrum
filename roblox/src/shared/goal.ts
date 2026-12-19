@@ -20,6 +20,8 @@ export interface GoalFacts {
   /** Twister. */
   outside: boolean;
   closing: boolean;
+  /** Zombie survival: the round's stage (hordePhase: setup, wave, break, inbound, landed). */
+  rescue?: string;
 }
 
 /** One short thing to do now (AAA audit 4.16), and whether it can't wait. */
@@ -39,6 +41,11 @@ export function goalNow(f: GoalFacts): [string, boolean] {
     if (f.holder >= 0 && f.holder === f.myTeam) return ['Hold the haystack', false];
     if (f.holder >= 0) return ['Take the haystack back', true];
     return ['Get to the haystack', false];
+  }
+  if (f.objective === 'extract') {
+    if (f.rescue === 'landed') return ['Get on the helipad!', true];
+    if (f.rescue === 'inbound') return ['Hold on: the chopper is coming', true];
+    return ['Hold the fence until the chopper comes', false];
   }
   if (f.objective === 'survival') {
     if (f.outside) return ['Get inside the circle', true];

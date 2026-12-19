@@ -162,7 +162,7 @@ describe('the waves and the rescue', () => {
 });
 
 describe('the match, zombie survival', () => {
-  it('is won together when the chopper leaves, and lost when everyone is down at once', async () => {
+  it('is won together when the chopper leaves, and lost when everyone is down with no lives left', async () => {
     const { Match } = await import('../src/shared/match');
     const { MODES } = await import('../src/shared/modes');
     const won = new Match(MODES.zombie_survival);
@@ -177,6 +177,14 @@ describe('the match, zombie survival', () => {
     lost.join(1);
     lost.join(2);
     for (let t = 0; t < 20; t += 1) lost.tick(1);
+    // Everyone down costs a life while there are any; then the hill is lost.
+    for (let life = 0; life < 2; life++) {
+      lost.knockout(-1, 1);
+      lost.knockout(-1, 2);
+      expect(lost.phase).toBe('live');
+      for (let t = 0; t < 10; t += 1) lost.tick(1);
+    }
+    expect(lost.lives).toBe(0);
     lost.knockout(-1, 1);
     expect(lost.phase).toBe('live');
     const out = lost.knockout(-1, 2).find((e) => e.kind === 'end');

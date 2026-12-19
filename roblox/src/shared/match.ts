@@ -25,6 +25,8 @@ export const SPAWN_SHIELD_SECONDS = 2.5;
 export const MERCY_LEAD = 0.5;
 export const MERCY_SHARE = 0.6;
 export const SHIELD_ATTR = 'ShieldUntil';
+/** Zombie survival: how many times the whole team can be knocked out together and carry on. */
+export const EXTRACT_LIVES = 2;
 
 /** Team index for every-animal-for-itself modes. */
 export const NO_TEAM = -1;
@@ -69,6 +71,11 @@ export class Match {
   mercy = false;
   /** Zombie survival: the chopper got everyone off the hill. */
   rescued = false;
+  /**
+   * Zombie survival: times the team can all be down at once and still get back up (phase 1's
+   * stand-in for revives). Out of them, the next time everyone is down the hill is lost.
+   */
+  lives = 0;
 
   constructor(readonly mode: ModeDef) {
     for (let t = 0; t < mode.teams; t++) this.teamScores.push(0);
@@ -208,8 +215,11 @@ export class Match {
     }
     if (this.mode.respawnSeconds >= 0) {
       v.respawnIn = this.mode.respawnSeconds;
-      // Zombie survival: everyone down at once and the hill is lost.
-      if (this.mode.objective === 'extract' && this.aliveCount() === 0) this.finish();
+      // Zombie survival: everyone down at once costs a life, and with none left the hill is lost.
+      if (this.mode.objective === 'extract' && this.aliveCount() === 0) {
+        if (this.lives > 0) this.lives--;
+        else this.finish();
+      }
     } else {
       v.place = this.aliveCount() + 1;
       this.events.push({ kind: 'eliminated', player: v.id, place: v.place });
@@ -302,6 +312,7 @@ export class Match {
     this.overtime = false;
     this.mercy = false;
     this.rescued = false;
+    this.lives = this.mode.objective === 'extract' ? EXTRACT_LIVES : 0;
     this.setPhase('live', this.mode.timeLimit);
   }
 

@@ -32,8 +32,11 @@ export const ROTTERS: Record<RotterKind, RotterDef> = {
   shambler: { hp: 60, speed: 8.5, fenceDps: 9, bite: 12, biteEvery: 1.2, reach: 4.6, radius: 1.8, height: 5.4 },
 };
 
-/** Health of one fence section. Five Shamblers bring one down in about 13 seconds. */
-export const FENCE_HP = 600;
+/**
+ * Health of one fence section. Five Shamblers bring one down in about 27 seconds (playtest,
+ * Dec 2026: at 600 the first wave's dozen broke straight through and overran a solo player).
+ */
+export const FENCE_HP = 1200;
 /** At most this many Rotters at once, whatever the wave asks (the test switch can go higher). */
 export const MAX_ALIVE = 150;
 /** A Rotter on the slope turns on a player this close who is outside the fence... */
@@ -267,9 +270,10 @@ export class Horde {
       r.z = z;
       r.yaw = yaw;
       if (r.s >= len) {
-        // At the top: through a fallen section nearby if there is one, else at the one ahead.
+        // At the top: through a fallen section nearby if there is one, else at the one ahead or
+        // a neighbour, so a crowd off one trail spreads along the fence.
         const ahead = sectionAt(math.atan2(r.z, r.x));
-        let pick = ahead;
+        let pick = (ahead + math.floor(this.rand() * 3) - 1 + FENCE_SECTIONS) % FENCE_SECTIONS;
         for (const k of [0, -1, 1, -2, 2]) {
           const i = (ahead + k + FENCE_SECTIONS) % FENCE_SECTIONS;
           if (this.fence[i] <= 0) {
@@ -296,7 +300,8 @@ export class Horde {
       }
     } else if (r.state === 'inside') {
       if (t) {
-        this.walk(r, t.x, t.z, dt);
+        // Up to arm's length, not into the player.
+        if (td > def.reach * 0.7) this.walk(r, t.x, t.z, dt);
         this.bite(r, t, flatDistance(r.x, r.z, t.x, t.z), events);
       } else this.walk(r, 0, 0, dt);
     } else if (r.state === 'chase') {
@@ -308,7 +313,7 @@ export class Horde {
         r.target = 0;
         r.s = this.nearestS(r);
       } else {
-        this.walk(r, mark.x, mark.z, dt);
+        if (d > def.reach * 0.7) this.walk(r, mark.x, mark.z, dt);
         // A standing fence still stops it: it starts on the section instead.
         const now = math.sqrt(r.x * r.x + r.z * r.z);
         if (now < FENCE_R + AT_FENCE && rr >= FENCE_R + AT_FENCE - 0.01) {
@@ -359,7 +364,8 @@ export class Horde {
       if (r.state === 'climb') continue;
       const ci = math.floor(r.x / CELL);
       const cj = math.floor(r.z / CELL);
-      const need = ROTTERS[r.kind].radius * 1.6;
+      // Shoulder to shoulder at most (playtest: crowds squashed into one clump round a player).
+      const need = ROTTERS[r.kind].radius * 2.1;
       for (let i = ci - 1; i <= ci + 1; i++)
         for (let j = cj - 1; j <= cj + 1; j++) {
           const list = cells.get(key(i, j));

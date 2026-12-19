@@ -100,6 +100,8 @@ export class Rounds {
   private readonly feed = remote('Feed');
   private readonly guard = new MoveGuard();
   private readonly combat: Combat;
+  /** Zombie survival: the chopper left with nobody on the pad. */
+  private leftBehind = false;
   /** Last Chopper Out (zombie survival): the Rotters, fence and rescue on Chopper Hill. */
   private readonly horde = new HordeMode(this.state, {
     killed: (by) => {
@@ -108,7 +110,11 @@ export class Rounds {
       mp.knockouts++;
       mp.score++;
     },
-    rescued: () => this.handleMatchEvents(this.match.endRescue(true)),
+    rescued: (saved) => {
+      this.leftBehind = !saved;
+      this.handleMatchEvents(this.match.endRescue(saved));
+    },
+    lives: () => this.match?.lives ?? 0,
     say: (text) => this.broadcast(text),
   });
   private stateClock = 0;
@@ -899,6 +905,7 @@ export class Rounds {
 
   private clearObjectives(): void {
     this.horde.clear();
+    this.leftBehind = false;
     this.loot.clear();
     clearBases();
     this.planeLine = undefined;
@@ -1402,7 +1409,11 @@ export class Rounds {
               : `${w?.DisplayName ?? 'Someone'} wins!`;
         }
         if (this.mode.objective === 'extract')
-          text = this.match.rescued ? 'Rescued! The chopper made it off the hill.' : 'Overrun! The Rotters took the hill.';
+          text = this.match.rescued
+            ? 'Rescued! The chopper made it off the hill.'
+            : this.leftBehind
+              ? 'Left behind! Nobody made it to the pad.'
+              : 'Overrun! The Rotters took the hill.';
         if (this.match.mercy) {
           text = `${TEAM_NAMES[e.winnerTeam] ?? 'A team'} wins early: too far ahead to catch!`;
           this.state.SetAttribute('mercy', true);

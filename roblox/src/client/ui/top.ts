@@ -191,6 +191,7 @@ export class ScoreBar {
       ownEgg: (state.GetAttribute(`egg${ctx.myTeam}`) as string | undefined) ?? 'home', carrying: carrier === player, needOwnEgg: REQUIRE_OWN_EGG,
       runner: carrier !== undefined && carrier !== player ? carrier.DisplayName : undefined,
       outside: out, closing: state.GetAttribute('zoneClosing') === true,
+      rescue: state.GetAttribute('hordePhase') as string | undefined,
     });
     if (text !== this.goalText) {
       this.goalText = text;

@@ -168,6 +168,6 @@ export const MODES: Record<ModeId, ModeDef> = {
     scoreLimit: 0,
     // The chopper ends it (about 10 minutes); the clock is only a backstop.
     timeLimit: 1200,
-    respawnSeconds: 10,
+    respawnSeconds: 8,
   },
 };
