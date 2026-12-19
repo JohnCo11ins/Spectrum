@@ -583,7 +583,8 @@ export function newProfile(): Profile {
     xp: 0,
     owned: items.filter((i) => i.starter).map((i) => i.id),
     equipped: {},
-    sacks: 1,
+    // The first is promised for finishing a match (shared/firstmatches.ts).
+    sacks: 0,
     claimed: 0,
     day: 0,
     progress: {},

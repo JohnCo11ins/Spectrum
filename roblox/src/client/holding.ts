@@ -1,6 +1,8 @@
-import { UserInputService } from '@rbxts/services';
+import { RunService, UserInputService, Workspace } from '@rbxts/services';
 import type { BindAction, PlayerSettings } from 'shared/settings';
 import { padName } from './padnames';
+
+const STUDIO = RunService.IsStudio();
 
 /**
  * What the player is holding, and what to call its keys. Apart from binds.ts and settings.ts,
@@ -14,6 +16,8 @@ export function usingPad(): boolean {
 
 /** Keyboard and mouse, a controller, or a touch screen. Hints speak its words. */
 export function inputKind(): 'keys' | 'pad' | 'touch' {
+  // Studio play-tests: the Workspace attribute DevTouch reads every press as a thumb's.
+  if (STUDIO && Workspace.GetAttribute('DevTouch') === true) return 'touch';
   if (UserInputService.GetLastInputType() === Enum.UserInputType.Touch) return 'touch';
   if (usingPad()) return 'pad';
   return UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled ? 'touch' : 'keys';

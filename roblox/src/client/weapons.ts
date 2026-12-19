@@ -115,6 +115,12 @@ export interface WeaponStatus {
   onKick?: (id: WeaponId) => void;
   /** Our own screen saw a shot land on an enemy; the server hasn't said yet (AAA audit 2.4). */
   onSeen?: () => void;
+  /** What the player has asked of their weapons, counting up, for the coach's steps (12.15). */
+  fires: number;
+  reloads: number;
+  swaps: number;
+  /** In the practice yard (client/yard.ts): where each of our shots lands, and on what. */
+  onLand?: (at: Vector3, def: WeaponDef, struck?: Instance) => void;
   /** Called as we bonk. */
   onMelee?: () => void;
 }
@@ -130,6 +136,9 @@ export const weaponStatus: WeaponStatus = {
   hitmarker: 0,
   lastDamage: 0,
   hurt: 0,
+  fires: 0,
+  reloads: 0,
+  swaps: 0,
 };
 
 const player = Players.LocalPlayer;
@@ -512,6 +521,7 @@ function shootLocal(def: WeaponDef): void {
       if (tr.surface) {
         shotHit(def.id, tr.surface);
         impactAt(tr.surface.Position, tr.surface.Material, 1 / math.sqrt(def.pellets ?? 1));
+        weaponStatus.onLand?.(tr.surface.Position, def, tr.surface.Instance);
       }
     }
     drawTrace(def.id, aim.origin, stops, player);
@@ -560,6 +570,7 @@ function tryFire(fresh = false): boolean {
       if (weaponStatus.current === id && (weaponStatus.ammo.get(id) ?? 0) <= 0 && !weaponStatus.reloading.get(id)) reloadRemote.FireServer(id);
     });
   fireRemote.FireServer(id, aim.origin, aim.dir);
+  weaponStatus.fires++;
   shake(SHAKE.ownShot * math.clamp(def.kick, 0.3, 2.6));
   impulses.climb += def.climb ?? 0;
   impulses.firedAt = os.clock();
@@ -592,6 +603,7 @@ function selectWeapon(id: WeaponId): void {
     stopInspect();
     play('swap');
     previous = weaponStatus.current;
+    weaponStatus.swaps++;
     weaponStatus.swapAt = os.clock();
   }
   weaponStatus.current = id;
@@ -645,6 +657,14 @@ function flight(v: Visual, dt: number): boolean {
         impactAt(hit.Position, hit.Material);
       }
     }
+  }
+  // In the practice yard nothing is on the server to hit: shots land, and burst, here.
+  if (stop && weaponStatus.onLand && v.shooterId === player.UserId) {
+    if (v.def.splashRadius > 0) {
+      blast(v.pos, v.def.id, v.def.splashRadius);
+      play(BURST[v.def.id] ?? 'boomSmall', { at: v.pos });
+    }
+    weaponStatus.onLand(v.pos, v.def, hit?.Instance);
   }
   return stop;
 }
@@ -710,6 +730,7 @@ export function startWeapons(): void {
   });
   remote('Explosion').OnClientEvent.Connect((at: unknown, id: unknown, shooterId: unknown) => {
     if (!typeIs(at, 'Vector3') || !isWeaponId(id)) return;
+    if (weaponStatus.onLand && shooterId === player.UserId) return;
     burstLanded(at, id, shooterId);
     splat(at, id, typeIs(shooterId, 'number') ? shooterId : 0);
   });
@@ -764,7 +785,11 @@ export function startWeapons(): void {
     else weaponStatus.inspectAt = os.clock();
   });
   onAction('ability', stopInspect);
-  onAction('reload', () => reloadRemote.FireServer(weaponStatus.current));
+  onAction('reload', () => {
+    const id = weaponStatus.current;
+    if ((weaponStatus.ammo.get(id) ?? 0) < WEAPONS[id].magazine) weaponStatus.reloads++;
+    reloadRemote.FireServer(id);
+  });
   UserInputService.InputEnded.Connect((input) => {
     if (isAction(input, 'fire')) triggerHeld = false;
   });

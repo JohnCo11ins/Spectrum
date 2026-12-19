@@ -1,3 +1,4 @@
+import { inYard } from '../yardStatus';
 import { GuiService, Players, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { MODES, type ModeDef, type ModeId } from 'shared/modes';
@@ -30,10 +31,12 @@ export function readContext(dt: number): HudContext {
   const hum = character?.FindFirstChildOfClass('Humanoid');
   const root = character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
   const a = player.GetAttribute('Animal');
+  // The practice yard plays like a match, whatever the farm below is up to.
+  const yard = inYard();
   return {
     dt,
-    mode: def && state.GetAttribute('short') === true ? shortened(def) : def,
-    phase: (state.GetAttribute('phase') as string | undefined) ?? 'waiting',
+    mode: yard ? MODES.team_4v4 : def && state.GetAttribute('short') === true ? shortened(def) : def,
+    phase: yard ? 'live' : (state.GetAttribute('phase') as string | undefined) ?? 'waiting',
     timeLeft: (state.GetAttribute('timeLeft') as number | undefined) ?? 0,
     myTeam: (player.GetAttribute('Team') as number | undefined) ?? -1,
     animal: a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : 'Chicken',
@@ -48,11 +51,10 @@ export function readContext(dt: number): HudContext {
 /** Where a world point lands on a canvas from ui/style.ts screen(), in design pixels, and whether it is in front. */
 export function toCanvas(canvas: Frame, cam: Camera, world: Vector3): [Vector2, boolean] {
   const [p, onScreen] = cam.WorldToViewportPoint(world);
-  const gui = canvas.Parent as ScreenGui;
   const k = (canvas.FindFirstChild('Fit') as UIScale | undefined)?.Scale ?? 1;
   // Viewport points count from the very top; screen positions start under the top bar.
   const [inset] = GuiService.GetGuiInset();
-  const at = new Vector2(p.X, p.Y).sub(inset).sub(gui.AbsolutePosition).div(k);
+  const at = new Vector2(p.X, p.Y).sub(inset).sub(canvas.AbsolutePosition).div(k);
   return [at, onScreen && p.Z > 0];
 }
 

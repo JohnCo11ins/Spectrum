@@ -1,4 +1,5 @@
-import { GuiService, Players, UserInputService } from '@rbxts/services';
+import { inYard, yardStatus } from './yardStatus';
+import { GuiService, Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { TEAM_COLORS, matchState, remote } from 'shared/net';
 import {
   AIM_ASSISTS,
@@ -33,12 +34,18 @@ import {
   STICK_CURVES,
   UI_SIZES,
   UI_SIZE_SCALE,
+  GYRO_SPEED_RANGE,
+  GYRO_WHENS,
+  MOVE_STICKS,
+  TV_SIZES,
+  VIBRATION_RANGE,
   bindKey,
   cleanSettings,
   keyClash,
   padLayoutOf,
   rebindPad,
   splitJet,
+  tvOn,
   type AimAssist,
   type BindAction,
   type Colorblind,
@@ -56,7 +63,7 @@ import { SOUND_MIXES, type SoundMix } from 'shared/mix';
 import { heroPhrase } from './herovoice';
 import { say as speak } from './speech';
 import { padName } from './padnames';
-import { bindName, inputKind, keyName, labelIn } from './holding';
+import { bindName, inputKind, keyName, labelIn, usingPad } from './holding';
 import { RECOVER_DELAY } from 'shared/recovery';
 
 const pct = (v: number) => `${math.floor(v * 100 + 0.5)}%`;
@@ -193,6 +200,8 @@ export function playerSettings(): PlayerSettings {
 
 /** Opens the touch layout editor (set by ui/touch.ts, which this module mustn't import). */
 export const touchEditor = { open: () => {} };
+/** Feels the vibration strength as it's set (from haptics.ts). */
+export const tryBuzz: { fn?: () => void } = {};
 
 /** Change some settings from elsewhere (the touch layout editor): applied at once and saved. */
 export function changeSettings(patch: Partial<PlayerSettings>): void {
@@ -219,15 +228,26 @@ const QUALITY_LEVEL: Record<Quality, number> = { auto: 0, low: 2, medium: 5, hig
 /** The mix last set, so its effects aren't rebuilt for every other change. */
 let mixNow: SoundMix = 'full';
 
+/** Menu and HUD size, and whether this is a TV read from across the room (UX audit C24, AAA audit 12.20). */
+function fitScreen(): void {
+  const [ok, console] = pcall(() => GuiService.IsTenFootInterface());
+  const tall = Workspace.CurrentCamera?.ViewportSize.Y ?? 0;
+  setUiPrefs(UI_SIZE_SCALE[current.uiSize], current.calmMenus, tvOn(current.tvSize, ok && console === true, usingPad(), tall));
+}
+// Picking up or putting down a controller settles for a moment first, so a nudged mouse doesn't resize everything.
+let fitAsked = 0;
+UserInputService.LastInputTypeChanged.Connect(() => {
+  const mine = ++fitAsked;
+  task.delay(1.5, () => mine === fitAsked && fitScreen());
+});
+
 function apply(s: PlayerSettings, send: boolean): void {
   current = s;
   UserInputService.MouseDeltaSensitivity = s.sensitivity;
   setEffectsChoice(QUALITY_LEVEL[s.quality], s.effects === 'reduced', s.reduceFlashes);
   setColorblind(s.colorblind);
   setOwnColors(s.friendColor, s.foeColor, s.alertColor);
-  // On a TV, read from the sofa: never smaller than Large (UX audit C24).
-  const [tvOk, tv] = pcall(() => GuiService.IsTenFootInterface());
-  setUiPrefs(math.max(UI_SIZE_SCALE[s.uiSize], tvOk && tv === true ? UI_SIZE_SCALE.large : 0), s.calmMenus);
+  fitScreen();
   setBusVolume('sfx', s.effectsVolume);
   setBusVolume('ui', s.interfaceVolume);
   setBusVolume('amb', s.ambienceVolume);
@@ -304,6 +324,13 @@ const ASSIST_SAYS: Record<AimAssist, string> = {
   low: 'A slight slowing as you pass over an enemy.',
   normal: 'Slows over an enemy and follows them a little.',
   strong: 'Holds on to a near enemy. Fades with distance.',
+};
+/** The same for a thumb on the screen (12.2): mostly a slowdown. */
+const TOUCH_ASSIST_SAYS: Record<AimAssist, string> = {
+  off: 'No help: your thumb alone.',
+  low: 'A slight slowing as you pass over an enemy.',
+  normal: 'Slows over an enemy, so you don\'t slide past.',
+  strong: 'Slows a lot over an enemy. Fades with distance.',
 };
 
 /** Sending a note: the reply from the server lands here. */
@@ -414,8 +441,14 @@ export function startSettings(): void {
   // The first-match coach again, for anyone who skipped it or wants a refresher (UX audit O11, O12).
   const replay = button(panel, { Text: 'REPLAY TUTORIAL', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -24, 1, -8), Size: UDim2.fromOffset(190, 30) }, C.secondary);
   new Instance('UITextSizeConstraint', replay).MaxTextSize = 15;
-  tooltip(replay, 'The how-to-play steps run again, in a match');
+  tooltip(replay, 'Learn the moves again, step by step');
   replay.Activated.Connect(() => {
+    // From the lobby, the whole practice yard (AAA audit 12.16).
+    if (yardStatus.open && player.GetAttribute('InLobby') === true && !inYard()) {
+      const go = yardStatus.open;
+      if (settingsStatus.open) toggle();
+      return go();
+    }
     replayCoach();
     replay.Text = 'OK: IN YOUR MATCH';
     task.delay(2.5, () => (replay.Text = 'REPLAY TUTORIAL'));
@@ -526,7 +559,7 @@ export function startSettings(): void {
     if (typeIs(cue, 'string')) play(cue);
     else cue();
   };
-  type Num = 'sensitivity' | 'sensitivityY' | 'padSensitivity' | 'padSensitivityY' | 'aimSensitivity' | 'padAimSensitivity' | 'scopeSensitivity' | 'fov' | 'aimFov' | 'deadzone' | 'crossSize' | 'crossGap' | 'crossThick' | 'crossOutline' | 'crossOpacity' | 'hudOpacity' | 'effectsVolume' | 'interfaceVolume' | 'ambienceVolume' | 'musicVolume' | 'alertVolume' | 'masterVolume' | 'announcerVolume' | 'voiceVolume';
+  type Num = 'sensitivity' | 'sensitivityY' | 'padSensitivity' | 'padSensitivityY' | 'aimSensitivity' | 'padAimSensitivity' | 'scopeSensitivity' | 'fov' | 'aimFov' | 'deadzone' | 'crossSize' | 'crossGap' | 'crossThick' | 'crossOutline' | 'crossOpacity' | 'hudOpacity' | 'gyroSpeed' | 'vibrationPower' | 'effectsVolume' | 'interfaceVolume' | 'ambienceVolume' | 'musicVolume' | 'alertVolume' | 'masterVolume' | 'announcerVolume' | 'voiceVolume';
   type Flag = 'invertY' | 'linkLook' | 'autoShoulder' | 'boardToggle' | 'vibration' | 'autoFire' | 'gyroAim' | 'damageNumbers' | 'runningTotal' | 'minimap' | 'crossDot' | 'showStats' | 'calmMenus' | 'captions' | 'soundRing' | 'reduceFlashes' | 'mute' | 'quietAway' | 'lowHealthSound' | 'fightMusic';
   // Sliders for anything with a range (UI audit E3).
   const slide = (name: string, info: string, key: Num, range: [number, number], step: number, say: (v: number) => string, after?: (v: number) => void): Row => ({
@@ -644,10 +677,19 @@ export function startSettings(): void {
       return PAD_PICTURE_H + 10;
     },
   };
+  const onTouch = UserInputService.TouchEnabled || isPhone();
+  const tilts = UserInputService.GyroscopeEnabled || (RunService.IsStudio() && isPhone());
+  const buzzes: Line[] = [
+    flag('Vibration', 'Hits, your own shots, landing and reloading.', 'vibration'),
+    slide('Vibration strength', 'How hard it shakes.', 'vibrationPower', VIBRATION_RANGE, 0.1, pct, (v) => {
+      set({ vibrationPower: v });
+      tryBuzz.fn?.();
+    }),
+  ];
   const rows: Record<Tab, Line[]> = {
     Controls: [
       head('LOOKING'),
-      ...lookRows('Mouse', 'sensitivity', 'sensitivityY'),
+      ...lookRows(onTouch ? 'Look' : 'Mouse', 'sensitivity', 'sensitivityY'),
       flag('Link the two speeds', 'Moving one look slider moves the other with it.', 'linkLook'),
       slide('Aiming look speed', 'How fast you turn while aiming.', 'aimSensitivity', AIM_SENSITIVITY_RANGE, 0.1, pct),
       slide('Railgun scope speed', 'How fast you turn through the scope.', 'scopeSensitivity', AIM_SENSITIVITY_RANGE, 0.1, pct),
@@ -663,9 +705,18 @@ export function startSettings(): void {
       { name: 'Slide', info: 'Hold to slide, or press once to start and stop.', keys: ['slideToggle'], value: () => (current.slideToggle ? 'Press to toggle' : 'Hold'), step: () => set({ slideToggle: !current.slideToggle }) },
       flag('Press for scores and map', 'Press once to open and close, instead of holding.', 'boardToggle'),
       { name: 'Hold to keep firing', info: 'Single-shot weapons fire again while you hold.', keys: ['holdFire'], value: () => (current.holdFire === 'auto' ? 'On touch only' : current.holdFire === 'on' ? 'On' : 'Off'), step: (d) => set({ holdFire: cycle(HOLD_FIRES, current.holdFire, d) }) },
-      ...(UserInputService.TouchEnabled || isPhone() ? [flag('Touch auto-fire', 'Fires while your crosshair is on an enemy.', 'autoFire')] : []),
-      ...(UserInputService.GyroscopeEnabled
-        ? [flag('Tilt to aim', 'Tilt the phone to fine-tune your aim.', 'gyroAim'),
+      ...(onTouch
+        ? [head('TOUCH'),
+          flag('Touch auto-fire', 'Fires while your crosshair is on an enemy.', 'autoFire'),
+          { name: 'Touch aim assist', info: () => TOUCH_ASSIST_SAYS[current.touchAssist], keys: ['touchAssist'], value: () => NAMES[current.touchAssist], step: (d: number) => set({ touchAssist: cycle(AIM_ASSISTS, current.touchAssist, d) }) } as Row,
+          { name: 'Move stick', info: 'Wherever your thumb lands, or always in its corner.', keys: ['moveStick'], value: () => (current.moveStick === 'fixed' ? 'Fixed' : 'Floating'), step: (d: number) => set({ moveStick: cycle([...MOVE_STICKS], current.moveStick, d) }) } as Row,
+          ...buzzes]
+        : []),
+      ...(tilts
+        ? [head('TILT'),
+          flag('Tilt to aim', 'Tilt the phone to fine-tune your aim.', 'gyroAim'),
+          { name: 'Tilt works', info: 'While aiming, walking about never moves the view.', keys: ['gyroWhen'], value: () => (current.gyroWhen === 'always' ? 'Always' : current.gyroWhen === 'firing' ? 'While firing' : 'While aiming'), step: (d: number) => set({ gyroWhen: cycle([...GYRO_WHENS], current.gyroWhen, d) }) } as Row,
+          slide('Tilt strength', 'How far a tilt turns you. LEVEL evens the view.', 'gyroSpeed', GYRO_SPEED_RANGE, 0.1, pct),
           { name: 'Invert tilt', info: 'Which way tilting up and down moves your aim.', keys: ['gyroInvert'], value: () => (current.gyroInvert === 'match' ? 'Same as look' : current.gyroInvert === 'on' ? 'On' : 'Off'), step: (d: number) => set({ gyroInvert: cycle(GYRO_INVERTS, current.gyroInvert, d) }) } as Row]
         : []),
     ],
@@ -680,7 +731,7 @@ export function startSettings(): void {
       { name: 'Aim assist', info: () => ASSIST_SAYS[current.aimAssist], keys: ['aimAssist'], value: () => NAMES[current.aimAssist] ?? 'Normal', step: (d) => set({ aimAssist: cycle(AIM_ASSISTS, current.aimAssist, d) }) },
       slide('Look stick dead zone', 'Raise it if the view drifts on its own.', 'deadzone', DEADZONE_RANGE, 0.01, pct),
       { name: 'Look stick response', info: 'Precise is finer near the middle. Straight is even.', keys: ['stickCurve'], value: () => NAMES[current.stickCurve], step: (d) => set({ stickCurve: cycle(STICK_CURVES, current.stickCurve, d) }) },
-      flag('Vibration', 'Controller and phone buzz on hits and knockouts.', 'vibration'),
+      ...(onTouch ? [] : buzzes),
     ],
     Gameplay: [
       head('CROSSHAIR'),
@@ -740,6 +791,7 @@ export function startSettings(): void {
       ownColor('Alerts', 'Low health, and where you are hit from.', 'alertColor'),
       head('SEEING'),
       { name: 'Menu and HUD size', info: 'Draws text, buttons and the HUD bigger.', keys: ['uiSize'], value: () => NAMES[current.uiSize], step: (d) => set({ uiSize: cycle(UI_SIZES, current.uiSize, d) }) },
+      { name: 'TV size', info: 'Bigger, with wider margins, for a sofa and controller.', keys: ['tvSize'], value: () => (current.tvSize === 'auto' ? 'Automatic' : current.tvSize === 'on' ? 'On' : 'Off'), step: (d) => set({ tvSize: cycle([...TV_SIZES], current.tvSize, d) }) },
       { name: 'Mouse pointer', info: 'The farm\'s own in three sizes, or the usual one.', keys: ['pointer'], value: () => NAMES[current.pointer], step: (d) => set({ pointer: cycle([...POINTERS], current.pointer, d) }) },
       head('HEARING'),
       flag('Sound captions', 'Warnings you would hear also show as words.', 'captions'),
@@ -968,6 +1020,8 @@ export function startSettings(): void {
       const hum = player.Character?.FindFirstChildOfClass('Humanoid');
       still.Visible = matchState().GetAttribute('phase') === 'live' && hum !== undefined && hum.Health > 0;
       leave.Visible = player.GetAttribute('InLobby') !== true;
+      replay.Text = player.GetAttribute('InLobby') === true ? 'PRACTICE YARD' : 'REPLAY TUTORIAL';
+      replay.Visible = !inYard();
       build();
       popIn(panel);
     }
@@ -979,7 +1033,7 @@ export function startSettings(): void {
   task.spawn(() => {
     for (let i = 0; i < 120 && !loaded; i++) task.wait(0.5);
     if (!loaded || current.comfortDone) return;
-    while (player.GetAttribute('InLobby') !== true || settingsStatus.open) task.wait(1);
+    while (player.GetAttribute('InLobby') !== true || inYard() || settingsStatus.open) task.wait(1);
     task.wait(1.5);
     if (current.comfortDone) return;
     const card = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(560, 382) }, C.hay);

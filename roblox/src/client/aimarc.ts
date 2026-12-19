@@ -26,10 +26,9 @@ const player = Players.LocalPlayer;
 
 /**
  * Exploding weapons get the path and the splash ring (a straight line for ones that don't drop:
- * launch phase 4, item 81); they and the railgun get the zoom.
+ * launch phase 4, item 81). Every weapon gets the zoom (AAA audit 12.8).
  */
 const lobbed = (def: WeaponDef) => def.splashRadius > 0;
-const zooms = (def: WeaponDef) => lobbed(def) || def.id === 'PeaRailgun';
 
 const RING = Color3.fromRGB(255, 196, 60);
 const RIM = Color3.fromRGB(255, 240, 200);
@@ -133,7 +132,7 @@ export function startAimArc(): void {
       ? latched
       : actionDown('aim');
     const aiming =
-      (held || tapped) && !pickerStatus.open && zooms(WEAPONS[weaponStatus.current]) && hum !== undefined && hum.Health > 0;
+      (held || tapped) && !pickerStatus.open && hum !== undefined && hum.Health > 0;
 
     if (aiming) stopInspect();
     // A gentle zoom while aiming, eased in and out. The picker owns the camera while it's open.

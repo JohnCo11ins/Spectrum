@@ -20,10 +20,15 @@ export function startSettingsStore(): void {
     current: (p) => current.get(p),
   });
 
+  // The move stick on a touch screen (AAA audit 12.4): Roblox lets only the server choose it.
+  const stick = (p: Player, s: PlayerSettings) =>
+    (p.DevTouchMovementMode = s.moveStick === 'fixed' ? Enum.DevTouchMovementMode.Thumbstick : Enum.DevTouchMovementMode.DynamicThumbstick);
+
   const load = (p: Player) => {
     const s = saves.load(p);
     if (p.Parent !== Players) return;
     current.set(p, s);
+    stick(p, s);
     net.FireClient(p, s);
   };
 
@@ -36,7 +41,9 @@ export function startSettingsStore(): void {
   net.OnServerEvent.Connect((p, raw) => {
     // Only once their saved settings have arrived, so early defaults can't replace them.
     if (!current.has(p)) return;
-    current.set(p, cleanSettings(raw));
+    const s = cleanSettings(raw);
+    current.set(p, s);
+    stick(p, s);
     saves.touch(p, 6);
   });
 }

@@ -52,6 +52,7 @@ import { friendTeam, friendsHere } from './social';
 import { captured, leavingMatch } from './events';
 import { MomentLog, momentWords, type MomentKind } from 'shared/moments';
 import { LAST_NOUN, rankResults, type ResultRow } from 'shared/results';
+import { YARD, YARD_ATTR, YARD_TURN, freePlot, plotAt } from 'shared/yard';
 import { PLAYLISTS, isPickable, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
@@ -143,6 +144,8 @@ export class Rounds {
       },
       canHurt: (a, v) => {
         if (!this.match || this.match.phase !== 'live') return false;
+        // Nobody is hurt in the practice yard.
+        if (a.GetAttribute(YARD_ATTR) !== undefined || v.GetAttribute(YARD_ATTR) !== undefined) return false;
         if (a === v) return true;
         if (this.mode.teams === 0) return true;
         return this.teamOf(a) !== this.teamOf(v);
@@ -158,6 +161,7 @@ export class Rounds {
       // (or still at base, just after a respawn); otherwise at the next spawn.
       rearmNow: (p) => {
         if (this.match === undefined || this.match.phase !== 'live') return true;
+        if (p.GetAttribute(YARD_ATTR) !== undefined) return true;
         const at = p.GetAttribute('SpawnedAt');
         return typeIs(at, 'number') && os.clock() - at < SWAP_AFTER_SPAWN;
       },
@@ -208,6 +212,17 @@ export class Rounds {
       // Back on the list for this match (or the next), to spawn when they press PLAY again.
       if (!this.building) this.admit(asFighter(player));
       if (this.match.phase === 'ended') this.countAgain();
+    });
+    remote('Train').OnServerEvent.Connect((player, what) => {
+      if (!allow(player, 'Train', 2, 4)) return;
+      if (what === 'start') this.startTraining(player);
+      else if (what === 'go') {
+        // Their screen has the ground down: off they go.
+        const root = player.GetAttribute(YARD_ATTR) !== undefined ? (player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined) : undefined;
+        if (!root) return;
+        root.Anchored = false;
+        root.SetNetworkOwner(player);
+      } else if (what === 'stop') this.stopTraining(player);
     });
     remote('Vote').OnServerEvent.Connect((player, playlist) => {
       if (!isPickable(playlist) || !allow(player, 'Vote', 2, 4)) return;
@@ -462,8 +477,47 @@ export class Rounds {
     return pick.modes.includes(this.mode.id) && short === (this.state.GetAttribute('short') === true);
   }
 
+  /**
+   * Into the practice yard (AAA audit 12.16). They stay "in the lobby" to everything about the
+   * match: their own screen builds the yard, and this only stands their animal in it, held still
+   * until the ground is there.
+   */
+  private startTraining(player: Player): void {
+    if (player.GetAttribute('InLobby') !== true || player.GetAttribute(YARD_ATTR) !== undefined) return;
+    const taken: number[] = [];
+    for (const p of Players.GetPlayers()) {
+      const n = p.GetAttribute(YARD_ATTR);
+      if (typeIs(n, 'number')) taken.push(n);
+    }
+    const plot = freePlot(taken);
+    player.SetAttribute(YARD_ATTR, plot);
+    task.spawn(() => {
+      const mid = plotAt(plot);
+      const frame = new CFrame(mid.x, mid.y, mid.z).mul(CFrame.Angles(0, math.rad(YARD_TURN), 0));
+      const at = frame.mul(new Vector3(YARD.start.x, 0, YARD.start.z));
+      const character = spawnAnimal(player, at, 0);
+      const root = character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      if (!character || !root || player.GetAttribute(YARD_ATTR) !== plot) return;
+      root.Anchored = true;
+      character.PivotTo(new CFrame(at.add(new Vector3(0, 4, 0))).mul(frame.Rotation));
+      character.SetAttribute('SpawnLook', frame.LookVector);
+      this.combat.rearm(asFighter(player));
+    });
+  }
+
+  /** Out of the yard, to the lobby menu or on into a match. */
+  private stopTraining(player: Player): void {
+    if (player.GetAttribute(YARD_ATTR) === undefined) return;
+    player.SetAttribute(YARD_ATTR, undefined);
+    player.SetAttribute('Armed', undefined);
+    const body = player.Character;
+    player.Character = undefined;
+    body?.Destroy();
+  }
+
   private onReady(player: Player): void {
     if (player.GetAttribute('InLobby') !== true) return;
+    this.stopTraining(player);
     if (!this.building && this.match.phase === 'waiting' && !this.someoneReady(player) && !this.fitsVote())
       task.spawn(() => this.newRound());
     if (this.building) {
@@ -1218,6 +1272,7 @@ export class Rounds {
     if (this.match.phase === 'live') this.news.step(this.plan);
     this.handleMatchEvents(this.match.drain());
     for (const p of Players.GetPlayers()) {
+      if (p.GetAttribute(YARD_ATTR) !== undefined) continue;
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (root) this.guard.check(p, root);
     }

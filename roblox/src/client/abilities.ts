@@ -1,3 +1,4 @@
+import { inYard } from './yardStatus';
 import { ABILITY_SOUND } from 'shared/mix';
 import { sideOf } from './whose';
 import { Players, RunService, Workspace } from '@rbxts/services';
@@ -69,7 +70,7 @@ function press(): void {
   const c = player.Character;
   const hum = c?.FindFirstChildOfClass('Humanoid');
   const cam = Workspace.CurrentCamera;
-  if (!c || !hum || !cam || hum.Health <= 0 || pickerStatus.open || cursorStatus.free || player.GetAttribute('InLobby') === true) return;
+  if (!c || !hum || !cam || hum.Health <= 0 || pickerStatus.open || cursorStatus.free || (player.GetAttribute('InLobby') === true && !inYard())) return;
   const s = abilityState();
   if (s.share < 1) {
     play('dryFire', { vol: 0.5 });

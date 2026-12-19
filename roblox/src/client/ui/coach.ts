@@ -6,11 +6,21 @@ import { HINT_MATCHES, isNewPlayer } from 'shared/onboarding';
 import { inputKind, keyLabel } from '../binds';
 import { moveStatus } from '../controller';
 import { markTip, onboard } from '../onboarding';
-import { weaponStatus } from '../weapons';
+import { hostile, weaponStatus } from '../weapons';
 import { aimZoom } from '../aimarc';
+import { isVanished } from '../vanish';
 import { lineupStatus } from './lineup';
 import type { HudContext } from './context';
-import { C, body, button, corner, glass, isPhone, make, popIn, stroke, title } from './style';
+import { C, LAYER, body, button, calmUi, corner, glass, isPhone, make, popIn, screen, stroke, title } from './style';
+import { MATCH_STEPS, StepWatch, YARD_STEPS, stepText, type Doings, type StepId } from 'shared/coach';
+import { everyone } from 'shared/roster';
+import type { BindAction, TouchButton } from 'shared/settings';
+import { WEAPONS } from 'shared/weapons';
+import { YARD } from 'shared/yard';
+import { play } from '../sound';
+import { touchSpots } from '../scopeState';
+import { guideLight, nextCrow, yardPlace, yardSpot } from '../yard';
+import { inYard, yardStatus } from '../yardStatus';
 import { drawIcon } from './draw';
 import { keyCap } from './kit';
 
@@ -27,31 +37,15 @@ const player = Players.LocalPlayer;
 
 type Input = ReturnType<typeof inputKind>;
 
-interface Step {
-  text: (i: Input) => string;
-  /** The key or button for it, shown on a cap (UI audit E15). */
-  key?: (i: Input) => string;
-  /** Not on this kind of input (touch has no separate aim). */
-  skip?: (i: Input) => boolean;
-}
-
-/**
- * The coach's steps (UX audit O7 to O9, C1): jump is a tap and the jetpack a hold, so they're
- * taught that way; then aim, fire, reload, switch and slide, the moves a first fight needs.
- */
-const STEPS: Step[] = [
-  { text: (i) => (i === 'touch' ? 'Drag on the left of the screen to move' : i === 'pad' ? 'Move with the left stick' : 'Move with W A S D') },
-  { text: (i) => (i === 'touch' ? 'TAP the jump button to jump' : 'TAP to jump'), key: (i) => (i === 'keys' ? 'Space' : keyLabel('jet')) },
-  { text: (i) => (i === 'touch' ? 'Jump, then HOLD the jump button to fly with your jetpack' : 'Jump, then HOLD to fly with your jetpack'), key: () => keyLabel('jet') },
-  { text: () => 'Hold to aim', key: () => keyLabel('aim'), skip: (i) => i === 'touch' },
-  { text: (i) => (i === 'touch' ? 'Tap the fire button to shoot' : 'Press to shoot'), key: () => keyLabel('fire') },
-  { text: (i) => (i === 'touch' ? 'Tap the reload button to fill up' : 'Press to reload'), key: () => keyLabel('reload') },
-  { text: (i) => (i === 'touch' ? 'Tap the weapon button to switch weapons' : 'Press to switch weapons'), key: () => keyLabel('cycle') },
-  { text: (i) => (i === 'touch' ? 'Tap the ability button for your hero\'s own move' : 'Press for your hero\'s own move'), key: () => keyLabel('ability') },
-  { text: (i) => (i === 'touch' ? 'While running, tap the slide button to slide' : 'While running, HOLD to slide'), key: () => keyLabel('slide') },
-];
+/** The key or button for a step, shown on a cap (UI audit E15), and the touch button the hand points at. */
+const STEP_KEYS: Partial<Record<StepId, BindAction>> = { jump: 'jet', jet: 'jet', aim: 'aim', fire: 'fire', reload: 'reload', switch: 'cycle', ability: 'ability', slide: 'slide', more: 'fire' };
+const HAND_ON: Partial<Record<StepId, TouchButton>> = { jump: 'jet', jet: 'jet', aim: 'aim', fire: 'fire', reload: 'reload', switch: 'cycle', ability: 'ability', slide: 'slide' };
+/** Held rather than tapped: the hand stays down. */
+const HOLDS: readonly StepId[] = ['jet', 'fire', 'slide'];
 /** Seconds on one step before it moves on by itself, so nobody is stuck on it. */
 const STEP_SECONDS = 25;
+/** In the practice yard there's time to get it right. */
+const YARD_SECONDS = 45;
 /** Seconds the match's goal shows before the steps (UX audit O10). */
 const GOAL_SECONDS = 4;
 
@@ -93,9 +87,16 @@ export class Coach {
   private readonly pips: Frame[] = [];
   private readonly skipButton: TextButton;
   private step = -1;
-  private moved = 0;
-  private fires = 0;
-  private weaponAt?: string;
+  private steps: readonly StepId[] = MATCH_STEPS;
+  private watch?: StepWatch;
+  /** Which steps were really done, not just waited out. */
+  private did: boolean[] = [];
+  /** Taught in the practice yard (client/yard.ts) rather than in a match. */
+  private yard = false;
+  private ahead?: Vector3;
+  private foeAt = 0;
+  private readonly hand: Frame;
+  private readonly handArea: Frame;
   private doneUntil = 0;
   private tipUntil = 0;
   private tipId?: keyof typeof TIPS;
@@ -122,8 +123,8 @@ export class Coach {
     this.text = body(this.card, { Position: UDim2.fromOffset(16, 30), Size: new UDim2(1, -32, 0, 30), TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left, TextWrapped: true });
     this.cap = keyCap(this.card, { AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -16, 0.5, 0), Size: UDim2.fromOffset(80, 36), Visible: false }, 'Shift');
     // Progress as five dots that tick off as each step is done (UI audit E12).
-    for (let i = 0; i < STEPS.size(); i++) {
-      const pip = make('Frame', { BackgroundColor3: C.dark, BorderSizePixel: 0, Position: UDim2.fromOffset(150 + i * 20, 9), Size: UDim2.fromOffset(14, 14), Visible: false }, this.card);
+    for (let i = 0; i < YARD_STEPS.size(); i++) {
+      const pip = make('Frame', { BackgroundColor3: C.dark, BorderSizePixel: 0, Position: UDim2.fromOffset(160 + i * 20, 9), Size: UDim2.fromOffset(14, 14), Visible: false }, this.card);
       corner(pip, 8);
       stroke(pip, C.hay, 1.5, 0.2);
       this.pips.push(pip);
@@ -132,6 +133,11 @@ export class Coach {
     this.skipButton = button(this.card, { Text: 'SKIP', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -10, 0, 6), Size: UDim2.fromOffset(110, 24), Visible: false }, C.secondary);
     new Instance('UITextSizeConstraint', this.skipButton).MaxTextSize = 14;
     this.skipButton.Activated.Connect(() => this.skip());
+    // A hand that shows a thumb what to do, over the touch buttons (AAA audit 12.14).
+    this.handArea = screen('CoachHand', LAYER.touch + 1, false, 0.8);
+    this.hand = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.45, 0.1), Size: UDim2.fromOffset(84, 84), Visible: false }, this.handArea);
+    drawIcon(this.hand, 'hand', 84, C.dark, C.dark);
+    drawIcon(this.hand, 'hand', 72, C.light, C.dark).ZIndex = 3;
     this.hint = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -24), Size: UDim2.fromOffset(900, 34), Visible: false }, canvas);
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Center, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 26) }, this.hint);
     UserInputService.InputBegan.Connect((input, processed) => {
@@ -142,13 +148,8 @@ export class Coach {
     });
   }
 
-  /** A shot left this player's weapon. */
-  fired(): void {
-    this.fires++;
-  }
-
   private coaching(): boolean {
-    return this.step >= 0 && this.step < STEPS.size();
+    return this.step >= 0 && this.step < this.steps.size();
   }
 
   /** The goal card, the steps or the "ready" card: the coach is on screen. */
@@ -158,20 +159,140 @@ export class Coach {
 
   private skip(): void {
     if (!this.coaching()) return;
-    this.step = STEPS.size();
+    this.step = this.steps.size();
     this.doneUntil = 0;
     this.goalUntil = 0;
+    this.point(undefined);
     markTip('coach');
+    if (this.yard) this.leaveYard();
   }
 
-  private advance(): void {
+  private leaveYard(): void {
+    this.yard = false;
+    this.step = -1;
+    this.doneUntil = 0;
+    yardStatus.leave?.();
+  }
+
+  private begin(steps: readonly StepId[], first: number): void {
+    this.steps = steps;
+    this.step = 0;
+    this.did = [];
+    this.watch = new StepWatch(steps[0]);
+    this.stepAt = first;
+    popIn(this.card);
+  }
+
+  /** On to the next step, its watch starting fresh as its card comes up (12.15). */
+  private advance(done: boolean): void {
+    this.did[this.step] = done;
     this.step++;
     this.stepAt = os.clock();
+    this.ahead = undefined;
+    this.point(undefined);
+    if (done) play('hoop');
     popIn(this.card);
-    if (this.step >= STEPS.size()) {
-      this.doneUntil = os.clock() + 5;
+    if (this.step >= this.steps.size()) {
+      this.doneUntil = os.clock() + (this.yard ? 2.2 : 5);
       markTip('coach');
+      if (this.yard) play('levelUp');
+    } else this.watch = new StepWatch(this.steps[this.step]);
+  }
+
+  /** What the player is up to this frame, for the step's watch. */
+  private doings(ctx: HudContext, hum: Humanoid): Doings {
+    const move = ctx.character?.GetAttribute('Move');
+    const st = hum.GetState();
+    const cast = ctx.character?.GetAttribute(ABILITY_AT);
+    return {
+      moving: hum.MoveDirection.Magnitude > 0.1,
+      airborne: st === Enum.HumanoidStateType.Jumping || st === Enum.HumanoidStateType.Freefall || move === Move.Air || move === Move.Jet,
+      jetting: move === Move.Jet || moveStatus.thrusting,
+      aiming: aimZoom.amount > 0.5,
+      sliding: moveStatus.sliding,
+      fires: weaponStatus.fires, reloads: weaponStatus.reloads, swaps: weaponStatus.swaps,
+      casts: typeIs(cast, 'number') ? cast : 0,
+    };
+  }
+
+  /** The yard's steps end where they lead, not only with the press (12.16). */
+  private yardDone(id: StepId, acted: boolean, root: BasePart): boolean {
+    const at = yardPlace(root);
+    if (id === 'move') return at.Z < YARD.light.z + 3;
+    if (id === 'jump') return acted || at.Z < YARD.hay.z - 3;
+    if (id === 'jet') return at.Z < YARD.stack.z + YARD.stack.d / 2 + 1 && (at.Y > YARD.stack.h || at.Z < YARD.stack.z - 8);
+    if (id === 'fire') return yardStatus.downs >= 1;
+    if (id === 'more') return yardStatus.downs >= YARD.crows.size();
+    if (id === 'barn') return at.Z < YARD.barn.z + 8;
+    return acted;
+  }
+
+  private shone?: Vector3;
+  private point(at: Vector3 | undefined, column = true): void {
+    if (at === this.shone && at === undefined) return;
+    this.shone = at;
+    guideLight(at, column);
+  }
+
+  /** Where the light stands for this step (12.14). */
+  private light(ctx: HudContext, id: StepId): void {
+    if (this.yard) {
+      if (id === 'move') this.point(this.shone ?? yardSpot(YARD.light));
+      else if (id === 'slide') this.point(this.shone ?? yardSpot({ x: 0, z: 0 }));
+      else if (id === 'jump') this.point(this.shone ?? yardSpot({ x: 0, z: YARD.hay.z - 7 }));
+      else if (id === 'jet') this.point(this.shone ?? yardSpot(YARD.stack, YARD.stack.h));
+      else if (id === 'fire' || id === 'aim' || id === 'more') this.point(nextCrow(), false);
+      else if (id === 'barn') this.point(this.shone ?? yardSpot(YARD.barn));
+      else this.point(undefined);
+      return;
     }
+    if (id === 'move' && ctx.root && ctx.cam) {
+      if (!this.ahead) {
+        const look = ctx.cam.CFrame.LookVector;
+        const flat = new Vector3(look.X, 0, look.Z);
+        const to = ctx.root.Position.add((flat.Magnitude > 0.1 ? flat.Unit : ctx.root.CFrame.LookVector).mul(22));
+        const hit = Workspace.Raycast(to.add(new Vector3(0, 30, 0)), new Vector3(0, -120, 0));
+        this.ahead = hit ? hit.Position : to.sub(new Vector3(0, 3, 0));
+      }
+      this.point(this.ahead);
+    } else if (id === 'fire' && ctx.root) {
+      // Over the nearest one to shoot at, looked for a few times a second.
+      if (os.clock() - this.foeAt < 0.25) return;
+      this.foeAt = os.clock();
+      let best: Vector3 | undefined;
+      let bestD = 260;
+      for (const p of everyone()) {
+        if (p === player || !hostile(p.UserId) || isVanished(p.Character)) continue;
+        const r = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+        if (!r || (p.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) <= 0) continue;
+        const d = r.Position.sub(ctx.root.Position).Magnitude;
+        if (d < bestD) {
+          bestD = d;
+          best = r.Position;
+        }
+      }
+      this.point(best, false);
+    } else this.point(undefined);
+  }
+
+  /** The hand over the thumb's place: pushing the stick, or pressing the step's button. */
+  private showHand(id: StepId | undefined): void {
+    const t = os.clock();
+    const onto = id !== undefined ? HAND_ON[id] : undefined;
+    const b = onto !== undefined ? touchSpots.get(onto) : undefined;
+    const area = this.handArea;
+    const k = math.max(0.01, (area.FindFirstChild('Fit') as UIScale | undefined)?.Scale ?? 1);
+    if (id === 'move') {
+      // Up from where a left thumb rests, and again.
+      const p = (t % 1.5) / 1.5;
+      this.hand.Visible = true;
+      this.hand.Position = new UDim2(0.17, 0, 0.72, -70 * math.sin(math.min(1, p * 1.4) * math.pi * 0.5));
+    } else if (b && b.Visible) {
+      const mid = b.AbsolutePosition.add(b.AbsoluteSize.div(2)).sub(area.AbsolutePosition).div(k);
+      const down = id !== undefined && HOLDS.includes(id) ? math.clamp(math.sin((t % 2.4) / 2.4 * math.pi) * 3, 0, 1) : math.max(0, math.sin(t * 5));
+      this.hand.Visible = true;
+      this.hand.Position = UDim2.fromOffset(mid.X + (1 - down) * 14, mid.Y + (1 - down) * 18);
+    } else this.hand.Visible = false;
   }
 
   private tip(id: keyof typeof TIPS): void {
@@ -203,51 +324,36 @@ export class Coach {
     if (onboard.replay && !this.busy()) {
       onboard.replay = false;
       this.step = -1;
-      this.moved = 0;
       this.replaying = true;
     }
     // Start the coach in a new player's first match, once they're up and about: the goal first.
     // After the team intro, which can take a moment to appear.
     if (!live) this.liveAt = now;
-    if (this.step < 0 && live && now - this.liveAt > 1.5 && now >= lineupStatus.until && onboard.known && (this.replaying || (isNewPlayer(onboard.matches) && !onboard.tips.has('coach')))) {
+    if (yardStatus.on && !this.yard) {
+      this.yard = true;
+      this.goalUntil = 0;
+      this.doneUntil = 0;
+      this.begin(YARD_STEPS, now);
+    } else if (this.yard && !yardStatus.on) {
+      this.yard = false;
+      this.step = -1;
+      this.point(undefined);
+    }
+    if (!this.yard && !inYard() && this.step < 0 && live && now - this.liveAt > 1.5 && now >= lineupStatus.until && onboard.known && (this.replaying || (isNewPlayer(onboard.matches) && !onboard.tips.has('coach')))) {
       this.replaying = false;
-      this.step = 0;
-      this.stepAt = now + GOAL_SECONDS;
       this.goalUntil = now + GOAL_SECONDS;
-      this.weaponAt = weaponStatus.current;
-      this.fires = 0;
-      popIn(this.card);
+      this.begin(MATCH_STEPS, now + GOAL_SECONDS);
     }
 
-    if (this.coaching() && live && ctx.hum && now >= this.goalUntil) {
-      // Steps this input doesn't have, or that have waited long enough, move on by themselves.
-      while (this.coaching() && STEPS[this.step].skip?.(kind)) this.advance();
-      if (this.coaching() && now - this.stepAt > STEP_SECONDS) this.advance();
-    }
-    if (this.coaching() && live && ctx.hum && now >= this.goalUntil) {
-      const s = this.step;
-      if (s === 0) {
-        this.moved = ctx.hum.MoveDirection.Magnitude > 0.1 ? this.moved + ctx.dt : this.moved;
-        if (this.moved > 0.8) this.advance();
-      } else if (s === 1) {
-        const st = ctx.hum.GetState();
-        if (st === Enum.HumanoidStateType.Jumping || st === Enum.HumanoidStateType.Freefall || ctx.character?.GetAttribute('Move') === Move.Air) this.advance();
-      } else if (s === 2) {
-        if (ctx.character?.GetAttribute('Move') === Move.Jet || moveStatus.thrusting) this.advance();
-      } else if (s === 3) {
-        if (aimZoom.amount > 0.5) this.advance();
-      } else if (s === 4) {
-        if (this.fires > 0) this.advance();
-      } else if (s === 5) {
-        if (weaponStatus.reloading.size() > 0) this.advance();
-      } else if (s === 6) {
-        if (weaponStatus.current !== this.weaponAt) this.advance();
-      } else if (s === 7) {
-        if (ctx.character?.GetAttribute(ABILITY_AT) !== undefined) this.advance();
-      } else if (s === 8) {
-        if (moveStatus.sliding) this.advance();
-      }
-    }
+    const at = this.coaching() && live && now >= this.goalUntil ? this.steps[this.step] : undefined;
+    if (at !== undefined && ctx.hum && ctx.root) {
+      const acted = this.watch?.step(this.doings(ctx, ctx.hum), ctx.dt) === true;
+      if (this.yard ? this.yardDone(at, acted, ctx.root) : acted) this.advance(true);
+      // Nobody is stuck on one: after a while it moves on, unticked.
+      else if (now - this.stepAt > (this.yard ? YARD_SECONDS : STEP_SECONDS)) this.advance(false);
+      else this.light(ctx, at);
+    } else if (!this.coaching() || !live) this.point(undefined);
+    if (this.yard && !this.coaching() && now > this.doneUntil) this.leaveYard();
 
     // One-time tips.
     const kos = player.GetAttribute('Knockouts');
@@ -288,11 +394,12 @@ export class Coach {
     const coach = this.coaching() && live && !goal;
     for (let i = 0; i < this.pips.size(); i++) {
       const pip = this.pips[i];
-      pip.Visible = coach || (now < this.doneUntil && live);
-      const done = i < this.step;
+      pip.Visible = i < this.steps.size() && (coach || (now < this.doneUntil && live));
+      const done = i < this.step && this.did[i] === true;
       pip.BackgroundColor3 = done ? C.good : i === this.step ? C.hay : C.dark;
       pip.BackgroundTransparency = done || i === this.step ? 0 : 0.3;
-      if (done && !pip.FindFirstChild('Icon')) drawIcon(pip, 'check', 12, C.light, C.good);
+      if (!done) pip.FindFirstChild('Icon')?.Destroy();
+      else if (!pip.FindFirstChild('Icon')) drawIcon(pip, 'check', 12, C.light, C.good);
     }
     this.skipButton.Visible = coach || goal;
     // Room for the SKIP button beside the heading.
@@ -310,10 +417,14 @@ export class Coach {
       this.text.Text = `${def ? def.tagline : 'Knock out the other team.'}\nNobody can hurt you while you learn.`;
     } else if (coach) {
       show = true;
-      this.head.Text = 'HOW TO PLAY';
-      const st = STEPS[this.step];
-      this.text.Text = st.text(kind);
-      const key = kind !== 'touch' && st.key ? st.key(kind) : undefined;
+      this.head.Text = this.yard ? 'PRACTICE YARD' : 'HOW TO PLAY';
+      const id = this.steps[this.step];
+      const gun = weaponStatus.current;
+      const full = !weaponStatus.reloading.get(gun) && (weaponStatus.ammo.get(gun) ?? 0) >= WEAPONS[gun].magazine;
+      this.text.Text = stepText(id, kind, this.yard, full);
+      const bind = id === 'reload' && full ? 'fire' : STEP_KEYS[id];
+      // The space bar jumps too, and is the key everyone knows.
+      const key = kind === 'touch' || bind === undefined ? undefined : id === 'jump' && kind === 'keys' ? 'Space' : keyLabel(bind);
       this.cap.Visible = key !== undefined;
       this.text.Size = new UDim2(1, key !== undefined ? -130 : -32, 0, 30);
       const capText = this.cap.FindFirstChildWhichIsA('TextLabel');
@@ -321,9 +432,15 @@ export class Coach {
     } else if (now < this.doneUntil && live) {
       show = true;
       this.head.Text = "YOU'RE READY!";
-      this.text.Text = `${ctx.mode ? ctx.mode.tagline : 'Good luck out there.'} You can be hit now.`;
+      this.text.Text = this.yard ? 'Now for the real thing.' : `${ctx.mode ? ctx.mode.tagline : 'Good luck out there.'} You can be hit now.`;
     } else if (now < this.tipUntil && live) show = true;
     this.card.Visible = show;
+    this.showHand(coach && kind === 'touch' ? (this.steps[this.step] === 'reload' && this.text.Text.find('Shoot')[0] !== undefined ? 'fire' : this.steps[this.step]) : undefined);
+    // The key cap presses itself (12.14).
+    if (coach) this.cap.Position = this.cap.Position.add(UDim2.fromOffset(0, calmUi() ? 0 : math.max(0, math.sin(now * 6)) * 5));
+    // Thumbs and their buttons have the bottom of a touch screen: there it's at the top, under the score.
+    this.card.AnchorPoint = new Vector2(0.5, kind === 'touch' ? 0 : 1);
+    this.card.Position = kind === 'touch' ? new UDim2(0.5, 0, 0, this.yard ? 16 : 176) : new UDim2(0.5, 0, 1, -16);
     // Two lines for the goal, one otherwise.
     this.card.Size = UDim2.fromOffset(goal ? 600 : 520, goal ? 92 : 70);
     if (goal) this.text.Size = new UDim2(1, -32, 0, 52);
@@ -339,7 +456,9 @@ export class Coach {
     const hints = onboard.known && onboard.matches < HINT_MATCHES && kind !== 'touch' && !this.busy() && !show;
     this.hint.Visible = hints && live && now < this.hintUntil;
     if (this.hint.Visible) {
-      const keys = hintKeys(kind);
+      // A first match keeps to the four that matter; talking to the team comes next time.
+      const all = hintKeys(kind);
+      const keys = isNewPlayer(onboard.matches) ? all.filter((_, i) => i < 4) : all;
       const sig = keys.map((k) => k[0]).join('|');
       if (sig !== this.hintFor) {
         this.hintFor = sig;

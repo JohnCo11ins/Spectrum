@@ -52,6 +52,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *     Watch(userId, weapons: WeaponId[], left: number[], reloading: WeaponId | '') back, as it changes
  *   Moment(who, from, to, words, score) (to everyone: the best moment of the match so far, in server time; shared/moments.ts)
  *   Praise(userId) (from a client on the results screen); Praise(from: number, xp: number) (to the one praised)
+ *   Train('start' | 'go' | 'stop') (from a client in the lobby: the practice yard, shared/yard.ts)
  *   Feedback(kind, note, device) (from a client: a bug report or idea); Feedback(ok, message) back
  */
 export const REMOTES = [
@@ -113,6 +114,7 @@ export const REMOTES = [
   'Watch',
   'Moment',
   'Praise',
+  'Train',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 
