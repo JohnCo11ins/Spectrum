@@ -6,6 +6,7 @@ import { startController } from './controller';
 import { startHud } from './hud';
 import { startHaptics } from './haptics';
 import { startKillCam } from './killcam';
+import { startReplay } from './replay';
 import { startWeapons } from './weapons';
 import { startAimArc } from './aimarc';
 import { startScope } from './scope';
@@ -60,6 +61,8 @@ startCourse();
 (Players.LocalPlayer.WaitForChild('PlayerGui') as PlayerGui).ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor;
 startHud();
 startHaptics();
+// The recorder runs first: the kill cam and the ending both play its film.
+startReplay();
 startKillCam();
 startCinema();
 startLocker();

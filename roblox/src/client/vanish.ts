@@ -9,6 +9,12 @@ import { DOORS, VANISH_UNTIL, othersSide, vanished } from 'shared/abilities';
  */
 const me = Players.LocalPlayer;
 
+/**
+ * A replay is on this screen (client/replay.ts): the match going on meanwhile is kept out of the
+ * picture, so nothing marks, tags or trails anyone in it.
+ */
+export const veil = { all: false };
+
 /** Vanished now, whoever's side they're on. Knocked out ends it. */
 export function isVanished(character: Model | undefined): boolean {
   if (!character || !vanished(Workspace.GetServerTimeNow(), character.GetAttribute(VANISH_UNTIL))) return false;
@@ -17,7 +23,9 @@ export function isVanished(character: Model | undefined): boolean {
 
 /** Vanished, and not me or a teammate: this screen must show nothing of them. */
 export function hiddenFromMe(character: Model | undefined): boolean {
-  if (!character || character === me.Character || !isVanished(character)) return false;
+  if (!character || character === me.Character) return false;
+  if (veil.all) return true;
+  if (!isVanished(character)) return false;
   const mine = me.GetAttribute('Team');
   return !(typeIs(mine, 'number') && mine >= 0 && character.GetAttribute('Team') === mine);
 }

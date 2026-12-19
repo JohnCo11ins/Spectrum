@@ -127,8 +127,18 @@ function dress(world: Instance, kind: Scene['prop']): void {
   }
 }
 
-export function modePicture(id: PlaylistId, parent: Instance, props: Partial<WritableInstanceProperties<Frame>>): Frame {
-  const scene = SCENES[id];
+/** The ground and the light of each season, over a scene's own (the card for the next farm, AAA audit 8.1). */
+const SEASONS: Record<string, { ground: Color3; sky: Color3; share: number }> = {
+  winter: { ground: rgb(232, 238, 246), sky: rgb(176, 204, 236), share: 0.75 },
+  spring: { ground: rgb(128, 176, 88), sky: rgb(176, 220, 250), share: 0.45 },
+  summer: { ground: rgb(118, 158, 70), sky: rgb(140, 200, 246), share: 0.4 },
+  autumn: { ground: rgb(150, 122, 62), sky: rgb(250, 176, 96), share: 0.35 },
+};
+
+export function modePicture(id: PlaylistId, parent: Instance, props: Partial<WritableInstanceProperties<Frame>>, season?: string): Frame {
+  const base = SCENES[id];
+  const s = season !== undefined ? SEASONS[season] : undefined;
+  const scene: Scene = s ? { ...base, ground: base.ground.Lerp(s.ground, s.share), sky: [base.sky[0].Lerp(s.sky, s.share), base.sky[1].Lerp(s.sky, s.share * 0.5)] } : base;
   const f = make('Frame', { Name: 'Picture', BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, ...props }, parent);
   make('UIGradient', { Color: new ColorSequence(scene.sky[0], scene.sky[1]), Rotation: 90 }, f);
   const vp = make('ViewportFrame', {

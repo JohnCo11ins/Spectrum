@@ -15,6 +15,7 @@ import { addPing, answerPing, livePings } from './pings';
 import { distanceText, markFade } from 'shared/hud';
 import { CHAT_SECONDS, PHRASES, PING_RANGE, PING_TONE, PING_WORDS, WHEEL_HOLD, aimedAt, isPingKind, wheelEmotes, type PingKind } from 'shared/social';
 import { lobbyStatus } from './ui/lobby';
+import { cinemaStatus } from './showstatus';
 import { blockedIds } from './party';
 import { INVITE_LASTS } from 'shared/party';
 import { ANIMALS, type AnimalId } from 'shared/animals';
@@ -246,7 +247,7 @@ export function startSocial(): void {
     });
     // Not in the lobby menu, where it covered the logo: there's no one to ping there.
     RunService.Heartbeat.Connect(() => {
-      talk.Visible = !lobbyStatus.open;
+      talk.Visible = !lobbyStatus.open && !cinemaStatus.podium;
       if (lobbyStatus.open) menu.Visible = false;
     });
   }

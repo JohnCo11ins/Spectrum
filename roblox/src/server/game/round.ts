@@ -50,6 +50,7 @@ import { BIG_MODES, avoidBigModes } from 'shared/onboarding';
 import { funnelStep } from './funnel';
 import { friendTeam, friendsHere } from './social';
 import { captured, leavingMatch } from './events';
+import { MomentLog, momentWords, type MomentKind } from 'shared/moments';
 import { LAST_NOUN, rankResults, type ResultRow } from 'shared/results';
 import { PLAYLISTS, isPickable, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
@@ -62,8 +63,9 @@ import { PLAYLISTS, isPickable, shortened, tally, winningPlaylist, type Playlist
 /** How far under the ground surface an animal must be before it is put back on top. */
 const UNDERGROUND = 20;
 // Long enough to read your match, XP and challenges and choose what's next (UX audit E1). It's
-// cut short once everyone has pressed PLAY AGAIN.
-const END_SCREEN_SECONDS = 20;
+// cut short once everyone has pressed PLAY AGAIN. The first few seconds are the last blow in slow
+// motion and the Cluck of the Match (AAA audit 8.13, 8.14).
+const END_SCREEN_SECONDS = 30;
 const STATE_HZ = 10;
 /** Animals built per frame when a match goes live (a freeze when all came at once). */
 const SPAWNS_PER_FRAME = 4;
@@ -120,6 +122,10 @@ export class Rounds {
   private eggParts: BasePart[] = [];
 
   private readonly news = new Announcer();
+  /** The best stretch of anyone's match so far, for the Cluck of the Match. */
+  private readonly moments = new MomentLog();
+  /** The last knockout or capture, in server time: what the match ended on, if it ended on one. */
+  private lastBlow?: { who: number; victim: number; at: number };
   private readonly loot: Loot;
   private readonly ai: AIDirector;
   /** The crop-duster's pass over the farm at the start of a battle royale. */
@@ -130,6 +136,11 @@ export class Rounds {
   constructor() {
     this.combat = new Combat({
       splat: (p) => this.news.splat(p),
+      felled: (a, _v, head, saved) => {
+        this.noteMoment(a, 'ko');
+        if (head) this.noteMoment(a, 'head');
+        if (saved) this.noteMoment(a, 'save');
+      },
       canHurt: (a, v) => {
         if (!this.match || this.match.phase !== 'live') return false;
         if (a === v) return true;
@@ -171,7 +182,10 @@ export class Rounds {
       leave: (ai) => this.leaveMatch(ai),
     });
     // Made now, so lobby menus can listen for a friend's call before anyone presses PLAY.
+    // Every client waits for these as it starts, so they have to be there before they're first used.
     remote('PartyGo');
+    remote('Recap');
+    remote('Moment');
     remote('Ready').OnServerEvent.Connect((player) => {
       if (!allow(player, 'Ready', 2)) return;
       if (this.match?.phase === 'ended' && player.GetAttribute('InLobby') !== true) this.playAgain(player);
@@ -331,6 +345,11 @@ export class Rounds {
     // through ground being rebuilt under them, and the round loop waits for it to finish.
     this.building = true;
     // Clients cover the pause with a card, so it doesn't look like lag (UX audit E16).
+    // What's coming, for that card (AAA audit 8.1): set before the name, which brings it up.
+    this.state.SetAttribute('nextMode', this.mode.id);
+    this.state.SetAttribute('nextTagline', this.mode.tagline);
+    this.state.SetAttribute('nextFarm', this.plan.name);
+    this.state.SetAttribute('nextBiome', this.plan.biome);
     this.state.SetAttribute('building', this.mode.name);
     const held: BasePart[] = [];
     for (const p of fighters()) {
@@ -369,6 +388,9 @@ export class Rounds {
     this.state.SetAttribute('winnerPlayer', -1);
     this.state.SetAttribute('mercy', undefined);
     this.news.reset();
+    this.moments.clear();
+    this.lastBlow = undefined;
+    this.state.SetAttribute('lastBlow', undefined);
     this.publishVotes();
     this.ai.newRound();
     for (const p of Players.GetPlayers()) this.admit(asFighter(p));
@@ -515,6 +537,8 @@ export class Rounds {
       player.SetAttribute('HillTime', 0);
       player.SetAttribute('Captures', 0);
       player.SetAttribute('EggPlays', 0);
+      // For the awards (shared/awards.ts).
+      for (const key of ['LongestShot', 'Saves', 'HeadHits', 'BestStreak']) player.SetAttribute(key, 0);
     }
     player.SetAttribute('Place', 0);
     player.SetAttribute('Streak', 0);
@@ -776,7 +800,15 @@ export class Rounds {
       // Knockouts in a row without falling (plan 10.10: trails at 3, fire at 5).
       player.SetAttribute('Streak', 0);
       const killer = attacker >= 0 && attacker !== player.UserId ? fighterById(attacker) : undefined;
-      if (killer) killer.SetAttribute('Streak', ((killer.GetAttribute('Streak') as number | undefined) ?? 0) + 1);
+      if (killer) {
+        const run = ((killer.GetAttribute('Streak') as number | undefined) ?? 0) + 1;
+        killer.SetAttribute('Streak', run);
+        if (run > ((killer.GetAttribute('BestStreak') as number | undefined) ?? 0)) killer.SetAttribute('BestStreak', run);
+        this.lastBlow = { who: killer.UserId, victim: player.UserId, at: serverNow() };
+      }
+      // Who hurt them and what they did back, for the card beside the replay (AAA audit 8.10).
+      const real = asPlayer(player);
+      if (real) remote('Recap').FireClient(real, this.combat.fights.summary(player.UserId));
       // Assists: others who hurt it lately (launch phase 4, item 79).
       const assists = this.combat.assistsOn(player, attacker);
       for (const id of assists) {
@@ -1111,12 +1143,19 @@ export class Rounds {
       else if (e.kind === 'dropped')
         this.broadcast(`${name} dropped the ${TEAM_NAMES[e.team]} golden egg!`);
       else if (e.kind === 'returned') {
-        if (who) bump(who, 'EggPlays', 1);
+        if (who) {
+          bump(who, 'EggPlays', 1);
+          this.noteMoment(who, 'return');
+        }
         this.broadcast(`The ${TEAM_NAMES[e.team]} golden egg is back home.`);
       } else if (e.kind === 'captured') {
         this.broadcast(`${name} captured the ${TEAM_NAMES[e.team]} golden egg!`);
         if (typeIs(e.player, 'number')) captured(e.player);
-        if (who) bump(who, 'Captures', 1);
+        if (who) {
+          bump(who, 'Captures', 1);
+          this.noteMoment(who, 'capture');
+          this.lastBlow = { who: who.UserId, victim: -1, at: serverNow() };
+        }
         this.news.banner('gold', `${name.upper()} SCORES!`, e.scoringTeam);
         this.match.addTeamScore(e.scoringTeam, 1, e.player);
       }
@@ -1154,8 +1193,11 @@ export class Rounds {
   private heartbeat(dt: number): void {
     if (!this.match || this.building) return;
     if (this.match.phase === 'ended') {
+      const was = math.ceil(this.endTimer);
       this.endTimer -= dt;
       if (this.endTimer <= 0) this.newRound();
+      // The results count down to the next match, a second at a time.
+      else if (math.ceil(this.endTimer) !== was) this.state.SetAttribute('timeLeft', this.endTimer);
       return;
     }
     // A match only AI animals are left in (every person went back to the lobby menu) is called
@@ -1291,6 +1333,13 @@ export class Rounds {
           text = `${TEAM_NAMES[e.winnerTeam] ?? 'A team'} wins early: too far ahead to catch!`;
           this.state.SetAttribute('mercy', true);
         }
+        // Won by a knockout or a capture just now, not by the clock: the screens slow it down.
+        const blow = this.lastBlow;
+        if (blow && serverNow() - blow.at < 1) {
+          this.state.SetAttribute('lastBlow', `${blow.who},${blow.victim},${blow.at}`);
+          const by = fighterById(blow.who);
+          if (by) this.noteMoment(by, 'win');
+        }
         this.finalPlaces(e.winnerTeam, e.winnerPlayer);
         this.state.SetAttribute('winner', text);
         this.state.SetAttribute('winnerTeam', e.winnerTeam);
@@ -1365,6 +1414,12 @@ export class Rounds {
     }
     const order = rankResults(this.mode.objective, rows, winnerTeam, winnerPlayer);
     order.forEach((id, i) => fighterById(id)?.SetAttribute('Place', i + 1));
+  }
+
+  /** Something worth remembering: if it makes the best stretch of the match, every screen keeps that piece of its recording. */
+  private noteMoment(who: Fighter, kind: MomentKind): void {
+    const m = this.moments.note(who.UserId, kind, serverNow());
+    if (m) remote('Moment').FireAllClients(m.who, m.from, m.to, momentWords(m.kos, m.kinds), m.score);
   }
 
   private broadcast(text: string): void {

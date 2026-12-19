@@ -1,25 +1,39 @@
-import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
+import { Players, RunService, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
-import { victoryPose } from './animals';
-import { pickerStatus } from './pickerStage';
-import { currentWeather, setCinematic } from './sky';
-import { everyone } from 'shared/roster';
+import { MODES, type ModeDef } from 'shared/modes';
+import { playerById } from 'shared/roster';
 import { faceSpawn } from './camera';
+import { pickerStatus } from './pickerStage';
+import { outcome, ranked } from './ranking';
+import { highlight, Replay, takeClip, type ReplayOpts } from './replay';
+import { playerSettings } from './settings';
+import { podiumBlocks, podiumCamera, podiumSpots, showStage } from './showstage';
+import { cinemaStatus, titleCard } from './showstatus';
+import { currentWeather } from './sky';
+import { HoldSkip } from './ui/skip';
+import { C, LAYER, TYPE, body, corner, guiOf, make, plate, popIn, screen, title } from './ui/style';
 
 /**
- * The round's camera moments (plan 8.14, 8.15):
- * - Intro: when a new farm is built, a slow flyover of it with its name, season, weather and
- *   time of day. Any click or key skips it, and it gives way to the hero picker.
- * - Victory: when the round ends, the camera circles the winners while they cheer.
+ * The round's camera moments (plan 8.14, 8.15; AAA audit 8.2 to 8.4, 8.13 to 8.15):
+ * - The opening: when a new farm is built, three short shots: your barn, what the match is about, and
+ *   down to where you start, with the farm's name over them. It gives way to the hero picker and is
+ *   over before the lineup.
+ * - The ending: the last blow again in slow motion, the Cluck of the Match, then the winners on
+ *   their podium for the results.
+ * Both are skipped by holding one key (ui/skip.ts).
  */
 const player = Players.LocalPlayer;
 const state = matchState();
 const BIND = 'Cinema';
-const FONT = Enum.Font.FredokaOne;
-const INTRO_SECONDS = 6.5;
-
-/** True while the intro's title card is up (the HUD hides for it). */
-export const cinemaStatus = { titleCard: false };
+/** Seconds for each shot of the opening, and the dip to black between them. */
+const SHOT = 2;
+const DIP = 0.22;
+/** Countdown left when the opening must be off the screen: the lineup is next. */
+const INTRO_OUT = 5;
+/** The last blow: how long before and after it, and how slow. */
+const BLOW_LEAD = 0.75;
+const BLOW_TAIL = 0.5;
+const BLOW_SPEED = 0.5;
 
 const SEASON: Record<string, string> = { summer: 'Summer', autumn: 'Autumn', winter: 'Winter', spring: 'Spring' };
 const WEATHER: Record<string, string> = { clear: 'Clear skies', hazy: 'Hazy', overcast: 'Overcast', drizzle: 'Drizzle', storm: 'Storm' };
@@ -35,239 +49,282 @@ function timeOfDay(clock: number): string {
   return 'Night';
 }
 
-function label(parent: Instance, size: number, y: number): TextLabel {
-  const l = new Instance('TextLabel');
-  l.BackgroundTransparency = 1;
-  l.Font = FONT;
-  l.TextColor3 = Color3.fromRGB(255, 250, 240);
-  l.TextStrokeColor3 = Color3.fromRGB(40, 30, 20);
-  l.TextStrokeTransparency = 0.3;
-  l.TextSize = size;
-  l.AnchorPoint = new Vector2(0.5, 0);
-  l.Size = new UDim2(1, 0, 0, size + 8);
-  l.Position = new UDim2(0.5, 0, 0, y);
-  l.Parent = parent;
-  return l;
+/** The camera back to the player, behind their animal, after a show. */
+export function handBack(): void {
+  const cam = Workspace.CurrentCamera;
+  const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+  if (!cam || !hum || hum.Health <= 0) return;
+  cam.CameraType = Enum.CameraType.Custom;
+  cam.CameraSubject = hum;
+  faceSpawn();
+}
+
+interface Shot {
+  words: string;
+  from: CFrame;
+  to: CFrame;
+}
+
+const ground = new RaycastParams();
+ground.FilterType = Enum.RaycastFilterType.Include;
+ground.FilterDescendantsInstances = [Workspace.Terrain];
+
+/** The ground there, or a guess where it hasn't streamed in. */
+function groundAt(x: number, z: number): number {
+  return Workspace.Raycast(new Vector3(x, 500, z), new Vector3(0, -900, 0), ground)?.Position.Y ?? 8;
+}
+
+/** A shot from `away` studs off along `dir`, `up` over the ground, sliding sideways as it closes in. */
+function shotOf(words: string, at: Vector3, dir: Vector3, away: number, up: number): Shot {
+  const side = dir.Cross(new Vector3(0, 1, 0));
+  const place = (d: number, s: number, u: number) => {
+    const p = at.add(dir.mul(d)).add(side.mul(s));
+    return CFrame.lookAt(new Vector3(p.X, math.max(at.Y, groundAt(p.X, p.Z)) + u, p.Z), at.add(new Vector3(0, 7, 0)));
+  };
+  return { words, from: place(away, -away * 0.28, up), to: place(away * 0.72, away * 0.16, up * 0.72) };
+}
+
+const flat = (v: Vector3) => new Vector3(v.X, 0, v.Z);
+
+/** What this mode's opening shows: your side, the objective, and where you start (8.2). */
+function shotsFor(mode: ModeDef | undefined, half: number): Shot[] {
+  const num = (k: string) => {
+    const v = state.GetAttribute(k);
+    return typeIs(v, 'number') ? v : undefined;
+  };
+  const spot = (kx: string, kz: string) => {
+    const x = num(kx);
+    const z = num(kz);
+    return x !== undefined && z !== undefined ? new Vector3(x, groundAt(x, z), z) : undefined;
+  };
+  const toward = (a: Vector3, b: Vector3) => {
+    const d = flat(b.sub(a));
+    return d.Magnitude > 1 ? d.Unit : new Vector3(0, 0, 1);
+  };
+  const middle = new Vector3(0, groundAt(0, 0), 0);
+  const out: Shot[] = [];
+  const team = player.GetAttribute('Team');
+  const mine = typeIs(team, 'number') && team >= 0 ? team : 0;
+  const home = mode && mode.teams > 0 ? spot(`base${mine}X`, `base${mine}Z`) : undefined;
+  const goal = mode?.objective === 'hill' ? spot('hillX', 'hillZ') : mode?.objective === 'flag' ? spot(`base${1 - mine}X`, `base${1 - mine}Z`) : undefined;
+  // Your barn from the farm's side, so its doors are in the picture.
+  if (home) out.push(shotOf('YOUR BARN', home, toward(home, middle), 92, 30));
+  else out.push(shotOf('THE WHOLE FARM', middle, new Vector3(math.sin(0.7), 0, math.cos(0.7)), half * 0.62, half * 0.26 + 20));
+  const words = mode?.objective === 'hill' ? 'HOLD THIS HAYSTACK' : mode?.objective === 'flag' ? 'STEAL THEIR GOLDEN EGG' : mode?.objective === 'survival' ? 'THE CIRCLE CLOSES IN' : 'THE FIGHT IS HERE';
+  out.push(shotOf(words, goal ?? middle, goal ? toward(goal, home ?? middle) : home ? toward(middle, home) : new Vector3(0, 0, 1), goal ? 84 : 120, goal ? 32 : 46));
+  const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  if (root) {
+    const look = player.Character?.GetAttribute('SpawnLook');
+    const f = flat(typeIs(look, 'Vector3') ? look : root.CFrame.LookVector);
+    const dir = f.Magnitude > 0.1 ? f.Unit : new Vector3(0, 0, -1);
+    const focus = root.Position.add(new Vector3(0, 2, 0));
+    // Ends where the game's own camera takes over (client/camera.ts faceSpawn).
+    out.push({
+      words: 'YOU START HERE',
+      from: CFrame.lookAt(focus.sub(dir.mul(46)).add(new Vector3(0, 30, 0)), focus.add(dir.mul(8))),
+      to: CFrame.lookAt(focus.sub(dir.mul(12)).add(new Vector3(0, 3, 0)), focus.add(dir.mul(20))),
+    });
+  }
+  return out;
 }
 
 export function startCinema(): void {
-  const gui = new Instance('ScreenGui');
-  gui.Name = 'Cinema';
-  gui.ResetOnSpawn = false;
-  gui.IgnoreGuiInset = true;
-  gui.DisplayOrder = 5;
-  gui.Enabled = false;
-  gui.Parent = player.WaitForChild('PlayerGui');
-  const card = new Instance('Frame');
-  card.BackgroundTransparency = 1;
-  card.AnchorPoint = new Vector2(0.5, 0);
-  card.Position = new UDim2(0.5, 0, 0.62, 0);
-  card.Size = new UDim2(1, 0, 0, 140);
-  card.Parent = gui;
-  const title = label(card, 56, 0);
-  const sub = label(card, 26, 70);
-  const mode = label(card, 22, 104);
-  mode.TextColor3 = Color3.fromRGB(255, 214, 110);
+  const canvas = screen('Cinema', LAYER.cinema);
+  const black = make('Frame', { BackgroundColor3: new Color3(0, 0, 0), BackgroundTransparency: 1, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(2, 2), ZIndex: 1 }, canvas);
 
-  let owner: 'none' | 'intro' | 'victory' = 'none';
-  // The flyover is a title card: the HUD and settings cog step aside for it.
-  const hideHud = (on: boolean) => {
-    cinemaStatus.titleCard = on;
-    for (const n of ['Settings']) {
-      const g = player.FindFirstChild('PlayerGui')?.FindFirstChild(n);
-      if (g && g.IsA('ScreenGui')) g.Enabled = !on;
-    }
-  };
+  // The opening's words, in the game's own type and scaled to the screen (8.4).
+  const card = make('CanvasGroup', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -64), Size: UDim2.fromOffset(900, 176), Visible: false, ZIndex: 2 }, canvas);
+  const what = title(card, { AnchorPoint: new Vector2(0.5, 0), Position: UDim2.fromScale(0.5, 0), Size: UDim2.fromOffset(700, 28), TextScaled: false, TextSize: TYPE.heading, TextColor3: C.hay });
+  const name = title(card, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 34), Size: UDim2.fromOffset(880, 60), TextScaled: false, TextSize: 54 });
+  const sky = title(card, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 98), Size: UDim2.fromOffset(700, 24), TextScaled: false, TextSize: TYPE.sub, TextColor3: C.cream });
+  const rule = title(card, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 130), Size: UDim2.fromOffset(880, 26), TextScaled: false, TextSize: TYPE.sub, TextColor3: C.light });
+
+  // The ending's plate: whose moment it is.
+  const star = plate(canvas, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -40), Size: UDim2.fromOffset(560, 104), Visible: false, ZIndex: 2 }, C.hay);
+  const starHead = title(star, { Position: UDim2.fromOffset(20, 10), Size: new UDim2(1, -40, 0, 22), TextColor3: C.hay, ZIndex: 3 });
+  const starName = title(star, { Position: UDim2.fromOffset(20, 32), Size: new UDim2(1, -40, 0, 36), ZIndex: 3 });
+  const starWords = body(star, { Position: UDim2.fromOffset(20, 72), Size: new UDim2(1, -40, 0, 20), TextColor3: C.cream, ZIndex: 3 });
+  const replayMark = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.15, BorderSizePixel: 0, Position: UDim2.fromOffset(24, 20), Size: UDim2.fromOffset(124, 36), Visible: false, ZIndex: 2 }, canvas);
+  corner(replayMark, 10);
+  const dot = make('Frame', { BackgroundColor3: C.bad, BorderSizePixel: 0, Position: UDim2.fromOffset(12, 12), Size: UDim2.fromOffset(12, 12), ZIndex: 3 }, replayMark);
+  corner(dot, 6);
+  title(replayMark, { Text: 'REPLAY', Position: UDim2.fromOffset(32, 7), Size: UDim2.fromOffset(84, 22), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
+
+  let owner: 'none' | 'intro' | 'replay' | 'podium' = 'none';
   let serial = 0;
+  let film: Replay | undefined;
+  let skipTo: (() => void) | undefined;
+  const skip = new HoldSkip(canvas, { AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -24, 1, -24), ZIndex: 4 }, () => skipTo?.());
 
-  const posed: Model[] = [];
-  const release = () => {
+  /** Off with whatever is on, without deciding what comes next. */
+  const clear = () => {
     serial++;
-    for (const c of posed) victoryPose(c, undefined);
-    posed.clear();
+    skipTo = undefined;
+    skip.show(false);
     RunService.UnbindFromRenderStep(BIND);
-    gui.Enabled = false;
-    if (owner === 'intro') hideHud(false);
-    if (owner !== 'none') {
-      const cam = Workspace.CurrentCamera;
-      const hum = player.Character?.FindFirstChildOfClass('Humanoid');
-      if (cam && hum && hum.Health > 0) {
-        cam.CameraType = Enum.CameraType.Custom;
-        cam.CameraSubject = hum;
-        if (owner === 'intro') faceSpawn();
-      }
-      setCinematic(false);
+    film?.destroy();
+    film = undefined;
+    card.Visible = false;
+    star.Visible = false;
+    replayMark.Visible = false;
+    black.BackgroundTransparency = 1;
+    if (owner === 'podium') {
+      showStage.close();
+      cinemaStatus.podium = false;
     }
+    if (owner === 'intro' || owner === 'replay') titleCard(false);
     owner = 'none';
   };
+  const release = () => {
+    const had = owner !== 'none';
+    clear();
+    if (had) handBack();
+  };
+  const away = () => pickerStatus.open || player.GetAttribute('InLobby') === true;
 
-  const intro = () => {
-    release();
+  const intro = (force = false) => {
     const cam = Workspace.CurrentCamera;
     const half = state.GetAttribute('farmHalf');
-    if (!cam || !typeIs(half, 'number') || pickerStatus.open) return;
+    if (!cam || !typeIs(half, 'number') || away() || showStage.isOpen()) return;
+    const phase = state.GetAttribute('phase');
+    const left = state.GetAttribute('timeLeft');
+    // Too little countdown left to say anything.
+    if (!force && (phase === 'ended' || (phase === 'countdown' && typeIs(left, 'number') && left < INTRO_OUT + 1.5))) return;
+    // Joined a match under way and already playing: no show.
+    if (!force && phase === 'live' && player.GetAttribute('Spectating') !== true && (player.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) > 0) return;
+    clear();
     const mine = serial;
     owner = 'intro';
-    title.Text = (state.GetAttribute('farm') as string | undefined) ?? 'The Farm';
+    const id = state.GetAttribute('mode');
+    const mode = typeIs(id, 'string') ? (MODES as Record<string, ModeDef | undefined>)[id] : undefined;
+    const shots = shotsFor(mode, half);
+    name.Text = (state.GetAttribute('farm') as string | undefined) ?? 'The Farm';
     const clock = (state.GetAttribute('clock') as number | undefined) ?? 13;
-    sub.Text = `${SEASON[(state.GetAttribute('biome') as string) ?? 'summer'] ?? 'Summer'}  ·  ${WEATHER[currentWeather()] ?? ''}  ·  ${timeOfDay(clock)}`;
-    mode.Text = (state.GetAttribute('modeName') as string | undefined) ?? '';
-    gui.Enabled = true;
-    hideHud(true);
+    sky.Text = `${SEASON[(state.GetAttribute('biome') as string) ?? 'summer'] ?? 'Summer'}  ·  ${WEATHER[currentWeather()] ?? ''}  ·  ${timeOfDay(clock)}`;
+    rule.Text = `${((state.GetAttribute('modeName') as string | undefined) ?? '').upper()}:  ${(state.GetAttribute('tagline') as string | undefined) ?? ''}`;
+    card.Visible = true;
+    card.GroupTransparency = 1;
+    titleCard(true);
     cam.CameraType = Enum.CameraType.Scriptable;
-    setCinematic(true);
-    const start = math.random() * math.pi * 2;
+    skipTo = release;
+    skip.show(true);
+    // Reduced motion: each shot is one still picture (UX audit C22).
+    const still = playerSettings().motion !== 'full';
+    const total = shots.size() * SHOT;
     let t = 0;
     RunService.BindToRenderStep(BIND, Enum.RenderPriority.Camera.Value + 4, (dt) => {
       if (serial !== mine) return;
       t += dt;
-      if (t >= INTRO_SECONDS || pickerStatus.open) return release();
-      const k = t / INTRO_SECONDS;
-      const e = k * k * (3 - 2 * k);
-      // Sweep a third of the way round the farm, sinking from high above toward the yard.
-      const a = start + e * 2.1;
-      const r = half * (0.7 - 0.3 * e);
-      const h = half * (0.28 - 0.15 * e) + 25;
-      const pos = new Vector3(math.cos(a) * r, h, math.sin(a) * r);
-      cam.CFrame = CFrame.lookAt(pos, new Vector3(0, 8, 0));
-      card.Position = new UDim2(0.5, 0, 0.62, 0);
-      const fade = math.clamp(math.min(t / 0.6, (INTRO_SECONDS - t) / 0.8), 0, 1);
-      for (const l of [title, sub, mode]) {
-        l.TextTransparency = 1 - fade;
-        l.TextStrokeTransparency = 1 - fade * 0.7;
-      }
+      const now = state.GetAttribute('timeLeft');
+      if (t >= total || away() || (state.GetAttribute('phase') === 'countdown' && typeIs(now, 'number') && now <= INTRO_OUT)) return release();
+      const i = math.min(shots.size() - 1, math.floor(t / SHOT));
+      const s = shots[i];
+      const u = (t - i * SHOT) / SHOT;
+      cam.CFrame = still ? s.to : s.from.Lerp(s.to, i === shots.size() - 1 ? u * u * (3 - 2 * u) : u);
+      what.Text = s.words;
+      const into = (t - i * SHOT) / DIP;
+      const out = (SHOT * (i + 1) - t) / DIP;
+      // Through black between shots, and not at the very end, which runs straight into the game.
+      black.BackgroundTransparency = math.clamp(i === shots.size() - 1 ? into : math.min(into, out), 0, 1);
+      card.GroupTransparency = 1 - math.clamp(math.min(t / 0.5, (total - t) / 0.4), 0, 1);
     });
   };
 
-  const place = (p: Player) => {
-    const v = p.GetAttribute('Place');
-    return typeIs(v, 'number') && v > 0 ? v : 999;
-  };
+  // ---------------------------------------------------------------- the ending
 
-  /**
-   * The winners to frame: the best placed one and whoever stands near them. A whole team spread
-   * over the farm put the camera hundreds of studs up, so the results showed an empty landscape
-   * (playtest #61, #148).
-   */
-  const winners = (): Player[] => {
-    const all = winnersAll();
-    all.sort((a, b) => place(a) < place(b));
-    const lead = all[0]?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-    if (!lead) return [];
-    return all.filter((p) => {
-      const r = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-      return r !== undefined && r.Position.sub(lead.Position).Magnitude < 20;
-    }).filter((_, i) => i < 4);
-  };
-
-  const winnersAll = (): Player[] => {
-    const list = winnersAlive();
-    if (list.size() > 0) return list;
-    // Nobody on the winning side still up (a team royale won by the last one falling, a
-    // draw): the best placed animals still standing, so the results never sit on an empty
-    // sky (playtest #61, #148).
-    const up = everyone().filter((p) => {
-      const hum = p.Character?.FindFirstChildOfClass('Humanoid');
-      return hum !== undefined && hum.Health > 0;
-    });
-    return up;
-  };
-
-  const winnersAlive = (): Player[] => {
-    const team = state.GetAttribute('winnerTeam');
-    const who = state.GetAttribute('winnerPlayer');
-    return everyone().filter((p) => {
-      const c = p.Character;
-      const hum = c?.FindFirstChildOfClass('Humanoid');
-      if (!hum || hum.Health <= 0) return false;
-      if (typeIs(team, 'number') && team >= 0) return p.GetAttribute('Team') === team;
-      if (RunService.IsStudio() && Workspace.GetAttribute('DevCinema') === 'victory') return p === player;
-      return typeIs(who, 'number') && p.UserId === who;
-    });
-  };
-
-  const victory = () => {
-    release();
+  /** Play a replay with its plate, then go on to `after`. */
+  const play = (opts: ReplayOpts, head: string, who: Player | undefined, words: string, after: () => void) => {
     const cam = Workspace.CurrentCamera;
-    const list = winners();
-    if (!cam || list.size() === 0) return;
+    if (!cam) return after();
+    clear();
     const mine = serial;
-    owner = 'victory';
-    cam.CameraType = Enum.CameraType.Scriptable;
-    setCinematic(true);
-    // Each winner strikes the victory pose they chose in the locker.
-    for (const p of list) {
-      const c = p.Character;
-      const id = p.GetAttribute('Cos_pose');
-      // No pose chosen: each animal has its own (launch phase 7, item 129).
-      const animal = p.GetAttribute('Animal');
-      const fallback = animal === 'Cow' ? 'po_flex' : animal === 'Pig' ? 'po_hips' : animal === 'Violet' ? 'po_vi_smug' : animal === 'Flint' ? 'po_fl_back' : 'po_cheer';
-      if (c) victoryPose(c, typeIs(id, 'string') ? id : fallback);
-      if (c) posed.push(c);
-    }
-    const from = cam.CFrame;
+    owner = 'replay';
+    titleCard(true);
+    film = new Replay(opts);
+    starHead.Text = head;
+    starName.Text = who ? (who === player ? 'YOU' : who.DisplayName) : '';
+    starWords.Text = words;
+    star.Visible = true;
+    popIn(star);
+    replayMark.Visible = true;
+    skipTo = () => {
+      clear();
+      after();
+    };
+    skip.show(true);
     let t = 0;
-    const lead = list[0].Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-    const face = lead ? lead.CFrame.LookVector : new Vector3(0, 0, -1);
-    const startAngle = math.atan2(face.Z, face.X);
     RunService.BindToRenderStep(BIND, Enum.RenderPriority.Camera.Value + 4, (dt) => {
-      if (serial !== mine) return;
+      if (serial !== mine || !film) return;
       t += dt;
-      const roots: Vector3[] = [];
-      for (const p of list) {
-        const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-        if (root && root.Parent) roots.push(root.Position);
-      }
-      if (roots.size() === 0) return;
-      let mid = Vector3.zero;
-      let far = 0;
-      for (const r of roots) mid = mid.add(r);
-      mid = mid.div(roots.size());
-      for (const r of roots) far = math.max(far, r.sub(mid).Magnitude);
-      // Start in front of the winners and swing slowly round them.
-      const a = startAngle + t * 0.4;
-      // Further back, and aimed below them so they stand in the clear band between the title and
-      // the podium, not cut off and blurred behind it (playtest #31, #124).
-      const r = math.max(13, far * 1.4 + 10);
-      const want = CFrame.lookAt(mid.add(new Vector3(math.cos(a) * r, r * 0.25 + 1.5, math.sin(a) * r)), mid.add(new Vector3(0, 1.2 - r * 0.32, 0)));
-      const k = math.clamp(t / 1, 0, 1);
-      cam.CFrame = from.Lerp(want, 1 - (1 - k) ** 3);
+      dot.BackgroundTransparency = math.sin(t * 6) > 0 ? 0 : 0.7;
+      black.BackgroundTransparency = math.clamp(t / DIP, 0, 1);
+      if (away()) return clear();
+      if (film.step(dt, cam)) return;
+      clear();
+      after();
     });
   };
 
-  // A new farm: fly over it. The round's end: the winners.
+  /** The winners on their steps, and the results over them (8.15). */
+  const podium = () => {
+    if (away() || state.GetAttribute('phase') !== 'ended') return;
+    clear();
+    owner = 'podium';
+    const lost = outcome(player, state) === 'lost';
+    showStage.prepare(podiumSpots(ranked()), podiumCamera, { calm: lost, extras: podiumBlocks });
+    showStage.open();
+    cinemaStatus.podium = true;
+  };
+
+  const cluck = () => {
+    const best = highlight.best;
+    if (!best || away() || state.GetAttribute('phase') !== 'ended') return podium();
+    play({ clip: best.clip, star: best.who, view: 'chase' }, 'CLUCK OF THE MATCH', playerById(best.who), best.words, podium);
+  };
+
+  /** The blow that won it, once more and slowly, unless the best moment ends on it anyway (8.13). */
+  const lastBlow = () => {
+    if (away() || state.GetAttribute('phase') !== 'ended') return;
+    const raw = state.GetAttribute('lastBlow');
+    const bits = typeIs(raw, 'string') ? raw.split(',').map((s) => tonumber(s)) : [];
+    const [who, victim, at] = [bits[0], bits[1], bits[2]];
+    const best = highlight.best;
+    if (who === undefined || at === undefined || playerSettings().motion !== 'full' || (best && best.who === who && best.clip.to > at)) return cluck();
+    const clip = takeClip(at - BLOW_LEAD, at + BLOW_TAIL);
+    if (!clip.tracks.has(who)) return cluck();
+    play({ clip, star: who, with: victim !== undefined && victim >= 0 ? [victim] : [], view: 'orbit', speed: BLOW_SPEED }, victim === -1 ? 'THE WINNING EGG' : 'THE FINAL BLOW', playerById(who), '', cluck);
+  };
+
   let seed = state.GetAttribute('seed');
   state.GetAttributeChangedSignal('seed').Connect(() => {
     if (state.GetAttribute('seed') === seed) return;
     seed = state.GetAttribute('seed');
     // Wait a moment for the farm to arrive before showing it off.
-    task.delay(1.5, intro);
+    task.delay(1.2, () => intro());
   });
+  let endings = 0;
   state.GetAttributeChangedSignal('phase').Connect(() => {
-    const phase = state.GetAttribute('phase');
-    if (phase === 'ended') task.delay(0.6, () => state.GetAttribute('phase') === 'ended' && victory());
-    else if (owner === 'victory') release();
+    const mine = ++endings;
+    if (state.GetAttribute('phase') === 'ended')
+      // Long enough for the tail of the last blow, and of the best moment, to be recorded.
+      task.delay(1.1, () => mine === endings && lastBlow());
+    else if (owner === 'podium' || owner === 'replay') release();
   });
-  // Skipping the intro.
-  UserInputService.InputBegan.Connect((input) => {
-    if (owner !== 'intro') return;
-    const t = input.UserInputType;
-    if (t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Keyboard || t === Enum.UserInputType.Touch || t === Enum.UserInputType.Gamepad1)
-      release();
+  player.GetAttributeChangedSignal('InLobby').Connect(() => {
+    if (player.GetAttribute('InLobby') === true) clear();
+    // In from the lobby with the countdown running: once your animal has landed, what there is of the opening.
+    else if (owner === 'none') task.delay(0.6, () => owner === 'none' && intro());
   });
-  // Respawning always hands the camera back.
-  player.CharacterAdded.Connect(() => {
-    if (owner === 'victory') release();
-  });
-  // Studio: a DevCinema attribute on Workspace ('intro' or 'victory') plays one on demand.
-  if (RunService.IsStudio())
+
+  if (RunService.IsStudio()) {
+    // A DevCinema attribute on Workspace ('intro', 'cluck' or 'victory') plays one on demand.
     Workspace.GetAttributeChangedSignal('DevCinema').Connect(() => {
       const which = Workspace.GetAttribute('DevCinema');
-      if (which === 'intro') intro();
-      else if (which === 'victory') victory();
+      if (which === 'intro') intro(true);
+      else if (which === 'cluck') cluck();
+      else if (which === 'victory') podium();
     });
-  // Studio: a DevCam CFrame on Workspace holds the camera there (for checking how things look).
-  if (RunService.IsStudio()) {
+    // A DevCam CFrame on Workspace holds the camera there (for checking how things look).
     let held = false;
     RunService.BindToRenderStep('CluckstormDevCam', Enum.RenderPriority.Camera.Value + 10, () => {
       const at = Workspace.GetAttribute('DevCam');
@@ -283,6 +340,7 @@ export function startCinema(): void {
       }
     });
   }
+  guiOf(canvas).Enabled = true;
   // Joining partway through a round: show the farm too.
-  if (typeIs(seed, 'number')) task.delay(2, intro);
+  if (typeIs(seed, 'number')) task.delay(2, () => intro());
 }

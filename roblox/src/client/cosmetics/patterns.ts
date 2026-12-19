@@ -95,6 +95,14 @@ function colourAt(p: Pat, u: number, v: number): [number, number, number] {
   return [p.base[0] + (second[0] - p.base[0]) * k, p.base[1] + (second[1] - p.base[1]) * k, p.base[2] + (second[2] - p.base[2]) * k];
 }
 
+/** Whether an image came back with nothing in it, which makes a black, mirror-like animal. */
+function blank(image: EditableImage): boolean {
+  const [ok, buf] = pcall(() => image.ReadPixelsBuffer(new Vector2(0, math.floor(image.Size.Y / 2)), new Vector2(image.Size.X, 1)));
+  if (!ok) return true;
+  for (let i = 0; i < image.Size.X * 4; i++) if (buffer.readu8(buf, i) > 0) return false;
+  return true;
+}
+
 function paint(source: SurfaceAppearance, animal: AnimalId, id: string): SurfaceAppearance | undefined {
   const p = PATTERNS[id];
   const [ok, image] = pcall(() => AssetService.CreateEditableImageAsync(source.ColorMapContent));
@@ -109,6 +117,7 @@ function paint(source: SurfaceAppearance, animal: AnimalId, id: string): Surface
   const skin = SKIN[animal];
   const skinLum = skin[0] * 0.3 + skin[1] * 0.59 + skin[2] * 0.11;
   const rows = 32;
+  let recoloured = 0;
   for (let y0 = 0; y0 < h; y0 += rows) {
     const n = math.min(rows, h - y0);
     const buf = image.ReadPixelsBuffer(new Vector2(0, y0), new Vector2(w, n));
@@ -126,6 +135,7 @@ function paint(source: SurfaceAppearance, animal: AnimalId, id: string): Surface
         const dg = g / s - skin[1];
         const db = b / s - skin[2];
         if (dr * dr + dg * dg + db * db > 900) continue;
+        recoloured++;
         const c = colourAt(p, x / w, (y0 + y) / h);
         buffer.writeu8(buf, i, math.clamp(math.floor(c[0] * s), 0, 255));
         buffer.writeu8(buf, i + 1, math.clamp(math.floor(c[1] * s), 0, 255));
@@ -135,11 +145,20 @@ function paint(source: SurfaceAppearance, animal: AnimalId, id: string): Surface
     image.WritePixelsBuffer(new Vector2(0, y0), new Vector2(w, n), buf);
     task.wait();
   }
+  // The picture came back empty (short of image memory): keep the natural coat, and try again
+  // the next time someone wears this.
+  if (recoloured === 0) {
+    image.Destroy();
+    return undefined;
+  }
   // Every map of a made-up skin must be an editable image: the animal's other maps are loaded
-  // once and shared by all its colourways.
+  // once and shared by all its colourways. All of them or none: a skin missing its shine or bumps
+  // looks wrong, and used to be kept for the whole visit.
   let maps = otherMaps.get(animal);
   if (!maps) {
     maps = {};
+    const loaded: EditableImage[] = [];
+    let whole = true;
     for (const [key, content] of [
       ['NormalMap', source.NormalMapContent],
       ['MetalnessMap', source.MetalnessMapContent],
@@ -147,7 +166,17 @@ function paint(source: SurfaceAppearance, animal: AnimalId, id: string): Surface
     ] as const) {
       if (content.SourceType === Enum.ContentSourceType.None) continue;
       const [got, img] = pcall(() => AssetService.CreateEditableImageAsync(content));
-      if (got && img) maps[key] = Content.fromObject(img);
+      if (got && img) loaded.push(img);
+      if (!got || !img || blank(img)) {
+        whole = false;
+        break;
+      }
+      maps[key] = Content.fromObject(img);
+    }
+    if (!whole) {
+      for (const img of loaded) img.Destroy();
+      image.Destroy();
+      return undefined;
     }
     otherMaps.set(animal, maps);
   }

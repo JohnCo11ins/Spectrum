@@ -27,6 +27,13 @@ if (!('remove' in Array.prototype)) {
     },
   });
 }
+if (!('insert' in Array.prototype)) {
+  Object.defineProperty(Array.prototype, 'insert', {
+    value: function (this: unknown[], index: number, v: unknown) {
+      this.splice(index, 0, v);
+    },
+  });
+}
 // Luau's `math` library, as far as the shared rules use it.
 const luauMath = {
   pi: Math.PI,

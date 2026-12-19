@@ -1,43 +1,56 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
-import { matchState, TEAM_COLORS } from 'shared/net';
+import { matchState, remote, TEAM_COLORS } from 'shared/net';
+import type { FightRow } from 'shared/fights';
 import { cheer } from './animals';
 import { setCinematic } from './sky';
 import { everyone, playerById } from 'shared/roster';
-import { isWeaponId, WEAPONS } from 'shared/weapons';
-import { C, button, sideColor } from './ui/style';
+import { isWeaponId, WEAPONS, type WeaponId } from 'shared/weapons';
+import { C, LAYER, TYPE, body, button, corner, guiOf, healthColor, make, plate, screen, sideColor, slideIn, title } from './ui/style';
+import { bar } from './ui/kit';
+import { drawIcon } from './ui/draw';
+import { animalIcon, weaponSilhouette } from './ui/icons';
+import { heroPortrait } from './ui/portrait';
+import type { WatchedArms } from './ui/vitals';
+import { cardFrame } from './cosmetics/cards';
+import { Replay, takeClip } from './replay';
+import { heroOf } from './showstage';
 import { backToLobby } from './ui/menus';
 import { openReport } from './ops';
 import { inputKind, usingPad } from './binds';
 import { playerSettings } from './settings';
 
 /** Spectating with a view that wants the mouse pointer out, for its lobby button (hud.ts reads it). */
-export const spectateStatus = { pointer: false };
+export const spectateStatus: { pointer: boolean; watching?: Player; arms?: WatchedArms } = { pointer: false };
 
 /**
  * Kill cam and spectating.
  *
- * Knocked out by another player: a moment on your own fall, then a 3-second replay of the last
- * moments through the attacker's eyes (their recorded view, with a ghost of you where you
- * were), then the camera swoops in to a close-up of the animal that got you, circling slowly
- * while it cheers, with their name.
+ * Knocked out by another player: a moment on your own fall, then a replay of the last moments
+ * through the attacker's eyes with their shots (client/replay.ts; only the final shot where you're
+ * back in a few seconds), then the camera swoops in to a close-up of the animal that got you,
+ * circling slowly while it cheers. Who it was is on a plate at the foot, and everything that hurt
+ * you on a card at the side.
  * Knocked out with nobody to blame, or still waiting after the kill cam (eliminated in survival,
  * or a long respawn), you spectate the players still in. Three views, swapped with F or Y:
- * follow one player (a click, tap or controller button moves to the next), free fly (WASD,
+ * follow one player (next and previous on the mouse buttons, the shoulders or a swipe, or anyone from
+ * the list; their health and ammo are on the match screen as if they were yours), free fly (WASD,
  * mouse, E up, Q down) and top-down over the player being watched. Everything ends when you
  * respawn.
  */
 
 const player = Players.LocalPlayer;
-const FONT = Enum.Font.FredokaOne;
-/** Seconds watching your own knockout before the kill cam. */
+/** Seconds watching your own knockout before a close-up, when there is no replay. */
 const FALL_SECONDS = 1.1;
-/** Seconds of your own fall before the replay starts. */
-const REPLAY_AFTER = 0.5;
-/** Seconds of replay through the attacker's eyes, and how often views are recorded for it. */
-const REPLAY_SECONDS = 3;
-const SAMPLE_HZ = 30;
+/** Seconds of replay, in full and where you're back too soon for that, and how much of it is after the knockout. */
+const REPLAY_SECONDS = 3.4;
+const SHORT_SECONDS = 2;
+const REPLAY_TAIL = 0.45;
 /** Seconds of kill cam before switching to spectating, if you haven't respawned. */
 const KILLCAM_SECONDS = 4;
+const PLATE_W = 560;
+const SIDE_W = 310;
+const ROLL_W = 220;
+const ROLL_ROWS = 8;
 const SWOOP_SECONDS = 0.7;
 const BIND = 'KillCam';
 
@@ -57,89 +70,7 @@ function viewHint(v: View): string {
   // A touch screen has the button for the next view, and no key to name.
   const nextUp = kind === 'touch' ? '' : `  ·  ${kind === 'pad' ? 'Y' : 'F'} for ${viewAfter(v) === 'free' ? 'free fly' : viewAfter(v) === 'top' ? 'top-down' : 'follow view'}`;
   if (v === 'free') return `${kind === 'pad' ? 'Sticks to fly and look' : 'WASD to fly, E up, Q down'}${nextUp}`;
-  return `${kind === 'touch' ? 'Tap' : kind === 'pad' ? 'A' : 'Click'} to watch someone else${nextUp}`;
-}
-
-/** A recorded moment: where an animal's eyes were and where it looked. */
-interface Sample {
-  t: number;
-  eye: Vector3;
-  look: Vector3;
-  root: CFrame;
-}
-
-/** The last few seconds of every animal, so the kill cam can replay them. */
-const history = new Map<Player, Sample[]>();
-
-function record(): void {
-  const now = os.clock();
-  for (const p of everyone()) {
-    const c = p.Character;
-    const root = c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-    if (!c || !root || !alive(c)) continue;
-    let look: Vector3;
-    const cam = Workspace.CurrentCamera;
-    if (p === player && cam) look = cam.CFrame.LookVector;
-    else {
-      const pitch = (c.GetAttribute('AimPitch') as number | undefined) ?? 0;
-      const flat = new Vector3(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z);
-      const f = flat.Magnitude > 1e-3 ? flat.Unit : new Vector3(0, 0, -1);
-      look = f.mul(math.cos(pitch)).add(new Vector3(0, math.sin(pitch), 0));
-    }
-    const body = c.FindFirstChild('AnimalPart', true);
-    const height = body && body.IsA('BasePart') ? body.Size.Y : 4;
-    let list = history.get(p);
-    if (!list) {
-      list = [];
-      history.set(p, list);
-    }
-    list.push({ t: now, eye: root.Position.add(new Vector3(0, height * 0.3 + 0.6, 0)), look, root: root.CFrame });
-    while (list.size() > 0 && list[0].t < now - REPLAY_SECONDS - 1.5) list.shift();
-  }
-  for (const [p] of history) if (p.Parent === undefined) history.delete(p);
-}
-
-/** The recorded sample at a time, blended between the two around it. */
-function sampleAt(list: Sample[], t: number): Sample | undefined {
-  if (list.size() === 0) return undefined;
-  if (t <= list[0].t) return list[0];
-  for (let i = 1; i < list.size(); i++) {
-    const b = list[i];
-    if (b.t >= t) {
-      const a = list[i - 1];
-      const k = (t - a.t) / math.max(b.t - a.t, 1e-3);
-      return { t, eye: a.eye.Lerp(b.eye, k), look: a.look.Lerp(b.look, k).Unit, root: a.root.Lerp(b.root, k) };
-    }
-  }
-  return list[list.size() - 1];
-}
-
-/** A still, see-through copy of a body, to stand in for it in the replay. */
-function ghostOf(character: Model): Model | undefined {
-  const was = character.Archivable;
-  character.Archivable = true;
-  const copy = character.Clone();
-  character.Archivable = was;
-  if (!copy) return undefined;
-  for (const d of copy.GetDescendants()) {
-    if (d.IsA('BasePart')) {
-      d.Anchored = true;
-      d.CanCollide = false;
-      d.CanQuery = false;
-      d.CanTouch = false;
-      d.LocalTransparencyModifier = 0;
-    } else if (!d.IsA('DataModelMesh') && !d.IsA('Decal') && !d.IsA('SurfaceAppearance') && !d.IsA('Attachment'))
-      d.Destroy();
-  }
-  const root = copy.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-  if (root) copy.PrimaryPart = root;
-  const glow = new Instance('Highlight');
-  glow.FillColor = Color3.fromRGB(255, 240, 200);
-  glow.FillTransparency = 0.6;
-  glow.OutlineColor = Color3.fromRGB(255, 255, 255);
-  glow.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop;
-  glow.Parent = copy;
-  return copy;
+  return `${kind === 'touch' ? 'Tap or swipe for someone else' : kind === 'pad' ? 'RB and LB for next and back' : 'Click for the next, right click to go back'}${nextUp}`;
 }
 
 function alive(c: Model | undefined): c is Model {
@@ -147,76 +78,130 @@ function alive(c: Model | undefined): c is Model {
   return c !== undefined && c.Parent !== undefined && h !== undefined && h.Health > 0;
 }
 
-function text(parent: Instance, size: UDim2, pos: UDim2, textSize: number): TextLabel {
-  const l = new Instance('TextLabel');
-  l.BackgroundTransparency = 1;
-  l.Font = FONT;
-  l.TextColor3 = new Color3(1, 1, 1);
-  l.TextStrokeTransparency = 0.4;
-  l.TextSize = textSize;
-  l.Size = size;
-  l.Position = pos;
-  l.AnchorPoint = new Vector2(0.5, 0);
-  l.Parent = parent;
-  return l;
+/** The weapon that did it, in words: one of ours, or a bonk or a charge. */
+function weaponWords(w: unknown): string {
+  return isWeaponId(w) ? WEAPONS[w].displayName : w === 'Melee' ? 'Bonk' : w === 'MudRush' ? 'Mud Rush' : '';
 }
 
 export function startKillCam(): void {
   const state = matchState();
-  const gui = new Instance('ScreenGui');
-  gui.Name = 'KillCam';
-  gui.ResetOnSpawn = false;
-  gui.IgnoreGuiInset = true;
+  const canvas = screen('KillCam', LAYER.killcam);
+  const gui = guiOf(canvas);
   gui.Enabled = false;
-  gui.Parent = player.WaitForChild('PlayerGui');
-  // A dark band across the bottom, like a film strip, with the attacker's name on it.
-  const band = new Instance('Frame');
-  band.BackgroundColor3 = new Color3(0, 0, 0);
-  band.BackgroundTransparency = 0.45;
-  band.BorderSizePixel = 0;
-  band.Size = new UDim2(1, 0, 0, 134);
-  band.Position = new UDim2(0, 0, 1, -134);
-  band.Parent = gui;
-  const top = text(band, new UDim2(1, 0, 0, 28), new UDim2(0.5, 0, 0, 14), 22);
-  const name = text(band, new UDim2(1, 0, 0, 44), new UDim2(0.5, 0, 0, 40), 40);
-  const hint = text(band, new UDim2(1, 0, 0, 22), new UDim2(0.5, 0, 0, 84), 18);
-  hint.TextColor3 = Color3.fromRGB(220, 220, 220);
+  // Who it is, on one of the house's dark plates (AAA audit 8.9): their hero's face, their name on
+  // the card they chose, the weapon, and what they had left.
+  const band = plate(canvas, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -18), Size: UDim2.fromOffset(PLATE_W, 124) }, C.hay);
+  const faceAt = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(18, 16), Size: UDim2.fromOffset(92, 92), ZIndex: 3 }, band);
+  const top = title(band, { Position: UDim2.fromOffset(122, 10), Size: UDim2.fromOffset(PLATE_W - 140, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
+  const cardAt = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(122, 34), Size: UDim2.fromOffset(260, 42), ZIndex: 3 }, band);
+  const name = title(band, { Position: UDim2.fromOffset(134, 41), Size: UDim2.fromOffset(236, 28), TextXAlignment: Enum.TextXAlignment.Left, TextStrokeTransparency: 0, ZIndex: 6 });
+  const armsAt = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(394, 30), Size: UDim2.fromOffset(PLATE_W - 410, 48), ZIndex: 3 }, band);
+  const hint = body(band, { Position: UDim2.fromOffset(122, 96), Size: UDim2.fromOffset(PLATE_W - 140, 18), TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
   // The attacker's health left, as a small bar: the line that helps you next time (UI audit D41).
-  const hpRow = new Instance('Frame');
-  hpRow.BackgroundTransparency = 1;
-  hpRow.AnchorPoint = new Vector2(0.5, 0);
-  hpRow.Position = new UDim2(0.5, 0, 0, 110);
-  hpRow.Size = UDim2.fromOffset(340, 14);
-  hpRow.Visible = false;
-  hpRow.Parent = band;
-  const hpLabel = text(hpRow, UDim2.fromOffset(140, 14), UDim2.fromOffset(70, 0), 14);
-  const hpTrack = new Instance('Frame');
-  hpTrack.BackgroundColor3 = Color3.fromRGB(40, 30, 24);
-  hpTrack.BorderSizePixel = 0;
-  hpTrack.Position = UDim2.fromOffset(146, 2);
-  hpTrack.Size = UDim2.fromOffset(190, 10);
-  hpTrack.Parent = hpRow;
-  new Instance('UICorner', hpTrack).CornerRadius = new UDim(0, 5);
-  const hpFill = new Instance('Frame');
-  hpFill.BorderSizePixel = 0;
-  hpFill.Parent = hpTrack;
-  new Instance('UICorner', hpFill).CornerRadius = new UDim(0, 5);
+  const hpRow = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(122, 80), Size: UDim2.fromOffset(PLATE_W - 140, 14), Visible: false, ZIndex: 3 }, band);
+  const hpLabel = title(hpRow, { Size: UDim2.fromOffset(134, 14), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
+  const hpBar = bar(hpRow, { Position: UDim2.fromOffset(140, 2), Size: new UDim2(1, -140, 0, 10), ZIndex: 3 });
+  // "REPLAY" with a red light, up in the corner, so nobody takes it for the live match.
+  const mark = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.15, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 92), Size: UDim2.fromOffset(124, 36), Visible: false }, canvas);
+  corner(mark, 10);
+  const light = make('Frame', { BackgroundColor3: C.bad, BorderSizePixel: 0, Position: UDim2.fromOffset(12, 12), Size: UDim2.fromOffset(12, 12) }, mark);
+  corner(light, 6);
+  title(mark, { Text: 'REPLAY', Position: UDim2.fromOffset(32, 7), Size: UDim2.fromOffset(84, 22), TextXAlignment: Enum.TextXAlignment.Left });
+  // Where they were aiming: a crosshair in the middle of the whole view (8.8).
+  const whole = make('ScreenGui', { Name: 'KillCamAim', ResetOnSpawn: false, IgnoreGuiInset: true, ScreenInsets: Enum.ScreenInsets.None, DisplayOrder: LAYER.killcam, Enabled: false }, gui.Parent);
+  const aim = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(40, 40) }, whole);
+  drawIcon(aim, 'crosshair', 36, C.light);
 
   // Out for good, or waiting a while: back to the lobby menu rather than watching to the end
   // (UX audit K2). On a controller the view (back) button does it.
-  const leave = button(band, { Text: 'BACK TO LOBBY', Position: UDim2.fromOffset(24, 16), Size: UDim2.fromOffset(190, 38), Visible: false }, C.secondary);
-  new Instance('UITextSizeConstraint', leave).MaxTextSize = 18;
+  const row = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -150), Size: UDim2.fromOffset(PLATE_W, 38) }, canvas);
+  make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Center, Padding: new UDim(0, 8), SortOrder: Enum.SortOrder.LayoutOrder }, row);
+  const small = (text: string, width: number, order: number) => {
+    const b = button(row, { Text: text, LayoutOrder: order, Size: UDim2.fromOffset(width, 38), Visible: false }, C.secondary);
+    make('UITextSizeConstraint', { MaxTextSize: 17 }, b);
+    return b;
+  };
+  const leave = small('BACK TO LOBBY', 170, 1);
   leave.Activated.Connect(() => backToLobby());
-  // Report the animal you're watching (UX audit K19): real players only.
-  const report = button(band, { Text: 'REPORT', Position: UDim2.fromOffset(224, 16), Size: UDim2.fromOffset(110, 38), Visible: false }, C.secondary);
-  new Instance('UITextSizeConstraint', report).MaxTextSize = 18;
+  // Either way through the players still in (AAA audit 8.11).
+  const prevButton = small('‹  BACK', 92, 2);
+  const nextButton = small('NEXT  ›', 92, 3);
+  prevButton.Activated.Connect(() => spectate(-1));
+  nextButton.Activated.Connect(() => spectate(1));
   // The views as a button, not only a key in small print (UX audit K10).
-  const viewButton = button(band, { Text: 'CHANGE VIEW', Position: new UDim2(1, -244, 0, 16), Size: UDim2.fromOffset(220, 38), Visible: false }, C.secondary);
-  new Instance('UITextSizeConstraint', viewButton).MaxTextSize = 18;
+  const viewButton = small('CHANGE VIEW', 180, 4);
   viewButton.Activated.Connect(() => nextView());
+  // Report the animal you're watching (UX audit K19): real players only.
+  const report = small('REPORT', 96, 5);
   report.Activated.Connect(() => {
     if (watching && watching.GetAttribute('AI') !== true && watching !== player) openReport(watching);
   });
+
+  // Who hurt you and what you did back (AAA audit 8.10), until you're up again or watching someone.
+  const recap = plate(canvas, { AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -16, 0.5, -20), Size: UDim2.fromOffset(SIDE_W, 120), Visible: false }, C.bad);
+  let recapRows: FightRow[] = [];
+  let recapAt = 0;
+  let rollAt = 0;
+  remote('Recap').OnClientEvent.Connect((rows: unknown) => {
+    if (!typeIs(rows, 'table')) return;
+    recapRows = rows as FightRow[];
+    if (mode === 'off' || mode === 'spectate') return;
+    showRecap();
+  });
+  const showRecap = () => {
+    for (const c of recap.GetChildren()) if (c.Name === 'Line') c.Destroy();
+    recap.Visible = recapRows.size() > 0;
+    if (!recap.Visible) return;
+    recap.Size = UDim2.fromOffset(SIDE_W, 46 + recapRows.size() * 58);
+    title(recap, { Name: 'Line', Text: 'WHAT GOT YOU', Position: UDim2.fromOffset(18, 10), Size: UDim2.fromOffset(SIDE_W - 36, 22), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
+    recapRows.forEach((r, i) => {
+      const who = playerById(r.who);
+      const f = make('Frame', { Name: 'Line', BackgroundColor3: C.dark, BackgroundTransparency: 0.55, BorderSizePixel: 0, Position: UDim2.fromOffset(14, 38 + i * 58), Size: UDim2.fromOffset(SIDE_W - 26, 52), ZIndex: 3 }, recap);
+      corner(f, 9);
+      const face = animalIcon(who ? heroOf(who) : 'Chicken', 38, f, who ? nameTint(who) : C.creamDark);
+      face.Position = UDim2.fromOffset(7, 7);
+      title(f, { Text: who ? who.DisplayName : 'Someone', Position: UDim2.fromOffset(54, 6), Size: UDim2.fromOffset(SIDE_W - 160, 18), TextScaled: false, TextSize: TYPE.body, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: who ? nameTint(who) : C.light, ZIndex: 4 });
+      const main = weaponWords(r.weapon);
+      const how = main !== '' && r.kinds > 1 ? `${main} + ${r.kinds - 1}` : main;
+      body(f, { Text: `${how !== '' ? `${how}  ·  ` : ''}${r.hits} hit${r.hits === 1 ? '' : 's'}`, Position: UDim2.fromOffset(54, 27), Size: UDim2.fromOffset(SIDE_W - 150, 17), TextScaled: false, TextSize: TYPE.small, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream, ZIndex: 4 });
+      title(f, { Text: `-${r.damage}`, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -10, 0, 5), Size: UDim2.fromOffset(80, 20), TextXAlignment: Enum.TextXAlignment.Right, TextColor3: C.bad.Lerp(C.light, 0.3), ZIndex: 4 });
+      body(f, { Text: r.back > 0 ? `you did ${r.back}` : 'you did none', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -10, 0, 28), Size: UDim2.fromOffset(90, 16), TextScaled: false, TextSize: TYPE.small, TextXAlignment: Enum.TextXAlignment.Right, TextColor3: r.back > 0 ? C.good : C.muted, ZIndex: 4 });
+    });
+    recapAt = os.clock();
+    slideIn(recap, 'right');
+  };
+
+  // Everyone still in, to watch any of them with one press (AAA audit 8.11).
+  const roll = plate(canvas, { AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -16, 0.5, -20), Size: UDim2.fromOffset(ROLL_W, 100), Visible: false }, undefined);
+  let rollKey = '';
+  const showRoll = () => {
+    const on = mode === 'spectate' && view !== 'free' && !recap.Visible;
+    const list = on ? others() : [];
+    roll.Visible = on && list.size() > 1;
+    if (!roll.Visible) return;
+    const at = watching ? math.max(0, list.indexOf(watching)) : 0;
+    const from = math.clamp(at - 3, 0, math.max(0, list.size() - ROLL_ROWS));
+    const shown = list.filter((_, i) => i >= from && i < from + ROLL_ROWS);
+    const key = `${shown.map((p) => p.UserId).join(',')}|${watching?.UserId}|${list.size()}`;
+    if (key === rollKey) return;
+    rollKey = key;
+    for (const c of roll.GetChildren()) if (c.Name === 'Line') c.Destroy();
+    roll.Size = UDim2.fromOffset(ROLL_W, 46 + shown.size() * 34);
+    title(roll, { Name: 'Line', Text: `STILL IN: ${list.size()}`, Position: UDim2.fromOffset(16, 10), Size: UDim2.fromOffset(ROLL_W - 32, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3 });
+    shown.forEach((p, i) => {
+      const now = p === watching;
+      const b = make('TextButton', { Name: 'Line', Text: '', AutoButtonColor: true, BackgroundColor3: now ? C.hay : C.dark, BackgroundTransparency: now ? 0.1 : 0.55, BorderSizePixel: 0, Position: UDim2.fromOffset(12, 38 + i * 34), Size: UDim2.fromOffset(ROLL_W - 24, 30), ZIndex: 3 }, roll);
+      corner(b, 8);
+      const face = animalIcon(heroOf(p), 24, b);
+      face.Position = UDim2.fromOffset(4, 3);
+      title(b, { Text: p.DisplayName, Position: UDim2.fromOffset(34, 6), Size: new UDim2(1, -42, 0, 18), TextScaled: false, TextSize: TYPE.body, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: now ? C.dark : nameTint(p), TextStrokeTransparency: now ? 1 : 0.3, ZIndex: 4 });
+      b.Activated.Connect(() => {
+        watching = p;
+        applyView();
+      });
+    });
+  };
+
   // Friends are watched first (UX audit S12).
   const friendly = new Map<number, boolean>();
   const isFriend = (p: Player) => {
@@ -230,61 +215,76 @@ export function startKillCam(): void {
     }
     return friendly.get(p.UserId) === true;
   };
-  /** How many are still in, for the spectator's header (UX audit K12). */
-  const stillIn = () => {
-    const n = everyone().filter((p) => alive(p.Character)).size();
-    return n > 0 ? `  ·  ${n} LEFT` : '';
-  };
-
   let mode: Mode = 'off';
   let session = 0;
   let watching: Player | undefined;
   let savedMode: Enum.CameraMode = Enum.CameraMode.Classic;
   let view: View = 'follow';
-  let ghost: Model | undefined;
+  let film: Replay | undefined;
   let flyAt: CFrame | undefined;
-
-  let sampleClock = 0;
-  RunService.Heartbeat.Connect((dt) => {
-    sampleClock += dt;
-    if (sampleClock < 1 / SAMPLE_HZ) return;
-    sampleClock = 0;
-    record();
+  /** Who the server is telling us about. */
+  let told = 0;
+  const watchRemote = remote('Watch');
+  const tell = () => {
+    const id = mode === 'spectate' && view !== 'free' && watching ? watching.UserId : 0;
+    spectateStatus.watching = id !== 0 ? watching : undefined;
+    if (id === told) return;
+    told = id;
+    spectateStatus.arms = undefined;
+    watchRemote.FireServer(id);
+  };
+  // What they carry and have left, for the match screen to draw as if it were yours (8.12).
+  watchRemote.OnClientEvent.Connect((id: unknown, slots: unknown, left: unknown, reloading: unknown) => {
+    if (id !== told || !typeIs(slots, 'table') || !typeIs(left, 'table')) return;
+    const ammo = new Map<WeaponId, number>();
+    (slots as WeaponId[]).forEach((w, i) => ammo.set(w, (left as number[])[i] ?? 0));
+    const was = spectateStatus.arms;
+    const busy = isWeaponId(reloading) ? reloading : undefined;
+    spectateStatus.arms = {
+      slots: slots as WeaponId[], ammo, reloading: busy,
+      reloadAt: busy !== undefined && was?.reloading === busy ? was.reloadAt : os.clock(),
+    };
   });
 
-  /** What got you and how much health the attacker had left (launch phase 4, item 77). */
-  const how = () => {
-    const w = player.GetAttribute('KnockedOutWeapon');
-    const hp = player.GetAttribute('KnockedOutHealth');
-    const bits: string[] = [];
-    if (isWeaponId(w)) bits.push(`with the ${WEAPONS[w].displayName}`);
-    else if (w === 'Melee') bits.push('with a bonk');
-    else if (w === 'MudRush') bits.push('with a Mud Rush');
-    if (typeIs(hp, 'number') && hp <= 0) bits.push('they went down too');
-    return bits.join('  ·  ');
-  };
-
-  const show = (heading: string, who: Player, sub: string) => {
-    top.Text = heading;
-    name.Text = who.DisplayName;
+  // Friend or foe, as on name tags and markers: the barn colour made a Blue Barn enemy blue
+  // for a Red Barn player (playtest #186, seen again in the knockout caption).
+  const nameTint = (who: Player): Color3 => {
     const team = who.GetAttribute('Team');
     const color = who.GetAttribute('Color');
-    // Friend or foe, as on name tags and markers: the barn colour made a Blue Barn enemy blue
-    // for a Red Barn player (playtest #186, seen again in the knockout caption).
     const mine = player.GetAttribute('Team');
-    name.TextColor3 = typeIs(team, 'number') && team >= 0 && team < TEAM_COLORS.size()
-      ? (typeIs(mine, 'number') && mine >= 0 ? sideColor(team === mine) : TEAM_COLORS[team])
-      : typeIs(color, 'Color3') ? color : new Color3(1, 1, 1);
+    if (typeIs(team, 'number') && team >= 0 && team < TEAM_COLORS.size()) return (typeIs(mine, 'number') && mine >= 0 ? sideColor(team === mine) : TEAM_COLORS[team]).Lerp(C.light, 0.25);
+    return typeIs(color, 'Color3') ? color.Lerp(C.light, 0.25) : C.light;
+  };
+
+  let shownFor = '';
+  const show = (heading: string, who: Player, sub: string, arms: unknown) => {
+    top.Text = heading;
+    name.Text = who.DisplayName;
+    name.TextColor3 = nameTint(who);
     hint.Text = sub;
-    // Their health bar, for the knockout itself (not while spectating).
+    const down = mode !== 'spectate';
+    const key = `${who.UserId}:${heroOf(who)}:${down ? tostring(arms) : ''}`;
+    if (key !== shownFor) {
+      shownFor = key;
+      faceAt.ClearAllChildren();
+      heroPortrait(heroOf(who), 92, faceAt, nameTint(who), true);
+      cardAt.ClearAllChildren();
+      const card = who.GetAttribute('Cos_card');
+      corner(cardFrame(cardAt, typeIs(card, 'string') ? card : undefined, { Size: UDim2.fromScale(1, 1), ZIndex: 4 }), 8);
+      armsAt.ClearAllChildren();
+      const words = down ? weaponWords(arms) : '';
+      if (down && isWeaponId(arms)) weaponSilhouette(arms, 110, 32, armsAt, C.cream);
+      if (words !== '') title(armsAt, { Text: words, Position: UDim2.fromOffset(0, 32), Size: new UDim2(1, 0, 0, 16), TextScaled: false, TextSize: TYPE.small, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream, ZIndex: 4 });
+    }
+    // Their health bar, for the knockout itself (while spectating the match screen shows it).
     const hp = player.GetAttribute('KnockedOutHealth');
     const max = who.Character?.FindFirstChildOfClass('Humanoid')?.MaxHealth ?? 100;
-    hpRow.Visible = heading.find('KNOCKED OUT')[0] !== undefined && typeIs(hp, 'number') && hp > 0;
+    hpRow.Visible = down && typeIs(hp, 'number');
     if (typeIs(hp, 'number')) {
       const k = math.clamp(hp / math.max(1, max), 0, 1);
-      hpFill.Size = UDim2.fromScale(k, 1);
-      hpFill.BackgroundColor3 = k > 0.6 ? Color3.fromRGB(120, 200, 90) : k > 0.35 ? Color3.fromRGB(240, 190, 70) : Color3.fromRGB(220, 70, 50);
-      hpLabel.Text = `THEIR HEALTH  ${hp}`;
+      hpBar.set(k);
+      hpBar.fill.BackgroundColor3 = healthColor(k);
+      hpLabel.Text = hp > 0 ? `${math.ceil(hp)} HEALTH LEFT` : 'WENT DOWN TOO';
     }
     gui.Enabled = true;
   };
@@ -294,6 +294,12 @@ export function startKillCam(): void {
     const skip = UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled ? 'Tap to skip' : usingPad() ? 'A to skip' : 'Space or click to skip';
     return line !== '' ? `${line}  ·  ${skip}` : skip;
   };
+  const endFilm = () => {
+    film?.destroy();
+    film = undefined;
+    mark.Visible = false;
+    whole.Enabled = false;
+  };
 
   const stop = () => {
     session++;
@@ -302,8 +308,8 @@ export function startKillCam(): void {
     RunService.UnbindFromRenderStep(BIND);
     gui.Enabled = false;
     watching = undefined;
-    ghost?.Destroy();
-    ghost = undefined;
+    endFilm();
+    recap.Visible = false;
     if (mode !== 'off') {
       const cam = Workspace.CurrentCamera;
       if (cam) {
@@ -314,6 +320,7 @@ export function startKillCam(): void {
       player.CameraMode = savedMode;
     }
     mode = 'off';
+    tell();
     setCinematic(false);
   };
 
@@ -334,15 +341,18 @@ export function startKillCam(): void {
     return [...pool.filter((p) => isFriend(p)), ...pool.filter((p) => !isFriend(p))];
   };
 
-  const spectate = (advance: boolean) => {
+  /** Watch someone: 1 the next one along, -1 the one before, 0 whoever it was. */
+  const spectate = (by: number) => {
     const list = others();
     if (list.size() === 0) {
       watching = undefined;
+      tell();
       gui.Enabled = false;
       return;
     }
     const i = watching ? list.indexOf(watching) : -1;
-    watching = list[advance ? (i + 1) % list.size() : math.max(i, 0)];
+    const n = list.size();
+    watching = list[i < 0 ? 0 : (i + by + n) % n];
     applyView();
   };
 
@@ -395,6 +405,9 @@ export function startKillCam(): void {
         }
       });
     }
+    tell();
+    cardAt.Visible = view !== 'free';
+    faceAt.Visible = view !== 'free';
     if (view === 'free') {
       gui.Enabled = true;
       hpRow.Visible = false;
@@ -404,7 +417,7 @@ export function startKillCam(): void {
       hint.Text = viewHint('free');
       // Which view is on, and the key that changes it, said plainly (UI audit D42).
     // The count is in the top bar already (playtest #116).
-    } else if (watching) show(`SPECTATING  ·  ${VIEW_NAME[view]}${isFriend(watching) ? '  ·  FRIEND' : ''}`, watching, viewHint(view));
+    } else if (watching) show(`SPECTATING  ·  ${VIEW_NAME[view]}${isFriend(watching) ? '  ·  FRIEND' : ''}`, watching, viewHint(view), undefined);
   };
 
   const startSpectating = () => {
@@ -414,7 +427,10 @@ export function startKillCam(): void {
     takeCamera();
     mode = 'spectate';
     watching = undefined;
-    spectate(false);
+    // The close-up's soft focus is not for watching a fight.
+    setCinematic(false);
+    endFilm();
+    spectate(0);
     // Only when you're out for a while: in modes that respawn you're back in a few seconds.
     const back = player.GetAttribute('RespawnAt');
     const wait = typeIs(back, 'number') ? back - Workspace.GetServerTimeNow() : -1;
@@ -422,34 +438,40 @@ export function startKillCam(): void {
     leave.Text = usingPad() ? 'BACK TO LOBBY (VIEW)' : 'BACK TO LOBBY';
   };
 
-  /** The last moments through the attacker's eyes, then the close-up. */
+  /** Seconds until you're back, or a long time if you aren't coming back. */
+  const untilBack = () => {
+    const back = player.GetAttribute('RespawnAt');
+    const left = typeIs(back, 'number') ? back - Workspace.GetServerTimeNow() : -1;
+    return left > 0 ? left : math.huge;
+  };
+
+  /**
+   * The last moments through the attacker's eyes, with their shots (AAA audit 8.8), then the
+   * close-up. In modes that bring you back in three or four seconds it is the final shot only (8.7),
+   * and it never holds you up: being back ends it.
+   */
   const replay = (killer: Player, mine: number, died: number) => {
     const cam = Workspace.CurrentCamera;
-    const theirs = history.get(killer);
-    if (!cam || !theirs || theirs.size() < 2) return false;
-    // Coming back too soon to see it through: straight to the close-up instead (UX audit K4).
-    const back = player.GetAttribute('RespawnAt');
-    if (typeIs(back, 'number') && back - Workspace.GetServerTimeNow() < REPLAY_SECONDS + 1.5) return false;
-    const mineList = history.get(player) ?? [];
+    const room = untilBack() - 0.2;
+    const length = room >= REPLAY_SECONDS + 1 ? REPLAY_SECONDS : math.min(SHORT_SECONDS, room);
+    if (!cam || length < 1.1) return false;
+    const clip = takeClip(died + REPLAY_TAIL - length, died + REPLAY_TAIL);
+    if (!clip.tracks.has(killer.UserId)) return false;
     takeCamera();
     mode = 'replay';
-    setCinematic(true);
-    show('REPLAY  ·  KNOCKED OUT BY', killer, withSkip(how()));
-    cam.CameraType = Enum.CameraType.Scriptable;
-    const start = died - REPLAY_SECONDS;
-    let t = 0;
+    show('KNOCKED OUT BY', killer, withSkip(''), player.GetAttribute('KnockedOutWeapon'));
+    showRecap();
+    mark.Visible = true;
+    whole.Enabled = true;
+    const reel = new Replay({ clip, star: killer.UserId, with: [player.UserId], view: 'eyes' });
+    film = reel;
     RunService.BindToRenderStep(BIND, Enum.RenderPriority.Camera.Value + 2, (dt) => {
-      if (session !== mine) return;
-      t = math.min(t + dt, REPLAY_SECONDS);
-      const s = sampleAt(theirs, start + t);
-      if (s) cam.CFrame = CFrame.lookAt(s.eye, s.eye.add(s.look));
-      const me = sampleAt(mineList, start + t);
-      if (ghost && me && ghost.PrimaryPart) ghost.PivotTo(me.root);
-    });
-    task.delay(REPLAY_SECONDS, () => {
-      if (session !== mine || mode !== 'replay') return;
-      ghost?.Destroy();
-      ghost = undefined;
+      if (session !== mine || film !== reel) return;
+      light.BackgroundTransparency = math.sin(os.clock() * 6) > 0 ? 0 : 0.7;
+      if (reel.step(dt, cam)) return;
+      RunService.UnbindFromRenderStep(BIND);
+      endFilm();
+      // Nearly back: no time for a close-up worth looking at, so stay where they were.
       if (alive(killer.Character)) killCam(killer, mine);
       else startSpectating();
     });
@@ -464,7 +486,8 @@ export function startKillCam(): void {
     takeCamera();
     mode = 'kill';
     setCinematic(true);
-    show('KNOCKED OUT BY', killer, withSkip(how()));
+    show('KNOCKED OUT BY', killer, withSkip(''), player.GetAttribute('KnockedOutWeapon'));
+    if (!recap.Visible) showRecap();
     cheer(target);
     // Frame the animal's body (the whole model also holds tall things like the pennant).
     const body = target.FindFirstChild('AnimalPart', true);
@@ -499,25 +522,17 @@ export function startKillCam(): void {
 
   const onDied = (character: Model) => {
     stop();
+    recapRows = [];
     const mine = session;
-    const died = os.clock();
-    // Copy the body now, before it falls apart, to stand in for you in the replay.
-    const copy = ghostOf(character);
-    task.delay(REPLAY_AFTER, () => {
-      if (session !== mine || (alive(player.Character) && player.Character !== character)) {
-        copy?.Destroy();
-        return;
-      }
+    const died = Workspace.GetServerTimeNow();
+    // Once the fall itself has been recorded.
+    task.delay(REPLAY_TAIL + 0.1, () => {
+      if (session !== mine || (alive(player.Character) && player.Character !== character)) return;
+      if (state.GetAttribute('phase') === 'ended') return;
       const by = player.GetAttribute('KnockedOutBy');
       const killer = typeIs(by, 'number') ? playerById(by) : undefined;
-      if (killer && killer !== player) {
-        ghost = copy;
-        if (ghost) ghost.Parent = Workspace.CurrentCamera;
-        if (replay(killer, mine, died)) return;
-        ghost?.Destroy();
-        ghost = undefined;
-      } else copy?.Destroy();
-      task.delay(FALL_SECONDS - REPLAY_AFTER, () => {
+      if (killer && killer !== player && replay(killer, mine, died)) return;
+      task.delay(FALL_SECONDS - REPLAY_TAIL, () => {
         if (session !== mine) return;
         if (killer && killer !== player && alive(killer.Character)) killCam(killer, mine);
         else startSpectating();
@@ -562,10 +577,9 @@ export function startKillCam(): void {
     if (!processed && (mode === 'replay' || mode === 'kill')) {
       const t = input.UserInputType;
       if (input.KeyCode === Enum.KeyCode.Space || input.KeyCode === Enum.KeyCode.Return || input.KeyCode === Enum.KeyCode.ButtonA || t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch) {
-        ghost?.Destroy();
-        ghost = undefined;
         session++;
         RunService.UnbindFromRenderStep(BIND);
+        endFilm();
         setCinematic(false);
         startSpectating();
       }
@@ -579,13 +593,19 @@ export function startKillCam(): void {
     }
     if (view === 'free') return;
     const t = input.UserInputType;
-    if (
-      t === Enum.UserInputType.MouseButton1 ||
-      t === Enum.UserInputType.Touch ||
-      input.KeyCode === Enum.KeyCode.ButtonR1 ||
-      input.KeyCode === Enum.KeyCode.ButtonA
-    )
-      spectate(true);
+    const key = input.KeyCode;
+    // Forward and back: both mouse buttons, both shoulders, A (AAA audit 8.11).
+    if (t === Enum.UserInputType.MouseButton1 || key === Enum.KeyCode.ButtonR1 || key === Enum.KeyCode.ButtonA) spectate(1);
+    else if (t === Enum.UserInputType.MouseButton2 || key === Enum.KeyCode.ButtonL1) spectate(-1);
+    else if (t === Enum.UserInputType.Touch) swipeFrom = input.Position;
+  });
+  // A tap or a swipe left goes on to the next one; a swipe right goes back.
+  let swipeFrom: Vector3 | undefined;
+  UserInputService.InputEnded.Connect((input) => {
+    if (input.UserInputType !== Enum.UserInputType.Touch || !swipeFrom) return;
+    const by = input.Position.X - swipeFrom.X;
+    swipeFrom = undefined;
+    if (mode === 'spectate' && view !== 'free') spectate(by > 60 ? -1 : 1);
   });
 
   // Keep spectating sensible: if the animal being watched goes down, move on.
@@ -594,6 +614,15 @@ export function startKillCam(): void {
     spectateStatus.pointer = mode === 'spectate' && view !== 'free' && leave.Visible;
     report.Visible = mode === 'spectate' && view !== 'free' && watching !== undefined && watching.GetAttribute('AI') !== true;
     viewButton.Visible = mode === 'spectate';
+    const many = mode === 'spectate' && view !== 'free' && others().size() > 1;
+    prevButton.Visible = many;
+    nextButton.Visible = many;
+    // The damage summary stays until you're back, or a while into watching someone else.
+    if (recap.Visible && mode === 'spectate' && untilBack() > 10 && os.clock() - recapAt > 7) recap.Visible = false;
+    if (os.clock() >= rollAt) {
+      rollAt = os.clock() + 0.25;
+      showRoll();
+    }
     const kind = inputKind();
     if (viewButton.Visible) viewButton.Text = `${VIEW_NAME[viewAfter(view)]}${kind === 'touch' ? '' : kind === 'pad' ? ' (Y)' : ' (F)'}`;
     // Picked up a controller, or put it down: the hint follows.
@@ -601,6 +630,6 @@ export function startKillCam(): void {
       hintKind = kind;
       if (mode === 'spectate') hint.Text = viewHint(view);
     }
-    if (mode === 'spectate' && view !== 'free' && (!watching || !alive(watching.Character))) spectate(true);
+    if (mode === 'spectate' && view !== 'free' && (!watching || !alive(watching.Character))) spectate(1);
   });
 }

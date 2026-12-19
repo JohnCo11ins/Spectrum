@@ -6,6 +6,7 @@ import { WEAPONS, isWeaponId } from 'shared/weapons';
 import { Loop, allSoundIds, play, type CueName } from './sound';
 import { playerById } from 'shared/roster';
 import { moveStatus } from './controller';
+import { afterShows, cinemaStatus } from './showstatus';
 import { toast } from './ui/kit';
 import { C } from './ui/style';
 
@@ -110,12 +111,15 @@ function news(): void {
       else play('banner');
     }
   });
-  remote('Reward').OnClientEvent.Connect((kind: unknown) => {
+  const rewardSound = (kind: unknown) => {
+    // On the results, the XP bar makes these two sounds itself as it fills.
+    if (cinemaStatus.podium && (kind === 'level' || kind === 'round')) return;
     if (kind === 'level') play('levelUp');
     else if (kind === 'challenge') play('challenge');
     else if (kind === 'tier') play('golden');
     else if (kind === 'round') play('xp');
-  });
+  };
+  remote('Reward').OnClientEvent.Connect((kind: unknown) => afterShows(matchState(), () => rewardSound(kind)));
   remote('Unboxed').OnClientEvent.Connect(() => {
     play('sackOpen');
     task.delay(0.6, () => play('reveal'));

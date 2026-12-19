@@ -123,6 +123,17 @@ const fireRemote = remote('Fire');
 const reloadRemote = remote('Reload');
 const meleeRemote = remote('Melee');
 
+/**
+ * A shot as this screen drew it, for the replays (client/replay.ts, AAA audit 8.8): one in flight, a
+ * line of fire, or a burst.
+ */
+export type ShotNote =
+  | { kind: 'launch'; id: WeaponId; shooter: number; origin: Vector3; dir: Vector3; target?: number }
+  | { kind: 'trace'; id: WeaponId; shooter: number; origin: Vector3; stops: Vector3[] }
+  | { kind: 'burst'; id: WeaponId; shooter: number; at: Vector3 };
+/** `note` hears of every shot; while `quiet`, the match's own shots are noted but not drawn. */
+export const shotTap: { note?: (s: ShotNote) => void; quiet: boolean } = { quiet: false };
+
 interface Visual extends Flight {
   part: BasePart;
   def: WeaponDef;
@@ -299,6 +310,8 @@ function melee(): void {
  * their path instead (weapon effects plan 1.11).
  */
 function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, target?: Player, shooterId = 0, ahead = 0): void {
+  shotTap.note?.({ kind: 'launch', id, shooter: shooter?.UserId ?? shooterId, origin, dir, target: target?.UserId });
+  if (shotTap.quiet) return;
   const def = WEAPONS[id];
   // The server fires from the animal's shoulder; the shot is drawn leaving the gun's barrel.
   const barrel = muzzlePoint(shooter, id);
@@ -382,6 +395,8 @@ function burstLanded(at: Vector3, id: WeaponId, shooterId: unknown): void {
 
 /** A hitscan shot: lines from the barrel to where each pellet stopped. */
 function drawTrace(id: WeaponId, origin: Vector3, stops: Vector3[], shooter?: Player): void {
+  shotTap.note?.({ kind: 'trace', id, shooter: shooter?.UserId ?? 0, origin, stops });
+  if (shotTap.quiet) return;
   const barrel = muzzlePoint(shooter, id) ?? origin;
   muzzleFlash(shooter, id);
   fireSound(shooter, id, origin);
@@ -390,7 +405,9 @@ function drawTrace(id: WeaponId, origin: Vector3, stops: Vector3[], shooter?: Pl
   for (const s of stops) startle(s, 20);
 }
 
-function splat(at: Vector3, id: WeaponId): void {
+function splat(at: Vector3, id: WeaponId, shooter = 0): void {
+  shotTap.note?.({ kind: 'burst', id, shooter, at });
+  if (shotTap.quiet) return;
   const def = WEAPONS[id];
   const r = def.splashRadius > 0 ? def.splashRadius : 2;
   blast(at, id, r);
@@ -401,6 +418,41 @@ function splat(at: Vector3, id: WeaponId): void {
     const d = root.Position.sub(at).Magnitude;
     if (d < r * 4) shake((1 - d / (r * 4)) * (r > 14 ? SHAKE.bigSplat : SHAKE.nearSplat));
   }
+}
+
+/** Out of the air with everything in flight: a replay is starting, or over. */
+export function clearShots(): void {
+  while (visuals.size() > 0) finish(visuals[visuals.size() - 1]);
+}
+
+/**
+ * Draw a noted shot again, from `barrel` (the stand-in's gun), with its sound. It hurts nobody and
+ * shakes nothing.
+ */
+export function replayShot(s: ShotNote, barrel: Vector3 | undefined, skip: Instance[]): void {
+  const def = WEAPONS[s.id];
+  if (s.kind === 'burst') {
+    burstLanded(s.at, s.id, undefined);
+    blast(s.at, s.id, def.splashRadius > 0 ? def.splashRadius : 2);
+    play(BURST[s.id] ?? 'boomSmall', { at: s.at });
+    return;
+  }
+  const from = barrel ?? s.origin;
+  play(FIRE[s.id], { at: from });
+  if (s.kind === 'trace') {
+    tracer(s.id, from, s.stops, undefined, undefined);
+    if (s.stops.size() > 0) impactAt(s.stops[0], undefined, 0.7);
+    return;
+  }
+  const part = shotPart(def, playerById(s.shooter));
+  tintShot(part, def, enemyColor(s.shooter));
+  flying(part, def);
+  const params = flightParams();
+  params.AddToFilter(skip);
+  visuals.push({
+    part, def, pos: s.origin, vel: s.dir.mul(def.projectileSpeed), t: 0, offset: from.sub(s.origin).Magnitude < 14 ? from.sub(s.origin) : Vector3.zero,
+    spin: math.random() * 6, shooterId: -1, from: s.origin, params,
+  });
 }
 
 export function aimRay(): { origin: Vector3; dir: Vector3 } | undefined {
@@ -612,6 +664,7 @@ export function startWeapons(): void {
       const chasing = typeIs(target, 'number') && target !== 0 ? playerById(target) : undefined;
       if (shooter === player.UserId) {
         // Our own flash already went off when we pulled the trigger.
+        shotTap.note?.({ kind: 'launch', id, shooter: player.UserId, origin, dir, target: chasing?.UserId });
         const def = WEAPONS[id];
         const part = shotPart(def, player);
         tintShot(part, def);
@@ -633,12 +686,12 @@ export function startWeapons(): void {
     for (const s of stops as unknown[]) if (typeIs(s, 'Vector3')) ends.push(s);
     const who = typeIs(shooter, 'number') ? playerById(shooter) : undefined;
     drawTrace(id, origin, ends, who);
-    if (ends.size() > 0) impactAt(ends[0], undefined, 0.7);
+    if (ends.size() > 0 && !shotTap.quiet) impactAt(ends[0], undefined, 0.7);
   });
   remote('Explosion').OnClientEvent.Connect((at: unknown, id: unknown, shooterId: unknown) => {
     if (!typeIs(at, 'Vector3') || !isWeaponId(id)) return;
     burstLanded(at, id, shooterId);
-    splat(at, id);
+    splat(at, id, typeIs(shooterId, 'number') ? shooterId : 0);
   });
   remote('Ammo').OnClientEvent.Connect((id: unknown, left: unknown, reloading: unknown) => {
     if (!isWeaponId(id) || !typeIs(left, 'number')) return;

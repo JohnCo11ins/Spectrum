@@ -4,29 +4,37 @@ import { sideName, sideWords } from 'shared/sides';
 import type { AnimalId } from 'shared/animals';
 import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
-import { animalIcon, glyphIcon, setSurround } from './icons';
+import { animalIcon, glyphIcon, setSurround, type GlyphId } from './icons';
 import { jobBadge, trimOf } from './herocard';
-import { medallion } from './portrait';
-import { setDisabled, C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, screen, sideColor, sign, slideIn, stroke, sunburst, matchColor, title, tween, LAYER } from './style';
-import { scrollArea, tooltip } from './kit';
-import { everyone, isAIId } from 'shared/roster';
+import { setDisabled, C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, calmUi, TYPE, screen, sideColor, sign, slideIn, stroke, sunburst, matchColor, title, tween, LAYER } from './style';
+import { bar, scrollArea, toast, tooltip } from './kit';
+import { everyone, isAIId, playerById } from 'shared/roster';
 import { openReport } from '../ops';
 import { blockedIds, inParty } from '../party';
-import { drawIcon } from './draw';
+import { drawIcon, type DrawnIcon } from './draw';
 import { backToLobby } from './menus';
 import { metres } from 'shared/hud';
 import { latestProfile, markTip, onboard } from '../onboarding';
 import { changeSettings, playerSettings } from '../settings';
-import { PICKABLE, isPlaylistId } from 'shared/playlists';
-import { resetTimes } from 'shared/cosmetics';
+import { PICKABLE } from 'shared/playlists';
+import { PRAISE_XP, SEASON, item, resetTimes, tierAt } from 'shared/cosmetics';
+import { ACCURACY_SHOTS, pickAwards, type AwardId, type AwardRow } from 'shared/awards';
+import { xpSteps } from 'shared/xpbar';
+import { outcome, ranked } from '../ranking';
+import { play } from '../sound';
+import { podiumFront, showStage } from '../showstage';
+import { cinemaStatus } from '../showstatus';
+import { toCanvas } from './context';
+import { modePicture } from './modepicture';
 import { MODES, type Objective } from 'shared/modes';
 
 /**
  * Boards (plan 9.18, 9.19):
  * - Scoreboard while Tab is held: every player with their avatar, animal, knockouts, falls and
  *   objective score, by team, best first.
- * - End-of-round screen: a podium for the top three, everyone's place, and three awards:
- *   most splats, longest slide and highest jet.
+ * - End-of-round screen, over the winners on their podium (client/cinema.ts): your match and your XP,
+ *   the four best awards (shared/awards.ts), a thumbs up for other players, the vote for the next
+ *   mode, and everyone's numbers under DETAILS.
  */
 const player = Players.LocalPlayer;
 const state = matchState();
@@ -54,9 +62,6 @@ function animalOf(p: Player): AnimalId {
   return a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : 'Chicken';
 }
 
-/** An award's unit for just one. */
-const ONE: Record<string, string> = { knockouts: 'knockout', eggs: 'egg', seconds: 'second', hits: 'hit' };
-
 function objective(): Objective {
   const id = state.GetAttribute('mode');
   return (typeIs(id, 'string') && (MODES as Record<string, { objective: Objective } | undefined>)[id]?.objective) || 'knockouts';
@@ -77,20 +82,6 @@ function goalLine(p: Player): string {
 /** Your team's place in a list of sides: first. */
 function sideOrder(team: number, mine: number): number {
   return mine >= 0 ? (team === mine ? 0 : team + 1) : team;
-}
-
-function ranked(): Player[] {
-  const list = everyone().filter((p) => p.GetAttribute('Spectating') !== true);
-  list.sort((a, b) => {
-    const pa = numAttr(a, 'Place');
-    const pb = numAttr(b, 'Place');
-    // At the end the server gives everyone a final Place by the mode's goal (shared/results.ts).
-    if (pa > 0 && pb > 0 && pa !== pb) return pa < pb;
-    if ((pa > 0) !== (pb > 0)) return pa > 0;
-    if (numAttr(a, 'Score') !== numAttr(b, 'Score')) return numAttr(a, 'Score') > numAttr(b, 'Score');
-    return numAttr(a, 'Knockouts') > numAttr(b, 'Knockouts');
-  });
-  return list;
 }
 
 /** The number columns: heading, row label, attribute, where, how wide. Ping is last and the first to go when there's no room. */
@@ -179,7 +170,7 @@ export class Scoreboard {
   }
 
   step(ctx: HudContext): void {
-    if (this.phoneButton) this.phoneButton.Visible = ctx.phase !== 'ended' && player.GetAttribute('InLobby') !== true;
+    if (this.phoneButton) this.phoneButton.Visible = ctx.phase !== 'ended' && !cinemaStatus.titleCard && player.GetAttribute('InLobby') !== true;
     this.panel.Visible = this.holding;
     if (!this.holding) return;
     this.scroll(ctx.dt);
@@ -298,9 +289,37 @@ export class Scoreboard {
   }
 }
 
-/** The victory screen's podium column and side panel widths, in design pixels. */
-const COL = 190;
+/** The results' side panels, and the cards of the vote, in design pixels. */
 const SIDE_W = 300;
+const VOTE_W = 138;
+const VOTE_H = 96;
+/** Results come up without the podium if the shows before it have not finished by this much time left. */
+const LATEST = 12;
+/** A match lost is told in blue and silver, not gold (AAA audit 8.16). */
+const CALM = Color3.fromRGB(150, 186, 236);
+
+/** The picture beside each award. */
+const AWARD_ICON: Record<AwardId, GlyphId | DrawnIcon> = {
+  Knockouts: 'crown', HillTime: 'haystack', Captures: 'egg', Damage: 'crackedEgg', Healed: 'heart', Saves: 'tank', Assists: 'support',
+  LongestShot: 'long', BestStreak: 'star', Accuracy: 'crosshair', HeadHits: 'eye', Splats: 'close', LongestSlide: 'boot', HighestJet: 'jetpack',
+};
+const GLYPHS: AwardId[] = ['Knockouts', 'HillTime', 'Captures', 'Damage', 'Healed', 'LongestSlide', 'HighestJet'];
+
+function accuracyOf(p: Player): number | undefined {
+  const shots = numAttr(p, 'Shots');
+  return shots > 0 ? math.floor((numAttr(p, 'ShotsHit') / shots) * 100 + 0.5) : undefined;
+}
+
+/** The details table's columns: heading, width, and what goes in it (AAA audit 8.20). */
+const DETAILS: [string, number, (p: Player) => string][] = [
+  ['KO', 50, (p) => `${numAttr(p, 'Knockouts')}`],
+  ['ASSISTS', 74, (p) => `${numAttr(p, 'Assists')}`],
+  ['FALLS', 60, (p) => `${numAttr(p, 'Deaths')}`],
+  ['DAMAGE', 76, (p) => `${math.floor(numAttr(p, 'Damage') + 0.5)}`],
+  ['HEALING', 76, (p) => `${math.floor(numAttr(p, 'Healed') + 0.5)}`],
+  ['ACCURACY', 82, (p) => (accuracyOf(p) !== undefined ? `${accuracyOf(p)}%` : '—')],
+  ['SCORE', 60, (p) => `${numAttr(p, 'Score')}`],
+];
 
 /** When this player last pressed anything: someone away at the end of a match goes back to the lobby (UX audit E4). */
 let lastInput = os.clock();
@@ -330,12 +349,23 @@ export class EndScreen {
   /** Feed sacks from levels and the season road this match (E18). */
   private sacksWon = 0;
   private progressBox?: Frame;
+  /** The XP bar has filled already this match. */
+  private filled = false;
+  private built = false;
+  /** Names over the heroes on the podium and scores on their steps, kept on them each frame. */
+  private floats: { frame: Frame; at: () => Vector3 | undefined }[] = [];
+  private readonly canvas: Frame;
+  /** Who you have given a thumbs up (AAA audit 8.18). */
+  private readonly praised = new Set<number>();
+  private cards = new Map<string, { frame: TextButton; count: TextLabel; rim: UIStroke }>();
+  private voteTimer?: TextLabel;
   /** Your knockouts last match, to compare (E11). */
   private lastKnockouts?: number;
   private thisKnockouts = 0;
 
   constructor() {
     const canvas = screen('EndScreen', LAYER.endScreen);
+    this.canvas = canvas;
     this.root = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Visible: false }, canvas);
     remote('Reward').OnClientEvent.Connect((kind: unknown, parts: unknown, b: unknown, c: unknown, d: unknown) => {
       if ((kind === 'level' || kind === 'tier') && typeIs(c, 'number')) this.sacksWon += c;
@@ -348,16 +378,22 @@ export class EndScreen {
       if (this.xpLabel) this.xpLabel.Text = `+${total}`;
       this.showProgress();
     });
+    remote('Praise').OnClientEvent.Connect((from: unknown, xp: unknown) => {
+      const who = typeIs(from, 'number') ? playerById(from) : undefined;
+      if (!who) return;
+      toast('THUMBS UP!', `${who.DisplayName} says you played well${typeIs(xp, 'number') && xp > 0 ? `. +${xp} XP` : ''}`, C.reward, (f) => drawIcon(f, 'thumb', 34, C.hay));
+    });
+    state.GetAttributeChangedSignal('votes').Connect(() => this.showVotes());
+    player.GetAttributeChangedSignal('MyVote').Connect(() => this.showVotes());
   }
 
   /** Your own match (launch phase 4, item 147): knockouts, assists, damage, accuracy and XP. */
   private yourMatch(): void {
     const t = plate(this.root, { AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -106), Size: UDim2.fromOffset(SIDE_W, 186), ZIndex: 5 }, C.hay);
     title(t, { Text: 'YOUR MATCH', Position: UDim2.fromOffset(22, 10), Size: UDim2.fromOffset(SIDE_W - 40, 22), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
-    const shots = numAttr(player, 'Shots');
-    // No shots fired: say so quietly rather than a lone dash (UI audit D47).
+    const aim = accuracyOf(player);
     // No shots fired: a dash (playtest #34).
-    const accuracy = shots > 0 ? `${math.floor((numAttr(player, 'ShotsHit') / shots) * 100 + 0.5)}%` : '—';
+    const accuracy = aim !== undefined ? `${aim}%` : '—';
     const healed = math.floor(numAttr(player, 'Healed') + 0.5);
     const cells: [string, string][] = [
       ['KNOCKOUTS', `${numAttr(player, 'Knockouts')}`],
@@ -427,12 +463,43 @@ export class EndScreen {
       (bold ? title : body)(box, { Text: text, Position: UDim2.fromOffset(22, y), Size: UDim2.fromOffset(SIDE_W - 40, bold ? 20 : 16), TextColor3: color, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd, ZIndex: 6 });
     if (this.level) {
       const [lv, into, need] = this.level;
-      line(`${need - into} XP TO LEVEL ${lv + 1}`, 8, C.hay, true);
-      const track = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.3, BorderSizePixel: 0, Position: UDim2.fromOffset(22, 32), Size: UDim2.fromOffset(SIDE_W - 44, 8), ZIndex: 6 }, box);
-      corner(track, 4);
-      const fill = make('Frame', { BackgroundColor3: C.reward, BorderSizePixel: 0, Size: UDim2.fromScale(0, 1), ZIndex: 7 }, track);
-      corner(fill, 4);
-      tween(fill, new TweenInfo(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size: UDim2.fromScale(math.clamp(into / math.max(need, 1), 0, 1), 1) });
+      const head = line('', 8, C.hay, true);
+      const b = bar(box, { Position: UDim2.fromOffset(22, 32), Size: UDim2.fromOffset(SIDE_W - 44, 9), ZIndex: 6 }, C.reward);
+      const rest = () => {
+        head.Text = `${need - into} XP TO LEVEL ${lv + 1}`;
+        head.TextColor3 = C.hay;
+        b.set(into / math.max(need, 1));
+      };
+      if (this.filled || calmUi()) rest();
+      else {
+        // From where you were before the match, stopping at each level to show what it gave (AAA audit 8.21).
+        this.filled = true;
+        const steps = xpSteps(lv, into, this.xp ?? 0);
+        head.Text = `LEVEL ${steps[0].level}`;
+        b.set(steps[0].from);
+        task.spawn(() => {
+          task.wait(0.9);
+          for (const s of steps) {
+            if (!box.Parent) return;
+            head.Text = `LEVEL ${s.level}`;
+            head.TextColor3 = C.hay;
+            b.set(s.from);
+            const secs = 0.35 + (s.to - s.from) * 1.1;
+            tween(b.fill, new TweenInfo(secs, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size: UDim2.fromScale(math.clamp(s.to, 0, 1), 1) });
+            play('countTick', { pitch: 1.5, vol: 0.5 });
+            task.wait(secs);
+            if (!s.up || !box.Parent) continue;
+            const got = SEASON[tierAt(s.level + 1) - 1];
+            const gift = got?.item !== undefined ? (item(got.item)?.name ?? '') : got?.sacks !== undefined ? `${got.sacks} feed sack${got.sacks === 1 ? '' : 's'}` : '';
+            head.Text = `LEVEL ${s.level + 1}!${gift !== '' ? `  +${gift}` : ''}`;
+            head.TextColor3 = C.reward;
+            popIn(plateFrame);
+            play('levelUp');
+            task.wait(1.1);
+          }
+          if (box.Parent) rest();
+        });
+      }
     } else line('Adding up your XP...', 8, C.hay, true);
     if (this.parts.size() > 0)
       body(box, { Text: this.parts.map(([k, n]) => `${k} +${n}`).join('  ·  '), Position: UDim2.fromOffset(22, 46), Size: UDim2.fromOffset(SIDE_W - 40, 34), TextScaled: false, TextSize: 16, TextWrapped: true, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, ZIndex: 6 });
@@ -468,12 +535,7 @@ export class EndScreen {
     } else if (extra !== '') line(extra, 102, sacks > 0 ? C.hay : C.good);
   }
 
-  /**
-   * The victory screen (UI overhaul): a celebration. Warm light rays turn behind the winner, a
-   * gold ribbon names them, confetti falls, and the top three rise on gold, silver and bronze
-   * pedestals as live portraits that cheer and pull their emotes. Your match and the awards sit
-   * either side on the house's dark plates, and everything is centred on the screen.
-   */
+  /** A first match finished, or a first win. */
   private milestone(won: boolean): void {
     // Only for players who are new: someone with many matches behind them has had these.
     const m = player.GetAttribute('Matches');
@@ -496,201 +558,298 @@ export class EndScreen {
     task.delay(1.2, () => card.Parent && popIn(card));
   }
 
+  /**
+   * The results, over the podium (AAA audit 8.15 to 8.21): the winners' names and scores float on
+   * them, your match and the awards sit either side on the house's dark plates, and the vote for
+   * what's next runs along the foot.
+   */
   private build(): void {
-    const myTeam0 = player.GetAttribute('Team');
-    // Team games: podium names in friend-or-foe colours, so you see which side each is on (playtest #60).
-    const nameTint = (p: Player, rank: number) => {
-      const t = p.GetAttribute('Team');
-      if (typeIs(myTeam0, 'number') && myTeam0 >= 0 && typeIs(t, 'number') && t >= 0) return sideColor(t === myTeam0).Lerp(C.light, 0.3);
-      return rank === 0 ? C.hay : C.light;
-    };
+    this.built = true;
     this.root.ClearAllChildren();
     this.xpLabel = undefined;
     this.nextLabel = undefined;
     this.againButton = undefined;
     this.againFill = undefined;
-    // A warm wash over the world, darker at the foot so the podium stands out.
-    const wash = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), ZIndex: 0 }, this.root);
-    make('UIGradient', {
-      Rotation: 90,
-      Color: new ColorSequence(Color3.fromRGB(120, 60, 20), Color3.fromRGB(30, 14, 8)),
-      Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.75), new NumberSequenceKeypoint(0.55, 0.6), new NumberSequenceKeypoint(1, 0.2)]),
-    }, wash);
-    const winner = (state.GetAttribute('winner') as string | undefined) ?? '';
+    this.progressBox = undefined;
+    this.floats = [];
+    this.praised.clear();
     const top = ranked();
-    const mine = top[0] === player;
     // Did *your* side win (playtest #59), and was it a draw (#199)?
-    const wTeam = state.GetAttribute('winnerTeam');
-    const wPlayer = state.GetAttribute('winnerPlayer');
+    const how = outcome(player, state);
+    const lost = how === 'lost';
+    const tint = lost ? CALM : C.hay;
     const myTeam = player.GetAttribute('Team');
     const teamGame = typeIs(myTeam, 'number') && myTeam >= 0;
-    const draw = (!typeIs(wTeam, 'number') || wTeam < 0) && (!typeIs(wPlayer, 'number') || wPlayer < 0);
-    const won = teamGame ? wTeam === myTeam : wPlayer === player.UserId || (wPlayer === undefined && mine);
-    const head = draw ? 'DRAW' : won ? 'VICTORY!' : teamGame ? 'DEFEAT' : 'MATCH OVER';
-    title(this.root, { Text: head, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 14), Size: UDim2.fromOffset(300, 26), TextColor3: C.hay, ZIndex: 5 });
-    const banner = ribbon(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 44), Size: UDim2.fromOffset(600, 78), ZIndex: 5 }, sideWords(winner, teamGame ? myTeam : -1).upper());
+    const winner = sideWords((state.GetAttribute('winner') as string | undefined) ?? '', teamGame ? myTeam : -1).upper();
+    // Darker at the foot and the sides, so the panels read; the winners stay in the light.
+    const wash = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(1.4, 1.4), ZIndex: 0 }, this.root);
+    make('UIGradient', {
+      Rotation: 90,
+      Color: new ColorSequence(lost ? Color3.fromRGB(24, 36, 70) : Color3.fromRGB(90, 44, 16), lost ? Color3.fromRGB(10, 16, 34) : Color3.fromRGB(26, 12, 8)),
+      Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 0.55), new NumberSequenceKeypoint(0.3, 0.92), new NumberSequenceKeypoint(0.68, 0.95), new NumberSequenceKeypoint(0.92, 0.35), new NumberSequenceKeypoint(1, 0.3)]),
+    }, wash);
+
+    const head = how === 'draw' ? 'DRAW' : how === 'won' ? 'VICTORY!' : teamGame ? 'DEFEAT' : 'MATCH OVER';
+    title(this.root, { Text: head, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 12), Size: UDim2.fromOffset(300, 26), TextColor3: tint, ZIndex: 5 });
+    const banner = ribbon(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 40), Size: UDim2.fromOffset(560, 70), ZIndex: 5 }, lost ? 'GOOD FIGHT' : winner, lost);
     popIn(banner);
+    if (lost) title(this.root, { Text: winner, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 114), Size: UDim2.fromOffset(560, 22), TextColor3: C.light, ZIndex: 5 });
     // A first match finished, or a first win (UX audit O15), and where to go next (O20, O21).
-    this.milestone(won && !draw);
-    // Rays and confetti only for a result: a draw has nobody to celebrate (playtest #199).
-    if (!draw) {
-      sunburst(this.root, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 1, -300), Size: UDim2.fromOffset(900, 900), ZIndex: 1 }, C.hay, 16);
-      // Confetti falls behind the side panels and the podium (UI audit D45).
+    this.milestone(how === 'won');
+    // Rays and confetti for the winners alone (AAA audit 8.16).
+    if (how === 'won') {
+      sunburst(this.root, { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 76), Size: UDim2.fromOffset(460, 460), ZIndex: 1 }, C.hay, 16);
       confetti(this.root, 70, 5, 2);
-      task.delay(3, () => this.root.Visible && confetti(this.root, 40, 4, 2));
+      task.delay(3, () => this.built && this.root.Visible && confetti(this.root, 40, 4, 2));
     }
 
-    // Podium in the middle: second, first, third.
-    const podium = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -18), Size: UDim2.fromOffset(COL * 3, 440), ZIndex: 3 }, this.root);
-    const heights = [140, 190, 105];
-    const order = [1, 0, 2];
-    const METAL: [Color3, Color3][] = [
-      [Color3.fromRGB(255, 232, 130), Color3.fromRGB(214, 146, 30)],
-      [Color3.fromRGB(240, 244, 250), Color3.fromRGB(150, 162, 182)],
-      [Color3.fromRGB(240, 176, 120), Color3.fromRGB(160, 92, 46)],
-    ];
-    order.forEach((rank, col) => {
-      const p = top[rank];
-      const x = col * COL + COL / 2;
-      const h = heights[col];
-      const [hi, lo] = METAL[rank];
-      // The pedestal rises from the floor, third first and the winner last.
-      const block = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, 0), Size: UDim2.fromOffset(COL - 14, 0), ZIndex: 4 }, podium);
-      corner(block, 14);
-      make('UIGradient', { Color: new ColorSequence(hi, lo), Rotation: 90 }, block);
-      stroke(block, C.cream, 3, 0.1);
-      const gloss = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BackgroundTransparency: 0.7, BorderSizePixel: 0, Size: new UDim2(1, -16, 0, 10), Position: UDim2.fromOffset(8, 6), ZIndex: 5 }, block);
-      corner(gloss, 5);
-      title(block, { Text: `${rank + 1}`, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -8), Size: UDim2.fromOffset(80, math.min(76, h - 44)), TextColor3: C.light, TextStrokeColor3: lo.Lerp(new Color3(0, 0, 0), 0.5), TextStrokeTransparency: 0, ZIndex: 6 });
-      task.delay(rank === 2 ? 0.2 : rank === 1 ? 0.45 : 0.7, () => tween(block, new TweenInfo(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size: UDim2.fromOffset(COL - 14, h) }));
-      if (!p) return;
-      // The score on a dark pill at the pedestal's top.
-      const score = goalLine(p);
-      const pill = plate(block, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 20), Size: UDim2.fromOffset(COL - 40, 26), ZIndex: 6 }, undefined);
-      body(pill, { Text: score, Size: new UDim2(1, -12, 1, -6), Position: UDim2.fromOffset(6, 3), TextColor3: C.light, ZIndex: 7 });
-      // The animal as a live portrait in a medallion, its name beneath.
-      const size = rank === 0 ? 124 : 96;
-      const m = medallion(animalOf(p), size, podium, rank === 0 ? C.hay : hi);
-      m.frame.AnchorPoint = new Vector2(0.5, 1);
-      // Clear of the name under it, rim included (UI audit D44).
-      m.frame.Position = new UDim2(0, x, 1, -h - 44);
-      m.frame.ZIndex = 5;
-      m.frame.Visible = false;
-      title(podium, { Text: p.DisplayName, TextScaled: false, TextSize: 22, TextTruncate: Enum.TextTruncate.AtEnd, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), TextColor3: nameTint(p, rank), ZIndex: 6 });
+    this.winners(top, teamGame ? myTeam : -1);
+    // Your own place when it's off the podium (UX audit E12).
+    const place = top.indexOf(player);
+    const footY = -(VOTE_H + 52);
+    if (place >= 3) {
+      const pill = plate(this.root, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, footY), Size: UDim2.fromOffset(240, 30), ZIndex: 6, Name: 'Place' }, tint);
+      title(pill, { Text: `YOU: #${place + 1} OF ${top.size()}`, Size: new UDim2(1, -16, 1, -6), Position: UDim2.fromOffset(8, 3), TextColor3: tint, ZIndex: 7 });
+    }
+    this.thisKnockouts = numAttr(player, 'Knockouts');
+    if (player.GetAttribute('InLobby') !== true && player.GetAttribute('Spectating') !== true) this.yourMatch();
+    this.voteCards();
+    const awards = this.awards(top);
+    this.wellPlayed(top, teamGame ? myTeam : -1);
+
+    // Everyone's numbers, over the podium, at a press (AAA audit 8.20).
+    const details = this.details(top, teamGame ? myTeam : -1);
+    const tab = button(this.root, { Text: 'DETAILS', Position: UDim2.fromOffset(20, 20), Size: UDim2.fromOffset(150, 40), ZIndex: 8 }, C.secondary);
+    make('UITextSizeConstraint', { MaxTextSize: 18 }, tab);
+    // Narrow screens (phones): the awards would cover the podium, so they step aside.
+    const wide = () => this.canvas.Size.X.Offset >= 1180;
+    const show = () => {
+      tab.Text = details.Visible ? 'PODIUM' : 'DETAILS';
+      awards.Visible = !details.Visible && wide();
+      for (const f of this.floats) f.frame.Visible = !details.Visible;
+      for (const n of ['Place', 'WellPlayed', 'LevelNote']) {
+        const f = this.root.FindFirstChild(n);
+        if (f && f.IsA('GuiObject')) f.Visible = !details.Visible;
+      }
+    };
+    tab.Activated.Connect(() => {
+      details.Visible = !details.Visible;
+      show();
+      if (details.Visible) popIn(details);
+    });
+    show();
+  }
+
+  /** Names over the three on the podium, and what each did on the front of their step. */
+  private winners(top: Player[], mine: number): void {
+    top.filter((_, i) => i < 3).forEach((p, rank) => {
+      const t = p.GetAttribute('Team');
+      // Team games: names in friend-or-foe colours, so you see which side each is on (playtest #60).
+      const color = mine >= 0 && typeIs(t, 'number') && t >= 0 ? sideColor(t === mine).Lerp(C.light, 0.3) : rank === 0 ? C.hay : C.light;
+      const f = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Size: UDim2.fromOffset(190, 30), ZIndex: 4 }, this.root);
+      title(f, { Text: p === player ? 'YOU' : p.DisplayName, TextScaled: false, TextSize: rank === 0 ? 26 : 21, TextTruncate: Enum.TextTruncate.AtEnd, Size: UDim2.fromScale(1, 1), TextColor3: color, TextStrokeTransparency: 0, ZIndex: 4 });
       // Click a real player's name to add them as a friend (UX audit S13), or report or block.
       if (p !== player && p.GetAttribute('AI') !== true) {
-        const hit = make('TextButton', { Text: '', BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0, x, 1, -h - 6), Size: UDim2.fromOffset(COL, 26), ZIndex: 7 }, podium);
+        const hit = make('TextButton', { Text: '', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 7 }, f);
         tooltip(hit, `${p.DisplayName}: click to add as a friend, or report`);
         hit.Activated.Connect(() => openReport(p));
       }
-      task.delay(rank === 2 ? 0.6 : rank === 1 ? 0.85 : 1.15, () => {
-        if (!m.frame.Parent) return;
-        m.frame.Visible = true;
-        popIn(m.frame);
-        // The winner cheers; second and third wave or laugh.
-        if (rank === 0) m.portrait?.pick(true);
-        else m.portrait?.emote(rank === 1 ? 'em_wave' : 'em_laugh');
-      });
+      this.floats.push({ frame: f, at: () => showStage.headOf(p) });
+      const pill = plate(this.root, { AnchorPoint: new Vector2(0.5, 0), Size: UDim2.fromOffset(166, 26), ZIndex: 4 }, undefined);
+      body(pill, { Text: goalLine(p), Size: new UDim2(1, -28, 1, -6), Position: UDim2.fromOffset(16, 3), TextColor3: C.light, ZIndex: 5 });
+      this.floats.push({ frame: pill, at: () => (showStage.isOpen() ? podiumFront(rank) : undefined) });
     });
-
     // Level on the mode's goal: say what split them (playtest #36, #149).
     const shown = top.filter((_, i) => i < 3);
     let level = false;
     for (let i = 1; i < shown.size(); i++) if (goalLine(shown[i]) === goalLine(shown[i - 1])) level = true;
     if (level)
-      body(this.root, { Text: 'Level scores are split by knockouts, then fewest falls', AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 126), Size: UDim2.fromOffset(600, 20), TextColor3: C.cream, ZIndex: 5 });
-    // Your own place when it's off the podium (UX audit E12).
-    const place = top.indexOf(player);
-    if (place >= 3) {
-      const pill = plate(podium, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 1, 2), Size: UDim2.fromOffset(240, 30), ZIndex: 6 }, C.hay);
-      title(pill, { Text: `YOU: #${place + 1} OF ${top.size()}`, Size: new UDim2(1, -16, 1, -6), Position: UDim2.fromOffset(8, 3), TextColor3: C.hay, ZIndex: 7 });
-      podium.Position = new UDim2(0.5, 0, 1, -50);
-    }
-    this.thisKnockouts = numAttr(player, 'Knockouts');
-    if (player.GetAttribute('InLobby') !== true && player.GetAttribute('Spectating') !== true) this.yourMatch();
-    // Vote for what's next from here (UX audit E3): click to go through the playlists.
-    const pick = () => {
-      const v = player.GetAttribute('MyVote');
-      return PICKABLE.find((p) => p.id === v) ?? PICKABLE[0];
-    };
-    const vote = button(this.root, { Text: '', AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 20, 1, -8), Size: UDim2.fromOffset(SIDE_W, 30), ZIndex: 5 }, C.secondary);
-    const showVote = () => (vote.Text = `NEXT MODE VOTE: ${pick().name.upper()}  ›`);
-    showVote();
-    tooltip(vote, 'Click to vote for another playlist for the next match');
-    vote.Activated.Connect(() => {
-      const i = PICKABLE.indexOf(pick());
-      const nxt = PICKABLE[(i + 1) % PICKABLE.size()];
-      player.SetAttribute('MyVote', nxt.id);
-      remote('Vote').FireServer(nxt.id);
-      if (isPlaylistId(nxt.id)) changeSettings({ playlist: nxt.id });
-      showVote();
-      popIn(vote);
-    });
+      body(this.root, { Name: 'LevelNote', Text: 'Level scores are split by knockouts, then fewest falls', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -(VOTE_H + 34)), Size: UDim2.fromOffset(460, 16), TextColor3: C.cream, ZIndex: 5 });
+  }
 
-    // Awards on the left, on the house's plates.
-    const awards = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 20, 1, -46), Size: UDim2.fromOffset(SIDE_W, 340), ZIndex: 5 }, this.root);
-    make('UIListLayout', { Padding: new UDim(0, 10), SortOrder: Enum.SortOrder.LayoutOrder, VerticalAlignment: Enum.VerticalAlignment.Bottom }, awards);
-    title(awards, { Text: 'AWARDS', Size: UDim2.fromOffset(SIDE_W, 22), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, LayoutOrder: -1, ZIndex: 5 });
-    const best = (key: string): [Player | undefined, number] => {
-      let who: Player | undefined;
-      let n = 0;
-      // Ties go to the higher place, so an award never disagrees with the podium (playtest #85).
-      for (const p of top) if (numAttr(p, key) > n) [who, n] = [p, numAttr(p, key)];
-      return [who, n];
-    };
-    const AWARDS: [string, string, string, 'crackedEgg' | 'boot' | 'jetpack' | 'crown'][] = [
-      // The match's star (UX audit E14), AI animals included.
-      objective() === 'hill'
-        ? ['MVP: MOST TIME ON THE HAY', 'HillTime', 'seconds', 'crown']
-        : objective() === 'flag'
-          ? ['MVP: MOST EGGS CAPTURED', 'Captures', 'eggs', 'crown']
-          : ['MVP: MOST KNOCKOUTS', 'Knockouts', 'knockouts', 'crown'],
-      ['MOST SPLATS', 'Splats', 'hits', 'crackedEgg'],
-      ['LONGEST SLIDE', 'LongestSlide', 'm', 'boot'],
-      ['HIGHEST JET', 'HighestJet', 'm up', 'jetpack'],
-    ];
-    AWARDS.forEach(([name, key, unit, glyph], i) => {
-      const [best1, raw] = best(key);
-      // Lengths are kept in studs and shown in metres (AAA audit 4.10).
-      const n = unit === 'm' || unit === 'm up' ? metres(raw) : math.floor(raw);
-      const who = n > 0 ? best1 : undefined;
-      // An award nobody earned is left out, all but the MVP (playtest #33).
-      if (!who && i > 0) return;
-      const t = plate(awards, { Size: UDim2.fromOffset(SIDE_W, 64), LayoutOrder: i, ZIndex: 5 }, C.hay);
-      const ic = glyphIcon(glyph, 46, t, C.hay);
-      ic.Position = UDim2.fromOffset(18, 9);
-      ic.ZIndex = 6;
-      setSurround(ic, PLATE_MID);
-      title(t, { Text: name, Position: UDim2.fromOffset(76, 8), Size: UDim2.fromOffset(SIDE_W - 90, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
-      body(t, { Text: who ? `${who.DisplayName}  ·  ${n} ${n === 1 ? (ONE[unit] ?? unit) : unit}` : 'Nobody this time', Position: UDim2.fromOffset(76, 32), Size: UDim2.fromOffset(SIDE_W - 90, 22), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
-      task.delay(0.5 + i * 0.2, () => t.Parent && slideIn(t, 'left'));
-    });
-    // Teammates worth playing with again (AAA audit 7.12): real ones who aren't with you already.
-    const dev = RunService.IsStudio() && Workspace.GetAttribute('DevParty') !== undefined;
-    const people = dev ? top : Players.GetPlayers();
-    const mates = teamGame ? people.filter((p) => p !== player && p.GetAttribute('Team') === myTeam && !inParty(p)) : [];
-    if (mates.size() > 0) {
-      const blocked = blockedIds();
-      const row = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 150), Size: UDim2.fromOffset(620, 40), ZIndex: 5 }, this.root);
-      make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Center, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 8), SortOrder: Enum.SortOrder.LayoutOrder }, row);
-      title(row, { Text: 'INVITE TO PARTY', Size: UDim2.fromOffset(150, 22), TextScaled: false, TextSize: 17, TextColor3: C.hay, ZIndex: 5 });
-      mates.filter((p) => !blocked.has(p.UserId)).filter((_, i) => i < 3).forEach((p, i) => {
-        const b = button(row, { Text: `+ ${p.DisplayName}`, LayoutOrder: i + 1, Size: UDim2.fromOffset(146, 36), ZIndex: 5 }, C.secondary);
-        make('UITextSizeConstraint', { MaxTextSize: 16 }, b);
-        tooltip(b, `Ask ${p.DisplayName} to stay with you for the next match`);
-        b.Activated.Connect(() => {
-          remote('PartyInvite').FireServer('ask', p.UserId);
-          b.Text = 'ASKED';
-          setDisabled(b, true);
-        });
+  /** The vote for what's next, as pictures with their votes and the time left (AAA audit 8.19). */
+  private voteCards(): void {
+    this.cards.clear();
+    const n = PICKABLE.size();
+    const w = n * VOTE_W + (n - 1) * 8;
+    // On a squarer screen (a tablet) the middle would run under LOBBY, so the cards start at the left.
+    const tight = this.canvas.Size.X.Offset < w + 2 * (SIDE_W + 32);
+    const row = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(tight ? 0 : 0.5, 1), Position: new UDim2(tight ? 0 : 0.5, tight ? 12 : 0, 1, -12), Size: UDim2.fromOffset(w, VOTE_H + 20), ZIndex: 5 }, this.root);
+    this.voteTimer = title(row, { Text: 'VOTE FOR THE NEXT MODE', Size: new UDim2(1, 0, 0, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.hay, ZIndex: 6 });
+    PICKABLE.forEach((list, i) => {
+      const b = make('TextButton', { Name: `Vote_${list.id}`, Text: '', AutoButtonColor: false, BackgroundColor3: C.pill, BorderSizePixel: 0, Position: UDim2.fromOffset(i * (VOTE_W + 8), 20), Size: UDim2.fromOffset(VOTE_W, VOTE_H), ZIndex: 5 }, row);
+      corner(b, 10);
+      const rim = stroke(b, C.hay, 2, 0.5);
+      rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+      corner(modePicture(list.id, b, { Position: UDim2.fromOffset(3, 3), Size: new UDim2(1, -6, 1, -30), ZIndex: 5 }), 8);
+      title(b, { Text: list.name, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 6, 1, -5), Size: new UDim2(1, -12, 0, 18), TextColor3: C.light, ZIndex: 7 });
+      const count = title(b, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -6, 0, 6), Size: UDim2.fromOffset(30, 24), BackgroundColor3: C.dark, BackgroundTransparency: 0.2, TextColor3: C.hay, ZIndex: 8 });
+      corner(count, 8);
+      tooltip(b, list.blurb);
+      b.Activated.Connect(() => {
+        player.SetAttribute('MyVote', list.id);
+        remote('Vote').FireServer(list.id);
+        changeSettings({ playlist: list.id });
+        popIn(b);
       });
+      this.cards.set(list.id, { frame: b, count, rim });
+    });
+    this.showVotes();
+    slideIn(row, 'bottom');
+  }
+
+  private showVotes(): void {
+    if (!this.built) return;
+    const votes = new Map<string, number>();
+    for (const part of ((state.GetAttribute('votes') as string | undefined) ?? '').split(',')) {
+      const [id, n] = part.split(':');
+      if (id !== undefined) votes.set(id, tonumber(n) ?? 0);
     }
-    // Narrow screens (phones): the side panels would cover the podium, so the awards step aside.
-    const fit = () => {
-      const k = (this.root.Parent?.FindFirstChild('Fit') as UIScale | undefined)?.Scale ?? 1;
-      awards.Visible = this.root.AbsoluteSize.X / k >= COL * 3 + SIDE_W * 2 + 60;
+    const mine = player.GetAttribute('MyVote');
+    for (const [id, c] of this.cards) {
+      if (!c.frame.Parent) continue;
+      const n = `${votes.get(id) ?? 0}`;
+      if (c.count.Text !== n) {
+        c.count.Text = n;
+        popIn(c.count);
+      }
+      const on = id === mine;
+      c.rim.Thickness = on ? 4 : 2;
+      c.rim.Transparency = on ? 0 : 0.5;
+      c.frame.BackgroundColor3 = on ? C.hayDark : C.pill;
+    }
+  }
+
+  /** The four best awards of the match, on the left (AAA audit 8.17). */
+  private awards(top: Player[]): Frame {
+    const rows: AwardRow[] = top.map((p) => {
+      const stats: Partial<Record<AwardId, number>> = {};
+      for (const key of ['Knockouts', 'HillTime', 'Captures', 'Damage', 'Healed', 'Saves', 'Assists', 'LongestShot', 'BestStreak', 'HeadHits', 'Splats', 'LongestSlide', 'HighestJet'] as AwardId[]) stats[key] = numAttr(p, key);
+      if (numAttr(p, 'Shots') >= ACCURACY_SHOTS) stats.Accuracy = accuracyOf(p) ?? 0;
+      return { id: p.UserId, stats };
+    });
+    const list = pickAwards(rows, objective());
+    const awards = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 20, 1, -20), Size: UDim2.fromOffset(SIDE_W, 340), ZIndex: 5 }, this.root);
+    make('UIListLayout', { Padding: new UDim(0, 10), SortOrder: Enum.SortOrder.LayoutOrder, VerticalAlignment: Enum.VerticalAlignment.Bottom }, awards);
+    title(awards, { Text: 'AWARDS', Size: UDim2.fromOffset(SIDE_W, 22), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, LayoutOrder: -1, ZIndex: 5, Visible: list.size() > 0 });
+    list.forEach((a, i) => {
+      const who = playerById(a.who);
+      // Lengths are kept in studs and shown in metres (AAA audit 4.10).
+      const n = a.def.length ? metres(a.n) : math.floor(a.n);
+      const t = plate(awards, { Size: UDim2.fromOffset(SIDE_W, 64), LayoutOrder: i, ZIndex: 5 }, who === player ? C.reward : C.hay);
+      const icon = AWARD_ICON[a.def.id];
+      const holder = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(18, 9), Size: UDim2.fromOffset(46, 46), ZIndex: 6 }, t);
+      if (GLYPHS.includes(a.def.id)) {
+        const ic = glyphIcon(icon as GlyphId, 46, holder, C.hay);
+        ic.ZIndex = 6;
+        setSurround(ic, PLATE_MID);
+      } else {
+        corner(holder, 23);
+        stroke(holder, C.hay, 2);
+        drawIcon(holder, icon as DrawnIcon, 28, C.cream);
+      }
+      title(t, { Text: i === 0 ? `MVP: ${a.def.name}` : a.def.name, Position: UDim2.fromOffset(76, 8), Size: UDim2.fromOffset(SIDE_W - 90, 20), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
+      const unit = a.def.unit[n === 1 ? 0 : 1];
+      body(t, { Text: `${who === player ? 'You' : (who?.DisplayName ?? 'Someone')}  ·  ${n}${unit.sub(1, 1) === '%' ? '' : ' '}${unit}`, Position: UDim2.fromOffset(76, 32), Size: UDim2.fromOffset(SIDE_W - 90, 22), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
+      task.delay(0.3 + i * 0.2, () => t.Parent && slideIn(t, 'left'));
+    });
+    return awards;
+  }
+
+  /** A thumbs up: one for each other player a match (AAA audit 8.18). */
+  private thumb(p: Player, parent: Instance, at: UDim2, size: number, z: number): TextButton {
+    const given = this.praised.has(p.UserId);
+    const b = button(parent, { Name: `Thumb_${p.UserId}`, Text: '', Position: at, Size: UDim2.fromOffset(size + 8, size), ZIndex: z }, given ? C.good : C.secondary);
+    drawIcon(b, 'thumb', size * 0.72, given ? C.dark : C.hay);
+    tooltip(b, () => (this.praised.has(p.UserId) ? `You gave ${p.DisplayName} a thumbs up` : `${p.DisplayName} played well: +${PRAISE_XP} XP for them`));
+    b.Activated.Connect(() => {
+      if (this.praised.has(p.UserId)) return;
+      this.praised.add(p.UserId);
+      remote('Praise').FireServer(p.UserId);
+      // Wherever else their thumb is on the screen.
+      for (const d of this.root.GetDescendants())
+        if (d.Name === `Thumb_${p.UserId}` && d.IsA('TextButton')) {
+          d.BackgroundColor3 = C.good;
+          popIn(d);
+        }
+    });
+    return b;
+  }
+
+  /**
+   * The real players here: a thumbs up for each, and for teammates who aren't with you already, a
+   * party for the next match (AAA audit 7.12, 8.18).
+   */
+  private wellPlayed(top: Player[], mine: number): void {
+    const dev = RunService.IsStudio() && Workspace.GetAttribute('DevParty') !== undefined;
+    const blocked = blockedIds();
+    const people = top.filter((p) => p !== player && (dev || p.GetAttribute('AI') !== true) && !blocked.has(p.UserId));
+    // Teammates first.
+    people.sort((a, b) => (mine >= 0 && (a.GetAttribute('Team') === mine) !== (b.GetAttribute('Team') === mine) ? a.GetAttribute('Team') === mine : a.UserId < b.UserId));
+    if (people.size() === 0 || player.GetAttribute('Spectating') === true) return;
+    const row = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 142), Size: UDim2.fromOffset(620, 40), ZIndex: 5, Name: 'WellPlayed' }, this.root);
+    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Center, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 8), SortOrder: Enum.SortOrder.LayoutOrder }, row);
+    people.filter((_, i) => i < 3).forEach((p, i) => {
+      const mate = mine >= 0 && p.GetAttribute('Team') === mine && !inParty(p);
+      const chip = plate(row, { LayoutOrder: i, Size: UDim2.fromOffset(mate ? 200 : 158, 40), ZIndex: 5 }, undefined);
+      title(chip, { Text: p.DisplayName, Position: UDim2.fromOffset(12, 10), Size: UDim2.fromOffset(98, 20), TextScaled: false, TextSize: TYPE.body, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
+      this.thumb(p, chip, UDim2.fromOffset(114, 5), 30, 6);
+      if (!mate) return;
+      const b = button(chip, { Text: '+', Position: UDim2.fromOffset(158, 5), Size: UDim2.fromOffset(34, 30), ZIndex: 6 }, C.secondary);
+      tooltip(b, `Ask ${p.DisplayName} to stay with you for the next match`);
+      b.Activated.Connect(() => {
+        remote('PartyInvite').FireServer('ask', p.UserId);
+        b.Text = '✓';
+        setDisabled(b, true);
+      });
+    });
+  }
+
+  /** Everyone by team with damage, healing and accuracy (AAA audit 8.20). */
+  private details(top: Player[], mine: number): Frame {
+    const t = plate(this.root, { Position: UDim2.fromOffset(20, 152), Size: new UDim2(1, -(SIDE_W + 60), 1, -(152 + VOTE_H + 56)), Visible: false, ZIndex: 6 }, undefined);
+    make('UISizeConstraint', { MaxSize: new Vector2(920, 900) }, t);
+    let wide = 46;
+    for (const [, w] of DETAILS) wide += w;
+    let x = -wide;
+    for (const [name, w] of DETAILS) {
+      title(t, { Text: name, Position: new UDim2(1, x - 12, 0, 12), Size: UDim2.fromOffset(w, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.muted, ZIndex: 7 });
+      x += w;
+    }
+    const sf = make('ScrollingFrame', { BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(12, 36), Size: new UDim2(1, -24, 1, -46), CanvasSize: new UDim2(), AutomaticCanvasSize: Enum.AutomaticSize.Y, ZIndex: 6 }, t);
+    make('UIListLayout', { Padding: new UDim(0, 4), SortOrder: Enum.SortOrder.LayoutOrder }, sf);
+    scrollArea(sf);
+    let order = 0;
+    const addRow = (p: Player) => {
+      const me = p === player;
+      const r = make('Frame', { LayoutOrder: order++, BackgroundColor3: me ? C.hay : C.dark, BackgroundTransparency: me ? 0.75 : 0.5, BorderSizePixel: 0, Size: new UDim2(1, -10, 0, 34), ZIndex: 6 }, sf);
+      corner(r, 8);
+      const face = animalIcon(animalOf(p), 26, r);
+      face.Position = UDim2.fromOffset(8, 4);
+      title(r, { Text: p.DisplayName, Position: UDim2.fromOffset(42, 8), Size: new UDim2(1, -(wide + 46), 0, 18), TextScaled: false, TextSize: TYPE.body, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: me ? C.hay : C.light, ZIndex: 7 });
+      let cx = -wide + 10;
+      for (const [, w, get] of DETAILS) {
+        title(r, { Text: get(p), Position: new UDim2(1, cx - 10, 0, 8), Size: UDim2.fromOffset(w, 18), TextScaled: false, TextSize: TYPE.body, ZIndex: 7 });
+        cx += w;
+      }
+      if (!me && p.GetAttribute('AI') !== true) this.thumb(p, r, new UDim2(1, -38, 0, 4), 26, 7);
     };
-    fit();
+    if (mine < 0 && top.every((p) => numAttr(p, 'Team') < 0 || p.GetAttribute('Team') === undefined)) for (const p of top) addRow(p);
+    else {
+      const teams: number[] = [];
+      for (const p of top) {
+        const n = p.GetAttribute('Team');
+        if (typeIs(n, 'number') && n >= 0 && !teams.includes(n)) teams.push(n);
+      }
+      teams.sort((a, b) => sideOrder(a, mine) < sideOrder(b, mine));
+      for (const n of teams) {
+        const bar0 = make('Frame', { LayoutOrder: order++, BackgroundColor3: matchColor(n, mine), BackgroundTransparency: 0.25, BorderSizePixel: 0, Size: new UDim2(1, -10, 0, 26), ZIndex: 6 }, sf);
+        corner(bar0, 8);
+        title(bar0, { Text: sideName(n, mine).upper(), Position: UDim2.fromOffset(12, 4), Size: UDim2.fromOffset(300, 18), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 7 });
+        for (const p of top) if (p.GetAttribute('Team') === n) addRow(p);
+      }
+    }
+    return t;
   }
 
   /** Returns true while the end screen is up (the game HUD hides for it). */
@@ -706,13 +865,35 @@ export class EndScreen {
       this.leaving = true;
       backToLobby();
     }
-    if (on && !this.shown) task.delay(2.2, () => this.shown && this.build());
+    // Once the last blow and the Cluck of the Match have been shown (client/cinema.ts), or it's getting late.
+    if (on && !this.built && (cinemaStatus.podium || ctx.timeLeft < LATEST)) this.build();
+    if (!on && this.built) {
+      this.built = false;
+      this.floats = [];
+      this.cards.clear();
+      this.root.ClearAllChildren();
+      this.nextLabel = undefined;
+      this.progressBox = undefined;
+    }
+    if (this.built && ctx.cam) {
+      for (const f of this.floats) {
+        const at = f.at();
+        if (!at) {
+          f.frame.Position = UDim2.fromOffset(-900, -900);
+          continue;
+        }
+        const [p] = toCanvas(this.canvas, ctx.cam, at);
+        f.frame.Position = UDim2.fromOffset(p.X, p.Y);
+      }
+      if (this.voteTimer) this.voteTimer.Text = `VOTE FOR THE NEXT MODE  ·  ${math.max(0, math.ceil(ctx.timeLeft))}`;
+    }
     // The next match's XP is its own (it arrives as that match ends).
     if (!on && this.shown) {
       this.xp = undefined;
       this.parts = [];
       this.level = undefined;
       this.sacksWon = 0;
+      this.filled = false;
       this.lastKnockouts = this.thisKnockouts;
     }
     if (this.nextLabel) {

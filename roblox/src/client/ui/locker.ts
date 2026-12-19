@@ -21,6 +21,7 @@ import { AnimalRig, Move } from 'shared/rig';
 import { heroStage, pickerStatus } from '../pickerStage';
 import { seasonRoad } from './season';
 import { lobbyStatus } from './lobby';
+import { afterShows, cinemaStatus } from '../showstatus';
 import { C, TYPE, body, button, calmUi, corner, make, onScreen, plate, popIn, screen, setDisabled, setSelected, sign, stroke, title, tween, LAYER, MOTION } from './style';
 import { backdrop, badge, bar, closeButton, emptyState, keepScroll, scrollArea, tabBar, toast, toastHome, tooltip } from './kit';
 import { GROUP_ID, PACKS, PASSES } from 'shared/store';
@@ -314,14 +315,16 @@ function popups(canvas: Frame): void {
   const inMatch = () => state.GetAttribute('phase') === 'live' && player.GetAttribute('InLobby') !== true;
   const levelUp = (level: number, unlocked: string, sacks: number) => {
     if (inMatch()) waiting.push([level, unlocked, sacks]);
-    else showLevel(level, unlocked, sacks);
+    else if (!cinemaStatus.podium) showLevel(level, unlocked, sacks);
   };
   state.GetAttributeChangedSignal('phase').Connect(() => {
     if (inMatch()) return;
     // Only the highest level reached shows the big sign; every unlock is in the toasts.
     const last = waiting[waiting.size() - 1];
     waiting.clear();
-    if (last) task.delay(1.5, () => showLevel(last[0], last[1], last[2]));
+    // On the results the XP bar stops at each level and names what it unlocked (AAA audit 8.21),
+    // so the big sign stays off the winner.
+    if (last) afterShows(state, () => !cinemaStatus.podium && task.delay(1.5, () => showLevel(last[0], last[1], last[2])));
   });
 
   // The season's end (item 26): what this player earned in it.
@@ -345,7 +348,7 @@ function popups(canvas: Frame): void {
     popIn(s);
   };
 
-  remote('Reward').OnClientEvent.Connect((kind: unknown, a: unknown, b: unknown, c: unknown) => {
+  const reward = (kind: unknown, a: unknown, b: unknown, c: unknown) => {
     if (kind === 'level' && typeIs(a, 'number')) levelUp(a, typeIs(b, 'string') ? b : '', typeIs(c, 'number') ? c : 0);
     else if (kind === 'seasonEnd' && typeIs(a, 'number') && typeIs(b, 'number') && typeIs(c, 'table')) seasonEnd(a, b, c as string[]);
     else if (kind === 'pack' && typeIs(a, 'string')) {
@@ -368,6 +371,8 @@ function popups(canvas: Frame): void {
       const sacks = typeIs(c, 'number') ? c : 0;
       note(`SEASON ROAD ${a}`, it ? `${it.name} unlocked` : `${sacks} feed sack${sacks === 1 ? '' : 's'}`, C.hayDark, it);
     } else if (kind === 'round' && typeIs(a, 'table')) {
+      // The results are up with the same numbers on the XP bar.
+      if (cinemaStatus.podium) return;
       let total = 0;
       const bits: string[] = [];
       for (const [name, n] of a as [string, number][]) {
@@ -376,7 +381,8 @@ function popups(canvas: Frame): void {
       }
       note(`+${total} XP`, bits.join('  ·  '), C.barn);
     }
-  });
+  };
+  remote('Reward').OnClientEvent.Connect((kind: unknown, a: unknown, b: unknown, c: unknown) => afterShows(state, () => reward(kind, a, b, c)));
 }
 
 
