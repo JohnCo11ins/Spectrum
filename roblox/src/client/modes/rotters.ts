@@ -384,7 +384,7 @@ function showPanel(p: Panel): void {
     p.line.Text = `${inTime('Lands', num('chopperLand') - now)}: hold on!`;
   } else if (phase === 'landed') {
     p.head.Text = onPad() ? "You're on the pad!" : 'Get on the pad!';
-    p.line.Text = `Lifting off in ${clock(num('chopperLift') - now)}`;
+    p.line.Text = inTime('Lifting off', num('chopperLift') - now);
   } else if (phase === 'test') {
     p.head.Text = 'Rotter test';
     p.line.Text = `${left} on the hill`;
@@ -580,7 +580,8 @@ export function startRotters(): void {
     if (statClock >= 5) {
       if (Workspace.GetAttribute('HordeTest') !== undefined && modeId() === 'zombie_survival') {
         let n = 0;
-        for (const _ of drawn) n++;
+        // Drawn, not just known: those over this device's cap don't count.
+        for (const [, d] of drawn) if (d.look !== 'off') n++;
         print(`[rotters] ${n} drawn, ${math.floor(frames / statClock + 0.5)} fps, drawing them ${math.floor((drawCost / frames) * 100000) / 100} ms a frame`);
       }
       statClock = 0;

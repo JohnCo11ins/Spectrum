@@ -130,6 +130,11 @@ export class Horde {
   readonly rotters = new Map<number, Rotter>();
   /** Health of each fence section, FENCE_HP when whole, 0 when down. */
   readonly fence: number[] = [];
+  /**
+   * Levels a pile stands before the rest spill over: PILE_LEVELS normally, one in the last waves
+   * (John, Dec 2026: crowds of about 9 at a section climb over in waves 4 and 5).
+   */
+  pileLevels = PILE_LEVELS;
   private nextId = 1;
   /** Studs from each trail's start to each of its points. */
   private readonly lengths: number[][] = [];
@@ -275,7 +280,7 @@ export class Horde {
           return;
         }
         const level = math.floor((k - PILE_GROUND) / PILE_ROW) + 1;
-        if (level > PILE_LEVELS) {
+        if (level > this.pileLevels) {
           // Over the top and down inside.
           const a = sec.angle + r.spot;
           r.x = math.cos(a) * (FENCE_R - 3);
@@ -514,6 +519,8 @@ export interface WaveDef {
   trails: number;
   hp: number;
   speed: number;
+  /** A crowd of about 9 at one section climbs over the fence (pile one level high). */
+  overTop?: boolean;
 }
 
 /**
@@ -525,8 +532,8 @@ export const WAVES: WaveDef[] = [
   { count: 14, every: 1.6, trails: 1, hp: 1, speed: 1 },
   { count: 24, every: 1.2, trails: 2, hp: 1.05, speed: 1 },
   { count: 34, every: 0.95, trails: 2, hp: 1.1, speed: 1.05 },
-  { count: 44, every: 0.8, trails: 3, hp: 1.15, speed: 1.08 },
-  { count: 54, every: 0.6, trails: 4, hp: 1.2, speed: 1.12 },
+  { count: 44, every: 0.8, trails: 3, hp: 1.15, speed: 1.08, overTop: true },
+  { count: 54, every: 0.6, trails: 4, hp: 1.2, speed: 1.12, overTop: true },
 ];
 /** Seconds to look round before the first wave. */
 export const SETUP_SECONDS = 30;

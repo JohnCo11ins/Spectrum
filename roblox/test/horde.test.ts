@@ -143,6 +143,27 @@ describe('the Rotters', () => {
     expect(overBeforeBreak).toBe(true);
   });
 
+  it('climb over sooner in the last waves', () => {
+    const h = new Horde(plan.mountain!.trails, ground, stream(13));
+    h.pileLevels = 1;
+    const sec = fenceSection(5);
+    for (let i = 0; i < 10; i++) {
+      const r = h.spawn(0)!;
+      r.state = 'fence';
+      r.section = 5;
+      r.spot = (i / 10 - 0.5) * 0.2;
+      r.x = Math.cos(sec.angle) * (FENCE_R + 2.4);
+      r.z = Math.sin(sec.angle) * (FENCE_R + 2.4);
+    }
+    let over = false;
+    for (let t = 0; t < 10 && !over; t += 0.1) {
+      h.step(0.1, [{ id: 1, x: 0, y: TOP_Y, z: 0 }]);
+      for (const [, r] of h.rotters) if (r.state === 'inside') over = true;
+    }
+    expect(over).toBe(true);
+    expect(WAVES.filter((w) => w.overTop).length).toBe(2);
+  });
+
   it('rush a fresh gap', () => {
     const h = new Horde(plan.mountain!.trails, ground, stream(12));
     for (let i = 0; i < 6; i++) h.spawn(1);

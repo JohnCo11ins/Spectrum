@@ -1,5 +1,5 @@
 import { RunService, Workspace } from '@rbxts/services';
-import { Horde, HordeRun, ROTTERS, WAVES, FENCE_HP, MAX_ALIVE, type Target } from 'shared/horde';
+import { Horde, HordeRun, ROTTERS, WAVES, FENCE_HP, MAX_ALIVE, PILE_LEVELS, type Target } from 'shared/horde';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
 import { FENCE_R, FENCE_SECTIONS, PAD_R, TOP_Y, fenceSection } from 'shared/mountain';
 import { remote } from 'shared/net';
@@ -340,6 +340,8 @@ export class HordeMode implements HordeTargets {
     if (live) {
       const t0 = os.clock();
       const orders = run.step(dt, h.size());
+      // The last waves' crowds climb over at about 9 to a section (and on through the rescue).
+      h.pileLevels = run.wave > 0 && WAVES[math.min(run.wave, WAVES.size()) - 1].overTop ? 1 : PILE_LEVELS;
       for (const o of orders) h.spawn(o.trail, 'shambler', o.hp, o.speed, this.testing > 0 ? TEST_MAX : MAX_ALIVE);
       const targets: Target[] = [];
       const byId = new Map<number, Fighter>();

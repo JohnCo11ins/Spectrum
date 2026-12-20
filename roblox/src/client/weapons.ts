@@ -1,4 +1,5 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
+import { GRAVITY } from 'shared/movement';
 import { rotterSpots } from './modes/rotters';
 import { bounceOff, characterOf, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
 import { remote } from 'shared/net';
@@ -834,7 +835,16 @@ export function startWeapons(): void {
       }
       autoFiring = best !== undefined;
       triggerHeld = autoFiring;
-      if (best) cam.CFrame = CFrame.lookAt(cam.CFrame.Position, best.add(new Vector3(0, 2.6, 0)));
+      if (best) {
+        // Lobbed shots aim high by the drop on the way (playtest: eggs fell short across the hilltop).
+        const def = WEAPONS[weaponStatus.current];
+        let lift = 2.6;
+        if (def.mode === 'projectile' && def.gravityScale > 0 && def.projectileSpeed > 0) {
+          const t = best.sub(cam.CFrame.Position).Magnitude / def.projectileSpeed;
+          lift += 0.5 * GRAVITY * def.gravityScale * t * t;
+        }
+        cam.CFrame = CFrame.lookAt(cam.CFrame.Position, best.add(new Vector3(0, lift, 0)));
+      }
     });
   }
 
