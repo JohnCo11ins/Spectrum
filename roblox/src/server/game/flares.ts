@@ -1,4 +1,4 @@
-import { CollectionService, Debris, Workspace } from '@rbxts/services';
+import { CollectionService, Debris, Players, RunService, Workspace } from '@rbxts/services';
 import { FLARE_FLOAT, FLARE_SECONDS, flareVelocity } from 'shared/nightwatch';
 
 /**
@@ -97,9 +97,27 @@ export function throwFlare(folder: Instance, from: Vector3, look: Vector3): void
   stick.AssemblyLinearVelocity = new Vector3(vx, vy, vz);
   stick.AssemblyAngularVelocity = new Vector3(math.random(-8, 8), math.random(-8, 8), math.random(-8, 8));
   CollectionService.AddTag(stick, 'Flare');
-  // Back to full weight once it has landed, so it settles rather than drifting.
-  task.delay(2.2, () => {
-    if (lift.Parent) lift.Destroy();
+  // It sticks where it first lands: a round stick on this slope rolls all the way to the foot of the
+  // hill otherwise (playtest). The branches it passes through aren't solid, so they don't stop it.
+  const ground = new RaycastParams();
+  ground.FilterType = Enum.RaycastFilterType.Exclude;
+  ground.RespectCanCollide = true;
+  const people: Instance[] = [stick];
+  for (const p of Players.GetPlayers()) if (p.Character) people.push(p.Character);
+  ground.FilterDescendantsInstances = people;
+  let was = stick.Position;
+  const flight = RunService.Heartbeat.Connect(() => {
+    if (!stick.Parent) return flight.Disconnect();
+    const here = stick.Position;
+    const hit = Workspace.Raycast(was, here.sub(was).add(new Vector3(0, -0.6, 0)), ground);
+    was = here;
+    // Only ground it can lie on: off a trunk or a rock face it drops on down.
+    if (!hit || hit.Normal.Y < 0.5) return;
+    flight.Disconnect();
+    lift.Destroy();
+    stick.Anchored = true;
+    // Standing in the grass at a slant, the burning end up.
+    stick.CFrame = new CFrame(hit.Position.add(new Vector3(0, 0.45, 0))).mul(CFrame.Angles(0, math.random() * math.pi * 2, math.rad(60)));
   });
   // Burns down: the flame shrinks for its last few seconds, then it's gone.
   task.delay(FLARE_SECONDS - 3, () => {
