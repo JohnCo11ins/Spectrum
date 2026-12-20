@@ -90,14 +90,14 @@ function generator(b: Builder): void {
   // The exhaust, puffing.
   const pipe = b.part(new Vector3(4, 0.5, 0.5), new CFrame(2.3, 5.5, 1.1).mul(UP), Color3.fromRGB(96, 70, 52), Enum.Material.CorrodedMetal, 'Cylinder');
   const smoke = new Instance('ParticleEmitter');
-  smoke.Rate = 5;
+  smoke.Rate = 9;
   smoke.Lifetime = new NumberRange(2, 3.5);
   smoke.Speed = new NumberRange(2, 3);
   smoke.SpreadAngle = new Vector2(12, 12);
   smoke.EmissionDirection = Enum.NormalId.Right;
   smoke.Size = new NumberSequence([new NumberSequenceKeypoint(0, 0.6), new NumberSequenceKeypoint(1, 3.2)]);
-  smoke.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0.55), new NumberSequenceKeypoint(1, 1)]);
-  smoke.Color = new ColorSequence(Color3.fromRGB(90, 90, 92));
+  smoke.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0.3), new NumberSequenceKeypoint(1, 1)]);
+  smoke.Color = new ColorSequence(Color3.fromRGB(120, 120, 124));
   smoke.LightEmission = 0;
   smoke.Parent = pipe;
   // Fuel cans, and the cable running off across the ground.
@@ -121,11 +121,13 @@ function sandbags(b: Builder, seed: number): void {
       const phi = (i - (n - 1) / 2) * 0.23 + shift * 0;
       const x = math.sin(phi) * R;
       const z = R - math.cos(phi) * R;
+      // Plump, rounded bags (an oval ball each), sitting up out of the grass.
       b.part(
-        new Vector3(2.5, 0.9, 1.35),
-        new CFrame(x, 0.45 + row * 0.86, z).mul(CFrame.Angles(jitter * 0.4, -phi + jitter, jitter * 0.3)),
+        new Vector3(2.7, 1.05, 1.5),
+        new CFrame(x, 0.75 + row * 0.88, z).mul(CFrame.Angles(jitter * 0.4, -phi + jitter, jitter * 0.3)),
         BAGS[(i + row) % BAGS.size()],
         Enum.Material.Fabric,
+        'Ball',
       );
     }
   });

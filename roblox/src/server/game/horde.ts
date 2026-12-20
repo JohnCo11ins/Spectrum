@@ -79,7 +79,9 @@ interface Section {
 /** Longest piece of chain-link wire: short pieces, so a dent can bend the mesh and a hole tear it. */
 const LINK_PIECE = 3;
 /** How far in (studs) the dent pushes the mesh, and the torn hole's radius. */
-const DENT_DEPTH = 1.5;
+const DENT_DEPTH = 2.4;
+/** Wire is cut into short pieces within this many studs of the dent. */
+const DENT_ZONE = 5.5;
 const HOLE_R = 2.4;
 
 /** Studs between the chain-link wires (across the diagonal). */
@@ -177,6 +179,10 @@ export class HordeMode implements HordeTargets {
       const s = fenceSection(i);
       const model = new Instance('Model');
       model.Name = `Fence${i}`;
+      // Where the crowd will push it in: somewhere in the middle, low down.
+      const hash = math.sin(i * 12.9898 + 78.233) * 43758.5453;
+      const f = hash - math.floor(hash);
+      const dent = new Vector2((f - 0.5) * chord * 0.6, -1 + ((f * 7.13) % 1) * 2.5);
       const y = TOP_Y;
       // Faces the middle; the sheet stops animals but not shots, and isn't drawn.
       const upright = CFrame.lookAt(new Vector3(s.x, y + tall / 2 + 0.5, s.z), new Vector3(0, y + tall / 2 + 0.5, 0));
@@ -210,11 +216,18 @@ export class HordeMode implements HordeTargets {
           u0 = math.max(u0, math.min(a, b));
           u1 = math.min(u1, math.max(a, b));
           if (u1 - u0 < 0.3) continue;
-          // In short pieces (plan 3.04), so the mesh can dent and tear in one place.
-          const pieces = math.max(1, math.ceil(((u1 - u0) * math.sqrt(2)) / LINK_PIECE));
-          for (let k = 0; k < pieces; k++) {
-            const ua = u0 + ((u1 - u0) * k) / pieces;
-            const ub = u0 + ((u1 - u0) * (k + 1)) / pieces;
+          // In short pieces only round the spot that will dent and tear (plan 3.04); long ones
+          // elsewhere, which keeps the part count down for phones.
+          const cuts: number[] = [u0];
+          for (let u = u0 + LINK_PIECE / math.sqrt(2); u < u1 - 0.3; u += LINK_PIECE / math.sqrt(2)) {
+            const v = dir * u + c;
+            if ((u - dent.X) ** 2 + (v - dent.Y) ** 2 < DENT_ZONE * DENT_ZONE) cuts.push(u);
+            else if (cuts.size() > 0 && (cuts[cuts.size() - 1] - dent.X) ** 2 + (dir * cuts[cuts.size() - 1] + c - dent.Y) ** 2 < DENT_ZONE * DENT_ZONE) cuts.push(u);
+          }
+          cuts.push(u1);
+          for (let k = 0; k < cuts.size() - 1; k++) {
+            const ua = cuts[k];
+            const ub = cuts[k + 1];
             const p0 = new Vector3(ua, dir * ua + c, 0);
             const p1 = new Vector3(ub, dir * ub + c, 0);
             const mid = p0.add(p1).div(2);
@@ -235,10 +248,6 @@ export class HordeMode implements HordeTargets {
         posts.push(post);
       }
       model.Parent = folder;
-      // Where the crowd will push it in: somewhere in the middle, low down.
-      const k = math.sin(i * 12.9898 + 78.233) * 43758.5453;
-      const f = k - math.floor(k);
-      const dent = new Vector2((f - 0.5) * chord * 0.6, -1 + ((f * 7.13) % 1) * 2.5);
       this.sections.push({ model, panel, mesh, rel, posts, upright, look: 3, links, dent });
     }
   }
