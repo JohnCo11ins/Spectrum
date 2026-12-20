@@ -208,7 +208,9 @@ function stirrings(): (dt: number, cam: Vector3, on: boolean) => void {
       }
     }
     if (groanIn <= 0) {
-      groanIn = groanGap(n) * (0.7 + math.random() * 0.6);
+      // With nobody about the gap is endless, so look again in a moment (playtest: counting down from
+      // endless during setup, the groans never started).
+      groanIn = math.min(groanGap(n) * (0.7 + math.random() * 0.6), 4);
       // Mostly from those clawing at the fence, so you hear where the attack is.
       const from = clawing.size() > 0 && (near.size() === 0 || math.random() < 0.7) ? clawing : near;
       if (from.size() > 0) play('rotterGroan', { at: pick(from).add(new Vector3(0, 4, 0)) });
@@ -263,6 +265,17 @@ function fenceArrows(): (dt: number, on: boolean) => void {
     const view = cam?.ViewportSize ?? new Vector2(1280, 720);
     const centre = view.div(2);
     const pulse = 0.5 + 0.5 * math.sin(os.clock() * 7);
+    /** Where this frame's badges are, so no two sit on top of each other (playtest: neighbours overlapped). */
+    const taken: Vector2[] = [];
+    const clear = (p: Vector2, step: Vector2): Vector2 => {
+      // Each badge already placed can be in the way for two steps.
+      for (let n = 0; n < arrows.size() * 2; n++) {
+        if (!taken.some((q) => math.abs(q.X - p.X) < 110 && math.abs(q.Y - p.Y) < size + 22)) break;
+        p = p.add(step);
+      }
+      taken.push(p);
+      return p;
+    };
     arrows.forEach((a, i) => {
       const al = alerts[i];
       const s = al ? fenceSection(al.section) : undefined;
@@ -282,7 +295,9 @@ function fenceArrows(): (dt: number, on: boolean) => void {
       const margin = 60;
       if (visible && v.X > margin && v.X < view.X - margin && v.Y > margin && v.Y < view.Y - margin) {
         // In sight: a marker over the section, pointing down at it.
-        a.box.Position = UDim2.fromOffset(v.X, v.Y - 46);
+        // Stacked upward where two sections are nearly in line.
+        const over = clear(new Vector2(v.X, v.Y - 46), new Vector2(0, -(size + 24)));
+        a.box.Position = UDim2.fromOffset(over.X, over.Y);
         a.chevron.Rotation = 180;
         return;
       }
@@ -294,7 +309,10 @@ function fenceArrows(): (dt: number, on: boolean) => void {
       const rx = centre.X - margin - 20;
       const ry = centre.Y - margin - 20;
       const k = math.min(rx / math.max(math.abs(dir.X), 1e-3), ry / math.max(math.abs(dir.Y), 1e-3));
-      const p = centre.add(dir.mul(k));
+      // Sections side by side point nearly the same way: spread them along the edge.
+      const side = rx / math.max(math.abs(dir.X), 1e-3) <= ry / math.max(math.abs(dir.Y), 1e-3);
+      const at = centre.add(dir.mul(k));
+      const p = clear(at, side ? new Vector2(0, at.Y > centre.Y ? -(size + 24) : size + 24) : new Vector2(at.X > centre.X ? -120 : 120, 0));
       a.box.Position = UDim2.fromOffset(p.X, p.Y);
       a.chevron.Rotation = math.deg(math.atan2(dir.Y, dir.X)) + 90;
     });
