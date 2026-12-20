@@ -50,6 +50,8 @@ const PILED = 16;
 const MAX_DYING = 24;
 /** Seconds it lies there sinking into the ground after the fall. */
 const DEATH_SINK = 0.6;
+/** How far its back sticks out behind the feet, to lift it clear of the ground when it lies down. */
+const BACK_DEPTH = 0.8;
 
 interface Dying {
   body: Body;
@@ -735,8 +737,9 @@ export function startRotters(): void {
       const fall = math.max(0, f.from[LEAN]);
       for (let k = 0; k < f.from.size(); k++) fallPose[k] = f.from[k];
       fallPose[LEAN] = f.from[LEAN] - fall;
-      fallPose[BOB] = math.max(-0.5, f.from[BOB] * 0.3);
-      placeBody(f.body, f.pos, f.yaw, fallPose, scratch, fall, sink * 3);
+      fallPose[BOB] = 0;
+      // Lying back, it rests on its round back rather than sinking into the ground (playtest).
+      placeBody(f.body, f.pos, f.yaw, fallPose, scratch, fall, sink * 3 - math.sin(fall) * BACK_DEPTH);
       f.body.parts.forEach((part, k) => {
         parts.push(part);
         frames_.push(scratch[k]);
