@@ -144,7 +144,7 @@ const MESH_PIECES: [string, Role, Vector3, Enum.Material, boolean][] = [
   ['Torso', 'torso', new Vector3(0.012, 3.247, -0.215), Enum.Material.SmoothPlastic, true],
   ['Overalls', 'torso', new Vector3(0, 3.337, -0.291), Enum.Material.Fabric, false],
   ['Moss', 'torso', new Vector3(0.665, 4.528, 0.21), Enum.Material.Grass, false],
-  ['Gash', 'torso', new Vector3(0.849, 2.847, -0.736), Enum.Material.SmoothPlastic, false],
+  ['Gash', 'torso', new Vector3(1.198, 3.343, -0.438), Enum.Material.SmoothPlastic, false],
   ['Head', 'head', new Vector3(-0.117, 4.873, -1.327), Enum.Material.SmoothPlastic, true],
   ['Snout', 'head', new Vector3(0.001, 4.609, -2.297), Enum.Material.SmoothPlastic, false],
   ['Eyes', 'head', new Vector3(-0.018, 5.03, -2.12), Enum.Material.Neon, true],

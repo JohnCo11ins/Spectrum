@@ -130,9 +130,13 @@ parts['Head'] = join('Head', [head, earL, earR, brow])
 
 # ---- snout: a squashed barrel with a lumpy front
 sn = tube('Snout', [HC + Vector((0, 0.7, -0.2)), HC + Vector((0, 1.08, -0.25)), HC + Vector((0, 1.3, -0.28))], [0.42, 0.46, 0.4], seg=10, flat=(1.0, 0.78))
-gash = ellipsoid('Gash', (0.85, 0.75, 2.85), (0.32, 0.22, 0.62), seg=8, rings=6, lump=0.06,
-                warp=lambda p: Vector((p.x, p.y, p.z + 0.18 * p.x)))
-ribs = [tube('Rib%d' % i, [(0.55, 0.8 - 0.02 * i, 2.45 + 0.2 * i), (0.82, 0.86, 2.5 + 0.2 * i), (1.05, 0.7, 2.55 + 0.2 * i)], [0.05, 0.06, 0.05], seg=4) for i in range(3)]
+# a flat, jagged claw slash across the ribs on its side
+def slash(p):
+    p = p.copy()
+    p.z += 0.35 * p.y + 0.07 * math.sin(p.y * 22)   # diagonal, ragged edge
+    return p
+gash = ellipsoid('Gash', (1.2, 0.45, 3.35), (0.12, 0.45, 0.12), seg=10, rings=4, lump=0.03, warp=slash)
+ribs = []
 for r in ribs: bpy.data.objects.remove(r)
 parts['Snout'] = sn
 parts['Gash'] = gash
