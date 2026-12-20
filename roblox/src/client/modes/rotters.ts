@@ -209,7 +209,8 @@ function meshBody(folder: Instance, template: Model): Body {
     p.CFrame = HIDDEN;
     p.Parent = model;
     body.parts.push(p);
-    body.rest.push(new CFrame(centre.mul(scale)));
+    // Studio's Import 3D turns each mesh half round, so turn it back.
+    body.rest.push(new CFrame(centre.mul(scale)).mul(CFrame.Angles(0, math.pi, 0)));
     body.role.push(role);
     body.outline.push(outline);
   }
