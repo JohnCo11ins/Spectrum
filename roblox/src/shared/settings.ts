@@ -183,8 +183,8 @@ export interface TouchPlace {
   /** Put away: not on the screen (12.6). */
   off?: boolean;
 }
-/** Buttons that start put away: the rarely used ones wait in the drawer by the top bar (12.9), and the rest are extras. */
-export const TOUCH_AWAY: readonly TouchButton[] = ['view', 'hero', 'chat', 'emote', 'scores', 'fire2', 'level'];
+/** Buttons that start put away, in the drawer behind MORE: all but FIRE, JET, AIM and the ability (John, Dec 2026). */
+export const TOUCH_AWAY: readonly TouchButton[] = ['slide', 'reload', 'cycle', 'melee', 'ping', 'flare', 'view', 'hero', 'chat', 'emote', 'scores', 'fire2', 'level'];
 /** Is this button on the screen, given where the player put it? */
 export function touchShown(id: TouchButton, at?: TouchPlace): boolean {
   return at ? at.off !== true : !TOUCH_AWAY.includes(id);
@@ -236,6 +236,8 @@ export interface PlayerSettings {
   jetToggle: boolean;
   /** Touch: fire by itself while the crosshair is on an enemy (item 100). */
   autoFire: boolean;
+  /** Touch: the MORE button and its drawer of other buttons are on the screen. */
+  touchDrawer: boolean;
   /** Controller and phone vibration (item 110), and how strong, 0.1 to 1 (AAA audit 12.13). */
   vibration: boolean;
   vibrationPower: number;
@@ -363,6 +365,7 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   jetToggle: false,
   // On for phones: aiming and tapping fire at once is the hardest thing there (UX audit C12).
   autoFire: true,
+  touchDrawer: true,
   vibration: true,
   vibrationPower: 0.8,
   damageNumbers: true,
@@ -518,7 +521,7 @@ export function cleanSettings(raw: unknown): PlayerSettings {
     out.deadzone = math.clamp(math.floor(r.deadzone * 100 + 0.5) / 100, DEADZONE_RANGE[0], DEADZONE_RANGE[1]);
   if (typeIs(r.crossSize, 'number') && r.crossSize === r.crossSize)
     out.crossSize = math.clamp(math.floor(r.crossSize * 10 + 0.5) / 10, CROSS_SIZE_RANGE[0], CROSS_SIZE_RANGE[1]);
-  for (const k of ['jetToggle', 'autoFire', 'vibration', 'damageNumbers', 'runningTotal', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone', 'autoShoulder', 'minimap', 'boardToggle', 'linkLook', 'crossDot', 'soundRing', 'reduceFlashes', 'mute', 'quietAway', 'lowHealthSound', 'fightMusic'] as const) {
+  for (const k of ['jetToggle', 'autoFire', 'touchDrawer', 'vibration', 'damageNumbers', 'runningTotal', 'calmMenus', 'aimToggle', 'slideToggle', 'captions', 'gyroAim', 'showStats', 'comfortDone', 'autoShoulder', 'minimap', 'boardToggle', 'linkLook', 'crossDot', 'soundRing', 'reduceFlashes', 'mute', 'quietAway', 'lowHealthSound', 'fightMusic'] as const) {
     const v = r[k];
     if (typeIs(v, 'boolean')) out[k] = v;
   }

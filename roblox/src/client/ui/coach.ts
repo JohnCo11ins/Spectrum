@@ -11,9 +11,10 @@ import { aimZoom } from '../aimarc';
 import { isVanished } from '../vanish';
 import type { HudContext } from './context';
 import { C, LAYER, body, button, calmUi, corner, glass, isPhone, make, popIn, screen, stroke, title } from './style';
-import { MATCH_STEPS, StepWatch, YARD_STEPS, stepText, type Doings, type StepId } from 'shared/coach';
+import { MATCH_STEPS, StepWatch, YARD_STEPS, stepText, stepWhere, touchSteps, type Doings, type StepId, type TouchWhere } from 'shared/coach';
 import { everyone } from 'shared/roster';
-import type { BindAction, TouchButton } from 'shared/settings';
+import { touchShown, type BindAction, type TouchButton } from 'shared/settings';
+import { playerSettings } from '../settings';
 import { WEAPONS } from 'shared/weapons';
 import { YARD } from 'shared/yard';
 import { play } from '../sound';
@@ -39,6 +40,11 @@ type Input = ReturnType<typeof inputKind>;
 /** The key or button for a step, shown on a cap (UI audit E15), and the touch button the hand points at. */
 const STEP_KEYS: Partial<Record<StepId, BindAction>> = { jump: 'jet', jet: 'jet', aim: 'aim', fire: 'fire', reload: 'reload', switch: 'cycle', ability: 'ability', slide: 'slide', more: 'fire' };
 const HAND_ON: Partial<Record<StepId, TouchButton>> = { jump: 'jet', jet: 'jet', aim: 'aim', fire: 'fire', reload: 'reload', switch: 'cycle', ability: 'ability', slide: 'slide' };
+/** Where a touch button is for this player. */
+function touchWhere(b: TouchButton): TouchWhere {
+  const s = playerSettings();
+  return touchShown(b, s.touch[b]) ? 'screen' : s.touchDrawer ? 'drawer' : 'nowhere';
+}
 /** Held rather than tapped: the hand stays down. */
 const HOLDS: readonly StepId[] = ['jet', 'fire', 'slide'];
 /** Seconds on one step before it moves on by itself, so nobody is stuck on it. */
@@ -173,7 +179,8 @@ export class Coach {
     yardStatus.leave?.();
   }
 
-  private begin(steps: readonly StepId[], first: number): void {
+  private begin(all: readonly StepId[], first: number): void {
+    const steps = inputKind() === 'touch' ? touchSteps(all, touchWhere) : all;
     this.steps = steps;
     this.step = 0;
     this.did = [];
@@ -278,7 +285,8 @@ export class Coach {
   private showHand(id: StepId | undefined): void {
     const t = os.clock();
     const onto = id !== undefined ? HAND_ON[id] : undefined;
-    const b = onto !== undefined ? touchSpots.get(onto) : undefined;
+    // A button in the drawer: the hand shows the way in.
+    const b = onto !== undefined ? touchSpots.get(touchWhere(onto) === 'drawer' ? 'more' : onto) : undefined;
     const area = this.handArea;
     const k = math.max(0.01, (area.FindFirstChild('Fit') as UIScale | undefined)?.Scale ?? 1);
     if (id === 'move') {
@@ -366,7 +374,7 @@ export class Coach {
     // top of it covered the middle of the view for no gain (playtest #135).
 
     // Downhill for the first time: how sliding works (item 94).
-    if (live && ctx.hum && ctx.root && !moveStatus.sliding && !moveStatus.free && ctx.hum.MoveDirection.Magnitude > 0.5 && now - this.slopeChecked > 0.3) {
+    if (live && (kind !== 'touch' || touchWhere('slide') === 'screen') && ctx.hum && ctx.root && !moveStatus.sliding && !moveStatus.free && ctx.hum.MoveDirection.Magnitude > 0.5 && now - this.slopeChecked > 0.3) {
       this.slopeChecked = now;
       const params = new RaycastParams();
       params.FilterDescendantsInstances = ctx.character ? [ctx.character] : [];
@@ -419,7 +427,7 @@ export class Coach {
       const id = this.steps[this.step];
       const gun = weaponStatus.current;
       const full = !weaponStatus.reloading.get(gun) && (weaponStatus.ammo.get(gun) ?? 0) >= WEAPONS[gun].magazine;
-      this.text.Text = stepText(id, kind, this.yard, full);
+      this.text.Text = stepText(id, kind, this.yard, full, stepWhere(id, touchWhere) === 'drawer');
       const bind = id === 'reload' && full ? 'fire' : STEP_KEYS[id];
       // The space bar jumps too, and is the key everyone knows.
       const key = kind === 'touch' || bind === undefined ? undefined : id === 'jump' && kind === 'keys' ? 'Space' : keyLabel(bind);

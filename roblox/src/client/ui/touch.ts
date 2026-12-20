@@ -1,14 +1,16 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { TOUCH_AWAY, TOUCH_SEE_RANGE, TOUCH_SIZE_RANGE, touchShown, type BindAction, type TouchButton, type TouchPlace } from 'shared/settings';
+import { DRAWER, MORE_HOME, TOUCH_HOMES, TOUCH_SAYS, drawerSize, homeSize, type TouchHome } from 'shared/touchLayout';
 import { WEAPONS } from 'shared/weapons';
 import { matchState } from 'shared/net';
 import { setHeld } from '../binds';
+import { aimZoom } from '../aimarc';
 import { assistTarget } from '../camera';
 import { changeSettings, onSettings, playerSettings, touchEditor } from '../settings';
 import { setTrigger, weaponStatus } from '../weapons';
 import { moveStatus } from '../controller';
 import { abilityState } from '../abilities';
-import { C, button, corner, isPhone, make, popIn, screen, setSelected, stroke, title, LAYER } from './style';
+import { C, body, button, corner, isPhone, make, popIn, screen, setSelected, stroke, title, LAYER } from './style';
 import { confirm } from './kit';
 import { drawIcon, type DrawnIcon } from './draw';
 import { lobbyStatus } from './lobby';
@@ -18,18 +20,15 @@ import { scoresPage, wheelStatus } from './menus';
 import { openWheel } from './wheel';
 
 /**
- * Touch controls for phones and tablets (plan 9.22), in the game's style and placed for thumbs:
- * a big fire button on the right with jet above it and slide beside it, reload and weapon swap
- * close by, and first/third person and hero up top. Roblox's move stick stays on the left; its
- * jump button is hidden because the jet button does that job.
+ * Touch controls for phones and tablets (plan 9.22), in the game's style and placed for thumbs. Only
+ * four buttons are on the screen (John, Dec 2026): a big FIRE on the right, JET above it, the hero's
+ * ability to its left and AIM between them. The rest wait in a drawer behind MORE at the left edge,
+ * each with a line saying what it does; Settings can take MORE away too. Roblox's move stick stays on
+ * the left; its jump button is hidden because the jet button does that job.
  *
- * Launch phase 3: players can move and resize every button (item 99: Settings → Controls →
- * MOVE TOUCH BUTTONS), and auto-fire can shoot by itself while the crosshair is on an enemy
- * (item 100).
- *
- * AAA audit phase 12: a thumb on FIRE also turns the view; a second FIRE can go on the left; every
- * button can be made see-through, put away or brought out; and the rarely used ones wait in a
- * drawer by the top bar.
+ * Players can move, resize, fade, hide or bring out every button (Settings → Controls → MOVE TOUCH
+ * BUTTONS, or the foot of the drawer). A thumb on FIRE also turns the view, and auto-fire can shoot
+ * by itself while the crosshair is on an enemy.
  */
 const player = Players.LocalPlayer;
 const match = matchState();
@@ -41,44 +40,45 @@ interface Spec {
   label: string;
   size: number;
   color: Color3;
-  /** Where the game puts it: from the bottom-right corner (or top-right for the top row), in design pixels. */
   at: UDim2;
   action?: BindAction;
   /** What a tap does, for buttons that aren't a game action; run as the finger lifts. */
   tap?: () => void;
 }
 
-// The old layout's 330-pixel pad sat 10 in from the bottom-right corner.
-const pad = (x: number, y: number) => new UDim2(1, -340 + x, 1, -340 + y);
+const homeAt = (h: TouchHome) => new UDim2(h.sx, h.x, h.sy, h.y);
+/** A button where the game puts it (shared/touchLayout.ts). */
+const spec = (id: TouchButton, label: string, color: Color3, does: { action?: BindAction; tap?: () => void } = {}): Spec => ({
+  id, label, color, size: TOUCH_HOMES[id].size, at: homeAt(TOUCH_HOMES[id]), ...does,
+});
 const SPECS: Spec[] = [
   // Hay and wood, not the red and orange kept for danger and warnings (UI audit E17).
-  { id: 'fire', label: 'FIRE', size: 120, color: C.hay, at: pad(250, 250) },
-  { id: 'jet', label: 'JET', size: 84, color: C.secondary, at: pad(250, 130), action: 'jet' },
-  { id: 'slide', label: 'SLIDE', size: 84, color: C.secondary, at: pad(130, 270), action: 'slide' },
-  { id: 'reload', label: 'RELOAD', size: 60, color: C.wood, at: pad(150, 170), action: 'reload' },
-  { id: 'cycle', label: 'SWAP', size: 60, color: C.wood, at: pad(60, 230), action: 'cycle' },
-  // Aim and scope (John, Dec 2026: on a phone the railgun could never scope): a tap turns it on
-  // and off. Up and left of FIRE, clear of every other button; only shown for weapons that aim.
-  { id: 'aim', label: 'AIM', size: 74, color: C.wood, at: pad(70, 95) },
-  // A quick hit up close (AAA audit 2.16), above RELOAD and clear of JET.
-  { id: 'melee', label: 'BONK', size: 60, color: C.wood, at: pad(158, 72), action: 'melee' },
-  // The hero's ability, beside AIM and SWAP; the icon is the hero's own.
-  { id: 'ability', label: 'ABILITY', size: 64, color: C.secondary, at: pad(30, 164), action: 'ability' },
-  // A mark for the team, left of AIM: above JET is the weapon card.
-  { id: 'ping', label: 'PING', size: 54, color: C.wood, at: pad(-6, 104), action: 'ping' },
-  // Last Chopper Out's flares (zombie plan 4.06), above PING; only shown on Chopper Hill.
-  { id: 'flare', label: 'FLARE', size: 54, color: C.barn, at: pad(-6, 40), action: 'flare' },
-  // A second trigger for the left thumb, above the move stick (AAA audit 12.3); put away until asked for.
-  { id: 'fire2', label: 'FIRE', size: 92, color: C.hay, at: new UDim2(0, 92, 0.37, 0) },
-  // Rarely used: in the drawer by the top bar until the player gives them a place (12.9).
-  { id: 'view', label: 'VIEW', size: 54, color: C.wood, at: new UDim2(0, 104, 0, 88), action: 'view' },
-  { id: 'hero', label: 'HERO', size: 54, color: C.wood, at: new UDim2(0, 166, 0, 88), action: 'hero' },
-  { id: 'chat', label: 'CHAT', size: 54, color: C.wood, at: new UDim2(0, 228, 0, 88), tap: () => openWheel('QUICK CHAT', false) },
-  { id: 'emote', label: 'EMOTE', size: 54, color: C.wood, at: new UDim2(0, 290, 0, 88), tap: () => openWheel('EMOTES', false) },
-  { id: 'scores', label: 'SCORES', size: 54, color: C.wood, at: new UDim2(0, 352, 0, 88), tap: () => scoresPage.toggle?.() },
+  spec('fire', 'FIRE', C.hay),
+  spec('jet', 'JET', C.secondary, { action: 'jet' }),
+  // The icon is the hero's own.
+  spec('ability', 'ABILITY', C.secondary, { action: 'ability' }),
+  // A tap turns aiming, or the railgun's scope, on and off (John, Dec 2026).
+  spec('aim', 'AIM', C.wood),
+  // The rest start in the drawer, in this order.
+  spec('cycle', 'SWAP', C.wood, { action: 'cycle' }),
+  spec('reload', 'RELOAD', C.wood, { action: 'reload' }),
+  spec('slide', 'SLIDE', C.secondary, { action: 'slide' }),
+  spec('melee', 'BONK', C.wood, { action: 'melee' }),
+  spec('ping', 'PING', C.wood, { action: 'ping' }),
+  spec('chat', 'CHAT', C.wood, { tap: () => openWheel('QUICK CHAT', false) }),
+  spec('hero', 'HERO', C.wood, { action: 'hero' }),
+  spec('view', 'VIEW', C.wood, { action: 'view' }),
+  spec('scores', 'SCORES', C.wood, { tap: () => scoresPage.toggle?.() }),
+  spec('emote', 'EMOTE', C.wood, { tap: () => openWheel('EMOTES', false) }),
+  // Last Chopper Out's flares (zombie plan 4.06): only offered on Chopper Hill.
+  spec('flare', 'FLARE', C.barn, { action: 'flare' }),
   // Evens the view out after tilting (12.10); only offered while tilt is on.
-  { id: 'level', label: 'LEVEL', size: 54, color: C.wood, at: new UDim2(0, 414, 0, 88), tap: () => (touchLook.levelAt = os.clock()) },
+  spec('level', 'LEVEL', C.wood, { tap: () => (touchLook.levelAt = os.clock()) }),
+  // A second trigger for the left thumb, above the move stick (AAA audit 12.3); put away until asked for.
+  spec('fire2', 'FIRE', C.hay),
 ];
+/** Drawn quieter than FIRE: a thinner, fainter rim. */
+const SECOND: readonly TouchButton[] = ['jet', 'ability'];
 
 const ICONS: Record<TouchButton, DrawnIcon> = {
   fire: 'crosshair', fire2: 'crosshair', jet: 'jet', slide: 'slide', reload: 'reload', cycle: 'swap', view: 'eye', hero: 'hero', aim: 'scope', melee: 'star', ability: 'star',
@@ -105,7 +105,8 @@ function roundButton(parent: Instance, spec: Spec): ImageButton {
   // Game controls (fire, jet, slide): no menu click under every press.
   b.SetAttribute('Quiet', true);
   corner(b, spec.size);
-  stroke(b, C.cream, 3, 0.2);
+  const second = SECOND.includes(spec.id);
+  stroke(b, C.cream, second ? 2 : 3, second ? 0.5 : 0.2);
   // A drawn icon over a small word (UI audit E16): icons read faster under a thumb.
   const ink = spec.color === C.hay ? C.dark : C.light;
   const icon = drawIcon(b, ICONS[spec.id], math.floor(spec.size * 0.46), ink, spec.color);
@@ -140,7 +141,7 @@ export function startTouch(): void {
   const place = (spec: Spec, at?: TouchPlace) => {
     const b = buttons.get(spec.id)!;
     b.Position = at ? UDim2.fromScale(at.x, at.y) : spec.at;
-    const size = spec.size * (at?.size ?? compact());
+    const size = at ? spec.size * at.size : homeSize(spec.size, compact());
     b.Size = UDim2.fromOffset(size, size);
     const on = touchShown(spec.id, at);
     b.Visible = on || touchStatus.editing;
@@ -151,6 +152,18 @@ export function startTouch(): void {
     for (const spec of SPECS) place(spec, touch[spec.id]);
   };
   let pick = (_id: TouchButton) => {};
+
+  // MORE and its drawer: filled in further down, once there are buttons to put in it.
+  const more = make('ImageButton', { Name: 'More', AnchorPoint: new Vector2(0.5, 0.5), Position: homeAt(MORE_HOME), Size: UDim2.fromOffset(MORE_HOME.size, MORE_HOME.size), BackgroundColor3: C.secondary, BackgroundTransparency: 0.3, AutoButtonColor: false, Image: '', ZIndex: 5 }, canvas);
+  corner(more, 16);
+  stroke(more, C.cream, 2, 0.5);
+  drawIcon(more, 'more', 26, C.light, C.secondary).Position = UDim2.fromScale(0.5, 0.38);
+  title(more, { Text: 'MORE', AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.77), Size: UDim2.fromScale(0.84, 0.25), TextStrokeTransparency: 0.5 });
+  touchSpots.set('more', more);
+  // On a layer of its own, over the mode's panels (Last Chopper Out's sits beside the map).
+  const drawerCanvas = screen('TouchDrawer', LAYER.picker, false, 0.8);
+  const drawer = make('Frame', { Name: 'Drawer', BackgroundColor3: C.pill, BackgroundTransparency: 0.1, BorderSizePixel: 0, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, DRAWER.x, 1, -DRAWER.up), Visible: false }, drawerCanvas);
+  const shutDrawer = () => (drawer.Visible = false);
 
   // Both FIRE buttons pull the one trigger: it lets go when the last thumb does.
   let thumbs = 0;
@@ -169,12 +182,13 @@ export function startTouch(): void {
       fn();
     });
   };
-  const press = (spec: Spec, b: ImageButton, input: InputObject, after?: () => void) => {
+  const press = (spec: Spec, b: GuiButton, input: InputObject, after?: () => void) => {
     const firing = spec.id === 'fire' || spec.id === 'fire2';
     const rest = b.BackgroundTransparency;
     b.BackgroundTransparency = 0;
     let drag: RBXScriptConnection | undefined;
     if (firing) {
+      if (b.Parent !== drawer) shutDrawer();
       trigger(true);
       // The thumb on FIRE turns the view as it moves (AAA audit 12.1).
       let last = input.Position;
@@ -202,7 +216,7 @@ export function startTouch(): void {
     const b = buttons.get(id)!;
     const abs = canvas.AbsoluteSize;
     const centre = b.AbsolutePosition.add(b.AbsoluteSize.div(2)).sub(canvas.AbsolutePosition);
-    return { x: centre.X / math.max(1, abs.X), y: centre.Y / math.max(1, abs.Y), size: compact(), off: TOUCH_AWAY.includes(id) ? true : undefined };
+    return { x: centre.X / math.max(1, abs.X), y: centre.Y / math.max(1, abs.Y), size: homeSize(TOUCH_HOMES[id].size, compact()) / TOUCH_HOMES[id].size, off: TOUCH_AWAY.includes(id) ? true : undefined };
   };
 
   for (const spec of SPECS) {
@@ -257,7 +271,7 @@ export function startTouch(): void {
     if (ab.def.id !== abilityIcon) {
       abilityIcon = ab.def.id;
       abilityBtn.FindFirstChild('Icon')?.Destroy();
-      drawIcon(abilityBtn, ab.def.id, 30, C.light, C.secondary).Position = UDim2.fromScale(0.5, 0.42);
+      drawIcon(abilityBtn, ab.def.id, math.floor(TOUCH_HOMES.ability.size * 0.46), C.light, C.secondary).Position = UDim2.fromScale(0.5, 0.42);
       const see = seeOf('ability');
       if (see < 1) fade(abilityBtn.FindFirstChild('Icon') as Frame, see);
     }
@@ -277,29 +291,34 @@ export function startTouch(): void {
     const aimBtn = buttons.get('aim')!;
     const aimLabel = aimBtn.FindFirstChildOfClass('TextLabel');
     if (aimLabel) aimLabel.Text = weaponStatus.current === 'PeaRailgun' ? 'SCOPE' : 'AIM';
-    aimBtn.BackgroundColor3 = scopeStatus.wanted || scopeStatus.lens > 0.5 ? C.hay : C.wood;
+    aimBtn.BackgroundColor3 = scopeStatus.wanted || scopeStatus.lens > 0.5 || aimZoom.amount > 0.5 ? C.hayDark : C.wood;
     const time = WEAPONS[weaponStatus.current].reloadSeconds;
     if (reloading) reloadFill.Size = UDim2.fromScale(math.clamp((os.clock() - reloadFrom) / time, 0, 1), 1);
   });
 
 
-  // ---- the drawer (AAA audit 12.9) ------------------------------------------------------
-  // One small button by the top bar; it opens a row of whatever isn't on the screen.
-  const more = make('ImageButton', { Name: 'More', AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0, 34, 0, 88), Size: UDim2.fromOffset(48, 48), BackgroundColor3: C.wood, BackgroundTransparency: 0.15, AutoButtonColor: false, Image: '', ZIndex: 5 }, canvas);
-  corner(more, 24);
-  stroke(more, C.cream, 2, 0.3);
-  drawIcon(more, 'more', 26, C.light, C.wood);
-  const drawer = make('Frame', { Name: 'Drawer', BackgroundColor3: C.pill, BackgroundTransparency: 0.2, BorderSizePixel: 0, AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 66, 0, 88), Visible: false, ZIndex: 6 }, canvas);
-  corner(drawer, 35);
-  const shutDrawer = () => (drawer.Visible = false);
+  // ---- the drawer (AAA audit 12.9; rebuilt for John, Dec 2026) ----------------------------
+  // Each button that isn't on the screen, with what it does beside it, and the way to give one a
+  // place on the screen at the foot.
   more.Activated.Connect(() => {
     if (drawer.Visible) return shutDrawer();
     drawer.ClearAllChildren();
-    corner(drawer, 35);
+    corner(drawer, 18);
+    stroke(drawer, C.cream, 2, 0.6);
     const s = playerSettings();
     const list = SPECS.filter((x) => !touchShown(x.id, s.touch[x.id]) && x.id !== 'fire2' && (x.id !== 'level' || s.gyroAim) && (x.id !== 'flare' || onHill()));
+    const size = drawerSize(list.size());
     list.forEach((spec, i) => {
-      const b = roundButton(drawer, { ...spec, size: 54, at: new UDim2(0, 36 + i * 62, 0.5, 0) });
+      const { pad, cellW, cellH, gap } = DRAWER;
+      const b = make('ImageButton', {
+        Name: spec.id, Image: '', AutoButtonColor: false, BackgroundColor3: spec.color, BackgroundTransparency: 0.35, BorderSizePixel: 0,
+        Position: UDim2.fromOffset(pad + (i % size.cols) * (cellW + gap), pad + math.floor(i / size.cols) * (cellH + gap)), Size: UDim2.fromOffset(cellW, cellH),
+      }, drawer);
+      b.SetAttribute('Quiet', true);
+      corner(b, 12);
+      drawIcon(b, ICONS[spec.id], 26, C.light, spec.color).Position = new UDim2(0, 24, 0.5, 0);
+      title(b, { Text: spec.label, Position: UDim2.fromOffset(48, 3), Size: UDim2.fromOffset(cellW - 54, 20), TextScaled: false, TextSize: 18, TextXAlignment: Enum.TextXAlignment.Left, TextStrokeTransparency: 1 });
+      body(b, { Text: TOUCH_SAYS[spec.id], Position: UDim2.fromOffset(48, 23), Size: UDim2.fromOffset(cellW - 54, 18), TextScaled: false, TextSize: 15, TextWrapped: false, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left });
       b.InputBegan.Connect((input) => {
         if (input.UserInputType === Enum.UserInputType.Touch) press(spec, b, input, shutDrawer);
       });
@@ -313,8 +332,11 @@ export function startTouch(): void {
         } else spec.tap?.();
       });
     });
-    drawer.Size = UDim2.fromOffset(10 + list.size() * 62, 70);
-    drawer.Visible = list.size() > 0;
+    const keep = button(drawer, { Text: 'PUT A BUTTON ON THE SCREEN', AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, DRAWER.pad, 1, -DRAWER.pad), Size: new UDim2(1, -DRAWER.pad * 2, 0, DRAWER.foot - 2) }, C.cream);
+    new Instance('UITextSizeConstraint', keep).MaxTextSize = 17;
+    keep.Activated.Connect(() => touchEditor.open());
+    drawer.Size = UDim2.fromOffset(size.w, size.h);
+    drawer.Visible = true;
     popIn(drawer);
   });
 
@@ -395,7 +417,7 @@ export function startTouch(): void {
     const on = selected !== undefined && touchShown(selected, draft[selected]);
     hideTool.Text = selected === undefined || on ? 'HIDE' : 'SHOW';
     const name = selected !== undefined ? SPECS.find((s) => s.id === selected)!.label : '';
-    help.Text = everyone ? 'Every button changes together.' : selected === undefined ? 'Drag a button to move it, or tap one to change it.' : `${name}: ${math.floor((draft[selected]?.see ?? 1) * 100 + 0.5)}% solid${on ? '' : ', hidden'}`;
+    help.Text = everyone ? 'Every button changes together.' : selected === undefined ? 'Drag a faint button to bring it out, or tap one to change it.' : `${name}: ${math.floor((draft[selected]?.see ?? 1) * 100 + 0.5)}% solid${on ? '' : ', hidden'}`;
   };
   pick = (id) => {
     selected = id;
@@ -412,7 +434,6 @@ export function startTouch(): void {
     make('Frame', { BackgroundColor3: C.light, BackgroundTransparency: 0.88, BorderSizePixel: 0, Position: new UDim2(0, 0, i / 18, 0), Size: new UDim2(1, 0, 0, 1) }, grid);
   bar.GetPropertyChangedSignal('Visible').Connect(() => {
     help.Visible = bar.Visible;
-    more.Visible = !bar.Visible;
     grid.Visible = bar.Visible;
   });
 
@@ -450,7 +471,13 @@ export function startTouch(): void {
   // Game controls are put away in the lobby menu, where they sat over its panels (unless the
   // layout is being edited from Settings).
   const touchGui = canvas.Parent as ScreenGui;
-  RunService.Heartbeat.Connect(() => (touchGui.Enabled = touchStatus.editing || (!lobbyStatus.open && !cinemaStatus.titleCard && !cinemaStatus.podium)));
+  RunService.Heartbeat.Connect(() => {
+    touchGui.Enabled = touchStatus.editing || (!lobbyStatus.open && !cinemaStatus.titleCard && !cinemaStatus.podium);
+    // Not while knocked out, when the respawn panel has the left of the screen, nor if put away in Settings.
+    const up = (player.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) > 0;
+    more.Visible = !touchStatus.editing && up && playerSettings().touchDrawer;
+    if (drawer.Visible && (!touchGui.Enabled || !more.Visible)) shutDrawer();
+  });
 
   // ---- the move stick (AAA audit 12.4) --------------------------------------------------
   // Roblox's own, floating to wherever the thumb lands or fixed in its corner (only the server may
@@ -477,7 +504,7 @@ export function startTouch(): void {
     const abs = canvas.AbsoluteSize;
     // Roblox's stick listens to the left two fifths, the lower two thirds.
     if (rel.X > abs.X * 0.4 || rel.Y < abs.Y / 3) return;
-    for (const [, b] of buttons) {
+    for (const b of [...touchSpots].map(([, x]) => x)) {
       const p = rel.add(canvas.AbsolutePosition).sub(b.AbsolutePosition);
       if (b.Visible && p.X >= 0 && p.Y >= 0 && p.X <= b.AbsoluteSize.X && p.Y <= b.AbsoluteSize.Y) return;
     }
