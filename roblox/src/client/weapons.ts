@@ -15,7 +15,7 @@ import { cursorStatus, inputGate, inputKind, isAction, onAction } from './binds'
 import { playerSettings } from './settings';
 import { boardStatus } from './ui/menus';
 import { SHAKE } from 'shared/camerafeel';
-import { Loop, play, type CueName } from './sound';
+import { Loop, carry, play, sustain, type CueName } from './sound';
 import { playerById, playerFromCharacter } from 'shared/roster';
 import { QUICK_SHARE } from 'shared/abilities';
 import { hiddenFromMe, isVanished, openDoors } from './vanish';
@@ -51,7 +51,12 @@ const BURST: Partial<Record<WeaponId, CueName>> = {
 /** A shot going off: at the barrel, or the animal if there's no gun to see. */
 function fireSound(shooter: Player | undefined, id: WeaponId, origin?: Vector3): void {
   const at = muzzlePoint(shooter, id) ?? (shooter?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position ?? origin;
-  if (at) play(FIRE[id], { at, side: shooter ? sideOfId(shooter.UserId, shooter.GetAttribute('Team')) : undefined });
+  if (!at) return;
+  const side = shooter ? sideOfId(shooter.UserId, shooter.GetAttribute('Team')) : undefined;
+  const body = shooter?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+  // The Thresher fires 14 times a second: one running burst for as long as it goes on, not 14 shots.
+  if (id === 'Thresher' && shooter && body) sustain(shooter, 'burstThresher', 'tailThresher', WEAPONS.Thresher.fireInterval * 2 + 0.06, { at: body, side });
+  else play(FIRE[id], { at, side });
 }
 
 /** An enemy's shot went from `a` to `b`: if that took it close past your ear, it whizzes there (AAA audit 11.19). */
@@ -68,10 +73,11 @@ function whizBy(a: Vector3, b: Vector3, shooterId: number): boolean {
 /** The air a shot pushes through as it flies, carried on the shot itself. */
 const whoosh = new Map<BasePart, Sound>();
 function flying(part: BasePart, def: WeaponDef): void {
-  const s = play('flight', { at: part, pitch: def.splashRadius > 14 ? 0.7 : def.splashRadius > 0 ? 0.95 : 1.35 });
-  if (!s) return;
-  s.Looped = true;
-  whoosh.set(part, s);
+  // You can tell what's coming: a rocket burns, a lobbed shot tumbles, a small one hisses.
+  const s = def.homing !== undefined ? carry('flightRocket', part, 1.4)
+    : def.splashRadius > 0 ? carry('flightLob', part, def.splashRadius > 14 ? 0.75 : 1.1)
+    : carry('flight', part, 1.5);
+  if (s) whoosh.set(part, s);
 }
 function landed(part: BasePart): void {
   whoosh.get(part)?.Destroy();

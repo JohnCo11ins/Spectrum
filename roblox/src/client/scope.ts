@@ -3,6 +3,7 @@ import { Players, RunService, Workspace } from '@rbxts/services';
 import { C, DISPLAY, LAYER, make } from './ui/style';
 import { aimRay, weaponStatus } from './weapons';
 import { SCOPE_FOV, scopeStatus } from './scopeState';
+import { play } from './sound';
 import { fighterFromPart } from 'shared/roster';
 
 /**
@@ -293,6 +294,7 @@ export function startScope(): void {
     const scoped = k > 0.5;
     if (scoped !== sentScoped) {
       sentScoped = scoped;
+      play('scopeIn', { tune: scoped ? 1 : 0.85 });
       scopeRemote.FireServer(scoped);
     }
     const cam = Workspace.CurrentCamera;

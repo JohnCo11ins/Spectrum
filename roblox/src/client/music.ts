@@ -115,9 +115,11 @@ export function startMusic(): void {
     return false;
   };
 
-  const fade = (s: Sound, to: number, secs = to > 0 ? 1.5 : 2.5) => {
+  // Fading in quickly at first and out slowly at first, so the two together stay as loud through the
+  // change instead of dipping in the middle.
+  const fade = (s: Sound, to: number, secs = to > 0 ? 1.8 : 2.2) => {
     if (to > 0 && !s.IsPlaying) s.Play();
-    TweenService.Create(s, new TweenInfo(secs), { Volume: to }).Play();
+    TweenService.Create(s, new TweenInfo(secs, Enum.EasingStyle.Sine, to > 0 ? Enum.EasingDirection.Out : Enum.EasingDirection.In), { Volume: to }).Play();
     if (to === 0) task.delay(secs + 0.1, () => s.Volume === 0 && s.Stop());
   };
   /** Each change counts up, so one still waiting for its bar gives way to the next. */

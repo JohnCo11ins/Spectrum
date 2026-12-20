@@ -104,7 +104,7 @@ export function startCourse(): void {
     last = now;
     at++;
     if (at < rings.size()) {
-      play('hoop', { pitch: 1.5 + at * 0.06 });
+      play('hoop', { pitch: 1 + at * 0.04 });
       return;
     }
     const time = math.floor((now - began) * 100 + 0.5) / 100;

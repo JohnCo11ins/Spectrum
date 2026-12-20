@@ -372,6 +372,8 @@ function nextToast(): void {
   const spec = toastQueue.shift();
   if (!spec) return;
   toastsUp++;
+  // Good news and trouble sound different.
+  play(spec.accent === C.warn || spec.accent === C.bad ? 'noteBad' : 'noteGood');
   const t = plate(toastStack, { Size: UDim2.fromOffset(340, 64), LayoutOrder: toastOrder++ }, spec.accent);
   const x = spec.picture ? 78 : 22;
   if (spec.picture) {

@@ -12,6 +12,7 @@ import { Gear, hayPuff } from './gear';
 import { JetFx } from './jetfx';
 import { MoveFx } from './movefx';
 import { EyeLids } from './eyes';
+import { emoteSound } from './emotesound';
 import { HeldProp } from './held';
 
 const HELD_SCALE = 1.25;
@@ -170,7 +171,10 @@ class Tracked {
     // DevPose attribute also holds a victory pose, to look at them without a round.
     this.emoteWatch = character.AttributeChanged.Connect((name) => {
       const v = character.GetAttribute(name);
-      if (name === 'Emote' && typeIs(v, 'string')) this.rig.emote(v.split(':')[0]);
+      if (name === 'Emote' && typeIs(v, 'string')) {
+        this.rig.emote(v.split(':')[0]);
+        emoteSound(v.split(':')[0], root);
+      }
       // Other animals' reloads (our own starts from the Ammo message, a moment sooner).
       else if (name === 'Reload' && !local_ && typeIs(v, 'string')) {
         const w = v.split(':')[0];

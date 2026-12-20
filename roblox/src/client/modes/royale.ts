@@ -134,6 +134,8 @@ interface Tornado {
   debris: Part[];
   dust: ParticleEmitter[];
   roar: Loop;
+  /** The wind howling round its top. */
+  howl: Loop;
 }
 
 /** Rings of cloud up the funnel, its height, and its radius at the foot and the top. */
@@ -211,7 +213,8 @@ function buildTornado(): Tornado {
   model.Parent = Workspace;
   // Its roar rides on the middle of the funnel.
   const roar = new Loop('twister', levels[math.floor(levels.size() / 2)], 2);
-  return { model, levels, wisps, core, debris, dust, roar };
+  const howl = new Loop('twisterHowl', levels[levels.size() - 1], 2);
+  return { model, levels, wisps, core, debris, dust, roar, howl };
 }
 
 // ---------------------------------------------------------------- loot glow
@@ -390,6 +393,7 @@ export function startRoyale(): void {
       });
       for (const e of tornado.dust) e.Rate = 6 * scale;
       tornado.roar.set(1, 1 / 60);
+      tornado.howl.set(1, 1 / 60, 0.9);
     } else if (tornado) {
       tornado.model.Destroy();
       tornado = undefined;

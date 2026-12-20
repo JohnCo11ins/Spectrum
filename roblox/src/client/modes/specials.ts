@@ -170,7 +170,8 @@ function newBossBar(): BossBar {
 
 export function startSpecials(): void {
   remote('HordeAct').OnClientEvent.Connect((what: unknown, id: unknown, a: unknown, b: unknown, c: unknown) => {
-    if (what === 'honk' && typeIs(a, 'Vector3')) honk(a);
+    if (what === 'bite') play('rotterBite');
+    else if (what === 'honk' && typeIs(a, 'Vector3')) honk(a);
     else if (what === 'spit' && typeIs(a, 'Vector3') && typeIs(b, 'Vector3') && typeIs(c, 'number')) spit(a, b, c);
     else if (what === 'pop' && typeIs(a, 'Vector3')) pop(a);
     else if (what === 'charge' && typeIs(id, 'number')) {
@@ -182,12 +183,15 @@ export function startSpecials(): void {
   let bar: BossBar | undefined;
   let lagShare = 1;
   let cryIn = 2;
+  let bossUp = false;
   RunService.RenderStepped.Connect((dt) => {
     stepHaze(dt);
     const on = modeId() === 'zombie_survival' && state.GetAttribute('phase') === 'live';
     // The boss's bar.
     const hp = state.GetAttribute('bossHp');
     const showBar = on && typeIs(hp, 'number');
+    if (showBar && !bossUp) play('bossArrives');
+    bossUp = showBar;
     if (showBar || bar) {
       bar = bar ?? newBossBar();
       bar.gui.Enabled = showBar;

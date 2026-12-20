@@ -487,7 +487,7 @@ export class EndScreen {
             b.set(s.from);
             const secs = 0.35 + (s.to - s.from) * 1.1;
             tween(b.fill, new TweenInfo(secs, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size: UDim2.fromScale(math.clamp(s.to, 0, 1), 1) });
-            play('countTick', { pitch: 1.5, vol: 0.5 });
+            play('tally');
             task.wait(secs);
             if (!s.up || !box.Parent) continue;
             const got = gainAt(s.level + 1);
