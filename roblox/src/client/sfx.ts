@@ -25,7 +25,7 @@ import { stirFight } from './sound';
  * weapon's own burst (egg splat with a shell crack, a turnip's dirt blast, a pumpkin's crack, the
  * Big Thump's huge boom).
  * Combat (here): a tick, thud or crackle when your shot lands (by the kind of weapon, rising as they
- * run out of health), a small bell on a head hit, a dull bonk off a spawn shield, a stinger when it knocks an animal out, a thump when
+ * run out of health), a small bell on a head hit, a clang off a spawn shield, a stinger when it knocks an animal out, a thump when
  * you're hit with your animal's own cry, a cry from every animal knocked out (a squawk, a squeal, a
  * moo and its bell) with a poof, and a rush of air when you're knocked back.
  * Movement (client/movefx.ts, client/controller.ts, client/jetfx.ts): footsteps by animal and
@@ -35,10 +35,10 @@ import { stirFight } from './sound';
  * Pickups and props (here, client/propfx.ts): taking a feed sack or a weapon crate, a supply drop's
  * chute opening and its landing, crates and fences breaking, glass cracking and shattering,
  * pumpkins smashing, hay being hit, barn doors creaking.
- * Objectives and the round (here, client/modes): the egg taken, an egg captured (a kazoo fanfare
- * and cheering), the haystack moving, the final circle's gong, golden moments, announcer
- * banners and knockout streaks, the countdown's beeps and the starting whistle, the clock
- * ticking through the last ten seconds, the win fanfare or the losing slide whistle, fireworks,
+ * Objectives and the round (here, client/modes): the egg taken, an egg captured (a banjo flourish
+ * and cheering), the haystack moving, the final circle's deep horn, golden moments, announcer
+ * banners and knockout streaks, the countdown's wood block and the starting whistle, the clock
+ * ticking through the last ten seconds, the win fanfare or the losing sting, fireworks,
  * the confetti cannon, the crop-duster's drone and the twister's roar.
  * Interface (here, client/ui): hovering and clicking any button, equipping, level ups, finished
  * challenges, XP, opening a feed sack and its reveal.
@@ -71,13 +71,18 @@ export function knockoutCry(animal: AnimalId, at: Vector3): void {
   if (talks(animal)) heroMoment(animal, 'down', at, 0);
 }
 
+/** The pitch of a double, triple, quadruple and longer streak: up a major chord. */
+const STREAK_STEPS = [1, 1.26, 1.5, 2];
+
 /** When each talker last said something about being hit. */
 const yelped = new Map<unknown, number>();
 
 function combat(): void {
   remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown, damage: unknown, kind: unknown, ko: unknown, at: unknown, _dtype: unknown, weapon: unknown, crit: unknown, left: unknown) => {
-    if (!typeIs(damage, 'number') || kind === 'heal') return;
     const me = player.UserId;
+    // The Patch Can working, for whoever holds it and whoever it mends.
+    if (kind === 'heal' && (attacker === me || victim === me)) play('heal', { vol: victim === me ? 1 : 0.75 });
+    if (!typeIs(damage, 'number') || kind === 'heal') return;
     if (kind === 'shield') {
       if (attacker === me) play('hitShield');
       return;
@@ -117,7 +122,12 @@ function news(): void {
     if (kind === 'ko') {
       const [attacker, , , first, streak, assists] = args;
       if (typeIs(assists, 'table') && (assists as defined[]).includes(player.UserId)) play('assist');
-      if (attacker === player.UserId && typeIs(streak, 'number') && streak >= 2) play('streak');
+      if (attacker === player.UserId && typeIs(streak, 'number') && streak >= 2) {
+        // Each knockout in a row steps up, and the long ones bring the crowd in.
+        play('streak', { pitch: STREAK_STEPS[math.min(streak, 5) - 2] });
+        if (streak >= 4) play('streakBig');
+        if (streak >= 5) play('cheer');
+      }
       else if (first === true) play('banner');
     } else if (kind === 'banner') {
       const style = args[0];
@@ -136,10 +146,6 @@ function news(): void {
     else if (kind === 'round') play('xp');
   };
   remote('Reward').OnClientEvent.Connect((kind: unknown) => afterShows(matchState(), () => rewardSound(kind)));
-  remote('Unboxed').OnClientEvent.Connect(() => {
-    play('sackOpen');
-    task.delay(0.6, () => play('reveal'));
-  });
 }
 
 /** The round: countdown beeps, the starting whistle, the last ten seconds, the result. */
@@ -241,7 +247,6 @@ function buttons(): void {
       if (!o.IsA('GuiButton')) continue;
       if (!o.Interactable) {
         play('cant');
-        task.delay(0.11, () => play('cant', { vol: 0.8 }));
       }
       return;
     }
@@ -289,6 +294,7 @@ function ambience(): void {
   });
   task.delay(5, scan);
   let henIn = 3;
+  let owlIn = 12;
   RunService.Heartbeat.Connect((dt) => {
     const clock = (state.GetAttribute('clock') as number | undefined) ?? 13;
     // 0 by day, 1 by night, easing through dawn and dusk.
@@ -316,6 +322,14 @@ function ambience(): void {
     for (const [a, l] of water) {
       const near = cam !== undefined && a.WorldPosition.sub(cam).Magnitude < 120;
       l.set(near ? on * (cold ? 0.25 : 1) : 0, dt);
+    }
+
+    // An owl somewhere off in the dark, now and then.
+    if (on > 0 && dark > 0.6 && !cold && wet < 0.5) owlIn -= dt;
+    if (owlIn <= 0 && cam) {
+      owlIn = 25 + math.random() * 40;
+      const a = math.random() * math.pi * 2;
+      play('owl', { at: cam.add(new Vector3(math.cos(a) * 110, 25, math.sin(a) * 110)) });
     }
 
     // Hens fuss in the coops now and then.

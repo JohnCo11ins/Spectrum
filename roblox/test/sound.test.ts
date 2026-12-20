@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ANIMAL_IDS } from '../src/shared/animals';
 import { CALLS, CALL_ORDER, HERO_LINES, PING_SAID, VOICES, bannerCall, clucked, cry, leadCall, lineCount, nearCall, streakCall } from '../src/shared/lines';
@@ -149,5 +150,43 @@ describe('the sound settings', () => {
     expect(cleanSettings(undefined)).toMatchObject({ masterVolume: 1, mute: false, quietAway: true, soundMix: 'full', lowHealthSound: true, announcerVolume: 0.8, voiceVolume: 0.8 });
     expect(cleanSettings({ masterVolume: 3, mute: 'yes', soundMix: 'loud', announcerVolume: 0.26 })).toMatchObject({ masterVolume: 1, mute: false, soundMix: 'full', announcerVolume: 0.3 });
     expect(cleanSettings({ soundMix: 'night', quietAway: false })).toMatchObject({ soundMix: 'night', quietAway: false });
+  });
+});
+
+describe('the catalogue', () => {
+  const src = readFileSync(new URL('../src/client/sound.ts', import.meta.url), 'utf8');
+  const cues = [...src.slice(src.indexOf('export const CUES'), src.indexOf('export type CueName')).matchAll(/^ {2}(\w+): \{ (ids: .*) \},$/gm)].map((m) => ({ name: m[1], body: m[2] }));
+  const table = (name: string) => {
+    const from = src.indexOf(`const ${name}: Record<number, number>`);
+    return new Map([...src.slice(from, src.indexOf('};', from)).matchAll(/(\d{8,}): ([\d.]+)/g)].map((m) => [m[1], Number(m[2])]));
+  };
+  const gain = table('GAIN');
+  const names = new Set(cues.map((c) => c.name));
+
+  it('names only cues that exist, in layers and where they are sounded', () => {
+    expect(names.size).toBe(cues.length);
+    expect(names.size).toBeGreaterThan(200);
+    for (const c of cues) {
+      for (const m of c.body.matchAll(/with: \[([^\]]*)\]/g)) for (const o of m[1].matchAll(/'(\w+)'/g)) expect(names, `${c.name} with ${o[1]}`).toContain(o[1]);
+      const far = /far: '(\w+)'/.exec(c.body);
+      if (far) expect(names).toContain(far[1]);
+    }
+    const captions = src.slice(src.indexOf('export const CAPTIONS'), src.indexOf('};', src.indexOf('export const CAPTIONS')));
+    for (const m of captions.matchAll(/^ {2}(\w+): '/gm)) expect(names).toContain(m[1]);
+  });
+
+  it('keeps every sound within what Roblox will play', () => {
+    for (const c of cues) {
+      const vol = Number(/vol: ([\d.]+)/.exec(c.body)?.[1]);
+      for (const id of /ids: \[([^\]]*)\]/.exec(c.body)![1].match(/\d{8,}/g) ?? []) expect(vol * (gain.get(id) ?? 1), `${c.name} ${id}`).toBeLessThanOrEqual(10);
+      const loop = /loop: \[([\d.]+), ([\d.]+)\]/.exec(c.body);
+      if (loop) expect(Number(loop[2])).toBeGreaterThan(Number(loop[1]));
+    }
+  });
+
+  it('gives each warning a recording of its own', () => {
+    const of = (n: string) => /ids: \[([^\]]*)\]/.exec(cues.find((c) => c.name === n)!.body)![1].match(/\d{8,}/g)!;
+    const warnings = ['lockOn', 'chaseBeep', 'seekerWarn', 'lowAmmo', 'fuelLow', 'countTick', 'heart', 'foeAbility', 'finalCircle', 'hillMoves', 'pingDanger', 'pingGo', 'pingItem', 'koConfirm', 'hitShield', 'noteBad', 'noteGood'];
+    for (const w of warnings) for (const id of of(w)) expect(cues.filter((c) => c.body.includes(id)).map((c) => c.name), w).toEqual([w]);
   });
 });

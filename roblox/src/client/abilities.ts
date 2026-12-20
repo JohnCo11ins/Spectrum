@@ -1,7 +1,7 @@
 import { inYard } from './yardStatus';
 import { ABILITY_SOUND } from 'shared/mix';
 import { sideOf } from './whose';
-import { Players, RunService, Workspace } from '@rbxts/services';
+import { Players, RunService, TweenService, Workspace } from '@rbxts/services';
 import {
   ABILITIES, ABILITY_AT, ABILITY_READY, ABILITY_UNTIL, DOORS, DOOR_SIZE, MUD, MUD_RADIUS, MUD_SECONDS, VANISH_MATE, othersSide, readiness,
   type AbilityDef,
@@ -12,7 +12,7 @@ import { eachFighter } from 'shared/roster';
 import { cursorStatus, onAction } from './binds';
 import { moveAbility, moveStatus } from './controller';
 import { pickerStatus } from './pickerStage';
-import { play } from './sound';
+import { carry, play } from './sound';
 import { hiddenFromMe, isVanished } from './vanish';
 import { MUD_BROWN, doorPieces, featherPool, mudPool, returnPool, smokePool, sparkPool, splinterPool, type DoorPiece } from './abilityfx';
 import { detail } from './weaponfx';
@@ -75,7 +75,7 @@ function press(): void {
   if (!c || !hum || !cam || hum.Health <= 0 || pickerStatus.open || cursorStatus.free || (player.GetAttribute('InLobby') === true && !inYard())) return;
   const s = abilityState();
   if (s.share < 1) {
-    play('dryFire', { vol: 0.5 });
+    play('cant');
     return;
   }
   const dir = hum.MoveDirection.Magnitude > 0.3 ? hum.MoveDirection.Unit : cam.CFrame.LookVector;
@@ -114,6 +114,7 @@ function show(c: Model, def: AbilityDef): void {
         if (!root.Parent) return;
         const p = root.Position.sub(new Vector3(0, 2, 0));
         mudPool.fire(new CFrame(p), 1, undefined, detail(p, 5) * 0.7);
+        if (i % 4 === 3) play('mudStep', { at: root, vol, range });
         task.wait(0.09);
       }
     });
@@ -122,13 +123,31 @@ function show(c: Model, def: AbilityDef): void {
     smokePool.fire(new CFrame(at), 1, undefined, detail(at, 10));
     play('vanish', sound);
     // In your own eyes the cloud alone would blind you: a thinner one, and the veil at the edges.
+    if (own) vanishHum(root, def.seconds);
     if (own && moveStatus.firstPerson) vanishVeil.until = os.clock() + def.seconds;
   } else {
     const hand = c.FindFirstChild('HeldWeapon', true);
     const p = hand && hand.IsA('BasePart') && !(own && moveStatus.firstPerson) ? hand.Position : at.add(root.CFrame.LookVector.mul(2));
     sparkPool.fire(new CFrame(p), 1, undefined, detail(p, 3));
     play('quickDraw', sound);
+    if (own) task.delay(def.seconds, () => root.Parent && play('quickDrawEnd'));
   }
+}
+
+/** A low hum only you hear for as long as you're gone, so you know without looking. */
+function vanishHum(root: BasePart, seconds: number): void {
+  const hum = carry('vanishOn', root);
+  if (!hum) return;
+  const goal = hum.Volume;
+  hum.Volume = 0;
+  TweenService.Create(hum, new TweenInfo(0.4), { Volume: goal }).Play();
+  task.spawn(() => {
+    const until_ = os.clock() + seconds;
+    task.wait(0.5);
+    while (os.clock() < until_ && root.Parent && isVanished(root.Parent as Model)) task.wait(0.1);
+    TweenService.Create(hum, new TweenInfo(0.3), { Volume: 0 }).Play();
+    task.delay(0.35, () => hum.Destroy());
+  });
 }
 
 /** Read by the screen effects: purple at the edges while you are vanished in first person. */

@@ -100,6 +100,7 @@ export class Vitals {
   private readonly jetMark: Frame;
   private readonly jetHot: TextLabel;
   private wasHot = false;
+  private wasHealing = false;
   private fuelSpent = false;
   private readonly shieldMark: TextLabel;
   private wasLow = false;
@@ -399,14 +400,15 @@ export class Vitals {
     this.healMark.Visible = (healing || soon) && !this.shieldMark.Visible;
     (this.healMark.FindFirstChild('Words') as TextLabel).Text = healing ? 'HEALING' : `HEALING IN ${math.ceil(RECOVER_DELAY - idle)}`;
     this.healMark.BackgroundColor3 = healing ? C.good : C.good.Lerp(C.dark, 0.45);
+    if (healing && !this.wasHealing && ctx.alive) play('healStart');
+    this.wasHealing = healing;
     if (healing) this.healMark.BackgroundTransparency = ((math.sin(os.clock() * 5) + 1) / 2) * 0.3;
     else this.healMark.BackgroundTransparency = 0.1;
     this.hpText.TextColor3 = low ? color.Lerp(C.light, beat * 0.4) : C.light;
-    // Low health says so in more than colour (UI audit D13): the number thumps with a heartbeat you can hear.
+    // Low health says so in more than colour (UI audit D13): the number thumps. The heart you hear is screenfx.ts's.
     const alive = ctx.alive && hp > 0 && !this.watching;
     if (low && alive && os.clock() >= this.nextBeat) {
       this.nextBeat = os.clock() + (hp <= 0.15 ? 0.6 : 0.9);
-      play('countTick', { pitch: 0.5 });
       this.hpScale.Scale = 1.18;
     }
     this.hpScale.Scale += (1 - this.hpScale.Scale) * math.min(1, ctx.dt * 8);
@@ -421,8 +423,7 @@ export class Vitals {
       this.jetHot.Visible = hot;
       if (hot) {
         popIn(this.jetHot);
-        play('dryFire');
-        play('poof');
+        play('jetHot');
       } else play('jetReady'); // working again (AAA audit 3.8)
       this.wasHot = hot;
     }

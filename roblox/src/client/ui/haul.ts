@@ -83,11 +83,12 @@ export function showHaul(canvas: Frame, h: Haul, done?: () => void): void {
       const t = tiles[i]();
       t.LayoutOrder = i;
       popIn(t);
-      play('countTick', { pitch: 1 + (i / math.max(1, tiles.size())) * 0.8, vol: 0.5 });
+      play('tally', { pitch: 0.9 + (i / math.max(1, tiles.size())) * 0.6, vol: 0.8 });
       task.wait(gap);
     }
     if (root.Parent && order.size() > 0 && order[order.size() - 1].rarity >= 2) {
       play('reveal');
+      play('golden');
       confetti(root, 50, 3, Z + 20);
     }
   });

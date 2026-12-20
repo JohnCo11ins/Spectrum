@@ -159,6 +159,7 @@ function stirrings(): (dt: number, cam: Vector3, on: boolean) => void {
   let woodsIn = 3;
   let groanIn = 1;
   let birdsAt = -99;
+  let clawIn = 0;
   let lastPhase = '';
   return (dt, cam, on) => {
     if (!on) {
@@ -169,16 +170,20 @@ function stirrings(): (dt: number, cam: Vector3, on: boolean) => void {
     // A wave starting: long moans from all round the foot of the hill.
     if (p === 'wave' && lastPhase !== 'wave' && lastPhase !== '') {
       const turn = math.random() * math.pi * 2;
+      play('waveSiren');
       for (let k = 0; k < 4; k++) {
         const a = turn + (k / 4) * math.pi * 2 + math.random() * 0.6;
         task.delay(0.3 + k * 0.7 + math.random() * 0.5, () => play('rotterGroanFar', { at: new Vector3(math.cos(a) * 420, TOP_Y - 110, math.sin(a) * 420) }));
       }
     }
+    // A wave seen off.
+    if (p !== 'wave' && lastPhase === 'wave' && num('hordeLeft') === 0) play('waveHeld');
     lastPhase = p;
 
     woodsIn -= dt;
     groanIn -= dt;
-    if (woodsIn > 0 && groanIn > 0) return;
+    clawIn -= dt;
+    if (woodsIn > 0 && groanIn > 0 && clawIn > 0) return;
     let n = 0;
     const climbing: Vector3[] = [];
     const clawing: Vector3[] = [];
@@ -191,6 +196,11 @@ function stirrings(): (dt: number, cam: Vector3, on: boolean) => void {
       if ((doing === AT_FENCE || attacking) && d < 280) clawing.push(pos);
       else if (d < 280) near.push(pos);
     });
+    // The wire rattling where they claw at it, quicker the more there are.
+    if (clawIn <= 0) {
+      clawIn = clawing.size() > 0 ? math.clamp(1.1 - clawing.size() * 0.05, 0.28, 1.1) * (0.7 + math.random() * 0.6) : 0.4;
+      if (clawing.size() > 0) play('fenceClaw', { at: pick(clawing).add(new Vector3(0, 3, 0)) });
+    }
     if (woodsIn <= 0) {
       woodsIn = 2.2 + math.random() * 3;
       if (climbing.size() > 0) {
@@ -540,8 +550,13 @@ function floodlights(): (on: boolean) => void {
     const now = tostring(state.GetAttribute('fenceLooks') ?? '');
     if (now === looks) return;
     if (looks.size() === now.size())
-      for (let i = 0; i < math.min(now.size(), FENCE_SECTIONS); i++)
-        if (now.sub(i + 1, i + 1) === '0' && looks.sub(i + 1, i + 1) !== '0') flicker(i);
+      for (let i = 0; i < math.min(now.size(), FENCE_SECTIONS); i++) {
+        const [is, was] = [now.sub(i + 1, i + 1), looks.sub(i + 1, i + 1)];
+        if (is >= was) continue; // whole still, or mended
+        const s = fenceSection(i);
+        play(is === '0' ? 'fenceFall' : 'fenceTear', { at: new Vector3(s.x, TOP_Y + 4, s.z) });
+        if (is === '0') flicker(i);
+      }
     looks = now;
   };
 }

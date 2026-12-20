@@ -1,6 +1,7 @@
 import { RunService, SoundService, Workspace } from '@rbxts/services';
 import { VOICES } from 'shared/lines';
 import { Allowance } from 'shared/mix';
+import { VOICE_FILES } from 'shared/voicefiles';
 import { busLevel, masterLevel } from './sound';
 
 /**
@@ -8,12 +9,13 @@ import { busLevel, masterLevel } from './sound';
  * ears, and Violet and Flint, from where they stand. Each line is asked for once and kept, so it
  * plays at once from then on. Roblox limits how many new lines a game may ask for, so the usual ones
  * are fetched quietly a few at a time (warm) and a line that isn't ready in time is simply not said:
- * the words on screen always carry the news by themselves.
+ * the words on screen always carry the news by themselves. A line with a recording (shared/voicefiles.ts)
+ * plays that instead, which costs none of the allowance, and falls back to speech if it won't load.
  */
 export type VoiceName = keyof typeof VOICES;
 
 interface Line {
-  tts: AudioTextToSpeech;
+  tts: AudioTextToSpeech | AudioPlayer;
   wire: Wire;
   state: 'new' | 'loading' | 'ready' | 'failed';
   /** Tries that didn't work. */
@@ -61,12 +63,16 @@ function loudness(l: Line): number {
   return l.vol * masterLevel() * busLevel(l.voice === 'host' ? 'announcer' : 'voice');
 }
 
-function lineFor(voice: VoiceName, text: string): Line {
-  const key = `${voice} ${text}`;
-  let l = lines.get(key);
-  if (l) return l;
-  const home = setUp();
-  const v = VOICES[voice];
+/** Lines whose recording wouldn't load, spoken from then on. */
+const broken = new Set<string>();
+
+function recorded(id: number): AudioPlayer {
+  const p = new Instance('AudioPlayer');
+  p.Asset = `rbxassetid://${id}`;
+  return p;
+}
+
+function spoken(text: string, v: (typeof VOICES)[VoiceName]): AudioTextToSpeech {
   const tts = new Instance('AudioTextToSpeech');
   tts.Text = text;
   tts.VoiceId = v.id;
@@ -74,6 +80,17 @@ function lineFor(voice: VoiceName, text: string): Line {
   tts.Speed = v.speed;
   // The rest of the game is in English, so this is too.
   tts.AutoLocalize = false;
+  return tts;
+}
+
+function lineFor(voice: VoiceName, text: string): Line {
+  const key = `${voice} ${text}`;
+  let l = lines.get(key);
+  if (l) return l;
+  const home = setUp();
+  const v = VOICES[voice];
+  const file = broken.has(key) ? undefined : VOICE_FILES[key];
+  const tts = file !== undefined ? recorded(file) : spoken(text, v);
   tts.Parent = home;
   const wire = new Instance('Wire');
   wire.SourceInstance = tts;
@@ -103,7 +120,8 @@ function lineFor(voice: VoiceName, text: string): Line {
   } else l = { tts, wire, state: 'new', misses: 0, vol: 1, voice };
   lines.set(key, l);
   const line = l;
-  tts.Ended.Connect(() => hush(line));
+  if (tts.IsA('AudioPlayer')) tts.Ended.Connect(() => hush(line));
+  else tts.Ended.Connect(() => hush(line));
   return l;
 }
 
@@ -115,12 +133,35 @@ function hush(l: Line): void {
   l.spot = undefined;
 }
 
+/** A recording: wait a few seconds for it, and give the line over to speech if it never comes. */
+function loadFile(l: Line, player: AudioPlayer): boolean {
+  if (l.state === 'loading') return false;
+  l.state = 'loading';
+  const until_ = os.clock() + 5;
+  while (!player.IsReady && os.clock() < until_) task.wait(0.1);
+  if (player.IsReady) {
+    l.state = 'ready';
+    return true;
+  }
+  l.state = 'failed';
+  for (const [key, line] of lines)
+    if (line === l) {
+      broken.add(key);
+      lines.delete(key);
+      break;
+    }
+  player.Destroy();
+  return false;
+}
+
 /** Ask for a line, keeping `spare` of the allowance back. Yields; true once it can be played. */
 function load(l: Line, spare: number): boolean {
   if (l.state === 'ready') return true;
+  const player = l.tts;
+  if (player.IsA('AudioPlayer')) return loadFile(l, player);
   if (l.state === 'loading' || l.misses >= 2 || !allowance.take(os.clock(), spare)) return false;
   l.state = 'loading';
-  const [ok, got] = pcall(() => l.tts.LoadAsync());
+  const [ok, got] = pcall(() => player.LoadAsync());
   const good = ok && got === Enum.AssetFetchStatus.Success;
   l.state = good ? 'ready' : 'failed';
   if (!good) l.misses++;
@@ -164,7 +205,8 @@ export function say(voice: VoiceName, text: string, opts: SayOpts = {}): void {
     l.wire.TargetInstance = l.mouth ?? speaker;
     l.tts.Volume = loudness(l);
     l.tts.TimePosition = 0;
-    l.tts.Play();
+    if (l.tts.IsA('AudioPlayer')) l.tts.Play();
+    else l.tts.Play();
     opts.started?.(l.tts.TimeLength);
   };
   if (l.state === 'ready') return go();

@@ -8,6 +8,9 @@ import { drawIcon } from './draw';
 import { C, DISPLAY, BODY, button, calmUi, corner, make, stroke, tween } from './style';
 import { play } from '../sound';
 
+/** The light climbing the rarities: each a step up the chord. */
+const RISE = [0.75, 0.94, 1.12, 1.5, 1.9];
+
 /**
  * The feed sack unboxing (plan 11.14) as a proper event: the sack drops in on a straw pile and
  * strains as light leaks from its neck, three shakes building up, then it bursts in a flash
@@ -601,6 +604,7 @@ export function reveal(canvas: Frame, it: Item, opts: RevealOpts = {}): void {
     const rock = Enum.EasingStyle.Sine;
     for (let i = 0; i < 3 && alive; i++) {
       const k = 5 + i * 5;
+      play('sackShake', { vol: 0.7 + i * 0.25 });
       tween(sackScale, new TweenInfo(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale: big(1.04 + i * 0.05) });
       for (const [rot, t] of [[k, 0.06], [-k, 0.1], [k * 0.6, 0.08], [0, 0.08]] as const) {
         tween(sack.pivot, new TweenInfo(t, rock, Enum.EasingDirection.InOut), { Rotation: rot });
@@ -620,11 +624,12 @@ export function reveal(canvas: Frame, it: Item, opts: RevealOpts = {}): void {
       tween(sackScale, new TweenInfo(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale: big(1.06 + k * 0.04) });
       tween(sack.pivot, new TweenInfo(0.05, rock, Enum.EasingDirection.InOut, 1, true), { Rotation: k % 2 === 0 ? 4 : -4 });
       spark(6 + k * 5, 380 + k * 80);
-      play('countTick', { pitch: 1 + k * 0.25, vol: 0.8 });
+      play('tally', { pitch: RISE[k] ?? 1 });
       task.wait(0.2 + k * 0.05);
       if (!alive) return;
     }
     // Swell, quivering, then burst.
+    if (r >= 2) play('sackRise', { pitch: 1.3 });
     tween(sackScale, new TweenInfo(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale: big(1.25) });
     tween(sack.pivot, new TweenInfo(0.03, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, 5, true), { Rotation: 2.5 });
     tween(leakScale, new TweenInfo(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale: 1.4 });
@@ -634,6 +639,11 @@ export function reveal(canvas: Frame, it: Item, opts: RevealOpts = {}): void {
   });
 
   const burstOpen = () => {
+    // The rip, then a fanfare as big as what's inside: the crowd is kept for the rarest.
+    if (!opts.card) play('sackOpen');
+    play('reveal', { pitch: 0.94 + r * 0.04, vol: 0.6 + r * 0.12 });
+    if (r >= 2) play('golden');
+    if (r >= 3) play('cheer');
     const at = mouthY() * 0.5 + FLOOR * 0.5; // the middle of the swollen sack
     // Straw and sack scraps fly out.
     for (let i = 0; i < 26; i++) {

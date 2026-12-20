@@ -10,6 +10,7 @@ import { PAD_R, TOP_Y } from 'shared/mountain';
 import { C, DISPLAY, BODY, guiOf, isPhone, make, plate, screen } from '../ui/style';
 import { qualityLevel } from '../fxbudget';
 import { modeId, num, state } from './kit';
+import { Loop, play } from '../sound';
 import { FLARES_PER_WAVE } from 'shared/nightwatch';
 import { labelIn } from '../holding';
 import { touchShown } from 'shared/settings';
@@ -612,6 +613,13 @@ export function eachSpecial(fn: (id: number, pos: Vector3, kind: RotterKind, att
   for (const [id, d] of shown) if (d.kind !== 'shambler' && d.look !== 'off') fn(id, d.pos, d.kind, d.attacking);
 }
 
+/** What each kind sounds like as it drops: the big ones lower, the crow and the boss in their own voices. */
+function deathCry(at: Vector3, kind: RotterKind): void {
+  if (kind === 'crow') play('crowCry', { at, pitch: 1.2 });
+  else if (kind === 'boar') play('boarCry', { at, pitch: 0.62 });
+  else if (kind !== 'bloater') play('rotterDie', { at, tune: kind === 'brute' ? 0.7 : kind === 'runner' ? 1.25 : 1 });
+}
+
 export function startRotters(): void {
   const folder = new Instance('Folder');
   folder.Name = 'Rotters';
@@ -630,6 +638,8 @@ export function startRotters(): void {
   };
   let panel: Panel | undefined;
   let chopper: Chopper | undefined;
+  let blades: Loop | undefined;
+  let lifted = false;
   let frame = 0;
   let statClock = 0;
   let frames = 0;
@@ -699,7 +709,10 @@ export function startRotters(): void {
         dying.push({ body: d.body, kind: d.kind, pos: d.pos, yaw: d.yaw, age: 0, from: poseOf(d, newPose()) });
       } else release(id);
     }
-    if (typeIs(at, 'Vector3')) burst(folder, at, kind);
+    if (typeIs(at, 'Vector3')) {
+      burst(folder, at, kind);
+      deathCry(at, kind);
+    }
   });
 
   const parts: BasePart[] = [];
@@ -808,6 +821,16 @@ export function startRotters(): void {
     if (place) {
       chopper = chopper ?? newChopper(folder);
       const [pos, facing] = place;
+      // Heard from across the valley, easing down once it sits on the pad and working hard as it lifts.
+      if (!blades) blades = new Loop('chopperFly', chopper.parts[0], 1.5);
+      const serverNow = Workspace.GetServerTimeNow();
+      const lifting = typeIs(lift, 'number') && serverNow >= lift;
+      const down = typeIs(land, 'number') && serverNow >= land && !lifting;
+      blades.set(down ? 0.6 : 1, dt, down ? 0.88 : lifting ? 1.06 : 1);
+      if (lifting && !lifted) {
+        lifted = true;
+        if (serverNow - (lift as number) < 2) play('chopperLift', { at: chopper.parts[0] });
+      }
       const base = CFrame.lookAt(pos, pos.add(facing));
       const spin = now * 26;
       const out: CFrame[] = [];
@@ -830,6 +853,9 @@ export function startRotters(): void {
         });
       }
     } else if (chopper) {
+      blades?.destroy();
+      blades = undefined;
+      lifted = false;
       chopper.model.Destroy();
       chopper = undefined;
       chopperFade = 0;

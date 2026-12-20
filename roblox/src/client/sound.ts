@@ -43,6 +43,12 @@ export interface Cue {
   with?: string[];
   /** Seconds a slice takes to fade at its end (default 0.15). */
   tail?: number;
+  /** Looped: the steady part of the recording to go round, in seconds, leaving out its start and end. */
+  loop?: [number, number];
+  /** Seconds it waits when sounded with another cue: a pump after the blast. */
+  after?: number;
+  /** What's added when it's heard from a long way off: the low roll that outlasts a bang. */
+  far?: string;
 }
 
 const C = <T extends Record<string, Cue>>(t: T) => t;
@@ -50,59 +56,75 @@ const C = <T extends Record<string, Cue>>(t: T) => t;
 /** The catalogue. Where each cue is sounded: client/sfx.ts lists the events. */
 export const CUES = C({
   // ------------------------------------------------------------------ weapons: firing
-  fireEgg: { ids: [9114659666], vol: 0.9, pitch: [0.95, 1.08], range: 260, with: ['fireEggJuice'] },
+  fireEgg: { ids: [9114659666], vol: 0.9, pitch: [0.95, 1.08], range: 260, with: ['fireEggJuice', 'fireLow'] },
   fireEggJuice: { ids: [9120629110, 9120629100, 9120629317], vol: 0.6, pitch: [0.9, 1.1], range: 160 },
-  fireCorn: { ids: [9113051158, 9113050965, 9113050770, 9113051164], vol: 0.55, pitch: [1.15, 1.35], range: 220, voices: 6 },
-  fireThresher: { ids: [9116341553, 9116347612], vol: 0.6, pitch: [1.05, 1.2], range: 260, voices: 6, gap: 0.02 },
+  fireLow: { ids: [9116973593, 9116973350], vol: 0.4, pitch: [0.7, 0.78], range: 200, voices: 6 },
+  fireCorn: { ids: [9113051158, 9113050965, 9113050770, 9113051164], vol: 0.5, pitch: [1.15, 1.35], range: 220, voices: 6, with: ['cornPop'] },
+  cornPop: { ids: [9117845294], vol: 0.4, pitch: [1, 1.25], range: 110, slice: [2.2, 3, 0.3], tail: 0.08, voices: 5 },
+  fireThresher: { ids: [9116922863], vol: 0.7, pitch: [0.97, 1.03], range: 260, slice: [0.1, 3, 0.22], tail: 0.1, voices: 6, gap: 0.05 },
+  burstThresher: { ids: [9116922863], vol: 0.75, pitch: [0.97, 1.03], range: 300, loop: [0.1, 3.3], voices: 5 },
+  tailThresher: { ids: [9116922863], vol: 0.75, range: 300, slice: [3.45, 3.45, 1.5], tail: 0.5, voices: 4 },
   spinThresher: { ids: [9117882503], vol: 0.5, range: 120 },
-  fireRail: { ids: [9116236630, 9116235979, 9116233551], vol: 0.85, pitch: [0.95, 1.05], range: 320 },
-  fireTurnip: { ids: [9120006280, 9120007971, 9120009750], vol: 0.8, pitch: [0.95, 1.1], range: 260 },
-  lockOn: { ids: [9117060347], vol: 0.45, pitch: [1.2, 1.2], bus: 'ui' },
-  // A Turnip Seeker chasing you: a soft, low rocket whoosh rather than a beep.
-  seekerWarn: { ids: [9120006280, 9120007971, 9120009750], vol: 0.22, pitch: [0.7, 0.78], bus: 'ui', gap: 0.6 },
-  fireLob: { ids: [9114659666], vol: 0.85, pitch: [0.78, 0.86], range: 240 },
+  fireRail: { ids: [9116236630, 9116235979, 9116233551], vol: 0.8, pitch: [0.95, 1.05], range: 320, with: ['railCrack'], far: 'farRoll' },
+  railCrack: { ids: [9118174272, 9118173988, 9118174539, 9118173992], vol: 0.6, pitch: [1.02, 1.1], range: 360 },
+  fireTurnip: { ids: [9120006280, 9120007971, 9120009750], vol: 0.7, pitch: [0.95, 1.1], range: 260, with: ['turnipFlare'] },
+  turnipFlare: { ids: [9118592471, 9118592473, 9118591402, 9118593858], vol: 0.6, pitch: [0.98, 1.1], range: 240, voices: 3 },
+  lockOn: { ids: [9125388626], vol: 0.5, pitch: [1, 1], bus: 'ui' },
+  // A Turnip Seeker chasing you: something buzzing past, rather than a beep.
+  seekerWarn: { ids: [9125692112], vol: 0.5, pitch: [0.95, 1.05], bus: 'ui', gap: 0.6 },
+  fireLob: { ids: [9116973611, 9116973607, 9116973348], vol: 0.9, pitch: [0.95, 1.05], range: 260 },
   bounceLob: { ids: [9118729926, 9118730532, 9118730507], vol: 0.6, pitch: [0.55, 0.7], range: 120 },
-  fireThump: { ids: [9125698534], vol: 1, pitch: [0.92, 1.02], range: 360 },
-  fireChili: { ids: [9116225257], vol: 0.6, pitch: [1.1, 1.25], range: 240, with: ['fireChiliSizzle'] },
+  fireThump: { ids: [9125698534], vol: 1, pitch: [0.92, 1.02], range: 400, with: ['fireLow'], far: 'farRoll' },
+  farRoll: { ids: [9113551598, 9113551596], vol: 0.7, pitch: [0.9, 1.1], range: 700, voices: 3, gap: 0.12 },
+  fireChili: { ids: [9126218650, 9126220986, 9126220069, 9126221347], vol: 0.65, pitch: [1.05, 1.2], range: 240, with: ['fireChiliSizzle'] },
   fireChiliSizzle: { ids: [9119165650, 9119166424], vol: 0.45, pitch: [1, 1.15], range: 140 },
   firePip: { ids: [9119135796, 9119135785, 9119134978], vol: 0.7, pitch: [1.05, 1.2], range: 220 },
   fireZap: { ids: [9114277757, 9114277402, 9114277338], vol: 0.75, pitch: [0.95, 1.1], range: 200, with: ['fireZapBuzz'] },
-  fireZapBuzz: { ids: [9113414621], vol: 0.4, pitch: [1.1, 1.3], range: 100, slice: [0, 1.5, 0.6] },
+  fireZapBuzz: { ids: [9112881890, 9112882161], vol: 0.45, pitch: [1.1, 1.3], range: 100, slice: [0, 34, 0.5] },
   firePatch: { ids: [9120562421, 9120563732], vol: 0.45, pitch: [0.95, 1.1], range: 120, gap: 0.12 },
-  fireHay: { ids: [9112913564, 9112913483], vol: 0.9, pitch: [0.95, 1.05], range: 280 },
+  fireHay: { ids: [9112910013, 9112909615], vol: 0.95, pitch: [0.95, 1.05], range: 300, with: ['pumpHay'] },
+  pumpHay: { ids: [9112913564, 9112913483], vol: 0.35, pitch: [0.98, 1.06], range: 60, after: 0.28 },
   dryFire: { ids: [9117048600, 9117048602], vol: 0.5, pitch: [1.1, 1.2], bus: 'ui', gap: 0.25 },
   swap: { ids: [9114702107], vol: 0.45, pitch: [1, 1.15], bus: 'ui', gap: 0.08 },
   // Reloading in three steps, pitched for each weapon by client/reloadsounds.ts (AAA audit 6.10).
   reloadOut: { ids: [9113104176], vol: 0.5, bus: 'ui' },
   reloadIn: { ids: [9114702107], vol: 0.55, bus: 'ui' },
   reloadReady: { ids: [9117396156], vol: 0.5, bus: 'ui' },
+  reloadOutHeavy: { ids: [9116357383], vol: 0.5, bus: 'ui' },
+  reloadInHeavy: { ids: [9116973840], vol: 0.55, bus: 'ui' },
+  reloadReadyHeavy: { ids: [9116357355, 9116357621], vol: 0.5, bus: 'ui' },
+  reloadOutLight: { ids: [9117396164], vol: 0.45, bus: 'ui' },
+  reloadInLight: { ids: [9117396464], vol: 0.5, bus: 'ui' },
   /** What goes in: shells, kernels, water, hay, bees. */
   loadShell: { ids: [9113959343, 9113959332, 9113959071], vol: 0.35, bus: 'ui' },
   loadGrain: { ids: [9118598279, 9118598469, 9118598729], vol: 0.35, bus: 'ui' },
   loadSoft: { ids: [9118686853, 9118688024, 9118686201], vol: 0.5, bus: 'ui' },
-  loadHeavy: { ids: [9118729926, 9118730532], vol: 0.4, bus: 'ui' },
+  loadHeavy: { ids: [9116973855, 9116974047], vol: 0.4, bus: 'ui', slice: [0.8, 0.8, 0.4] },
   loadWater: { ids: [9125703162, 9125702803], vol: 0.4, bus: 'ui' },
-  loadBuzz: { ids: [9113414621], vol: 0.3, bus: 'ui', slice: [0, 1.5, 0.5] },
+  loadBuzz: { ids: [9112881890], vol: 0.35, bus: 'ui', slice: [0, 34, 0.5] },
+  scopeIn: { ids: [9114004212], vol: 0.3, pitch: [1.3, 1.35], bus: 'ui', gap: 0.15 },
   // The last quarter of a magazine: a small click over each shot, rising to the last (6.11).
   lastRound: { ids: [9117048600, 9117048602], vol: 0.3, bus: 'ui', gap: 0.05 },
   // Pings (AAA audit 7.16): two low knocks for danger, one clear note for a place, a light chime
   // for something to take, and a soft double for "on my way". Placed the way they lie.
-  pingDanger: { ids: [9117060347], vol: 0.6, pitch: [0.78, 0.78], range: 100 },
-  pingGo: { ids: [9117060347], vol: 0.5, pitch: [1.5, 1.5], range: 100 },
-  pingItem: { ids: [15675043410], vol: 0.5, pitch: [1.6, 1.6], range: 100 },
-  pingAnswer: { ids: [15675055424], vol: 0.45, pitch: [1.15, 1.15], bus: 'ui' },
+  pingDanger: { ids: [9125673461], vol: 0.6, pitch: [0.75, 0.75], range: 100 },
+  pingGo: { ids: [9116729819], vol: 0.5, pitch: [1, 1], range: 100 },
+  pingItem: { ids: [9116731065], vol: 0.45, pitch: [1.35, 1.35], range: 100 },
+  pingAnswer: { ids: [9116730531], vol: 0.45, pitch: [1.2, 1.2], bus: 'ui' },
   // A turnip closing in: the beeps come faster as it nears (6.18).
-  chaseBeep: { ids: [9117060347], vol: 0.4, bus: 'ui', gap: 0.05 },
+  chaseBeep: { ids: [9125388951], vol: 0.45, bus: 'ui', gap: 0.05 },
 
   // ------------------------------------------------------------------ weapons: in flight and landing
-  flight: { ids: [9125742262], vol: 0.3, range: 70, voices: 8 },
+  flight: { ids: [9120610374], vol: 0.22, range: 70, voices: 8, loop: [1, 34] },
+  flightRocket: { ids: [9119414091], vol: 0.55, range: 130, voices: 4, loop: [1, 34] },
+  flightLob: { ids: [9117034156], vol: 0.35, range: 90, voices: 6, loop: [0.72, 1.18] },
   splatEgg: { ids: [9120572784, 9120572970, 9120572959], vol: 0.85, pitch: [0.9, 1.1], range: 260, voices: 6, with: ['crackEgg', 'boomSmall'] },
   crackEgg: { ids: [9113959343, 9113959332, 9113959071], vol: 0.6, pitch: [0.95, 1.1], range: 120, voices: 6 },
   boomSmall: { ids: [9119236749, 9119236757], vol: 0.6, pitch: [0.9, 1.1], range: 320, voices: 6 },
-  boomTurnip: { ids: [9119236749, 9119236757], vol: 0.85, pitch: [0.85, 0.95], range: 360, with: ['dirtBurst'] },
+  boomTurnip: { ids: [9119236749, 9119236757], vol: 0.85, pitch: [0.85, 0.95], range: 360, with: ['dirtBurst'], far: 'farRoll' },
   dirtBurst: { ids: [9114086744], vol: 0.6, pitch: [0.95, 1.1], range: 220 },
-  boomPumpkin: { ids: [9114363540, 9114363528], vol: 0.85, pitch: [0.95, 1.05], range: 380, with: ['splatEgg'] },
-  boomBig: { ids: [9117876706, 9117876774, 9117876319], vol: 1, pitch: [0.92, 1.02], range: 600, with: ['dirtBurst'] },
+  boomPumpkin: { ids: [9114363540, 9114363528], vol: 0.85, pitch: [0.95, 1.05], range: 380, with: ['splatEgg'], far: 'farRoll' },
+  boomBig: { ids: [9117876706, 9117876774, 9117876319], vol: 1, pitch: [0.92, 1.02], range: 600, with: ['dirtBurst'], far: 'farRoll' },
   impact: { ids: [9118598279, 9118598469, 9118598729, 9118598470], vol: 0.45, pitch: [0.95, 1.2], range: 90, voices: 8, gap: 0.02 },
   impactWater: { ids: [9125703162, 9125702803, 9125702439], vol: 0.45, pitch: [1.1, 1.3], range: 90, voices: 6 },
 
@@ -111,41 +133,44 @@ export const CUES = C({
   // The three kinds of hit (AAA audit 2.3): a tick, a thud and a crackle. Head hits ring a small bell
   // over the top; a shielded animal gives a dull bonk; an assist is a softer knockout sting.
   hitHeavy: { ids: [15675059323], vol: 0.45, pitch: [0.7, 0.74], bus: 'ui', gap: 0.05, with: ['hitThud'] },
-  hitThud: { ids: [9120728815, 9120729007], vol: 0.45, pitch: [1.15, 1.3], bus: 'ui', gap: 0.05 },
+  hitThud: { ids: [9113568487, 9113568548], vol: 0.45, pitch: [1.05, 1.2], bus: 'ui', gap: 0.05 },
   hitEnergy: { ids: [15675059323], vol: 0.4, pitch: [1.3, 1.36], bus: 'ui', gap: 0.05, with: ['hitCrackle'] },
-  hitCrackle: { ids: [9113414621], vol: 0.35, pitch: [1.9, 2.1], bus: 'ui', slice: [0, 1.5, 0.4], gap: 0.08 },
-  hitHead: { ids: [9125934750], vol: 0.6, pitch: [2.3, 2.4], bus: 'ui', slice: [0, 0, 1.1], gap: 0.08 },
-  hitShield: { ids: [9118729926, 9118730532], vol: 0.4, pitch: [0.8, 0.88], bus: 'ui', gap: 0.12 },
-  assist: { ids: [15675043410], vol: 0.3, pitch: [1.25, 1.25], bus: 'ui', gap: 0.2 },
-  bonkSwing: { ids: [9120006280, 9120007971], vol: 0.3, pitch: [1.6, 1.8], bus: 'ui', gap: 0.2 },
-  bonkHit: { ids: [9118729926, 9118730532], vol: 0.7, pitch: [1, 1.15], range: 120 },
+  hitCrackle: { ids: [9116279560, 9116279339, 9116275293], vol: 0.3, pitch: [1.2, 1.4], bus: 'ui', slice: [0, 0, 0.35], gap: 0.08 },
+  hitHead: { ids: [9119834423, 9119834424], vol: 0.55, pitch: [1, 1.04], bus: 'ui', gap: 0.08 },
+  hitShield: { ids: [9119072660, 9119072674], vol: 0.45, pitch: [0.95, 1.05], bus: 'ui', gap: 0.12 },
+  assist: { ids: [9117838330, 9117838603], vol: 0.35, pitch: [0.85, 0.9], bus: 'ui', gap: 0.2 },
+  bonkSwing: { ids: [9120972321, 9120972444, 9120972323], vol: 0.45, pitch: [0.95, 1.1], bus: 'ui', gap: 0.2 },
+  bonkHit: { ids: [9113570289, 9113573524, 9113568686, 9113570007], vol: 0.85, pitch: [0.95, 1.08], range: 120 },
   // Flung by a blast: a rising whistle under the cry.
   koLaunch: { ids: [9120690417, 9120693293], vol: 0.3, pitch: [1.25, 1.45], range: 160, slice: [0, 0, 1.2] },
-  koConfirm: { ids: [15675043410], vol: 0.6, bus: 'ui' },
+  koConfirm: { ids: [9117838379, 9117838750, 9117839042], vol: 0.7, pitch: [0.97, 1.03], bus: 'ui', with: ['koDing'] },
+  koDing: { ids: [9126073026], vol: 0.5, pitch: [1, 1], bus: 'ui' },
   // A shot going past your ear (AAA audit 11.19).
-  whiz: { ids: [9120006280, 9120007971], vol: 0.75, pitch: [2, 2.35], range: 60, voices: 3, gap: 0.22, slice: [0, 0, 0.5] },
+  whiz: { ids: [9118168585, 9118168273, 9118168320, 9118168291, 9113634444, 9113634361], vol: 0.75, pitch: [0.95, 1.1], range: 60, voices: 3, gap: 0.22 },
   // Your own heart, nearly out of health (11.11): a low, soft pair of thuds.
-  heart: { ids: [9120728815], vol: 0.5, pitch: [0.5, 0.5], bus: 'ui', gap: 0.1 },
+  heart: { ids: [9119882039, 9119880580], vol: 0.6, pitch: [0.85, 0.85], bus: 'ui', gap: 0.1 },
   // Under an enemy's ability: a low knock you learn to look up for (11.10).
-  foeAbility: { ids: [9120728815, 9120729007], vol: 0.8, pitch: [0.52, 0.56], range: 230, voices: 3, gap: 0.1 },
+  foeAbility: { ids: [9120032667, 9120032905], vol: 0.75, pitch: [0.95, 1.02], range: 230, voices: 3, gap: 0.1, slice: [0, 0, 1.6], tail: 0.6 },
   // The animals' voices, one short note at a time (client/herovoice.ts strings them together).
-  voiceChicken: { ids: [9112824481, 9112824496], vol: 0.7, range: 110, bus: 'voice', slice: [1, 30, 0.3], voices: 6, gap: 0.04 },
+  voiceChicken: { ids: [9112824481, 9112824496], vol: 0.5, range: 110, bus: 'voice', slice: [1, 30, 0.3], voices: 6, gap: 0.04 },
   voicePig: { ids: [9117351896, 9117357588, 9117344600], vol: 0.65, range: 110, bus: 'voice', slice: [0, 0, 0.5], tail: 0.1, voices: 5, gap: 0.04 },
   voiceCow: { ids: [9113630137, 9113629819], vol: 0.7, range: 120, bus: 'voice', slice: [0, 0, 1.3], tail: 0.3, voices: 4, gap: 0.04 },
   hurt: { ids: [9113487341, 9113487470], vol: 0.6, pitch: [0.95, 1.1], bus: 'ui', gap: 0.12 },
+  heal: { ids: [9116395089, 9116395179], vol: 0.6, pitch: [0.97, 1.06], bus: 'ui', gap: 1.1 },
+  healStart: { ids: [9116394756], vol: 0.5, pitch: [1, 1], bus: 'ui', gap: 2 },
   hurtChicken: { ids: [9112824481, 9112824496], vol: 0.6, pitch: [1.25, 1.4], range: 120, slice: [1, 30, 0.45], gap: 0.5 },
   hurtPig: { ids: [9117351896, 9117357588, 9117344600], vol: 0.6, pitch: [1, 1.15], range: 120, gap: 0.5 },
   hurtCow: { ids: [9113630137, 9113629819], vol: 0.6, pitch: [1, 1.1], range: 120, gap: 0.5 },
   // Knocked out (John, Dec 2026): a rooster's crow, a pig's squeal and a big moo, never a person's "oof".
-  koChicken: { ids: [118653062220935], vol: 1, pitch: [1, 1.08], range: 240, with: ['poof'] },
+  koChicken: { ids: [118653062220935], vol: 0.65, pitch: [1, 1.08], range: 240, with: ['poof'] },
   koPig: { ids: [9117369876, 9117370072, 9117370040], vol: 1, pitch: [1, 1.08], range: 240, with: ['poof'] },
   koCow: { ids: [9113628951, 9113626094, 9113626093], vol: 1.1, pitch: [0.95, 1.02], range: 280, slice: [0, 0, 2.6], with: ['bell'] },
   // Violet: a soft thud under her own words (client/herovoice.ts), never an animal's cry.
   hurtViolet: { ids: [9113487341, 9113487470], vol: 0.6, pitch: [1.05, 1.2], range: 120, gap: 0.5 },
-  koViolet: { ids: [9120728815, 9120729007], vol: 0.9, pitch: [1, 1.1], range: 240, with: ['poof'] },
+  koViolet: { ids: [9113573524, 9113568687], vol: 0.9, pitch: [1, 1.1], range: 240, with: ['poof'] },
   // Flint: the same, lower.
   hurtFlint: { ids: [9113487341, 9113487470], vol: 0.55, pitch: [0.8, 0.9], range: 120, gap: 0.5 },
-  koFlint: { ids: [9120728815, 9120729007], vol: 0.9, pitch: [0.8, 0.88], range: 240, with: ['poof'] },
+  koFlint: { ids: [9113573524, 9113568687], vol: 0.9, pitch: [0.8, 0.88], range: 240, with: ['poof'] },
   // Picked in the lobby: a short, calm take, never the hurt one. Violet and Flint gear up, and then speak.
   pickChicken: { ids: [9112824481, 9112824496], vol: 0.5, pitch: [1, 1.08], bus: 'ui', slice: [1, 30, 0.9], gap: 0.2 },
   pickPig: { ids: [9117351896, 9117357588, 9117344600], vol: 0.45, pitch: [0.8, 0.86], bus: 'ui', gap: 0.2 },
@@ -154,12 +179,16 @@ export const CUES = C({
   pickFlint: { ids: [9117396156], vol: 0.55, pitch: [0.84, 0.9], bus: 'ui', gap: 0.2 },
   bell: { ids: [9125934750], vol: 0.6, pitch: [1, 1.05], range: 200 },
   poof: { ids: [9117841338, 9117841516], vol: 0.6, pitch: [0.9, 1.1], range: 160 },
-  knockback: { ids: [9120728815, 9120729007], vol: 0.5, pitch: [0.9, 1.05], bus: 'ui', gap: 0.2 },
+  knockback: { ids: [9120629728], vol: 0.5, pitch: [0.85, 0.95], bus: 'ui', gap: 0.2 },
 
   // ------------------------------------------------------------------ movement
   stepSoft: { ids: [9118686853, 9118688024, 9118686201, 9118687051, 9118687058], vol: 0.22, pitch: [1.3, 1.6], range: 45, voices: 6, gap: 0.05 },
   stepHoof: { ids: [9113125100], vol: 0.3, pitch: [0.95, 1.15], range: 55, voices: 6, gap: 0.05, slice: [0, 1.6, 0.22] },
-  stepSnow: { ids: [9125965053], vol: 0.2, pitch: [1.3, 1.5], range: 45, voices: 6, gap: 0.05 },
+  // Kenney's footsteps (CC0, uploaded Dec 20 2026): a boot or hoof on grass and earth, boards and stone.
+  stepGrass: { ids: [119730810852311, 111372507214150, 121813596376904, 123042932911772, 85983585446155], vol: 0.3, pitch: [0.9, 1.1], range: 50, voices: 6, gap: 0.05 },
+  stepWood: { ids: [111942687360576, 102803323018443, 131145139892175, 125474652345570, 77578258093341], vol: 0.22, pitch: [0.9, 1.1], range: 55, voices: 6, gap: 0.05 },
+  stepStone: { ids: [101633979153080, 70979861237659, 76443996414014, 94915381798840, 76099149162657], vol: 0.22, pitch: [0.9, 1.1], range: 55, voices: 6, gap: 0.05 },
+  stepSnow: { ids: [105804367537524, 119406879343985, 87242497807446, 103221818884783], vol: 0.26, pitch: [0.95, 1.1], range: 45, voices: 6, gap: 0.05 },
   stepWater: { ids: [9125703162, 9125702803, 9125702439, 9125703168], vol: 0.25, pitch: [1.2, 1.4], range: 50, voices: 6, gap: 0.05 },
   land: { ids: [9113480915, 9113470020], vol: 0.55, pitch: [0.95, 1.1], range: 90, gap: 0.15 },
   landWater: { ids: [9120585252], vol: 0.6, pitch: [1, 1.15], range: 120, slice: [0, 0, 1.8] },
@@ -168,17 +197,18 @@ export const CUES = C({
   slideWater: { ids: [9120610116], vol: 0.45, range: 80 },
   speedWind: { ids: [9125742262], vol: 0.5, bus: 'sfx' },
   // Finer movement (AAA audit phase 3): leaping out of a slide, a landing timed into one, a pull-up.
-  slideLeap: { ids: [9120006280, 9120007971], vol: 0.35, pitch: [1.3, 1.45], range: 90, gap: 0.2 },
-  slideLanding: { ids: [9120006280, 9120007971], vol: 0.4, pitch: [0.85, 0.95], range: 90, gap: 0.2, with: ['slideChime'] },
-  slideChime: { ids: [9125934750], vol: 0.22, pitch: [1.9, 1.95], bus: 'ui', slice: [0, 0, 0.8], gap: 0.2 },
+  slideLeap: { ids: [9120972724, 9120972689, 9120972668], vol: 0.5, pitch: [0.95, 1.1], range: 90, gap: 0.2 },
+  slideLanding: { ids: [9119058150], vol: 0.4, pitch: [1.1, 1.2], range: 90, gap: 0.2, with: ['slideChime'] },
+  slideChime: { ids: [9126072223], vol: 0.22, pitch: [1.2, 1.24], bus: 'ui', gap: 0.2 },
   climb: { ids: [9113470014, 9113470020], vol: 0.4, pitch: [1, 1.15], range: 70, gap: 0.2 },
   jetFull: { ids: [9114702107], vol: 0.22, pitch: [1.5, 1.5], bus: 'ui', gap: 0.5 },
   jetReady: { ids: [9117396156], vol: 0.5, pitch: [1.3, 1.3], bus: 'ui', gap: 0.5, with: ['slideChime'] },
   // The farm run: each hoop, and the finish.
-  hoop: { ids: [9125934750], vol: 0.35, pitch: [1.5, 1.5], bus: 'ui', slice: [0, 0, 1], gap: 0.1 },
-  jetIgnite: { ids: [9120006280, 9120007971, 9120009750], vol: 0.55, pitch: [1.1, 1.25], range: 140, gap: 0.2 },
-  jetRoar: { ids: [9119414091], vol: 0.6, range: 160 },
-  jetFire: { ids: [9112906396], vol: 0.5, range: 110 },
+  hoop: { ids: [9126073064], vol: 0.45, pitch: [1, 1], bus: 'ui', gap: 0.1 },
+  jetIgnite: { ids: [9118593261, 9118593266], vol: 0.55, pitch: [1.05, 1.2], range: 140, gap: 0.2, slice: [0, 0, 0.9], tail: 0.5 },
+  jetRoar: { ids: [9125772510], vol: 0.6, range: 160, loop: [11.5, 20.5] },
+  jetFire: { ids: [9120192302], vol: 0.35, range: 110, loop: [1, 9] },
+  jetHot: { ids: [9125579324], vol: 0.6, pitch: [1.05, 1.1], bus: 'ui', gap: 0.5, with: ['dryFire'] },
   spawn: { ids: [9116394545, 9116394876], vol: 0.55, pitch: [0.95, 1.05], range: 120 },
 
   // ------------------------------------------------------------------ pickups and props
@@ -197,48 +227,54 @@ export const CUES = C({
 
   // ------------------------------------------------------------------ objectives and round flow
   eggTaken: { ids: [15675085146], vol: 0.6, bus: 'ui' },
-  capture: { ids: [9114898840, 9114898444], vol: 0.7, bus: 'ui', with: ['cheer'] },
+  capture: { ids: [1841324084], vol: 0.75, pitch: [1, 1], bus: 'ui', with: ['cheer'] },
   cheer: { ids: [9112766176], vol: 0.35, bus: 'ui', slice: [2, 20, 3.5] },
-  hillMoves: { ids: [9119627875], vol: 0.45, bus: 'ui', with: ['sweep'] },
+  hillMoves: { ids: [9114821239], vol: 0.55, pitch: [1, 1], bus: 'ui', with: ['sweep'] },
   sweep: { ids: [15675046931], vol: 0.5, bus: 'ui' },
-  finalCircle: { ids: [9114630316], vol: 0.7, bus: 'ui' },
+  finalCircle: { ids: [9125544480, 9125544471], vol: 0.8, pitch: [1, 1], bus: 'ui' },
   golden: { ids: [9126073318, 9126073001], vol: 0.55, bus: 'ui' },
   banner: { ids: [15675043410], vol: 0.45, bus: 'ui', gap: 0.5 },
-  streak: { ids: [9116384485, 9116385087], vol: 0.55, bus: 'ui' },
+  streak: { ids: [9116384485, 9116385087], vol: 0.55, pitch: [1, 1], bus: 'ui' },
+  streakBig: { ids: [9113966184], vol: 0.5, pitch: [1, 1], bus: 'ui', slice: [0, 0, 2.4], tail: 1 },
   fireworkRise: { ids: [9120690417, 9120693293], vol: 0.45, pitch: [0.9, 1.1], range: 1500, voices: 6 },
   fireworkPop: { ids: [9117982449, 9117982785, 9117982781], vol: 0.8, pitch: [0.95, 1.1], range: 1500, voices: 6 },
   confettiBoom: { ids: [9117982450], vol: 0.9, bus: 'ui', with: ['cheer'] },
-  countTick: { ids: [9117060347, 9117060349], vol: 0.5, bus: 'ui' },
+  countTick: { ids: [9119981671, 9119981673], vol: 0.6, pitch: [1, 1], bus: 'ui' },
+  tally: { ids: [9119834424], vol: 0.35, pitch: [1, 1], bus: 'ui', gap: 0.03 },
   go: { ids: [9118113825], vol: 0.6, bus: 'ui', with: ['sweep'] },
   clockTick: { ids: [15675032796], vol: 0.4, pitch: [1.25, 1.25], bus: 'ui' },
   // Music (launch phase 7, item 138): a short country flourish as a match starts. Roblox's
   // licensed music library (APMOfficial on the Creator Store), like the tracks in client/music.ts.
   matchSting: { ids: [9045132691], vol: 0.6, bus: 'alert' },
   // The magazine running low (UX audit M7).
-  lowAmmo: { ids: [9117060347], vol: 0.3, pitch: [1.45, 1.45], bus: 'ui', gap: 0.6 },
+  lowAmmo: { ids: [9126041608], vol: 0.35, pitch: [1, 1], bus: 'ui', gap: 0.6 },
   // The jetpack nearly empty while thrusting (item 142): a quick high beep.
-  fuelLow: { ids: [9117060347], vol: 0.35, pitch: [1.7, 1.7], bus: 'ui', gap: 0.45 },
-  // The last eight beats of the lobby song, cheers and all; for a loss its quiet opening, slower and
-  // lower (AAA audit 11.14).
+  fuelLow: { ids: [9125673878], vol: 0.35, pitch: [1.2, 1.2], bus: 'ui', gap: 0.45 },
+  // The last eight beats of the lobby song, cheers and all; for a loss a short sting of its own.
   win: { ids: [LOBBY_SONG], vol: 0.85, pitch: [1, 1], bus: 'ui', slice: [100.14, 100.14, 5.2], tail: 0.1, with: ['cheer'] },
-  lose: { ids: [LOBBY_SONG], vol: 0.6, pitch: [0.84, 0.84], bus: 'ui', slice: [0, 0, 5.14], tail: 1.8 },
+  lose: { ids: [9040342373], vol: 0.6, pitch: [1, 1], bus: 'ui', slice: [0, 0, 6.5], tail: 1.2 },
   // Nobody won: one plain toll of the farm bell.
   draw: { ids: [9125934750], vol: 0.6, pitch: [0.9, 0.9], bus: 'ui' },
   planeHum: { ids: [9116930239], vol: 0.6, range: 900 },
-  twister: { ids: [9113732197], vol: 0.9, range: 700 },
+  twister: { ids: [9118748093], vol: 0.75, range: 700, loop: [1, 34] },
+  twisterHowl: { ids: [9120697823], vol: 0.5, range: 600, loop: [0.5, 5.5] },
 
   // ------------------------------------------------------------------ interface
   hover: { ids: [10066931761, 10066936758, 10066942189], vol: 0.25, bus: 'ui', gap: 0.05 },
   click: { ids: [10066968815], vol: 0.45, pitch: [1, 1], bus: 'ui', gap: 0.05 },
-  // Going back is the same click, lower and softer; a button that can't be pressed knocks twice (11.18).
-  back: { ids: [10066968815], vol: 0.4, pitch: [0.74, 0.74], bus: 'ui', gap: 0.05 },
-  cant: { ids: [10066968815], vol: 0.4, pitch: [0.5, 0.5], bus: 'ui', gap: 0.05 },
+  // Going back is a swipe; a button that can't be pressed gives a soft "no" (11.18).
+  back: { ids: [10128766965], vol: 0.45, pitch: [1, 1], bus: 'ui', gap: 0.05 },
+  cant: { ids: [15675075163], vol: 0.4, pitch: [0.9, 0.9], bus: 'ui', gap: 0.12 },
+  noteGood: { ids: [17208361335], vol: 0.35, pitch: [1, 1], bus: 'ui', gap: 0.3 },
+  noteBad: { ids: [17208372272], vol: 0.35, pitch: [1, 1], bus: 'ui', gap: 0.3 },
   equip: { ids: [10066947742], vol: 0.5, bus: 'ui' },
   levelUp: { ids: [9116422213], vol: 0.7, bus: 'ui', with: ['golden'] },
   challenge: { ids: [9125492333, 9125492341], vol: 0.6, bus: 'ui', slice: [0, 0, 2.5] },
   xp: { ids: [15675055424], vol: 0.4, bus: 'ui', gap: 0.08 },
-  sackOpen: { ids: [9113260462], vol: 0.6, bus: 'ui' },
-  reveal: { ids: [9116384485], vol: 0.7, bus: 'ui', with: ['golden'] },
+  sackOpen: { ids: [9117203325, 9117203567], vol: 0.65, pitch: [1, 1.08], bus: 'ui' },
+  sackShake: { ids: [9117203321], vol: 0.4, pitch: [1.1, 1.3], bus: 'ui', slice: [0.3, 0.8, 0.3], tail: 0.1 },
+  sackRise: { ids: [9125644310], vol: 0.45, pitch: [1, 1], bus: 'ui' },
+  reveal: { ids: [9116384485], vol: 0.7, bus: 'ui' },
 
   // ------------------------------------------------------------------ the world
   thunder: { ids: [9120016037, 9120018172, 9120021540], vol: 0.9, bus: 'amb', pitch: [0.9, 1.05] },
@@ -247,56 +283,74 @@ export const CUES = C({
   goat: { ids: [9113443288, 9113442867, 9113442509], vol: 0.5, pitch: [0.95, 1.1], range: 120, bus: 'amb', voices: 3 },
   duck: { ids: [9126164777, 9126164779], vol: 0.45, pitch: [1, 1.15], range: 110, bus: 'amb', voices: 3 },
   hens: { ids: [9112824481, 9112824496], vol: 0.45, range: 110, bus: 'amb', slice: [0, 30, 4] },
+  owl: { ids: [9117181543, 9117181035, 9117181321, 9117181539], vol: 0.45, pitch: [0.96, 1.04], range: 260, bus: 'amb', voices: 1, gap: 8 },
   // ------------------------------------------------------------------ the heroes' abilities
-  // Built from recordings already in the game.
-  flapDash: { ids: [9113444620, 9125386815, 9125386730], vol: 0.9, pitch: [1.1, 1.25], range: 160, with: ['slideLeap'] },
-  mudRush: { ids: [9125703162], vol: 0.9, pitch: [0.8, 0.9], range: 160, with: ['slideLeap'] },
-  barnDoor: { ids: [9120728815, 9120729007], vol: 1, pitch: [0.7, 0.78], range: 180, with: ['creak'] },
-  barnDoorHit: { ids: [9118729926, 9118730532], vol: 0.5, pitch: [0.6, 0.7], range: 120, gap: 0.08 },
-  barnDoorBreak: { ids: [9120728815, 9120729007], vol: 1.1, pitch: [0.9, 1], range: 220, with: ['barnDoorHit'] },
-  vanish: { ids: [9117841338, 9117841516], vol: 0.9, pitch: [0.62, 0.7], range: 170, with: ['slideLeap'] },
-  vanishEnd: { ids: [9117841338, 9117841516], vol: 0.45, pitch: [1.25, 1.35], range: 100 },
-  quickDraw: { ids: [9113104176], vol: 0.9, pitch: [1.35, 1.45], range: 110 },
-  heroLock: { ids: [15675043410], vol: 0.6, pitch: [0.8, 0.8], bus: 'ui', with: ['barnDoorHit'] },
-  abilityReady: { ids: [15675043410], vol: 0.3, pitch: [1.5, 1.5], bus: 'ui' },
+  // Each starts with a sound of its own, and where it lasts, sounds while it does and as it ends.
+  flapDash: { ids: [9120781361, 9120781614], vol: 0.65, pitch: [1.15, 1.3], range: 160, slice: [0, 0, 0.8], tail: 0.3, with: ['slideLeap'] },
+  mudRush: { ids: [9114519753, 9114520165], vol: 0.6, pitch: [0.85, 0.95], range: 160, with: ['slideLanding'] },
+  mudStep: { ids: [9119990100, 9120086770], vol: 0.5, pitch: [0.8, 1.05], range: 110, voices: 3, gap: 0.15 },
+  barnDoor: { ids: [9113377798], vol: 0.7, pitch: [0.95, 1.05], range: 180, with: ['creak'] },
+  barnDoorHit: { ids: [9119603528, 9120917978], vol: 0.6, pitch: [0.7, 0.85], range: 120, gap: 0.08 },
+  barnDoorBreak: { ids: [9113377798], vol: 1.1, pitch: [1.1, 1.2], range: 220, with: ['breakWood'] },
+  vanish: { ids: [9125647922], vol: 0.8, pitch: [0.85, 0.92], range: 170, with: ['poof'] },
+  vanishOn: { ids: [9117725698], vol: 0.18, pitch: [0.6, 0.6], bus: 'sfx', loop: [1, 34] },
+  vanishEnd: { ids: [9125647873], vol: 0.5, pitch: [1.25, 1.35], range: 100 },
+  quickDraw: { ids: [9114701864], vol: 0.9, pitch: [1.05, 1.15], range: 110, with: ['reloadReady'] },
+  quickDrawEnd: { ids: [9119742466], vol: 0.35, pitch: [1, 1], bus: 'ui' },
+  heroLock: { ids: [9126072694], vol: 0.5, pitch: [0.8, 0.8], bus: 'ui', with: ['barnDoorHit'] },
+  abilityReady: { ids: [9126072431], vol: 0.35, pitch: [1.2, 1.2], bus: 'ui' },
+  emoteCloth: { ids: [9113824230, 9113823418, 9113823745], vol: 0.3, pitch: [0.95, 1.15], range: 50, voices: 3, gap: 0.2 },
+  emoteClap: { ids: [9114771792, 9114772106, 9114771714], vol: 0.4, pitch: [0.97, 1.05], range: 70, voices: 3, gap: 0.2 },
   // Ambience beds (looped, 2D, cross-faded by time of day, weather and season).
   ambDay: { ids: [9112777716], vol: 0.5, bus: 'amb' },
   ambBirds: { ids: [9116969466], vol: 0.35, bus: 'amb' },
   ambNight: { ids: [9112764546], vol: 0.45, bus: 'amb' },
-  ambWind: { ids: [9114057104], vol: 0.35, bus: 'amb' },
+  ambWind: { ids: [9116258071], vol: 0.35, bus: 'amb', loop: [1, 20] },
   ambWinter: { ids: [9113286782], vol: 0.45, bus: 'amb' },
   ambRain: { ids: [9112853422], vol: 0.6, bus: 'amb' },
   ambCreek: { ids: [9119646409], vol: 0.5, bus: 'amb', range: 110 },
   // ------------------------------------------------------------------ Last Chopper Out's hill (plan phase 4)
-  // The Rotters are rotten pigs, so their groans are the pigs' own grunts slowed right down.
-  rotterGroan: { ids: [9117351896, 9117357588, 9117344600], vol: 0.8, pitch: [0.46, 0.6], range: 280, voices: 6, gap: 0.12 },
+  // The Rotters are rotten pigs: throaty creature groans, with the pigs' own grunts, slowed, under them.
+  rotterGroan: { ids: [9113989593], vol: 0.75, pitch: [0.85, 1.05], range: 280, voices: 6, gap: 0.12, slice: [0.2, 13, 1.5], tail: 0.4, with: ['rotterGrunt'] },
+  rotterGrunt: { ids: [9117351896, 9117357588, 9117344600], vol: 0.35, pitch: [0.46, 0.6], range: 200, voices: 4 },
   // A long, far moan from down the slope as a wave starts climbing.
-  rotterGroanFar: { ids: [9117369876, 9117370072, 9117370040], vol: 0.55, pitch: [0.38, 0.48], range: 600, voices: 3, gap: 0.6 },
+  rotterGroanFar: { ids: [9113987655, 9113987787, 9113987788], vol: 0.6, pitch: [0.7, 0.85], range: 600, voices: 3, gap: 0.6 },
+  rotterDie: { ids: [9125475729, 9125475724, 9125476000], vol: 0.55, pitch: [0.8, 1.1], range: 200, voices: 4, gap: 0.09, slice: [0, 0, 1.3], tail: 0.3 },
+  rotterBite: { ids: [9125467298, 9125466464, 9125466770, 9125467220, 9125466705, 9125467228], vol: 0.7, pitch: [0.9, 1.1], bus: 'ui', voices: 3, gap: 0.12, with: ['hurt'] },
+  fenceClaw: { ids: [9125434858, 9125434836, 9125434606, 9125434829], vol: 0.55, pitch: [0.9, 1.1], range: 260, voices: 4, gap: 0.12 },
+  fenceTear: { ids: [9113755181, 9113755449], vol: 0.9, pitch: [0.85, 0.95], range: 360, voices: 2, gap: 0.2 },
+  fenceFall: { ids: [9116546593, 9116546594, 9116546968], vol: 1, pitch: [0.92, 1], range: 500, voices: 2, gap: 0.3 },
+  waveSiren: { ids: [9113073742], vol: 0.35, pitch: [1, 1], bus: 'sfx', slice: [1, 1, 7], tail: 3 },
+  waveHeld: { ids: [1841324058], vol: 0.6, pitch: [1, 1], bus: 'ui' },
+  bossArrives: { ids: [1841714843], vol: 0.5, pitch: [1, 1], bus: 'ui' },
+  chopperFly: { ids: [9113417082], vol: 0.9, range: 1300, loop: [2, 17] },
+  chopperLift: { ids: [9113417759, 9113417552], vol: 0.8, pitch: [1, 1], range: 900 },
   // Something heavy pushing through the trees: twigs snapping, needles shaking, a trunk creaking.
   twigSnap: { ids: [9120801590, 9125993215, 9126242477], vol: 0.35, pitch: [1.5, 1.8], range: 260, voices: 3, gap: 0.4 },
   leafRustle: { ids: [9113470014], vol: 0.7, pitch: [0.55, 0.75], range: 240, voices: 4, gap: 0.2 },
   forestCreak: { ids: [9120839010, 9120839174], vol: 0.5, pitch: [0.5, 0.65], range: 220, bus: 'amb', voices: 2, gap: 1 },
   wingsFar: { ids: [9113444620, 9125386815, 9125386730], vol: 0.75, pitch: [0.85, 1], range: 340, voices: 2, gap: 1 },
   // Flares: the strike as it leaves your hand, and the hiss while it burns (a loop).
-  flareThrow: { ids: [9120006280, 9120007971, 9120009750], vol: 0.55, pitch: [1.6, 1.8], range: 140, gap: 0.3 },
-  flareBurn: { ids: [9119165650, 9119166424], vol: 0.4, range: 110 },
+  flareThrow: { ids: [9114157134], vol: 0.6, pitch: [1.05, 1.2], range: 140, gap: 0.3 },
+  flareBurn: { ids: [9112780743], vol: 0.45, range: 110, loop: [1, 60] },
   // A floodlight shorting out as the fence near it falls.
-  floodFlicker: { ids: [9113414621], vol: 0.7, pitch: [0.7, 0.85], range: 320, slice: [0, 1.5, 0.9] },
+  floodFlicker: { ids: [9114237693, 9114237705, 9116279358], vol: 0.6, pitch: [0.9, 1.05], range: 320 },
   floodPop: { ids: [9114619221, 9114619050], vol: 0.6, pitch: [0.65, 0.75], range: 320, slice: [0, 0.4, 0.5] },
   // Each special's own cry (zombie plan 5.12), so you hear it through the crowd, and their moves.
-  runnerCry: { ids: [9112824481, 9112824496], vol: 0.6, pitch: [0.7, 0.8], range: 220, slice: [1, 30, 0.4], voices: 3, gap: 0.6 },
-  bruteCry: { ids: [9113628951, 9113626094, 9113626093], vol: 0.9, pitch: [0.5, 0.58], range: 360, slice: [0, 0, 1.8], voices: 2, gap: 1.5 },
+  runnerCry: { ids: [9125474505, 9125475148, 9125474229, 9125474511], vol: 0.6, pitch: [0.85, 1], range: 220, voices: 3, gap: 0.6 },
+  bruteCry: { ids: [9114628818, 9114628620, 9114630281, 9114628321], vol: 0.9, pitch: [0.75, 0.88], range: 360, voices: 2, gap: 1.5 },
   climberCry: { ids: [9120839010, 9120839174], vol: 0.6, pitch: [0.75, 0.9], range: 200, voices: 2, gap: 1, with: ['leafRustle'] },
-  crowCry: { ids: [9126164777, 9126164779], vol: 0.7, pitch: [0.62, 0.72], range: 300, voices: 3, gap: 0.5 },
-  bloaterCry: { ids: [9120572784, 9120572970, 9120572959], vol: 0.45, pitch: [0.35, 0.45], range: 200, voices: 2, gap: 1 },
-  honk: { ids: [9126164777, 9126164779], vol: 1.3, pitch: [0.5, 0.56], range: 420, voices: 2, gap: 0.4 },
-  spitterCry: { ids: [9112824481, 9112824496], vol: 0.55, pitch: [0.62, 0.7], range: 240, bus: 'sfx', slice: [0, 30, 0.8], voices: 2, gap: 1 },
-  boarCry: { ids: [9117369876, 9117370072, 9117370040], vol: 1.3, pitch: [0.3, 0.36], range: 700, voices: 2, gap: 1.5 },
-  spitLaunch: { ids: [9120572784, 9120572970, 9120572959], vol: 0.6, pitch: [1.3, 1.5], range: 260, voices: 3, gap: 0.2 },
-  spitSplat: { ids: [9120572784, 9120572970, 9120572959], vol: 0.8, pitch: [0.7, 0.8], range: 200, voices: 4 },
+  crowCry: { ids: [9118066001, 9118066003, 9118067220, 9118066302], vol: 0.65, pitch: [0.85, 0.98], range: 300, voices: 3, gap: 0.5 },
+  bloaterCry: { ids: [9125476000], vol: 0.6, pitch: [0.55, 0.65], range: 200, voices: 2, gap: 1 },
+  honk: { ids: [9114821071], vol: 1.1, pitch: [0.82, 0.9], range: 420, voices: 2, gap: 0.4 },
+  spitterCry: { ids: [9125476001], vol: 0.65, pitch: [0.95, 1.1], range: 240, voices: 2, gap: 1 },
+  boarCry: { ids: [9113980319], vol: 0.9, pitch: [0.75, 0.85], range: 700, voices: 2, gap: 1.5, with: ['boarGrowl'] },
+  boarGrowl: { ids: [9116291909], vol: 1, pitch: [0.5, 0.6], range: 500, voices: 2 },
+  spitLaunch: { ids: [9119990100], vol: 0.65, pitch: [0.9, 1.05], range: 260, voices: 3, gap: 0.2 },
+  spitSplat: { ids: [9114519753, 9113519332], vol: 0.7, pitch: [0.95, 1.1], range: 200, voices: 4, slice: [0, 0, 0.7] },
   gasPop: { ids: [9119236749, 9119236757], vol: 0.8, pitch: [0.5, 0.6], range: 360, voices: 3, with: ['bloaterCry'] },
   // The rescue pilot's radio: a crackle either side of each line.
-  radioStatic: { ids: [9113414621], vol: 0.22, pitch: [1.7, 1.95], bus: 'voice', slice: [0, 1.5, 0.28], gap: 0.1 },
+  radioStatic: { ids: [9118027586, 9117059596], vol: 0.25, pitch: [0.97, 1.05], bus: 'voice', slice: [0, 0, 0.32], gap: 0.1 },
 });
 
 export type CueName = keyof typeof CUES;
@@ -308,36 +362,72 @@ export type CueName = keyof typeof CUES;
  * volume sets the mix (measured in Studio from each take's loudest moment).
  */
 const GAIN: Record<number, number> = {
-  10066931761: 5.13, 10066936758: 6, 10066942189: 6, 10066947742: 3.7, 10066968815: 6, 15675032796: 4.55,
-  15675043410: 0.67, 15675046931: 1.4, 15675055424: 0.7, 15675059323: 0.7, 15675085146: 1.1, 9112764546: 6,
-  9112766176: 2.67, 9112777716: 6, 9112824481: 6, 9112824496: 6, 9112853422: 2.9, 9112906396: 2.82,
-  9112913483: 1.53, 9112913564: 1.33, 9113050770: 0.75, 9113050965: 0.56, 9113051158: 0.56, 9113051164: 0.56,
-  9113102913: 3.92, 9113104176: 0.41, 9113125100: 5.56, 9113260462: 0.9, 9113286782: 6, 9113414621: 2.22,
-  9113442509: 3.57, 9113442867: 4.26, 9113443288: 2.86, 9113444620: 5.56, 9113470014: 0.32, 9113470020: 0.35,
-  9113470802: 0.48, 9113480915: 0.78, 9113487341: 0.89, 9113487470: 1.17, 9113626093: 1.01, 9113626094: 1.4,
-  9113629819: 2.38, 9113630137: 2.6, 9113732197: 4.65, 9113959071: 3.17, 9113959332: 1.9, 9113959343: 1.61,
-  9114057104: 6, 9114086744: 0.38, 9114277338: 1.45, 9114277402: 1.19, 9114277757: 2.35, 9114363528: 0.88,
-  9114363540: 0.88, 9114590297: 1.05, 9114591515: 0.3, 9114619050: 4.65, 9114619221: 6, 9114630316: 1.3,
-  9114659666: 0.54, 9114702107: 0.55, 9114898328: 2.44, 9114898444: 2.6, 9114898840: 2.47, 9116225257: 1.44,
-  9116233551: 0.63, 9116235979: 0.95, 9116236630: 0.69, 9116341553: 5.13, 9116347612: 0.39, 9116384485: 0.41,
-  9116385087: 0.77, 9116394545: 6, 9116394876: 5.56, 9116422213: 1.0, 9116930239: 1.69, 9116969466: 6,
-  9117048600: 1.04, 9117048602: 1.09, 9117060347: 3.23, 9117060349: 3.23, 9117235033: 1.19, 9117344600: 0.88,
-  9117351896: 1.47, 9117357588: 2.25, 9117369876: 1.36, 9117370218: 4.55, 9117370251: 6, 9117396156: 1.71,
-  9117841338: 1.16, 9117841516: 1.18, 9117876319: 0.5, 9117876706: 0.55, 9117876774: 0.46, 9117882503: 2.94,
-  9117982449: 0.42, 9117982450: 0.37, 9117982781: 0.6, 9117982785: 0.44, 9118113825: 0.92, 9118598279: 0.8,
-  9118598469: 0.7, 9118598470: 1.09, 9118598729: 0.61, 9118686201: 6, 9118686853: 6, 9118687051: 6,
-  9118687058: 6, 9118688024: 6, 9118729926: 0.57, 9118730507: 2.13, 9118730532: 0.91, 9119065374: 1.23,
-  9119066036: 1.0, 9119066291: 1.01, 9119066777: 1.34, 9119134978: 0.45, 9119135785: 0.46, 9119135796: 0.47,
-  9119165650: 0.73, 9119166424: 0.97, 9119197913: 6, 9119198150: 3.12, 9119236749: 1.75, 9119236757: 2.35,
-  9119414091: 2.15, 9119627875: 5.13, 9119646409: 2.99, 9120006280: 0.73, 9120007971: 0.62, 9120009750: 0.81,
-  9120016037: 0.89, 9120018172: 2.02, 9120021540: 0.82, 9120562421: 1.05, 9120563732: 0.85, 9120572784: 2.5,
-  9120572959: 1.87, 9120572970: 1.63, 9120585252: 1.07, 9120610116: 1.23, 9120629100: 0.89, 9120629110: 0.89,
-  9120629317: 1.16, 9120690417: 4.26, 9120693293: 2.5, 9120704978: 2.86, 9120709477: 1.29, 9120728815: 0.54,
-  9120729007: 0.78, 9120801590: 0.44, 9120839010: 6, 9120839174: 6, 9125380604: 6, 9125380617: 6,
-  9125386730: 4.35, 9125386815: 4.76, 9125492333: 0.98, 9125492341: 0.99, 9125698534: 0.73, 9125702439: 2.04,
-  9125702803: 4.0, 9125703162: 4.76, 9125703168: 6, 9125742262: 2.82, 9125883965: 2.27, 9125934750: 1.79,
-  9125965053: 1.25, 9125993215: 0.88, 9126073001: 2.82, 9126073318: 2.2, 9126164777: 1.03, 9126164779: 0.99,
-  9126242477: 0.63,
+  1841324058: 0.41, 1841324084: 0.48, 1841714843: 0.39, 9040342373: 0.48, 9045132691: 1, 9112764546: 6, 9112766176: 2.67,
+  9112777716: 6, 9112780743: 6.88, 9112824481: 6, 9112824496: 6, 9112853422: 2.9, 9112881890: 4.23, 9112882161: 4.78,
+  9112909615: 1.43, 9112910013: 1.27, 9112913483: 1.53, 9112913564: 1.33, 9113050770: 0.75, 9113050965: 0.56, 9113051158: 0.56,
+  9113051164: 0.56, 9113073742: 0.78, 9113102913: 3.92, 9113104176: 0.41, 9113125100: 5.56, 9113286782: 6, 9113377798: 1.32,
+  9113417082: 1.14, 9113417552: 0.75, 9113417759: 0.93, 9113442509: 3.57, 9113442867: 4.26, 9113443288: 2.86, 9113444620: 5.56,
+  9113470014: 0.32, 9113470020: 0.35, 9113470802: 0.48, 9113480915: 0.78, 9113487341: 0.89, 9113487470: 1.17, 9113519332: 0.75,
+  9113551596: 3.93, 9113551598: 2.86, 9113568487: 0.88, 9113568548: 0.85, 9113568686: 0.61, 9113568687: 0.63, 9113570007: 0.71,
+  9113570289: 0.92, 9113573524: 0.57, 9113626093: 1.01, 9113626094: 1.4, 9113628951: 1, 9113629819: 2.38, 9113630137: 2.6,
+  9113634361: 1.2, 9113634444: 0.52, 9113755181: 0.51, 9113755449: 0.47, 9113823418: 2.86, 9113823745: 8, 9113824230: 5.12,
+  9113959071: 3.17, 9113959332: 1.9, 9113959343: 1.61, 9113966184: 1.46, 9113980319: 2.08, 9113987655: 0.88, 9113987787: 0.89,
+  9113987788: 0.91, 9113989593: 0.69, 9114004212: 0.96, 9114086744: 0.38, 9114157134: 1.49, 9114237693: 1.49, 9114237705: 3.93,
+  9114277338: 1.45, 9114277402: 1.19, 9114277757: 2.35, 9114363528: 0.88, 9114363540: 0.88, 9114519753: 1.16, 9114520165: 1.29,
+  9114590297: 1.05, 9114591515: 0.3, 9114619050: 4.65, 9114619221: 6, 9114628321: 1.1, 9114628620: 0.83, 9114628818: 1.12,
+  9114630281: 0.94, 9114659666: 0.54, 9114701864: 0.84, 9114702107: 0.55, 9114771714: 1.71, 9114771792: 1.13, 9114772106: 1.09,
+  9114821071: 1.96, 9114821239: 1.77, 9116233551: 0.63, 9116235979: 0.95, 9116236630: 0.69, 9116258071: 14, 9116275293: 1.41,
+  9116279339: 2.53, 9116279358: 0.77, 9116279560: 1.03, 9116291909: 0.43, 9116357355: 0.8, 9116357383: 1.8, 9116357621: 0.73,
+  9116384485: 0.41, 9116385087: 0.77, 9116394545: 6, 9116394756: 8, 9116394876: 5.56, 9116395089: 8, 9116395179: 8,
+  9116422213: 1, 9116546593: 0.74, 9116546594: 0.65, 9116546968: 0.63, 9116729819: 1.15, 9116730531: 0.93, 9116731065: 0.77,
+  9116922863: 3.33, 9116930239: 1.69, 9116969466: 6, 9116973348: 0.75, 9116973350: 0.67, 9116973593: 0.66, 9116973607: 0.77,
+  9116973611: 0.82, 9116973840: 1.2, 9116973855: 0.91, 9116974047: 0.83, 9117034156: 0.83, 9117048600: 1.04, 9117048602: 1.09,
+  9117059596: 1.85, 9117181035: 2.04, 9117181321: 4.58, 9117181539: 4.68, 9117181543: 4.4, 9117203321: 3.73, 9117203325: 2.02,
+  9117203567: 1.38, 9117235033: 1.19, 9117344600: 0.88, 9117351896: 1.47, 9117357588: 2.25, 9117369876: 1.36, 9117370040: 1,
+  9117370072: 1, 9117396156: 1.71, 9117396164: 2.56, 9117396464: 1.45, 9117725698: 3.1, 9117838330: 2.62, 9117838379: 2.42,
+  9117838603: 2.47, 9117838750: 2.42, 9117839042: 2.65, 9117841338: 1.16, 9117841516: 1.18, 9117845294: 1.95, 9117876319: 0.5,
+  9117876706: 0.55, 9117876774: 0.46, 9117882503: 2.94, 9117982449: 0.42, 9117982450: 0.37, 9117982781: 0.6, 9117982785: 0.44,
+  9118027586: 2.02, 9118066001: 2.34, 9118066003: 1.98, 9118066302: 1.76, 9118067220: 2.16, 9118113825: 0.92, 9118168273: 1.14,
+  9118168291: 0.96, 9118168320: 0.55, 9118168585: 0.9, 9118173988: 0.85, 9118173992: 0.86, 9118174272: 0.87, 9118174539: 0.86,
+  9118591402: 0.59, 9118592471: 0.68, 9118592473: 0.85, 9118593261: 0.93, 9118593266: 1.38, 9118593858: 0.68, 9118598279: 0.8,
+  9118598469: 0.7, 9118598470: 1.09, 9118598729: 0.61, 9118686201: 6, 9118686853: 6, 9118687051: 6, 9118687058: 6,
+  9118688024: 6, 9118729926: 0.57, 9118730507: 2.13, 9118730532: 0.91, 9118748093: 3.1, 9119058150: 0.83, 9119065374: 1.23,
+  9119066036: 1, 9119066291: 1.01, 9119066777: 1.34, 9119072660: 0.32, 9119072674: 0.45, 9119134978: 0.45, 9119135785: 0.46,
+  9119135796: 0.47, 9119165650: 0.73, 9119166424: 0.97, 9119236749: 1.75, 9119236757: 2.35, 9119414091: 2.32, 9119603528: 1.71,
+  9119646409: 2.99, 9119742466: 4.23, 9119834423: 2.72, 9119834424: 2.62, 9119880580: 1.32, 9119882039: 1.29, 9119981671: 1.29,
+  9119981673: 1.28, 9119990100: 2.78, 9120006280: 0.73, 9120007971: 0.62, 9120009750: 0.81, 9120016037: 0.89, 9120018172: 2.02,
+  9120021540: 0.82, 9120032667: 0.38, 9120032905: 0.44, 9120086770: 2.37, 9120192302: 12.22, 9120562421: 1.05, 9120563732: 0.85,
+  9120572784: 2.5, 9120572959: 1.87, 9120572970: 1.63, 9120585252: 1.07, 9120610116: 1.23, 9120610374: 1.16, 9120629100: 0.89,
+  9120629110: 0.89, 9120629317: 1.16, 9120629728: 0.71, 9120690417: 4.26, 9120693293: 2.5, 9120697823: 0.89, 9120781361: 0.87,
+  9120781614: 0.86, 9120801590: 0.44, 9120839010: 6, 9120839174: 6, 9120917978: 1.58, 9120972321: 2.06, 9120972323: 4.15,
+  9120972444: 4.78, 9120972668: 7.1, 9120972689: 7.33, 9120972724: 7.33, 9125380604: 6, 9125380617: 6, 9125386730: 4.35,
+  9125386815: 4.76, 9125388626: 3.61, 9125388951: 3.06, 9125434606: 0.62, 9125434829: 7.33, 9125434836: 1.42, 9125434858: 2.5,
+  9125466464: 0.63, 9125466705: 0.54, 9125466770: 0.63, 9125467220: 0.56, 9125467228: 0.47, 9125467298: 0.58, 9125474229: 0.77,
+  9125474505: 1.79, 9125474511: 1.55, 9125475148: 0.96, 9125475724: 5.5, 9125475729: 5.37, 9125476000: 6.11, 9125476001: 4.68,
+  9125492333: 0.98, 9125492341: 0.99, 9125544471: 2.14, 9125544480: 2.14, 9125579324: 4.23, 9125644310: 1.38, 9125647873: 1.35,
+  9125647922: 1.21, 9125673461: 1.29, 9125673878: 1.35, 9125692112: 2.2, 9125698534: 0.73, 9125702439: 2.04, 9125702803: 4,
+  101633979153080: 1.2, 70979861237659: 1.2, 76443996414014: 1.2, 94915381798840: 1.2, 76099149162657: 1.2, 119730810852311: 1.16, 111372507214150: 1.16, 121813596376904: 1.16, 123042932911772: 1.16, 85983585446155: 1.16, 105804367537524: 0.76, 119406879343985: 0.76, 87242497807446: 0.76, 103221818884783: 0.76, 111942687360576: 0.67, 102803323018443: 0.67, 131145139892175: 0.67, 125474652345570: 0.67, 77578258093341: 0.67,
+  9125703162: 4.76, 9125703168: 6, 9125742262: 2.82, 9125772510: 1.08, 9125883965: 2.27, 9125934750: 1.79, 9125965053: 1.25,
+  9125993215: 0.88, 9126041608: 1, 9126072223: 1.05, 9126072431: 1.03, 9126072694: 0.99, 9126073001: 2.82, 9126073026: 3.06,
+  9126073064: 3.01, 9126073318: 2.2, 9126164777: 1.03, 9126164779: 0.99, 9126218650: 2.32, 9126220069: 2.27, 9126220986: 2.78,
+  9126221347: 2.44, 9126242477: 0.63, 10066931761: 5.13, 10066936758: 6, 10066942189: 6, 10066947742: 3.7, 10066968815: 6,
+  10128766965: 7.1, 15675032796: 4.55, 15675043410: 0.67, 15675046931: 1.4, 15675055424: 0.7, 15675059323: 0.7, 15675075163: 2.82,
+  15675085146: 1.1, 17208361335: 0.64, 17208372272: 0.77, 118653062220935: 1,
+};
+
+/** Seconds of near silence at the start of a recording, skipped so it sounds at once (measured the same way). */
+const LEAD: Record<number, number> = {
+  9040342373: 0.06, 9113073742: 1.06, 9113377798: 0.11, 9113417552: 0.31, 9113417759: 0.41, 9113551596: 1.06, 9113551598: 0.21,
+  9113634444: 0.21, 9113755181: 0.31, 9113755449: 0.86, 9113823418: 0.26, 9113823745: 0.11, 9113824230: 0.21, 9113980319: 0.11,
+  9113987655: 0.91, 9113987787: 0.56, 9113987788: 0.61, 9114004212: 0.21, 9114157134: 0.06, 9114237693: 0.31, 9114237705: 0.66,
+  9114628321: 0.06, 9114821071: 0.16, 9114821239: 0.91, 9116275293: 0.06, 9116279358: 0.16, 9116291909: 0.06, 9116357355: 0.06,
+  9116357383: 0.06, 9116546593: 0.16, 9116546594: 0.16, 9116546968: 0.16, 9117181035: 0.41, 9117181321: 0.31, 9117181539: 0.66,
+  9117181543: 1.01, 9117203321: 0.31, 9117203325: 0.16, 9117203567: 0.21, 9117396164: 0.81, 9117396464: 0.51, 9117845294: 0.41,
+  9118027586: 0.16, 9118066302: 0.11, 9118591402: 0.31, 9118592471: 0.36, 9118592473: 0.41, 9118593261: 0.31, 9118593266: 0.26,
+  9118593858: 0.31, 9119058150: 0.31, 9119990100: 0.56, 9120032667: 0.26, 9120032905: 0.46, 9120086770: 0.06, 9120629728: 0.16,
+  9120781361: 0.41, 9120781614: 0.56, 9120972668: 0.11, 9120972689: 0.26, 9120972724: 0.06, 9125476000: 0.26, 9125476001: 0.26,
+  9125544471: 0.86, 9125544480: 1.26, 9125579324: 0.21, 9125644310: 0.16, 9125647873: 0.26, 9125647922: 0.16, 9125692112: 1.36,
+  9126072223: 0.11, 9126072431: 0.26, 9126072694: 0.26, 9126073026: 0.06, 9126073064: 0.06,
 };
 
 
@@ -694,6 +784,11 @@ export const CAPTIONS: Partial<Record<string, string>> = {
   boomPumpkin: 'Explosion',
   hurt: 'You were hit',
   rotterGroanFar: 'Rotters moaning down the hill',
+  rotterBite: 'A Rotter bit you',
+  fenceTear: 'Fence giving way',
+  fenceFall: 'Fence down',
+  waveSiren: 'Siren: a wave is coming',
+  chopperLift: 'Chopper lifting off',
   floodFlicker: 'Floodlight failing',
   wingsFar: 'Birds scattering from the trees',
   honk: 'Honker calling the horde',
@@ -707,8 +802,8 @@ export const captionHook: { fn?: (text: string, at?: Vector3) => void } = {};
 /** What the sound ring marks (AAA audit 10.15): other people's feet, shots and jetpacks. */
 export type HeardKind = 'steps' | 'shot' | 'jet';
 const HEARD: Partial<Record<string, HeardKind>> = {
-  stepSoft: 'steps', stepHoof: 'steps', stepSnow: 'steps', stepWater: 'steps', jetIgnite: 'jet', jetRoar: 'jet',
-  fireEgg: 'shot', fireCorn: 'shot', fireThresher: 'shot', fireRail: 'shot', fireTurnip: 'shot', fireLob: 'shot', fireThump: 'shot',
+  stepSoft: 'steps', stepHoof: 'steps', stepSnow: 'steps', stepWater: 'steps', stepGrass: 'steps', stepWood: 'steps', stepStone: 'steps', jetIgnite: 'jet', jetRoar: 'jet',
+  fireEgg: 'shot', fireCorn: 'shot', fireThresher: 'shot', burstThresher: 'shot', fireRail: 'shot', fireTurnip: 'shot', fireLob: 'shot', fireThump: 'shot',
   fireChili: 'shot', firePip: 'shot', fireZap: 'shot', firePatch: 'shot', fireHay: 'shot',
 };
 /** Set by ui/soundring.ts: told of each one that really sounded from here, and how near it was (1 beside you, 0 at the edge of hearing). */
@@ -776,9 +871,12 @@ export function play(name: CueName, opts: PlayOpts = {}): Sound | undefined {
   if (opts.at === undefined) s.Parent = s.SoundGroup;
   else if (typeIs(opts.at, 'Vector3')) s.Parent = pin(opts.at, life);
   else s.Parent = opts.at;
+  // Some recordings open with a breath of silence: skip it, so the sound lands with what made it.
+  const lead = LEAD[cue.ids[lastTake.get(name) ?? 0]] ?? 0;
+  if (!slice && lead > 0) s.TimePosition = lead;
   if (slice) {
     const tail = cue.tail ?? 0.15;
-    s.TimePosition = slice[0] + math.random() * (slice[1] - slice[0]);
+    s.TimePosition = slice[0] + math.random() * (slice[1] - slice[0]) + (slice[0] === 0 && slice[1] === 0 ? lead : 0);
     task.delay(math.max(0, slice[2] / s.PlaybackSpeed - tail), () => {
       if (s.Parent) TweenService.Create(s, new TweenInfo(tail), { Volume: 0 }).Play();
     });
@@ -792,10 +890,69 @@ export function play(name: CueName, opts: PlayOpts = {}): Sound | undefined {
     if (i >= 0) list.remove(i);
   };
   s.Ended.Connect(gone);
+  // One stopped early (a shot landing, a burst ending) gives its voice back too.
+  s.Destroying.Connect(gone);
   // A slice ends by fading, not by reaching the recording's end, so it gives its voice back here.
   if (slice) task.delay(life, gone);
   Debris.AddItem(s, slice ? life : 12);
-  for (const other of cue.with ?? []) play(other as CueName, { ...opts, pitch: undefined });
+  for (const other of cue.with ?? []) {
+    const wait = (CUES as Record<string, Cue>)[other].after;
+    if (wait === undefined) play(other as CueName, { ...opts, pitch: undefined });
+    else task.delay(wait, () => play(other as CueName, { ...opts, pitch: undefined }));
+  }
+  if (cue.far !== undefined && d > range * FAR_FROM) play(cue.far as CueName, { ...opts, pitch: undefined, vol: (opts.vol ?? 1) * math.min(1, (d / range - FAR_FROM) * 3) });
+  return s;
+}
+
+/** The share of its range past which a bang's far roll comes in. */
+const FAR_FROM = 0.25;
+
+/** Set a sound going round the steady part of its recording. */
+function goRound(s: Sound, cue: Cue): void {
+  s.Looped = true;
+  if (!cue.loop) return;
+  const [from, to] = cue.loop;
+  s.PlaybackRegionsEnabled = true;
+  s.LoopRegion = new NumberRange(from, to);
+  s.TimePosition = from + math.random() * (to - from) * 0.6;
+}
+
+/**
+ * A gun that fires too fast to sound shot by shot: one burst that runs for as long as the shots keep
+ * coming, then rings off. Call it at each shot; `hold` is how long to wait for the next one.
+ */
+const bursts = new Map<unknown, { s?: Sound; until: number }>();
+export function sustain(who: unknown, name: CueName, off: CueName, hold: number, opts: PlayOpts): void {
+  const going = bursts.get(who);
+  const now = os.clock();
+  if (going) {
+    going.until = now + hold;
+    // Taken by the voice limit, or out of earshot till now: pick it up again.
+    if (!going.s || !going.s.Parent) going.s = startBurst(name, opts);
+    return;
+  }
+  const b: { s?: Sound; until: number } = { s: startBurst(name, opts), until: now + hold };
+  bursts.set(who, b);
+  task.spawn(() => {
+    while (os.clock() < b.until) task.wait(math.max(0.02, b.until - os.clock()));
+    bursts.delete(who);
+    const s = b.s;
+    if (!s || !s.Parent) return;
+    play(off, opts);
+    TweenService.Create(s, new TweenInfo(0.07), { Volume: 0 }).Play();
+    task.delay(0.1, () => s.Destroy());
+  });
+}
+function startBurst(name: CueName, opts: PlayOpts): Sound | undefined {
+  const s = play(name, opts);
+  if (s) goRound(s, CUES[name]);
+  return s;
+}
+
+/** A looping sound carried by something in flight. */
+export function carry(name: CueName, on: BasePart, pitch?: number): Sound | undefined {
+  const s = play(name, { at: on, pitch });
+  if (s) goRound(s, CUES[name]);
   return s;
 }
 
@@ -820,10 +977,10 @@ export class Loop {
   ) {
     const cue: Cue = CUES[name];
     this.sound = soundFor(name, cue, 1, 1);
-    this.sound.Looped = true;
     this.sound.Volume = 0;
     // A random start so two of the same loop never play in step.
     this.sound.TimePosition = math.random() * 10;
+    goRound(this.sound, cue);
     this.sound.Parent = parent ?? this.sound.SoundGroup;
     this.base = this.sound.GetAttribute('Gain') as number;
     this.heard = HEARD[name];

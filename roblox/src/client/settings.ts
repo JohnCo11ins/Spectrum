@@ -468,7 +468,7 @@ export function startSettings(): void {
   let hintAt = 0;
   const say = (text: string, color: Color3) => {
     // A short "no" when something can't be done (UI audit A35).
-    if (color === C.warn || color === C.bad) play('dryFire');
+    if (color === C.warn || color === C.bad) play('cant');
     hint.Text = text;
     hint.TextColor3 = color;
     const at = ++hintAt;

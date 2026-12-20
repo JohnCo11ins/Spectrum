@@ -451,6 +451,9 @@ export class HordeMode implements HordeTargets {
           if (!f || !hum || hum.Health <= 0) continue;
           hum.Health = math.max(0, hum.Health - e.damage);
           inCombat(f);
+          // So the bitten player hears it.
+          const bitten = Players.GetPlayerByUserId(e.target);
+          if (bitten) this.act.FireClient(bitten, 'bite', e.by);
           // For the respawn card's "why" (UX audit K14).
           if (hum.Health <= 0) f.SetAttribute('FellHow', 'rotters');
         } else if (e.kind === 'pop') this.gas(new Vector3(e.x, e.y, e.z), byId, e.by);

@@ -7,6 +7,7 @@ import { Loop, play, type CueName } from './sound';
 import { knockoutCry } from './sfx';
 import { sideOf } from './whose';
 import { STEPS } from 'shared/mix';
+import { talks } from 'shared/lines';
 
 /**
  * Movement effects for one animal (plan 4.05 to 4.09, 4.11, 4.12, 4.18), drawn on this client:
@@ -34,11 +35,19 @@ const ROCK = new Set<Enum.Material>([
   Enum.Material.Metal,
 ]);
 
-/** Footsteps by ground and animal: light feet for chickens, hooves for the rest. */
+const BOARDS = new Set<Enum.Material>([Enum.Material.Wood, Enum.Material.WoodPlanks]);
+
+/**
+ * Footsteps by ground and who is walking: light feet for chickens; Violet and Flint's boots on grass,
+ * boards or stone; the pigs' and cows' hooves, which clop on boards and stone too.
+ */
 function stepCue(m: Enum.Material, animal: AnimalId): CueName {
   if (m === Enum.Material.Water || m === Enum.Material.Mud) return 'stepWater';
   if (m === Enum.Material.Snow || m === Enum.Material.Glacier) return 'stepSnow';
-  return animal === 'Chicken' ? 'stepSoft' : 'stepHoof';
+  if (animal === 'Chicken') return 'stepSoft';
+  if (BOARDS.has(m)) return 'stepWood';
+  if (ROCK.has(m)) return 'stepStone';
+  return talks(animal) ? 'stepGrass' : 'stepHoof';
 }
 
 /** Distance from the camera past which nothing here is drawn. */
