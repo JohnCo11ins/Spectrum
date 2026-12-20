@@ -216,21 +216,21 @@ export const MESH_LOOKS: Partial<Record<RotterKind, MeshLook>> = {
   brute: {
     scale: 1.45, skin: Color3.fromRGB(206, 198, 186), clothes: Color3.fromRGB(70, 52, 40), eyes: EYE,
     extra: [
-      [new Vector3(0.25, 0.25, 1.1), at(-0.75, 5.45, -1.3, 30, 0, 50), 'head', Color3.fromRGB(232, 222, 196), Enum.Material.SmoothPlastic, undefined],
-      [new Vector3(0.25, 0.25, 1.1), at(0.75, 5.45, -1.3, 30, 0, -50), 'head', Color3.fromRGB(232, 222, 196), Enum.Material.SmoothPlastic, undefined],
+      [new Vector3(0.28, 1.2, 0.28), at(-0.95, 6, -1.2, 0, 0, 35), 'head', Color3.fromRGB(232, 222, 196), Enum.Material.SmoothPlastic, undefined],
+      [new Vector3(0.28, 1.2, 0.28), at(0.95, 6, -1.2, 0, 0, -35), 'head', Color3.fromRGB(232, 222, 196), Enum.Material.SmoothPlastic, undefined],
       [new Vector3(0.1, 0.9, 1.1), at(-1.25, 3.5, -0.2), 'torso', Color3.fromRGB(40, 34, 32), Enum.Material.SmoothPlastic, undefined],
       [new Vector3(0.1, 0.8, 0.8), at(1.22, 3.9, 0.1), 'torso', Color3.fromRGB(40, 34, 32), Enum.Material.SmoothPlastic, undefined],
       [new Vector3(0.5, 0.6, 0.5), at(0, 3.85, -1.9), 'head', Color3.fromRGB(190, 160, 60), Enum.Material.Metal, CYL],
     ],
   },
-  // Swollen and sickly green, boils glowing.
+  // Swollen and sickly green, boils glowing (on the skin of the widened belly, not inside it).
   bloater: {
     scale: 1.15, skin: Color3.fromRGB(146, 164, 104), clothes: Color3.fromRGB(84, 92, 60), eyes: EYE, wide: 1.55,
     extra: [
-      [new Vector3(0.6, 0.6, 0.6), at(0.9, 3.6, -1.1), 'torso', Color3.fromRGB(170, 240, 70), NEON, BALL],
-      [new Vector3(0.45, 0.45, 0.45), at(-1, 3, -0.9), 'torso', Color3.fromRGB(170, 240, 70), NEON, BALL],
-      [new Vector3(0.5, 0.5, 0.5), at(-0.4, 4.2, 0.9), 'torso', Color3.fromRGB(170, 240, 70), NEON, BALL],
-      [new Vector3(0.35, 0.35, 0.35), at(1.1, 2.6, 0.5), 'torso', Color3.fromRGB(170, 240, 70), NEON, BALL],
+      [new Vector3(0.6, 0.6, 0.6), at(0.89, 3.51, -1.48), 'torso', Color3.fromRGB(170, 240, 70), NEON, BALL],
+      [new Vector3(0.45, 0.45, 0.45), at(-1.04, 2.98, -1.38), 'torso', Color3.fromRGB(170, 240, 70), NEON, BALL],
+      [new Vector3(0.5, 0.5, 0.5), at(-0.6, 4.1, 1.17), 'torso', Color3.fromRGB(170, 240, 70), NEON, BALL],
+      [new Vector3(0.35, 0.35, 0.35), at(1.95, 3, 0.28), 'torso', Color3.fromRGB(170, 240, 70), NEON, BALL],
     ],
   },
   // The Old Boar: barn-sized, dark and bristly, tusks, red eyes.

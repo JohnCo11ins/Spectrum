@@ -111,11 +111,13 @@ function pop(at: Vector3): void {
 function haze(): (dt: number) => void {
   const blur = new Instance('BlurEffect');
   blur.Name = 'BloaterGas';
+  blur.SetAttribute('Cluckstorm', true); // (the sky clears out any effect not marked as ours)
   blur.Size = 0;
   blur.Enabled = false;
   blur.Parent = Lighting;
   const tint = new Instance('ColorCorrectionEffect');
   tint.Name = 'BloaterGasTint';
+  tint.SetAttribute('Cluckstorm', true);
   tint.TintColor = new Color3(1, 1, 1);
   tint.Enabled = false;
   tint.Parent = Lighting;
@@ -146,11 +148,12 @@ interface BossBar {
 
 /** The Old Boar's health across the top (5.09), with a pale bar that catches up behind the red. */
 function newBossBar(): BossBar {
-  const canvas = screen('BossBar', 4);
+  // Measured like the top strip, so it sits just under the objective line and clear of the round panel.
+  const canvas = screen('BossBar', 4, false, 0, Enum.ScreenInsets.DeviceSafeInsets);
   const gui = guiOf(canvas);
   gui.Enabled = false;
-  const w = isPhone() ? 320 : 460;
-  const f = plate(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, isPhone() ? 64 : 70), Size: UDim2.fromOffset(w, 56) }, C.bad);
+  const w = isPhone() ? 320 : 380;
+  const f = plate(canvas, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 168), Size: UDim2.fromOffset(w, 56) }, C.bad);
   const name = make('TextLabel', {
     BackgroundTransparency: 1, Font: DISPLAY, TextSize: isPhone() ? 18 : 20, TextColor3: C.light, Text: '',
     Position: UDim2.fromOffset(14, 4), Size: new UDim2(1, -28, 0, 24), TextXAlignment: Enum.TextXAlignment.Center, ZIndex: 3,
