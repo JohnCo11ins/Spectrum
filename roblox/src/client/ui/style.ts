@@ -111,7 +111,6 @@ export const LAYER = {
   /** The whole farm, while its key is held (AAA audit 4.8). */
   map: 7,
   scoreboard: 8,
-  lineup: 12,
   /** The farm's name and the skip prompt over the opening and the highlight. */
   cinema: 13,
   lobbyShade: 15,

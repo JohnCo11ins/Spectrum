@@ -164,7 +164,7 @@ export function startLobby(): void {
 
   // ---- left: sign and hero card ---------------------------------------------------------
   const left = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 64), Size: new UDim2(0, 340, 1, -64) }, root);
-  // The loading screen's gold logo (UI audit C10), so the two screens belong together. Centred
+  // The game's gold logo (UI audit C10). Centred
   // over the hero (John), with the party plate in its old place at the top of the left column.
   const logo = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 10), Size: UDim2.fromOffset(340, 82) }, root);
   const logoFit = make('UIScale', { Scale: 1.25 }, logo);

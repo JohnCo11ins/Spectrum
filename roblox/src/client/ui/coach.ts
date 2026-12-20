@@ -9,7 +9,6 @@ import { markTip, onboard } from '../onboarding';
 import { hostile, weaponStatus } from '../weapons';
 import { aimZoom } from '../aimarc';
 import { isVanished } from '../vanish';
-import { lineupStatus } from './lineup';
 import type { HudContext } from './context';
 import { C, LAYER, body, button, calmUi, corner, glass, isPhone, make, popIn, screen, stroke, title } from './style';
 import { MATCH_STEPS, StepWatch, YARD_STEPS, stepText, type Doings, type StepId } from 'shared/coach';
@@ -327,7 +326,6 @@ export class Coach {
       this.replaying = true;
     }
     // Start the coach in a new player's first match, once they're up and about: the goal first.
-    // After the team intro, which can take a moment to appear.
     if (!live) this.liveAt = now;
     if (yardStatus.on && !this.yard) {
       this.yard = true;
@@ -339,7 +337,7 @@ export class Coach {
       this.step = -1;
       this.point(undefined);
     }
-    if (!this.yard && !inYard() && this.step < 0 && live && now - this.liveAt > 1.5 && now >= lineupStatus.until && onboard.known && (this.replaying || (isNewPlayer(onboard.matches) && !onboard.tips.has('coach')))) {
+    if (!this.yard && !inYard() && this.step < 0 && live && now - this.liveAt > 1.5 && onboard.known && (this.replaying || (isNewPlayer(onboard.matches) && !onboard.tips.has('coach')))) {
       this.replaying = false;
       this.goalUntil = now + GOAL_SECONDS;
       this.begin(MATCH_STEPS, now + GOAL_SECONDS);

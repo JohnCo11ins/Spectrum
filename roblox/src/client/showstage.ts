@@ -16,9 +16,9 @@ import { buildSet, groundUp, layGround, SET, STEPS } from './showfarm';
 import { isPhone } from './ui/style';
 
 /**
- * The shows on the film set (client/showfarm.ts): the real heroes in their outfits for the lineup
- * before a match (AAA audit 8.5, 8.6), on the winners' podium after it (8.15), and posed with their
- * weapons behind the loading screens. Only this screen sees it, and only while a show is on.
+ * The shows on the film set (client/showfarm.ts): the real heroes in their outfits on
+ * the winners' podium after a match (AAA audit 8.15), and posed with their weapons behind the card
+ * between matches (8.1). Only this screen sees it, and only while a show is on.
  */
 const BIND = 'ShowStage';
 const rgb = Color3.fromRGB;
@@ -52,7 +52,7 @@ function lamp(parent: Instance, from: Vector3, aim: Vector3, color: Color3, brig
 
 export interface StandSpec {
   who?: Player;
-  /** Which hero, when it's nobody's in particular (the loading pictures). */
+  /** Which hero, when it's nobody's in particular (the card between matches). */
   hero?: AnimalId;
   gun?: WeaponId;
   move?: Move;
@@ -60,8 +60,6 @@ export interface StandSpec {
   at: Vector3;
   /** Radians: 0 faces the camera, more turns to the viewer's right. */
   face: number;
-  /** Straps and trim in their side's colour, in a team match. */
-  side?: Color3;
   /** Seconds after the show starts that they strike their pose. */
   poseAt?: number;
   /** Their own moment to appear, dropped in from above. */
@@ -105,8 +103,6 @@ export class ShowStage {
   private camera: ShowCamera = () => ({ at: new Vector3(0, 6, 30), look: new Vector3(0, 4, 0), fov: 45 });
   private saved?: { clock: number; exposure: number; brightness: number; ambient: Color3; outdoor: Color3; fov: number; effects: Map<PostEffect, boolean> };
   private serial = 0;
-  /** Over everything, the hero picker too: the first loading screen. */
-  private over = false;
   private season = 'summer';
   private calm = false;
   private groundAt = 0;
@@ -114,15 +110,14 @@ export class ShowStage {
   private dressed = false;
 
   /** Put the farm up and dress everyone, a hero or two a frame, out of sight until `open`. */
-  prepare(specs: StandSpec[], camera: ShowCamera, opts: { calm?: boolean; season?: string; over?: boolean; sides?: [Color3, Color3]; extras?: (parent: Instance) => void } = {}): void {
+  prepare(specs: StandSpec[], camera: ShowCamera, opts: { calm?: boolean; season?: string; extras?: (parent: Instance) => void } = {}): void {
     this.close();
     const mine = ++this.serial;
     const biome = opts.season ?? matchState().GetAttribute('biome');
     this.season = typeIs(biome, 'string') ? biome : 'summer';
     this.calm = opts.calm === true;
-    this.over = opts.over === true;
     layGround(this.season);
-    const model = buildSet({ season: this.season, sides: opts.sides, plain: perf().lights <= 6 });
+    const model = buildSet({ season: this.season, plain: perf().lights <= 6 });
     opts.extras?.(model);
     // Cool from the shadow side and warm from behind, as a photographer would: the sun does the rest.
     lamp(model, new Vector3(20, 12, 24), new Vector3(0, 4, 0), rgb(206, 220, 255), 0.55, 80);
@@ -163,7 +158,7 @@ export class ShowStage {
   private stand(model: Model, spec: StandSpec): void {
     const who = spec.who;
     const id = spec.hero ?? (who ? heroOf(who) : 'Chicken');
-    // On the first loading screen the heroes' own models may still be on their way.
+    // Early in a visit the heroes' own models may still be on their way.
     const template = ReplicatedStorage.WaitForChild('AnimalBodies', 8)?.WaitForChild(id, 8);
     template?.WaitForChild('AnimalPart', 8);
     if (!template || !template.IsA('Model') || this.model !== model) return;
@@ -174,8 +169,6 @@ export class ShowStage {
     body.PrimaryPart = mesh;
     body.PivotTo(SET.mul(new CFrame(spec.at.add(new Vector3(0, mesh.Size.Y / 2, 0)))));
     body.Parent = model;
-    if (spec.side)
-      for (const d of mesh.GetDescendants()) if (d.IsA('SurfaceAppearance') && d.Parent?.Name.sub(1, 5) !== 'Face_') d.Color = spec.side;
     const rig = new AnimalRig(id, mesh, new CFrame(), 0);
     const head = mesh.FindFirstChild('Head', true);
     this.stands.push({
@@ -188,10 +181,6 @@ export class ShowStage {
 
   isOpen(): boolean {
     return this.on;
-  }
-
-  isPoster(): boolean {
-    return this.on && this.over;
   }
 
   ready(): boolean {
@@ -257,8 +246,8 @@ export class ShowStage {
 
   private step(dt: number): void {
     const cam = Workspace.CurrentCamera;
-    // The hero picker opened over a show takes the camera, unless the show is a loading screen.
-    if (!cam || (pickerStatus.open && !this.over)) return filmSky(undefined);
+    // The hero picker opened over a show takes the camera.
+    if (!cam || pickerStatus.open) return filmSky(undefined);
     this.t += dt;
     const t = this.t;
     this.groundAt -= dt;
@@ -307,7 +296,7 @@ export class ShowStage {
   }
 }
 
-/** One stage for the lineup and the podium: they are never on together. */
+/** One stage for the podium and the card between matches: they are never on together. */
 export const showStage = new ShowStage();
 
 // ---------------------------------------------------------------- the podium
@@ -338,9 +327,9 @@ export const podiumCamera: ShowCamera = (t, aspect) => {
   return { at: new Vector3(side + ease * 16 + sway, 7.4 + ease * 5, d + ease * 14), look: new Vector3(side, 1.4 + d * 0.15, 0), fov };
 };
 
-// ---------------------------------------------------------------- the loading pictures
+// ---------------------------------------------------------------- the card between matches
 
-/** Who stands where behind the loading screens: ready for a fight, weapons up, all with their feet on the ground. */
+/** Who stands where behind the card between matches: ready for a fight, weapons up, all with their feet on the ground. */
 const CAST: StandSpec[] = [
   { hero: 'Chicken', gun: 'EggLauncher', at: new Vector3(0.4, 0, 3.5), face: 0.35 },
   { hero: 'Cow', gun: 'CornPopper', at: new Vector3(7.6, 0, -1), face: -0.35 },
@@ -357,7 +346,7 @@ const posterCamera: ShowCamera = (t, aspect) => {
   return { at: new Vector3(-2 + k * 5, 2.6 + k * 1.2, d * (1 + k * 0.12)), look: new Vector3(0, 2.6 + d * 0.075, 0), fov };
 };
 
-/** The heroes on the farm of `season`, for a loading screen: prepare it here, then open it. */
-export function preparePoster(season?: string, over = false): void {
-  showStage.prepare(CAST, posterCamera, { season, over });
+/** The heroes on the farm of `season`, for the card between matches: prepare it here, then open it. */
+export function preparePoster(season?: string): void {
+  showStage.prepare(CAST, posterCamera, { season });
 }

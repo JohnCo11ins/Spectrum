@@ -80,7 +80,7 @@ export function startPhoto(): void {
   const border = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, -28, 1, -28), Position: UDim2.fromOffset(14, 14), ZIndex: 2 }, frame);
   corner(border, 18);
   stroke(border, C.cream, 10, 0);
-  // The gold logo from the loading screen, on a dark plate, so it reads on red barn walls too (UI audit E33).
+  // The gold logo from the lobby, on a dark plate, so it reads on red barn walls too (UI audit E33).
   const plate = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -26, 1, -26), Size: UDim2.fromOffset(250, 54), ZIndex: 3 }, frame);
   corner(plate, 12);
   stroke(plate, C.cream, 2, 0.2);

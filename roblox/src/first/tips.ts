@@ -1,11 +1,11 @@
 /**
- * Loading-screen and lobby tips: one list for both (UI audit A23, E26). It sits in
- * ReplicatedFirst and imports nothing, so the loading screen can read it before the rest of the
+ * Tips for the lobby and the card between matches: one list for both (UI audit A23, E26). It sits in
+ * ReplicatedFirst and imports nothing, so it can be read before the rest of the
  * game arrives.
  *
  * A tip about the controls says it in the words of what's in the player's hands, and is left out
  * where it makes no sense. {hero}, {photo} and so on stand for the player's own key for that
- * action; the loading screen doesn't know the keys yet, so it leaves those tips out.
+ * action; without the keys to hand those tips are left out.
  */
 export type TipInput = 'keys' | 'pad' | 'touch';
 

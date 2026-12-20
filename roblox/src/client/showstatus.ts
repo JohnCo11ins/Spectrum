@@ -1,17 +1,17 @@
 import { Players } from '@rbxts/services';
 
 /**
- * What the match's shows (client/cinema.ts, ui/lineup.ts) are doing, in a file of its own so the
+ * What the match's shows (client/cinema.ts) are doing, in a file of its own so the
  * HUD, the results and the kill cam can ask without importing them.
  */
 export const cinemaStatus = {
-  /** A title card, the lineup or a replay has the screen: the HUD and the corner buttons hide. */
+  /** A title card or a replay has the screen: the HUD and the corner buttons hide. */
   titleCard: false,
   /** The winners are on the podium: the results can come up (AAA audit 8.13). */
   podium: false,
   /** The card for the next farm is up (ui/nextfarm.ts). */
   nextFarm: false,
-  /** The film set is in view (client/showstage.ts): a loading picture, the lineup or the podium. */
+  /** The film set is in view (client/showstage.ts): the card between matches or the podium. */
   stage: false,
 };
 

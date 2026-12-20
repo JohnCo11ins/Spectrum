@@ -23,7 +23,6 @@ import { startSaveNote } from './ui/savenote';
 import { Coach } from './ui/coach';
 import { Picker } from './ui/picker';
 import { C, calmUi, guiOf, make, screen, title, LAYER } from './ui/style';
-import { lineupStatus } from './ui/lineup';
 import { Compass, Markers, ScoreBar } from './ui/top';
 import { startTouch } from './ui/touch';
 import { startPadNav } from './ui/padnav';
@@ -196,7 +195,6 @@ export function startHud(): void {
     const loading = yard ? !yardStatus.on : building || (os.clock() - builtAt < 4 && !grounded(ctx.root));
     // The match HUD only once there is a match to show and an animal of your own in it.
     const ready = !loading && ctx.mode !== undefined && ctx.character?.GetAttribute('Animal') !== undefined;
-    lineupStatus.hidden = pickerUp;
     // Photo mode (ui/photo.ts) sets the input gate and wants a clear screen.
     const clear = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked && !nextFarm.up();
     // The lobby and the title card change the whole scene, so the HUD is simply gone; for the rest it slides.

@@ -17,8 +17,8 @@ import { C, LAYER, TYPE, body, corner, guiOf, make, plate, popIn, screen, title 
 /**
  * The round's camera moments (plan 8.14, 8.15; AAA audit 8.2 to 8.4, 8.13 to 8.15):
  * - The opening: when a new farm is built, three short shots: your barn, what the match is about, and
- *   down to where you start, with the farm's name over them. It gives way to the hero picker and is
- *   over before the lineup.
+ *   down to where you start, with the farm's name over them. It gives way to the hero picker and
+ *   leaves the last seconds of the countdown to the player.
  * - The ending: the last blow again in slow motion, the Cluck of the Match, then the winners on
  *   their podium for the results.
  * Both are skipped by holding one key (ui/skip.ts).
@@ -29,7 +29,7 @@ const BIND = 'Cinema';
 /** Seconds for each shot of the opening, and the dip to black between them. */
 const SHOT = 2;
 const DIP = 0.22;
-/** Countdown left when the opening must be off the screen: the lineup is next. */
+/** Countdown left when the opening must be off the screen: the rest is for finding your feet. */
 const INTRO_OUT = 5;
 /** The last blow: how long before and after it, and how slow. */
 const BLOW_LEAD = 0.75;

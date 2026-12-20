@@ -7,7 +7,7 @@ import type { ModeDef } from './modes';
  */
 export type Phase = 'waiting' | 'countdown' | 'live' | 'ended';
 
-// Long enough for the opening flight and the lineup (AAA audit 8.2, 8.5).
+// Long enough for the opening flight, and a moment in your own animal before GO (AAA audit 8.2).
 export const COUNTDOWN_SECONDS = 13;
 
 /**

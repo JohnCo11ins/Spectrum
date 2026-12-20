@@ -60,7 +60,7 @@ export function startRejoin(): void {
       const [got, job] = pcall(() => store.GetAsync(`u${p.UserId}`));
       if (!got || !typeIs(job, 'string') || job === game.JobId) return;
       pcall(() => store.RemoveAsync(`u${p.UserId}`));
-      // Once the lobby is up, so the card isn't lost under the loading screen.
+      // Once the lobby is up, so the card isn't lost under the loading sheet.
       task.wait(6);
       if (p.Parent) offer.FireClient(p, game.PlaceId, job);
     });

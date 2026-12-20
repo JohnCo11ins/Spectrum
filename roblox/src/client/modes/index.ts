@@ -1,4 +1,3 @@
-import { startLineup } from '../ui/lineup';
 import { startBrawl } from './brawl';
 import { startHaystack } from './haystack';
 import { startHeist } from './heist';
@@ -23,7 +22,6 @@ export function startModeFx(): void {
   startRotters();
   startNightWatch();
   startSpecials();
-  startLineup();
   // The shared ending (10.18): the winning moment in slow motion; client/cinema.ts has the rest.
   let phase = state.GetAttribute('phase');
   state.GetAttributeChangedSignal('phase').Connect(() => {
