@@ -22,7 +22,6 @@ import type { BindAction } from 'shared/settings';
 import { sideWords } from 'shared/sides';
 import { playerSettings } from '../settings';
 import { DAMAGE_INK, SILVER } from '../damagelook';
-import { lineupStatus } from './lineup';
 import { distanceText, hitHeight, streakName } from 'shared/hud';
 import { drawIcon } from './draw';
 
@@ -160,11 +159,6 @@ export class News {
     make('UIListLayout', { HorizontalAlignment: Enum.HorizontalAlignment.Right, Padding: new UDim(0, 4), SortOrder: Enum.SortOrder.LayoutOrder }, this.feed);
 
     this.bannerHolder = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 134), Size: UDim2.fromOffset(520, 70) }, canvas);
-    // A banner already up when the team intro starts hides until the intro has gone.
-    lineupStatus.onShow = () => {
-      this.bannerHolder.Visible = false;
-      task.delay(math.max(0, lineupStatus.until - os.clock()), () => (this.bannerHolder.Visible = true));
-    };
     // Round the crosshair, which sits at the middle of the whole view (see feedback.ts).
     const whole = make('ScreenGui', { Name: 'CluckstormHurt', ResetOnSpawn: false, IgnoreGuiInset: true, ScreenInsets: Enum.ScreenInsets.None, DisplayOrder: 1 }, guiOf(canvas).Parent);
     this.centre = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(1, 1) }, whole);
@@ -514,14 +508,6 @@ export class News {
   }
 
   private nextBanner(): void {
-    // The team intro is up: hold banners until it slides away, so they don't show through
-    // the gap between its panels (QA, Dec 2026).
-    const wait = lineupStatus.until - os.clock();
-    if (wait > 0 && this.queue.size() > 0) {
-      this.bannerBusy = true;
-      task.delay(wait, () => this.nextBanner());
-      return;
-    }
     const item = this.queue.shift();
     if (!item) {
       this.bannerBusy = false;

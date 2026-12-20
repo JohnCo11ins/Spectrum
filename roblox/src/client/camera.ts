@@ -145,7 +145,7 @@ function enemyNear(): boolean {
 /**
  * Point the camera the way the server turned a new animal (its SpawnLook): toward the fight and
  * clear of walls (playtest #41, #154). Without this the camera kept the last view, so a fresh
- * spawn often began staring at a hillside. Also called when the match intro hands back the camera.
+ * spawn often began staring at a hillside. Also called when a show hands back the camera.
  */
 export function faceSpawn(): boolean {
   const cam = Workspace.CurrentCamera;
@@ -471,15 +471,19 @@ export function startCamera(): void {
       dropFor = character;
       dropState = 'ready';
       lookedBy = 0;
+      dropView = 0;
     }
     if (dropState === 'on' && (lookedBy > math.rad(4) || moveStatus.thrusting || hum.FloorMaterial !== Enum.Material.Air)) dropState = 'done';
-    if (survival && !first && v.Y < -5 && dropState !== 'done') {
+    // Waiting in the sky for GO it's up there already, so letting go doesn't move the camera.
+    const waiting = root.Anchored;
+    if (survival && !first && (v.Y < -5 || waiting) && dropState !== 'done') {
       const params = new RaycastParams();
       params.FilterType = Enum.RaycastFilterType.Exclude;
       params.FilterDescendantsInstances = [character!];
       const below = Workspace.Raycast(root.Position, new Vector3(0, -400, 0), params);
       const h = below ? root.Position.Y - below.Position.Y : 400;
       wantDrop = math.clamp((h - 50) / 80, 0, 1);
+      if (waiting && dropState === 'ready') dropView = wantDrop;
       if (wantDrop > 0) dropState = 'on';
     }
     // Eased up gently; handed back a good deal quicker.

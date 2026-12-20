@@ -352,7 +352,8 @@ export class Brain {
   }
 
   step(dt: number, now: number): void {
-    if (!this.alive()) return;
+    // Held at its start until GO (round.ts), it only has to stand there.
+    if (!this.alive() || this.root.Anchored) return;
     const live = this.world.phase() === 'live';
     if (now >= this.nextThink) {
       this.nextThink = now + 0.16 + math.random() * 0.1;

@@ -1,7 +1,7 @@
 import { ReplicatedStorage, Workspace } from '@rbxts/services';
 
 /**
- * The film set behind the lineup, the podium and the loading pictures: a corner of the real farm, high
+ * The film set behind the podium and the card between matches: a corner of the real farm, high
  * over the map, made of the same sculpted models, painted ground, living grass and sky the matches
  * have (John, Dec 18: these screens must look as good as the fighting does). Only this screen builds it.
  *

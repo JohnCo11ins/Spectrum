@@ -111,8 +111,7 @@ export const LAYER = {
   /** The whole farm, while its key is held (AAA audit 4.8). */
   map: 7,
   scoreboard: 8,
-  lineup: 12,
-  /** The farm's name and the skip prompt over the opening and the highlight. */
+  /** The replay's plate and the skip prompt. */
   cinema: 13,
   lobbyShade: 15,
   lobby: 16,
@@ -120,8 +119,8 @@ export const LAYER = {
   photoButton: 19,
   settings: 20,
   social: 22,
-  /** The next farm on its way, over the results and the corner buttons (AAA audit 8.1). */
-  nextFarm: 23,
+  /** The dark between the lobby, one match and the next, over the results and every button (ui/fade.ts). */
+  fade: 23,
   saveNote: 30,
   ops: 40,
   perfHud: 42,

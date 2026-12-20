@@ -12,7 +12,7 @@ import { toNextBar, type Beat } from 'shared/mix';
 /**
  * Music (launch phase 7, items 138, 139 and 142).
  *
- * - The lobby plays "Banjo Beat" (first/song.ts), made for the game: from the loading screen
+ * - The lobby plays "Banjo Beat" (first/song.ts), made for the game: from the first load
  *   through the lobby menu, fading out once PLAY is pressed. The tense track is from Roblox's
  *   licensed music library (APMOfficial on the Creator Store), cleared for any game.
  * - A match starts with a short sting (the matchSting cue in sound.ts) and a quiet pulse for the
@@ -66,7 +66,7 @@ function track(id: number, name: string): Sound {
 export function startMusic(): void {
   const state = matchState();
   const player = Players.LocalPlayer;
-  // The song the loading screen started, carried on without a restart.
+  // The song first/loading.client.ts started, carried on without a restart.
   const started = SoundService.FindFirstChild(LOBBY_SONG_NAME);
   const lobby = started?.IsA('Sound') ? started : track(LOBBY, 'MusicLobby');
   lobby.SoundGroup = group('music');

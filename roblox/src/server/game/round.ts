@@ -70,8 +70,10 @@ const UNDERGROUND = 20;
 // motion and the Cluck of the Match (AAA audit 8.13, 8.14).
 const END_SCREEN_SECONDS = 30;
 const STATE_HZ = 10;
-/** Animals built per frame when a match goes live (a freeze when all came at once). */
-const SPAWNS_PER_FRAME = 4;
+/** AI animals let go per frame at GO, so a full farm doesn't start moving all in one frame. */
+const RELEASES_PER_FRAME = 8;
+/** Seconds after a farm is built, or the first PLAY, before the countdown runs: every screen is still dark (client/ui/fade.ts). */
+const SETTLE_SECONDS = 1.2;
 const BR_DROP_HEIGHT = 260;
 /** Studs kept between new animals at their spawns (playtest #15, #42, #179). */
 const SPAWN_GAP = 7;
@@ -151,6 +153,12 @@ export class Rounds {
   private readonly ai: AIDirector;
   /** The crop-duster's pass over the farm at the start of a battle royale. */
   private planeLine?: { from: Vector3; to: Vector3 };
+  /** Whose body is being made right now. */
+  private readonly spawning = new Set<Fighter>();
+  /** Whose hero was changed before the start, waiting for a new body. */
+  private readonly swapping = new Set<Player>();
+  /** The countdown waits until then (os.clock). */
+  private settleUntil = 0;
   /** Team milestones already announced this round. */
   private milestones = new Set<string>();
 
@@ -188,7 +196,7 @@ export class Rounds {
       },
     });
     this.loot = new Loot(this.combat, (land) => {
-      this.flyPlane(land, 0);
+      this.flyPlane(this.plotPlane(land), 0);
       this.news.banner('gold', 'SUPPLY DROP!');
       this.broadcast('A supply drop is coming down. Look for the smoke!');
     });
@@ -261,6 +269,7 @@ export class Rounds {
     remote('ChooseAnimal').OnServerEvent.Connect((player, animal) => {
       if (!allow(player, 'ChooseAnimal', 4, 6)) return;
       for (const id of ANIMAL_IDS) if (id === animal) player.SetAttribute('Animal', id);
+      this.swapBody(player);
     });
     // Studio: a custom match made here starts on this server.
     custom.onChange = () => {
@@ -380,12 +389,7 @@ export class Rounds {
     // The build is spread over many frames (12.11). Meanwhile animals stay put, so nobody drops
     // through ground being rebuilt under them, and the round loop waits for it to finish.
     this.building = true;
-    // Clients cover the pause with a card, so it doesn't look like lag (UX audit E16).
-    // What's coming, for that card (AAA audit 8.1): set before the name, which brings it up.
-    this.state.SetAttribute('nextMode', this.mode.id);
-    this.state.SetAttribute('nextTagline', this.mode.tagline);
-    this.state.SetAttribute('nextFarm', this.plan.name);
-    this.state.SetAttribute('nextBiome', this.plan.biome);
+    // Clients go dark for it, so it doesn't look like lag (client/ui/fade.ts).
     this.state.SetAttribute('building', this.mode.name);
     const held: BasePart[] = [];
     for (const p of fighters()) {
@@ -431,8 +435,8 @@ export class Rounds {
     this.ai.newRound();
     for (const p of Players.GetPlayers()) this.admit(asFighter(p));
     this.ai.fill();
+    this.settleUntil = os.clock() + SETTLE_SECONDS;
     this.publish();
-    this.broadcast(`${this.mode.name}: ${this.mode.tagline}`);
   }
 
   // ---- players -------------------------------------------------------------
@@ -549,6 +553,7 @@ export class Rounds {
       });
       return;
     }
+    if (!this.someoneReady()) this.settleUntil = os.clock() + SETTLE_SECONDS;
     player.SetAttribute('InLobby', false);
     funnelStep(player, 'play');
     // Friends still in the lobby menu are asked to come along: a party goes in together.
@@ -623,6 +628,7 @@ export class Rounds {
 
   private onLeave(player: Player): void {
     this.leaveMatch(asFighter(player));
+    this.spawning.delete(asFighter(player));
     this.guard.forget(player);
   }
 
@@ -633,31 +639,100 @@ export class Rounds {
     this.handleMatchEvents(this.match.drain());
   }
 
-  /**
-   * Send the crop-duster across the farm (the client draws it, from the 'plane' attribute):
-   * a straight line through `over`, at a random heading, reaching it `lead` seconds from now.
-   */
-  private flyPlane(over: Vector3, lead: number): void {
+  /** A straight line across the farm through `over`, at a random heading, for the crop-duster. */
+  private plotPlane(over: Vector3): { from: Vector3; to: Vector3 } {
     const a = this.rng.range(0, math.pi * 2);
     const dir = new Vector3(math.cos(a), 0, math.sin(a));
     const reach = this.plan.half * 1.6;
     const from = new Vector3(over.X, PLANE_HEIGHT, over.Z).sub(dir.mul(reach));
     const to = new Vector3(over.X, PLANE_HEIGHT, over.Z).add(dir.mul(reach));
-    const t0 = serverNow() + lead - reach / PLANE_SPEED;
-    this.planeLine = { from, to };
+    return { from, to };
+  }
+
+  /** Send the crop-duster along `line` (the client draws it, from the 'plane' attribute), half way `lead` seconds from now. */
+  private flyPlane({ from, to }: { from: Vector3; to: Vector3 }, lead: number): void {
+    const t0 = serverNow() + lead - to.sub(from).Magnitude / 2 / PLANE_SPEED;
     this.state.SetAttribute('plane', `${from.X},${from.Z},${to.X},${to.Z},${t0},${PLANE_SPEED},${PLANE_HEIGHT}`);
+  }
+
+  /**
+   * Everyone waits for GO where they will start: held still, free to look about, aim and change
+   * hero, and let go there (John, Dec 2026: the match used to show one spot and place you again
+   * at GO). In the battle royales that's in the sky, beside the crop-duster. Not in the Heist,
+   * whose shut barn doors do the same job, nor while a custom match still waits for more people.
+   */
+  private holding(): boolean {
+    if (this.match.phase === 'live' || this.match.phase === 'ended' || this.mode.objective === 'flag') return false;
+    return custom.match?.ai !== 'none' || this.match.phase === 'countdown' || this.match.playerCount() >= this.mode.minPlayers;
+  }
+
+  /** A hero changed before the start: the new one takes the old one's place. */
+  private swapBody(player: Player): void {
+    const stale = () => {
+      const body = player.Character;
+      return this.match && !this.building && this.match.phase !== 'ended' && player.GetAttribute('InLobby') !== true && this.alive(player) && body?.GetAttribute('Animal') !== player.GetAttribute('Animal');
+    };
+    if (this.swapping.has(player) || !stale() || this.match.phase === 'live') return;
+    this.swapping.add(player);
+    // Once they settle on one: the picker sends each hero as it's looked at.
+    task.delay(0.5, () => {
+      this.swapping.delete(player);
+      if (stale() && this.match.phase !== 'live' && !this.spawning.has(asFighter(player))) this.spawn(asFighter(player), player.Character!.GetPivot());
+    });
+  }
+
+  private alive(f: Fighter | Player): boolean {
+    return (f.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) > 0;
+  }
+
+  /** Bodies are made a little above their spot and fall onto it; one held still is set down instead. */
+  private standOnGround(body: Model, root: BasePart): void {
+    const params = new RaycastParams();
+    params.FilterType = Enum.RaycastFilterType.Exclude;
+    const skip: Instance[] = [];
+    for (const f of fighters()) if (f.Character) skip.push(f.Character);
+    params.FilterDescendantsInstances = skip;
+    const hit = Workspace.Raycast(root.Position, new Vector3(0, -14, 0), params);
+    const hum = body.FindFirstChildOfClass('Humanoid');
+    if (hit && hum) body.PivotTo(body.GetPivot().add(new Vector3(0, hit.Position.Y + hum.HipHeight + root.Size.Y / 2 - root.Position.Y, 0)));
+  }
+
+  /** GO for one animal: the body it has waited in, where it waited, with fresh weapons. */
+  private release(f: Fighter): void {
+    const body = f.Character;
+    const root = body?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    if (!body || !root) return;
+    const real = asPlayer(f);
+    if (root.Anchored) {
+      if (real) this.guard.grace(real, 3);
+      root.Anchored = false;
+      root.SetNetworkOwner(real);
+    }
+    this.combat.rearm(f);
+    this.armFor(f, body);
+  }
+
+  /** The rest of a life's start: light weapons in the royales, spawn protection elsewhere (item 60). */
+  private armFor(f: Fighter, body: Model): void {
+    if (this.mode.objective === 'survival') this.combat.lightStart(f);
+    f.SetAttribute('SpawnedAt', os.clock());
+    // No damage for a moment, shown with a glow; firing ends it. Not in the battle royales, where
+    // everyone drops in at once from the crop-duster.
+    if (this.match.phase === 'live' && this.mode.respawnSeconds >= 0)
+      body.SetAttribute(SHIELD_ATTR, Workspace.GetServerTimeNow() + SPAWN_SHIELD_SECONDS);
   }
 
   private spawnSpot(player: Fighter): Vector3 {
     const team = this.teamOf(player);
     let spot: Spot;
-    if (this.mode.objective === 'survival' && this.planeLine && this.match.phase === 'live') {
-      // Leap from the crop-duster: somewhere along the stretch it has just flown, a little to one side.
+    if (this.mode.objective === 'survival' && this.planeLine && (this.match.phase === 'live' || this.holding())) {
+      // Leap from the crop-duster: somewhere along the stretch it has just flown at GO, to one side
+      // so it goes by close without flying through anyone.
       const { from, to } = this.planeLine;
       // AI animals leap out all along the flight, spread wide, so a full farm doesn't land in one heap.
       const spread = isAI(player);
       const t = spread ? this.rng.range(0.12, 0.88) : this.rng.range(0.3, 0.5);
-      const side = to.sub(from).Unit.Cross(new Vector3(0, 1, 0)).mul(spread ? this.rng.range(-110, 110) : this.rng.range(-12, 12));
+      const side = to.sub(from).Unit.Cross(new Vector3(0, 1, 0)).mul(spread ? this.rng.range(-110, 110) : this.rng.range(24, 36) * (this.rng.range(0, 1) < 0.5 ? -1 : 1));
       const at = from.Lerp(to, t).add(side);
       const lim = this.plan.half * 0.85;
       const x = math.clamp(at.X, -lim, lim);
@@ -819,23 +894,37 @@ export class Rounds {
     }
   }
 
-  private spawn(player: Fighter): void {
+  /** A new body, at its spawn spot or exactly at `keep`. */
+  private spawn(player: Fighter, keep?: CFrame): void {
     // Still in the lobby menu: they spawn when they press play (onReady).
     if (player.GetAttribute('InLobby') === true) return;
     const serial = this.roundSerial;
     player.SetAttribute('KnockedOutBy', undefined);
     player.SetAttribute('FellHow', undefined);
+    this.spawning.add(player);
     task.spawn(() => {
-      const at = this.spawnSpot(player);
+      const hold = this.holding();
+      const at = keep ? keep.Position.sub(new Vector3(0, 4, 0)) : this.spawnSpot(player);
       const real = asPlayer(player);
-      if (real) this.guard.grace(real, 3);
+      if (real) {
+        this.guard.grace(real, 3);
+        // The ground there on its way before the body is.
+        if (!keep) task.spawn(() => pcall(() => real.RequestStreamAroundAsync(at, 3)));
+      }
       const character = real ? spawnAnimal(real, at, this.teamOf(player)) : isAI(player) ? spawnAIAnimal(player, at, this.teamOf(player)) : undefined;
+      this.spawning.delete(player);
       if (!character || serial !== this.roundSerial) return;
+      // GO may have come while the body was being made: then there's nothing to wait for.
+      const root = character.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      if (root && hold && this.match.phase !== 'live') {
+        root.Anchored = true;
+        if (this.mode.objective !== 'survival') this.standOnGround(character, root);
+      }
       // Facing the middle of the farm, where the fight is, so the camera starts looking at it (UX audit M5).
       // Facing the fight and clear of hillsides (UX audit M5, playtest #41, #154). Not in the
       // royales, where everyone falls from the sky.
       const p = character.GetPivot().Position;
-      const look = this.mode.objective === 'survival' ? (new Vector2(p.X, p.Z).Magnitude > 12 ? new Vector3(0, p.Y, 0) : undefined) : this.spawnFacing(this.teamOf(player), p, this.mode.objective === 'flag');
+      const look = keep ? p.add(keep.LookVector) : this.mode.objective === 'survival' ? (new Vector2(p.X, p.Z).Magnitude > 12 ? new Vector3(0, p.Y, 0) : undefined) : this.spawnFacing(this.teamOf(player), p, this.mode.objective === 'flag');
       if (look) {
         character.PivotTo(CFrame.lookAt(p, new Vector3(look.X, p.Y, look.Z)));
         // The client turns its camera the same way (camera.ts faceSpawn).
@@ -843,12 +932,7 @@ export class Rounds {
       }
       if (real) funnelStep(real, 'spawned');
       this.combat.rearm(player);
-      if (this.mode.objective === 'survival') this.combat.lightStart(player);
-      player.SetAttribute('SpawnedAt', os.clock());
-      // Spawn protection (item 60): no damage for a moment, shown with a glow; firing ends it.
-      // Not in the battle royales, where everyone drops in at once from the crop-duster.
-      if (this.match.phase === 'live' && this.mode.respawnSeconds >= 0)
-        character.SetAttribute(SHIELD_ATTR, Workspace.GetServerTimeNow() + SPAWN_SHIELD_SECONDS);
+      this.armFor(player, character);
       const hum = character.FindFirstChildOfClass('Humanoid');
       hum?.Died.Connect(() => this.onDied(player, serial));
     });
@@ -966,6 +1050,7 @@ export class Rounds {
     if (this.mode.objective === 'extract') this.horde.setup(this.plan);
     if (this.mode.objective === 'survival') {
       this.loot.setup(this.plan, this.rng);
+      this.planeLine = this.plotPlane(new Vector3(0, 0, 0));
       this.zoneStages = planZone(this.plan.seed, this.plan.half);
       this.zone = startZone(this.plan.half, this.zoneStages);
       // The twister wall itself is drawn by each client from the zone attributes
@@ -1291,7 +1376,7 @@ export class Rounds {
       }
     } else this.emptyFor = 0;
     // Nothing starts by itself: a match waits until a person has picked a mode and pressed PLAY.
-    if (this.match.phase !== 'waiting' || this.someoneReady()) this.handleMatchEvents(this.match.tick(dt));
+    if (this.match.phase !== 'waiting' || (this.someoneReady() && os.clock() >= this.settleUntil)) this.handleMatchEvents(this.match.tick(dt));
     this.combat.step(dt);
     this.stepObjectives(dt);
     if (this.match.phase === 'live') this.news.step(this.plan);
@@ -1320,37 +1405,49 @@ export class Rounds {
         if (e.phase === 'live') {
           this.broadcast(this.mode.objective === 'flag' ? 'The doors are open. Go get their egg!' : 'Go!');
           this.swingDoors(true);
-          // Battle royale: the crop-duster crosses the farm and everyone leaps out of it.
-          if (this.mode.objective === 'survival') this.flyPlane(new Vector3(0, 0, 0), 0);
-          // Everyone in at once used to build every animal in one frame: a half-second freeze
-          // with 16 animals and over two seconds with 64. A few per frame, people first.
+          // Everyone is already in place: let them go there, people first. Anyone without a body
+          // (knocked out while waiting) gets one.
           const serial = this.roundSerial;
           const order = fighters().sort((a, b) => (isAI(a) ? 1 : 0) < (isAI(b) ? 1 : 0));
-          // A big match spreads them over about a second: each animal reaches every screen as
-          // hundreds of parts, and 16 landing in one client frame froze it for 0.7 s
-          // (playtest #146). Two per frame for 64 animals is just over half a second.
-          const per = order.size() > 24 ? 2 : SPAWNS_PER_FRAME;
           task.spawn(() => {
             let n = 0;
             for (const p of order) {
               if (serial !== this.roundSerial || this.match.phase !== 'live') return;
-              if (!this.match.player(p.UserId)) continue;
-              // In the barn start everyone is already in place: just hand over fresh weapons.
-              const hum = p.Character?.FindFirstChildOfClass('Humanoid');
-              if (this.mode.objective === 'flag' && hum && hum.Health > 0) this.combat.rearm(p);
-              else this.spawn(p);
-              if (++n % per === 0) RunService.Heartbeat.Wait();
+              if (!this.match.player(p.UserId) || this.spawning.has(p)) continue;
+              if (!this.alive(p)) this.spawn(p);
+              // A hero picked in the last moment: the new one, on the same spot.
+              else if (p.Character!.GetAttribute('Animal') !== p.GetAttribute('Animal')) this.spawn(p, p.Character!.GetPivot());
+              else this.release(p);
+              if (isAI(p) && ++n % RELEASES_PER_FRAME === 0) RunService.Heartbeat.Wait();
             }
           });
         } else if (e.phase === 'countdown') {
           const secs = this.mode.countdown ?? COUNTDOWN_SECONDS;
           this.swingDoors(false);
+          // The crop-duster flies in over everyone as they wait, and is half way across at GO.
+          if (this.planeLine) this.flyPlane(this.planeLine, secs);
+          // A custom match that waited for people: anyone who wandered off meanwhile goes to their start.
+          if (this.holding())
+            for (const f of fighters()) {
+              const root = f.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+              if (root && !root.Anchored && this.alive(f) && !this.spawning.has(f) && this.match.player(f.UserId)) this.spawn(f);
+            }
           this.broadcast(
             this.mode.objective === 'flag'
               ? `Pick your hero and loadout. The barn doors open in ${secs}…`
               : `${this.mode.name} starts in ${secs}…`,
           );
-        } else if (e.phase === 'waiting') this.swingDoors(true);
+        } else if (e.phase === 'waiting') {
+          this.swingDoors(true);
+          // Too few left to start: nobody stands held while the match waits for more.
+          if (!this.holding())
+            for (const f of fighters()) {
+              const root = f.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+              if (!root?.Anchored || !this.match.player(f.UserId)) continue;
+              root.Anchored = false;
+              root.SetNetworkOwner(asPlayer(f));
+            }
+        }
       } else if (e.kind === 'knockout') {
         const v = fighterById(e.victim);
         const a = fighterById(e.attacker);

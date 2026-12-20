@@ -70,6 +70,8 @@ function press(): void {
   const c = player.Character;
   const hum = c?.FindFirstChildOfClass('Humanoid');
   const cam = Workspace.CurrentCamera;
+  // Held at the start until GO (server/game/round.ts): nothing to spend it on yet.
+  if ((c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Anchored) return;
   if (!c || !hum || !cam || hum.Health <= 0 || pickerStatus.open || cursorStatus.free || (player.GetAttribute('InLobby') === true && !inYard())) return;
   const s = abilityState();
   if (s.share < 1) {

@@ -362,7 +362,8 @@ export class ScoreBar {
       obj = `SUDDEN DEATH! The next ${mode.objective === 'flag' ? 'capture' : mode.objective === 'hill' ? 'point' : 'knockout'} wins`;
       this.time.TextColor3 = C.bad;
     }
-    if (ctx.phase === 'countdown') obj = mode.tagline;
+    // The goal is in the middle of the screen with the countdown (hud.ts): not twice.
+    if (ctx.phase === 'countdown') obj = '';
     this.objective.Text = obj;
     this.objective.TextColor3 = urgent && ctx.phase === 'live' ? C.hay : C.cream;
   }

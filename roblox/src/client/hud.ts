@@ -6,7 +6,8 @@ import type { AnimalId } from 'shared/animals';
 import { matchState } from 'shared/net';
 import { actionDown, cursorStatus, inputGate, keyLabel, onAction } from './binds';
 import { cinemaStatus } from './showstatus';
-import { NextFarm } from './ui/nextfarm';
+import { handBack } from './cinema';
+import { Fade } from './ui/fade';
 import { heroOf } from './showstage';
 import { spectateStatus } from './killcam';
 import { CombatFeedback } from './feedback';
@@ -23,7 +24,6 @@ import { startSaveNote } from './ui/savenote';
 import { Coach } from './ui/coach';
 import { Picker } from './ui/picker';
 import { C, calmUi, guiOf, make, screen, title, LAYER } from './ui/style';
-import { lineupStatus } from './ui/lineup';
 import { Compass, Markers, ScoreBar } from './ui/top';
 import { startTouch } from './ui/touch';
 import { startPadNav } from './ui/padnav';
@@ -82,7 +82,7 @@ export function startHud(): void {
   const scoreboard = new Scoreboard();
   const endScreen = new EndScreen();
   const picker = new Picker();
-  const nextFarm = new NextFarm();
+  const fade = new Fade(handBack);
   startTouch();
   startPadNav();
   startOverlapCheck();
@@ -119,6 +119,20 @@ export function startHud(): void {
     if (os.clock() - builtAt > 4) return true;
     if (!root) return false;
     return Workspace.Raycast(root.Position.add(new Vector3(0, 4, 0)), new Vector3(0, -300, 0), groundRay) !== undefined;
+  };
+
+  /** The farm in front of you has streamed in too, for coming up out of the dark high over it. */
+  const aheadThere = (root: BasePart | undefined): boolean => {
+    const look = Workspace.CurrentCamera?.CFrame.LookVector;
+    const flat = look && new Vector3(look.X, 0, look.Z);
+    if (!root || !flat || flat.Magnitude < 0.1) return true;
+    const half = (state.GetAttribute('farmHalf') as number | undefined) ?? 400;
+    const turn = CFrame.lookAt(Vector3.zero, flat);
+    for (const way of [-0.6, 0, 0.6]) {
+      const to = root.Position.add(turn.mul(CFrame.Angles(0, way, 0)).LookVector.mul(350));
+      if (math.max(math.abs(to.X), math.abs(to.Z)) < half && !Workspace.Raycast(new Vector3(to.X, 500, to.Z), new Vector3(0, -900, 0), groundRay)) return false;
+    }
+    return true;
   };
 
   let pickerOpen = false;
@@ -196,9 +210,8 @@ export function startHud(): void {
     const loading = yard ? !yardStatus.on : building || (os.clock() - builtAt < 4 && !grounded(ctx.root));
     // The match HUD only once there is a match to show and an animal of your own in it.
     const ready = !loading && ctx.mode !== undefined && ctx.character?.GetAttribute('Animal') !== undefined;
-    lineupStatus.hidden = pickerUp;
     // Photo mode (ui/photo.ts) sets the input gate and wants a clear screen.
-    const clear = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked && !nextFarm.up();
+    const clear = !pickerUp && !lobbyStatus.open && !cinemaStatus.titleCard && !ending && !inputGate.blocked;
     // The lobby and the title card change the whole scene, so the HUD is simply gone; for the rest it slides.
     if (calmUi() || lobbyStatus.open || cinemaStatus.titleCard) away = clear ? 0 : 1;
     else away = math.clamp(away + (clear ? -dt : dt) / 0.15, 0, 1);
@@ -209,11 +222,8 @@ export function startHud(): void {
     topGui.Enabled = gui.Enabled && ready && !yard;
     const veilOn = loading && gui.Enabled;
     veil.BackgroundTransparency = math.clamp(veil.BackgroundTransparency + (veilOn ? -dt * 4 : dt * 2), 0.05, 1);
-    // The card for the next farm, over everything but the lobby (AAA audit 8.1).
-    // The last match still counts as 'ended' while the farm goes up, so a build always shows it.
-    const held = RunService.IsStudio() && Workspace.GetAttribute('DevHold') === true && nextFarm.up();
-    const here = !lobbyStatus.open && player.GetAttribute('InLobby') !== true;
-    nextFarm.step(held || ((building || (loading && phase !== 'ended') || nextFarm.fresh()) && here));
+    // One dark fade from the lobby, or from the last match, into your own spot on the new farm.
+    fade.step(ctx, building, lobbyStatus.open, dt, () => grounded(ctx.root), () => aheadThere(ctx.root));
     // Out, and watching someone: their health, weapon and ammo in place of yours (8.12).
     const seen = !ctx.alive ? spectateStatus.watching : undefined;
     const body = seen?.Character;
@@ -259,7 +269,7 @@ export function startHud(): void {
       msg = state.GetAttribute('customAI') === 'none' && need > 0 ? `Waiting for ${need} more player${need === 1 ? '' : 's'}: this match has no AI players` : have >= 1 ? 'Starting soon. AI players fill the empty places' : `Waiting for ${need} more player${need === 1 ? '' : 's'} to join`;
     }
     else if (phase === 'countdown') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
-    // The next farm going up has a card of its own (ui/nextfarm.ts).
+    // The dark over a farm going up has its own words if it takes long (ui/fade.ts).
     if (loading) msg = yard ? 'To the practice yard...' : '';
     const going = phase === 'live' && !yard && os.clock() < goUntil;
     if (going) msg = 'GO!';
@@ -291,6 +301,6 @@ export function startHud(): void {
     // Touch screens have no pointer key, so they keep them.
     const inFight = phase === 'live' && ctx.alive && !lobbyStatus.open && !UserInputService.TouchEnabled;
     // Not over the results either: it has its own LOBBY button (playtest #37).
-    for (const b of cornerButtons) b.Visible = b.GetAttribute('Shut') !== true && (!inFight || freeMouse) && !ending && !cinemaStatus.titleCard && !nextFarm.up();
+    for (const b of cornerButtons) b.Visible = b.GetAttribute('Shut') !== true && (!inFight || freeMouse) && !ending && !cinemaStatus.titleCard;
   });
 }

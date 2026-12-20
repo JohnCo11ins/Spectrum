@@ -23,6 +23,7 @@ import { cardFrame } from '../cosmetics/cards';
 import { itemIcon } from '../cosmetics/icons';
 import { tipsFor } from 'first/tips';
 import { BODY, C, DISPLAY, MOTION, TYPE, body, button, calmUi, corner, make, plate, popIn, screen, setDisabled, setSelected, slideIn, stroke, title, tween, LAYER } from './style';
+import { DARKEN, darken } from './fade';
 import { backdrop, bar, canvasScale, keyCap, toast, tooltip } from './kit';
 import { ABILITIES } from 'shared/abilities';
 import { HEROES, JOB_NAMES, SPOTLIGHT_XP, spotlight } from 'shared/heroes';
@@ -164,7 +165,7 @@ export function startLobby(): void {
 
   // ---- left: sign and hero card ---------------------------------------------------------
   const left = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 64), Size: new UDim2(0, 340, 1, -64) }, root);
-  // The loading screen's gold logo (UI audit C10), so the two screens belong together. Centred
+  // The game's gold logo (UI audit C10). Centred
   // over the hero (John), with the party plate in its old place at the top of the left column.
   const logo = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 10), Size: UDim2.fromOffset(340, 82) }, root);
   const logoFit = make('UIScale', { Scale: 1.25 }, logo);
@@ -997,7 +998,6 @@ export function startLobby(): void {
     const pick = player.GetAttribute('MyVote');
     if (!voted && isPickable(pick)) remote('Vote').FireServer(pick);
     if (isPickable(pick) && playerSettings().playlist !== pick) changeSettings({ playlist: pick });
-    lobbyStatus.open = false;
     lobbyStatus.loadout = false;
     lobbyStatus.practice = false;
     closeCustom();
@@ -1005,11 +1005,23 @@ export function startLobby(): void {
     remote('ChooseAnimal').FireServer(hero);
     yardStatus.open = undefined;
     if (by === 'match') remote('Ready').FireServer();
-    stage.setOpen(false);
-    stage.framing = 'picker';
-    gui.Destroy();
-    shadeGui.Destroy();
-    if (by === 'yard') enterYard(() => remote('Ready').FireServer());
+    const shut = () => {
+      lobbyStatus.open = false;
+      stage.setOpen(false);
+      stage.framing = 'picker';
+      gui.Destroy();
+      shadeGui.Destroy();
+    };
+    // Into a match the lobby goes once the screen is dark (ui/fade.ts), not in a blink.
+    if (by === 'match') {
+      darken();
+      task.delay(DARKEN, shut);
+    } else shut();
+    if (by === 'yard')
+      enterYard(() => {
+        darken();
+        remote('Ready').FireServer();
+      });
     else if (by === 'yardOnly') enterYard(() => startLobby());
   };
   yardStatus.open = () => join('yardOnly');
