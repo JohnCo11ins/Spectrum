@@ -852,6 +852,8 @@ export function startWeapons(): void {
     if (clickUntil > os.clock()) {
       if (tryFire(true)) clickUntil = 0;
     } else if (triggerHeld && keepsFiring(def)) tryFire();
+    // The test pilot also works guns that take a click a shot (playtest: it couldn't fire the Egg Launcher).
+    else if (autoFiring && !keepsFiring(def)) tryFire();
     stepVisuals(dt);
     weaponStatus.hitmarker = math.max(0, weaponStatus.hitmarker - dt);
     weaponStatus.hurt = math.max(0, weaponStatus.hurt - dt);

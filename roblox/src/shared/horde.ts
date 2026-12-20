@@ -47,6 +47,22 @@ export const LOSE_INTEREST = 75;
 const AT_FENCE = 2.4;
 /** How far either side of a trail's middle Rotters walk. */
 const LANE = 6;
+/**
+ * Piling up at a standing section (plan 2.06): the first PILE_GROUND to arrive claw at the wire,
+ * the next ones climb on their backs, PILE_ROW to a level and PILE_LEVELS levels high, and any
+ * more spill over the top and inside. A crowd that big gets over without breaking it.
+ */
+export const PILE_GROUND = 5;
+export const PILE_ROW = 4;
+export const PILE_LEVELS = 2;
+/** Studs a level of the pile stands. */
+export const PILE_STEP = 2.8;
+/** When a section falls, Rotters near it rush the gap this much faster (plan 2.07)... */
+export const RUSH = 1.5;
+/** ...for this long. */
+const RUSH_SECONDS = 6;
+/** Climbing Rotters this close to a fresh gap join the rush. */
+const RUSH_REACH = 80;
 
 export type RotterState = 'climb' | 'fence' | 'inside' | 'chase' | 'return';
 
@@ -76,6 +92,10 @@ export interface Rotter {
   target: number;
   /** Hitting the fence or biting this step (for the drawing). */
   attacking: boolean;
+  /** Studs above the ground: climbing the pile at the fence. */
+  lift: number;
+  /** Seconds left rushing a fresh gap. */
+  rush: number;
 }
 
 export interface Target {
@@ -88,6 +108,19 @@ export interface Target {
 export type HordeEvent =
   | { kind: 'fenceDown'; section: number }
   | { kind: 'bite'; target: number; damage: number; by: number };
+
+/** Sort by id, oldest first (insertion sort: the lists are short, and it reads the same in Luau and the tests). */
+function byId(list: Rotter[]): void {
+  for (let i = 1; i < list.size(); i++) {
+    const r = list[i];
+    let j = i - 1;
+    while (j >= 0 && list[j].id > r.id) {
+      list[j + 1] = list[j];
+      j--;
+    }
+    list[j + 1] = r;
+  }
+}
 
 function flatDistance(ax: number, az: number, bx: number, bz: number): number {
   return math.sqrt((ax - bx) ** 2 + (az - bz) ** 2);
@@ -170,6 +203,8 @@ export class Horde {
       cool: 0,
       target: 0,
       attacking: false,
+      lift: 0,
+      rush: 0,
     };
     // Ids wrap well before the 16 bits the snapshots carry.
     if (this.nextId > 60000) this.nextId = 1;
@@ -204,9 +239,76 @@ export class Horde {
     const events: HordeEvent[] = [];
     const wasUp = this.fence.map((h) => h > 0);
     for (const [, r] of this.rotters) this.move(r, dt, targets, events);
+    this.pile(dt);
     this.separate();
-    for (let i = 0; i < FENCE_SECTIONS; i++) if (wasUp[i] && this.fence[i] <= 0) events.push({ kind: 'fenceDown', section: i });
+    for (let i = 0; i < FENCE_SECTIONS; i++)
+      if (wasUp[i] && this.fence[i] <= 0) {
+        events.push({ kind: 'fenceDown', section: i });
+        this.breach(i);
+      }
+    for (const [, r] of this.rotters) r.y = this.height(r.x, r.z) + r.lift;
     return events;
+  }
+
+  /** Stack the crowd at each standing section: ground row, then levels, then over the top. */
+  private pile(dt: number): void {
+    const at = new Map<number, Rotter[]>();
+    for (const [, r] of this.rotters) {
+      // At the section: clawing at it, up on the pile, or in the crush just behind.
+      const near = math.sqrt(r.x * r.x + r.z * r.z) - FENCE_R < AT_FENCE + 8;
+      const on = r.state === 'fence' && this.fence[r.section] > 0 && (r.attacking || r.lift > 0 || near);
+      if (!on) {
+        r.lift = math.max(0, r.lift - 6 * dt);
+        continue;
+      }
+      const list = at.get(r.section);
+      if (list) list.push(r);
+      else at.set(r.section, [r]);
+    }
+    for (const [i, list] of at) {
+      // First come, first at the wire.
+      byId(list);
+      const sec = fenceSection(i);
+      list.forEach((r, k) => {
+        if (k < PILE_GROUND) {
+          r.lift = math.max(0, r.lift - 6 * dt);
+          return;
+        }
+        const level = math.floor((k - PILE_GROUND) / PILE_ROW) + 1;
+        if (level > PILE_LEVELS) {
+          // Over the top and down inside.
+          const a = sec.angle + r.spot;
+          r.x = math.cos(a) * (FENCE_R - 3);
+          r.z = math.sin(a) * (FENCE_R - 3);
+          r.lift = 0;
+          r.state = 'inside';
+          return;
+        }
+        // On the backs of the row in front, leaning on the wire.
+        const want = level * PILE_STEP;
+        r.lift = math.min(want, r.lift + 3 * dt);
+        const a = sec.angle + r.spot;
+        const out = FENCE_R + AT_FENCE + 0.6 * level;
+        r.x = math.cos(a) * out;
+        r.z = math.sin(a) * out;
+        r.yaw = a + math.pi;
+        r.attacking = true;
+      });
+    }
+  }
+
+  /** Section `i` just fell: the crowd along that stretch rushes the gap. */
+  breach(i: number): void {
+    const gap = fenceSection(i);
+    for (const [, r] of this.rotters) {
+      if (r.state === 'fence') {
+        const off = math.abs(((r.section - i + FENCE_SECTIONS + FENCE_SECTIONS / 2) % FENCE_SECTIONS) - FENCE_SECTIONS / 2);
+        if (off <= 2 && this.fence[r.section] > 0) {
+          r.section = i;
+          r.rush = RUSH_SECONDS;
+        }
+      } else if (r.state === 'climb' && flatDistance(r.x, r.z, gap.x, gap.z) < RUSH_REACH) r.rush = RUSH_SECONDS;
+    }
   }
 
   private nearest(r: Rotter, targets: Target[]): [Target | undefined, number] {
@@ -253,6 +355,16 @@ export class Horde {
   }
 
   private move(r: Rotter, dt: number, targets: Target[], events: HordeEvent[]): void {
+    const pace = r.speed;
+    if (r.rush > 0) {
+      r.rush -= dt;
+      r.speed = pace * RUSH;
+    }
+    this.moveAt(r, dt, targets, events);
+    r.speed = pace;
+  }
+
+  private moveAt(r: Rotter, dt: number, targets: Target[], events: HordeEvent[]): void {
     const def = ROTTERS[r.kind];
     r.cool -= dt;
     r.attacking = false;
@@ -270,6 +382,7 @@ export class Horde {
       r.z = z;
       r.yaw = yaw;
       if (r.s >= len) {
+        r.rush = 0;
         // At the top: through a fallen section nearby if there is one, else at the one ahead or
         // a neighbour, so a crowd off one trail spreads along the fence.
         const ahead = sectionAt(math.atan2(r.z, r.x));
@@ -287,7 +400,8 @@ export class Horde {
       const sec = fenceSection(r.section);
       const a = sec.angle + r.spot;
       if (this.fence[r.section] > 0) {
-        const left = this.walk(r, math.cos(a) * (FENCE_R + AT_FENCE), math.sin(a) * (FENCE_R + AT_FENCE), dt);
+        // Those up on the pile stay put (pile() places them).
+        const left = r.lift > 0 ? 0 : this.walk(r, math.cos(a) * (FENCE_R + AT_FENCE), math.sin(a) * (FENCE_R + AT_FENCE), dt);
         if (left < 0.8) {
           r.attacking = true;
           r.yaw = a + math.pi;
@@ -354,14 +468,14 @@ export class Horde {
     const cells = new Map<number, Rotter[]>();
     const key = (i: number, j: number) => i * 4096 + j;
     for (const [, r] of this.rotters) {
-      if (r.state === 'climb') continue;
+      if (r.state === 'climb' || r.lift > 0) continue;
       const k = key(math.floor(r.x / CELL), math.floor(r.z / CELL));
       const list = cells.get(k);
       if (list) list.push(r);
       else cells.set(k, [r]);
     }
     for (const [, r] of this.rotters) {
-      if (r.state === 'climb') continue;
+      if (r.state === 'climb' || r.lift > 0) continue;
       const ci = math.floor(r.x / CELL);
       const cj = math.floor(r.z / CELL);
       // Shoulder to shoulder at most (playtest: crowds squashed into one clump round a player).

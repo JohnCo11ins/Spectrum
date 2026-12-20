@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { heightAt, surfaceAt } from '../src/shared/mapgen';
-import { FENCE_R, FENCE_SECTIONS, FOOT_R, GATHER_R, KILL_ZONE_R, PLATEAU_R, TOP_Y, planMountain, sectionAt } from '../src/shared/mountain';
-import { FENCE_HP, Horde, HordeRun, WAVES, WAVE_GRACE_SECONDS, type Target } from '../src/shared/horde';
+import { FENCE_R, FENCE_SECTIONS, FOOT_R, fenceSection, GATHER_R, KILL_ZONE_R, PLATEAU_R, TOP_Y, planMountain, sectionAt } from '../src/shared/mountain';
+import { FENCE_HP, Horde, HordeRun, PILE_STEP, WAVES, WAVE_GRACE_SECONDS, type Target } from '../src/shared/horde';
 
 /** A repeatable 0..1 stream for the tests. */
 function stream(seed: number): () => number {
@@ -115,6 +115,51 @@ describe('the Rotters', () => {
     expect(r.state).toBe('chase');
     h.step(0.1, [{ ...out, x: out.x + 400 }]);
     expect(r.state).toBe('return');
+  });
+
+  it('pile up on a section and spill over the top when the crowd is big enough', () => {
+    const h = new Horde(plan.mountain!.trails, ground, stream(11));
+    // A big crowd that has all reached the same section.
+    const sec = fenceSection(3);
+    for (let i = 0; i < 16; i++) {
+      const r = h.spawn(0)!;
+      r.state = 'fence';
+      r.section = 3;
+      r.spot = (i / 16 - 0.5) * 0.2;
+      r.x = Math.cos(sec.angle) * (FENCE_R + 2.4);
+      r.z = Math.sin(sec.angle) * (FENCE_R + 2.4);
+    }
+    const me: Target = { id: 1, x: 0, y: TOP_Y, z: 0 };
+    let highest = 0;
+    let overBeforeBreak = false;
+    for (let t = 0; t < 10; t += 0.1) {
+      h.step(0.1, [me]);
+      for (const [, r] of h.rotters) {
+        highest = Math.max(highest, r.lift);
+        if (r.state === 'inside' && h.standing() === FENCE_SECTIONS) overBeforeBreak = true;
+      }
+    }
+    expect(highest).toBeGreaterThan(PILE_STEP * 0.9);
+    expect(overBeforeBreak).toBe(true);
+  });
+
+  it('rush a fresh gap', () => {
+    const h = new Horde(plan.mountain!.trails, ground, stream(12));
+    for (let i = 0; i < 6; i++) h.spawn(1);
+    const me: Target = { id: 1, x: 0, y: TOP_Y, z: 0 };
+    for (let t = 0; t < 200; t += 0.1) {
+      h.step(0.1, [me]);
+      const at = [...h.rotters.values()].find((r) => r.state === 'fence');
+      if (at) break;
+    }
+    const r = [...h.rotters.values()].find((x) => x.state === 'fence')!;
+    expect(r).toBeDefined();
+    // Knock down the next section along: this one heads for the gap, fast.
+    const next = (r.section + 1) % FENCE_SECTIONS;
+    h.fence[next] = 0;
+    h.breach(next);
+    expect(r.section).toBe(next);
+    expect(r.rush).toBeGreaterThan(0);
   });
 
   it('die to enough damage', () => {

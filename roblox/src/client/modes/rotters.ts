@@ -1,8 +1,9 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
 import { WAVES } from 'shared/horde';
-import { TOP_Y } from 'shared/mountain';
+import { PAD_R, TOP_Y } from 'shared/mountain';
 import { C, DISPLAY, BODY, guiOf, isPhone, make, plate, screen } from '../ui/style';
+import { qualityLevel } from '../fxbudget';
 import { modeId, num, state } from './kit';
 
 /**
@@ -19,6 +20,22 @@ import { modeId, num, state } from './kit';
  */
 const SNAPSHOT_SECONDS = 0.1;
 const FAR = 220;
+/** Past this, only the body, head and glowing eyes are drawn (plan 2.03): limbs are lost at that size. */
+const OUTLINE = 300;
+/** Parts drawn for an outline Rotter. */
+const OUTLINE_PARTS = [0, 2, 6, 7];
+
+/**
+ * How many Rotters this device draws at once, nearest first (plan 2.05). The server sends them
+ * all; a weaker device leaves the farthest undrawn. Phones start at 60 until one is measured.
+ * Studio: Workspace HordeDrawCap overrides it.
+ */
+function drawCap(): number {
+  const set = RunService.IsStudio() ? Workspace.GetAttribute('HordeDrawCap') : undefined;
+  if (typeIs(set, 'number') && set > 0) return set;
+  const level = qualityLevel();
+  return isPhone() ? math.clamp(30 + level * 8, 40, 60) : math.clamp(40 + level * 16, 80, 200);
+}
 const HIDDEN = new CFrame(0, -5000, 0);
 
 const SKIN = Color3.fromRGB(156, 138, 124);
@@ -46,6 +63,10 @@ interface Drawn {
   pos: Vector3;
   yaw: number;
   seen: number;
+  /** How it is drawn now: 'full', 'outline' (far), or 'off' (over this device's cap). */
+  look: 'full' | 'outline' | 'off';
+  /** The look its parts were last placed for (a change re-places all of them). */
+  hiddenLook?: 'full' | 'outline' | 'off';
 }
 
 // Part roles, in the order rest[] and parts[] hold them.
@@ -206,6 +227,10 @@ interface Chopper {
   blink: BasePart;
 }
 
+/** Within this many studs of the chopper (across the ground), it turns see-through. */
+const CHOPPER_SEE_THROUGH = 24;
+let chopperFade = 0;
+
 function newChopper(folder: Instance): Chopper {
   const model = new Instance('Model');
   model.Name = 'RescueChopper';
@@ -317,6 +342,11 @@ function newPanel(): Panel {
   return { gui, head, line, fence };
 }
 
+/** "First wave in 0:12"; at the very end the server is a moment behind, so it reads "any second". */
+function inTime(what: string, seconds: number): string {
+  return seconds <= 0.5 ? `${what} any second` : `${what} in ${clock(seconds)}`;
+}
+
 function clock(seconds: number): string {
   const s = math.max(0, math.ceil(seconds));
   return `${math.floor(s / 60)}:${'%02d'.format(s % 60)}`;
@@ -341,19 +371,19 @@ function showPanel(p: Panel): void {
   p.fence.Text = `Fence ${num('fenceUp')} of 20 standing  ·  ${lives} ${lives === 1 ? 'life' : 'lives'} left`;
   if (phase === 'setup') {
     p.head.Text = 'Get ready';
-    p.line.Text = `First wave in ${clock(ends)}`;
+    p.line.Text = inTime('First wave', ends);
   } else if (phase === 'wave') {
     p.head.Text = `Wave ${wave} of ${waves}`;
     p.line.Text = `${left} Rotters left`;
   } else if (phase === 'break') {
     // Only "held" when they're all down (playtest: "held" with 16 still climbing).
     p.head.Text = left > 0 ? `Wave ${wave} over` : `Wave ${wave} held`;
-    p.line.Text = `Next wave in ${clock(ends)}`;
+    p.line.Text = inTime('Next wave', ends);
   } else if (phase === 'inbound') {
     p.head.Text = 'Chopper inbound';
-    p.line.Text = `Lands in ${clock(num('chopperLand') - now)}: hold on!`;
+    p.line.Text = `${inTime('Lands', num('chopperLand') - now)}: hold on!`;
   } else if (phase === 'landed') {
-    p.head.Text = 'Get on the pad!';
+    p.head.Text = onPad() ? "You're on the pad!" : 'Get on the pad!';
     p.line.Text = `Lifting off in ${clock(num('chopperLift') - now)}`;
   } else if (phase === 'test') {
     p.head.Text = 'Rotter test';
@@ -364,6 +394,12 @@ function showPanel(p: Panel): void {
     p.head.Text = mine === true ? 'Rescued!' : mine === false ? 'Left behind!' : 'The chopper has gone';
     p.line.Text = mine === true ? 'You made it off the hill' : mine === false ? 'You missed the chopper' : '';
   }
+}
+
+/** Whether you're standing on the helipad, where the chopper takes you. */
+export function onPad(): boolean {
+  const at = (Players.LocalPlayer.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position;
+  return at !== undefined && at.X * at.X + at.Z * at.Z < (PAD_R + 4) ** 2 && math.abs(at.Y - TOP_Y) < 14;
 }
 
 // ---------------------------------------------------------------- start
@@ -415,7 +451,7 @@ export function startRotters(): void {
       let d = drawn.get(id);
       if (!d) {
         const body = pool.pop() ?? newBody(folder);
-        d = { body, from: at, to: at, yawFrom: yaw, yawTo: yaw, t0: now, attacking: false, phase: math.random() * 6, pos: at, yaw, seen: stamp };
+        d = { body, from: at, to: at, yawFrom: yaw, yawTo: yaw, t0: now, attacking: false, phase: math.random() * 6, pos: at, yaw, seen: stamp, look: 'full' };
         drawn.set(id, d);
       } else {
         d.from = d.pos;
@@ -440,6 +476,7 @@ export function startRotters(): void {
 
   const parts: BasePart[] = [];
   const frames_: CFrame[] = [];
+  const scratch: CFrame[] = [];
   RunService.RenderStepped.Connect((dt) => {
     const t0 = os.clock();
     frame++;
@@ -447,6 +484,17 @@ export function startRotters(): void {
     parts.clear();
     frames_.clear();
     const now = os.clock();
+    // Every half second: which are near enough to draw at all on this device.
+    if (frame % 30 === 0) {
+      const cap = drawCap();
+      const all: [number, Drawn][] = [];
+      for (const [, d] of drawn) all.push([d.pos.sub(cam).Magnitude, d]);
+      if (all.size() > cap) {
+        all.sort((a, b) => a[0] < b[0]);
+        for (let i = 0; i < all.size(); i++) if (i >= cap) all[i][1].look = 'off';
+          else if (all[i][1].look === 'off') all[i][1].look = 'full';
+      } else for (const [, d] of all) if (d.look === 'off') d.look = 'full';
+    }
     for (const [id, d] of drawn) {
       const t = math.min((now - d.t0) / SNAPSHOT_SECONDS, 1.25);
       const was = d.pos;
@@ -454,14 +502,37 @@ export function startRotters(): void {
       d.yaw = lerpAngle(d.yawFrom, d.yawTo, math.min(t, 1));
       const moved = new Vector2(d.pos.X - was.X, d.pos.Z - was.Z).Magnitude;
       d.phase += moved * 0.9 + (d.attacking ? dt * 2 : 0);
-      // Far ones are posed every third frame.
-      if (d.pos.sub(cam).Magnitude > FAR && (frame + id) % 3 !== 0) continue;
-      const k = frames_.size();
-      for (const p of d.body.parts) {
-        parts.push(p);
-        frames_.push(HIDDEN);
+      const away = d.pos.sub(cam).Magnitude;
+      const want = d.look === 'off' ? 'off' : away > OUTLINE ? 'outline' : 'full';
+      const changed = want !== d.look || d.hiddenLook !== want;
+      d.look = want;
+      if (want === 'off') {
+        // Parked out of sight once, then left alone.
+        if (changed) {
+          d.hiddenLook = want;
+          for (const p of d.body.parts) {
+            parts.push(p);
+            frames_.push(HIDDEN);
+          }
+        }
+        continue;
       }
-      pose(d, frames_, k, now);
+      // Far ones are posed every third frame.
+      if (!changed && away > FAR && (frame + id) % 3 !== 0) continue;
+      d.hiddenLook = want;
+      pose(d, scratch, 0, now);
+      d.body.parts.forEach((p, i) => {
+        if (want === 'outline' && !OUTLINE_PARTS.includes(i)) {
+          // Limbs park out of sight when it turns to an outline, and stay there.
+          if (changed) {
+            parts.push(p);
+            frames_.push(HIDDEN);
+          }
+          return;
+        }
+        parts.push(p);
+        frames_.push(scratch[i]);
+      });
     }
     if (parts.size() > 0) Workspace.BulkMoveTo(parts, frames_, Enum.BulkMoveMode.FireCFrameChanged);
     stepBits(dt);
@@ -484,9 +555,20 @@ export function startRotters(): void {
       });
       Workspace.BulkMoveTo(chopper.parts, out, Enum.BulkMoveMode.FireCFrameChanged);
       chopper.blink.Transparency = now % 1 < 0.15 ? 0 : 0.85;
+      // See-through while you stand under or beside it, so your own hero stays in view (playtest).
+      const me = (Players.LocalPlayer.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position;
+      const close = me !== undefined && new Vector2(me.X - pos.X, me.Z - pos.Z).Magnitude < CHOPPER_SEE_THROUGH && math.abs(me.Y - pos.Y) < 20;
+      const fade = close ? 0.7 : 0;
+      if (fade !== chopperFade) {
+        chopperFade = fade;
+        chopper.parts.forEach((p, i) => {
+          if (!chopper!.rotor.includes(i) && p !== chopper!.blink) p.LocalTransparencyModifier = fade;
+        });
+      }
     } else if (chopper) {
       chopper.model.Destroy();
       chopper = undefined;
+      chopperFade = 0;
     }
 
     panel = panel ?? newPanel();

@@ -1,4 +1,5 @@
 import { inYard, yardStatus } from '../yardStatus';
+import { onPad } from '../modes/rotters';
 import { Players, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
 import { clockText, toCanvas, type HudContext } from './context';
@@ -192,6 +193,7 @@ export class ScoreBar {
       runner: carrier !== undefined && carrier !== player ? carrier.DisplayName : undefined,
       outside: out, closing: state.GetAttribute('zoneClosing') === true,
       rescue: state.GetAttribute('hordePhase') as string | undefined,
+      onPad: mode.objective === 'extract' && onPad(),
     });
     if (text !== this.goalText) {
       this.goalText = text;
