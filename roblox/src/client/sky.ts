@@ -26,6 +26,15 @@ const OURS = 'Cluckstorm';
 /** The moon, drawn large on purpose: moonlit nights are meant to look painted, not realistic. */
 const MOON_SIZE = 26;
 const MOONLIGHT = Color3.fromRGB(150, 190, 255);
+/** How much of the moonlight's blue the zombie hill keeps. */
+const HILL_BLUE = 0.3;
+
+/** `c` moved most of the way to a neutral grey as bright, by night: the blue cast goes, the light level stays. */
+function lessBlue(c: Color3, night: number): Color3 {
+  const grey = c.R * 0.3 + c.G * 0.59 + c.B * 0.11;
+  const warm = new Color3(math.min(1, grey * 1.04), grey, grey * 0.94);
+  return c.Lerp(warm, 0.65 * night);
+}
 /** Seconds weather takes to turn from one kind to the next. */
 const TURN_SECONDS = 50;
 
@@ -527,10 +536,14 @@ export function startSky(): void {
 
     Lighting.ClockTime = shownClock;
     // Moonlight itself silver-blue, so lit grass and roofs shine cool against the dark.
-    Lighting.ColorShift_Top = WHITE.Lerp(MOONLIGHT, nightNow);
+    // On Last Chopper Out's hill the moonlight is kept nearer white, so the fence, the chopper,
+    // the Rotters and your own hero keep their colours under the floodlights (playtest: all blue).
+    const hill = state.GetAttribute('mode') === 'zombie_survival';
+    const blue = hill ? HILL_BLUE : 1;
+    Lighting.ColorShift_Top = WHITE.Lerp(MOONLIGHT, nightNow * blue);
     Lighting.Brightness = look.brightness + flashLevel * 2.5;
-    Lighting.Ambient = color(look.ambient);
-    Lighting.OutdoorAmbient = color(look.outdoor);
+    Lighting.Ambient = hill ? lessBlue(color(look.ambient), nightNow) : color(look.ambient);
+    Lighting.OutdoorAmbient = hill ? lessBlue(color(look.outdoor), nightNow) : color(look.outdoor);
     Lighting.ExposureCompensation = exposure;
     Lighting.EnvironmentSpecularScale = 1 + look.wet * 0.5;
     Lighting.GlobalShadows = q >= 3;
@@ -555,7 +568,7 @@ export function startSky(): void {
     grade.Saturation = look.saturation - look.wet * 0.05;
     grade.Contrast = look.contrast;
     grade.Brightness = 0.01 - look.wet * 0.03;
-    grade.TintColor = color(look.tint);
+    grade.TintColor = hill ? color(look.tint).Lerp(WHITE, 0.6 * nightNow) : color(look.tint);
     // Through the railgun's scope the eyecup, a hand's width from the eye, is out of focus and
     // the world through the glass is sharp (scope.ts).
     const scoped = scopeStatus.lens > 0.3;

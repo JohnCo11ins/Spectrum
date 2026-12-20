@@ -13,6 +13,8 @@ import { glyphIcon } from './icons';
 import { boardStatus } from './menus';
 import { C, LAYER, TYPE, body, corner, isPhone, make, matchColor, plate, popIn, screen, sideColor, stroke, title } from './style';
 import { targets } from './top';
+import { FENCE_R, FOOT_R, KILL_ZONE_R, PAD_R, PLATEAU_R, fenceSection } from 'shared/mountain';
+import { rotterSpots } from '../modes/rotters';
 
 /**
  * The farm from above (AAA audit 4.7, 4.8): a round map in the corner that turns with you, and
@@ -37,6 +39,8 @@ const GROUND: Record<string, Color3> = {
 };
 const WATER = Color3.fromRGB(88, 150, 190);
 const PATH = Color3.fromRGB(206, 178, 130);
+/** Rotters on the round map: their glowing-eye green. */
+const ROTTER = Color3.fromRGB(150, 230, 70);
 const FIELD = Color3.fromRGB(214, 178, 84);
 const ROOF: Record<MapPlace['kind'], Color3> = {
   home: C.barn, barn: C.barn, house: Color3.fromRGB(236, 222, 196), windmill: C.woodDark,
@@ -85,6 +89,7 @@ function drawFarm(parent: Instance, map: FarmMap, k: number, names: boolean, min
       rect((pts[i] + pts[i + 2]) / 2, (pts[i + 1] + pts[i + 3]) / 2, math.sqrt(dx * dx + dz * dz) + w, w, -math.atan2(dz, dx), color, zi);
     }
   };
+  if (map.hill) drawHill(land, map.hill, k);
   for (const [x, z, yaw, w, d] of map.fields) corner(rect(x, z, w, d, yaw, FIELD, 1), 2);
   ribbon(map.creek, 10, WATER, 2);
   for (const p of map.paths) ribbon(p, 9, PATH, 2);
@@ -107,6 +112,40 @@ function drawFarm(parent: Instance, map: FarmMap, k: number, names: boolean, min
     });
   }
   return land;
+}
+
+/**
+ * Last Chopper Out's hill (playtest: the map was a plain circle): the forest, the cleared ring,
+ * the plateau, the trails, the fence and the pad. Fallen sections and Rotters are pins.
+ */
+function drawHill(land: Frame, trails: number[][], k: number): void {
+  const disc = (r: number, color: Color3, zi: number, line?: Color3, width = 2) => {
+    const f = make('Frame', {
+      BackgroundColor3: color, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: zi,
+      Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(r * 2 * k, r * 2 * k), BackgroundTransparency: line && color === C.dark ? 1 : 0,
+    }, land);
+    corner(f, 999);
+    if (line) stroke(f, line, width, 0);
+    return f;
+  };
+  disc(FOOT_R, Color3.fromRGB(46, 74, 50), 1);
+  disc(KILL_ZONE_R, Color3.fromRGB(112, 104, 78), 1);
+  disc(PLATEAU_R, Color3.fromRGB(126, 128, 104), 1);
+  for (const t of trails) {
+    const last = t.size() - 3;
+    for (let i = 0; i < last; i += 2) {
+      const dx = t[i + 2] - t[i];
+      const dz = t[i + 3] - t[i + 1];
+      make('Frame', {
+        BackgroundColor3: PATH, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), ZIndex: 2,
+        Position: new UDim2(0.5, ((t[i] + t[i + 2]) / 2) * k, 0.5, ((t[i + 1] + t[i + 3]) / 2) * k),
+        Size: UDim2.fromOffset(math.sqrt(dx * dx + dz * dz) * k + 3, 3), Rotation: math.deg(math.atan2(dz, dx)),
+      }, land);
+    }
+  }
+  disc(FENCE_R, C.dark, 3, Color3.fromRGB(196, 200, 204), 2);
+  const pad = disc(PAD_R, Color3.fromRGB(70, 74, 78), 3, C.hay, 1.5);
+  title(pad, { Text: 'H', Size: UDim2.fromScale(1, 1), TextColor3: C.hay, ZIndex: 4 });
 }
 
 /** An arrow pointing up: where you are and which way you face. */
@@ -282,6 +321,19 @@ export class RoundMap {
     const ally = sideColor(true).Lerp(C.light, 0.3);
     for (const [p, at] of mates(ctx)) put(`p${p.UserId}`, at, ally, 8);
     for (const p of livePings()) put(p.key, p.at, p.color, 11, undefined, 1 - markFade(p.until - os.clock()), true);
+    if (map.hill) {
+      // Fallen and failing fence sections, then the nearest Rotters (at most 60 dots).
+      const looks = tostring(state.GetAttribute('fenceLooks') ?? '');
+      for (let i = 0; i < looks.size(); i++) {
+        const look = tonumber(looks.sub(i + 1, i + 1)) ?? 3;
+        if (look >= 2) continue;
+        const s = fenceSection(i);
+        put(`fence${i}`, new Vector3(s.x, 0, s.z), look === 0 ? C.bad : C.hay, 7);
+      }
+      const near = rotterSpots().filter((r) => (r.X - here.X) ** 2 + (r.Z - here.Z) ** 2 < REACH * REACH);
+      near.sort((a, b) => (a.X - here.X) ** 2 + (a.Z - here.Z) ** 2 < (b.X - here.X) ** 2 + (b.Z - here.Z) ** 2);
+      for (let i = 0; i < math.min(near.size(), 60); i++) put(`rot${i}`, near[i], ROTTER, 5);
+    }
     this.pins.sweep();
   }
 }

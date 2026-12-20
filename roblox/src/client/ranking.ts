@@ -25,6 +25,8 @@ export function outcome(me: Player, state: Instance): 'won' | 'lost' | 'draw' {
   const team = state.GetAttribute('winnerTeam');
   const who = state.GetAttribute('winnerPlayer');
   const mine = me.GetAttribute('Team');
+  // Last Chopper Out: you won if you got aboard, and lost otherwise, never a draw (playtest).
+  if (state.GetAttribute('mode') === 'zombie_survival') return me.GetAttribute('Rescued') === true ? 'won' : 'lost';
   if ((!typeIs(team, 'number') || team < 0) && (!typeIs(who, 'number') || who < 0)) return 'draw';
   if (typeIs(mine, 'number') && mine >= 0) return team === mine ? 'won' : 'lost';
   return who === me.UserId ? 'won' : 'lost';

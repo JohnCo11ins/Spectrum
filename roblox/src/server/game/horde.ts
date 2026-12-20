@@ -38,6 +38,8 @@ export interface HordeHooks {
   lives: () => number;
   /** Say something to everyone (the feed and the announcer line). */
   say: (text: string) => void;
+  /** For the balance log: `by`'s weapon did `dealt` to a Rotter, and downed it if `ko`. */
+  tally: (by: Fighter, weaponId: string, dealt: number, ko: boolean) => void;
 }
 
 function part(parent: Instance, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, collide = true): Part {
@@ -140,7 +142,10 @@ export class HordeMode implements HordeTargets {
     this.leftAt = -1;
     this.aboard = false;
     this.lastLives = -1;
-    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives'])
+    this.fenceDirty = true;
+    this.kills = 0;
+    for (const f of fighters()) f.SetAttribute('Rescued', undefined);
+    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks'])
       this.state.SetAttribute(k, undefined);
     // Empty snapshot: clients drop every Rotter they are drawing.
     this.snap.FireAllClients(buffer.create(2));
@@ -286,6 +291,18 @@ export class HordeMode implements HordeTargets {
   }
 
   /** Lean, darken and finally drop the fence sections as they lose health. */
+  /** Rotters downed this round. */
+  private kills = 0;
+
+  /** The round so far, for the balance log. */
+  summary(): { wave: number; kills: number; fenceLost: number } {
+    const h = this.horde;
+    return { wave: this.run?.wave ?? 0, kills: this.kills, fenceLost: h ? FENCE_SECTIONS - h.standing() : 0 };
+  }
+
+  /** A section changed its look since fenceLooks was last published. */
+  private fenceDirty = true;
+
   private showFence(): void {
     const h = this.horde;
     if (!h) return;
@@ -307,6 +324,7 @@ export class HordeMode implements HordeTargets {
         at = sec.upright.mul(new CFrame(0, -4, 0)).mul(CFrame.Angles(math.rad(-lean), 0, 0)).mul(new CFrame(0, 4, 0));
       }
       sec.panel.CFrame = at;
+      this.fenceDirty = true;
       const tint = look === 3 ? Color3.fromRGB(176, 182, 186) : look === 2 ? Color3.fromRGB(150, 150, 146) : Color3.fromRGB(122, 112, 100);
       Workspace.BulkMoveTo(sec.mesh, sec.rel.map((r) => at.mul(r)), Enum.BulkMoveMode.FireCFrameChanged);
       for (const m of sec.mesh) m.Color = tint;
@@ -349,8 +367,17 @@ export class HordeMode implements HordeTargets {
         // everyone sees it fly away (playtest: it ended the moment it left).
         if (this.leftAt < 0) {
           this.leftAt = os.clock();
-          this.aboard = targets.some((t) => t.x * t.x + t.z * t.z < (PAD_R + 4) ** 2 && math.abs(t.y - TOP_Y) < 14);
-          this.hooks.say(this.aboard ? 'Lift-off! You made it out!' : 'The chopper left without you!');
+          // Each player is rescued or not on their own (playtest: one on the pad saved everyone).
+          let saved = 0;
+          for (const f of fighters()) {
+            if (f.GetAttribute('Spectating') === true || f.GetAttribute('InLobby') === true) continue;
+            const t = targets.find((x) => x.id === f.UserId);
+            const on = t !== undefined && t.x * t.x + t.z * t.z < (PAD_R + 4) ** 2 && math.abs(t.y - TOP_Y) < 14;
+            f.SetAttribute('Rescued', on);
+            if (on) saved++;
+          }
+          this.aboard = saved > 0;
+          this.hooks.say(saved === 0 ? 'The chopper left without anyone!' : `Lift-off! ${saved} made it out.`);
         } else if (os.clock() - this.leftAt > 5) {
           this.hooks.rescued(this.aboard);
           return;
@@ -390,7 +417,8 @@ export class HordeMode implements HordeTargets {
       this.state.SetAttribute('hordeWave', run.wave);
       this.state.SetAttribute('hordeEnds', now + math.max(0, run.timeLeft));
       if (run.phase === 'wave') this.hooks.say(run.wave === WAVES.size() ? `Last wave! They're coming up every trail.` : `Wave ${run.wave} of ${WAVES.size()}: Rotters on the trails!`);
-      else if (run.phase === 'break' && was === 'wave') this.hooks.say(`Wave ${run.wave} held. Catch your breath.`);
+      else if (run.phase === 'break' && was === 'wave')
+        this.hooks.say(run.heldClean ? `Wave ${run.wave} held. Catch your breath.` : `Wave ${run.wave} is over, but a few are still climbing.`);
       else if (run.phase === 'inbound') {
         this.state.SetAttribute('chopperLand', now + run.timeLeft);
         this.hooks.say('Radio: "Chopper inbound! Hold the pad!"');
@@ -412,6 +440,11 @@ export class HordeMode implements HordeTargets {
     this.state.SetAttribute('lives', lives);
     this.state.SetAttribute('hordeLeft', h.size() + (run.phase === 'wave' ? run.left : 0));
     this.state.SetAttribute('fenceUp', h.standing());
+    // Each section's look, 0 (down) to 3 (whole), for the minimap.
+    if (this.fenceDirty) {
+      this.fenceDirty = false;
+      this.state.SetAttribute('fenceLooks', this.sections.map((s) => tostring(s.look)).join(''));
+    }
   }
 
   /** Every Rotter in 11 bytes: id u16, x y z i16 in quarter studs, yaw u8, flags u8, health u8. */
@@ -485,6 +518,8 @@ export class HordeMode implements HordeTargets {
     const pos = new Vector3(r.x, r.y + 2.5, r.z);
     const ko = h.damage(id, amount);
     mark(ko, dealt);
+    this.hooks.tally(by, def.id, dealt, ko);
+    if (ko) this.kills++;
     if (ko) {
       this.die.FireAllClients(id, pos, def.id);
       this.hooks.killed(by);

@@ -402,13 +402,17 @@ export interface WaveDef {
   speed: number;
 }
 
-/** Phase 1's five waves: about 9 minutes with the breaks, then the chopper. */
+/**
+ * Five waves: about 9 minutes with the breaks, then the chopper. Retuned after the second
+ * playtest: waves 1 to 4 cost nothing solo and wave 5 cost a life, so the start is busier and
+ * the last wave a smaller step up.
+ */
 export const WAVES: WaveDef[] = [
-  { count: 12, every: 1.8, trails: 1, hp: 1, speed: 1 },
-  { count: 20, every: 1.3, trails: 2, hp: 1, speed: 1 },
-  { count: 30, every: 1, trails: 2, hp: 1.1, speed: 1.05 },
-  { count: 44, every: 0.75, trails: 3, hp: 1.2, speed: 1.1 },
-  { count: 64, every: 0.5, trails: 4, hp: 1.3, speed: 1.15 },
+  { count: 14, every: 1.6, trails: 1, hp: 1, speed: 1 },
+  { count: 24, every: 1.2, trails: 2, hp: 1.05, speed: 1 },
+  { count: 34, every: 0.95, trails: 2, hp: 1.1, speed: 1.05 },
+  { count: 44, every: 0.8, trails: 3, hp: 1.15, speed: 1.08 },
+  { count: 54, every: 0.6, trails: 4, hp: 1.2, speed: 1.12 },
 ];
 /** Seconds to look round before the first wave. */
 export const SETUP_SECONDS = 30;
@@ -416,6 +420,13 @@ export const SETUP_SECONDS = 30;
 export const BREAK_SECONDS = 15;
 /** A wave that drags on (Rotters stuck, or left alone) moves on after this. */
 export const WAVE_MAX_SECONDS = 120;
+/**
+ * Once a wave has sent everyone, it waits for the stragglers to climb (about 70 s from the foot)
+ * this long at most past WAVE_MAX_SECONDS, so it isn't called held with Rotters still on the slope.
+ */
+export const WAVE_GRACE_SECONDS = 90;
+/** A wave also counts as held once every Rotter is sent and this few are left (stuck or lost ones). */
+export const WAVE_STRAGGLERS = 0;
 /** From the radio call to the chopper on the pad. */
 export const CHOPPER_FLIGHT = 40;
 /** Seconds it waits on the pad before lifting off with everyone. */
@@ -442,6 +453,8 @@ export class HordeRun {
   left = 0;
   private clock = 0;
   private open: number[] = [];
+  /** Whether the last wave ended with every Rotter down (false: it ran out of time). */
+  heldClean = true;
 
   constructor(
     private readonly trailCount: number,
@@ -468,17 +481,22 @@ export class HordeRun {
       if (this.timeLeft <= 0) this.startWave(this.wave + 1);
     } else if (this.phase === 'wave') {
       const w = WAVES[this.wave - 1];
-      this.clock -= dt;
+      // The spawn clock only runs while there are Rotters to send, so it can't build up a backlog.
+      if (this.left > 0) this.clock -= dt;
       while (this.clock <= 0 && this.left > 0) {
         out.push({ trail: this.open[math.floor(this.rand() * this.open.size())], hp: w.hp, speed: w.speed });
         this.left--;
         this.clock += w.every;
       }
-      const cleared = this.left === 0 && alive + out.size() === 0;
-      if (cleared || this.timeLeft <= 0) {
+      const cleared = this.left === 0 && alive + out.size() <= WAVE_STRAGGLERS;
+      // Past the time limit, a wave still waits (up to the grace) for Rotters that are on their way.
+      const timedOut = this.timeLeft <= 0 && (alive + out.size() === 0 || this.timeLeft <= -WAVE_GRACE_SECONDS);
+      if (cleared || timedOut) {
+        this.heldClean = cleared;
         if (this.wave >= WAVES.size()) {
           this.phase = 'inbound';
           this.timeLeft = CHOPPER_FLIGHT;
+          this.clock = TRICKLE_EVERY;
         } else {
           this.phase = 'break';
           this.timeLeft = BREAK_SECONDS;
@@ -487,9 +505,10 @@ export class HordeRun {
     } else if (this.phase === 'inbound' || this.phase === 'landed') {
       const last = WAVES[WAVES.size() - 1];
       this.clock -= dt;
-      while (this.clock <= 0) {
+      // At most one a tick: even after a long hitch, the trickle stays a trickle.
+      if (this.clock <= 0) {
         out.push({ trail: math.floor(this.rand() * this.trailCount), hp: last.hp, speed: last.speed });
-        this.clock += TRICKLE_EVERY;
+        this.clock = math.max(this.clock + TRICKLE_EVERY, 0.1);
       }
       if (this.timeLeft <= 0) {
         if (this.phase === 'inbound') {

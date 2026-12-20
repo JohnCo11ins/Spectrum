@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { heightAt, surfaceAt } from '../src/shared/mapgen';
 import { FENCE_R, FENCE_SECTIONS, FOOT_R, GATHER_R, KILL_ZONE_R, PLATEAU_R, TOP_Y, planMountain, sectionAt } from '../src/shared/mountain';
-import { FENCE_HP, Horde, HordeRun, WAVES, type Target } from '../src/shared/horde';
+import { FENCE_HP, Horde, HordeRun, WAVES, WAVE_GRACE_SECONDS, type Target } from '../src/shared/horde';
 
 /** A repeatable 0..1 stream for the tests. */
 function stream(seed: number): () => number {
@@ -149,8 +149,29 @@ describe('the waves and the rescue', () => {
     const run = new HordeRun(4, stream(4));
     for (let t = 0; t < 31; t += 1) run.step(1, 0);
     expect(run.phase).toBe('wave');
+    // Past the time limit it still waits for Rotters on their way up (playtest: "held" with 16 climbing)...
     for (let t = 0; t < 125; t += 1) run.step(1, 10);
+    expect(run.phase).toBe('wave');
+    // ...but not for ever: stuck ones don't hold the round up.
+    for (let t = 0; t < WAVE_GRACE_SECONDS; t += 1) run.step(1, 10);
     expect(run.phase).toBe('break');
+    expect(run.heldClean).toBe(false);
+  });
+
+  it('sends the chopper trickle one at a time, with no flood after the last wave', () => {
+    const run = new HordeRun(4, stream(6));
+    let alive = 0;
+    // Slow players: every Rotter lives a long time, so the last wave takes ages to clear.
+    while (run.phase !== 'inbound') {
+      alive += run.step(0.5, alive).length;
+      if (run.phase === 'wave' && run.left === 0) alive = Math.max(0, alive - 1);
+      if (run.phase === 'break') alive = 0;
+    }
+    let most = 0;
+    for (let t = 0; t < 30; t += 0.5) most = Math.max(most, run.step(0.5, alive).length);
+    expect(most).toBeLessThanOrEqual(1);
+    // A long hitch doesn't bring a crowd either.
+    expect(run.step(20, alive).length).toBeLessThanOrEqual(1);
   });
 
   it('keeps the test switch topped up', () => {

@@ -25,6 +25,8 @@ export interface FarmMap {
   /** x, z, yaw, width, depth. */
   fields: number[][];
   places: MapPlace[];
+  /** Last Chopper Out's hill: its trails, each a line of x, z, x, z… */
+  hill?: number[][];
 }
 
 /** What the map shows of each building: its name and size. Most worth a name first. */
@@ -80,5 +82,6 @@ export function mapOf(plan: FarmPlan): FarmMap {
     creek: flat(plan.creek),
     fields: plan.fields.map((f) => [round(f.x), round(f.z), turn(f.yaw), round(f.w), round(f.d)]),
     places,
+    hill: plan.mountain?.trails.map((t) => flat(t.filter((_, i) => i % 3 === 0 || i === t.size() - 1))),
   };
 }

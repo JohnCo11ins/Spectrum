@@ -1,4 +1,5 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
+import { rotterSpots } from './modes/rotters';
 import { bounceOff, characterOf, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
 import { remote } from 'shared/net';
 import { sideColor } from './ui/style';
@@ -529,6 +530,11 @@ function shootLocal(def: WeaponDef): void {
 }
 
 /** Pull the trigger. `fresh`: an actual press, not the trigger still being held. False if the weapon wasn't ready. */
+/** Studio's test pilot is holding the trigger (DevAutoFire). */
+let autoFiring = false;
+/** How far the test pilot looks for a Rotter, in studs. */
+const AUTO_REACH = 190;
+
 function tryFire(fresh = false): boolean {
   const id = weaponStatus.current;
   const def = WEAPONS[id];
@@ -804,6 +810,33 @@ export function startWeapons(): void {
     weaponStatus.current = weaponStatus.slots[0];
     weaponStatus.spin = 0;
   });
+
+  // Studio test pilot (Workspace DevAutoFire): turns the camera onto the nearest Rotter and holds
+  // the real trigger, so a test round fires like a player, flash, sound and recoil included
+  // (playtest: a helper that skipped the trigger made the guns look and sound wrong).
+  if (RunService.IsStudio()) {
+    RunService.BindToRenderStep('DevAutoFire', Enum.RenderPriority.Camera.Value + 1, () => {
+      if (Workspace.GetAttribute('DevAutoFire') !== true) {
+        if (autoFiring) triggerHeld = autoFiring = false;
+        return;
+      }
+      const cam = Workspace.CurrentCamera;
+      const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      if (!cam || !root) return;
+      let best: Vector3 | undefined;
+      let bestD = AUTO_REACH;
+      for (const r of rotterSpots()) {
+        const d = r.sub(root.Position).Magnitude;
+        if (d < bestD) {
+          best = r;
+          bestD = d;
+        }
+      }
+      autoFiring = best !== undefined;
+      triggerHeld = autoFiring;
+      if (best) cam.CFrame = CFrame.lookAt(cam.CFrame.Position, best.add(new Vector3(0, 2.6, 0)));
+    });
+  }
 
   const spinLoop = new Loop('spinThresher');
   RunService.RenderStepped.Connect((dt) => {

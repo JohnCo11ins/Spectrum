@@ -44,6 +44,8 @@ export function goalNow(f: GoalFacts): [string, boolean] {
   }
   if (f.objective === 'extract') {
     if (f.rescue === 'landed') return ['Get on the helipad!', true];
+    // After lift-off (playtest: the hint went back to "Hold the fence").
+    if (f.rescue === 'gone') return ['The chopper has left', true];
     if (f.rescue === 'inbound') return ['Hold on: the chopper is coming', true];
     return ['Hold the fence until the chopper comes', false];
   }

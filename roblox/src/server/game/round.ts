@@ -15,7 +15,7 @@ import { HILL_CONTESTED, HILL_RADIUS, hillRate, startHill, stepHill, type HillSt
 import { HOME_BARN, type Biome, heightAt, homeBarnFloor, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
 import { planMountain } from 'shared/mountain';
 import { HordeMode } from './horde';
-import { COUNTDOWN_SECONDS, Match, NO_TEAM, SHIELD_ATTR, SPAWN_SHIELD_SECONDS, type MatchEvent } from 'shared/match';
+import { COUNTDOWN_SECONDS, EXTRACT_LIVES, Match, NO_TEAM, SHIELD_ATTR, SPAWN_SHIELD_SECONDS, type MatchEvent } from 'shared/match';
 import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS } from 'shared/net';
 import { TEAM_NAMES } from 'shared/sides';
@@ -40,7 +40,7 @@ import { spawnAIAnimal, spawnAnimal } from './characters';
 import { aiPlayers, asFighter, asPlayer, fighterById, fighters, isAI, type Fighter } from 'shared/roster';
 import { AIDirector } from '../ai/director';
 import { Combat, CREDIT_SECONDS, inCombat, loadoutOf } from './combat';
-import { tallyPick } from 'shared/balance';
+import { tallyPick, tallyRotter } from 'shared/balance';
 import { MoveGuard } from './guard';
 import { Announcer, serverNow } from './announcer';
 import { Loot } from './loot';
@@ -116,6 +116,7 @@ export class Rounds {
     },
     lives: () => this.match?.lives ?? 0,
     say: (text) => this.broadcast(text),
+    tally: (by, weaponId, dealt, ko) => tallyRotter(this.combat.balance.tally, weaponId, isAI(by), dealt, ko),
   });
   private stateClock = 0;
   private zoneTick = 0;
@@ -1383,6 +1384,19 @@ export class Rounds {
           const won = f.UserId === e.winnerPlayer || (e.winnerTeam >= 0 && f.GetAttribute('Team') === e.winnerTeam);
           for (const id of this.combat.arsenal(f)?.loadout ?? loadoutOf(f)) tallyPick(this.combat.balance.tally, id, isAI(f), won);
         }
+        if (this.mode.objective === 'extract') {
+          const r = this.horde.summary();
+          this.combat.balance.tally.horde = {
+            rounds: 1,
+            waves: r.wave,
+            rescued: this.match.rescued ? 1 : 0,
+            leftBehind: this.leftBehind ? 1 : 0,
+            overrun: !this.match.rescued && !this.leftBehind ? 1 : 0,
+            rotterKills: r.kills,
+            fenceLost: r.fenceLost,
+            livesUsed: EXTRACT_LIVES - this.match.lives,
+          };
+        }
         this.combat.balance.finish(this.mode.id);
         this.endTimer = END_SCREEN_SECONDS;
         // A draw says how close it was (UX audit E15).
@@ -1408,12 +1422,22 @@ export class Rounds {
               ? `${w?.DisplayName ?? 'Someone'} is the last ${LAST_NOUN[tostring(w?.Character?.GetAttribute('Animal') ?? '')] ?? 'one'} standing!`
               : `${w?.DisplayName ?? 'Someone'} wins!`;
         }
-        if (this.mode.objective === 'extract')
+        if (this.mode.objective === 'extract') {
+          let saved = 0;
+          let all = 0;
+          for (const f of fighters()) {
+            if (f.GetAttribute('Spectating') === true || f.GetAttribute('InLobby') === true) continue;
+            all++;
+            if (f.GetAttribute('Rescued') === true) saved++;
+          }
           text = this.match.rescued
-            ? 'Rescued! The chopper made it off the hill.'
+            ? saved < all
+              ? `Rescued! ${saved} of ${all} made it off the hill.`
+              : 'Rescued! The chopper made it off the hill.'
             : this.leftBehind
               ? 'Left behind! Nobody made it to the pad.'
               : 'Overrun! The Rotters took the hill.';
+        }
         if (this.match.mercy) {
           text = `${TEAM_NAMES[e.winnerTeam] ?? 'A team'} wins early: too far ahead to catch!`;
           this.state.SetAttribute('mercy', true);

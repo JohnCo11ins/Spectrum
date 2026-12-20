@@ -2,7 +2,7 @@ import { Players, RunService, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
 import { WAVES } from 'shared/horde';
 import { TOP_Y } from 'shared/mountain';
-import { C, DISPLAY, BODY, make, plate } from '../ui/style';
+import { C, DISPLAY, BODY, guiOf, isPhone, make, plate, screen } from '../ui/style';
 import { modeId, num, state } from './kit';
 
 /**
@@ -292,21 +292,29 @@ interface Panel {
   gui: ScreenGui;
   head: TextLabel;
   line: TextLabel;
+  fence: TextLabel;
 }
 
 function newPanel(): Panel {
-  const gui = make('ScreenGui', { Name: 'HordeHud', ResetOnSpawn: false, DisplayOrder: 4, Enabled: false }, Players.LocalPlayer.WaitForChild('PlayerGui'));
-  // Small and off to the left of the top bar, so the middle of the screen stays clear (playtest).
-  const f = plate(gui, { AnchorPoint: new Vector2(0, 0), Position: UDim2.fromOffset(16, 96), Size: UDim2.fromOffset(250, 52) }, Color3.fromRGB(150, 210, 70));
-  const head = make('TextLabel', {
-    BackgroundTransparency: 1, Font: DISPLAY, TextSize: 20, TextColor3: C.light, Text: '',
-    Position: UDim2.fromOffset(16, 5), Size: new UDim2(1, -24, 0, 24), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3,
-  }, f);
-  const line = make('TextLabel', {
-    BackgroundTransparency: 1, Font: BODY, TextSize: 15, TextColor3: C.muted, Text: '',
-    Position: UDim2.fromOffset(16, 28), Size: new UDim2(1, -24, 0, 18), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3,
-  }, f);
-  return { gui, head, line };
+  // Laid out and scaled like the rest of the HUD, so it lines up with the round map.
+  const canvas = screen('HordeHud', 4);
+  const gui = guiOf(canvas);
+  gui.Enabled = false;
+  // To the right of the round map, level with its top (playtest: it covered the map).
+  const phone = isPhone();
+  const f = plate(canvas, { AnchorPoint: new Vector2(0, 0), Position: phone ? UDim2.fromOffset(134, 112) : UDim2.fromOffset(180, 60), Size: UDim2.fromOffset(phone ? 210 : 260, 72) }, Color3.fromRGB(150, 210, 70));
+  const label = (y: number, h: number, font: Enum.Font, size: number, color: Color3) =>
+    make('TextLabel', {
+      BackgroundTransparency: 1, Font: font, TextSize: size, TextColor3: color, Text: '',
+      Position: UDim2.fromOffset(14, y), Size: new UDim2(1, -24, 0, h), TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 3,
+      // Never past the plate's edge (playtest): shrink to fit, then cut short.
+      TextScaled: false, TextTruncate: Enum.TextTruncate.AtEnd,
+    }, f);
+  const head = label(5, 24, DISPLAY, phone ? 18 : 20, C.light);
+  const line = label(29, 18, BODY, phone ? 13 : 15, C.light);
+  const fence = label(48, 18, BODY, phone ? 13 : 14, C.muted);
+  for (const l of [head, line, fence]) make('UITextSizeConstraint', { MinTextSize: 10, MaxTextSize: l.TextSize }, l);
+  return { gui, head, line, fence };
 }
 
 function clock(seconds: number): string {
@@ -325,19 +333,25 @@ function showPanel(p: Panel): void {
   const waves = num('hordeWaves', WAVES.size());
   const left = num('hordeLeft');
   const lives = num('lives');
-  const fence = `Fence ${num('fenceUp')}/20  ·  ${lives} ${lives === 1 ? 'life' : 'lives'}`;
+  // Not before the server has said (playtest: "0:00" and "0 lives" flashed as the match began).
+  if (state.GetAttribute('lives') === undefined || state.GetAttribute('hordeEnds') === undefined) {
+    p.gui.Enabled = false;
+    return;
+  }
+  p.fence.Text = `Fence ${num('fenceUp')} of 20 standing  ·  ${lives} ${lives === 1 ? 'life' : 'lives'} left`;
   if (phase === 'setup') {
     p.head.Text = 'Get ready';
-    p.line.Text = `First wave in ${clock(ends)}  ·  ${fence}`;
+    p.line.Text = `First wave in ${clock(ends)}`;
   } else if (phase === 'wave') {
     p.head.Text = `Wave ${wave} of ${waves}`;
-    p.line.Text = `${left} Rotters left  ·  ${fence}`;
+    p.line.Text = `${left} Rotters left`;
   } else if (phase === 'break') {
-    p.head.Text = `Wave ${wave} held`;
-    p.line.Text = `Next wave in ${clock(ends)}  ·  ${fence}`;
+    // Only "held" when they're all down (playtest: "held" with 16 still climbing).
+    p.head.Text = left > 0 ? `Wave ${wave} over` : `Wave ${wave} held`;
+    p.line.Text = `Next wave in ${clock(ends)}`;
   } else if (phase === 'inbound') {
     p.head.Text = 'Chopper inbound';
-    p.line.Text = `Lands in ${clock(num('chopperLand') - now)}  ·  Hold the pad`;
+    p.line.Text = `Lands in ${clock(num('chopperLand') - now)}: hold on!`;
   } else if (phase === 'landed') {
     p.head.Text = 'Get on the pad!';
     p.line.Text = `Lifting off in ${clock(num('chopperLift') - now)}`;
@@ -345,18 +359,31 @@ function showPanel(p: Panel): void {
     p.head.Text = 'Rotter test';
     p.line.Text = `${left} on the hill`;
   } else {
-    p.head.Text = 'Rescued!';
-    p.line.Text = '';
+    // Your own result, not the team's (playtest: "Rescued!" when left behind).
+    const mine = Players.LocalPlayer.GetAttribute('Rescued');
+    p.head.Text = mine === true ? 'Rescued!' : mine === false ? 'Left behind!' : 'The chopper has gone';
+    p.line.Text = mine === true ? 'You made it off the hill' : mine === false ? 'You missed the chopper' : '';
   }
 }
 
 // ---------------------------------------------------------------- start
+
+/** The Rotters this client is drawing, for the minimap. */
+let shown: Map<number, Drawn> | undefined;
+
+/** Where each drawn Rotter is now. */
+export function rotterSpots(): Vector3[] {
+  const out: Vector3[] = [];
+  if (shown) for (const [, d] of shown) out.push(d.pos);
+  return out;
+}
 
 export function startRotters(): void {
   const folder = new Instance('Folder');
   folder.Name = 'Rotters';
   folder.Parent = Workspace;
   const drawn = new Map<number, Drawn>();
+  shown = drawn;
   const pool: Body[] = [];
   let panel: Panel | undefined;
   let chopper: Chopper | undefined;
