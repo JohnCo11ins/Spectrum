@@ -90,6 +90,7 @@ function generator(b: Builder): void {
   // The exhaust, puffing.
   const pipe = b.part(new Vector3(4, 0.5, 0.5), new CFrame(2.3, 5.5, 1.1).mul(UP), Color3.fromRGB(96, 70, 52), Enum.Material.CorrodedMetal, 'Cylinder');
   const smoke = new Instance('ParticleEmitter');
+  smoke.Texture = 'rbxassetid://95699298649893'; // painted puff, as the farmhouse chimney (kits.ts)
   smoke.Rate = 9;
   smoke.Lifetime = new NumberRange(2, 3.5);
   smoke.Speed = new NumberRange(2, 3);
