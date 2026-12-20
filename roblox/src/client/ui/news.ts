@@ -56,7 +56,7 @@ function respawnTip(): string {
   if (kind === 'keys') extra.push(`Swap weapons with ${keyLabel('slot1')} and ${keyLabel('slot2')}, or ${keyLabel('cycle')} for the last one.`);
   else if (kind === 'pad') extra.push(`Swap weapons with ${keyLabel('cycle')}.`);
   if (kind !== 'touch') extra.push(`Right up close, ${keyLabel('melee')} bonks for 30 damage.`);
-  else extra.push('Right up close, tap BONK for 30 damage.');
+  else extra.push('Right up close, BONK (under MORE) does 30 damage.');
   const all = [...tipsFor(kind, (a) => keyLabel(a as BindAction)), ...extra];
   return all[math.random(0, all.size() - 1)];
 }

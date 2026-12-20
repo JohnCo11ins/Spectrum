@@ -12,6 +12,7 @@ import { qualityLevel } from '../fxbudget';
 import { modeId, num, state } from './kit';
 import { FLARES_PER_WAVE } from 'shared/nightwatch';
 import { labelIn } from '../holding';
+import { touchShown } from 'shared/settings';
 import { playerSettings } from '../settings';
 
 /**
@@ -541,7 +542,7 @@ function showPanel(p: Panel): void {
   p.fence.Text = `Fence ${num('fenceUp')} of 20 standing  ·  ${lives} ${lives === 1 ? 'life' : 'lives'} left`;
   const held = Players.LocalPlayer.GetAttribute('Flares');
   const flares = typeIs(held, 'number') ? held : FLARES_PER_WAVE;
-  const key = isPhone() ? 'FLARE button' : labelIn(playerSettings(), 'flare');
+  const key = isPhone() ? (touchShown('flare', playerSettings().touch.flare) ? 'FLARE button' : 'FLARE, under MORE,') : labelIn(playerSettings(), 'flare');
   p.flares.Text = flares > 0 ? `${flares} ${flares === 1 ? 'flare' : 'flares'} left  ·  ${key} throws one` : 'No flares left this wave';
   if (phase === 'setup') {
     p.head.Text = 'Get ready';

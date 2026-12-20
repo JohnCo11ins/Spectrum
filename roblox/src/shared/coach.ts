@@ -1,3 +1,5 @@
+import type { TouchButton } from './settings';
+
 /**
  * Teaching a new player (AAA audit 12.14 to 12.16): the steps, what each one says, and when one is
  * really done. client/ui/coach.ts draws them, in the practice yard and in a first match.
@@ -10,12 +12,34 @@ export const MATCH_STEPS: readonly StepId[] = ['move', 'jump', 'jet', 'aim', 'fi
 /** Through the practice yard, in the order the yard is laid out. */
 export const YARD_STEPS: readonly StepId[] = ['move', 'slide', 'jump', 'jet', 'aim', 'fire', 'reload', 'switch', 'more', 'ability', 'barn'];
 
+/** The touch button each step needs. */
+const STEP_BUTTON: Partial<Record<StepId, TouchButton>> = { jump: 'jet', jet: 'jet', aim: 'aim', fire: 'fire', reload: 'reload', switch: 'cycle', ability: 'ability', slide: 'slide' };
+/** Where a touch button is: on the screen, in the drawer behind MORE, or nowhere. */
+export type TouchWhere = 'screen' | 'drawer' | 'nowhere';
+export function stepWhere(id: StepId, where: (b: TouchButton) => TouchWhere): TouchWhere {
+  const b = STEP_BUTTON[id];
+  return b === undefined ? 'screen' : where(b);
+}
+/**
+ * The steps worth teaching on a touch screen: only buttons the player can reach. Reloading happens
+ * by itself and sliding is an extra, so neither sends a new player into the drawer.
+ */
+export function touchSteps(all: readonly StepId[], where: (b: TouchButton) => TouchWhere): StepId[] {
+  return all.filter((id) => {
+    const at = stepWhere(id, where);
+    return at === 'screen' || (at === 'drawer' && id !== 'reload' && id !== 'slide');
+  });
+}
+
 /** The most words a step may say. */
 export const STEP_WORDS = 6;
 
 /** What a step says. `full`: the magazine is full, so there is nothing to reload yet. */
-export function stepText(id: StepId, i: CoachInput, yard: boolean, full = false): string {
+export function stepText(id: StepId, i: CoachInput, yard: boolean, full = false, drawer = false): string {
   const t = i === 'touch';
+  if (t && drawer && id === 'switch') return 'Tap MORE, then SWAP';
+  if (t && drawer && id === 'ability') return 'Tap MORE, then ABILITY';
+  if (t && drawer && id === 'aim') return 'Tap MORE, then AIM';
   if (id === 'move') return yard ? (t ? 'Drag here: run to the light' : 'Run to the light') : t ? 'Drag here to move' : i === 'pad' ? 'Left stick to move' : 'Move with W A S D';
   if (id === 'slide') return t ? 'Run, then hold SLIDE' : 'Run, then hold to slide';
   if (id === 'jump') return yard ? (t ? 'Tap JET to hop the hay' : 'Tap to hop the hay') : t ? 'Tap JET to jump' : 'Tap to jump';

@@ -140,13 +140,14 @@ function howToPlay(parent: Instance): void {
       { name: 'MOVE', line: 'Drag on the left of the screen to run. Drag on the right to look.', picture: icon('hero') },
       { name: 'SHOOT', line: 'Hold FIRE.', picture: icon('crosshair') },
       { name: 'FLY', line: 'Tap JET to jump, then hold it in the air for the jetpack.', picture: icon('jet') },
-      { name: 'SLIDE', line: 'Hold SLIDE while running. Stand still and it crouches.', picture: icon('slide') },
-      { name: 'HERO ABILITY', line: 'Tap the round button above SWAP. Each hero has their own.', picture: icon('star') },
-      { name: 'SWITCH WEAPON', line: 'Tap SWAP.', picture: icon('swap') },
-      { name: 'RELOAD', line: 'Tap RELOAD.', picture: icon('reload') },
-      { name: 'BONK', line: 'Tap BONK to hit someone right in front of you.', picture: icon('star') },
-      { name: 'YOUR HERO', line: 'Tap HERO to change hero or weapons.', picture: icon('hero') },
-      { name: 'PING', line: 'Tap TALK, then PING, to mark a spot for your team.', picture: icon('eye') },
+      { name: 'SLIDE', line: 'Tap MORE, then hold SLIDE while running.', picture: icon('slide') },
+      { name: 'HERO ABILITY', line: 'Tap the round button left of FIRE. Each hero has their own.', picture: icon('star') },
+      { name: 'SWITCH WEAPON', line: 'Tap MORE, then SWAP.', picture: icon('swap') },
+      { name: 'RELOAD', line: 'It happens by itself when empty. To do it early: MORE, then RELOAD.', picture: icon('reload') },
+      { name: 'BONK', line: 'Tap MORE, then BONK, to hit someone right in front of you.', picture: icon('star') },
+      { name: 'YOUR HERO', line: 'Tap MORE, then HERO, to change hero or weapons.', picture: icon('hero') },
+      { name: 'PING', line: 'Tap MORE, then PING, to mark a spot for your team.', picture: icon('eye') },
+      { name: 'YOUR OWN LAYOUT', line: 'Want a button on the screen? MOVE TOUCH BUTTONS, under Controls.', picture: icon('more') },
     ]);
   else {
     const pad = kind === 'pad';
@@ -560,7 +561,7 @@ export function startSettings(): void {
     else cue();
   };
   type Num = 'sensitivity' | 'sensitivityY' | 'padSensitivity' | 'padSensitivityY' | 'aimSensitivity' | 'padAimSensitivity' | 'scopeSensitivity' | 'fov' | 'aimFov' | 'deadzone' | 'crossSize' | 'crossGap' | 'crossThick' | 'crossOutline' | 'crossOpacity' | 'hudOpacity' | 'gyroSpeed' | 'vibrationPower' | 'effectsVolume' | 'interfaceVolume' | 'ambienceVolume' | 'musicVolume' | 'alertVolume' | 'masterVolume' | 'announcerVolume' | 'voiceVolume';
-  type Flag = 'invertY' | 'linkLook' | 'autoShoulder' | 'boardToggle' | 'vibration' | 'autoFire' | 'gyroAim' | 'damageNumbers' | 'runningTotal' | 'minimap' | 'crossDot' | 'showStats' | 'calmMenus' | 'captions' | 'soundRing' | 'reduceFlashes' | 'mute' | 'quietAway' | 'lowHealthSound' | 'fightMusic';
+  type Flag = 'invertY' | 'linkLook' | 'autoShoulder' | 'boardToggle' | 'vibration' | 'autoFire' | 'touchDrawer' | 'gyroAim' | 'damageNumbers' | 'runningTotal' | 'minimap' | 'crossDot' | 'showStats' | 'calmMenus' | 'captions' | 'soundRing' | 'reduceFlashes' | 'mute' | 'quietAway' | 'lowHealthSound' | 'fightMusic';
   // Sliders for anything with a range (UI audit E3).
   const slide = (name: string, info: string, key: Num, range: [number, number], step: number, say: (v: number) => string, after?: (v: number) => void): Row => ({
     name, info, keys: [key], value: () => say(current[key]), step: () => {},
@@ -708,6 +709,7 @@ export function startSettings(): void {
       ...(onTouch
         ? [head('TOUCH'),
           flag('Touch auto-fire', 'Fires while your crosshair is on an enemy.', 'autoFire'),
+          flag('MORE button', 'A drawer on the left with every other button.', 'touchDrawer'),
           { name: 'Touch aim assist', info: () => TOUCH_ASSIST_SAYS[current.touchAssist], keys: ['touchAssist'], value: () => NAMES[current.touchAssist], step: (d: number) => set({ touchAssist: cycle(AIM_ASSISTS, current.touchAssist, d) }) } as Row,
           { name: 'Move stick', info: 'Wherever your thumb lands, or always in its corner.', keys: ['moveStick'], value: () => (current.moveStick === 'fixed' ? 'Fixed' : 'Floating'), step: (d: number) => set({ moveStick: cycle([...MOVE_STICKS], current.moveStick, d) }) } as Row,
           ...buzzes]
