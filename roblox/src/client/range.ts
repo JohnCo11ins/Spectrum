@@ -4,7 +4,7 @@ import { Move } from 'shared/rig';
 import { bounceOff, characterOf, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
 import { rangeShare } from 'shared/hits';
 import { distanceText } from 'shared/hud';
-import { WEAPONS, WEAPON_ART, WEAPON_HOLD, splashAt, type WeaponDef, type WeaponId } from 'shared/weapons';
+import { WEAPONS, WEAPON_ART, WEAPON_HOLD, holdOf, splashAt, type WeaponDef, type WeaponId } from 'shared/weapons';
 import { blast, placeShot, releaseShot, shotHit, shotPart, shotPose, shotTick, tracer, wakeShot } from './arsenalfx';
 import { isAction } from './binds';
 import type { HeldProp } from './held';
@@ -410,7 +410,7 @@ export class PracticeRange {
   private muzzle(who: Shooter, id: WeaponId): Vector3 {
     const gun = who.body.FindFirstChild('HeldWeapon');
     if (!gun || !gun.IsA('BasePart')) return who.mesh.Position;
-    const [x, y, z] = WEAPON_HOLD[WEAPON_ART[id]]?.muzzle ?? [0, 0, 0.5];
+    const [x, y, z] = holdOf(id)?.muzzle ?? [0, 0, 0.5];
     return gun.CFrame.mul(new Vector3(x, y, z).mul(gun.Size.Z));
   }
 

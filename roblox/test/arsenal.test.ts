@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ANIMAL_IDS } from '../src/shared/animals';
 import {
-  BY_JOB, KEEPSAKES, PAIR_NAMES, RANGE_FIT, READY_PAIRS, SAVED_PAIRS, SHORT_NAME, WATCH_OUT, WEAPON_JOB, WEAPON_JOBS, ZONES, chaseBeep, cleanPairs, compareWeapons,
-  healXp, keepsakes, keepsakesOn, lastRounds, nextKeepsake, packKeepsakes, packPair, pairGap, readPair, reloadCue,
+  BY_JOB, KEEPSAKES, PAIR_NAMES, RANGE_FIT, SAVED_PAIRS, SHORT_NAME, WATCH_OUT, WEAPON_JOB, WEAPON_JOBS, ZONES, chaseBeep, cleanPairs, compareWeapons,
+  healXp, keepsakes, keepsakesOn, lastRounds, nextKeepsake, packKeepsakes, packPair, readPair, reloadCue,
 } from '../src/shared/arsenal';
 import { mergeTally, newTally, tallyKnockout, tallyPick, weaponRates } from '../src/shared/balance';
 import { cleanProfile, newProfile, roundXp } from '../src/shared/cosmetics';
@@ -62,20 +62,6 @@ describe('what each weapon is for', () => {
 const math_max = (...n: number[]) => Math.max(...n);
 
 describe('pairs', () => {
-  it('offers three sound pairs for every hero', () => {
-    for (const hero of ANIMAL_IDS) {
-      const [easy, close, long] = READY_PAIRS[hero];
-      for (const [a, b] of [easy, close, long]) expect(a, hero).not.toBe(b);
-      expect(pairGap(...easy), hero).toBeUndefined();
-      for (const pair of [close, long]) expect(pairGap(...pair), `${hero} ${pair}`).not.toBe('Weak at middle range');
-      expect(Math.max(...close.map((id) => RANGE_FIT[id][0])), hero).toBe(1);
-      expect(Math.max(...long.map((id) => RANGE_FIT[id][2])), hero).toBeGreaterThanOrEqual(0.9);
-    }
-  });
-  it('says where a pair is weak', () => {
-    expect(pairGap('PeaRailgun', 'BigThump')).toBe('Weak up close');
-    expect(pairGap('BeeZapper', 'PatchCan')).toBe('Weak at middle range');
-  });
   it('keeps three a hero, and drops what it cannot read', () => {
     const p = { weapons: ['CornPopper', 'EggLauncher'] as const, name: 2 };
     expect(readPair(packPair(p))).toEqual(p);

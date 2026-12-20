@@ -3,7 +3,7 @@ import { perf } from './perf';
 import { fxScale, flashScale } from './fxbudget';
 import { counted, track } from './fxstats';
 import { GRAVITY } from 'shared/movement';
-import { WEAPONS, WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
+import { WEAPONS, WEAPON_ART, WEAPON_HOLD, holdOf, type WeaponId } from 'shared/weapons';
 import { everyone } from 'shared/roster';
 
 /**
@@ -46,7 +46,7 @@ const player = Players.LocalPlayer;
 /** Flash colours for the guns that use the plain starburst. */
 const FLASH: Partial<Record<WeaponId, Color3>> = {
   Thresher: Color3.fromRGB(255, 190, 80),
-  PeaRailgun: Color3.fromRGB(150, 255, 110),
+  PeaRailgun: Color3.fromRGB(70, 255, 110),
   TurnipSeeker: Color3.fromRGB(230, 150, 255),
   PumpkinLobber: Color3.fromRGB(255, 150, 50),
   BigThump: Color3.fromRGB(235, 245, 255),
@@ -294,7 +294,7 @@ export function weaponPart(shooter: Player | undefined): BasePart | undefined {
 }
 
 function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
-  const hold = WEAPON_HOLD[WEAPON_ART[id]];
+  const hold = holdOf(id);
   const [mx, my, mz] = hold?.muzzle ?? [0, 0, 0.5];
   const at = new Instance('Attachment');
   at.Name = 'Muzzle';
@@ -350,9 +350,9 @@ function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
       bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 245, 210), c), size: 0.5,
         transparency: fade(0, 1), lifetime: [0.04, 0.06], speed: [22, 30], spread: 32, light: 1, orient: STREAK, squash: 3.2, zoff: 0.3 }, s), 3]);
     else if (id === 'PeaRailgun')
-      // A green ring blown off the muzzle, round the line of the shot.
-      bursts.push([emitter(at, { texture: TEX.ring, color: Color3.fromRGB(170, 255, 130), size: grow(0.6, 3.2),
-        transparency: fade(0.05, 1), lifetime: [0.18, 0.22], speed: [3, 3], light: 1, orient: FLAT }, s), 1]);
+      // A white-hot lance of green fire jabbing forward out of the barrel as the bolt leaves.
+      bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(240, 255, 235), Color3.fromRGB(55, 255, 95)),
+        size: grow(0.9, 0.3), transparency: fade(0, 1), lifetime: [0.05, 0.08], speed: [34, 44], spread: 3, light: 1, orient: STREAK, squash: 3.5, zoff: 0.3 }, s), 2]);
     else if (id === 'ChiliSizzler')
       // A tongue of flame licking forward.
       bursts.push([emitter(at, { texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 225, 130), Color3.fromRGB(255, 70, 20)),

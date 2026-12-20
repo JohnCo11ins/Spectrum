@@ -44,21 +44,21 @@ const chunk = (color: Color3, size: number, n: number, speed: [number, number] =
 
 // ---------------------------------------------------------------- pea railgun
 
-const PEA = Color3.fromRGB(130, 220, 80);
-const LEAF = Color3.fromRGB(95, 170, 60);
+const BOLT = Color3.fromRGB(55, 255, 95);
+const BOLT_HOT = Color3.fromRGB(240, 255, 235);
 
-/** A pea bursting where the rail struck (plan 3.15): a green ring, burst peas and a few leaves. */
+/** A blaster bolt striking: a white-green flash, a shock ring, hot green sparks and a wisp of smoke. */
 const peaPool = new Pool(
   (at) =>
     kit(at, [
-      [{ texture: TEX.core, color: new ColorSequence(Color3.fromRGB(235, 255, 210), PEA), size: grow(3, 0.6), transparency: fade(0, 1),
-        lifetime: [0.08, 0.1], light: 1, zoff: 0.6 }, 1],
-      [{ ...flatRing(Color3.fromRGB(170, 245, 120), 9, 0.4), light: 0.6 }, 1],
-      [{ texture: TEX.smoke, color: new ColorSequence(Color3.fromRGB(160, 235, 100), Color3.fromRGB(100, 185, 55)), size: grow(0.6, 0.3),
-        transparency: new NumberSequence(0), lifetime: [0.4, 0.65], speed: [14, 26], spread: 60, accel: new Vector3(0, -GRAVITY * 0.55, 0),
-        orient: STREAK, squash: blobSquash }, 8],
-      [{ texture: TEX.chip, color: LEAF, size: 0.3, transparency: fade(0, 0.4), lifetime: [0.8, 1.3], speed: [6, 12], spread: 70, drag: 3,
-        accel: new Vector3(0, -6, 0), spin: [-260, 260], wind: true }, 4],
+      [{ texture: TEX.core, color: new ColorSequence(BOLT_HOT, BOLT), size: grow(3.4, 0.8), transparency: fade(0, 1),
+        lifetime: [0.07, 0.1], light: 1, zoff: 0.6 }, 1],
+      [{ ...flatRing(Color3.fromRGB(120, 255, 140), 6, 0.18), light: 1 }, 1],
+      [{ texture: TEX.sparks, color: new ColorSequence(BOLT_HOT, BOLT), size: grow(0.32, 0.08),
+        transparency: new NumberSequence([kp(0, 0), kp(0.6, 0.15), kp(1, 1)]), lifetime: [0.25, 0.5], speed: [18, 36], spread: 70, drag: 3,
+        accel: new Vector3(0, -GRAVITY * 0.3, 0), light: 1, orient: STREAK, squash: 2.4 }, 10],
+      [{ texture: TEX.smoke, color: new ColorSequence(Color3.fromRGB(150, 165, 150), Color3.fromRGB(200, 200, 195)), size: grow(0.4, 1.6),
+        transparency: fade(0.5), lifetime: [0.5, 0.8], speed: [1, 3], spread: 30, drag: 2, accel: new Vector3(0, 4, 0), spin: [-40, 40], wind: true }, 2],
     ]),
   6,
 );
@@ -67,9 +67,10 @@ export function peaHit(hit: RaycastResult): void {
   const at = at0(hit);
   const k = detail(at, 3);
   peaPool.fire(facing(at, hit.Normal), 1, undefined, k);
-  surfaceBits(hit, 1.4, k);
+  surfaceBits(hit, 1.2, k);
+  // A small dark scorch where it burned in.
   if (hit.Material !== Enum.Material.Water && markable(at) && !crowded(at, 0.8))
-    splat(hit, 1.3, Color3.fromRGB(110, 190, 65), 0.02, 6, true, 3);
+    splat(hit, 0.9, Color3.fromRGB(28, 34, 26), 0.02, 6, false, 0);
 }
 
 // ---------------------------------------------------------------- chili sizzler

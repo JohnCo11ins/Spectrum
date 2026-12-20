@@ -1,7 +1,7 @@
 import { Players, ReplicatedStorage, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { AnimalRig, type RigInput } from 'shared/rig';
-import { WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
+import { holdOf, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
 import { INSPECT_SECONDS, stopInspect, weaponStatus } from './weapons';
 import { HeldProp } from './held';
@@ -240,7 +240,7 @@ export class ViewModel {
     this.feel.fire(kick);
   }
   setWeapon(id: WeaponId): void {
-    this.view = WEAPON_HOLD[WEAPON_ART[id]]?.style === 'rifle' ? VIEW.rifle : VIEW.pistol;
+    this.view = holdOf(id)?.style === 'rifle' ? VIEW.rifle : VIEW.pistol;
     this.rig.propScale = this.view.scale;
     this.held.set(id);
   }

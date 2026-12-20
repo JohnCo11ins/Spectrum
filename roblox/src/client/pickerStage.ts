@@ -16,7 +16,7 @@ import { PracticeRange } from './range';
 import { EyeLids } from './eyes';
 import { isAIId } from 'shared/roster';
 import { stageSeason, stageTime, type StageSeason, type StageTime } from 'shared/stagelook';
-import { DEFAULT_LOADOUT, isWeaponId } from 'shared/weapons';
+import { kitOf } from 'shared/kits';
 
 /**
  * The animal picker's stage: a little barn room far above the map, built only on this client,
@@ -503,9 +503,7 @@ export class PickerStage {
       const at = ORIGIN.add(new Vector3(x * side, m.height / 2, z));
       m.mesh.CFrame = new CFrame(at).mul(CFrame.Angles(0, math.pi - x * 0.22, 0)).mul(m.rig.body);
       m.wear.step(dt);
-      const gun = m.who.GetAttribute('Loadout');
-      const first = typeIs(gun, 'string') ? gun.split(',')[0] : undefined;
-      m.held.set(isWeaponId(first) ? first : DEFAULT_LOADOUT[0]);
+      m.held.set(kitOf(m.id)[0]);
       m.held.step(m.mesh.CFrame);
     }
   }
@@ -809,10 +807,9 @@ export class PickerStage {
     return { off: Vector3.zero };
   }
 
+  /** The main weapon of the hero on show: their kit's first (shared/kits.ts). */
   private firstWeapon(): WeaponId {
-    const saved = Players.LocalPlayer.GetAttribute('Loadout');
-    const first = typeIs(saved, 'string') ? saved.split(',')[0] : undefined;
-    return isWeaponId(first) ? first : DEFAULT_LOADOUT[0];
+    return kitOf(this.hero)[0];
   }
 
   /** Team gear (straps and jetpack trim) in the player's colour. */

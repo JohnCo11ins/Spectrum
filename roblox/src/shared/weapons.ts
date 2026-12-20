@@ -17,7 +17,7 @@ export type WeaponId =
   | 'PatchCan'
   | 'Haybaler';
 
-/** Every weapon, in the order the loadout screen shows them. */
+/** Every weapon. Each hero carries two of them: their kit (shared/kits.ts). */
 export const WEAPON_IDS: readonly WeaponId[] = [
   'EggLauncher',
   'CornPopper',
@@ -33,9 +33,9 @@ export const WEAPON_IDS: readonly WeaponId[] = [
   'Haybaler',
 ];
 
-/** How many weapons an animal carries, and what they start with. */
+/** How many weapons an animal carries, and what anyone whose hero is unknown carries (Eggbert's kit). */
 export const LOADOUT_SIZE = 2;
-export const DEFAULT_LOADOUT: readonly WeaponId[] = ['EggLauncher', 'CornPopper'];
+export const DEFAULT_LOADOUT: readonly WeaponId[] = ['EggLauncher', 'BeeZapper'];
 
 export function isWeaponId(x: unknown): x is WeaponId {
   return typeIs(x, 'string') && WEAPON_IDS.includes(x as WeaponId);
@@ -176,6 +176,27 @@ export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
     muzzle: [0, 0.167, 0.5],
   },
 };
+
+/**
+ * Hero kits (Dec 2026) changed how some weapons are carried. Three long guns became pistols
+ * (the Pumpkin, Churn and Turnip Pistols), drawn with their old models made small and held
+ * close in, until they have small models of their own; and the Egg Launcher, Eggbert's main
+ * weapon now, is held at the hip like a long gun. Anything not set here comes from WEAPON_HOLD.
+ */
+export const HOLD_FOR: Partial<Record<WeaponId, Partial<WeaponHold>>> = {
+  EggLauncher: { style: 'rifle', length: 1.35, support: [0.05, -0.15, 0.12] },
+  PumpkinLobber: { style: 'pistol', length: 0.95, support: [0.06, -0.09, -0.06] },
+  BigThump: { style: 'pistol', length: 0.95, support: [0.06, -0.27, -0.33] },
+  TurnipSeeker: { style: 'pistol', length: 0.9, support: [0.05, -0.18, -0.22] },
+};
+
+/** How `id` is held: its model's hold with any change for the weapon itself. */
+export function holdOf(id: WeaponId): WeaponHold | undefined {
+  const base = WEAPON_HOLD[WEAPON_ART[id]];
+  const own = HOLD_FOR[id];
+  if (!base || !own) return base;
+  return { ...base, ...own };
+}
 
 /**
  * Weapon skins: the slot for cosmetics later. A skin tints the weapon's painted texture; the
@@ -365,73 +386,73 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   TurnipSeeker: {
     ...base,
     id: 'TurnipSeeker',
-    displayName: 'Turnip Seeker',
+    displayName: 'Turnip Pistol',
     role: 'Chases its target',
-    description: 'Fire near an enemy to lock on, and the turnip chases them down.',
+    description: 'A little pistol of turnips. Fire near an enemy to lock on, and the turnip chases them down.',
     damageType: 'explosive',
     // Reworked in the weapon balance pass (Dec 2026): fun, but it did the aiming for you, and a
     // turnip that follows you round corners for four seconds frustrates whoever it's chasing.
     // Now it steers for its first 1.1 seconds only and then flies straight, so a sidestep or a
     // jet hop at the right moment beats it; the lock needs a tighter aim and a shorter reach;
     // and it hits a little softer (three hits for most animals), in return for its help.
-    fireInterval: 1.4,
-    magazine: 3,
-    reloadSeconds: 2.6,
-    projectileSpeed: 90,
-    lifetime: 3.5,
-    directDamage: 20,
-    splashDamage: 30,
-    splashRadius: 8,
-    knockback: 70,
+    // A pistol since the hero kits (Dec 2026): the healer's sidearm, so it fires quicker and
+    // lighter than the old launcher (1.4 s, 20 + 30 splash, 3 a load), and reaches less far.
+    fireInterval: 0.8,
+    magazine: 4,
+    reloadSeconds: 1.8,
+    projectileSpeed: 100,
+    lifetime: 3,
+    directDamage: 15,
+    splashDamage: 20,
+    splashRadius: 6,
+    knockback: 40,
     homing: 85,
     homingTime: 1.1,
-    lockRange: 200,
-    lockCone: 7,
-    kick: 1.3,
+    lockRange: 160,
+    lockCone: 8,
+    kick: 0.8,
   },
   PumpkinLobber: {
     ...base,
     id: 'PumpkinLobber',
-    displayName: 'Pumpkin Lobber',
+    displayName: 'Pumpkin Pistol',
     role: 'Bouncing bursts',
-    description: 'Bouncing pumpkins that burst after a moment, or as soon as they touch someone.',
+    description: 'Little bouncing pumpkins that burst after a moment, or as soon as they touch someone.',
     damageType: 'explosive',
-    fireInterval: 0.75,
-    magazine: 5,
-    reloadSeconds: 2.2,
-    // 105 and 12 until launch phase 5 (item 46): slow shells missed anything on the move.
+    // A pistol since the hero kits (Dec 2026): Hamhock's sidearm, so smaller shells than the
+    // old lobber (65 splash over 16 studs, 5 a load).
+    fireInterval: 0.65,
+    magazine: 4,
+    reloadSeconds: 1.8,
     projectileSpeed: 125,
     gravityScale: 0.8,
-    lifetime: 1.8,
-    splashDamage: 65,
-    // 13 until the weapon balance pass (Dec 2026): a bouncing shell is hard to land, so it
-    // forgives a near miss more.
-    splashRadius: 16,
-    knockback: 105,
+    lifetime: 1.6,
+    splashDamage: 40,
+    splashRadius: 11,
+    knockback: 70,
     bounce: 0.5,
-    kick: 1.3,
+    kick: 0.9,
   },
   BigThump: {
     ...base,
     id: 'BigThump',
-    displayName: 'Big Thump',
-    role: 'Huge slow splash',
-    description: 'Lobs a whole milk churn. A huge splash, and slow to reload.',
+    displayName: 'Churn Pistol',
+    role: 'One big splash',
+    description: 'Lobs a little milk churn: one big splash, then a reload.',
     damageType: 'explosive',
-    fireInterval: 1.6,
-    magazine: 3,
-    reloadSeconds: 3,
-    // 130 until launch phase 5 (item 46), so a churn lands before its target has walked away.
+    // A pistol since the hero kits (Dec 2026): Big Moo's sidearm. One churn a load, and a blast
+    // about two-thirds of the old Big Thump's (50 + 90 over 25 studs, 3 a load).
+    fireInterval: 0.5,
+    magazine: 1,
+    reloadSeconds: 2.4,
     projectileSpeed: 150,
     gravityScale: 0.8,
-    lifetime: 5,
-    directDamage: 50,
-    splashDamage: 90,
-    // 18 until the weapon balance pass (Dec 2026): the slowest, hardest shot to land in the
-    // game, so the biggest blast by far.
-    splashRadius: 25,
-    knockback: 180,
-    kick: 2.6,
+    lifetime: 4,
+    directDamage: 35,
+    splashDamage: 65,
+    splashRadius: 17,
+    knockback: 130,
+    kick: 2,
   },
   ChiliSizzler: {
     ...base,

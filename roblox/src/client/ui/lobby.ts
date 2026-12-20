@@ -12,7 +12,8 @@ import { MODES, type ModeId } from 'shared/modes';
 import { matchState, remote } from 'shared/net';
 import { FIRST_PICK, PICKABLE, PLAYLISTS, isPickable, playlistFacts, winningPlaylist, type PlaylistId } from 'shared/playlists';
 import { changeSettings, onSettings, playerSettings } from '../settings';
-import { DEFAULT_LOADOUT, WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
+import { WEAPONS } from 'shared/weapons';
+import { kitOf, type Kit } from 'shared/kits';
 import { heroStage } from '../pickerStage';
 import { glyphIcon, weaponCard } from './icons';
 import { modePicture } from './modepicture';
@@ -72,13 +73,9 @@ export const lobbyStatus = {
 /** A party member's state in colour. */
 const TONES: Record<Tone, Color3> = { ready: C.good, busy: C.hay, match: Color3.fromRGB(120, 180, 250), away: C.muted };
 
-function savedLoadout(): [WeaponId, WeaponId] {
-  const saved = player.GetAttribute('Loadout');
-  if (typeIs(saved, 'string')) {
-    const [a, b] = saved.split(',');
-    if (isWeaponId(a) && isWeaponId(b) && a !== b) return [a, b];
-  }
-  return [DEFAULT_LOADOUT[0], DEFAULT_LOADOUT[1]];
+/** The weapons of the hero you'll play: their own kit (shared/kits.ts). */
+function savedLoadout(): Kit {
+  return kitOf(myHero());
 }
 
 function myHero(): AnimalId {
@@ -259,10 +256,10 @@ export function startLobby(): void {
   const bars = new StatBars(inner, 0, 256, 304, 22, hero);
 
   // The two weapons you carry, and the way into the full picker.
-  body(inner, { Text: 'LOADOUT', Position: UDim2.fromOffset(0, 350), Size: UDim2.fromOffset(96, 18), TextSize: TYPE.small, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
+  body(inner, { Text: 'WEAPONS', Position: UDim2.fromOffset(0, 350), Size: UDim2.fromOffset(96, 18), TextSize: TYPE.small, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
   const guns = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(0, 370), Size: UDim2.fromOffset(150, 44) }, inner);
   make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center }, guns);
-  const change = button(inner, { Text: 'HERO & WEAPONS', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, 372), Size: UDim2.fromOffset(150, 40) }, C.cream);
+  const change = button(inner, { Text: 'HERO SELECT', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(304, 372), Size: UDim2.fromOffset(150, 40) }, C.cream);
   change.Activated.Connect(() => {
     lobbyStatus.loadout = true;
   });
@@ -857,7 +854,8 @@ export function startLobby(): void {
     state.GetAttributeChangedSignal('timeLeft').Connect(refresh),
     Players.PlayerAdded.Connect(refresh),
     Players.PlayerRemoving.Connect(() => task.defer(refresh)),
-    player.GetAttributeChangedSignal('Loadout').Connect(showGuns),
+    player.GetAttributeChangedSignal('HeroPick').Connect(showGuns),
+    player.GetAttributeChangedSignal('Animal').Connect(showGuns),
     player.GetAttributeChangedSignal('Cos_card').Connect(showArt),
     player.GetAttributeChangedSignal('PartyWith').Connect(refresh),
     state.GetAttributeChangedSignal('customCode').Connect(refresh),

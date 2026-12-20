@@ -1,10 +1,11 @@
 import type { Rng } from './rng';
-import type { WeaponId } from './weapons';
 
 /**
  * Battle royale loot (plan 10.03, 10.04). The farm's loot spots (FarmPlan.loot) hold feed
- * sacks, which heal and refill ammo, and crates, which hold a weapon of some tier. Supply drops
- * from the crop-duster carry the best tiers. The server places and hands these out
+ * sacks, which heal and refill ammo, and crates of some tier. Since the hero kits (Dec 2026)
+ * everyone keeps their own two weapons, so a crate upgrades them instead: they hit harder for
+ * the rest of that life, more for a better tier (shared/kits.ts KIT_BOOST). Supply drops from
+ * the crop-duster carry the best tiers. The server places and hands these out
  * (server/game/loot.ts); the client draws their glow (client/modefx.ts).
  */
 export type LootKind = 'sack' | 'crate' | 'drop';
@@ -17,12 +18,6 @@ export const TIER_RGB: [number, number, number][] = [
   [90, 170, 255],
   [190, 110, 255],
   [255, 196, 50],
-];
-export const TIER_WEAPONS: WeaponId[][] = [
-  ['EggLauncher', 'CornPopper', 'SunflowerPip', 'PatchCan'],
-  ['Thresher', 'ChiliSizzler', 'BeeZapper', 'Haybaler'],
-  ['PeaRailgun', 'TurnipSeeker', 'PumpkinLobber'],
-  ['BigThump'],
 ];
 /** Health a feed sack gives back. */
 export const SACK_HEAL = 40;
@@ -39,7 +34,6 @@ export const DROP_FALL = 14;
 export interface LootRoll {
   kind: LootKind;
   tier: Tier;
-  weapon?: WeaponId;
 }
 
 /** Odds for a crate's tier, out of 100: common, rare, epic, legendary. */
@@ -58,20 +52,11 @@ export function rollTier(rng: Rng, odds: number[] = CRATE_ODDS): Tier {
 export function rollLoot(rng: Rng): LootRoll {
   if (rng.next() < 0.42) return { kind: 'sack', tier: 0 };
   const tier = rollTier(rng);
-  return { kind: 'crate', tier, weapon: rng.pick(TIER_WEAPONS[tier]) };
+  return { kind: 'crate', tier };
 }
 
 /** A supply drop: always epic or legendary. */
 export function rollDrop(rng: Rng): LootRoll {
   const tier = rollTier(rng, [0, 0, 65, 35]);
-  return { kind: 'drop', tier, weapon: rng.pick(TIER_WEAPONS[tier]) };
-}
-
-/** The loadout after picking up `weapon`: it replaces the one in hand, unless it's already held. */
-export function swapInto(loadout: WeaponId[], weapon: WeaponId, inHand: WeaponId | undefined): WeaponId[] {
-  if (loadout.includes(weapon)) return [...loadout];
-  const out = [...loadout];
-  const i = inHand !== undefined ? out.indexOf(inHand) : -1;
-  out[i >= 0 ? i : out.size() - 1] = weapon;
-  return out;
+  return { kind: 'drop', tier };
 }

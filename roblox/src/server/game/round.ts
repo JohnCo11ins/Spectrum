@@ -84,8 +84,6 @@ const PLANE_HEIGHT = 240;
 const PLANE_SPEED = 110;
 /** Team score milestones, as shares of the score to win (plan 10.13). */
 const MILESTONES = [0.25, 0.5, 0.75];
-/** Seconds after a respawn during which a loadout change takes effect at once. */
-const SWAP_AFTER_SPAWN = 10;
 
 /** Seconds between zone updates sent to clients. */
 const ZONE_SEND_EVERY = 0.25;
@@ -185,15 +183,7 @@ export class Rounds {
         if (real) this.guard.grace(real, 1.2);
       },
       pushAI: (ai, v) => this.ai.push(ai, v),
-      // A new loadout is handed over at once before the match starts
-      // (or still at base, just after a respawn); otherwise at the next spawn.
       horde: () => (this.horde.active() ? this.horde : undefined),
-      rearmNow: (p) => {
-        if (this.match === undefined || this.match.phase !== 'live') return true;
-        if (p.GetAttribute(YARD_ATTR) !== undefined) return true;
-        const at = p.GetAttribute('SpawnedAt');
-        return typeIs(at, 'number') && os.clock() - at < SWAP_AFTER_SPAWN;
-      },
     });
     this.loot = new Loot(this.combat, (land) => {
       this.flyPlane(this.plotPlane(land), 0);
@@ -1434,7 +1424,7 @@ export class Rounds {
             }
           this.broadcast(
             this.mode.objective === 'flag'
-              ? `Pick your hero and loadout. The barn doors open in ${secs}…`
+              ? `Pick your hero. The barn doors open in ${secs}…`
               : `${this.mode.name} starts in ${secs}…`,
           );
         } else if (e.phase === 'waiting') {

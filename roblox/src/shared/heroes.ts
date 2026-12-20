@@ -1,4 +1,5 @@
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from './animals';
+import { kitOf } from './kits';
 
 /**
  * Who each hero is, for hero select and the lobby (AAA audit phase 5): their job, what they are
@@ -128,9 +129,11 @@ export function heroExact(id: AnimalId, stat: number): string {
 // ---- what a team is missing ----------------------------------------------------------------------
 
 /** One gentle hint for a side from what its members have picked, or nothing when it looks fine. */
-export function teamHint(team: readonly { hero: AnimalId; weapons: readonly string[] }[]): string | undefined {
+export function teamHint(team: readonly { hero: AnimalId }[]): string | undefined {
   if (team.size() < 2) return undefined;
-  if (!team.some((m) => m.weapons.includes('PatchCan'))) return 'No healer yet: the Patch Can heals teammates';
+  // The healer is whoever carries the Patch Can in their kit (shared/kits.ts), once that hero is in the game.
+  const healer = ANIMAL_IDS.find((id) => kitOf(id).includes('PatchCan'));
+  if (healer !== undefined && !team.some((m) => m.hero === healer)) return `No healer yet: ${ANIMALS[healer].displayName} heals teammates`;
   if (!team.some((m) => HEROES[m.hero].job === 'tank')) return 'No tank yet: Big Moo can hold the front';
   const first = team[0].hero;
   if (team.size() >= 3 && team.every((m) => m.hero === first)) return `Everyone is ${ANIMALS[first].displayName}: a mix covers more`;

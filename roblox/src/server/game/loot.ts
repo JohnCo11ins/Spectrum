@@ -18,12 +18,12 @@ import {
 import { heightAt, type FarmPlan } from 'shared/mapgen';
 import { remote } from 'shared/net';
 import type { Rng } from 'shared/rng';
-import { WEAPONS } from 'shared/weapons';
+import { KIT_BOOST, KIT_BOOST_ATTR } from 'shared/kits';
 import type { ZoneCircle } from 'shared/zone';
 import type { Combat } from './combat';
 
 /**
- * Battle royale loot (plan 10.03, 10.04): feed sacks and tiered weapon crates on the farm's loot
+ * Battle royale loot (plan 10.03, 10.04): feed sacks and tiered upgrade crates on the farm's loot
  * spots, and supply drops that float down under a sack-cloth parachute from the crop-duster
  * every so often, inside the twister. Walk over one to take it. The client adds the glow, the
  * bobbing, the smoke flare and the plane (client/modefx.ts).
@@ -189,7 +189,6 @@ export class Loot {
     model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic;
     model.SetAttribute('Kind', roll.kind);
     model.SetAttribute('Tier', roll.tier);
-    if (roll.weapon) model.SetAttribute('Weapon', roll.weapon);
     if (land) model.SetAttribute('Land', land);
     model.Parent = this.folder;
     CollectionService.AddTag(model, 'Loot');
@@ -254,20 +253,18 @@ export class Loot {
       hum.Health = math.min(hum.MaxHealth, hum.Health + SACK_HEAL);
       this.combat.refill(p);
       if (who) this.feed.FireClient(who, `Feed sack: +${SACK_HEAL} health and full ammo`);
-    } else if (r.weapon) {
-      // Say what it replaced, so a pickup isn't a blind swap (UX audit M22).
-      const out = this.combat.swappedFor(p, r.weapon);
-      this.combat.give(p, r.weapon);
-      if (r.kind === 'drop') {
-        hum.Health = hum.MaxHealth;
-        this.combat.refill(p);
-      }
+    } else {
+      // Everyone keeps their own kit: a crate makes it hit harder for the rest of this life.
+      const was = p.GetAttribute(KIT_BOOST_ATTR);
+      const now = this.combat.upgrade(p, KIT_BOOST[r.tier]);
+      if (r.kind === 'drop') hum.Health = hum.MaxHealth;
+      const pct = math.floor(now * 100 + 0.5);
       if (who)
         this.feed.FireClient(
           who,
-          out
-            ? `${TIER_NAMES[r.tier]} ${WEAPONS[r.weapon].displayName}! It replaced your ${WEAPONS[out].displayName}`
-            : `${TIER_NAMES[r.tier]} ${WEAPONS[r.weapon].displayName}! Full ammo`,
+          typeIs(was, 'number') && was >= KIT_BOOST[r.tier]
+            ? `${TIER_NAMES[r.tier]} crate: full ammo. Your weapons already hit ${pct}% harder`
+            : `${TIER_NAMES[r.tier]} upgrade! Your weapons hit ${pct}% harder, and full ammo`,
         );
     }
     // Leave the spot with a puff (the client sees the model go and bursts it).
