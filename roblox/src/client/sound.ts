@@ -184,7 +184,11 @@ export const CUES = C({
   // ------------------------------------------------------------------ movement
   stepSoft: { ids: [9118686853, 9118688024, 9118686201, 9118687051, 9118687058], vol: 0.22, pitch: [1.3, 1.6], range: 45, voices: 6, gap: 0.05 },
   stepHoof: { ids: [9113125100], vol: 0.3, pitch: [0.95, 1.15], range: 55, voices: 6, gap: 0.05, slice: [0, 1.6, 0.22] },
-  stepSnow: { ids: [9125965053], vol: 0.2, pitch: [1.3, 1.5], range: 45, voices: 6, gap: 0.05 },
+  // Kenney's footsteps (CC0, uploaded Dec 20 2026): a boot or hoof on grass and earth, boards and stone.
+  stepGrass: { ids: [119730810852311, 111372507214150, 121813596376904, 123042932911772, 85983585446155], vol: 0.3, pitch: [0.9, 1.1], range: 50, voices: 6, gap: 0.05 },
+  stepWood: { ids: [111942687360576, 102803323018443, 131145139892175, 125474652345570, 77578258093341], vol: 0.22, pitch: [0.9, 1.1], range: 55, voices: 6, gap: 0.05 },
+  stepStone: { ids: [101633979153080, 70979861237659, 76443996414014, 94915381798840, 76099149162657], vol: 0.22, pitch: [0.9, 1.1], range: 55, voices: 6, gap: 0.05 },
+  stepSnow: { ids: [105804367537524, 119406879343985, 87242497807446, 103221818884783], vol: 0.26, pitch: [0.95, 1.1], range: 45, voices: 6, gap: 0.05 },
   stepWater: { ids: [9125703162, 9125702803, 9125702439, 9125703168], vol: 0.25, pitch: [1.2, 1.4], range: 50, voices: 6, gap: 0.05 },
   land: { ids: [9113480915, 9113470020], vol: 0.55, pitch: [0.95, 1.1], range: 90, gap: 0.15 },
   landWater: { ids: [9120585252], vol: 0.6, pitch: [1, 1.15], range: 120, slice: [0, 0, 1.8] },
@@ -402,6 +406,7 @@ const GAIN: Record<number, number> = {
   9125474505: 1.79, 9125474511: 1.55, 9125475148: 0.96, 9125475724: 5.5, 9125475729: 5.37, 9125476000: 6.11, 9125476001: 4.68,
   9125492333: 0.98, 9125492341: 0.99, 9125544471: 2.14, 9125544480: 2.14, 9125579324: 4.23, 9125644310: 1.38, 9125647873: 1.35,
   9125647922: 1.21, 9125673461: 1.29, 9125673878: 1.35, 9125692112: 2.2, 9125698534: 0.73, 9125702439: 2.04, 9125702803: 4,
+  101633979153080: 1.2, 70979861237659: 1.2, 76443996414014: 1.2, 94915381798840: 1.2, 76099149162657: 1.2, 119730810852311: 1.16, 111372507214150: 1.16, 121813596376904: 1.16, 123042932911772: 1.16, 85983585446155: 1.16, 105804367537524: 0.76, 119406879343985: 0.76, 87242497807446: 0.76, 103221818884783: 0.76, 111942687360576: 0.67, 102803323018443: 0.67, 131145139892175: 0.67, 125474652345570: 0.67, 77578258093341: 0.67,
   9125703162: 4.76, 9125703168: 6, 9125742262: 2.82, 9125772510: 1.08, 9125883965: 2.27, 9125934750: 1.79, 9125965053: 1.25,
   9125993215: 0.88, 9126041608: 1, 9126072223: 1.05, 9126072431: 1.03, 9126072694: 0.99, 9126073001: 2.82, 9126073026: 3.06,
   9126073064: 3.01, 9126073318: 2.2, 9126164777: 1.03, 9126164779: 0.99, 9126218650: 2.32, 9126220069: 2.27, 9126220986: 2.78,
@@ -797,7 +802,7 @@ export const captionHook: { fn?: (text: string, at?: Vector3) => void } = {};
 /** What the sound ring marks (AAA audit 10.15): other people's feet, shots and jetpacks. */
 export type HeardKind = 'steps' | 'shot' | 'jet';
 const HEARD: Partial<Record<string, HeardKind>> = {
-  stepSoft: 'steps', stepHoof: 'steps', stepSnow: 'steps', stepWater: 'steps', jetIgnite: 'jet', jetRoar: 'jet',
+  stepSoft: 'steps', stepHoof: 'steps', stepSnow: 'steps', stepWater: 'steps', stepGrass: 'steps', stepWood: 'steps', stepStone: 'steps', jetIgnite: 'jet', jetRoar: 'jet',
   fireEgg: 'shot', fireCorn: 'shot', fireThresher: 'shot', burstThresher: 'shot', fireRail: 'shot', fireTurnip: 'shot', fireLob: 'shot', fireThump: 'shot',
   fireChili: 'shot', firePip: 'shot', fireZap: 'shot', firePatch: 'shot', fireHay: 'shot',
 };
