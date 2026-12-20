@@ -6,7 +6,6 @@ import {
   BUTTER,
   Pool,
   TEX,
-  debris,
   detail,
   eggBurst,
   emitter,
@@ -18,7 +17,6 @@ import {
   muzzlePoint,
   popHit,
   scuff,
-  share,
   smallHit,
   surfaceColor,
   type Spec,
@@ -446,52 +444,84 @@ export function blast(at: Vector3, id: WeaponId, radius: number): void {
   if (id === 'BigThump') lidOff(at);
 }
 
-/** Leaves shaken off the vine: one reused emitter moved down the line (weapon effects plan 1.03). */
-let leafAt: Attachment | undefined;
-let leafEmitter: ParticleEmitter | undefined;
-function leaf(at: Vector3): void {
-  if (!leafAt || !leafEmitter) {
-    leafAt = new Instance('Attachment');
-    leafAt.Name = 'Peas';
-    leafAt.Parent = Workspace.Terrain;
-    leafEmitter = emitter(leafAt, { texture: TEX.chip, color: new ColorSequence(Color3.fromRGB(120, 195, 75), Color3.fromRGB(85, 150, 50)),
-      size: 0.28, transparency: fade(0, 0.5), lifetime: [0.8, 1.3], speed: [1, 3], spread: 180, drag: 2.5,
-      accel: new Vector3(0, -5, 0), spin: [-260, 260], wind: true });
-  }
-  leafAt.WorldPosition = at;
-  leafEmitter.Emit(share(1, 1));
-}
-
-const VINE = Color3.fromRGB(95, 185, 60);
+// ---------------------------------------------------------------- pea railgun: blaster bolt
 
 /**
- * A pea vine curling round the rail (plan 3.13), unwinding from the barrel to the target as it
- * fades, with leaves shaken off it; and peas dropping off the line to bounce on the ground (3.14).
+ * The Pea Railgun fires a blaster bolt: a white-hot core inside a tight green glow and a soft
+ * green halo, all tapering toward the tail, racing to the target far faster than any other shot,
+ * with a green light riding along it that lights up whatever it passes.
  */
-function vine(from: Vector3, to: Vector3): void {
-  const d = to.sub(from);
-  const len = math.min(d.Magnitude, 110 * math.max(fxScale(), 0.4));
-  if (len < 3) return;
-  const dir = d.Unit;
-  const ref = math.abs(dir.Y) < 0.95 ? new Vector3(0, 1, 0) : new Vector3(1, 0, 0);
-  const u = dir.Cross(ref).Unit;
-  const w = dir.Cross(u).Unit;
-  const seg = 1.5;
-  const n = math.floor(len / seg);
-  const r = 0.42;
-  let prev = from.add(u.mul(r));
-  for (let i = 1; i <= n; i++) {
-    const along = seg * i;
-    const turn = along * 0.4;
-    const p = from.add(dir.mul(along)).add(u.mul(math.cos(turn) * r)).add(w.mul(math.sin(turn) * r));
-    line(prev, p, { width: 0.11, color: VINE, life: 0.22 + 0.5 * (i / n), glow: 0.3, brightness: 1, thin: 0.3 });
-    if (i % 6 === 3) leaf(p);
-    prev = p;
+const BOLT_CORE = Color3.fromRGB(240, 255, 235);
+const BOLT = Color3.fromRGB(55, 255, 95);
+const BOLT_SPEED = 1000;
+const BOLT_LEN = 8;
+
+interface BoltLight {
+  at: Attachment;
+  light: PointLight;
+  a: Vector3;
+  dir: Vector3;
+  dist: number;
+  t: number;
+}
+const boltLights: BoltLight[] = [];
+const spareLights: BoltLight[] = [];
+
+function boltLight(from: Vector3, to: Vector3, color: Color3): void {
+  if (fxScale() < 0.3) return;
+  let b = spareLights.pop();
+  if (!b) {
+    if (boltLights.size() >= 6) return;
+    const at = new Instance('Attachment');
+    at.Name = 'BoltLight';
+    at.Parent = Workspace.Terrain;
+    const light = new Instance('PointLight');
+    light.Shadows = false;
+    light.Parent = at;
+    b = { at, light, a: from, dir: Vector3.zero, dist: 0, t: 0 };
   }
-  // Peas along the line, dropping and bouncing.
-  const gap = 10 / math.max(fxScale(), 0.35);
-  for (let s = gap * 0.6; s < len; s += gap)
-    debris('pea', from.add(dir.mul(s)), new Vector3(math.random() - 0.5, 0.4 + math.random() * 0.5, math.random() - 0.5).mul(6), 20);
+  const d = to.sub(from);
+  b.a = from;
+  b.dir = d.Magnitude > 0 ? d.Unit : Vector3.zero;
+  b.dist = d.Magnitude;
+  b.t = 0;
+  b.light.Color = color;
+  b.light.Range = 9;
+  b.light.Brightness = 2.5;
+  b.light.Enabled = true;
+  b.at.WorldPosition = from;
+  boltLights.push(b);
+}
+
+RunService.RenderStepped.Connect((dt) => {
+  for (let i = boltLights.size() - 1; i >= 0; i--) {
+    const b = boltLights[i];
+    b.t += dt;
+    const along = b.t * BOLT_SPEED;
+    b.at.WorldPosition = b.a.add(b.dir.mul(math.min(along, b.dist)));
+    // After it lands it flares wider for a moment, then goes out.
+    const after = (along - b.dist) / BOLT_SPEED;
+    if (after > 0) {
+      b.light.Range = 13;
+      b.light.Brightness = 3 * (1 - after / 0.12);
+    }
+    if (after >= 0.12) {
+      b.light.Enabled = false;
+      boltLights.remove(i);
+      spareLights.push(b);
+    }
+  }
+});
+
+function blasterBolt(from: Vector3, to: Vector3, glow: Color3): void {
+  const dist = to.sub(from).Magnitude;
+  const len = math.min(BOLT_LEN, math.max(dist * 0.6, 1));
+  travel(from, to, { width: 1.2, color: glow, life: 0, transparency: 0.55, glow: 1, brightness: 2, comet: true, softHead: true }, BOLT_SPEED, len);
+  travel(from, to, { width: 0.5, color: glow, life: 0, glow: 1, brightness: 5, comet: true }, BOLT_SPEED, len);
+  travel(from, to, { width: 0.17, color: BOLT_CORE, life: 0, glow: 1, brightness: 8, comet: true }, BOLT_SPEED, len);
+  // The air it burned through glows for a blink after it passes.
+  line(from, to, { width: 0.22, color: glow, life: 0.16, transparency: 0.82, brightness: 1.5, thin: 0.7 });
+  boltLight(from, to, glow);
 }
 
 /** One jagged path of lightning from `a` to `b`, with a short fork off one of its kinks. */
@@ -652,13 +682,8 @@ export function tracer(id: WeaponId, from: Vector3, stops: Vector3[], enemy?: Co
   for (const to of stops) {
     // Lines far off screen at both ends and in the middle are left out (weapon effects plan 1.02).
     if (detail(from, 3) <= 0 && detail(to, 3) <= 0 && detail(from.Lerp(to, 0.5), 3) <= 0) continue;
-    if (id === 'PeaRailgun') {
-      // A bright pea-green rail with a soft glow around it, gone in a blink: a full second
-      // left a line hanging across the whole screen (playtest #82, #173).
-      line(from, to, { width: 0.35, color: c(Color3.fromRGB(190, 255, 140)), life: 0.3, brightness: 2 });
-      line(from, to, { width: 1.1, color: Color3.fromRGB(120, 230, 80), life: 0.4, transparency: 0.6, thin: 0.5 });
-      vine(from, to);
-    } else if (id === 'BeeZapper') bolt(from, to, c(Color3.fromRGB(255, 235, 90)));
+    if (id === 'PeaRailgun') blasterBolt(from, to, c(BOLT));
+    else if (id === 'BeeZapper') bolt(from, to, c(Color3.fromRGB(255, 235, 90)));
     else if (id === 'PatchCan')
       line(from, to, { width: 0.3, color: Color3.fromRGB(150, 210, 255), life: 0.14, transparency: 0.35, glow: 0.3 });
     else if (id === 'Haybaler')

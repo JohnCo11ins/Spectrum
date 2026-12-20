@@ -22,6 +22,8 @@ interface Line {
   thin: number;
   /** A short streak sliding from `a` to `b` (travelling tracers), rather than a still line. */
   run?: { a: Vector3; dir: Vector3; dist: number; speed: number; len: number };
+  comet: boolean;
+  softHead: boolean;
 }
 
 export interface LineLook {
@@ -35,6 +37,10 @@ export interface LineLook {
   /** Above 1 it blooms like Neon. */
   brightness?: number;
   thin?: number;
+  /** A travelling streak that tapers and fades toward its tail, like a blaster bolt. */
+  comet?: boolean;
+  /** With comet: the head is rounded off too, fading out over its last stretch (a soft glow). */
+  softHead?: boolean;
 }
 
 const spare: Line[] = [];
@@ -57,7 +63,7 @@ function make(): Line {
   beam.LightInfluence = 0;
   beam.Enabled = false;
   beam.Parent = a0;
-  return { a0, a1, beam, t: 0, life: 1, width: 0.1, from: 0, thin: 0.7 };
+  return { a0, a1, beam, t: 0, life: 1, width: 0.1, from: 0, thin: 0.7, comet: false, softHead: false };
 }
 
 /** A line from `a` to `b` that fades out (and thins) over `look.life` seconds. */
@@ -80,6 +86,9 @@ export function line(a: Vector3, b: Vector3, look: LineLook): void {
   l.width = look.width;
   l.thin = look.thin ?? 0.7;
   l.run = undefined;
+  l.comet = look.comet === true;
+  l.softHead = look.softHead === true;
+  if (l.comet) beam.Width0 = look.width * 0.3;
   beam.Enabled = true;
   live.push(l);
 }
@@ -118,7 +127,14 @@ RunService.RenderStepped.Connect((dt) => {
       l.a0.WorldPosition = r.a.add(r.dir.mul(tail));
       l.a1.WorldPosition = r.a.add(r.dir.mul(head));
       const arrive = math.clamp((k - 0.7) / 0.3, 0, 1);
-      l.beam.Transparency = new NumberSequence(l.from + (1 - l.from) * arrive);
+      const base = l.from + (1 - l.from) * arrive;
+      l.beam.Transparency = l.comet
+        ? new NumberSequence(
+            l.softHead
+              ? [new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.45, base), new NumberSequenceKeypoint(0.85, base), new NumberSequenceKeypoint(1, 0.4 + 0.6 * base)]
+              : [new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.45, base), new NumberSequenceKeypoint(1, base)],
+          )
+        : new NumberSequence(base);
       continue;
     }
     const e = 1 - (1 - k) * (1 - k); // eases out, like the old Quad Out tween
