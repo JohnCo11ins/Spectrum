@@ -230,13 +230,13 @@ function dropBird(b: Bird): void {
 }
 
 /** Send a flock up and away from `at` (a bang, nightfall, or too many flocks). */
-function flush(f: Flock, at: Vector3): void {
+function flush(f: Flock, at: Vector3, quiet = false): void {
   if (f.away >= 0) return;
   const off = f.center.sub(at);
   const flat = new Vector3(off.X, 0, off.Z);
   f.heading = flat.Magnitude > 0.5 ? yawOf(flat) : math.random() * math.pi * 2;
   f.away = 0;
-  play('wings', { at: f.center, vol: math.clamp(f.birds.size() / 6, 0.5, 1.2) });
+  if (!quiet) play('wings', { at: f.center, vol: math.clamp(f.birds.size() / 6, 0.5, 1.2) });
   for (const b of f.birds) {
     const mine = b.pos.sub(at);
     const dir = new Vector3(mine.X, 0, mine.Z).Magnitude > 0.1 ? new Vector3(mine.X, 0, mine.Z).Unit : forward(f.heading);
@@ -260,6 +260,22 @@ export function startle(at: Vector3, radius: number): void {
     if (f.away >= 0 || f.center.sub(at).Magnitude > radius + 10) continue;
     flush(f, at);
   }
+}
+
+/**
+ * Birds bursting out of the treetops at `at` (zombie plan 4.03: something is climbing through the
+ * woods below), flying off away from `from`. Silent here: the caller sounds it, heard further off.
+ */
+export function burstFromTrees(at: Vector3, from: Vector3, n: number): void {
+  if (flocks.size() >= 10) return;
+  const birds: Bird[] = [];
+  for (let i = 0; i < n; i++) {
+    const b = takeBird(at.add(new Vector3(math.random(-6, 6), math.random(-3, 3), math.random(-6, 6))));
+    birds.push(b);
+  }
+  const f: Flock = { birds, center: at, away: -1, heading: 0 };
+  flocks.push(f);
+  flush(f, from, true);
 }
 
 /** A flock that glides in from afar and lands on open ground 40 to 110 studs from `near`. */

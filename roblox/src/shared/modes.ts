@@ -9,10 +9,14 @@ export type ModeId =
   | 'free_for_all'
   | 'team_4v4'
   | 'team_8v8'
-  | 'capture_the_flag';
+  | 'capture_the_flag'
+  | 'zombie_survival';
 
-/** What wins: being last alive, holding the hill, knockouts, or golden egg captures. */
-export type Objective = 'survival' | 'hill' | 'knockouts' | 'flag';
+/**
+ * What wins: being last alive, holding the hill, knockouts, golden egg captures, or (zombie
+ * survival) holding out together until the rescue chopper takes everyone off the hill.
+ */
+export type Objective = 'survival' | 'hill' | 'knockouts' | 'flag' | 'extract';
 
 export interface ModeDef {
   id: ModeId;
@@ -42,6 +46,10 @@ export interface ModeDef {
   countdown?: number;
 }
 
+/**
+ * The modes the lobby rotates through. Last Chopper Out (zombie survival) is not in it yet: in
+ * phase 1 it is a test, started in Studio with the Workspace attribute DevMode = zombie_survival.
+ */
 export const MODE_IDS: readonly ModeId[] = [
   'battle_royale',
   'royale_teams',
@@ -146,5 +154,20 @@ export const MODES: Record<ModeId, ModeDef> = {
     respawnSeconds: 5,
     // Time in the barn to pick a hero and loadout before the doors open.
     countdown: 15,
+  },
+  zombie_survival: {
+    id: 'zombie_survival',
+    name: 'Last Chopper Out',
+    tagline: 'Hold the hill until the rescue chopper lands.',
+    // Everyone on one side: the Rotters are the enemy (shared/horde.ts).
+    teams: 1,
+    teamSize: 6,
+    minPlayers: 1,
+    maxPlayers: 6,
+    objective: 'extract',
+    scoreLimit: 0,
+    // The chopper ends it (about 10 minutes); the clock is only a backstop.
+    timeLimit: 1200,
+    respawnSeconds: 8,
   },
 };

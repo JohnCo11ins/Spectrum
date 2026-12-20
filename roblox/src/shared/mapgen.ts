@@ -1,4 +1,5 @@
 import { Rng } from './rng';
+import { mountainHeight, mountainSurface, type Mountain } from './mountain';
 
 /**
  * Seeded farm layouts. One number decides the hills and valleys, the creek and pond, the crop
@@ -218,6 +219,8 @@ export interface FarmPlan {
   pastures: Pasture[];
   /** Building sites levelled into the ground. */
   pads: Pad[];
+  /** Chopper Hill (zombie survival): the ground is the mountain's, not the farm's (mountain.ts). */
+  mountain?: Mountain;
 }
 
 export interface Wave {
@@ -355,6 +358,7 @@ function baseHeight(plan: FarmPlan, x: number, z: number): number {
 
 /** Ground height at (x, z), in studs above the base plane. */
 export function heightAt(plan: FarmPlan, x: number, z: number): number {
+  if (plan.mountain) return mountainHeight(plan.seed, plan.mountain.ridge, x, z, plan.mountain.crags);
   let h = baseHeight(plan, x, z);
   // Slide lanes: blend the ground towards the lane's smooth downhill profile.
   for (const lane of plan.lanes) {
@@ -423,6 +427,7 @@ export function slopeOf(dx: number, dz: number): number {
  * builder can use a grid it already has).
  */
 export function surfaceAt(plan: FarmPlan, x: number, z: number, h: number, slope: number): Surface {
+  if (plan.mountain) return mountainSurface(plan, x, z, slope);
   for (const f of plan.fields) if (inField(f, x, z, 1)) return 'soil';
   if (near(plan.creek, x, z, 10) < 8) return 'gravel';
   const p = plan.pond;

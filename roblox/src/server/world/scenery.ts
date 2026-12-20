@@ -4,6 +4,7 @@ import { TREE, fieldPoint, heightAt, waterLevel, type Biome, type FarmPlan, type
 import { Rng } from 'shared/rng';
 import { Builder, C, UP, ovalBall } from './builder';
 import { breakable } from './kits';
+import { groundSpread } from 'shared/mountain';
 import { contactShadow } from './ground';
 import { artFit, dress, hideShell, placeArt, weldArt } from './dress';
 import { terrainExtent } from './terrain';
@@ -477,10 +478,18 @@ function buildRock(parent: Instance, plan: FarmPlan, x: number, z: number, size:
   const pieces = size;
   for (let i = 0; i < pieces; i++) {
     const s = base * (1 - i * 0.25);
+    const off = new Vector3(math.cos(yaw + i * 2.1) * base * 0.35 * i, 0, math.sin(yaw + i * 2.1) * base * 0.35 * i);
+    let under = g;
+    // On Chopper Hill's ledges each stone of a cluster sits on its own ground, and one that would
+    // land on a sheer rock face is left out, so none hangs over the drop.
+    if (plan.mountain && i > 0) {
+      const m = plan.mountain;
+      if (groundSpread(plan.seed, m.ridge, m.crags, x + off.X, z + off.Z, 3) > 4) continue;
+      under = heightAt(plan, x + off.X, z + off.Z);
+    }
     const p = new Instance('Part');
     p.Size = new Vector3(s * 1.3, s * 0.8, s);
-    const off = new Vector3(math.cos(yaw + i * 2.1) * base * 0.35 * i, 0, math.sin(yaw + i * 2.1) * base * 0.35 * i);
-    p.CFrame = new CFrame(new Vector3(x, g + s * 0.25, z).add(off)).mul(CFrame.Angles(0.2 * i, yaw + i, 0.15));
+    p.CFrame = new CFrame(new Vector3(x, under + s * 0.25, z).add(off)).mul(CFrame.Angles(0.2 * i, yaw + i, 0.15));
     p.Color = Color3.fromRGB(128 - i * 8, 126 - i * 8, 120 - i * 6);
     p.Material = i % 2 === 0 ? Enum.Material.Rock : Enum.Material.Slate;
     p.Anchored = true;

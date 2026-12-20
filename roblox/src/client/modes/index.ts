@@ -4,6 +4,9 @@ import { startHaystack } from './haystack';
 import { startHeist } from './heist';
 import { state } from './kit';
 import { startRoyale } from './royale';
+import { startRotters } from './rotters';
+import { startNightWatch } from './nightwatch';
+import { startSpecials } from './specials';
 import { slowMo } from './slowmo';
 import { startTeams } from './teams';
 
@@ -17,6 +20,9 @@ export function startModeFx(): void {
   startBrawl();
   startTeams();
   startHeist();
+  startRotters();
+  startNightWatch();
+  startSpecials();
   startLineup();
   // The shared ending (10.18): the winning moment in slow motion; client/cinema.ts has the rest.
   let phase = state.GetAttribute('phase');

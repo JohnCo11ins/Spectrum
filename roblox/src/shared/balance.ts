@@ -19,12 +19,26 @@ export interface AnimalTally {
   knockedOut: number;
 }
 
+/** Last Chopper Out's rounds (playtest: the log showed 0 for the mode). Sums over the rounds. */
+export interface HordeTally {
+  rounds: number;
+  /** Waves reached, added up: divide by rounds for the average. */
+  waves: number;
+  rescued: number;
+  leftBehind: number;
+  overrun: number;
+  rotterKills: number;
+  fenceLost: number;
+  livesUsed: number;
+}
+
 export interface BalanceTally {
   matches: number;
   /** "WeaponId" for people, "WeaponId.ai" for AI animals. */
   weapons: Record<string, WeaponTally>;
   /** "AnimalId" for people, "AnimalId.ai" for AI animals. */
   animals: Record<string, AnimalTally>;
+  horde?: HordeTally;
 }
 
 export function newTally(): BalanceTally {
@@ -87,6 +101,13 @@ export function tallyKnockout(t: BalanceTally, weaponId: string, by: string, byA
   animal(t, victim, victimAI).knockedOut++;
 }
 
+/** A Rotter took `dealt` damage from `weaponId`, and went down if `ko`. */
+export function tallyRotter(t: BalanceTally, weaponId: string, ai: boolean, dealt: number, ko: boolean): void {
+  const w = weapon(t, weaponId, ai);
+  if (dealt > 0) w.damage += dealt;
+  if (ko) w.knockouts++;
+}
+
 /** Add `b` into `a` (a day's total plus one match), rounding damage to whole points. */
 export function mergeTally(a: BalanceTally, b: BalanceTally): BalanceTally {
   const out: BalanceTally = { matches: (a.matches ?? 0) + b.matches, weapons: {}, animals: {} };
@@ -103,6 +124,11 @@ export function mergeTally(a: BalanceTally, b: BalanceTally): BalanceTally {
       const o = (out.animals[k as string] ??= { knockouts: 0, knockedOut: 0 });
       o.knockouts += x.knockouts ?? 0;
       o.knockedOut += x.knockedOut ?? 0;
+    }
+    const h = src.horde;
+    if (h) {
+      const o = (out.horde ??= { rounds: 0, waves: 0, rescued: 0, leftBehind: 0, overrun: 0, rotterKills: 0, fenceLost: 0, livesUsed: 0 });
+      for (const k of ['rounds', 'waves', 'rescued', 'leftBehind', 'overrun', 'rotterKills', 'fenceLost', 'livesUsed'] as const) o[k] += h[k] ?? 0;
     }
   }
   return out;

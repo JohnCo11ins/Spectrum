@@ -205,7 +205,11 @@ export function buildProps(plan: FarmPlan): Folder {
       windmill(b);
       dress(model, 'windmill', b.origin, b.s, { moss });
       farLod(model);
-    } else if (p.kind === 'tree') tree(b, p.variant ?? TREE.apple, index, season);
+    } else if (p.kind === 'tree') {
+      tree(b, p.variant ?? TREE.apple, index, season);
+      // Chopper Hill's forest is hundreds of pines: far ones stream out as simple shapes (plan 3.02).
+      if (plan.mountain) farLod(model);
+    }
     else if (p.kind === 'fence') {
       fence(b, v);
       dress(model, ['fencerail', 'fencepicket', 'fencewire'][v] ?? 'fencerail', b.origin, b.s);
