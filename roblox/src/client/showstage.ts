@@ -11,6 +11,7 @@ import { perf } from './perf';
 import { pickerStatus } from './pickerStage';
 import { filmSky, setCinematic } from './sky';
 import { playerSettings } from './settings';
+import { cinemaStatus } from './showstatus';
 import { buildSet, groundUp, layGround, SET, STEPS } from './showfarm';
 import { isPhone } from './ui/style';
 
@@ -202,6 +203,7 @@ export class ShowStage {
     const cam = Workspace.CurrentCamera;
     if (!model || !cam || this.on) return;
     this.on = true;
+    cinemaStatus.stage = true;
     this.t = 0;
     model.Parent = Workspace;
     const effects = new Map<PostEffect, boolean>();
@@ -236,6 +238,7 @@ export class ShowStage {
       }
       this.saved = undefined;
       this.on = false;
+      cinemaStatus.stage = false;
     }
     for (const s of this.stands) {
       s.wear?.destroy();

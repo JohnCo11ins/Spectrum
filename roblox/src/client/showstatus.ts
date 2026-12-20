@@ -11,6 +11,8 @@ export const cinemaStatus = {
   podium: false,
   /** The card for the next farm is up (ui/nextfarm.ts). */
   nextFarm: false,
+  /** The film set is in view (client/showstage.ts): a loading picture, the lineup or the podium. */
+  stage: false,
 };
 
 /** Take the screen for a show, or give it back. The settings cog and the talk button step aside too. */
