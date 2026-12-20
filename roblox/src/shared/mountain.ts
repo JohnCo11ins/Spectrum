@@ -323,7 +323,17 @@ export function planMountain(seed: number, trailCount = 4): FarmPlan {
       const z = math.sin(a) * r;
       if (trailDistance(trails, x, z) < TRAIL_CLEAR) continue;
       const roll = extra.range(0, 1);
-      plan.rocks.push({ x, z, size: roll < 0.35 ? 1 : roll < 0.7 ? 2 : 3, yaw: extra.range(0, math.pi * 2) });
+      const size = roll < 0.35 ? 1 : roll < 0.7 ? 2 : 3;
+      const yaw = extra.range(0, math.pi * 2);
+      // Nudged up or down the hill onto a ledge; left out if there's only rock face here.
+      for (const step of [0, -3, 3, -6, 6]) {
+        const bx = math.cos(a) * (r + step);
+        const bz = math.sin(a) * (r + step);
+        if (trailDistance(trails, bx, bz) < TRAIL_CLEAR) continue;
+        if (groundSpread(seed, ridge, crags, bx, bz, size * 2) > BOULDER_SPREAD[size - 1]) continue;
+        plan.rocks.push({ x: bx, z: bz, size, yaw });
+        break;
+      }
     }
   // Stumps and felled logs in the kill zone: the trees cut down to give the floodlights a clear view.
   const stumps = plan.mountain!.stumps;
@@ -352,6 +362,22 @@ export function planMountain(seed: number, trailCount = 4): FarmPlan {
     plan.backdrop.push({ kind: 'hill', x: math.cos(a) * r, z: math.sin(a) * r, yaw: rng.range(0, math.pi * 2), scale: rng.range(0.9, 1.6) });
   }
   return plan;
+}
+
+/** Most the ground may rise or fall under an outcrop's boulder, by size (1 to 3). */
+export const BOULDER_SPREAD = [2, 3.5, 5];
+
+/** Highest less lowest ground within `reach` studs of (x, z): small on a ledge, big on a rock face. */
+export function groundSpread(seed: number, ridge: number, crags: Crag[], x: number, z: number, reach: number): number {
+  let lo = mountainHeight(seed, ridge, x, z, crags);
+  let hi = lo;
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * math.pi * 2;
+    const h = mountainHeight(seed, ridge, x + math.cos(a) * reach, z + math.sin(a) * reach, crags);
+    lo = math.min(lo, h);
+    hi = math.max(hi, h);
+  }
+  return hi - lo;
 }
 
 /** How many stumps and logs in the kill zone, and how far apart. */

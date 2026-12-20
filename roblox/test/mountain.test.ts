@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { heightAt } from '../src/shared/mapgen';
-import { CAMP_ROOM, FENCE_R, KILL_ZONE_R, PAD_R, cragWeight, planMountain } from '../src/shared/mountain';
+import { BOULDER_SPREAD, CAMP_ROOM, FENCE_R, KILL_ZONE_R, PAD_R, cragWeight, groundSpread, planMountain } from '../src/shared/mountain';
 
 const SEEDS = [1, 7, 42, 1234, 99999];
 
@@ -24,6 +24,12 @@ describe('Chopper Hill dressing (remediation phase 3)', () => {
           if (drop > 1.5) steep++;
         }
       expect(steep).toBeGreaterThan(m.crags.length * 3);
+    });
+
+    it(`seed ${seed}: boulders lie on the outcrops' ledges, not on their rock faces`, () => {
+      const onCrags = plan.rocks.filter((r) => cragWeight(m.crags, r.x, r.z) > 0.5 && r.size === 3);
+      expect(onCrags.length).toBeGreaterThan(0);
+      for (const r of onCrags) expect(groundSpread(seed, m.ridge, m.crags, r.x, r.z, r.size * 2)).toBeLessThanOrEqual(BOULDER_SPREAD[r.size - 1]);
     });
 
     it(`seed ${seed}: stumps fill the kill zone, apart from each other`, () => {
