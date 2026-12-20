@@ -152,7 +152,7 @@ export const CUES = C({
   // Under an enemy's ability: a low knock you learn to look up for (11.10).
   foeAbility: { ids: [9120032667, 9120032905], vol: 0.75, pitch: [0.95, 1.02], range: 230, voices: 3, gap: 0.1, slice: [0, 0, 1.6], tail: 0.6 },
   // The animals' voices, one short note at a time (client/herovoice.ts strings them together).
-  voiceChicken: { ids: [9112824481, 9112824496], vol: 0.7, range: 110, bus: 'voice', slice: [1, 30, 0.3], voices: 6, gap: 0.04 },
+  voiceChicken: { ids: [9112824481, 9112824496], vol: 0.5, range: 110, bus: 'voice', slice: [1, 30, 0.3], voices: 6, gap: 0.04 },
   voicePig: { ids: [9117351896, 9117357588, 9117344600], vol: 0.65, range: 110, bus: 'voice', slice: [0, 0, 0.5], tail: 0.1, voices: 5, gap: 0.04 },
   voiceCow: { ids: [9113630137, 9113629819], vol: 0.7, range: 120, bus: 'voice', slice: [0, 0, 1.3], tail: 0.3, voices: 4, gap: 0.04 },
   hurt: { ids: [9113487341, 9113487470], vol: 0.6, pitch: [0.95, 1.1], bus: 'ui', gap: 0.12 },
@@ -162,7 +162,7 @@ export const CUES = C({
   hurtPig: { ids: [9117351896, 9117357588, 9117344600], vol: 0.6, pitch: [1, 1.15], range: 120, gap: 0.5 },
   hurtCow: { ids: [9113630137, 9113629819], vol: 0.6, pitch: [1, 1.1], range: 120, gap: 0.5 },
   // Knocked out (John, Dec 2026): a rooster's crow, a pig's squeal and a big moo, never a person's "oof".
-  koChicken: { ids: [118653062220935], vol: 1, pitch: [1, 1.08], range: 240, with: ['poof'] },
+  koChicken: { ids: [118653062220935], vol: 0.65, pitch: [1, 1.08], range: 240, with: ['poof'] },
   koPig: { ids: [9117369876, 9117370072, 9117370040], vol: 1, pitch: [1, 1.08], range: 240, with: ['poof'] },
   koCow: { ids: [9113628951, 9113626094, 9113626093], vol: 1.1, pitch: [0.95, 1.02], range: 280, slice: [0, 0, 2.6], with: ['bell'] },
   // Violet: a soft thud under her own words (client/herovoice.ts), never an animal's cry.
@@ -203,7 +203,7 @@ export const CUES = C({
   hoop: { ids: [9126073064], vol: 0.45, pitch: [1, 1], bus: 'ui', gap: 0.1 },
   jetIgnite: { ids: [9118593261, 9118593266], vol: 0.55, pitch: [1.05, 1.2], range: 140, gap: 0.2, slice: [0, 0, 0.9], tail: 0.5 },
   jetRoar: { ids: [9125772510], vol: 0.6, range: 160, loop: [11.5, 20.5] },
-  jetFire: { ids: [9120192302], vol: 0.5, range: 110, loop: [1, 9] },
+  jetFire: { ids: [9120192302], vol: 0.35, range: 110, loop: [1, 9] },
   jetHot: { ids: [9125579324], vol: 0.6, pitch: [1.05, 1.1], bus: 'ui', gap: 0.5, with: ['dryFire'] },
   spawn: { ids: [9116394545, 9116394876], vol: 0.55, pitch: [0.95, 1.05], range: 120 },
 
@@ -252,7 +252,7 @@ export const CUES = C({
   // Nobody won: one plain toll of the farm bell.
   draw: { ids: [9125934750], vol: 0.6, pitch: [0.9, 0.9], bus: 'ui' },
   planeHum: { ids: [9116930239], vol: 0.6, range: 900 },
-  twister: { ids: [9118748093], vol: 0.95, range: 700, loop: [1, 34] },
+  twister: { ids: [9118748093], vol: 0.75, range: 700, loop: [1, 34] },
   twisterHowl: { ids: [9120697823], vol: 0.5, range: 600, loop: [0.5, 5.5] },
 
   // ------------------------------------------------------------------ interface
@@ -282,10 +282,10 @@ export const CUES = C({
   owl: { ids: [9117181543, 9117181035, 9117181321, 9117181539], vol: 0.45, pitch: [0.96, 1.04], range: 260, bus: 'amb', voices: 1, gap: 8 },
   // ------------------------------------------------------------------ the heroes' abilities
   // Each starts with a sound of its own, and where it lasts, sounds while it does and as it ends.
-  flapDash: { ids: [9120781361, 9120781614], vol: 0.95, pitch: [1.15, 1.3], range: 160, slice: [0, 0, 0.8], tail: 0.3, with: ['slideLeap'] },
-  mudRush: { ids: [9114519753, 9114520165], vol: 0.9, pitch: [0.85, 0.95], range: 160, with: ['slideLanding'] },
+  flapDash: { ids: [9120781361, 9120781614], vol: 0.65, pitch: [1.15, 1.3], range: 160, slice: [0, 0, 0.8], tail: 0.3, with: ['slideLeap'] },
+  mudRush: { ids: [9114519753, 9114520165], vol: 0.6, pitch: [0.85, 0.95], range: 160, with: ['slideLanding'] },
   mudStep: { ids: [9119990100, 9120086770], vol: 0.5, pitch: [0.8, 1.05], range: 110, voices: 3, gap: 0.15 },
-  barnDoor: { ids: [9113377798], vol: 1, pitch: [0.95, 1.05], range: 180, with: ['creak'] },
+  barnDoor: { ids: [9113377798], vol: 0.7, pitch: [0.95, 1.05], range: 180, with: ['creak'] },
   barnDoorHit: { ids: [9119603528, 9120917978], vol: 0.6, pitch: [0.7, 0.85], range: 120, gap: 0.08 },
   barnDoorBreak: { ids: [9113377798], vol: 1.1, pitch: [1.1, 1.2], range: 220, with: ['breakWood'] },
   vanish: { ids: [9125647922], vol: 0.8, pitch: [0.85, 0.92], range: 170, with: ['poof'] },

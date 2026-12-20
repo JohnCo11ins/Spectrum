@@ -72,6 +72,8 @@ function whizBy(a: Vector3, b: Vector3, shooterId: number): boolean {
 
 /** The air a shot pushes through as it flies, carried on the shot itself. */
 const whoosh = new Map<BasePart, Sound>();
+/** How near a shot in the air starts to be heard: just inside the quietest one's range. */
+const IN_EARSHOT = 68;
 function flying(part: BasePart, def: WeaponDef): void {
   // You can tell what's coming: a rocket burns, a lobbed shot tumbles, a small one hisses.
   const s = def.homing !== undefined ? carry('flightRocket', part, 1.4)
@@ -182,6 +184,8 @@ interface Visual extends Flight {
   params: RaycastParams;
   /** It has gone past your ear already. */
   whizzed?: boolean;
+  /** Its whoosh has been started. */
+  sounding?: boolean;
   /** Takes away its landing warning, if it has one (plan 2.13). */
   unwarn?: () => void;
   /** Takes away its lock-on marker, if it has one (plan 3.17). */
@@ -353,7 +357,6 @@ function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, t
   fireSound(shooter, id, origin);
   const part = shotPart(def, shooter);
   tintShot(part, def, enemyColor(shooter?.UserId ?? shooterId));
-  flying(part, def);
   const v: Visual = {
     part,
     def,
@@ -480,7 +483,6 @@ export function replayShot(s: ShotNote, barrel: Vector3 | undefined, skip: Insta
   }
   const part = shotPart(def, playerById(s.shooter));
   tintShot(part, def, enemyColor(s.shooter));
-  flying(part, def);
   const params = flightParams();
   params.AddToFilter(skip);
   visuals.push({
@@ -683,6 +685,7 @@ function flight(v: Visual, dt: number): boolean {
 }
 
 function stepVisuals(dt: number): void {
+  const ear = Workspace.CurrentCamera?.CFrame.Position;
   for (let i = visuals.size() - 1; i >= 0; i--) {
     const v = visuals[i];
     const was = v.pos;
@@ -701,6 +704,12 @@ function stepVisuals(dt: number): void {
     if (!v.awake) {
       wakeShot(v.part);
       v.awake = true;
+    }
+    // It sounds once it is placed and near enough to hear: at once for a shot fired here, on the way
+    // in for one fired from far off.
+    if (!v.sounding && ear && ear.sub(pos).Magnitude < IN_EARSHOT) {
+      v.sounding = true;
+      flying(v.part, v.def);
     }
   }
 }
@@ -721,7 +730,6 @@ export function startWeapons(): void {
         const def = WEAPONS[id];
         const part = shotPart(def, player);
         tintShot(part, def);
-        flying(part, def);
         const v: Visual = { part, def, pos: origin, vel: dir.mul(def.projectileSpeed), t: 0,
           ignore: player.Character, target: chasing, offset: Vector3.zero, spin: 0,
           shooterId: player.UserId, from: origin, params: flightParams(player.Character) };
