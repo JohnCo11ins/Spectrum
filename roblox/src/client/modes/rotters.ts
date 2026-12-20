@@ -1,15 +1,20 @@
-import { Players, RunService, Workspace } from '@rbxts/services';
+import { Players, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
 import { WAVES } from 'shared/horde';
+import {
+  ARM_L, ARM_L_OUT, ARM_R, ARM_R_OUT, ATTACK, BOB, CLAMBER, DEATH, HEAD_PITCH, HEAD_ROLL, JAW, LEAN, LEG_L, LEG_R, ROLL, WALK,
+  blendInto, newPose, sample, type Pose,
+} from 'shared/rotterclips';
 import { PAD_R, TOP_Y } from 'shared/mountain';
 import { C, DISPLAY, BODY, guiOf, isPhone, make, plate, screen } from '../ui/style';
 import { qualityLevel } from '../fxbudget';
 import { modeId, num, state } from './kit';
 
 /**
- * Last Chopper Out on this client (phase 1): draws every Rotter from the server's snapshots, the
- * kill bursts, the rescue chopper and the wave panel. Rotters are plain-part stand-ins for now
- * (a rotten pig standing up, arms out, glowing eyes): the light models come in phase 2.
+ * Last Chopper Out on this client: draws every Rotter from the server's snapshots, the kill bursts,
+ * the rescue chopper and the wave panel. Each Rotter is the 12-piece model from Props.Rotter (plain
+ * parts if the place hasn't got it), posed from the baked clips in shared/rotterclips: a shambling
+ * walk, clawing, clambering up the pile, and falling over when shot.
  *
  * Each snapshot (ten a second) gives every Rotter's place; between them each one glides from
  * where it is drawn to where it was last reported, so the crowd moves smoothly. Rotters far from
@@ -22,8 +27,6 @@ const SNAPSHOT_SECONDS = 0.1;
 const FAR = 220;
 /** Past this, only the body, head and glowing eyes are drawn (plan 2.03): limbs are lost at that size. */
 const OUTLINE = 300;
-/** Parts drawn for an outline Rotter. */
-const OUTLINE_PARTS = [0, 2, 6, 7];
 
 /**
  * How many Rotters this device draws at once, nearest first (plan 2.05). The server sends them
@@ -37,17 +40,55 @@ function drawCap(): number {
   return isPhone() ? math.clamp(30 + level * 8, 40, 60) : math.clamp(40 + level * 16, 80, 200);
 }
 const HIDDEN = new CFrame(0, -5000, 0);
+/** Studs a Rotter covers in one stagger (left and right step). */
+const STRIDE = 4.6;
+/** How fast it eases into and out of clawing or clambering (whole blends a second). */
+const BLEND_RATE = 5;
+/** Snapshot flag: on the pile at the fence. */
+const PILED = 16;
+/** At most this many falling over at once; the rest just burst. */
+const MAX_DYING = 24;
+/** Seconds it lies there sinking into the ground after the fall. */
+const DEATH_SINK = 0.6;
 
-const SKIN = Color3.fromRGB(156, 138, 124);
+interface Dying {
+  body: Body;
+  pos: Vector3;
+  yaw: number;
+  age: number;
+  from: Pose;
+}
+
+const SKINS = [Color3.fromRGB(156, 138, 124), Color3.fromRGB(138, 146, 118), Color3.fromRGB(150, 130, 132), Color3.fromRGB(128, 136, 140)];
+const CLOTHES = [Color3.fromRGB(62, 78, 108), Color3.fromRGB(96, 74, 54), Color3.fromRGB(112, 58, 50), Color3.fromRGB(74, 86, 66)];
 const MOSS = Color3.fromRGB(92, 120, 64);
 const DARK = Color3.fromRGB(70, 58, 52);
+const RAW = Color3.fromRGB(128, 70, 70);
 const EYE = Color3.fromRGB(182, 240, 80);
+
+/** What each part of a Rotter hangs from, for the pose. */
+type Role = 'torso' | 'head' | 'jaw' | 'armL' | 'armR' | 'legL' | 'legR';
+
+/** Joint pivots, from the feet, in studs (Rotter faces -Z). */
+interface Joints {
+  waist: Vector3;
+  neck: Vector3;
+  jaw: Vector3;
+  shoulderL: Vector3;
+  shoulderR: Vector3;
+  hipL: Vector3;
+  hipR: Vector3;
+}
 
 interface Body {
   model: Model;
   parts: BasePart[];
   /** Each part's place on the body, from the feet, before the pose. */
   rest: CFrame[];
+  role: Role[];
+  /** Kept when it is drawn as a far-off outline (body, head, glowing eyes). */
+  outline: boolean[];
+  joints: Joints;
 }
 
 interface Drawn {
@@ -58,8 +99,14 @@ interface Drawn {
   yawTo: number;
   t0: number;
   attacking: boolean;
-  /** Walk cycle, radians. */
+  /** On the pile at the fence, scrambling over the others. */
+  piled: boolean;
+  /** How far each clip is blended in, easing toward the flags. */
+  attackW: number;
+  pileW: number;
+  /** Walk cycle, 0 to 1 a stride; attack and clamber run on their own clock. */
   phase: number;
+  clock: number;
   pos: Vector3;
   yaw: number;
   seen: number;
@@ -68,20 +115,6 @@ interface Drawn {
   /** The look its parts were last placed for (a change re-places all of them). */
   hiddenLook?: 'full' | 'outline' | 'off';
 }
-
-// Part roles, in the order rest[] and parts[] hold them.
-const TORSO = 0;
-const BELLY = 1;
-const HEAD = 2;
-const SNOUT = 3;
-const EAR_L = 4;
-const EAR_R = 5;
-const EYE_L = 6;
-const EYE_R = 7;
-const ARM_L = 8;
-const ARM_R = 9;
-const LEG_L = 10;
-const LEG_R = 11;
 
 function piece(model: Model, size: Vector3, color: Color3, material: Enum.Material = Enum.Material.SmoothPlastic, shape?: Enum.PartType): BasePart {
   const p = new Instance('Part');
@@ -101,51 +134,181 @@ function piece(model: Model, size: Vector3, color: Color3, material: Enum.Materi
   return p;
 }
 
-function newBody(folder: Instance): Body {
-  const model = new Instance('Model');
-  model.Name = 'Rotter';
-  const parts: BasePart[] = [];
-  const rest: CFrame[] = [];
-  const add = (p: BasePart, at: CFrame) => {
-    parts.push(p);
-    rest.push(at);
-  };
-  // Forward is -Z. Feet at 0.
-  add(piece(model, new Vector3(2.7, 2.8, 1.9), SKIN), new CFrame(0, 3.1, 0).mul(CFrame.Angles(math.rad(-12), 0, 0)));
-  add(piece(model, new Vector3(1.8, 1.6, 0.4), MOSS, Enum.Material.Grass), new CFrame(0.3, 2.8, -0.95));
-  add(piece(model, new Vector3(2.2, 2, 2.1), SKIN, Enum.Material.SmoothPlastic, Enum.PartType.Ball), new CFrame(0, 5.1, -0.5));
-  add(piece(model, new Vector3(0.5, 1, 1), DARK, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder), new CFrame(0, 4.9, -1.65).mul(CFrame.Angles(0, math.rad(90), 0)));
-  add(piece(model, new Vector3(0.25, 0.9, 0.7), DARK), new CFrame(-0.85, 6.1, -0.3).mul(CFrame.Angles(0, 0, math.rad(30))));
-  add(piece(model, new Vector3(0.25, 0.9, 0.7), DARK), new CFrame(0.85, 5.95, -0.3).mul(CFrame.Angles(0, 0, math.rad(-55))));
-  add(piece(model, new Vector3(0.38, 0.38, 0.38), EYE, Enum.Material.Neon, Enum.PartType.Ball), new CFrame(-0.5, 5.45, -1.45));
-  add(piece(model, new Vector3(0.32, 0.32, 0.32), EYE, Enum.Material.Neon, Enum.PartType.Ball), new CFrame(0.5, 5.4, -1.45));
-  add(piece(model, new Vector3(0.6, 0.6, 2.4), SKIN), new CFrame(-1.6, 4, -1.1));
-  add(piece(model, new Vector3(0.6, 0.6, 2.4), MOSS, Enum.Material.Grass), new CFrame(1.6, 3.9, -1.1));
-  add(piece(model, new Vector3(0.85, 1.9, 0.85), DARK), new CFrame(-0.7, 0.95, 0));
-  add(piece(model, new Vector3(0.85, 1.9, 0.85), DARK), new CFrame(0.7, 0.95, 0));
-  model.Parent = folder;
-  return { model, parts, rest };
+/**
+ * The model (plan 2.01): 12 pieces, about 1,500 triangles, made in Blender (art/rotter) and kept in
+ * ReplicatedStorage.Props.Rotter. Each entry: piece name, what it hangs from, its centre from the
+ * feet in studs as built, material, and whether it stays in the far outline. Colours come from the
+ * game so a crowd isn't all one Rotter.
+ */
+const MESH_PIECES: [string, Role, Vector3, Enum.Material, boolean][] = [
+  ['Torso', 'torso', new Vector3(0.012, 3.247, -0.215), Enum.Material.SmoothPlastic, true],
+  ['Overalls', 'torso', new Vector3(0, 3.337, -0.291), Enum.Material.Fabric, false],
+  ['Moss', 'torso', new Vector3(0.665, 4.528, 0.21), Enum.Material.Grass, false],
+  ['Gash', 'torso', new Vector3(0.849, 2.847, -0.736), Enum.Material.SmoothPlastic, false],
+  ['Head', 'head', new Vector3(-0.117, 4.873, -1.327), Enum.Material.SmoothPlastic, true],
+  ['Snout', 'head', new Vector3(0.001, 4.609, -2.297), Enum.Material.SmoothPlastic, false],
+  ['Eyes', 'head', new Vector3(-0.018, 5.03, -2.12), Enum.Material.Neon, true],
+  ['Jaw', 'jaw', new Vector3(0, 4.049, -2.05), Enum.Material.SmoothPlastic, false],
+  ['ArmL', 'armL', new Vector3(-1.375, 4.02, -2.039), Enum.Material.SmoothPlastic, false],
+  ['ArmR', 'armR', new Vector3(1.403, 4.121, -2.05), Enum.Material.SmoothPlastic, false],
+  ['LegL', 'legL', new Vector3(-0.734, 1.094, -0.159), Enum.Material.Fabric, false],
+  ['LegR', 'legR', new Vector3(0.735, 1.094, -0.1), Enum.Material.Fabric, false],
+];
+/** The torso's height as built, to read the import's scale from. */
+const MESH_TORSO_HEIGHT = 2.836;
+const MESH_JOINTS: Joints = {
+  waist: new Vector3(0, 2.2, 0),
+  neck: new Vector3(0, 4.4, -0.85),
+  jaw: new Vector3(0, 4.25, -1.6),
+  shoulderL: new Vector3(-1.25, 4.25, -0.75),
+  shoulderR: new Vector3(1.25, 4.25, -0.75),
+  hipL: new Vector3(-0.72, 2, 0),
+  hipR: new Vector3(0.72, 2, 0),
+};
+
+/** The imported model, if this place has it. */
+function meshTemplate(): Model | undefined {
+  const m = ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild('Rotter');
+  if (!m || !m.IsA('Model')) return undefined;
+  for (const [name] of MESH_PIECES) if (!m.FindFirstChild(name, true)?.IsA('BasePart')) return undefined;
+  return m;
 }
 
-/** The part frames for one Rotter this frame. */
-function pose(d: Drawn, out: CFrame[], k: number, now: number): void {
-  const base = new CFrame(d.pos).mul(CFrame.Angles(0, -d.yaw - math.pi / 2, 0));
-  const swing = math.sin(d.phase) * 0.55;
-  const sway = math.sin(d.phase * 0.5) * 0.08;
-  const rest = d.body.rest;
-  // The body lurches side to side and dips with each step.
-  const torso = base.mul(new CFrame(0, math.abs(math.sin(d.phase)) * 0.18, 0)).mul(CFrame.Angles(0, 0, sway));
-  const lunge = d.attacking ? math.max(0, math.sin(now * 9)) : 0;
-  out[k + TORSO] = torso.mul(rest[TORSO]).mul(CFrame.Angles(math.rad(-10) * lunge, 0, 0));
-  out[k + BELLY] = torso.mul(rest[BELLY]);
-  const head = torso.mul(new CFrame(0, 0, -0.6 * lunge)).mul(CFrame.Angles(math.sin(d.phase * 0.5 + 1) * 0.12, 0, math.sin(d.phase * 0.35) * 0.18));
-  for (const i of [HEAD, SNOUT, EAR_L, EAR_R, EYE_L, EYE_R]) out[k + i] = head.mul(rest[i]);
-  // Arms reach out and paw: faster and higher when it is hitting something.
-  const paw = d.attacking ? math.sin(now * 12) * 0.7 : math.sin(d.phase + 1.2) * 0.12;
-  out[k + ARM_L] = torso.mul(new CFrame(-1.6, 4, 0)).mul(CFrame.Angles(paw, 0, 0)).mul(new CFrame(0, 0, -1.1));
-  out[k + ARM_R] = torso.mul(new CFrame(1.6, 3.9, 0)).mul(CFrame.Angles(-paw * 0.8, 0, 0)).mul(new CFrame(0, 0, -1.1));
-  out[k + LEG_L] = base.mul(new CFrame(-0.7, 1.9, 0)).mul(CFrame.Angles(swing, 0, 0)).mul(new CFrame(0, -0.95, 0));
-  out[k + LEG_R] = base.mul(new CFrame(0.7, 1.9, 0)).mul(CFrame.Angles(-swing, 0, 0)).mul(new CFrame(0, -0.95, 0));
+function colours(): { skin: Color3; arm: Color3; clothes: Color3 } {
+  const skin = SKINS[math.random(0, SKINS.size() - 1)];
+  // One arm often rotted further than the rest of it.
+  const arm = math.random() < 0.5 ? skin.Lerp(MOSS, 0.45) : skin;
+  return { skin, arm, clothes: CLOTHES[math.random(0, CLOTHES.size() - 1)] };
+}
+
+function meshBody(folder: Instance, template: Model): Body {
+  const model = new Instance('Model');
+  model.Name = 'Rotter';
+  const torso = template.FindFirstChild('Torso', true) as BasePart;
+  const scale = torso.Size.Y / MESH_TORSO_HEIGHT;
+  const c = colours();
+  const body: Body = { model, parts: [], rest: [], role: [], outline: [], joints: MESH_JOINTS };
+  for (const [name, role, centre, material, outline] of MESH_PIECES) {
+    const p = (template.FindFirstChild(name, true) as BasePart).Clone();
+    for (const k of p.GetChildren()) if (!k.IsA('SpecialMesh')) k.Destroy();
+    if (p.IsA('MeshPart')) p.TextureID = '';
+    p.Anchored = true;
+    p.CanCollide = false;
+    p.CanQuery = false;
+    p.CanTouch = false;
+    p.CastShadow = false;
+    p.Material = material;
+    p.Color =
+      name === 'Eyes' ? EYE
+      : name === 'Moss' ? MOSS
+      : name === 'Gash' || name === 'Snout' ? RAW
+      : name === 'Overalls' || name === 'LegL' || name === 'LegR' ? c.clothes
+      : name === 'ArmR' ? c.arm
+      : name === 'Jaw' ? c.skin.Lerp(DARK, 0.25)
+      : c.skin;
+    p.CFrame = HIDDEN;
+    p.Parent = model;
+    body.parts.push(p);
+    body.rest.push(new CFrame(centre.mul(scale)));
+    body.role.push(role);
+    body.outline.push(outline);
+  }
+  if (scale !== 1) {
+    const j = MESH_JOINTS;
+    body.joints = {
+      waist: j.waist.mul(scale),
+      neck: j.neck.mul(scale),
+      jaw: j.jaw.mul(scale),
+      shoulderL: j.shoulderL.mul(scale),
+      shoulderR: j.shoulderR.mul(scale),
+      hipL: j.hipL.mul(scale),
+      hipR: j.hipR.mul(scale),
+    };
+  }
+  model.Parent = folder;
+  return body;
+}
+
+/** The plain-part stand-in, for a place without the model (a rotten pig, arms out, glowing eyes). */
+function blockBody(folder: Instance): Body {
+  const model = new Instance('Model');
+  model.Name = 'Rotter';
+  const c = colours();
+  const body: Body = {
+    model,
+    parts: [],
+    rest: [],
+    role: [],
+    outline: [],
+    joints: {
+      waist: new Vector3(0, 2, 0),
+      neck: new Vector3(0, 4.4, -0.3),
+      jaw: new Vector3(0, 4.9, -1.2),
+      shoulderL: new Vector3(-1.6, 4, 0),
+      shoulderR: new Vector3(1.6, 3.9, 0),
+      hipL: new Vector3(-0.7, 1.9, 0),
+      hipR: new Vector3(0.7, 1.9, 0),
+    },
+  };
+  const add = (p: BasePart, at: CFrame, role: Role, outline = false) => {
+    body.parts.push(p);
+    body.rest.push(at);
+    body.role.push(role);
+    body.outline.push(outline);
+  };
+  // Forward is -Z. Feet at 0.
+  add(piece(model, new Vector3(2.7, 2.8, 1.9), c.skin), new CFrame(0, 3.1, 0).mul(CFrame.Angles(math.rad(-12), 0, 0)), 'torso', true);
+  add(piece(model, new Vector3(1.8, 1.6, 0.4), MOSS, Enum.Material.Grass), new CFrame(0.3, 2.8, -0.95), 'torso');
+  add(piece(model, new Vector3(2.2, 2, 2.1), c.skin, Enum.Material.SmoothPlastic, Enum.PartType.Ball), new CFrame(0, 5.1, -0.5), 'head', true);
+  add(piece(model, new Vector3(0.5, 1, 1), DARK, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder), new CFrame(0, 4.9, -1.65).mul(CFrame.Angles(0, math.rad(90), 0)), 'jaw');
+  add(piece(model, new Vector3(0.25, 0.9, 0.7), DARK), new CFrame(-0.85, 6.1, -0.3).mul(CFrame.Angles(0, 0, math.rad(30))), 'head');
+  add(piece(model, new Vector3(0.25, 0.9, 0.7), DARK), new CFrame(0.85, 5.95, -0.3).mul(CFrame.Angles(0, 0, math.rad(-55))), 'head');
+  add(piece(model, new Vector3(0.38, 0.38, 0.38), EYE, Enum.Material.Neon, Enum.PartType.Ball), new CFrame(-0.5, 5.45, -1.45), 'head', true);
+  add(piece(model, new Vector3(0.32, 0.32, 0.32), EYE, Enum.Material.Neon, Enum.PartType.Ball), new CFrame(0.5, 5.4, -1.45), 'head', true);
+  add(piece(model, new Vector3(0.6, 0.6, 2.4), c.skin), new CFrame(-1.6, 4, -1.1), 'armL');
+  add(piece(model, new Vector3(0.6, 0.6, 2.4), c.arm, Enum.Material.Grass), new CFrame(1.6, 3.9, -1.1), 'armR');
+  add(piece(model, new Vector3(0.85, 1.9, 0.85), c.clothes), new CFrame(-0.7, 0.95, 0), 'legL');
+  add(piece(model, new Vector3(0.85, 1.9, 0.85), c.clothes), new CFrame(0.7, 0.95, 0), 'legR');
+  model.Parent = folder;
+  return body;
+}
+
+function newBody(folder: Instance): Body {
+  const t = meshTemplate();
+  return t ? meshBody(folder, t) : blockBody(folder);
+}
+
+/** A turn about a joint. */
+function about(at: Vector3, rx: number, ry: number, rz: number): CFrame {
+  return new CFrame(at).mul(CFrame.Angles(rx, ry, rz)).mul(new CFrame(at.mul(-1)));
+}
+
+const walkPose = newPose();
+const clipPose = newPose();
+const fallPose = newPose();
+
+/** This frame's pose for one Rotter, from its baked clips (plan 2.02). */
+function poseOf(d: Drawn, out: Pose): Pose {
+  sample(WALK, d.phase, out);
+  if (d.attackW > 0.01) blendInto(out, sample(ATTACK, d.clock / ATTACK.seconds, clipPose), d.attackW);
+  if (d.pileW > 0.01) blendInto(out, sample(CLAMBER, d.clock / CLAMBER.seconds, clipPose), d.pileW);
+  return out;
+}
+
+/** The part frames for a Rotter in a pose, at pos facing yaw. `fall` tips the whole body over from the feet. */
+function placeBody(body: Body, pos: Vector3, yaw: number, p: Pose, out: CFrame[], fall = 0, sink = 0): void {
+  const j = body.joints;
+  const base = new CFrame(pos.sub(new Vector3(0, sink, 0))).mul(CFrame.Angles(0, -yaw - math.pi / 2, 0)).mul(CFrame.Angles(fall, 0, 0));
+  const root = base.mul(new CFrame(0, p[BOB], 0));
+  const torso = root.mul(about(j.waist, p[LEAN], 0, p[ROLL]));
+  const head = torso.mul(about(j.neck, p[HEAD_PITCH], 0, p[HEAD_ROLL]));
+  const jaw = head.mul(about(j.jaw, p[JAW], 0, 0));
+  const armL = torso.mul(about(j.shoulderL, p[ARM_L], 0, -p[ARM_L_OUT]));
+  const armR = torso.mul(about(j.shoulderR, p[ARM_R], 0, -p[ARM_R_OUT]));
+  const legL = root.mul(about(j.hipL, p[LEG_L], 0, 0));
+  const legR = root.mul(about(j.hipR, p[LEG_R], 0, 0));
+  const frames: Record<Role, CFrame> = { torso, head, jaw, armL, armR, legL, legR };
+  body.rest.forEach((r, i) => (out[i] = frames[body.role[i]].mul(r)));
 }
 
 function lerpAngle(a: number, b: number, t: number): number {
@@ -428,6 +591,7 @@ export function startRotters(): void {
   let frames = 0;
   let drawCost = 0;
 
+  const dying: Dying[] = [];
   const release = (id: number) => {
     const d = drawn.get(id);
     if (!d) return;
@@ -451,7 +615,10 @@ export function startRotters(): void {
       let d = drawn.get(id);
       if (!d) {
         const body = pool.pop() ?? newBody(folder);
-        d = { body, from: at, to: at, yawFrom: yaw, yawTo: yaw, t0: now, attacking: false, phase: math.random() * 6, pos: at, yaw, seen: stamp, look: 'full' };
+        d = {
+          body, from: at, to: at, yawFrom: yaw, yawTo: yaw, t0: now, attacking: false, piled: false, attackW: 0, pileW: 0,
+          phase: math.random(), clock: math.random() * 2, pos: at, yaw, seen: stamp, look: 'full',
+        };
         drawn.set(id, d);
       } else {
         d.from = d.pos;
@@ -461,6 +628,7 @@ export function startRotters(): void {
         d.t0 = now;
       }
       d.attacking = flags % 2 === 1;
+      d.piled = flags >= PILED;
       d.seen = stamp;
     }
     // Anything not in this snapshot has gone (killed, or the round ended).
@@ -470,7 +638,14 @@ export function startRotters(): void {
   });
 
   remote('HordeDie').OnClientEvent.Connect((id: unknown, at: unknown) => {
-    if (typeIs(id, 'number')) release(id);
+    if (typeIs(id, 'number')) {
+      const d = drawn.get(id);
+      // A drawn one falls over before it goes; past the limit, or far off, it just goes.
+      if (d && d.look === 'full' && dying.size() < MAX_DYING) {
+        drawn.delete(id);
+        dying.push({ body: d.body, pos: d.pos, yaw: d.yaw, age: 0, from: poseOf(d, newPose()) });
+      } else release(id);
+    }
     if (typeIs(at, 'Vector3')) burst(folder, at);
   });
 
@@ -501,7 +676,10 @@ export function startRotters(): void {
       d.pos = d.from.Lerp(d.to, t);
       d.yaw = lerpAngle(d.yawFrom, d.yawTo, math.min(t, 1));
       const moved = new Vector2(d.pos.X - was.X, d.pos.Z - was.Z).Magnitude;
-      d.phase += moved * 0.9 + (d.attacking ? dt * 2 : 0);
+      d.phase = (d.phase + moved / STRIDE) % 1;
+      d.clock += dt;
+      d.attackW = math.clamp(d.attackW + (d.attacking ? dt : -dt) * BLEND_RATE, 0, 1);
+      d.pileW = math.clamp(d.pileW + (d.piled ? dt : -dt) * BLEND_RATE, 0, 1);
       const away = d.pos.sub(cam).Magnitude;
       const want = d.look === 'off' ? 'off' : away > OUTLINE ? 'outline' : 'full';
       const changed = want !== d.look || d.hiddenLook !== want;
@@ -520,9 +698,9 @@ export function startRotters(): void {
       // Far ones are posed every third frame.
       if (!changed && away > FAR && (frame + id) % 3 !== 0) continue;
       d.hiddenLook = want;
-      pose(d, scratch, 0, now);
+      placeBody(d.body, d.pos, d.yaw, poseOf(d, walkPose), scratch);
       d.body.parts.forEach((p, i) => {
-        if (want === 'outline' && !OUTLINE_PARTS.includes(i)) {
+        if (want === 'outline' && !d.body.outline[i]) {
           // Limbs park out of sight when it turns to an outline, and stay there.
           if (changed) {
             parts.push(p);
@@ -532,6 +710,35 @@ export function startRotters(): void {
         }
         parts.push(p);
         frames_.push(scratch[i]);
+      });
+    }
+    for (let i = dying.size() - 1; i >= 0; i--) {
+      const f = dying[i];
+      f.age += dt;
+      const done = f.age >= DEATH.seconds + DEATH_SINK;
+      if (done) {
+        for (const p of f.body.parts) {
+          parts.push(p);
+          frames_.push(HIDDEN);
+        }
+        pool.push(f.body);
+        dying.remove(i);
+        continue;
+      }
+      const t = f.age / DEATH.seconds;
+      const p = sample(DEATH, t, clipPose);
+      // Starts from wherever it was mid-stride, so it doesn't snap.
+      blendInto(f.from, p, math.min(1, t * 4));
+      const sink = math.max(0, f.age - DEATH.seconds) / DEATH_SINK;
+      // The lean tips the whole body over from the feet; the knees buckle under it.
+      const fall = math.max(0, f.from[LEAN]);
+      for (let k = 0; k < f.from.size(); k++) fallPose[k] = f.from[k];
+      fallPose[LEAN] = f.from[LEAN] - fall;
+      fallPose[BOB] = math.max(-0.5, f.from[BOB] * 0.3);
+      placeBody(f.body, f.pos, f.yaw, fallPose, scratch, fall, sink * 3);
+      f.body.parts.forEach((part, k) => {
+        parts.push(part);
+        frames_.push(scratch[k]);
       });
     }
     if (parts.size() > 0) Workspace.BulkMoveTo(parts, frames_, Enum.BulkMoveMode.FireCFrameChanged);

@@ -465,7 +465,8 @@ export class HordeMode implements HordeTargets {
       buffer.writei16(b, o + 6, math.clamp(math.floor(r.z * 4 + 0.5), -32768, 32767));
       const turn = math.pi * 2;
       buffer.writeu8(b, o + 8, math.floor((((r.yaw % turn) + turn) % turn) / turn * 256) % 256);
-      buffer.writeu8(b, o + 9, (r.attacking ? 1 : 0) + STATES[r.state] * 2);
+      // +16: on the pile at the fence (the client plays the clamber).
+      buffer.writeu8(b, o + 9, (r.attacking ? 1 : 0) + STATES[r.state] * 2 + (r.lift > 0 ? 16 : 0));
       buffer.writeu8(b, o + 10, math.clamp(math.floor((r.hp / r.maxHp) * 255), 0, 255));
       o += BYTES;
     }
