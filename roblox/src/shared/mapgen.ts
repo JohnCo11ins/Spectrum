@@ -358,7 +358,7 @@ function baseHeight(plan: FarmPlan, x: number, z: number): number {
 
 /** Ground height at (x, z), in studs above the base plane. */
 export function heightAt(plan: FarmPlan, x: number, z: number): number {
-  if (plan.mountain) return mountainHeight(plan.seed, plan.mountain.ridge, x, z);
+  if (plan.mountain) return mountainHeight(plan.seed, plan.mountain.ridge, x, z, plan.mountain.crags);
   let h = baseHeight(plan, x, z);
   // Slide lanes: blend the ground towards the lane's smooth downhill profile.
   for (const lane of plan.lanes) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { heightAt, surfaceAt } from '../src/shared/mapgen';
-import { FENCE_R, FENCE_SECTIONS, FOOT_R, fenceSection, GATHER_R, KILL_ZONE_R, PLATEAU_R, TOP_Y, planMountain, sectionAt } from '../src/shared/mountain';
+import { cragWeight, FENCE_R, FENCE_SECTIONS, FOOT_R, fenceSection, GATHER_R, KILL_ZONE_R, PLATEAU_R, TOP_Y, planMountain, sectionAt } from '../src/shared/mountain';
 import { FENCE_HP, Horde, HordeRun, PILE_STEP, WAVES, WAVE_GRACE_SECONDS, type Target } from '../src/shared/horde';
 
 /** A repeatable 0..1 stream for the tests. */
@@ -31,12 +31,14 @@ describe('Chopper Hill', () => {
     }
   });
 
-  it('never gets too steep to walk up', () => {
+  it('never gets too steep to walk up, away from the rock outcrops', () => {
     let worst = 0;
     for (let a = 0; a < 64; a++)
       for (let r = PLATEAU_R; r < FOOT_R; r += 6) {
         const x = math.cos((a / 64) * math.pi * 2) * r;
         const z = math.sin((a / 64) * math.pi * 2) * r;
+        // The outcrops' cliffs are meant to be sheer (plan 3.01); the trails never cross them.
+        if (cragWeight(m.crags, x, z) > 0 || cragWeight(m.crags, x * 1.01, z * 1.01) > 0) continue;
         const dh = math.abs(heightAt(plan, x * 1.01, z * 1.01) - heightAt(plan, x, z));
         worst = math.max(worst, math.deg(math.atan(dh / (r * 0.01))));
       }
@@ -276,5 +278,35 @@ describe('the match, zombie survival', () => {
     expect(lost.phase).toBe('live');
     const out = lost.knockout(-1, 2).find((e) => e.kind === 'end');
     expect(out).toMatchObject({ winnerTeam: -1 });
+  });
+});
+
+describe('the lookout tower', () => {
+  it('is no safe perch: Rotters at its foot claw whoever is up on it', () => {
+    const plan = planMountain(3);
+    const h = new Horde(plan.mountain!.trails, () => TOP_Y, () => 0.5);
+    h.perches.push({ x: 80, z: 0, r: 7 });
+    const r = h.spawn(0, 'shambler', 1, 1, 10)!;
+    r.state = 'inside';
+    r.x = 84;
+    r.z = 3;
+    r.y = TOP_Y;
+    const high = [{ id: 1, x: 80, z: 0, y: TOP_Y + 21 }];
+    let bites = 0;
+    for (let i = 0; i < 30; i++) bites += h.step(0.1, high).filter((e) => e.kind === 'bite').length;
+    expect(bites).toBeGreaterThan(0);
+  });
+
+  it('without the tower, a target that high up is out of reach', () => {
+    const plan = planMountain(3);
+    const h = new Horde(plan.mountain!.trails, () => TOP_Y, () => 0.5);
+    const r = h.spawn(0, 'shambler', 1, 1, 10)!;
+    r.state = 'inside';
+    r.x = 84;
+    r.z = 3;
+    r.y = TOP_Y;
+    let bites = 0;
+    for (let i = 0; i < 30; i++) bites += h.step(0.1, [{ id: 1, x: 80, z: 0, y: TOP_Y + 21 }]).filter((e) => e.kind === 'bite').length;
+    expect(bites).toBe(0);
   });
 });

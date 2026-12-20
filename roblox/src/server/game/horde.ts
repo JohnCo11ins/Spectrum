@@ -6,6 +6,7 @@ import { remote } from 'shared/net';
 import { fighters, type Fighter } from 'shared/roster';
 import { splashAt, type WeaponDef } from 'shared/weapons';
 import { inCombat, type HordeTargets } from './combat';
+import { buildCamp, buildStumps } from './hilltop';
 
 /**
  * Last Chopper Out on the server (phase 1): the fence, the floodlights and the helipad on top of
@@ -69,7 +70,17 @@ interface Section {
   upright: CFrame;
   /** 3 whole, 2 dented, 1 torn, 0 down: the look last shown. */
   look: number;
+  /** How many of `mesh` (from the start) are chain-link segments, which a hole can tear out. */
+  links: number;
+  /** Where on the panel (across, up) it gets dented and then torn: the same spot each round. */
+  dent: Vector2;
 }
+
+/** Longest piece of chain-link wire: short pieces, so a dent can bend the mesh and a hole tear it. */
+const LINK_PIECE = 3;
+/** How far in (studs) the dent pushes the mesh, and the torn hole's radius. */
+const DENT_DEPTH = 1.5;
+const HOLE_R = 2.4;
 
 /** Studs between the chain-link wires (across the diagonal). */
 const LINK = 1.7;
@@ -120,6 +131,10 @@ export class HordeMode implements HordeTargets {
     this.buildFence(folder);
     this.buildPad(folder);
     this.buildLights(folder);
+    buildCamp(folder, plan);
+    // The lookout tower is no safe perch: Rotters at its foot can reach whoever is up there.
+    for (const c of m.camp) if (c.kind === 'tower') this.horde.perches.push({ x: c.x, z: c.z, r: 7 });
+    buildStumps(folder, plan);
     const test = RunService.IsStudio() ? Workspace.GetAttribute('HordeTest') : undefined;
     this.testing = typeIs(test, 'number') && test > 0 ? math.min(math.floor(test), TEST_MAX) : 0;
     if (this.testing > 0) {
@@ -195,13 +210,20 @@ export class HordeMode implements HordeTargets {
           u0 = math.max(u0, math.min(a, b));
           u1 = math.min(u1, math.max(a, b));
           if (u1 - u0 < 0.3) continue;
-          const p0 = new Vector3(u0, dir * u0 + c, 0);
-          const p1 = new Vector3(u1, dir * u1 + c, 0);
-          const mid = p0.add(p1).div(2);
-          const len = p1.sub(p0).Magnitude;
-          wire(new Vector3(len, 0.09, 0.09), new CFrame(mid).mul(CFrame.Angles(0, 0, math.atan2(p1.Y - p0.Y, p1.X - p0.X))));
+          // In short pieces (plan 3.04), so the mesh can dent and tear in one place.
+          const pieces = math.max(1, math.ceil(((u1 - u0) * math.sqrt(2)) / LINK_PIECE));
+          for (let k = 0; k < pieces; k++) {
+            const ua = u0 + ((u1 - u0) * k) / pieces;
+            const ub = u0 + ((u1 - u0) * (k + 1)) / pieces;
+            const p0 = new Vector3(ua, dir * ua + c, 0);
+            const p1 = new Vector3(ub, dir * ub + c, 0);
+            const mid = p0.add(p1).div(2);
+            const len = p1.sub(p0).Magnitude;
+            wire(new Vector3(len + 0.05, 0.09, 0.09), new CFrame(mid).mul(CFrame.Angles(0, 0, math.atan2(p1.Y - p0.Y, p1.X - p0.X))));
+          }
         }
       }
+      const links = mesh.size();
       // A top rail and a bottom tension wire.
       wire(new Vector3(chord, 0.32, 0.32), new CFrame(0, hh, 0));
       wire(new Vector3(chord, 0.12, 0.12), new CFrame(0, -hh + 0.1, 0));
@@ -213,7 +235,11 @@ export class HordeMode implements HordeTargets {
         posts.push(post);
       }
       model.Parent = folder;
-      this.sections.push({ model, panel, mesh, rel, posts, upright, look: 3 });
+      // Where the crowd will push it in: somewhere in the middle, low down.
+      const k = math.sin(i * 12.9898 + 78.233) * 43758.5453;
+      const f = k - math.floor(k);
+      const dent = new Vector2((f - 0.5) * chord * 0.6, -1 + ((f * 7.13) % 1) * 2.5);
+      this.sections.push({ model, panel, mesh, rel, posts, upright, look: 3, links, dent });
     }
   }
 
@@ -326,7 +352,18 @@ export class HordeMode implements HordeTargets {
       sec.panel.CFrame = at;
       this.fenceDirty = true;
       const tint = look === 3 ? Color3.fromRGB(176, 182, 186) : look === 2 ? Color3.fromRGB(150, 150, 146) : Color3.fromRGB(122, 112, 100);
-      Workspace.BulkMoveTo(sec.mesh, sec.rel.map((r) => at.mul(r)), Enum.BulkMoveMode.FireCFrameChanged);
+      // Dented in where the crowd pushes (plan 3.04), then torn open there: the wire round the
+      // hole curls in further and the middle of it is gone.
+      const hurt = 3 - math.max(look, 1);
+      const torn = look <= 1;
+      const bent = sec.rel.map((r, k) => {
+        const p = r.Position;
+        const d2 = (p.X - sec.dent.X) ** 2 + (p.Y - sec.dent.Y) ** 2;
+        const push = hurt > 0 ? DENT_DEPTH * (hurt / 2) * math.exp(-d2 / 10) + (torn ? 1.1 * math.exp(-d2 / 14) : 0) : 0;
+        if (k < sec.links) sec.mesh[k].Transparency = torn && d2 < HOLE_R * HOLE_R ? 1 : 0;
+        return new CFrame(0, 0, -push).mul(r);
+      });
+      Workspace.BulkMoveTo(sec.mesh, bent.map((r) => at.mul(r)), Enum.BulkMoveMode.FireCFrameChanged);
       for (const m of sec.mesh) m.Color = tint;
     }
   }

@@ -16,7 +16,43 @@ export interface Mountain {
   trails: Spot[][];
   /** Phase of the slope's ridges, from the seed. */
   ridge: number;
+  /** Rocky outcrops between the trails, where the slope breaks into ledges and cliffs (plan 3.01). */
+  crags: Crag[];
+  /** Tree stumps and felled logs in the kill zone (plan 3.03). */
+  stumps: Stump[];
+  /** The hilltop camp: tower, generator, crates, barrels and sandbag walls (plan 3.05). */
+  camp: CampPiece[];
 }
+
+/** An outcrop: the slope between radius r0 and r1, within w radians either side of angle a. */
+export interface Crag {
+  a: number;
+  r0: number;
+  r1: number;
+  w: number;
+}
+
+export interface Stump {
+  x: number;
+  z: number;
+  yaw: number;
+  scale: number;
+  /** A felled trunk lying beside its stump, rather than the stump alone. */
+  log: boolean;
+}
+
+export type CampKind = 'tower' | 'generator' | 'crates' | 'barrels' | 'sandbags';
+
+export interface CampPiece {
+  kind: CampKind;
+  x: number;
+  z: number;
+  /** Faces this way (radians about Y, Roblox's: 0 looks along -Z). */
+  yaw: number;
+}
+
+/** How much room each camp piece needs (radius, studs), for keeping them apart and off spawns. */
+export const CAMP_ROOM: Record<CampKind, number> = { tower: 8, generator: 5, crates: 5, barrels: 3, sandbags: 7 };
 
 /** The ground out on the plain around the hill. */
 export const BASE_Y = 24;
@@ -42,8 +78,8 @@ export const MOUNTAIN_HALF = 640;
 export const TRAIL_STEP = 10;
 /** Trees keep this far from a trail's middle. */
 const TRAIL_CLEAR = 15;
-const TREE_GAP = 17;
-const MAX_TREES = 420;
+const TREE_GAP = 14;
+const MAX_TREES = 600;
 
 function fract(x: number): number {
   return x - math.floor(x);
@@ -70,8 +106,35 @@ function noise(seed: number, x: number, z: number, scale: number): number {
   return top + (bottom - top) * sz;
 }
 
+/** Angle from a to b, -pi to pi. */
+function angleTo(a: number, b: number): number {
+  const turn = math.pi * 2;
+  let d = (b - a) % turn;
+  if (d > math.pi) d -= turn;
+  if (d < -math.pi) d += turn;
+  return d;
+}
+
+/** How much of an outcrop is at (x, z): 1 in its middle, 0 outside it. */
+export function cragWeight(crags: Crag[] | undefined, x: number, z: number): number {
+  if (!crags) return 0;
+  const r = math.sqrt(x * x + z * z);
+  const a = math.atan2(z, x);
+  let best = 0;
+  for (const c of crags) {
+    if (r < c.r0 || r > c.r1) continue;
+    const across = 1 - smoothstep(c.w * 0.55, c.w, math.abs(angleTo(c.a, a)));
+    const along = smoothstep(c.r0, c.r0 + 30, r) * (1 - smoothstep(c.r1 - 30, c.r1, r));
+    best = math.max(best, across * along);
+  }
+  return best;
+}
+
+/** Studs from one ledge of an outcrop to the next. */
+const LEDGE = 15;
+
 /** Ground height at (x, z) on Chopper Hill. */
-export function mountainHeight(seed: number, ridge: number, x: number, z: number): number {
+export function mountainHeight(seed: number, ridge: number, x: number, z: number, crags?: Crag[]): number {
   const r = math.sqrt(x * x + z * z);
   if (r <= PLATEAU_R) return TOP_Y;
   // Down from the plateau's edge to the foot: steepest in the middle of the slope (about 35
@@ -84,6 +147,14 @@ export function mountainHeight(seed: number, ridge: number, x: number, z: number
   h += mid * (math.sin(a * 7 + ridge) * 7 + (noise(seed + 11, x, z, 70) - 0.5) * 22);
   // Low rolling ground out on the plain.
   if (r > FOOT_R) h += (noise(seed + 12, x, z, 120) - 0.5) * 14 * smoothstep(FOOT_R, FOOT_R + 60, r);
+  // Outcrops: the slope breaks into flat ledges with sheer rock faces between them.
+  const w = cragWeight(crags, x, z);
+  if (w > 0) {
+    const q = (h + (noise(seed + 16, x, z, 26) - 0.5) * 6) / LEDGE;
+    const base = math.floor(q);
+    const stepped = (base + smoothstep(0.72, 0.96, q - base)) * LEDGE;
+    h += (stepped - h) * w;
+  }
   return h;
 }
 
@@ -190,8 +261,28 @@ export function planMountain(seed: number, trailCount = 4): FarmPlan {
     name: 'Chopper Hill',
     pastures: [],
     pads: [],
-    mountain: { trails, ridge },
+    mountain: { trails, ridge, crags: [], stumps: [], camp: [] },
   };
+  // Outcrops in the gaps between trails (their own random stream, so the rest of the hill stays put).
+  const extra = new Rng(seed + 7);
+  const crags = plan.mountain!.crags;
+  const starts: number[] = [];
+  for (const t of trails) {
+    // Kept in order (insertion; a boolean sort doesn't run under the tests' Node shim).
+    const a = math.atan2(t[0].z, t[0].x);
+    let i = starts.size();
+    while (i > 0 && starts[i - 1] > a) i--;
+    starts.insert(i, a);
+  }
+  for (let i = 0; i < starts.size(); i++) {
+    const a = starts[i];
+    const b = i + 1 < starts.size() ? starts[i + 1] : starts[0] + math.pi * 2;
+    const gap = b - a;
+    const w = math.min(0.32, gap / 2 - 0.42);
+    if (w < 0.12) continue;
+    const r0 = extra.range(220, 280);
+    crags.push({ a: a + gap / 2 + extra.range(-0.05, 0.05), r0, r1: r0 + extra.range(140, 200), w });
+  }
   // Pines on the slopes, thickest low down: tried at random, kept clear of trails and each other.
   const trees: Prop[] = [];
   for (let tries = 0; tries < MAX_TREES * 12 && trees.size() < MAX_TREES; tries++) {
@@ -200,6 +291,8 @@ export function planMountain(seed: number, trailCount = 4): FarmPlan {
     const x = math.cos(a) * r;
     const z = math.sin(a) * r;
     if (trailDistance(trails, x, z) < TRAIL_CLEAR + rng.range(0, 6)) continue;
+    // Not on the rock faces of an outcrop.
+    if (cragWeight(crags, x, z) > 0.45) continue;
     let crowded = false;
     for (const t of trees)
       if ((t.x - x) ** 2 + (t.z - z) ** 2 < TREE_GAP * TREE_GAP) {
@@ -221,6 +314,28 @@ export function planMountain(seed: number, trailCount = 4): FarmPlan {
     if (trailDistance(trails, x, z) < TRAIL_CLEAR) continue;
     plan.rocks.push({ x, z, size: rng.range(0, 1) < 0.7 ? 1 : 2, yaw: rng.range(0, math.pi * 2) });
   }
+  // Boulders tumbled below the outcrops and lying on their ledges.
+  for (const c of crags)
+    for (let i = 0; i < 14; i++) {
+      const a = c.a + extra.range(-c.w, c.w);
+      const r = extra.range(c.r0, c.r1 + 30);
+      const x = math.cos(a) * r;
+      const z = math.sin(a) * r;
+      if (trailDistance(trails, x, z) < TRAIL_CLEAR) continue;
+      const roll = extra.range(0, 1);
+      plan.rocks.push({ x, z, size: roll < 0.35 ? 1 : roll < 0.7 ? 2 : 3, yaw: extra.range(0, math.pi * 2) });
+    }
+  // Stumps and felled logs in the kill zone: the trees cut down to give the floodlights a clear view.
+  const stumps = plan.mountain!.stumps;
+  for (let tries = 0; tries < 600 && stumps.size() < STUMPS; tries++) {
+    const a = extra.range(0, math.pi * 2);
+    const r = extra.range(FENCE_R + 10, KILL_ZONE_R - 2);
+    const x = math.cos(a) * r;
+    const z = math.sin(a) * r;
+    if (trailDistance(trails, x, z) < TRAIL_CLEAR - 3) continue;
+    if (stumps.some((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < STUMP_GAP * STUMP_GAP)) continue;
+    stumps.push({ x, z, yaw: extra.range(0, math.pi * 2), scale: extra.range(0.8, 1.35), log: extra.range(0, 1) < 0.28 });
+  }
   // Spawns: two rings on the plateau, inside the fence and off the pad.
   const spots: Spot[] = [];
   for (let i = 0; i < 24; i++) {
@@ -229,6 +344,7 @@ export function planMountain(seed: number, trailCount = 4): FarmPlan {
     spots.push({ x: math.cos(a) * r, z: math.sin(a) * r });
   }
   plan.spawns.push(spots);
+  plan.mountain!.camp = planCamp(extra, spots);
   // Far hills, so the plain doesn't end at nothing.
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * math.pi * 2 + rng.range(-0.1, 0.1);
@@ -236,6 +352,49 @@ export function planMountain(seed: number, trailCount = 4): FarmPlan {
     plan.backdrop.push({ kind: 'hill', x: math.cos(a) * r, z: math.sin(a) * r, yaw: rng.range(0, math.pi * 2), scale: rng.range(0.9, 1.6) });
   }
   return plan;
+}
+
+/** How many stumps and logs in the kill zone, and how far apart. */
+const STUMPS = 46;
+const STUMP_GAP = 9;
+
+/**
+ * The hilltop camp (plan 3.05), laid out round the pad between the spawn rings: one lookout
+ * tower, the generator by the pad, crates and barrels of supplies, and sandbag walls facing out
+ * at the fence. Each piece keeps its CAMP_ROOM clear of the pad, the spawns and the others.
+ */
+function planCamp(rng: Rng, spawns: Spot[]): CampPiece[] {
+  const out: CampPiece[] = [];
+  const turn = rng.range(0, math.pi * 2);
+  const want: [CampKind, number, number][] = [
+    ['tower', 0, 80],
+    ['generator', math.pi * 0.5, PAD_R + 9],
+    ['crates', math.pi * 0.9, 52],
+    ['barrels', math.pi * 1.05, 54],
+    ['crates', math.pi * 1.55, 53],
+    ['sandbags', math.pi * 0.25, 86],
+    ['sandbags', math.pi * 0.75, 86],
+    ['sandbags', math.pi * 1.25, 86],
+    ['sandbags', math.pi * 1.75, 86],
+    ['barrels', math.pi * 0.15, 30],
+  ];
+  for (const [kind, a0, r0] of want) {
+    // Nudge round the ring until it fits.
+    for (let k = 0; k < 24; k++) {
+      const a = turn + a0 + (k % 2 === 0 ? 1 : -1) * math.ceil(k / 2) * 0.05;
+      const x = math.cos(a) * r0;
+      const z = math.sin(a) * r0;
+      const room = CAMP_ROOM[kind];
+      if (math.sqrt(x * x + z * z) < PAD_R + room + 1) continue;
+      if (spawns.some((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < (room + 3) ** 2)) continue;
+      if (out.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < (room + CAMP_ROOM[p.kind] + 1) ** 2)) continue;
+      // Sandbags and the tower face out at the fence; the rest face the pad.
+      const outward = math.atan2(-x, -z);
+      out.push({ kind, x, z, yaw: kind === 'sandbags' || kind === 'tower' ? outward : outward + math.pi + rng.range(-0.3, 0.3) });
+      break;
+    }
+  }
+  return out;
 }
 
 /** Trail distances on a GRID-stud grid, filled near the trails only (math.huge elsewhere). */
@@ -293,6 +452,9 @@ export function mountainSurface(plan: FarmPlan, x: number, z: number, slope: num
   if (trail < 4 + noise(plan.seed + 13, x, z, 7) * 2) return 'path';
   if (trail < 8) return 'worn';
   if (slope > 40) return 'rock';
+  // Outcrop ledges: bare rock and loose stone where they're widest.
+  const crag = cragWeight(m.crags, x, z);
+  if (crag > 0.5) return noise(plan.seed + 17, x, z, 9) > 0.45 ? 'rock' : 'gravel';
   // The kill zone: trampled, stumpy ground under the floodlights.
   if (r < KILL_ZONE_R) return noise(plan.seed + 14, x, z, 12) > 0.6 ? 'soil' : 'worn';
   return noise(plan.seed + 15, x, z, 40) > 0.55 ? 'lush' : 'grass';

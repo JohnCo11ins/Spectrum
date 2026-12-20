@@ -342,9 +342,23 @@ export class Horde {
     return d - go;
   }
 
+  /**
+   * High places a crowd can still get at (the lookout tower, plan 3.05): a target standing on
+   * one can be clawed by Rotters at its foot, who scramble up the legs and the ladder.
+   */
+  perches: { x: number; z: number; r: number }[] = [];
+
+  /** Whether `t`, up on a perch, is within reach of `r` at the perch's foot. */
+  private onPerch(r: Rotter, t: Target, reach: number): boolean {
+    for (const p of this.perches)
+      if (flatDistance(t.x, t.z, p.x, p.z) < p.r && flatDistance(r.x, r.z, p.x, p.z) < p.r + reach) return true;
+    return false;
+  }
+
   private bite(r: Rotter, t: Target, d: number, events: HordeEvent[]): void {
     const def = ROTTERS[r.kind];
-    if (d > def.reach || math.abs(t.y - r.y) > 8) return;
+    const perched = math.abs(t.y - r.y) > 8 && this.onPerch(r, t, def.reach);
+    if (!perched && (d > def.reach || math.abs(t.y - r.y) > 8)) return;
     r.attacking = true;
     r.yaw = math.atan2(t.z - r.z, t.x - r.x);
     if (r.cool > 0) return;
