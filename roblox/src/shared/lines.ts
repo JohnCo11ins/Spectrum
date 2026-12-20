@@ -103,8 +103,10 @@ export function talks(id: AnimalId): id is Talker {
 }
 
 /** Roblox's voices, by number: the announcer's host, Violet's and Flint's, each with a pitch (semitones) and pace. */
-export const VOICES: Record<'host' | Talker, { id: string; pitch: number; speed: number }> = {
+export const VOICES: Record<'host' | 'pilot' | Talker, { id: string; pitch: number; speed: number; radio?: boolean }> = {
   host: { id: '11', pitch: 0, speed: 1.1 },
+  // The rescue pilot on Chopper Hill (zombie plan 4.08), heard through a radio: Flint's voice, quicker and lower.
+  pilot: { id: '5', pitch: -1, speed: 1.15, radio: true },
   Violet: { id: '2', pitch: 1, speed: 1.1 },
   Flint: { id: '5', pitch: -2, speed: 0.95 },
 };

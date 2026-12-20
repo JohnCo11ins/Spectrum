@@ -28,6 +28,10 @@ const MOON_SIZE = 26;
 const MOONLIGHT = Color3.fromRGB(150, 190, 255);
 /** How much of the moonlight's blue the zombie hill keeps. */
 const HILL_BLUE = 0.3;
+/** The hill's night mist (zombie plan 4.01): how thick, and its colour lit and in shadow. */
+const HILL_FOG_DENSITY = 0.42;
+const HILL_FOG = Color3.fromRGB(92, 104, 110);
+const HILL_FOG_DECAY = Color3.fromRGB(38, 46, 54);
 
 /** `c` moved most of the way to a neutral grey as bright, by night: the blue cast goes, the light level stays. */
 function lessBlue(c: Color3, night: number): Color3 {
@@ -80,6 +84,12 @@ export function currentClock(): number {
 }
 
 /** How far into night it is, 0 (day) to 1 (night), easing over dusk and dawn rather than flipping. */
+let gustNow = 1;
+/** How hard the wind is gusting just now: about 1, from about 0.3 (a lull) to 1.7 (a gust). */
+export function currentGust(): number {
+  return gustNow;
+}
+
 export function currentNight(): number {
   return nightNow;
 }
@@ -553,6 +563,18 @@ export function startSky(): void {
     atmo.Glare = look.glare;
     atmo.Color = color(look.atmosphere);
     atmo.Decay = color(look.decay);
+    if (hill) {
+      // Chopper Hill by moonlight (zombie plan 4.01): a cold mist that thickens down the slope, so
+      // the forest fades into grey-green murk (and the Rotters' eyes glow out of it) while the lit
+      // hilltop and the kill zone stay sharp. A little more moon, to pick out the treeline.
+      atmo.Density = lerp(look.density, HILL_FOG_DENSITY, nightNow);
+      atmo.Offset = lerp(0, 0.25, nightNow);
+      atmo.Haze = lerp(look.haze, 1.8, nightNow);
+      atmo.Glare = lerp(look.glare, 0, nightNow);
+      atmo.Color = color(look.atmosphere).Lerp(HILL_FOG, nightNow);
+      atmo.Decay = color(look.decay).Lerp(HILL_FOG_DECAY, nightNow);
+      Lighting.Brightness = look.brightness + flashLevel * 2.5 + 0.35 * nightNow;
+    } else atmo.Offset = 0;
     clouds.Enabled = q >= 3;
     clouds.Cover = look.cover;
     clouds.Density = look.cloudDensity * (q < 6 ? 0.7 : 1);
@@ -579,9 +601,11 @@ export function startSky(): void {
     dof.FarIntensity = film ? 0.16 : scoped ? 0 : 0.35;
     // Wind in gusts: the strength breathes by about a sixth and the direction wanders a little
     // round the prevailing one, so grass, clouds and rain never move like a machine.
-    const gust = 1 + math.noise(now * 0.13, 3.7) * 0.34;
+    // On Chopper Hill the wind is stronger and comes in real gusts through the pines (zombie plan 4.07).
+    const gust = 1 + math.noise(now * 0.13, 3.7) * (hill ? 0.7 : 0.34);
+    gustNow = gust;
     const heading = 0.3805 + math.noise(now * 0.05, 9.1) * 0.35;
-    const strength = look.wind * 1.077 * gust;
+    const strength = look.wind * 1.077 * gust * (hill ? 1.5 : 1);
     Workspace.GlobalWind = new Vector3(math.cos(heading) * strength, 0, math.sin(heading) * strength);
 
     // The slower things, a few times a second.

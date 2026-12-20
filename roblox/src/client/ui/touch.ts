@@ -1,6 +1,7 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { TOUCH_AWAY, TOUCH_SEE_RANGE, TOUCH_SIZE_RANGE, touchShown, type BindAction, type TouchButton, type TouchPlace } from 'shared/settings';
 import { WEAPONS } from 'shared/weapons';
+import { matchState } from 'shared/net';
 import { setHeld } from '../binds';
 import { assistTarget } from '../camera';
 import { changeSettings, onSettings, playerSettings, touchEditor } from '../settings';
@@ -31,6 +32,9 @@ import { openWheel } from './wheel';
  * drawer by the top bar.
  */
 const player = Players.LocalPlayer;
+const match = matchState();
+/** A Last Chopper Out round: the only place the FLARE button means anything. */
+const onHill = () => match.GetAttribute('mode') === 'zombie_survival';
 
 interface Spec {
   id: TouchButton;
@@ -62,6 +66,8 @@ const SPECS: Spec[] = [
   { id: 'ability', label: 'ABILITY', size: 64, color: C.secondary, at: pad(30, 164), action: 'ability' },
   // A mark for the team, left of AIM: above JET is the weapon card.
   { id: 'ping', label: 'PING', size: 54, color: C.wood, at: pad(-6, 104), action: 'ping' },
+  // Last Chopper Out's flares (zombie plan 4.06), above PING; only shown on Chopper Hill.
+  { id: 'flare', label: 'FLARE', size: 54, color: C.barn, at: pad(-6, 40), action: 'flare' },
   // A second trigger for the left thumb, above the move stick (AAA audit 12.3); put away until asked for.
   { id: 'fire2', label: 'FIRE', size: 92, color: C.hay, at: new UDim2(0, 92, 0.37, 0) },
   // Rarely used: in the drawer by the top bar until the player gives them a place (12.9).
@@ -76,7 +82,7 @@ const SPECS: Spec[] = [
 
 const ICONS: Record<TouchButton, DrawnIcon> = {
   fire: 'crosshair', fire2: 'crosshair', jet: 'jet', slide: 'slide', reload: 'reload', cycle: 'swap', view: 'eye', hero: 'hero', aim: 'scope', melee: 'star', ability: 'star',
-  ping: 'down', chat: 'book', emote: 'favourite', scores: 'steps', level: 'level',
+  ping: 'down', chat: 'book', emote: 'favourite', scores: 'steps', level: 'level', flare: 'star',
 };
 
 /** Draw a button and all that's on it `see` solid, 0 to 1, from how it was first drawn (12.5). */
@@ -261,6 +267,8 @@ export function startTouch(): void {
     if (!ready) wait.Text = `${math.ceil(ab.left)}`;
     (abilityBtn.FindFirstChild('Icon') as Frame).Visible = ready;
     abilityBtn.BackgroundColor3 = ab.active ? C.hayDark : ready ? C.secondary : C.dark;
+    // FLARE only on Chopper Hill (zombie plan 4.06).
+    if (!touchStatus.editing) buttons.get('flare')!.Visible = onHill() && touchShown('flare', playerSettings().touch.flare);
     const reloading = weaponStatus.reloading.get(weaponStatus.current) === true;
     if (reloading && reloadFrom === 0) reloadFrom = os.clock();
     if (!reloading) reloadFrom = 0;
@@ -289,7 +297,7 @@ export function startTouch(): void {
     drawer.ClearAllChildren();
     corner(drawer, 35);
     const s = playerSettings();
-    const list = SPECS.filter((x) => !touchShown(x.id, s.touch[x.id]) && x.id !== 'fire2' && (x.id !== 'level' || s.gyroAim));
+    const list = SPECS.filter((x) => !touchShown(x.id, s.touch[x.id]) && x.id !== 'fire2' && (x.id !== 'level' || s.gyroAim) && (x.id !== 'flare' || onHill()));
     list.forEach((spec, i) => {
       const b = roundButton(drawer, { ...spec, size: 54, at: new UDim2(0, 36 + i * 62, 0.5, 0) });
       b.InputBegan.Connect((input) => {

@@ -267,6 +267,24 @@ export const CUES = C({
   ambWinter: { ids: [9113286782], vol: 0.45, bus: 'amb' },
   ambRain: { ids: [9112853422], vol: 0.6, bus: 'amb' },
   ambCreek: { ids: [9119646409], vol: 0.5, bus: 'amb', range: 110 },
+  // ------------------------------------------------------------------ Last Chopper Out's hill (plan phase 4)
+  // The Rotters are rotten pigs, so their groans are the pigs' own grunts slowed right down.
+  rotterGroan: { ids: [9117351896, 9117357588, 9117344600], vol: 0.8, pitch: [0.46, 0.6], range: 280, voices: 6, gap: 0.12 },
+  // A long, far moan from down the slope as a wave starts climbing.
+  rotterGroanFar: { ids: [9117369876, 9117370072, 9117370040], vol: 0.55, pitch: [0.38, 0.48], range: 600, voices: 3, gap: 0.6 },
+  // Something heavy pushing through the trees: twigs snapping, needles shaking, a trunk creaking.
+  twigSnap: { ids: [9120801590, 9125993215, 9126242477], vol: 0.35, pitch: [1.5, 1.8], range: 260, voices: 3, gap: 0.4 },
+  leafRustle: { ids: [9113470014], vol: 0.7, pitch: [0.55, 0.75], range: 240, voices: 4, gap: 0.2 },
+  forestCreak: { ids: [9120839010, 9120839174], vol: 0.5, pitch: [0.5, 0.65], range: 220, bus: 'amb', voices: 2, gap: 1 },
+  wingsFar: { ids: [9113444620, 9125386815, 9125386730], vol: 0.75, pitch: [0.85, 1], range: 340, voices: 2, gap: 1 },
+  // Flares: the strike as it leaves your hand, and the hiss while it burns (a loop).
+  flareThrow: { ids: [9120006280, 9120007971, 9120009750], vol: 0.55, pitch: [1.6, 1.8], range: 140, gap: 0.3 },
+  flareBurn: { ids: [9119165650, 9119166424], vol: 0.4, range: 110 },
+  // A floodlight shorting out as the fence near it falls.
+  floodFlicker: { ids: [9113414621], vol: 0.7, pitch: [0.7, 0.85], range: 320, slice: [0, 1.5, 0.9] },
+  floodPop: { ids: [9114619221, 9114619050], vol: 0.6, pitch: [0.65, 0.75], range: 320, slice: [0, 0.4, 0.5] },
+  // The rescue pilot's radio: a crackle either side of each line.
+  radioStatic: { ids: [9113414621], vol: 0.22, pitch: [1.7, 1.95], bus: 'voice', slice: [0, 1.5, 0.28], gap: 0.1 },
 });
 
 export type CueName = keyof typeof CUES;
@@ -663,6 +681,9 @@ export const CAPTIONS: Partial<Record<string, string>> = {
   boomBig: 'Big explosion',
   boomPumpkin: 'Explosion',
   hurt: 'You were hit',
+  rotterGroanFar: 'Rotters moaning down the hill',
+  floodFlicker: 'Floodlight failing',
+  wingsFar: 'Birds scattering from the trees',
 };
 /** Set by ui/captions.ts: shown for each captioned cue, with where it came from if placed. */
 export const captionHook: { fn?: (text: string, at?: Vector3) => void } = {};

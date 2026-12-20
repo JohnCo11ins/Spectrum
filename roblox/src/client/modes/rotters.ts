@@ -9,6 +9,9 @@ import { PAD_R, TOP_Y } from 'shared/mountain';
 import { C, DISPLAY, BODY, guiOf, isPhone, make, plate, screen } from '../ui/style';
 import { qualityLevel } from '../fxbudget';
 import { modeId, num, state } from './kit';
+import { FLARES_PER_WAVE } from 'shared/nightwatch';
+import { labelIn } from '../holding';
+import { playerSettings } from '../settings';
 
 /**
  * Last Chopper Out on this client: draws every Rotter from the server's snapshots, the kill bursts,
@@ -103,6 +106,8 @@ interface Drawn {
   attacking: boolean;
   /** On the pile at the fence, scrambling over the others. */
   piled: boolean;
+  /** What it's doing (the server's order): 0 climbing, 1 at the fence, 2 inside, 3 chasing, 4 going back. */
+  doing: number;
   /** How far each clip is blended in, easing toward the flags. */
   attackW: number;
   pileW: number;
@@ -484,6 +489,8 @@ interface Panel {
   head: TextLabel;
   line: TextLabel;
   fence: TextLabel;
+  /** Flares left this wave, and the key (plan 4.06). */
+  flares: TextLabel;
 }
 
 function newPanel(): Panel {
@@ -493,7 +500,7 @@ function newPanel(): Panel {
   gui.Enabled = false;
   // To the right of the round map, level with its top (playtest: it covered the map).
   const phone = isPhone();
-  const f = plate(canvas, { AnchorPoint: new Vector2(0, 0), Position: phone ? UDim2.fromOffset(134, 112) : UDim2.fromOffset(180, 60), Size: UDim2.fromOffset(phone ? 210 : 260, 72) }, Color3.fromRGB(150, 210, 70));
+  const f = plate(canvas, { AnchorPoint: new Vector2(0, 0), Position: phone ? UDim2.fromOffset(134, 112) : UDim2.fromOffset(180, 60), Size: UDim2.fromOffset(phone ? 210 : 260, 90) }, Color3.fromRGB(150, 210, 70));
   const label = (y: number, h: number, font: Enum.Font, size: number, color: Color3) =>
     make('TextLabel', {
       BackgroundTransparency: 1, Font: font, TextSize: size, TextColor3: color, Text: '',
@@ -504,8 +511,9 @@ function newPanel(): Panel {
   const head = label(5, 24, DISPLAY, phone ? 18 : 20, C.light);
   const line = label(29, 18, BODY, phone ? 13 : 15, C.light);
   const fence = label(48, 18, BODY, phone ? 13 : 14, C.muted);
-  for (const l of [head, line, fence]) make('UITextSizeConstraint', { MinTextSize: 10, MaxTextSize: l.TextSize }, l);
-  return { gui, head, line, fence };
+  const flares = label(66, 18, BODY, phone ? 13 : 14, Color3.fromRGB(255, 150, 120));
+  for (const l of [head, line, fence, flares]) make('UITextSizeConstraint', { MinTextSize: 10, MaxTextSize: l.TextSize }, l);
+  return { gui, head, line, fence, flares };
 }
 
 /** "First wave in 0:12"; at the very end the server is a moment behind, so it reads "any second". */
@@ -535,6 +543,10 @@ function showPanel(p: Panel): void {
     return;
   }
   p.fence.Text = `Fence ${num('fenceUp')} of 20 standing  ·  ${lives} ${lives === 1 ? 'life' : 'lives'} left`;
+  const held = Players.LocalPlayer.GetAttribute('Flares');
+  const flares = typeIs(held, 'number') ? held : FLARES_PER_WAVE;
+  const key = isPhone() ? 'FLARE button' : labelIn(playerSettings(), 'flare');
+  p.flares.Text = flares > 0 ? `${flares} ${flares === 1 ? 'flare' : 'flares'} left  ·  ${key} throws one` : 'No flares left this wave';
   if (phase === 'setup') {
     p.head.Text = 'Get ready';
     p.line.Text = inTime('First wave', ends);
@@ -580,6 +592,22 @@ export function rotterSpots(): Vector3[] {
   return out;
 }
 
+/** What a Rotter is doing, as the server last said: see Drawn.doing. */
+export const CLIMBING = 0;
+export const AT_FENCE = 1;
+
+/** Each Rotter this client knows of: where it's drawn, which way it faces, what it's doing, and whether it's clawing. */
+export function eachRotter(fn: (id: number, pos: Vector3, yaw: number, doing: number, attacking: boolean) => void): void {
+  if (!shown) return;
+  for (const [id, d] of shown) fn(id, d.pos, d.yaw, d.doing, d.attacking);
+}
+
+/** Where Rotter `id` is drawn and which way it faces, while it's on the hill. */
+export function rotterAt(id: number): [Vector3, number] | undefined {
+  const d = shown?.get(id);
+  return d ? [d.pos, d.yaw] : undefined;
+}
+
 export function startRotters(): void {
   const folder = new Instance('Folder');
   folder.Name = 'Rotters';
@@ -620,7 +648,7 @@ export function startRotters(): void {
         const body = pool.pop() ?? newBody(folder);
         d = {
           body, from: at, to: at, yawFrom: yaw, yawTo: yaw, t0: now, attacking: false, piled: false, attackW: 0, pileW: 0,
-          phase: math.random(), clock: math.random() * 2, pos: at, yaw, seen: stamp, look: 'full',
+          phase: math.random(), clock: math.random() * 2, pos: at, yaw, seen: stamp, look: 'full', doing: 0,
         };
         drawn.set(id, d);
       } else {
@@ -632,6 +660,7 @@ export function startRotters(): void {
       }
       d.attacking = flags % 2 === 1;
       d.piled = flags >= PILED;
+      d.doing = math.floor((flags % PILED) / 2);
       d.seen = stamp;
     }
     // Anything not in this snapshot has gone (killed, or the round ended).

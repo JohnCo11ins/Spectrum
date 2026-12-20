@@ -66,8 +66,8 @@ export const OWN_COLORS = ['auto', 'red', 'orange', 'yellow', 'lime', 'green', '
 export type OwnColor = (typeof OWN_COLORS)[number];
 
 /** Things a key, a mouse button or a controller button can be bound to. */
-export type BindAction = 'fire' | 'aim' | 'slot1' | 'slot2' | 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat' | 'melee' | 'map' | 'ability' | 'inspect';
-export const BIND_ACTIONS: BindAction[] = ['fire', 'aim', 'slot1', 'slot2', 'jet', 'slide', 'ability', 'reload', 'cycle', 'melee', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat', 'map', 'inspect'];
+export type BindAction = 'fire' | 'aim' | 'slot1' | 'slot2' | 'jet' | 'slide' | 'reload' | 'cycle' | 'view' | 'shoulder' | 'hero' | 'emote' | 'settings' | 'photo' | 'locker' | 'cursor' | 'ping' | 'chat' | 'melee' | 'map' | 'ability' | 'inspect' | 'flare';
+export const BIND_ACTIONS: BindAction[] = ['fire', 'aim', 'slot1', 'slot2', 'jet', 'slide', 'ability', 'reload', 'cycle', 'melee', 'view', 'shoulder', 'hero', 'emote', 'settings', 'photo', 'locker', 'cursor', 'ping', 'chat', 'map', 'inspect', 'flare'];
 export const BIND_NAMES: Record<BindAction, string> = {
   fire: 'Shoot',
   aim: 'Aim',
@@ -91,6 +91,7 @@ export const BIND_NAMES: Record<BindAction, string> = {
   chat: 'Quick chat',
   map: 'Map of the farm',
   inspect: 'Look over your weapon',
+  flare: 'Throw a flare (Last Chopper Out)',
 };
 /** Default keys, by Enum.KeyCode name. */
 export const DEFAULT_KEYS: Record<BindAction, string> = {
@@ -116,6 +117,7 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
   chat: 'X',
   map: 'M',
   inspect: 'I',
+  flare: 'Y',
 };
 /**
  * Default controller buttons, by Enum.KeyCode name (launch phase 3, item 86). The
@@ -125,7 +127,7 @@ export const DEFAULT_KEYS: Record<BindAction, string> = {
  * trigger, as in most shooters, so slide moved to the left bumper (C4). The bonk took the left
  * stick's click, where most shooters keep it near to hand; swapping shoulders can be given a button.
  */
-export const PAD_ACTIONS: BindAction[] = ['fire', 'aim', 'jet', 'slide', 'reload', 'cycle', 'view', 'melee', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'ability', 'settings', 'locker', 'photo', 'map', 'inspect', 'slot1', 'slot2'];
+export const PAD_ACTIONS: BindAction[] = ['fire', 'aim', 'jet', 'slide', 'reload', 'cycle', 'view', 'melee', 'shoulder', 'hero', 'emote', 'ping', 'chat', 'ability', 'settings', 'locker', 'photo', 'map', 'inspect', 'slot1', 'slot2', 'flare'];
 export const DEFAULT_PAD: Record<string, string> = {
   fire: 'ButtonR2',
   aim: 'ButtonL2',
@@ -148,6 +150,7 @@ export const DEFAULT_PAD: Record<string, string> = {
   inspect: '',
   slot1: '',
   slot2: '',
+  flare: '',
 };
 /** What can't be left without a button: you could not play on without it. */
 const NEEDED: BindAction[] = ['fire', 'jet'];
@@ -168,7 +171,7 @@ export function padLayoutOf(pad: Record<string, string>): PadLayout | undefined 
 export const PAD_BUTTONS = ['ButtonR2', 'ButtonL2', 'ButtonA', 'ButtonX', 'ButtonY', 'ButtonL1', 'ButtonR1', 'ButtonL3', 'ButtonR3', 'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight'];
 
 /** Touch buttons a player can move and resize (launch phase 3, item 99). */
-export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero', 'aim', 'melee', 'ability', 'fire2', 'ping', 'chat', 'emote', 'scores', 'level'] as const;
+export const TOUCH_BUTTONS = ['fire', 'jet', 'slide', 'reload', 'cycle', 'view', 'hero', 'aim', 'melee', 'ability', 'fire2', 'ping', 'chat', 'emote', 'scores', 'level', 'flare'] as const;
 export type TouchButton = (typeof TOUCH_BUTTONS)[number];
 /** A moved touch button: its centre as a share of the screen, and its size against the default. */
 export interface TouchPlace {

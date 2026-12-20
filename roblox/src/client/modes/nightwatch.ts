@@ -1,0 +1,560 @@
+import { CollectionService, Debris, Players, RunService, Workspace } from '@rbxts/services';
+import { FENCE_SECTIONS, FOOT_R, FENCE_R, KILL_ZONE_R, TOP_Y, fenceSection } from 'shared/mountain';
+import { remote } from 'shared/net';
+import { FLARE_GAP, FLARES_PER_WAVE, RADIO, RADIO_IDLE, fenceAlerts, groanGap, radioLine, type FenceAlert, type RadioMoment } from 'shared/nightwatch';
+import { onAction } from '../binds';
+import { shakeLeaves } from '../foliage';
+import { qualityLevel } from '../fxbudget';
+import { currentGust, currentNight } from '../sky';
+import { Loop, captionHook, duck, play } from '../sound';
+import { say, warm, wanting } from '../speech';
+import { drawIcon } from '../ui/draw';
+import { C, BODY, corner, isPhone, make, stroke } from '../ui/style';
+import { burstFromTrees } from '../worldfx';
+import { modeId, num, state } from './kit';
+import { AT_FENCE, CLIMBING, eachRotter, rotterAt } from './rotters';
+
+/**
+ * Last Chopper Out by night (plan phase 4): what makes the dark woods feel alive and lets a new
+ * player tell where the next attack is coming from. All of it on this client, from what the
+ * Rotter snapshots and MatchState already say:
+ *
+ * - 4.02 eyes glowing between the trees, on Rotters still climbing far down the slope;
+ * - 4.03 trees shaking, twigs snapping and birds bursting out where Rotters climb through;
+ * - 4.04 groans placed in the world, mostly from Rotters clawing at the fence;
+ * - 4.05 arrows at the screen's edge (or over the fence) for the sections under attack;
+ * - 4.06 flares (Y by default): thrown on the server (server/game/flares.ts), flickering and hissing here;
+ * - 4.07 wind gusting through the pines, rustles and creaks in the forest round the hill;
+ * - 4.08 the rescue pilot on the radio between the big moments;
+ * - 4.09 the floodlights by a fence section stutter and spark as it falls.
+ *
+ * The mist and moonlight (4.01) are in client/sky.ts.
+ */
+const player = Players.LocalPlayer;
+
+/** Is a Last Chopper Out round being played? */
+function live(): boolean {
+  return modeId() === 'zombie_survival' && state.GetAttribute('phase') === 'live' && state.GetAttribute('hordePhase') !== undefined;
+}
+
+function phase(): string {
+  return tostring(state.GetAttribute('hordePhase') ?? '');
+}
+
+function forward(yaw: number): Vector3 {
+  return new Vector3(math.cos(yaw), 0, math.sin(yaw));
+}
+
+function flat(v: Vector3): number {
+  return math.sqrt(v.X * v.X + v.Z * v.Z);
+}
+
+const pick = <T>(list: T[]): T => list[math.random(0, list.size() - 1)];
+
+// ---------------------------------------------------------------- 4.02 eyes in the trees
+
+const EYE = Color3.fromRGB(196, 255, 90);
+/** No eyes this near: the model's own glowing eyes show. */
+const EYES_NEAR = 45;
+const EYES_FAR = 620;
+
+interface EyeSlot {
+  spot: Attachment;
+  dots: Frame[];
+  glow: Frame;
+  id?: number;
+  alpha: number;
+  blinkAt: number;
+  blinkUntil: number;
+}
+
+function newEyes(): EyeSlot {
+  const spot = new Instance('Attachment');
+  spot.Name = 'RotterEyes';
+  spot.Parent = Workspace.Terrain;
+  // In studs as well as pixels: a pair you can still see a long way down the slope.
+  const gui = make('BillboardGui', {
+    Name: 'Eyes', Size: new UDim2(0.9, 6, 0.32, 3), LightInfluence: 0, AlwaysOnTop: false, MaxDistance: EYES_FAR,
+    ResetOnSpawn: false, ClipsDescendants: false,
+  }, spot);
+  const glow = make('Frame', {
+    Name: 'Glow', BackgroundColor3: EYE, BackgroundTransparency: 1, BorderSizePixel: 0,
+    AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(1.5, 2.6),
+  }, gui);
+  corner(glow, 99);
+  const dots: Frame[] = [];
+  for (const x of [0.17, 0.83]) {
+    const d = make('Frame', {
+      BackgroundColor3: EYE, BackgroundTransparency: 1, BorderSizePixel: 0, ZIndex: 2,
+      AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(x, 0.5), Size: UDim2.fromScale(0.34, 1),
+    }, gui);
+    corner(d, 99);
+    dots.push(d);
+  }
+  return { spot, dots, glow, alpha: 0, blinkAt: os.clock() + math.random() * 4, blinkUntil: 0 };
+}
+
+function eyes(): (dt: number, cam: Vector3, on: boolean) => void {
+  const slots: EyeSlot[] = [];
+  let choose = 0;
+  return (dt, cam, on) => {
+    const want = on ? (qualityLevel() >= 3 ? 36 : 16) : 0;
+    while (slots.size() < want) slots.push(newEyes());
+    const now = os.clock();
+    choose -= dt;
+    if (choose <= 0 && want > 0) {
+      choose = 0.4;
+      const taken = new Set<number>();
+      for (const s of slots) if (s.id !== undefined) taken.add(s.id);
+      const fresh: number[] = [];
+      const keep = new Set<number>();
+      eachRotter((id, pos, yaw, doing) => {
+        if (doing !== CLIMBING && doing !== 4) return;
+        if (flat(pos) < FENCE_R + 14) return;
+        const to = cam.sub(pos);
+        const d = to.Magnitude;
+        if (d < EYES_NEAR || d > EYES_FAR) return;
+        // Only those looking up the hill your way.
+        if (forward(yaw).Dot(new Vector3(to.X, 0, to.Z).Unit) < 0.15) return;
+        if (taken.has(id)) keep.add(id);
+        else fresh.push(id);
+      });
+      for (const s of slots) {
+        if (s.id !== undefined && !keep.has(s.id)) s.id = undefined;
+        if (s.id === undefined && s.alpha <= 0.02 && fresh.size() > 0) {
+          // A random one, so the glints spread through the treeline.
+          const k = math.random(0, fresh.size() - 1);
+          s.id = fresh[k];
+          fresh.remove(k);
+        }
+      }
+    }
+    // Brighter the darker it is.
+    const dark = math.clamp((currentNight() - 0.2) / 0.5, 0, 1);
+    slots.forEach((s, i) => {
+      const at = s.id !== undefined && i < want ? rotterAt(s.id) : undefined;
+      if (!at) s.id = undefined;
+      // Lighting up slowly, going out quickly.
+      s.alpha = at ? math.min(1, s.alpha + dt * 1.3) : math.max(0, s.alpha - dt * 4);
+      if (at) {
+        const [pos, yaw] = at;
+        s.spot.WorldPosition = pos.add(new Vector3(0, 4.95, 0)).add(forward(yaw).mul(2.1));
+      }
+      if (now > s.blinkAt) {
+        s.blinkUntil = now + 0.13;
+        s.blinkAt = now + 1.5 + math.random() * 5;
+      }
+      const a = s.alpha * dark * (now < s.blinkUntil ? 0 : 1);
+      for (const d of s.dots) d.BackgroundTransparency = 1 - a;
+      s.glow.BackgroundTransparency = 1 - a * 0.22;
+    });
+  };
+}
+
+// ---------------------------------------------------------------- 4.03 the woods stir, 4.04 groans
+
+function stirrings(): (dt: number, cam: Vector3, on: boolean) => void {
+  let woodsIn = 3;
+  let groanIn = 1;
+  let birdsAt = -99;
+  let lastPhase = '';
+  return (dt, cam, on) => {
+    if (!on) {
+      lastPhase = '';
+      return;
+    }
+    const p = phase();
+    // A wave starting: long moans from all round the foot of the hill.
+    if (p === 'wave' && lastPhase !== 'wave' && lastPhase !== '') {
+      const turn = math.random() * math.pi * 2;
+      for (let k = 0; k < 4; k++) {
+        const a = turn + (k / 4) * math.pi * 2 + math.random() * 0.6;
+        task.delay(0.3 + k * 0.7 + math.random() * 0.5, () => play('rotterGroanFar', { at: new Vector3(math.cos(a) * 420, TOP_Y - 110, math.sin(a) * 420) }));
+      }
+    }
+    lastPhase = p;
+
+    woodsIn -= dt;
+    groanIn -= dt;
+    if (woodsIn > 0 && groanIn > 0) return;
+    let n = 0;
+    const climbing: Vector3[] = [];
+    const clawing: Vector3[] = [];
+    const near: Vector3[] = [];
+    eachRotter((_, pos, __, doing, attacking) => {
+      n++;
+      const d = pos.sub(cam).Magnitude;
+      const r = flat(pos);
+      if (doing === CLIMBING && r > KILL_ZONE_R + 10 && r < FOOT_R && d < 420) climbing.push(pos);
+      if ((doing === AT_FENCE || attacking) && d < 280) clawing.push(pos);
+      else if (d < 280) near.push(pos);
+    });
+    if (woodsIn <= 0) {
+      woodsIn = 2.2 + math.random() * 3;
+      if (climbing.size() > 0) {
+        const at = pick(climbing);
+        shakeLeaves(at.add(new Vector3(0, 10, 0)), 16, 1.2);
+        play('leafRustle', { at });
+        if (math.random() < 0.6) play('twigSnap', { at });
+        if (math.random() < 0.3) play('forestCreak', { at });
+        const now = os.clock();
+        if (now - birdsAt > 7 && math.random() < 0.55) {
+          birdsAt = now;
+          const up = at.add(new Vector3(0, 24, 0));
+          // Away from the hill, out over the valley.
+          burstFromTrees(up, new Vector3(0, up.Y, 0), math.random(4, 7));
+          play('wingsFar', { at: up });
+        }
+      }
+    }
+    if (groanIn <= 0) {
+      groanIn = groanGap(n) * (0.7 + math.random() * 0.6);
+      // Mostly from those clawing at the fence, so you hear where the attack is.
+      const from = clawing.size() > 0 && (near.size() === 0 || math.random() < 0.7) ? clawing : near;
+      if (from.size() > 0) play('rotterGroan', { at: pick(from).add(new Vector3(0, 4, 0)) });
+    }
+  };
+}
+
+// ---------------------------------------------------------------- 4.05 arrows for the fence
+
+interface Arrow {
+  box: Frame;
+  chevron: Frame;
+  rim: UIStroke;
+  count: TextLabel;
+}
+
+function fenceArrows(): (dt: number, on: boolean) => void {
+  const gui = make('ScreenGui', { Name: 'FenceAlerts', ResetOnSpawn: false, IgnoreGuiInset: true, DisplayOrder: 3, ZIndexBehavior: Enum.ZIndexBehavior.Sibling }, player.WaitForChild('PlayerGui'));
+  const size = isPhone() ? 44 : 52;
+  const arrows: Arrow[] = [];
+  for (let i = 0; i < 3; i++) {
+    const box = make('Frame', {
+      Name: 'Alert', BackgroundColor3: C.pill, BackgroundTransparency: 0.2, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5),
+      Size: UDim2.fromOffset(size, size), Visible: false,
+    }, gui);
+    corner(box, 99);
+    const rim = stroke(box, C.hay, 2.5, 0);
+    const chevron = make('Frame', { Name: 'Turn', BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(1, 1) }, box);
+    drawIcon(chevron, 'up', math.floor(size * 0.6), C.light);
+    const count = make('TextLabel', {
+      BackgroundTransparency: 1, Font: BODY, TextSize: isPhone() ? 13 : 14, TextColor3: C.light, TextStrokeTransparency: 0.4,
+      AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 1, 2), Size: UDim2.fromOffset(80, 16), Text: '',
+    }, box);
+    arrows.push({ box, chevron, rim, count });
+  }
+  let alerts: FenceAlert[] = [];
+  let sortIn = 0;
+  return (dt, on) => {
+    gui.Enabled = on;
+    if (!on) return;
+    sortIn -= dt;
+    if (sortIn <= 0) {
+      sortIn = 0.25;
+      const at: [number, number][] = [];
+      eachRotter((_, pos, __, doing, attacking) => {
+        if (doing === AT_FENCE || attacking) at.push([pos.X, pos.Z]);
+      });
+      alerts = fenceAlerts(at, tostring(state.GetAttribute('fenceLooks') ?? ''));
+    }
+    const cam = Workspace.CurrentCamera;
+    const me = (player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position;
+    const view = cam?.ViewportSize ?? new Vector2(1280, 720);
+    const centre = view.div(2);
+    const pulse = 0.5 + 0.5 * math.sin(os.clock() * 7);
+    arrows.forEach((a, i) => {
+      const al = alerts[i];
+      const s = al ? fenceSection(al.section) : undefined;
+      const spot = s ? new Vector3(s.x, TOP_Y + 7, s.z) : undefined;
+      // Not while you're standing right there.
+      if (!al || !spot || !cam || (me && new Vector2(me.X - spot.X, me.Z - spot.Z).Magnitude < 22)) {
+        a.box.Visible = false;
+        return;
+      }
+      a.box.Visible = true;
+      const colour = al.look === 0 ? C.bad : al.look === 1 ? C.warn : C.hay;
+      a.rim.Color = colour;
+      a.rim.Transparency = al.look === 0 ? pulse * 0.6 : 0;
+      a.count.Text = al.look === 0 ? 'BROKEN' : `${al.count} at the fence`;
+      a.count.TextColor3 = colour;
+      const [v, visible] = cam.WorldToViewportPoint(spot);
+      const margin = 60;
+      if (visible && v.X > margin && v.X < view.X - margin && v.Y > margin && v.Y < view.Y - margin) {
+        // In sight: a marker over the section, pointing down at it.
+        a.box.Position = UDim2.fromOffset(v.X, v.Y - 46);
+        a.chevron.Rotation = 180;
+        return;
+      }
+      // Out of sight: at the edge of the screen, pointing the way to turn.
+      let dir = new Vector2(v.X, v.Y).sub(centre);
+      if (v.Z < 0) dir = dir.mul(-1);
+      if (dir.Magnitude < 1) dir = new Vector2(0, 1);
+      dir = dir.Unit;
+      const rx = centre.X - margin - 20;
+      const ry = centre.Y - margin - 20;
+      const k = math.min(rx / math.max(math.abs(dir.X), 1e-3), ry / math.max(math.abs(dir.Y), 1e-3));
+      const p = centre.add(dir.mul(k));
+      a.box.Position = UDim2.fromOffset(p.X, p.Y);
+      a.chevron.Rotation = math.deg(math.atan2(dir.Y, dir.X)) + 90;
+    });
+  };
+}
+
+// ---------------------------------------------------------------- 4.06 flares
+
+function flares(): (dt: number) => void {
+  let thrownAt = -99;
+  onAction('flare', () => {
+    if (!live() || phase() === 'gone') return;
+    const left = player.GetAttribute('Flares');
+    const n = typeIs(left, 'number') ? left : FLARES_PER_WAVE;
+    const cam = Workspace.CurrentCamera;
+    const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    if (!cam || !root || n <= 0 || os.clock() - thrownAt < FLARE_GAP) {
+      if (n <= 0) play('cant');
+      return;
+    }
+    thrownAt = os.clock();
+    remote('Flare').FireServer(cam.CFrame.LookVector);
+    play('flareThrow', { at: root.Position });
+  });
+  const burning = new Map<BasePart, { light?: PointLight; loop: Loop; base: number; seed: number }>();
+  const add = (inst: Instance) => {
+    if (!inst.IsA('BasePart') || burning.has(inst)) return;
+    const tip = inst.WaitForChild('Tip', 3);
+    if (!tip || !inst.Parent) return;
+    const light = tip.FindFirstChild('Glow') as PointLight | undefined;
+    burning.set(inst, { light, loop: new Loop('flareBurn', tip, 3), base: light?.Brightness ?? 3, seed: math.random() * 100 });
+  };
+  for (const f of CollectionService.GetTagged('Flare')) task.spawn(add, f);
+  CollectionService.GetInstanceAddedSignal('Flare').Connect((f) => task.spawn(add, f));
+  CollectionService.GetInstanceRemovedSignal('Flare').Connect((f) => {
+    const b = f.IsA('BasePart') ? burning.get(f) : undefined;
+    if (!b) return;
+    b.loop.destroy();
+    burning.delete(f as BasePart);
+  });
+  return (dt) => {
+    const now = Workspace.GetServerTimeNow();
+    const t = os.clock();
+    for (const [part, b] of burning) {
+      const ends = part.GetAttribute('Ends');
+      const lit = typeIs(ends, 'number') && now < ends;
+      b.loop.set(lit ? 1 : 0, dt, 0.9 + math.noise(t * 3, b.seed) * 0.15);
+      if (b.light && lit) {
+        // A flare never burns steady: it gutters and flares.
+        const flick = 0.8 + math.noise(t * 11, b.seed) * 0.35 + math.noise(t * 31, b.seed + 7) * 0.12;
+        const dim = math.clamp((ends as number) - now, 0, 3) / 3;
+        b.light.Brightness = b.base * flick * (0.45 + 0.55 * dim);
+      }
+    }
+  };
+}
+
+// ---------------------------------------------------------------- 4.07 wind and the forest
+
+function forest(): (dt: number, cam: Vector3, on: boolean) => void {
+  const gusts = new Loop('ambWind', undefined, 1.2);
+  let rustleIn = 2;
+  let creakIn = 8;
+  return (dt, cam, on) => {
+    const gust = currentGust();
+    // The gusts on top of the farm's own wind bed (client/sfx.ts), rising and falling with the trees.
+    gusts.set(on ? math.clamp((gust - 0.75) / 0.8, 0, 1) * 0.9 : 0, dt, 0.85 + gust * 0.15);
+    if (!on) return;
+    rustleIn -= dt * math.max(0.4, gust);
+    creakIn -= dt;
+    // Somewhere in the treeline round you, more in the gusts.
+    const around = () => {
+      const a = math.atan2(cam.Z, cam.X) + (math.random() - 0.5) * math.pi * 1.6;
+      const r = KILL_ZONE_R + 15 + math.random() * 70;
+      return new Vector3(math.cos(a) * r, TOP_Y - 18, math.sin(a) * r);
+    };
+    if (rustleIn <= 0) {
+      rustleIn = 1.5 + math.random() * 2.5;
+      play('leafRustle', { at: around(), vol: math.clamp(gust, 0.4, 1.3) * 0.8 });
+    }
+    if (creakIn <= 0) {
+      creakIn = 6 + math.random() * 9;
+      play('forestCreak', { at: around() });
+    }
+  };
+}
+
+// ---------------------------------------------------------------- 4.08 the pilot on the radio
+
+function radio(): (dt: number, on: boolean) => void {
+  const used = new Map<RadioMoment, number>();
+  let quiet = 0;
+  let lastPhase = '';
+  let lastUp = -1;
+  let downAt = -99;
+  let close = false;
+  let warmed = false;
+  const call = (moment: RadioMoment, after = 0) => {
+    const n = used.get(moment) ?? 0;
+    used.set(moment, n + 1);
+    const line = radioLine(moment, n);
+    quiet = 0;
+    task.delay(after, () => {
+      if (!live()) return;
+      play('radioStatic');
+      task.delay(0.3, () =>
+        say('pilot', line, {
+          wait: 4,
+          started: (seconds) => {
+            duck('rest', 0.8, seconds);
+            captionHook.fn?.(`Radio: ${line}`);
+            task.delay(seconds, () => play('radioStatic'));
+          },
+          // Not fetched in time: the words still come up for anyone with captions on.
+          missed: () => captionHook.fn?.(`Radio: ${line}`),
+        }),
+      );
+    });
+  };
+  return (dt, on) => {
+    if (!on) {
+      lastPhase = '';
+      lastUp = -1;
+      close = false;
+      return;
+    }
+    if (!warmed) {
+      warmed = true;
+      // Fetch the pilot's lines quietly, the first ones first.
+      const all: string[] = [];
+      for (const [, lines] of pairs(RADIO)) for (const l of lines) all.push(l);
+      task.spawn(() => warm(() => {
+        const due = all.find((l) => wanting('pilot', l));
+        return due !== undefined ? ['pilot', due] : undefined;
+      }));
+    }
+    quiet += dt;
+    const p = phase();
+    if (p !== lastPhase) {
+      const was = lastPhase;
+      lastPhase = p;
+      if (p === 'setup') call('setup', 5);
+      else if (p === 'wave') call(num('hordeWave') >= num('hordeWaves', 99) ? 'lastWave' : 'wave', 3);
+      else if (p === 'break' && was === 'wave' && num('hordeLeft') === 0) call('waveHeld', 2);
+      else if (p === 'inbound') call('inbound', 4);
+      else if (p === 'landed') call('landed', 0.5);
+    }
+    if (p === 'inbound' && !close && num('chopperLand') - Workspace.GetServerTimeNow() < 12) {
+      close = true;
+      call('close');
+    }
+    const up = num('fenceUp', -1);
+    if (lastUp >= 0 && up < lastUp && os.clock() - downAt > 25) {
+      downAt = os.clock();
+      call('fenceDown', 1.5);
+    }
+    lastUp = up;
+    if (p === 'wave' && quiet > RADIO_IDLE) call('idle');
+  };
+}
+
+// ---------------------------------------------------------------- 4.09 floodlights stutter
+
+const SPARK = 'rbxassetid://107452601866554'; // painted twinkle
+
+function floodlights(): (on: boolean) => void {
+  let lamps: BasePart[] = [];
+  let looks = '';
+  const find = () => {
+    lamps = [];
+    const top = Workspace.FindFirstChild('Farm')?.FindFirstChild('Hilltop') ?? Workspace.FindFirstChild('Hilltop');
+    if (top) for (const d of top.GetDescendants()) if (d.IsA('BasePart') && d.Name === 'FloodLamp') lamps.push(d);
+  };
+  const flicker = (section: number) => {
+    if (lamps.size() === 0 || !lamps[0].Parent) find();
+    const s = fenceSection(section);
+    let best = math.huge;
+    for (const l of lamps) best = math.min(best, angleBetween(math.atan2(l.Position.Z, l.Position.X), s.angle));
+    const these = lamps.filter((l) => angleBetween(math.atan2(l.Position.Z, l.Position.X), s.angle) <= best + 0.05);
+    if (these.size() === 0) return;
+    play('floodPop', { at: these[0].Position });
+    play('floodFlicker', { at: these[0].Position });
+    for (const l of these) {
+      const sparks = new Instance('ParticleEmitter');
+      sparks.Texture = SPARK;
+      sparks.Color = new ColorSequence(Color3.fromRGB(255, 236, 190));
+      sparks.LightEmission = 1;
+      sparks.Size = new NumberSequence(0.3, 0);
+      sparks.Lifetime = new NumberRange(0.4, 1);
+      sparks.Speed = new NumberRange(8, 18);
+      sparks.SpreadAngle = new Vector2(80, 80);
+      sparks.Acceleration = new Vector3(0, -50, 0);
+      sparks.Enabled = false;
+      sparks.Parent = l;
+      sparks.Emit(24);
+      Debris.AddItem(sparks, 2);
+    }
+    task.spawn(() => {
+      const stopAt = os.clock() + 2.4;
+      let lit = true;
+      while (os.clock() < stopAt) {
+        lit = !lit && math.random() < 0.8;
+        for (const l of these) {
+          if (!l.Parent) continue;
+          l.Transparency = lit ? 0 : 0.75;
+          for (const c of l.GetChildren()) if (c.IsA('Light')) c.Enabled = lit;
+        }
+        task.wait(lit ? 0.04 + math.random() * 0.25 : 0.03 + math.random() * 0.12);
+      }
+      for (const l of these) {
+        if (!l.Parent) continue;
+        l.Transparency = 0;
+        for (const c of l.GetChildren()) if (c.IsA('Light')) c.Enabled = true;
+      }
+    });
+  };
+  return (on) => {
+    if (!on) {
+      looks = '';
+      lamps = [];
+      return;
+    }
+    const now = tostring(state.GetAttribute('fenceLooks') ?? '');
+    if (now === looks) return;
+    if (looks.size() === now.size())
+      for (let i = 0; i < math.min(now.size(), FENCE_SECTIONS); i++)
+        if (now.sub(i + 1, i + 1) === '0' && looks.sub(i + 1, i + 1) !== '0') flicker(i);
+    looks = now;
+  };
+}
+
+function angleBetween(a: number, b: number): number {
+  const turn = math.pi * 2;
+  const d = (((a - b) % turn) + turn) % turn;
+  return math.min(d, turn - d);
+}
+
+// ---------------------------------------------------------------- start
+
+export function startNightWatch(): void {
+  const stepEyes = eyes();
+  const stepStir = stirrings();
+  const stepArrows = fenceArrows();
+  const stepFlares = flares();
+  const stepForest = forest();
+  const stepRadio = radio();
+  const stepLights = floodlights();
+  RunService.RenderStepped.Connect((dt) => {
+    const on = live();
+    const cam = Workspace.CurrentCamera?.CFrame.Position ?? Vector3.zero;
+    stepEyes(dt, cam, on);
+    stepArrows(dt, on && phase() !== 'setup' && phase() !== 'gone');
+    stepFlares(dt);
+  });
+  RunService.Heartbeat.Connect((dt) => {
+    const on = live();
+    const cam = Workspace.CurrentCamera?.CFrame.Position ?? Vector3.zero;
+    stepStir(dt, cam, on);
+    stepForest(dt, cam, on);
+    stepRadio(dt, on);
+    stepLights(on);
+  });
+}

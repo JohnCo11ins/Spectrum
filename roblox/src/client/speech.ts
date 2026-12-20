@@ -79,7 +79,28 @@ function lineFor(voice: VoiceName, text: string): Line {
   wire.SourceInstance = tts;
   wire.TargetInstance = speaker;
   wire.Parent = tts;
-  l = { tts, wire, state: 'new', misses: 0, vol: 1, voice };
+  // The pilot is on the radio: thin, boxy and a little crunchy (zombie plan 4.08).
+  if (v.radio === true) {
+    const eq = new Instance('AudioEqualizer');
+    eq.LowGain = -40;
+    eq.MidGain = 4;
+    eq.HighGain = -30;
+    eq.MidRange = new NumberRange(500, 3200);
+    eq.Parent = tts;
+    const crunch = new Instance('AudioDistortion');
+    crunch.Level = 0.35;
+    crunch.Parent = tts;
+    wire.TargetInstance = eq;
+    const a = new Instance('Wire');
+    a.SourceInstance = eq;
+    a.TargetInstance = crunch;
+    a.Parent = tts;
+    const out = new Instance('Wire');
+    out.SourceInstance = crunch;
+    out.TargetInstance = speaker;
+    out.Parent = tts;
+    l = { tts, wire: out, state: 'new', misses: 0, vol: 1, voice };
+  } else l = { tts, wire, state: 'new', misses: 0, vol: 1, voice };
   lines.set(key, l);
   const line = l;
   tts.Ended.Connect(() => hush(line));

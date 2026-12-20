@@ -60,6 +60,17 @@ function spring(freq: number, ratio: number): [number, number] {
   return [w * w, 2 * ratio * w];
 }
 
+/** Set by startFoliage: shake the leaves within `radius` of `at` (something pushing through the trees). */
+let kick: ((at: Vector3, radius: number, power: number) => void) | undefined;
+
+/**
+ * Shake the trees within `radius` of `at`, as if something were climbing through them (zombie plan
+ * 4.03). The shaken ones move at full rate for a few seconds wherever they are, then settle.
+ */
+export function shakeLeaves(at: Vector3, radius: number, power = 1): void {
+  kick?.(at, radius, power);
+}
+
 export function startFoliage(): void {
   // Short grass, so it doesn't hide feet and pickups (plan 5.04).
   pcall(() => (Workspace.Terrain.GrassLength = 0.35));
@@ -111,6 +122,23 @@ export function startFoliage(): void {
   let clock = 0;
   let frame = 0;
   let near: Plant[] = [];
+  /** Plants shaken recently, and until when they keep moving at full rate. */
+  const shaken = new Map<Plant, number>();
+  kick = (at, radius, power) => {
+    for (const [, p] of plants) {
+      const dx = p.root.X - at.X;
+      const dz = p.root.Z - at.Z;
+      if (p.crop || dx * dx + dz * dz > radius * radius || math.abs(p.root.Y - at.Y) > 40) continue;
+      // A shove in a random direction, more for the nearest.
+      const a = math.random() * math.pi * 2;
+      const k = power * (1 - math.sqrt(dx * dx + dz * dz) / radius) * 0.9;
+      p.vx += math.cos(a) * k;
+      p.vz += math.sin(a) * k;
+      if (!shaken.has(p) && !near.includes(p)) near.push(p);
+      p.band = 0;
+      shaken.set(p, clock + 5);
+    }
+  };
   let sorted = -1;
   const parts: BasePart[] = [];
   const frames: CFrame[] = [];
@@ -140,6 +168,7 @@ export function startFoliage(): void {
 
     if (clock - sorted > 0.4) {
       sorted = clock;
+      for (const [p, endsAt] of shaken) if (endsAt <= clock) shaken.delete(p);
       const range = perf().sway;
       const look = cam.CFrame.LookVector;
       near = [];
@@ -161,6 +190,9 @@ export function startFoliage(): void {
               }
             }
           p.band = band;
+          near.push(p);
+        } else if ((shaken.get(p) ?? 0) > clock) {
+          p.band = 0;
           near.push(p);
         } else if (p.moved) {
           // Out of range: put it back upright once.

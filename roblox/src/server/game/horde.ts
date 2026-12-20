@@ -1,4 +1,4 @@
-import { RunService, Workspace } from '@rbxts/services';
+import { Players, RunService, Workspace } from '@rbxts/services';
 import { Horde, HordeRun, ROTTERS, WAVES, FENCE_HP, MAX_ALIVE, PILE_LEVELS, type Target } from 'shared/horde';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
 import { FENCE_R, FENCE_SECTIONS, PAD_R, TOP_Y, fenceSection } from 'shared/mountain';
@@ -7,6 +7,9 @@ import { fighters, type Fighter } from 'shared/roster';
 import { splashAt, type WeaponDef } from 'shared/weapons';
 import { inCombat, type HordeTargets } from './combat';
 import { buildCamp, buildStumps } from './hilltop';
+import { throwFlare } from './flares';
+import { allow } from './limits';
+import { FLARE_GAP, FlareBag } from 'shared/nightwatch';
 
 /**
  * Last Chopper Out on the server (phase 1): the fence, the floodlights and the helipad on top of
@@ -107,10 +110,33 @@ export class HordeMode implements HordeTargets {
   private readonly snap = remote('Horde');
   private readonly die = remote('HordeDie');
 
+  /** Flares left this wave (plan 4.06), and the folder they burn in. */
+  private readonly flares = new FlareBag();
+
   constructor(
     private readonly state: Instance,
     private readonly hooks: HordeHooks,
-  ) {}
+  ) {
+    remote('Flare').OnServerEvent.Connect((p, look) => this.flare(p, look));
+  }
+
+  /** A player throws a flare along `look` (plan 4.06): only on the hill, during the round, a few a wave. */
+  private flare(p: Player, look: unknown): void {
+    if (!this.folder || !this.run || !typeIs(look, 'Vector3') || look.Magnitude < 0.5 || look.Magnitude > 1.5) return;
+    if (this.run.phase === 'gone' || !allow(p, 'Flare', 1 / FLARE_GAP, 1)) return;
+    const head = (p.Character?.FindFirstChild('Head') ?? p.Character?.FindFirstChild('HumanoidRootPart')) as BasePart | undefined;
+    const hum = p.Character?.FindFirstChildOfClass('Humanoid');
+    if (!head || !hum || hum.Health <= 0 || !this.flares.take(p.UserId)) return;
+    const dir = look.Unit;
+    throwFlare(this.folder, head.Position.add(new Vector3(dir.X, 0, dir.Z).mul(2.5)).add(new Vector3(0, 1, 0)), dir);
+    p.SetAttribute('Flares', this.flares.left(p.UserId));
+  }
+
+  /** Everyone's flares back to full (each wave, and a new round). */
+  private refillFlares(): void {
+    this.flares.refill();
+    for (const p of Players.GetPlayers()) p.SetAttribute('Flares', this.flares.left(p.UserId));
+  }
 
   /** Is a zombie survival round set up? */
   active(): boolean {
@@ -162,6 +188,8 @@ export class HordeMode implements HordeTargets {
     this.fenceDirty = true;
     this.kills = 0;
     for (const f of fighters()) f.SetAttribute('Rescued', undefined);
+    this.flares.refill();
+    for (const p of Players.GetPlayers()) p.SetAttribute('Flares', undefined);
     for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks'])
       this.state.SetAttribute(k, undefined);
     // Empty snapshot: clients drop every Rotter they are drawing.
@@ -293,6 +321,8 @@ export class HordeMode implements HordeTargets {
       const aim = head.add(out.mul(60)).sub(new Vector3(0, 24, 0));
       const lamp = part(folder, new Vector3(3, 1.6, 1.2), CFrame.lookAt(head, aim), Color3.fromRGB(255, 244, 214), Enum.Material.Neon, false);
       lamp.CanQuery = false;
+      // Found by name on each client, to flicker when the fence near it falls (plan 4.09).
+      lamp.Name = 'FloodLamp';
       const light = new Instance('SpotLight');
       light.Face = Enum.NormalId.Front;
       light.Angle = 75;
@@ -304,6 +334,7 @@ export class HordeMode implements HordeTargets {
       // A second lamp on each pole lights the hilltop itself (playtest: it stayed dark).
       const inward = part(folder, new Vector3(2, 1.2, 1), CFrame.lookAt(head.sub(new Vector3(0, 1.4, 0)), new Vector3(0, TOP_Y, 0)), Color3.fromRGB(255, 236, 196), Enum.Material.Neon, false);
       inward.CanQuery = false;
+      inward.Name = 'FloodLamp';
       const glow = new Instance('SpotLight');
       glow.Face = Enum.NormalId.Front;
       glow.Angle = 100;
@@ -464,6 +495,7 @@ export class HordeMode implements HordeTargets {
       this.state.SetAttribute('hordePhase', run.phase);
       this.state.SetAttribute('hordeWave', run.wave);
       this.state.SetAttribute('hordeEnds', now + math.max(0, run.timeLeft));
+      if (run.phase === 'wave' || run.phase === 'setup') this.refillFlares();
       if (run.phase === 'wave') this.hooks.say(run.wave === WAVES.size() ? `Last wave! They're coming up every trail.` : `Wave ${run.wave} of ${WAVES.size()}: Rotters on the trails!`);
       else if (run.phase === 'break' && was === 'wave')
         this.hooks.say(run.heldClean ? `Wave ${run.wave} held. Catch your breath.` : `Wave ${run.wave} is over, but a few are still climbing.`);
