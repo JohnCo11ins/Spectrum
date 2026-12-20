@@ -50,8 +50,8 @@ const PILED = 16;
 const MAX_DYING = 24;
 /** Seconds it lies there sinking into the ground after the fall. */
 const DEATH_SINK = 0.6;
-/** How far its back sticks out behind the feet, to lift it clear of the ground when it lies down. */
-const BACK_DEPTH = 0.8;
+/** Lift that lays it on its back on the ground: 0.8 on the flat, less as most fall back down a slope (playtest). */
+const BACK_DEPTH = 0.5;
 
 interface Dying {
   body: Body;
