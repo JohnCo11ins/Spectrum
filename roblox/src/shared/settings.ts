@@ -81,7 +81,7 @@ export const BIND_NAMES: Record<BindAction, string> = {
   melee: 'Bonk (close-range hit)',
   view: 'First / third person',
   shoulder: 'Swap shoulder',
-  hero: 'Hero and loadout',
+  hero: 'Hero select',
   emote: 'Emote',
   settings: 'Settings',
   photo: 'Photo mode',

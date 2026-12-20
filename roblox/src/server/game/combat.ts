@@ -5,7 +5,7 @@ import { LEARNING_ATTR } from 'shared/onboarding';
 import { tallyDamage, tallyKnockout, tallyShot } from 'shared/balance';
 import { knockedOut } from './events';
 import { BalanceLog } from './balance';
-import { swapInto } from 'shared/loot';
+import { KIT_BOOST_ATTR, boostShare, kitOf } from 'shared/kits';
 import { FightLog } from 'shared/fights';
 import { COMBAT_AT, recoverAmount } from 'shared/recovery';
 import { Players, Workspace } from '@rbxts/services';
@@ -14,8 +14,6 @@ import { bounceOff, flyStep, spreadDir, traceLine, type Flight } from 'shared/ba
 import { fallStyle, headBox, lineMeets, rangeShare } from 'shared/hits';
 import { remote } from 'shared/net';
 import {
-  DEFAULT_LOADOUT,
-  LOADOUT_SIZE,
   MELEE,
   MELEE_CONE,
   WEAPONS,
@@ -66,7 +64,7 @@ interface Arsenal {
   reloading?: WeaponId;
   /** Quick Draw: until when the next shot halves the wait after it. */
   quickUntil?: number;
-  /** The weapon last fired: the one in hand, near enough, for loot swaps. */
+  /** The weapon last fired: the one in hand, near enough. */
   lastUsed?: WeaponId;
 }
 
@@ -77,8 +75,6 @@ export interface CombatRules {
   isAlly: (player: Fighter, other: Fighter) => boolean;
   /** `player` was just sent knockback. */
   knocked: (player: Fighter) => void;
-  /** `player` changed their loadout: may they have it straight away (in base, before the start)? */
-  rearmNow: (player: Player) => boolean;
   /** An AI animal was knocked back (players are sent the Knockback remote instead). */
   pushAI?: (ai: AIPlayer, velocity: Vector3) => void;
   /** `attacker` knocked `victim` out, for the moments worth replaying: to the head, or just in time for a teammate. */
@@ -110,15 +106,9 @@ const SAVE_SHARE = 0.5;
 /** Seconds after a hit during which a knockout still credits the attacker. */
 export const CREDIT_SECONDS = 8;
 
-/** The weapons a player has chosen (Loadout attribute, "A,B"), checked and filled in. */
+/** The two weapons a fighter carries: their hero's kit, main weapon first (shared/kits.ts). */
 export function loadoutOf(player: Fighter): WeaponId[] {
-  const raw = player.GetAttribute('Loadout');
-  const out: WeaponId[] = [];
-  if (typeIs(raw, 'string'))
-    for (const part of raw.split(',')) if (isWeaponId(part) && !out.includes(part)) out.push(part);
-  for (const d of DEFAULT_LOADOUT) if (out.size() < LOADOUT_SIZE && !out.includes(d)) out.push(d);
-  while (out.size() > LOADOUT_SIZE) out.pop();
-  return out;
+  return [...kitOf(player.GetAttribute('Animal'))];
 }
 
 /** Mark `f` as in combat now: it took damage or fired. Recovery waits from here. */
@@ -190,13 +180,6 @@ export class Combat {
     });
     remote('Reload').OnServerEvent.Connect((player, weapon) => {
       if (isWeaponId(weapon) && allow(player, 'Reload', 4)) this.reload(asFighter(player), weapon);
-    });
-    remote('Loadout').OnServerEvent.Connect((player, a, b) => {
-      if (!isWeaponId(a) || !isWeaponId(b) || a === b || !allow(player, 'Loadout', 1, 3)) return;
-      // Sending the same loadout again must not refill ammo.
-      if (player.GetAttribute('Loadout') === `${a},${b}`) return;
-      player.SetAttribute('Loadout', `${a},${b}`);
-      if (this.rules.rearmNow(player)) this.rearm(asFighter(player));
     });
     this.watchRemote.OnServerEvent.Connect((player, id) => {
       if (!typeIs(id, 'number') || !allow(player, 'Watch', 6, 10)) return;
@@ -282,6 +265,8 @@ export class Combat {
     if (real) this.watchers.delete(real);
     this.arsenals.set(player, { loadout, mag, nextFire: new Map(), reloadingUntil: 0 });
     player.SetAttribute('Armed', loadout.join(','));
+    // Royale crate upgrades last one life.
+    player.SetAttribute(KIT_BOOST_ATTR, undefined);
     for (const id of loadout) this.ammo(player, id, WEAPONS[id].magazine, false);
     for (const [w, f] of this.watchers) if (f === player) this.showArms(w, player);
   }
@@ -300,24 +285,16 @@ export class Combat {
     }
   }
 
-  /** Loot (battle royale): put `weapon` in the hand, full, swapping out the one held. */
-  /** The weapon `give` would swap out for `weapon`, if any (UX audit M22). */
-  swappedFor(player: Fighter, weapon: WeaponId): WeaponId | undefined {
-    const a = this.arsenals.get(player);
-    if (!a || a.loadout.includes(weapon)) return undefined;
-    const after = swapInto(a.loadout, weapon, a.lastUsed);
-    return a.loadout.find((w) => !after.includes(w));
-  }
-
-  give(player: Fighter, weapon: WeaponId): void {
-    const a = this.arsenals.get(player);
-    if (!a) return;
-    a.loadout = swapInto(a.loadout, weapon, a.lastUsed);
-    a.mag.set(weapon, WEAPONS[weapon].magazine);
-    if (a.reloading === weapon) a.reloading = undefined;
-    a.lastUsed = weapon;
-    player.SetAttribute('Armed', a.loadout.join(','));
-    this.ammo(player, weapon, WEAPONS[weapon].magazine, false);
+  /**
+   * Loot (battle royale): a crate makes the kit hit harder for the rest of this life, the best
+   * crate taken counting, and fills every magazine. Returns the share of extra damage now.
+   */
+  upgrade(player: Fighter, boost: number): number {
+    const was = player.GetAttribute(KIT_BOOST_ATTR);
+    const now = math.max(typeIs(was, 'number') ? was : 0, boost);
+    player.SetAttribute(KIT_BOOST_ATTR, now);
+    this.refill(player);
+    return now;
   }
 
   /** Loot: fill every magazine. */
@@ -887,6 +864,8 @@ export class Combat {
     }
     const before = hum.Health;
     let dmg = damageTo(ANIMALS[animalOf(victim)], def.damageType, amount);
+    // A royale crate's upgrade: never on yourself.
+    if (attacker !== victim) dmg *= boostShare(attacker.GetAttribute(KIT_BOOST_ATTR));
     const guard = victim.GetAttribute(EGG_GUARD_ATTR);
     if (typeIs(guard, 'number') && os.clock() < guard) dmg *= EGG_GUARD_SHARE;
     // How they go down (shared/hits.ts), on the body before the health runs out so every screen has it in time.

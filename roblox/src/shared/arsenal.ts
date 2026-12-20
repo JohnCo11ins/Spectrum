@@ -1,4 +1,3 @@
-import type { AnimalId } from './animals';
 import { WEAPONS, WEAPON_IDS, isWeaponId, weaponStats, type WeaponDef, type WeaponId } from './weapons';
 
 /**
@@ -22,7 +21,7 @@ export const WEAPON_JOB: Record<WeaponId, WeaponJob> = {
   BigThump: 'medium',
   SunflowerPip: 'long',
   PeaRailgun: 'long',
-  TurnipSeeker: 'long',
+  TurnipSeeker: 'medium',
   PatchCan: 'support',
 };
 
@@ -40,7 +39,7 @@ export const SHORT_NAME: Record<WeaponId, string> = {
   PeaRailgun: 'RAILGUN',
   TurnipSeeker: 'TURNIP',
   PumpkinLobber: 'PUMPKIN',
-  BigThump: 'BIG THUMP',
+  BigThump: 'CHURN',
   ChiliSizzler: 'CHILI',
   SunflowerPip: 'PIP',
   BeeZapper: 'ZAPPER',
@@ -58,8 +57,8 @@ export const RANGE_FIT: Record<WeaponId, readonly [number, number, number]> = {
   CornPopper: [0.9, 1, 0.4],
   Thresher: [0.9, 1, 0.4],
   PeaRailgun: [0.2, 0.7, 1],
-  TurnipSeeker: [0.3, 0.9, 0.9],
-  PumpkinLobber: [1, 0.7, 0],
+  TurnipSeeker: [0.4, 1, 0.6],
+  PumpkinLobber: [1, 0.6, 0],
   BigThump: [0.3, 1, 0.3],
   ChiliSizzler: [0.8, 1, 0.5],
   SunflowerPip: [0.6, 1, 0.9],
@@ -76,7 +75,7 @@ export const WATCH_OUT: Record<WeaponId, string> = {
   PeaRailgun: 'a miss. It is one shot, then a two-second reload.',
   TurnipSeeker: 'a late sidestep. The turnip stops turning after a second.',
   PumpkinLobber: 'open ground. Pumpkins bounce past anyone who keeps moving.',
-  BigThump: 'anyone close. The blast is huge, and it hurts you too.',
+  BigThump: 'a miss. One churn, then a reload, and it hurts you too.',
   ChiliSizzler: 'the gap between bursts. Make all three bolts count.',
   SunflowerPip: 'groups. Each seed is light and hits only one of them.',
   BeeZapper: 'anyone who keeps their distance. It reaches about ten steps.',
@@ -85,29 +84,12 @@ export const WATCH_OUT: Record<WeaponId, string> = {
 };
 
 export type WeaponPair = readonly [WeaponId, WeaponId];
-export const READY_NAMES = ['EASY', 'RUSH', 'SNIPE'] as const;
-
-/** Three pairs that suit each hero: an easy one to start with, one for close fights, one for long range. */
-export const READY_PAIRS: Record<AnimalId, readonly [WeaponPair, WeaponPair, WeaponPair]> = {
-  Chicken: [['CornPopper', 'EggLauncher'], ['Haybaler', 'CornPopper'], ['SunflowerPip', 'TurnipSeeker']],
-  Pig: [['EggLauncher', 'SunflowerPip'], ['PumpkinLobber', 'Haybaler'], ['TurnipSeeker', 'CornPopper']],
-  Cow: [['Thresher', 'EggLauncher'], ['Haybaler', 'Thresher'], ['PeaRailgun', 'Thresher']],
-  Violet: [['ChiliSizzler', 'Haybaler'], ['BeeZapper', 'ChiliSizzler'], ['PeaRailgun', 'ChiliSizzler']],
-  Flint: [['SunflowerPip', 'EggLauncher'], ['Haybaler', 'SunflowerPip'], ['PeaRailgun', 'SunflowerPip']],
-};
-
-/** Where a pair has nothing that works well, in a few words; undefined for a pair that copes everywhere. */
-export function pairGap(a: WeaponId, b: WeaponId): string | undefined {
-  const best = [0, 1, 2].map((i) => math.max(RANGE_FIT[a][i], RANGE_FIT[b][i]));
-  if (best[0] < 0.5) return 'Weak up close';
-  if (best[1] < 0.5) return 'Weak at middle range';
-  if (best[2] < 0.3) return 'Weak at long range';
-  return undefined;
-}
 
 // ---------------------------------------------------------------- saved pairs
+// Before the hero kits (Dec 2026) players kept pairs of weapons for each hero. Nobody picks
+// weapons now, but old profiles still hold them, so they are still read and kept tidy.
 
-/** How many pairs each hero can keep. */
+/** How many pairs each hero could keep. */
 export const SAVED_PAIRS = 3;
 /** Names to choose from (picked, not typed, so nothing needs checking for other players). */
 export const PAIR_NAMES = ['MY PAIR', 'MAIN', 'RUSH', 'SNIPE', 'DEFEND', 'TEAM', 'FUN'] as const;

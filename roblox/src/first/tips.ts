@@ -35,12 +35,12 @@ export const TIPS: TipDef[] = [
   { all: 'Flint\'s Quick Draw reloads at once: save it for an empty weapon.' },
   { all: 'Shoot the ground under you to egg-jump.' },
   { keys: 'Hold Tab in a match to see the scoreboard.', pad: 'Hold the View button in a match to see the scoreboard.', touch: 'Tap MORE, then SCORES, to see the scoreboard.' },
-  { keys: 'Press {hero} to change your hero and loadout.', pad: 'Press {hero} to change your hero and loadout.', touch: 'Tap MORE, then HERO, to change your hero and loadout.' },
+  { keys: 'Press {hero} to change your hero.', pad: 'Press {hero} to change your hero.', touch: 'Tap MORE, then HERO, to change your hero.' },
   { keys: 'Press {photo} in a match for photo mode.' },
   { all: 'Run your jetpack dry and it overheats: land to cool it down.' },
   { all: 'Stay out of a fight for 5 seconds and you heal by yourself.' },
   { keys: 'Hold {cursor} to free the mouse pointer in a match.' },
-  { all: 'Pick a weapon in the loadout to see it fire.' },
+  { all: 'Every hero has their own two weapons. Tap one in hero select to see it fire.' },
   { keys: 'Your settings are under the cog at the top left.', pad: 'Press {settings} to open your settings.', touch: 'Your settings are under the cog at the top left.' },
 ];
 

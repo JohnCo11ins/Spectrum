@@ -7,7 +7,6 @@ import type { Match } from 'shared/match';
 import type { ModeDef } from 'shared/modes';
 import { remote } from 'shared/net';
 import { addAI, AI_ID_BASE, aiPlayers, fighters, removeAI, type AIPlayer, type Fighter } from 'shared/roster';
-import type { WeaponId } from 'shared/weapons';
 import type { ZoneCircle, ZoneStage } from 'shared/zone';
 import { forgetColor, stockBodies } from '../game/characters';
 import type { Combat } from '../game/combat';
@@ -94,20 +93,6 @@ const ANY_NAMES = [
   'Waffles', 'Biscuit', 'Hay Day', 'Pickles', 'Tater Tot', 'Sprout', 'Turnip Tom', 'Corn Dog', 'Pumpkin Pie', 'Radish', 'Chili Bean', 'Parsnip', 'Barley',
   'Haystack Hal', 'Tractor Ted', 'Barnaby', 'Fenwick', 'Rusty', 'Dusty', 'Muddy Mae', 'Puddles', 'Wellington', 'Pitchfork', 'Scarecrow', 'Thistle',
 ];
-
-/** Loadouts the AI animals carry: pairs that cover close and far. */
-const KITS: [WeaponId, WeaponId][] = [
-  ['EggLauncher', 'CornPopper'],
-  ['Thresher', 'PumpkinLobber'],
-  ['PeaRailgun', 'SunflowerPip'],
-  ['ChiliSizzler', 'BeeZapper'],
-  ['Haybaler', 'TurnipSeeker'],
-  ['CornPopper', 'BigThump'],
-  ['SunflowerPip', 'EggLauncher'],
-  ['Thresher', 'Haybaler'],
-];
-/** Team modes: some carry the Patch Can and water their teammates. */
-const MEDIC: [WeaponId, WeaponId] = ['CornPopper', 'PatchCan'];
 
 export class AIDirector {
   private readonly brains = new Map<AIPlayer, Brain>();
@@ -222,12 +207,10 @@ export class AIDirector {
     if (used.has(name) && free.size() > 0) name = free[math.random(0, free.size() - 1)];
     if (used.has(name)) name = `${name} ${math.random(2, 99)}`;
     const id = AI_ID_BASE + this.nextId++;
-    const teams = this.hooks.mode().teams > 0;
-    const kit = teams && math.random() < 0.15 ? MEDIC : KITS[math.random(0, KITS.size() - 1)];
+    // Their weapons are their hero's kit, as everyone's are (shared/kits.ts).
     const attrs: Record<string, AttributeValue> = {
       AI: true,
       Animal: animal,
-      Loadout: `${kit[0]},${kit[1]}`,
       Temper: TEMPERS[math.random(0, TEMPERS.size() - 1)],
     };
     // Dressed up like players are: each slot filled now and then, the plainer things most often.

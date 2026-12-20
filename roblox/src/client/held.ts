@@ -1,6 +1,6 @@
 import { Players, ReplicatedStorage } from '@rbxts/services';
 import type { AnimalRig, HeldWeapon } from 'shared/rig';
-import { WEAPON_ART, WEAPON_HOLD, WEAPON_SKINS, WEAPON_TINT, type WeaponId, type WeaponSkinId } from 'shared/weapons';
+import { WEAPON_ART, WEAPON_HOLD, WEAPON_SKINS, holdOf, WEAPON_TINT, type WeaponId, type WeaponSkinId } from 'shared/weapons';
 import { playerFromCharacter } from 'shared/roster';
 import { KEEPSAKE_ATTR, keepsakesOn } from 'shared/arsenal';
 
@@ -71,7 +71,7 @@ export class HeldProp {
       return;
     }
     const art = WEAPON_ART[id];
-    const hold = WEAPON_HOLD[art];
+    const hold = holdOf(id);
     const folder = ReplicatedStorage.FindFirstChild('Weapons');
     const template = folder?.FindFirstChild(art);
     if (!hold || !folder || folder.GetAttribute('Ready') !== true || !template || !template.IsA('MeshPart')) {
@@ -167,7 +167,7 @@ export class HeldProp {
     const c = this.charm;
     if (!c || !this.id) return;
     const s = part.Size.Z;
-    const [x, y, z] = WEAPON_HOLD[WEAPON_ART[this.id]]!.support;
+    const [x, y, z] = holdOf(this.id)!.support;
     const top = part.CFrame.mul(new Vector3(x * s, (y + 0.01) * s, (z + 0.12) * s));
     // Hangs straight down, lagging behind when the weapon moves.
     const drift = c.last ? c.last.sub(top).div(s) : Vector3.zero;

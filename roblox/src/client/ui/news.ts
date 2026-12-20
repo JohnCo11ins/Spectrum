@@ -5,14 +5,14 @@ import { flashScale } from '../fxbudget';
 import { Players, UserInputService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS, ANIMALS, type AnimalId } from 'shared/animals';
 import { remote } from 'shared/net';
-import { DEFAULT_LOADOUT, isWeaponId, WEAPONS, type WeaponId } from 'shared/weapons';
+import { isWeaponId, WEAPONS, type WeaponId } from 'shared/weapons';
 import { tipsFor } from 'first/tips';
 import { play } from '../sound';
 import type { HudContext } from './context';
-import { BY_JOB, PAIR_NAMES, READY_NAMES, READY_PAIRS, SAVED_PAIRS, SHORT_NAME, chaseBeep, keepsakesOn, KEEPSAKE_ATTR, type SavedPair, type WeaponPair } from 'shared/arsenal';
-import { KEEPSAKE_GOLD, chosenPair, dressCard, pairCards, savedPairs } from './arms';
+import { SHORT_NAME, chaseBeep, keepsakesOn, KEEPSAKE_ATTR } from 'shared/arsenal';
+import { FALLBACK_KIT, KIT_SLOTS, kitOf, type Kit } from 'shared/kits';
+import { KEEPSAKE_GOLD, dressCard } from './arms';
 import { heroPortrait } from './portrait';
-import { latestProfile } from '../onboarding';
 import { chasingUs, weaponStatus } from '../weapons';
 import { animalIcon, glyphIcon, setSurround, weaponCard, weaponSilhouette } from './icons';
 import { C, MOTION, body, button, hurtColor, corner, guiOf, isPhone, make, plate, popIn, sideColor, slideIn, stroke, matchColor, mySide, title, tween } from './style';
@@ -132,16 +132,9 @@ export class News {
   private readonly backAs: TextLabel;
   /** Come back near your team or away from the fight (K9). */
   private readonly spawnButton: TextButton;
-  /** The two weapons, each a button that says which one the grid changes (K20, AAA audit 6.8). */
-  private readonly weaponSlots: { button: TextButton; icon?: Frame; name: TextLabel; shown?: WeaponId }[] = [];
-  private readonly weaponCells = new Map<WeaponId, TextButton>();
-  private readonly pairRow: Frame;
-  /** Which hero, and which save of the profile, the row of pairs shows. */
-  private pairsFor = '';
-  /** The slot the next pick goes into. */
-  private editing = 0;
-  private loadout: [WeaponId, WeaponId] = [DEFAULT_LOADOUT[0], DEFAULT_LOADOUT[1]];
-  private loadoutSendAt = 0;
+  /** The two weapons you'll come back with: your hero's own kit (shared/kits.ts). */
+  private readonly weaponSlots: { button: Frame; icon?: Frame; name: TextLabel; shown?: WeaponId }[] = [];
+  private loadout: Kit = FALLBACK_KIT;
   private wasDead = false;
   /** What knocked you out last, for the respawn card (UX audit K5). */
   private lastFall?: string;
@@ -165,7 +158,7 @@ export class News {
 
     // A dark plate at the left, out of the way of the kill cam in the middle and its name band at
     // the foot (UI audit D38, D39).
-    this.respawn = plate(canvas, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 20, 0.5, -50), Size: UDim2.fromOffset(RESPAWN_W, 462), Visible: false }, C.hay);
+    this.respawn = plate(canvas, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 20, 0.5, -50), Size: UDim2.fromOffset(RESPAWN_W, 300), Visible: false }, C.hay);
     const inner = RESPAWN_W - 32;
     title(this.respawn, { Position: UDim2.fromOffset(16, 10), Size: UDim2.fromOffset(200, 30), Text: 'BACK IN', TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
     this.respawnCount = title(this.respawn, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 4), Size: UDim2.fromOffset(120, 42), Text: '3', TextXAlignment: Enum.TextXAlignment.Right });
@@ -188,44 +181,27 @@ export class News {
       this.swaps.set(id, face.frame);
     });
     this.backAs = title(this.respawn, { Position: UDim2.fromOffset(0, 156), Size: new UDim2(1, 0, 0, 18), TextScaled: false, TextSize: 15, TextColor3: C.hay, Text: '' });
-    // Your two weapons: press one to say which the grid below changes (6.8).
+    // Your hero's two weapons: the main one and the pistol. They come with the hero.
     for (let i = 0; i < 2; i++) {
-      const slot = make('TextButton', { BackgroundColor3: C.pill, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(16 + i * (inner / 2 + 2), 180), Size: UDim2.fromOffset(inner / 2 - 2, 48) }, this.respawn);
+      const slot = make('Frame', { BackgroundColor3: C.pill, BorderSizePixel: 0, Position: UDim2.fromOffset(16 + i * (inner / 2 + 2), 180), Size: UDim2.fromOffset(inner / 2 - 2, 48) }, this.respawn);
       corner(slot, 10);
       make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.cream, Transparency: 0.75, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, slot);
-      const name = title(slot, { Position: UDim2.fromOffset(86, 0), Size: new UDim2(1, -92, 1, 0), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left });
-      slot.Activated.Connect(() => {
-        this.editing = i;
-        this.showWeapons();
-      });
+      title(slot, { Text: KIT_SLOTS[i], Position: UDim2.fromOffset(86, 4), Size: new UDim2(1, -92, 0, 14), TextScaled: false, TextSize: 12, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+      const name = title(slot, { Position: UDim2.fromOffset(86, 18), Size: new UDim2(1, -92, 0, 24), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left });
       this.weaponSlots.push({ button: slot, name });
     }
-    // Whole pairs first, the quickest choice: your own, or ready-made ones until you've saved some.
-    this.pairRow = make('Frame', { Name: 'Pairs', BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 236), Size: UDim2.fromOffset(inner, 54) }, this.respawn);
-    // Every weapon in a small grid, sorted by job as in hero select.
-    BY_JOB.forEach((id, i) => {
-      const w = (inner - 25) / 6;
-      const cell = make('TextButton', { Name: id, BackgroundColor3: C.pill, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(16 + (i % 6) * (w + 5), 298 + math.floor(i / 6) * 51), Size: UDim2.fromOffset(w, 46) }, this.respawn);
-      corner(cell, 14);
-      make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.dark, Transparency: 0.5, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, cell);
-      weaponCard(id, w, 46, cell, false);
-      const word = title(cell, { Text: SHORT_NAME[id], AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -1), Size: new UDim2(1, -4, 0, 14), TextScaled: false, TextSize: 12, TextStrokeTransparency: 1, ZIndex: 9 });
-      make('UIStroke', { Thickness: 1.5, Color: C.dark, ApplyStrokeMode: Enum.ApplyStrokeMode.Contextual }, word);
-      cell.Activated.Connect(() => this.pickWeapon(id));
-      this.weaponCells.set(id, cell);
-    });
-    // The full hero select; the new weapons (and any new animal) are yours from the next spawn.
-    this.loadoutButton = button(this.respawn, { Text: 'HERO SELECT', Position: UDim2.fromOffset(16, 404), Size: UDim2.fromOffset(inner / 2 - 4, 34), TextSize: 14 }, C.hay);
+    // The full hero select; a new hero, and their weapons, are yours from the next spawn.
+    this.loadoutButton = button(this.respawn, { Text: 'HERO SELECT', Position: UDim2.fromOffset(16, 242), Size: UDim2.fromOffset(inner / 2 - 4, 34), TextSize: 14 }, C.hay);
     new Instance('UITextSizeConstraint', this.loadoutButton).MaxTextSize = 15;
     this.loadoutButton.Activated.Connect(() => this.onLoadout());
-    this.spawnButton = button(this.respawn, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 404), Size: UDim2.fromOffset(inner / 2 - 4, 34), TextSize: 14 }, C.secondary);
+    this.spawnButton = button(this.respawn, { Text: '', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -16, 0, 242), Size: UDim2.fromOffset(inner / 2 - 4, 34), TextSize: 14 }, C.secondary);
     new Instance('UITextSizeConstraint', this.spawnButton).MaxTextSize = 15;
     this.spawnButton.Activated.Connect(() => {
       const pick = player.GetAttribute('SpawnPick') === 'team' ? 'safe' : 'team';
       remote('SpawnPick').FireServer(pick);
       this.spawnButton.Text = pick === 'team' ? 'BACK: NEAR MY TEAM' : 'BACK: AWAY FROM FIGHTS';
     });
-    this.respawnKeys = body(this.respawn, { Position: UDim2.fromOffset(16, 441), Size: UDim2.fromOffset(inner, 16), TextScaled: false, TextSize: 13, TextColor3: C.muted });
+    this.respawnKeys = body(this.respawn, { Position: UDim2.fromOffset(16, 279), Size: UDim2.fromOffset(inner, 16), TextScaled: false, TextSize: 13, TextColor3: C.muted });
 
     remote('Announce').OnClientEvent.Connect((kind: unknown, ...args: unknown[]) => {
       if (kind === 'ko') {
@@ -260,73 +236,17 @@ export class News {
     });
   }
 
-  /** Put a weapon in the slot being changed; picking what the other slot holds swaps the two. */
-  private pickWeapon(id: WeaponId): void {
-    const pair: [WeaponId, WeaponId] = [this.loadout[0], this.loadout[1]];
-    const other = 1 - this.editing;
-    if (pair[other] === id) pair[other] = pair[this.editing];
-    pair[this.editing] = id;
-    this.editing = other;
-    this.carry(pair);
-  }
-
-  /** Carry these two from the next spawn: sent when the pressing stops. */
-  private carry(pair: WeaponPair): void {
-    this.loadout = [pair[0], pair[1]];
-    play('swap');
-    this.showWeapons();
-    const stamp = ++this.loadoutSendAt;
-    task.delay(0.25, () => {
-      if (stamp === this.loadoutSendAt) remote('Loadout').FireServer(this.loadout[0], this.loadout[1]);
-    });
-  }
-
+  /** The weapons of the hero you'll come back as. */
   private showWeapons(): void {
     this.weaponSlots.forEach((s, i) => {
       const id = this.loadout[i];
-      if (s.shown !== id) {
-        s.shown = id;
-        s.icon?.Destroy();
-        s.icon = weaponCard(id, 72, 40, s.button, false, false);
-        s.icon.Position = UDim2.fromOffset(4, 4);
-        dressCard(s.icon, id);
-        s.name.Text = SHORT_NAME[id];
-      }
-      const edge = s.button.FindFirstChild('Edge') as UIStroke;
-      edge.Color = i === this.editing ? C.hay : C.cream;
-      edge.Transparency = i === this.editing ? 0 : 0.75;
-    });
-    for (const [id, cell] of this.weaponCells) {
-      const on = this.loadout.includes(id);
-      const edge = cell.FindFirstChild('Edge') as UIStroke;
-      edge.Color = on ? C.hay : C.dark;
-      edge.Thickness = on ? 3 : 2;
-      edge.Transparency = on ? 0 : 0.5;
-    }
-    this.showPairs();
-  }
-
-  private showPairs(): void {
-    const hero = animalOfId(player.UserId);
-    const spots = savedPairs(hero);
-    const kept: SavedPair[] = [];
-    for (let i = 0; i < SAVED_PAIRS; i++) {
-      const x = spots[i];
-      if (x) kept.push(x);
-    }
-    const rows: [string, WeaponPair][] = kept.size() > 0 ? kept.map((x) => [PAIR_NAMES[x.name], x.weapons]) : READY_PAIRS[hero].map((x, i) => [READY_NAMES[i], x]);
-    this.pairRow.ClearAllChildren();
-    const w = (RESPAWN_W - 32 - 12) / 3;
-    rows.forEach(([name, pair], i) => {
-      const on = pair.every((x) => this.loadout.includes(x));
-      const b = make('TextButton', { BackgroundColor3: C.pill, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(i * (w + 6), 0), Size: UDim2.fromOffset(w, 54) }, this.pairRow);
-      corner(b, 10);
-      make('UIStroke', { Thickness: 2, Color: on ? C.hay : C.cream, Transparency: on ? 0 : 0.75, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, b);
-      title(b, { Text: name, Position: UDim2.fromOffset(0, 3), Size: new UDim2(1, 0, 0, 16), TextScaled: false, TextSize: 14, TextColor3: on ? C.hay : C.light });
-      const cards = pairCards(b, pair, 58, 29);
-      cards.AnchorPoint = new Vector2(0.5, 0);
-      cards.Position = new UDim2(0.5, 0, 0, 21);
-      b.Activated.Connect(() => this.carry(pair));
+      if (s.shown === id) return;
+      s.shown = id;
+      s.icon?.Destroy();
+      s.icon = weaponCard(id, 72, 40, s.button, false, false);
+      s.icon.Position = UDim2.fromOffset(4, 4);
+      dressCard(s.icon, id);
+      s.name.Text = SHORT_NAME[id];
     });
   }
 
@@ -695,10 +615,6 @@ export class News {
         });
       }
       this.lastFall = undefined;
-      this.loadout = chosenPair();
-      this.editing = 0;
-      this.pairsFor = '';
-      this.showWeapons();
       this.spawnButton.Text = player.GetAttribute('SpawnPick') === 'team' ? 'BACK: NEAR MY TEAM' : 'BACK: AWAY FROM FIGHTS';
       this.spawnButton.Visible = typeIs(player.GetAttribute('Team'), 'number') && (player.GetAttribute('Team') as number) >= 0;
       // Keys only where there are keys: a phone gets the buttons alone (UI audit D37).
@@ -716,12 +632,9 @@ export class News {
       this.respawnFill.Size = UDim2.fromScale(math.clamp(left / this.respawnFrom, 0, 1), 1);
       const chosen = player.GetAttribute('Animal');
       const def = ANIMAL_IDS.find((a) => a === chosen);
-      // Another hero, or pairs saved since: that hero's own pairs.
-      const whose = `${chosen}:${latestProfile.serial}`;
-      if (whose !== this.pairsFor) {
-        this.pairsFor = whose;
-        this.showPairs();
-      }
+      // Their weapons follow the hero you'll come back as.
+      this.loadout = kitOf(chosen);
+      this.showWeapons();
       this.backAs.Text = def ? `COMING BACK AS ${ANIMALS[def].displayName.upper()}` : '';
       for (const [id, icon] of this.swaps) {
         const on = id === chosen;

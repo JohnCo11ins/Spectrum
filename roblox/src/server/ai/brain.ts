@@ -790,7 +790,7 @@ export class Brain {
     // Battle royale: the start is for looting, not hunting (see buildUp).
     const looting = this.looting(now);
     if (mode.objective === 'survival') {
-      // Supply drops and weapon crates are worth a detour.
+      // Supply drops and upgrade crates are worth a detour.
       const crate = this.nearestLoot(me, this.target ? 40 : looting ? 260 : 110, (kind) => kind === 'crate' || kind === 'drop');
       if (crate) {
         this.setGoal(crate, 2);

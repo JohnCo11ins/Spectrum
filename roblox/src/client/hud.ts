@@ -287,8 +287,8 @@ export function startHud(): void {
     const heroNote = os.clock() < heroNoteUntil;
     hint.Visible = (barnStart && phase === 'countdown' && !pickerUp) || heroNote;
     hint.Text = heroNote
-      ? 'Change hero and loadout when you are knocked out, or between matches'
-      : `Doors open in ${math.ceil(math.max(0, ctx.timeLeft))}  ·  ${keyLabel('hero')} for hero and loadout`;
+      ? 'Change hero when you are knocked out, or between matches'
+      : `Doors open in ${math.ceil(math.max(0, ctx.timeLeft))}  ·  ${keyLabel('hero')} for hero select`;
 
     // Menus need the mouse free, and holding the free-mouse key (Alt) lets it out mid-match, so
     // the Locker and other buttons can be clicked with a mouse.

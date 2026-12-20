@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { rollDrop, rollLoot, swapInto, TIER_WEAPONS } from '../src/shared/loot';
+import { rollDrop, rollLoot } from '../src/shared/loot';
+import { KIT_BOOST, boostShare } from '../src/shared/kits';
 import { Rng } from '../src/shared/rng';
 
 describe('battle royale loot', () => {
@@ -10,10 +11,7 @@ describe('battle royale loot', () => {
     for (let i = 0; i < 2000; i++) {
       const r = rollLoot(rng);
       if (r.kind === 'sack') sacks++;
-      else {
-        tiers[r.tier]++;
-        expect(TIER_WEAPONS[r.tier]).toContain(r.weapon);
-      }
+      else tiers[r.tier]++;
     }
     expect(sacks).toBeGreaterThan(600);
     expect(tiers[0]).toBeGreaterThan(tiers[1]);
@@ -27,9 +25,11 @@ describe('battle royale loot', () => {
     for (let i = 0; i < 200; i++) expect(rollDrop(rng).tier).toBeGreaterThanOrEqual(2);
   });
 
-  it('a new weapon replaces the one in hand', () => {
-    expect(swapInto(['EggLauncher', 'CornPopper'], 'BigThump', 'CornPopper')).toEqual(['EggLauncher', 'BigThump']);
-    expect(swapInto(['EggLauncher', 'CornPopper'], 'CornPopper', 'EggLauncher')).toEqual(['EggLauncher', 'CornPopper']);
-    expect(swapInto(['EggLauncher', 'CornPopper'], 'Thresher', undefined)).toEqual(['EggLauncher', 'Thresher']);
+  it('crates upgrade your kit more for a better tier, and never by much', () => {
+    for (let t = 1; t < KIT_BOOST.length; t++) expect(KIT_BOOST[t]).toBeGreaterThan(KIT_BOOST[t - 1]);
+    expect(boostShare(undefined)).toBe(1);
+    expect(boostShare('lots')).toBe(1);
+    expect(boostShare(KIT_BOOST[1])).toBeCloseTo(1 + KIT_BOOST[1]);
+    expect(boostShare(5)).toBeCloseTo(1 + KIT_BOOST[KIT_BOOST.length - 1]);
   });
 });

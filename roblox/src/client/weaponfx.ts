@@ -3,7 +3,7 @@ import { perf } from './perf';
 import { fxScale, flashScale } from './fxbudget';
 import { counted, track } from './fxstats';
 import { GRAVITY } from 'shared/movement';
-import { WEAPONS, WEAPON_ART, WEAPON_HOLD, type WeaponId } from 'shared/weapons';
+import { WEAPONS, WEAPON_ART, WEAPON_HOLD, holdOf, type WeaponId } from 'shared/weapons';
 import { everyone } from 'shared/roster';
 
 /**
@@ -294,7 +294,7 @@ export function weaponPart(shooter: Player | undefined): BasePart | undefined {
 }
 
 function buildMuzzle(part: BasePart, id: WeaponId): Muzzle {
-  const hold = WEAPON_HOLD[WEAPON_ART[id]];
+  const hold = holdOf(id);
   const [mx, my, mz] = hold?.muzzle ?? [0, 0, 0.5];
   const at = new Instance('Attachment');
   at.Name = 'Muzzle';

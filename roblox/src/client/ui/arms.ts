@@ -1,8 +1,6 @@
 import { Players } from '@rbxts/services';
-import { KEEPSAKE_ATTR, RANGE_FIT, WEAPON_JOB, ZONE_NAMES, cleanPairs, keepsakesOn, readPair, type Keepsake, type SavedPair, type WeaponPair } from 'shared/arsenal';
-import type { AnimalId } from 'shared/animals';
-import { DEFAULT_LOADOUT, isWeaponId, type WeaponId } from 'shared/weapons';
-import { latestProfile } from '../onboarding';
+import { KEEPSAKE_ATTR, RANGE_FIT, WEAPON_JOB, ZONE_NAMES, keepsakesOn, type Keepsake, type WeaponPair } from 'shared/arsenal';
+import type { WeaponId } from 'shared/weapons';
 import { drawIcon } from './draw';
 import { weaponCard } from './icons';
 import { C, TYPE, body, corner, make, stroke } from './style';
@@ -61,20 +59,6 @@ export function pairCards(parent: Instance, pair: WeaponPair, w: number, h: numb
     c.Position = UDim2.fromOffset(i * (w + 4), 0);
   });
   return f;
-}
-
-/** The hero's saved pairs, an empty spot undefined. */
-export function savedPairs(hero: AnimalId): (SavedPair | undefined)[] {
-  const out = new Array<SavedPair | undefined>();
-  cleanPairs(latestProfile.view?.profile.pairs?.[hero]).forEach((raw, i) => (out[i] = readPair(raw)));
-  return out;
-}
-
-/** The two weapons chosen for the next life. */
-export function chosenPair(): [WeaponId, WeaponId] {
-  const raw = player.GetAttribute('Loadout');
-  const [a, b] = typeIs(raw, 'string') ? (raw.split(',') as [string?, string?]) : [undefined, undefined];
-  return isWeaponId(a) && isWeaponId(b) && a !== b ? [a, b] : [DEFAULT_LOADOUT[0], DEFAULT_LOADOUT[1]];
 }
 
 /** A weapon card's gold trim and star, once its owner has earned them (6.15). */
