@@ -139,22 +139,6 @@ export class ShowStage {
     });
   }
 
-  /** Wait (at most `most` seconds) until the set's models and pictures have arrived. False if nobody is standing on it by then. */
-  settle(most: number): boolean {
-    const mine = this.serial;
-    const until_ = os.clock() + most;
-    while (!this.dressed && os.clock() < until_ && this.serial === mine) task.wait();
-    const model = this.model;
-    if (!model || this.serial !== mine) return false;
-    let got = false;
-    task.spawn(() => {
-      pcall(() => ContentProvider.PreloadAsync([model]));
-      got = true;
-    });
-    while (!got && os.clock() < until_ && this.serial === mine) task.wait();
-    return this.serial === mine && this.dressed;
-  }
-
   private stand(model: Model, spec: StandSpec): void {
     const who = spec.who;
     const id = spec.hero ?? (who ? heroOf(who) : 'Chicken');
@@ -326,27 +310,3 @@ export const podiumCamera: ShowCamera = (t, aspect) => {
   const side = aspect > 1.5 || !isPhone() ? 0 : 6;
   return { at: new Vector3(side + ease * 16 + sway, 7.4 + ease * 5, d + ease * 14), look: new Vector3(side, 1.4 + d * 0.15, 0), fov };
 };
-
-// ---------------------------------------------------------------- the card between matches
-
-/** Who stands where behind the card between matches: ready for a fight, weapons up, all with their feet on the ground. */
-const CAST: StandSpec[] = [
-  { hero: 'Chicken', gun: 'EggLauncher', at: new Vector3(0.4, 0, 3.5), face: 0.35 },
-  { hero: 'Cow', gun: 'CornPopper', at: new Vector3(7.6, 0, -1), face: -0.35 },
-  { hero: 'Pig', gun: 'PumpkinLobber', at: new Vector3(-7, 0, 0), face: 0.4 },
-  { hero: 'Violet', gun: 'PeaRailgun', at: new Vector3(-13, 0, -3), face: 0.5 },
-  { hero: 'Flint', gun: 'ChiliSizzler', at: new Vector3(13.6, 0, -3), face: -0.5 },
-];
-
-const posterCamera: ShowCamera = (t, aspect) => {
-  const fov = 36;
-  const d = math.max(27, 17.5 / (math.tan(math.rad(fov / 2)) * math.max(1, aspect)));
-  // A slow push in from the side.
-  const k = math.exp(-t / 5);
-  return { at: new Vector3(-2 + k * 5, 2.6 + k * 1.2, d * (1 + k * 0.12)), look: new Vector3(0, 2.6 + d * 0.075, 0), fov };
-};
-
-/** The heroes on the farm of `season`, for the card between matches: prepare it here, then open it. */
-export function preparePoster(season?: string): void {
-  showStage.prepare(CAST, posterCamera, { season });
-}

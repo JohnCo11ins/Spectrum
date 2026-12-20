@@ -479,6 +479,24 @@ class Controller {
       moveStatus.crouching = false;
       return;
     }
+    // Held where you start until GO (server/game/round.ts): look and aim about, but stay put.
+    if (root.Anchored) {
+      const cam = Workspace.CurrentCamera;
+      if (cam && cam.CameraType === Enum.CameraType.Custom) {
+        const [, yaw] = cam.CFrame.ToOrientation();
+        root.CFrame = new CFrame(root.Position).mul(CFrame.Angles(0, yaw, 0));
+      }
+      if (this.firstPerson) for (const d of this.bodyParts) d.LocalTransparencyModifier = 1;
+      if (this.jetFx) this.jetFx.Enabled = false;
+      this.airTime = 0;
+      this.airFall = 0;
+      moveStatus.thrusting = false;
+      moveStatus.sliding = false;
+      moveStatus.crouching = false;
+      moveStatus.energy = this.energy;
+      moveStatus.speed = 0;
+      return;
+    }
     if (this.climbStep(hum, root, dt)) {
       moveStatus.thrusting = false;
       moveStatus.sliding = false;

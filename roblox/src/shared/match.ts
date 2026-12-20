@@ -7,8 +7,8 @@ import type { ModeDef } from './modes';
  */
 export type Phase = 'waiting' | 'countdown' | 'live' | 'ended';
 
-// Long enough for the opening flight, and a moment in your own animal before GO (AAA audit 8.2).
-export const COUNTDOWN_SECONDS = 13;
+// A look about from where you start, and go (John, Dec 2026). It was 13, to fit a camera flight.
+export const COUNTDOWN_SECONDS = 5;
 
 /**
  * Sudden death (launch phase 5, item 51): a scoring match tied for the lead when time runs out

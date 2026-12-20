@@ -450,7 +450,7 @@ export function startTouch(): void {
   // Game controls are put away in the lobby menu, where they sat over its panels (unless the
   // layout is being edited from Settings).
   const touchGui = canvas.Parent as ScreenGui;
-  RunService.Heartbeat.Connect(() => (touchGui.Enabled = touchStatus.editing || (!lobbyStatus.open && !cinemaStatus.titleCard && !cinemaStatus.podium && !cinemaStatus.nextFarm)));
+  RunService.Heartbeat.Connect(() => (touchGui.Enabled = touchStatus.editing || (!lobbyStatus.open && !cinemaStatus.titleCard && !cinemaStatus.podium)));
 
   // ---- the move stick (AAA audit 12.4) --------------------------------------------------
   // Roblox's own, floating to wherever the thumb lands or fixed in its corner (only the server may

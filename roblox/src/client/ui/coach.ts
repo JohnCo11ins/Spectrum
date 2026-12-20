@@ -451,6 +451,8 @@ export class Coach {
         this.spawns++;
       }
     }
+    // Held at the start (server/game/round.ts): the ten seconds run from GO.
+    if (ctx.root?.Anchored) this.hintUntil = now + 10;
     const hints = onboard.known && onboard.matches < HINT_MATCHES && kind !== 'touch' && !this.busy() && !show;
     this.hint.Visible = hints && live && now < this.hintUntil;
     if (this.hint.Visible) {

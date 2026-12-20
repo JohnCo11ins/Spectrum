@@ -139,7 +139,7 @@ function matchNews(): void {
     const was = left;
     left = t;
     if (was - t > 5) return;
-    if (phase === 'countdown' && was > 5 && t <= 5) call('ready');
+    if (phase === 'countdown' && was > 4 && t <= 4) call('ready');
     if (phase !== 'live' || state.GetAttribute('overtime') === true) return;
     if (was > 60 && t <= 60) call('lastMinute');
     else if (was > 30 && t <= 30) call('halfMinute');

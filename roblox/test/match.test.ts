@@ -60,14 +60,14 @@ describe('Barnyard War (32 against 32)', () => {
 });
 
 describe('barn start', () => {
-  it('gives capture the flag a 15 second countdown and others the usual', () => {
+  it('gives capture the flag an 8 second countdown and others the usual', () => {
     const m = new Match(MODES.capture_the_flag);
     m.join(1);
     m.join(2);
     m.tick(0);
     m.tick(COUNTDOWN_SECONDS + 0.01);
     expect(m.phase).toBe('countdown');
-    m.tick(15 - COUNTDOWN_SECONDS);
+    m.tick(8 - COUNTDOWN_SECONDS);
     expect(m.phase).toBe('live');
   });
 });

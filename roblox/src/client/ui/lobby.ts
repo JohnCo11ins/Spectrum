@@ -23,6 +23,7 @@ import { cardFrame } from '../cosmetics/cards';
 import { itemIcon } from '../cosmetics/icons';
 import { tipsFor } from 'first/tips';
 import { BODY, C, DISPLAY, MOTION, TYPE, body, button, calmUi, corner, make, plate, popIn, screen, setDisabled, setSelected, slideIn, stroke, title, tween, LAYER } from './style';
+import { DARKEN, darken } from './fade';
 import { backdrop, bar, canvasScale, keyCap, toast, tooltip } from './kit';
 import { ABILITIES } from 'shared/abilities';
 import { HEROES, JOB_NAMES, SPOTLIGHT_XP, spotlight } from 'shared/heroes';
@@ -997,7 +998,6 @@ export function startLobby(): void {
     const pick = player.GetAttribute('MyVote');
     if (!voted && isPickable(pick)) remote('Vote').FireServer(pick);
     if (isPickable(pick) && playerSettings().playlist !== pick) changeSettings({ playlist: pick });
-    lobbyStatus.open = false;
     lobbyStatus.loadout = false;
     lobbyStatus.practice = false;
     closeCustom();
@@ -1005,11 +1005,23 @@ export function startLobby(): void {
     remote('ChooseAnimal').FireServer(hero);
     yardStatus.open = undefined;
     if (by === 'match') remote('Ready').FireServer();
-    stage.setOpen(false);
-    stage.framing = 'picker';
-    gui.Destroy();
-    shadeGui.Destroy();
-    if (by === 'yard') enterYard(() => remote('Ready').FireServer());
+    const shut = () => {
+      lobbyStatus.open = false;
+      stage.setOpen(false);
+      stage.framing = 'picker';
+      gui.Destroy();
+      shadeGui.Destroy();
+    };
+    // Into a match the lobby goes once the screen is dark (ui/fade.ts), not in a blink.
+    if (by === 'match') {
+      darken();
+      task.delay(DARKEN, shut);
+    } else shut();
+    if (by === 'yard')
+      enterYard(() => {
+        darken();
+        remote('Ready').FireServer();
+      });
     else if (by === 'yardOnly') enterYard(() => startLobby());
   };
   yardStatus.open = () => join('yardOnly');

@@ -153,7 +153,7 @@ export const MODES: Record<ModeId, ModeDef> = {
     timeLimit: 540,
     respawnSeconds: 5,
     // Time in the barn to pick a hero and loadout before the doors open.
-    countdown: 15,
+    countdown: 8,
   },
   zombie_survival: {
     id: 'zombie_survival',

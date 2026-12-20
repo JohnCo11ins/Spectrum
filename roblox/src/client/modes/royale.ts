@@ -350,6 +350,8 @@ export function startRoyale(): void {
     // fall is held to a skydiver's speed so there's time to pick a landing spot.
     const me = player.Character;
     const myRoot = me?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    // Waiting in the sky for GO: the fall hasn't begun.
+    if (me && myRoot?.Anchored) spawnedAt.set(me, os.clock());
     if (royale && me && myRoot && os.clock() - (spawnedAt.get(me) ?? 0) < 30) {
       const v = myRoot.AssemblyLinearVelocity;
       const height = myRoot.Position.Y - ground(myRoot.Position.X, myRoot.Position.Z);

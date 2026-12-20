@@ -9,9 +9,7 @@ export const cinemaStatus = {
   titleCard: false,
   /** The winners are on the podium: the results can come up (AAA audit 8.13). */
   podium: false,
-  /** The card for the next farm is up (ui/nextfarm.ts). */
-  nextFarm: false,
-  /** The film set is in view (client/showstage.ts): the card between matches or the podium. */
+  /** The film set is in view (client/showstage.ts): the podium. */
   stage: false,
 };
 
