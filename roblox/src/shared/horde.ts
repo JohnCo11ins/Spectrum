@@ -1,5 +1,5 @@
 import type { Spot } from './mapgen';
-import { FENCE_R, FENCE_SECTIONS, fenceSection, sectionAt } from './mountain';
+import { FENCE_R, FENCE_SECTIONS, KILL_ZONE_R, TOP_Y, fenceSection, sectionAt } from './mountain';
 
 /**
  * The Rotters: Last Chopper Out's zombie crowd (phase 1). A Rotter is not a character: no
@@ -9,7 +9,9 @@ import { FENCE_R, FENCE_SECTIONS, fenceSection, sectionAt } from './mountain';
  * (client/modes/rotters.ts) and shots hit simple upright capsules (server/game/horde.ts).
  * Pure rules, no Roblox APIs, so the tests can run whole waves.
  */
-export type RotterKind = 'shambler';
+export type RotterKind = 'shambler' | 'runner' | 'brute' | 'climber' | 'crow' | 'bloater' | 'honker' | 'spitter' | 'boar';
+/** Every kind, in the order snapshots number them (a byte each). */
+export const ROTTER_KINDS: RotterKind[] = ['shambler', 'runner', 'brute', 'climber', 'crow', 'bloater', 'honker', 'spitter', 'boar'];
 
 export interface RotterDef {
   hp: number;
@@ -25,12 +27,75 @@ export interface RotterDef {
   /** Its capsule: radius and height (from its feet). */
   radius: number;
   height: number;
+  /** What it does besides walking and biting (plan phase 5): each special breaks one lazy habit. */
+  ram?: boolean;
+  leap?: boolean;
+  fly?: boolean;
+  pops?: boolean;
+  honks?: boolean;
+  spits?: boolean;
+  boss?: boolean;
+  /** Its name on screen. */
+  name: string;
 }
 
 export const ROTTERS: Record<RotterKind, RotterDef> = {
   // The everyday Rotter: slow, takes a few hits (about 9 Corn Popper kernels, or one egg).
-  shambler: { hp: 60, speed: 8.5, fenceDps: 9, bite: 12, biteEvery: 1.2, reach: 4.6, radius: 1.8, height: 5.4 },
+  shambler: { name: 'Shambler', hp: 60, speed: 8.5, fenceDps: 9, bite: 12, biteEvery: 1.2, reach: 4.6, radius: 1.8, height: 5.4 },
+  // A rotten chicken: small and quick, but one good shot drops it (5.02).
+  runner: { name: 'Runner', hp: 16, speed: 17, fenceDps: 4, bite: 7, biteEvery: 0.7, reach: 3.6, radius: 1.1, height: 3.2 },
+  // A rotten cow: shoulders to the wire and flattens a section in seconds, so everyone has to focus it (5.03).
+  brute: { name: 'Brute', hp: 480, speed: 6.5, fenceDps: 85, bite: 30, biteEvery: 1.8, reach: 6.2, radius: 2.8, height: 7.6, ram: true },
+  // A scarecrow: leaps the fence instead of breaking it (5.04).
+  climber: { name: 'Climber', hp: 40, speed: 10, fenceDps: 0, bite: 10, biteEvery: 1, reach: 4.4, radius: 1.5, height: 6, leap: true },
+  // Crows fly in at jetpack height and go for anyone up in the air or on the tower (5.05).
+  crow: { name: 'Crow', hp: 12, speed: 30, fenceDps: 0, bite: 6, biteEvery: 1, reach: 4, radius: 1.3, height: 1.6, fly: true },
+  // A swollen pig: bursts into a stinking cloud that blinds and slows (5.06). Shoot it far off.
+  bloater: { name: 'Bloater', hp: 70, speed: 6, fenceDps: 6, bite: 0, biteEvery: 1, reach: 5, radius: 2.3, height: 5.6, pops: true },
+  // A goose: screams to call the horde onto you, so it has to die first (5.07).
+  honker: { name: 'Honker', hp: 34, speed: 12, fenceDps: 3, bite: 8, biteEvery: 1, reach: 3.8, radius: 1.3, height: 4.2, honks: true },
+  // A rotten hen: stops at the treeline and spits at you from there (5.08).
+  spitter: { name: 'Spitter', hp: 30, speed: 9, fenceDps: 3, bite: 8, biteEvery: 1, reach: 3.8, radius: 1.3, height: 3.8, spits: true },
+  // The final wave's boss: a barn-sized boar that takes the whole team (5.09).
+  boar: { name: 'The Old Boar', hp: 3200, speed: 7, fenceDps: 220, bite: 45, biteEvery: 1.6, reach: 8.5, radius: 4.5, height: 11, ram: true, boss: true },
 };
+
+/** A Honker calls everything this near onto whoever it saw... */
+export const HONK_REACH = 120;
+/** ...when someone comes this close, then waits this long before screaming again. */
+export const HONK_SEE = 70;
+export const HONK_EVERY = 7;
+/** A Spitter's range, seconds between spits, and the glob's speed, damage and how close it must land. */
+export const SPIT_RANGE = 200;
+export const SPIT_EVERY = 3.5;
+export const SPIT_SPEED = 55;
+export const SPIT_DAMAGE = 12;
+export const SPIT_HIT = 5;
+/** A Bloater's cloud: how wide, how long it blinds and slows, how much it slows and what it costs. */
+export const GAS_RADIUS = 14;
+export const GAS_SECONDS = 4;
+export const GAS_SLOW = 0.6;
+export const GAS_DAMAGE = 8;
+/** Crows circle the hilltop this far out and this high above it, and hunt anyone this high off the ground. */
+export const CROW_CIRCLE = 130;
+export const CROW_HEIGHT = 40;
+export const AIRBORNE = 8;
+/** A crow with nobody up high to chase dives at whoever is nearest after this long. */
+export const CROW_BORED = 25;
+/** The boar charges at someone this near (and not too near), this fast, for this long, this often. */
+export const CHARGE_REACH = 45;
+export const CHARGE_SPEED = 3;
+export const CHARGE_SECONDS = 1.4;
+export const CHARGE_EVERY = 7;
+/** A Climber crouches this long at the wire, then sails over in this long, this high. */
+const LEAP_WIND = 0.8;
+const LEAP_TIME = 1;
+const LEAP_HEIGHT = 10;
+/** A hit of this share of its health staggers a Rotter for this long (5.10); the boss only a tenth as long, from a tenth. */
+export const STAGGER_SHARE = 0.25;
+export const STAGGER_SECONDS = 0.35;
+/** Any hit makes it flinch for this long (drawn). */
+export const FLINCH_SECONDS = 0.25;
 
 /**
  * Health of one fence section. Five Shamblers bring one down in about 27 seconds (playtest,
@@ -64,7 +129,7 @@ const RUSH_SECONDS = 6;
 /** Climbing Rotters this close to a fresh gap join the rush. */
 const RUSH_REACH = 80;
 
-export type RotterState = 'climb' | 'fence' | 'inside' | 'chase' | 'return';
+export type RotterState = 'climb' | 'fence' | 'inside' | 'chase' | 'return' | 'fly';
 
 export interface Rotter {
   id: number;
@@ -96,6 +161,17 @@ export interface Rotter {
   lift: number;
   /** Seconds left rushing a fresh gap. */
   rush: number;
+  /** Seconds it can't move, knocked back by a big hit (5.10), and seconds it flinches (drawn). */
+  stagger: number;
+  flinch: number;
+  /** Seconds until its trick is ready again (honk, spit, charge), and seconds left charging. */
+  act: number;
+  charge: number;
+  /** A Climber's leap over the fence: seconds since it reached the wire (-1: not leaping). */
+  leap: number;
+  /** A crow: where it is on its circle (radians), and seconds since it last hunted. */
+  circle: number;
+  bored: number;
 }
 
 export interface Target {
@@ -107,7 +183,15 @@ export interface Target {
 
 export type HordeEvent =
   | { kind: 'fenceDown'; section: number }
-  | { kind: 'bite'; target: number; damage: number; by: number };
+  | { kind: 'bite'; target: number; damage: number; by: number }
+  /** A Bloater burst beside someone (it is gone). */
+  | { kind: 'pop'; by: number; x: number; y: number; z: number }
+  /** A Honker screamed: the horde near it is coming for `target`. */
+  | { kind: 'honk'; by: number; target: number; x: number; y: number; z: number }
+  /** A Spitter spat at `target`, aiming where they stood. */
+  | { kind: 'spit'; by: number; target: number; x: number; y: number; z: number; tx: number; ty: number; tz: number }
+  /** The boar lowered its head and charged. */
+  | { kind: 'charge'; by: number };
 
 /** Sort by id, oldest first (insertion sort: the lists are short, and it reads the same in Luau and the tests). */
 function byId(list: Rotter[]): void {
@@ -136,6 +220,8 @@ export class Horde {
    */
   pileLevels = PILE_LEVELS;
   private nextId = 1;
+  /** Rotters that took themselves out this step (a Bloater bursting). */
+  private readonly gone = new Set<number>();
   /** Studs from each trail's start to each of its points. */
   private readonly lengths: number[][] = [];
 
@@ -210,7 +296,18 @@ export class Horde {
       attacking: false,
       lift: 0,
       rush: 0,
+      stagger: 0,
+      flinch: 0,
+      act: this.rand() * 2,
+      charge: 0,
+      leap: -1,
+      circle: this.rand() * math.pi * 2,
+      bored: 0,
     };
+    if (def.fly) {
+      r.state = 'fly';
+      r.y = this.height(x, z) + 20;
+    }
     // Ids wrap well before the 16 bits the snapshots carry.
     if (this.nextId > 60000) this.nextId = 1;
     this.rotters.set(r.id, r);
@@ -222,7 +319,13 @@ export class Horde {
     const r = this.rotters.get(id);
     if (!r) return false;
     r.hp -= amount;
-    if (r.hp > 0) return false;
+    if (r.hp > 0) {
+      // A big hit knocks it back a step (5.10); the boss only staggers a moment, and from less.
+      const def = ROTTERS[r.kind];
+      r.flinch = FLINCH_SECONDS;
+      if (amount >= r.maxHp * STAGGER_SHARE * (def.boss ? 0.4 : 1)) r.stagger = math.max(r.stagger, def.boss ? 0.15 : STAGGER_SECONDS);
+      return false;
+    }
     this.rotters.delete(id);
     return true;
   }
@@ -244,6 +347,8 @@ export class Horde {
     const events: HordeEvent[] = [];
     const wasUp = this.fence.map((h) => h > 0);
     for (const [, r] of this.rotters) this.move(r, dt, targets, events);
+    for (const id of this.gone) this.rotters.delete(id);
+    this.gone.clear();
     this.pile(dt);
     this.separate();
     for (let i = 0; i < FENCE_SECTIONS; i++)
@@ -251,7 +356,7 @@ export class Horde {
         events.push({ kind: 'fenceDown', section: i });
         this.breach(i);
       }
-    for (const [, r] of this.rotters) r.y = this.height(r.x, r.z) + r.lift;
+    for (const [, r] of this.rotters) if (r.state !== 'fly') r.y = this.height(r.x, r.z) + r.lift;
     return events;
   }
 
@@ -259,6 +364,9 @@ export class Horde {
   private pile(dt: number): void {
     const at = new Map<number, Rotter[]>();
     for (const [, r] of this.rotters) {
+      // Climbers go over by themselves, crows fly.
+      const def = ROTTERS[r.kind];
+      if (def.leap || def.fly) continue;
       // At the section: clawing at it, up on the pile, or in the crush just behind.
       const near = math.sqrt(r.x * r.x + r.z * r.z) - FENCE_R < AT_FENCE + 8;
       const on = r.state === 'fence' && this.fence[r.section] > 0 && (r.attacking || r.lift > 0 || near);
@@ -271,8 +379,15 @@ export class Horde {
       else at.set(r.section, [r]);
     }
     for (const [i, list] of at) {
-      // First come, first at the wire.
+      // First come, first at the wire; a Brute or the boar shoulders its way to the front.
       byId(list);
+      const front = list.filter((r) => ROTTERS[r.kind].ram === true);
+      if (front.size() > 0) {
+        const rest = list.filter((r) => ROTTERS[r.kind].ram !== true);
+        let k = 0;
+        for (const r of front) list[k++] = r;
+        for (const r of rest) list[k++] = r;
+      }
       const sec = fenceSection(i);
       list.forEach((r, k) => {
         if (k < PILE_GROUND) {
@@ -361,6 +476,12 @@ export class Horde {
     if (!perched && (d > def.reach || math.abs(t.y - r.y) > 8)) return;
     r.attacking = true;
     r.yaw = math.atan2(t.z - r.z, t.x - r.x);
+    if (def.pops) {
+      // It doesn't bite: it bursts.
+      if (!this.gone.has(r.id)) events.push({ kind: 'pop', by: r.id, x: r.x, y: r.y + 2.5, z: r.z });
+      this.gone.add(r.id);
+      return;
+    }
     if (r.cool > 0) return;
     r.cool = def.biteEvery;
     events.push({ kind: 'bite', target: t.id, damage: def.bite, by: r.id });
@@ -374,14 +495,128 @@ export class Horde {
   }
 
   private move(r: Rotter, dt: number, targets: Target[], events: HordeEvent[]): void {
+    r.flinch = math.max(0, r.flinch - dt);
+    r.act -= dt;
+    if (r.stagger > 0) {
+      r.stagger -= dt;
+      r.cool -= dt;
+      r.attacking = false;
+      return;
+    }
+    if (r.state === 'fly') return this.fly(r, dt, targets, events);
     const pace = r.speed;
     if (r.rush > 0) {
       r.rush -= dt;
       r.speed = pace * RUSH;
     }
+    if (r.charge > 0) {
+      r.charge -= dt;
+      r.speed = pace * CHARGE_SPEED;
+    }
     this.moveAt(r, dt, targets, events);
     r.speed = pace;
+    this.trick(r, targets, events);
   }
+
+  /** A special's own move, once it has walked: the Honker's scream, the Spitter's spit, the boar's charge. */
+  private trick(r: Rotter, targets: Target[], events: HordeEvent[]): void {
+    const def = ROTTERS[r.kind];
+    if (r.act > 0 || !(def.honks || def.spits || def.boss)) return;
+    const [t, td] = this.nearest(r, targets);
+    if (!t) return;
+    if (def.honks && td < HONK_SEE && r.state !== 'return') {
+      r.act = HONK_EVERY;
+      // It stands and screams.
+      r.stagger = 1.1;
+      r.yaw = math.atan2(t.z - r.z, t.x - r.x);
+      events.push({ kind: 'honk', by: r.id, target: t.id, x: r.x, y: r.y, z: r.z });
+      const outside = math.sqrt(t.x * t.x + t.z * t.z) > FENCE_R + 2;
+      for (const [, o] of this.rotters) {
+        if (o === r || o.state === 'fly' || flatDistance(o.x, o.z, r.x, r.z) > HONK_REACH) continue;
+        o.rush = RUSH_SECONDS;
+        if (outside && (o.state === 'climb' || o.state === 'return')) {
+          o.state = 'chase';
+          o.target = t.id;
+        }
+      }
+    } else if (def.spits && td < SPIT_RANGE && r.state === 'climb' && math.sqrt(r.x * r.x + r.z * r.z) <= KILL_ZONE_R + 14) {
+      r.act = SPIT_EVERY;
+      r.yaw = math.atan2(t.z - r.z, t.x - r.x);
+      events.push({ kind: 'spit', by: r.id, target: t.id, x: r.x, y: r.y + 3, z: r.z, tx: t.x, ty: t.y, tz: t.z });
+    } else if (def.boss && td < CHARGE_REACH && td > 10 && r.state !== 'climb' && r.state !== 'return') {
+      r.act = CHARGE_EVERY;
+      r.charge = CHARGE_SECONDS;
+      events.push({ kind: 'charge', by: r.id });
+    }
+  }
+
+  /** Is `t` up where only a crow can get at them: in the air, or up on a perch? */
+  private highUp(t: Target): boolean {
+    const ground = this.height(t.x, t.z);
+    if (t.y - ground > AIRBORNE) return true;
+    for (const p of this.perches) if (flatDistance(t.x, t.z, p.x, p.z) < p.r && t.y - ground > 3) return true;
+    return false;
+  }
+
+  /** Fly at (x, y, z), at most `speed * dt`. Returns the distance left. */
+  private fly3(r: Rotter, x: number, y: number, z: number, dt: number): number {
+    const dx = x - r.x;
+    const dy = y - r.y;
+    const dz = z - r.z;
+    const d = math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d < 1e-3) return 0;
+    const go = math.min(d, r.speed * dt);
+    r.x += (dx / d) * go;
+    r.y += (dy / d) * go;
+    r.z += (dz / d) * go;
+    if (dx * dx + dz * dz > 0.01) r.yaw = math.atan2(dz, dx);
+    // Never into the ground.
+    r.y = math.max(r.y, this.height(r.x, r.z) + 3);
+    return d - go;
+  }
+
+  /** A crow (5.05): up the slope, then round the hilltop until someone takes to the air. */
+  private fly(r: Rotter, dt: number, targets: Target[], events: HordeEvent[]): void {
+    const def = ROTTERS[r.kind];
+    r.cool -= dt;
+    r.attacking = false;
+    r.bored += dt;
+    let mark: Target | undefined;
+    if (r.target !== 0) for (const t of targets) if (t.id === r.target) mark = t;
+    if (!mark || (!this.highUp(mark) && r.bored < CROW_BORED)) {
+      mark = undefined;
+      r.target = 0;
+      let best = math.huge;
+      for (const t of targets) {
+        const d = flatDistance(r.x, r.z, t.x, t.z);
+        if (d < best && d < 300 && (r.bored >= CROW_BORED || this.highUp(t))) {
+          best = d;
+          mark = t;
+        }
+      }
+      if (mark) r.target = mark.id;
+    }
+    if (mark && r.act <= 0) {
+      const left = this.fly3(r, mark.x, mark.y + 1.5, mark.z, dt);
+      if (left < def.reach) {
+        r.attacking = true;
+        if (r.cool <= 0) {
+          r.cool = def.biteEvery;
+          events.push({ kind: 'bite', target: mark.id, damage: def.bite, by: r.id });
+          // Peck and away, then back round for another go.
+          r.act = 2.2;
+          r.bored = 0;
+          r.circle = math.atan2(r.z, r.x);
+        }
+      }
+      return;
+    }
+    // Round the hilltop, a little higher than the tower.
+    r.circle += dt * (r.id % 2 === 0 ? 0.3 : -0.3);
+    const rad = CROW_CIRCLE + (r.id % 5) * 8;
+    this.fly3(r, math.cos(r.circle) * rad, TOP_Y + CROW_HEIGHT + (r.id % 3) * 6, math.sin(r.circle) * rad, dt);
+  }
+
 
   private moveAt(r: Rotter, dt: number, targets: Target[], events: HordeEvent[]): void {
     const def = ROTTERS[r.kind];
@@ -394,7 +629,9 @@ export class Horde {
       r.target = t.id;
     }
     if (r.state === 'climb') {
-      r.s += r.speed * dt;
+      // A Spitter holds at the treeline while it has someone to spit at.
+      const hold = def.spits === true && t !== undefined && td < SPIT_RANGE && rr <= KILL_ZONE_R + 14;
+      if (!hold) r.s += r.speed * dt;
       const len = this.trailLength(r.trail);
       const [x, z, yaw] = this.trailPoint(r.trail, math.min(r.s, len), r.lane);
       r.x = x;
@@ -418,7 +655,25 @@ export class Horde {
     } else if (r.state === 'fence') {
       const sec = fenceSection(r.section);
       const a = sec.angle + r.spot;
-      if (this.fence[r.section] > 0) {
+      if (def.leap && (this.fence[r.section] > 0 || r.leap >= 0)) {
+        // A Climber: crouch at the wire, then over the top in one bound.
+        const left = r.leap >= 0 ? 0 : this.walk(r, math.cos(a) * (FENCE_R + AT_FENCE), math.sin(a) * (FENCE_R + AT_FENCE), dt);
+        if (left < 0.8) {
+          r.leap = math.max(r.leap, 0) + dt;
+          r.yaw = a + math.pi;
+          const k = math.clamp((r.leap - LEAP_WIND) / LEAP_TIME, 0, 1);
+          const out = FENCE_R + AT_FENCE - (AT_FENCE + 6) * k;
+          r.x = math.cos(a) * out;
+          r.z = math.sin(a) * out;
+          r.lift = math.sin(k * math.pi) * LEAP_HEIGHT;
+          r.attacking = k <= 0;
+          if (k >= 1) {
+            r.leap = -1;
+            r.lift = 0;
+            r.state = 'inside';
+          }
+        }
+      } else if (this.fence[r.section] > 0) {
         // Those up on the pile stay put (pile() places them).
         const left = r.lift > 0 ? 0 : this.walk(r, math.cos(a) * (FENCE_R + AT_FENCE), math.sin(a) * (FENCE_R + AT_FENCE), dt);
         if (left < 0.8) {
@@ -487,14 +742,14 @@ export class Horde {
     const cells = new Map<number, Rotter[]>();
     const key = (i: number, j: number) => i * 4096 + j;
     for (const [, r] of this.rotters) {
-      if (r.state === 'climb' || r.lift > 0) continue;
+      if (r.state === 'climb' || r.state === 'fly' || r.lift > 0) continue;
       const k = key(math.floor(r.x / CELL), math.floor(r.z / CELL));
       const list = cells.get(k);
       if (list) list.push(r);
       else cells.set(k, [r]);
     }
     for (const [, r] of this.rotters) {
-      if (r.state === 'climb' || r.lift > 0) continue;
+      if (r.state === 'climb' || r.state === 'fly' || r.lift > 0) continue;
       const ci = math.floor(r.x / CELL);
       const cj = math.floor(r.z / CELL);
       // Shoulder to shoulder at most (playtest: crowds squashed into one clump round a player).
@@ -535,6 +790,13 @@ export interface WaveDef {
   speed: number;
   /** A crowd of about 9 at one section climbs over the fence (pile one level high). */
   overTop?: boolean;
+  /**
+   * The specials in it (5.13), out of `count`; the rest are Shamblers. Each wave brings in a new
+   * one or two, so players learn them one at a time, and the last wave has them all.
+   */
+  specials: Partial<Record<RotterKind, number>>;
+  /** The boss comes up a third of the way through (5.09). */
+  boss?: RotterKind;
 }
 
 /**
@@ -543,12 +805,45 @@ export interface WaveDef {
  * the last wave a smaller step up.
  */
 export const WAVES: WaveDef[] = [
-  { count: 14, every: 1.6, trails: 1, hp: 1, speed: 1 },
-  { count: 24, every: 1.2, trails: 2, hp: 1.05, speed: 1 },
-  { count: 34, every: 0.95, trails: 2, hp: 1.1, speed: 1.05 },
-  { count: 44, every: 0.8, trails: 3, hp: 1.15, speed: 1.08, overTop: true },
-  { count: 54, every: 0.6, trails: 4, hp: 1.2, speed: 1.12, overTop: true },
+  // Shamblers, and the first quick Runners.
+  { count: 14, every: 1.6, trails: 1, hp: 1, speed: 1, specials: { runner: 3 } },
+  // More Runners, and the first Bloaters: shoot them before they reach you.
+  { count: 24, every: 1.2, trails: 2, hp: 1.05, speed: 1, specials: { runner: 5, bloater: 2 } },
+  // Brutes that flatten the fence, Climbers that leap it, and a Honker calling them on.
+  { count: 34, every: 0.95, trails: 2, hp: 1.1, speed: 1.05, specials: { brute: 2, climber: 5, honker: 1 } },
+  // From the air and from the treeline: Crows for anyone flying, Spitters for anyone standing still.
+  { count: 44, every: 0.8, trails: 3, hp: 1.15, speed: 1.08, overTop: true, specials: { crow: 6, spitter: 4, runner: 5 } },
+  // Everything at once, and the Old Boar.
+  { count: 54, every: 0.6, trails: 4, hp: 1.2, speed: 1.12, overTop: true, specials: { runner: 6, brute: 2, climber: 4, crow: 4, bloater: 3, honker: 2, spitter: 3 }, boss: 'boar' },
 ];
+
+/**
+ * The order a wave's Rotters come in: its specials spread through the Shamblers, none in the
+ * first few (they lead with the everyday crowd), the boss a third of the way in.
+ */
+export function waveOrder(w: WaveDef, rand: () => number): RotterKind[] {
+  const out: RotterKind[] = [];
+  for (let i = 0; i < w.count; i++) out.push('shambler');
+  const lead = math.min(3, w.count);
+  for (const kind of ROTTER_KINDS) {
+    const n = w.specials[kind] ?? 0;
+    for (let k = 0; k < n; k++) {
+      // A free Shambler slot past the lead, tried a few times at random, else the first free one.
+      let at = -1;
+      for (let tries = 0; tries < 8 && at < 0; tries++) {
+        const i = lead + math.floor(rand() * (w.count - lead));
+        if (out[i] === 'shambler') at = i;
+      }
+      if (at < 0) at = out.findIndex((x, i) => i >= lead && x === 'shambler');
+      if (at >= 0) out[at] = kind;
+    }
+  }
+  if (w.boss) {
+    const at = math.floor(w.count / 3);
+    out.insert(at, w.boss);
+  }
+  return out;
+}
 /** Seconds to look round before the first wave. */
 export const SETUP_SECONDS = 30;
 /** Seconds between waves. */
@@ -572,6 +867,7 @@ export const TRICKLE_EVERY = 0.9;
 export type RunPhase = 'setup' | 'wave' | 'break' | 'inbound' | 'landed' | 'gone' | 'test';
 
 export interface SpawnOrder {
+  kind: RotterKind;
   trail: number;
   hp: number;
   speed: number;
@@ -596,11 +892,15 @@ export class HordeRun {
     private readonly rand: () => number,
   ) {}
 
-  /** The test switch: keep `n` Rotters on the hill at all times, from every trail, and no waves. */
-  test(n: number): void {
+  /** The test switch: keep `n` Rotters of `kind` on the hill at all times, from every trail, and no waves. */
+  test(n: number, kind: RotterKind = 'shambler'): void {
     this.phase = 'test';
     this.left = n;
+    this.testKind = kind;
   }
+  private testKind: RotterKind = 'shambler';
+  /** This wave's Rotters still to send, in order. */
+  private order: RotterKind[] = [];
 
   /** Advance by `dt` with `alive` Rotters on the hill. Returns who to send now. */
   step(dt: number, alive: number): SpawnOrder[] {
@@ -608,7 +908,7 @@ export class HordeRun {
     if (this.phase === 'gone') return out;
     if (this.phase === 'test') {
       // A few a frame, so a jump to 200 doesn't land in one frame.
-      for (let k = alive; k < this.left && out.size() < 8; k++) out.push({ trail: math.floor(this.rand() * this.trailCount), hp: 1, speed: 1 });
+      for (let k = alive; k < this.left && out.size() < 8; k++) out.push({ kind: this.testKind, trail: math.floor(this.rand() * this.trailCount), hp: 1, speed: 1 });
       return out;
     }
     this.timeLeft -= dt;
@@ -619,7 +919,10 @@ export class HordeRun {
       // The spawn clock only runs while there are Rotters to send, so it can't build up a backlog.
       if (this.left > 0) this.clock -= dt;
       while (this.clock <= 0 && this.left > 0) {
-        out.push({ trail: this.open[math.floor(this.rand() * this.open.size())], hp: w.hp, speed: w.speed });
+        const kind = this.order.shift() ?? 'shambler';
+        // The boss comes up the middle of the wave's trails, not tucked away.
+        const trail = this.open[math.floor(this.rand() * this.open.size())];
+        out.push({ kind, trail, hp: ROTTERS[kind].boss ? 1 : w.hp, speed: ROTTERS[kind].boss ? 1 : w.speed });
         this.left--;
         this.clock += w.every;
       }
@@ -642,7 +945,8 @@ export class HordeRun {
       this.clock -= dt;
       // At most one a tick: even after a long hitch, the trickle stays a trickle.
       if (this.clock <= 0) {
-        out.push({ trail: math.floor(this.rand() * this.trailCount), hp: last.hp, speed: last.speed });
+        // Mostly Shamblers, a Runner now and then.
+        out.push({ kind: this.rand() < 0.2 ? 'runner' : 'shambler', trail: math.floor(this.rand() * this.trailCount), hp: last.hp, speed: last.speed });
         this.clock = math.max(this.clock + TRICKLE_EVERY, 0.1);
       }
       if (this.timeLeft <= 0) {
@@ -660,7 +964,8 @@ export class HordeRun {
     this.wave = n;
     this.phase = 'wave';
     this.timeLeft = WAVE_MAX_SECONDS;
-    this.left = w.count;
+    this.order = waveOrder(w, this.rand);
+    this.left = this.order.size();
     this.clock = 0;
     // Which trails this wave uses: a different few each time.
     const all: number[] = [];

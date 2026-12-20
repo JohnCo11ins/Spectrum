@@ -1,6 +1,7 @@
 import { Players, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
-import { WAVES } from 'shared/horde';
+import { ROTTER_KINDS, ROTTERS, WAVES, type RotterKind } from 'shared/horde';
+import { EYE, MESH_LOOKS, builtBody, emptyBody, piece, placeFlyer, type Body, type Joints, type MeshLook, type Role } from './rotterlooks';
 import {
   ARM_L, ARM_L_OUT, ARM_R, ARM_R_OUT, ATTACK, BOB, CLAMBER, DEATH, HEAD_PITCH, HEAD_ROLL, JAW, LEAN, LEG_L, LEG_R, ROLL, WALK,
   blendInto, newPose, sample, type Pose,
@@ -47,8 +48,9 @@ const HIDDEN = new CFrame(0, -5000, 0);
 const STRIDE = 4.6;
 /** How fast it eases into and out of clawing or clambering (whole blends a second). */
 const BLEND_RATE = 5;
-/** Snapshot flag: on the pile at the fence. */
+/** Snapshot flags: on the pile at the fence (or leaping it), and flinching from a hit. */
 const PILED = 16;
+const HURT = 32;
 /** At most this many falling over at once; the rest just burst. */
 const MAX_DYING = 24;
 /** Seconds it lies there sinking into the ground after the fall. */
@@ -58,6 +60,7 @@ const BACK_DEPTH = 0.5;
 
 interface Dying {
   body: Body;
+  kind: RotterKind;
   pos: Vector3;
   yaw: number;
   age: number;
@@ -69,35 +72,13 @@ const CLOTHES = [Color3.fromRGB(62, 78, 108), Color3.fromRGB(96, 74, 54), Color3
 const MOSS = Color3.fromRGB(92, 120, 64);
 const DARK = Color3.fromRGB(70, 58, 52);
 const RAW = Color3.fromRGB(128, 70, 70);
-const EYE = Color3.fromRGB(182, 240, 80);
-
-/** What each part of a Rotter hangs from, for the pose. */
-type Role = 'torso' | 'head' | 'jaw' | 'armL' | 'armR' | 'legL' | 'legR';
-
-/** Joint pivots, from the feet, in studs (Rotter faces -Z). */
-interface Joints {
-  waist: Vector3;
-  neck: Vector3;
-  jaw: Vector3;
-  shoulderL: Vector3;
-  shoulderR: Vector3;
-  hipL: Vector3;
-  hipR: Vector3;
-}
-
-interface Body {
-  model: Model;
-  parts: BasePart[];
-  /** Each part's place on the body, from the feet, before the pose. */
-  rest: CFrame[];
-  role: Role[];
-  /** Kept when it is drawn as a far-off outline (body, head, glowing eyes). */
-  outline: boolean[];
-  joints: Joints;
-}
 
 interface Drawn {
   body: Body;
+  kind: RotterKind;
+  /** Flinching from a hit (5.10), and how far the flinch is blended in. */
+  hurt: boolean;
+  hurtW: number;
   from: Vector3;
   to: Vector3;
   yawFrom: number;
@@ -121,24 +102,6 @@ interface Drawn {
   look: 'full' | 'outline' | 'off';
   /** The look its parts were last placed for (a change re-places all of them). */
   hiddenLook?: 'full' | 'outline' | 'off';
-}
-
-function piece(model: Model, size: Vector3, color: Color3, material: Enum.Material = Enum.Material.SmoothPlastic, shape?: Enum.PartType): BasePart {
-  const p = new Instance('Part');
-  p.Size = size;
-  p.Color = color;
-  p.Material = material;
-  p.Anchored = true;
-  p.CanCollide = false;
-  p.CanQuery = false;
-  p.CanTouch = false;
-  p.CastShadow = false;
-  p.TopSurface = Enum.SurfaceType.Smooth;
-  p.BottomSurface = Enum.SurfaceType.Smooth;
-  if (shape) p.Shape = shape;
-  p.CFrame = HIDDEN;
-  p.Parent = model;
-  return p;
 }
 
 /**
@@ -188,13 +151,13 @@ function colours(): { skin: Color3; arm: Color3; clothes: Color3 } {
   return { skin, arm, clothes: CLOTHES[math.random(0, CLOTHES.size() - 1)] };
 }
 
-function meshBody(folder: Instance, template: Model): Body {
-  const model = new Instance('Model');
-  model.Name = 'Rotter';
+function meshBody(folder: Instance, template: Model, kind: RotterKind = 'shambler', look?: MeshLook): Body {
   const torso = template.FindFirstChild('Torso', true) as BasePart;
-  const scale = torso.Size.Y / MESH_TORSO_HEIGHT;
-  const c = colours();
-  const body: Body = { model, parts: [], rest: [], role: [], outline: [], joints: MESH_JOINTS };
+  const size = look?.scale ?? 1;
+  const scale = (torso.Size.Y / MESH_TORSO_HEIGHT) * size;
+  const c = look ? { skin: look.skin, arm: look.skin.Lerp(MOSS, 0.3), clothes: look.clothes } : colours();
+  const body = emptyBody(kind, MESH_JOINTS, STRIDE * size);
+  const model = body.model;
   for (const [name, role, centre, material, outline] of MESH_PIECES) {
     const p = (template.FindFirstChild(name, true) as BasePart).Clone();
     for (const k of p.GetChildren()) if (!k.IsA('SpecialMesh')) k.Destroy();
@@ -205,8 +168,10 @@ function meshBody(folder: Instance, template: Model): Body {
     p.CanTouch = false;
     p.CastShadow = false;
     p.Material = material;
+    if (size !== 1) p.Size = p.Size.mul(size);
+    if (name === 'Torso' && look?.wide !== undefined) p.Size = new Vector3(p.Size.X * look.wide, p.Size.Y * 1.1, p.Size.Z * look.wide);
     p.Color =
-      name === 'Eyes' ? EYE
+      name === 'Eyes' ? look?.eyes ?? EYE
       : name === 'Moss' ? MOSS
       : name === 'Gash' || name === 'Snout' ? RAW
       : name === 'Overalls' || name === 'LegL' || name === 'LegR' ? c.clothes
@@ -220,6 +185,13 @@ function meshBody(folder: Instance, template: Model): Body {
     body.rest.push(new CFrame(centre.mul(scale)).mul(CFrame.Angles(0, math.pi, 0)));
     body.role.push(role);
     body.outline.push(outline);
+  }
+  // What this kind adds: horns, boils, tusks (in the pig's own studs, before its scale).
+  for (const [sz, cf, role, color, material, shape] of look?.extra ?? []) {
+    body.parts.push(piece(model, sz.mul(scale), color, material, shape));
+    body.rest.push(new CFrame(cf.Position.mul(scale)).mul(cf.Rotation));
+    body.role.push(role);
+    body.outline.push(false);
   }
   if (scale !== 1) {
     const j = MESH_JOINTS;
@@ -238,26 +210,18 @@ function meshBody(folder: Instance, template: Model): Body {
 }
 
 /** The plain-part stand-in, for a place without the model (a rotten pig, arms out, glowing eyes). */
-function blockBody(folder: Instance): Body {
-  const model = new Instance('Model');
-  model.Name = 'Rotter';
+function blockBody(folder: Instance, kind: RotterKind = 'shambler'): Body {
   const c = colours();
-  const body: Body = {
-    model,
-    parts: [],
-    rest: [],
-    role: [],
-    outline: [],
-    joints: {
-      waist: new Vector3(0, 2, 0),
-      neck: new Vector3(0, 4.4, -0.3),
-      jaw: new Vector3(0, 4.9, -1.2),
-      shoulderL: new Vector3(-1.6, 4, 0),
-      shoulderR: new Vector3(1.6, 3.9, 0),
-      hipL: new Vector3(-0.7, 1.9, 0),
-      hipR: new Vector3(0.7, 1.9, 0),
-    },
-  };
+  const body = emptyBody(kind, {
+    waist: new Vector3(0, 2, 0),
+    neck: new Vector3(0, 4.4, -0.3),
+    jaw: new Vector3(0, 4.9, -1.2),
+    shoulderL: new Vector3(-1.6, 4, 0),
+    shoulderR: new Vector3(1.6, 3.9, 0),
+    hipL: new Vector3(-0.7, 1.9, 0),
+    hipR: new Vector3(0.7, 1.9, 0),
+  }, STRIDE);
+  const model = body.model;
   const add = (p: BasePart, at: CFrame, role: Role, outline = false) => {
     body.parts.push(p);
     body.rest.push(at);
@@ -281,9 +245,15 @@ function blockBody(folder: Instance): Body {
   return body;
 }
 
-function newBody(folder: Instance): Body {
+function newBody(folder: Instance, kind: RotterKind): Body {
+  const built = builtBody(kind);
+  if (built) {
+    built.model.Parent = folder;
+    return built;
+  }
   const t = meshTemplate();
-  return t ? meshBody(folder, t) : blockBody(folder);
+  const look = MESH_LOOKS[kind];
+  return t ? meshBody(folder, t, kind, look) : blockBody(folder, kind);
 }
 
 /** A turn about a joint. */
@@ -300,6 +270,13 @@ function poseOf(d: Drawn, out: Pose): Pose {
   sample(WALK, d.phase, out);
   if (d.attackW > 0.01) blendInto(out, sample(ATTACK, d.clock / ATTACK.seconds, clipPose), d.attackW);
   if (d.pileW > 0.01) blendInto(out, sample(CLAMBER, d.clock / CLAMBER.seconds, clipPose), d.pileW);
+  // A hit (5.10): rocked back, head snapped up, arms thrown wide.
+  if (d.hurtW > 0.01) {
+    out[LEAN] -= 0.45 * d.hurtW;
+    out[HEAD_PITCH] -= 0.5 * d.hurtW;
+    out[ARM_L_OUT] += 0.5 * d.hurtW;
+    out[ARM_R_OUT] += 0.5 * d.hurtW;
+  }
   return out;
 }
 
@@ -334,36 +311,55 @@ interface Bit {
   spin: Vector3;
   age: number;
   life: number;
+  /** A feather or a wisp of straw: floats down instead of dropping. */
+  drift?: boolean;
 }
 
 const bits: Bit[] = [];
 
-/** A Rotter goes down in a puff of green spores and clods of compost. */
-function burst(folder: Instance, at: Vector3): void {
-  for (let i = 0; i < 9; i++) {
-    const spore = i < 4;
+/** What each kind leaves as it goes (5.11): its bits, the spores' colour, how many and how big. */
+const BURSTS: Record<RotterKind, { bits: [Color3, Enum.Material][]; spore: Color3; n: number; size: number }> = {
+  shambler: { bits: [[Color3.fromRGB(86, 64, 44), Enum.Material.Ground], [Color3.fromRGB(96, 116, 60), Enum.Material.Ground]], spore: Color3.fromRGB(150, 210, 70), n: 9, size: 1 },
+  runner: { bits: [[Color3.fromRGB(214, 206, 186), Enum.Material.Fabric], [Color3.fromRGB(170, 40, 34), Enum.Material.Fabric]], spore: Color3.fromRGB(150, 210, 70), n: 8, size: 0.6 },
+  brute: { bits: [[Color3.fromRGB(206, 198, 186), Enum.Material.Ground], [Color3.fromRGB(40, 34, 32), Enum.Material.Ground], [Color3.fromRGB(86, 64, 44), Enum.Material.Ground]], spore: Color3.fromRGB(150, 210, 70), n: 16, size: 1.5 },
+  climber: { bits: [[Color3.fromRGB(214, 182, 96), Enum.Material.Grass], [Color3.fromRGB(150, 62, 50), Enum.Material.Fabric]], spore: Color3.fromRGB(230, 200, 120), n: 12, size: 0.8 },
+  crow: { bits: [[Color3.fromRGB(34, 32, 38), Enum.Material.Fabric]], spore: Color3.fromRGB(60, 56, 64), n: 8, size: 0.5 },
+  bloater: { bits: [[Color3.fromRGB(146, 164, 104), Enum.Material.Ground], [Color3.fromRGB(170, 240, 70), Enum.Material.Neon]], spore: Color3.fromRGB(170, 230, 70), n: 14, size: 1.3 },
+  honker: { bits: [[Color3.fromRGB(214, 210, 196), Enum.Material.Fabric], [Color3.fromRGB(226, 128, 40), Enum.Material.Fabric]], spore: Color3.fromRGB(150, 210, 70), n: 10, size: 0.7 },
+  spitter: { bits: [[Color3.fromRGB(140, 94, 62), Enum.Material.Fabric], [Color3.fromRGB(150, 230, 60), Enum.Material.Neon]], spore: Color3.fromRGB(150, 230, 60), n: 10, size: 0.7 },
+  boar: { bits: [[Color3.fromRGB(92, 70, 56), Enum.Material.Ground], [Color3.fromRGB(40, 30, 26), Enum.Material.Ground], [Color3.fromRGB(236, 228, 200), Enum.Material.SmoothPlastic]], spore: Color3.fromRGB(150, 210, 70), n: 28, size: 2.2 },
+};
+
+/** A Rotter goes down in a puff of spores and bits of whatever it was: compost, feathers, straw (5.11). */
+function burst(folder: Instance, at: Vector3, kind: RotterKind = 'shambler'): void {
+  const look = BURSTS[kind];
+  for (let i = 0; i < look.n; i++) {
+    const spore = i < math.ceil(look.n * 0.4);
+    const [color, material] = look.bits[i % look.bits.size()];
     const p = new Instance('Part');
     p.Anchored = true;
     p.CanCollide = false;
     p.CanQuery = false;
     p.CanTouch = false;
     p.CastShadow = false;
-    p.Material = spore ? Enum.Material.Neon : Enum.Material.Ground;
-    p.Color = spore ? Color3.fromRGB(150, 210, 70) : i % 2 === 0 ? Color3.fromRGB(86, 64, 44) : Color3.fromRGB(96, 116, 60);
+    p.Material = spore ? Enum.Material.Neon : material;
+    p.Color = spore ? look.spore : color;
     p.Shape = spore ? Enum.PartType.Ball : Enum.PartType.Block;
-    const s = spore ? math.random() * 0.8 + 0.6 : math.random() * 0.6 + 0.35;
-    p.Size = new Vector3(s, s, s);
+    const feather = material === Enum.Material.Fabric && !spore;
+    const s = (spore ? math.random() * 0.8 + 0.6 : math.random() * 0.6 + 0.35) * look.size;
+    p.Size = feather ? new Vector3(s * 0.5, s * 0.06 + 0.05, s) : new Vector3(s, s, s);
     p.Transparency = spore ? 0.35 : 0;
-    p.CFrame = new CFrame(at.add(new Vector3(math.random() - 0.5, math.random() * 2 - 1, math.random() - 0.5)));
+    p.CFrame = new CFrame(at.add(new Vector3(math.random() - 0.5, math.random() * 2 - 1, math.random() - 0.5).mul(look.size)));
     p.Parent = folder;
     const a = math.random() * math.pi * 2;
-    const out = spore ? 6 : 14;
+    const out = (spore ? 6 : 14) * math.sqrt(look.size);
     bits.push({
       part: p,
-      v: new Vector3(math.cos(a) * out * math.random(), spore ? 4 + math.random() * 4 : 12 + math.random() * 10, math.sin(a) * out * math.random()),
+      v: new Vector3(math.cos(a) * out * math.random(), spore ? 4 + math.random() * 4 : (feather ? 6 : 12) + math.random() * 10, math.sin(a) * out * math.random()),
       spin: new Vector3(math.random() * 8, math.random() * 8, math.random() * 8),
       age: 0,
-      life: spore ? 1.1 : 0.9,
+      life: spore ? 1.1 : feather ? 1.6 : 0.9,
+      drift: feather,
     });
   }
 }
@@ -378,7 +374,7 @@ function stepBits(dt: number): void {
       continue;
     }
     const spore = b.part.Material === Enum.Material.Neon;
-    b.v = b.v.add(new Vector3(0, spore ? 2 : -70, 0).mul(dt));
+    b.v = b.drift ? b.v.mul(math.exp(-dt * 3)).add(new Vector3(0, -6, 0).mul(dt)) : b.v.add(new Vector3(0, spore ? 2 : -70, 0).mul(dt));
     b.part.CFrame = b.part.CFrame.add(b.v.mul(dt)).mul(CFrame.Angles(b.spin.X * dt, b.spin.Y * dt, b.spin.Z * dt));
     if (spore) {
       b.part.Size = b.part.Size.mul(1 + dt * 1.6);
@@ -603,9 +599,15 @@ export function eachRotter(fn: (id: number, pos: Vector3, yaw: number, doing: nu
 }
 
 /** Where Rotter `id` is drawn and which way it faces, while it's on the hill. */
-export function rotterAt(id: number): [Vector3, number] | undefined {
+export function rotterAt(id: number): [Vector3, number, RotterKind] | undefined {
   const d = shown?.get(id);
-  return d ? [d.pos, d.yaw] : undefined;
+  return d ? [d.pos, d.yaw, d.kind] : undefined;
+}
+
+/** Each Rotter this client draws of a special kind (not the everyday Shamblers): for the cries (5.12). */
+export function eachSpecial(fn: (id: number, pos: Vector3, kind: RotterKind, attacking: boolean) => void): void {
+  if (!shown) return;
+  for (const [id, d] of shown) if (d.kind !== 'shambler' && d.look !== 'off') fn(id, d.pos, d.kind, d.attacking);
 }
 
 export function startRotters(): void {
@@ -614,7 +616,16 @@ export function startRotters(): void {
   folder.Parent = Workspace;
   const drawn = new Map<number, Drawn>();
   shown = drawn;
-  const pool: Body[] = [];
+  /** Bodies put by for reuse, a shelf for each kind. */
+  const pools = new Map<RotterKind, Body[]>();
+  const shelf = (kind: RotterKind) => {
+    let list = pools.get(kind);
+    if (!list) {
+      list = [];
+      pools.set(kind, list);
+    }
+    return list;
+  };
   let panel: Panel | undefined;
   let chopper: Chopper | undefined;
   let frame = 0;
@@ -628,26 +639,32 @@ export function startRotters(): void {
     if (!d) return;
     drawn.delete(id);
     for (const p of d.body.parts) p.CFrame = HIDDEN;
-    pool.push(d.body);
+    shelf(d.kind).push(d.body);
   };
 
   remote('Horde').OnClientEvent.Connect((b: unknown) => {
     if (!typeIs(b, 'buffer') || buffer.len(b) < 2) return;
     const n = buffer.readu16(b, 0);
-    if (buffer.len(b) < 2 + n * 11) return;
+    if (buffer.len(b) < 2 + n * 12) return;
     const now = os.clock();
     const stamp = now;
     for (let i = 0; i < n; i++) {
-      const o = 2 + i * 11;
+      const o = 2 + i * 12;
       const id = buffer.readu16(b, o);
       const at = new Vector3(buffer.readi16(b, o + 2) / 4, buffer.readi16(b, o + 4) / 4, buffer.readi16(b, o + 6) / 4);
       const yaw = (buffer.readu8(b, o + 8) / 256) * math.pi * 2;
       const flags = buffer.readu8(b, o + 9);
+      const kind = ROTTER_KINDS[buffer.readu8(b, o + 11)] ?? 'shambler';
       let d = drawn.get(id);
+      if (d && d.kind !== kind) {
+        // An id reused for another kind: start it afresh.
+        release(id);
+        d = undefined;
+      }
       if (!d) {
-        const body = pool.pop() ?? newBody(folder);
+        const body = shelf(kind).pop() ?? newBody(folder, kind);
         d = {
-          body, from: at, to: at, yawFrom: yaw, yawTo: yaw, t0: now, attacking: false, piled: false, attackW: 0, pileW: 0,
+          body, kind, hurt: false, hurtW: 0, from: at, to: at, yawFrom: yaw, yawTo: yaw, t0: now, attacking: false, piled: false, attackW: 0, pileW: 0,
           phase: math.random(), clock: math.random() * 2, pos: at, yaw, seen: stamp, look: 'full', doing: 0,
         };
         drawn.set(id, d);
@@ -659,7 +676,8 @@ export function startRotters(): void {
         d.t0 = now;
       }
       d.attacking = flags % 2 === 1;
-      d.piled = flags >= PILED;
+      d.hurt = flags >= HURT;
+      d.piled = flags % HURT >= PILED;
       d.doing = math.floor((flags % PILED) / 2);
       d.seen = stamp;
     }
@@ -669,16 +687,17 @@ export function startRotters(): void {
     for (const id of gone) release(id);
   });
 
-  remote('HordeDie').OnClientEvent.Connect((id: unknown, at: unknown) => {
+  remote('HordeDie').OnClientEvent.Connect((id: unknown, at: unknown, _weapon: unknown, kindName: unknown) => {
+    const kind = ROTTER_KINDS.find((k) => k === kindName) ?? drawn.get(id as number)?.kind ?? 'shambler';
     if (typeIs(id, 'number')) {
       const d = drawn.get(id);
-      // A drawn one falls over before it goes; past the limit, or far off, it just goes.
-      if (d && d.look === 'full' && dying.size() < MAX_DYING) {
+      // A drawn one falls over before it goes; past the limit, or far off, it just goes (a crow just bursts).
+      if (d && d.look === 'full' && dying.size() < MAX_DYING && d.kind !== 'crow' && d.kind !== 'bloater') {
         drawn.delete(id);
-        dying.push({ body: d.body, pos: d.pos, yaw: d.yaw, age: 0, from: poseOf(d, newPose()) });
+        dying.push({ body: d.body, kind: d.kind, pos: d.pos, yaw: d.yaw, age: 0, from: poseOf(d, newPose()) });
       } else release(id);
     }
-    if (typeIs(at, 'Vector3')) burst(folder, at);
+    if (typeIs(at, 'Vector3')) burst(folder, at, kind);
   });
 
   const parts: BasePart[] = [];
@@ -695,7 +714,8 @@ export function startRotters(): void {
     if (frame % 30 === 0) {
       const cap = drawCap();
       const all: [number, Drawn][] = [];
-      for (const [, d] of drawn) all.push([d.pos.sub(cam).Magnitude, d]);
+      // The boss is always drawn.
+      for (const [, d] of drawn) all.push([ROTTERS[d.kind].boss ? 0 : d.pos.sub(cam).Magnitude, d]);
       if (all.size() > cap) {
         all.sort((a, b) => a[0] < b[0]);
         for (let i = 0; i < all.size(); i++) if (i >= cap) all[i][1].look = 'off';
@@ -708,7 +728,8 @@ export function startRotters(): void {
       d.pos = d.from.Lerp(d.to, t);
       d.yaw = lerpAngle(d.yawFrom, d.yawTo, math.min(t, 1));
       const moved = new Vector2(d.pos.X - was.X, d.pos.Z - was.Z).Magnitude;
-      d.phase = (d.phase + moved / STRIDE) % 1;
+      d.phase = (d.phase + moved / d.body.stride) % 1;
+      d.hurtW = math.clamp(d.hurtW + (d.hurt ? dt * 12 : -dt * 5), 0, 1);
       d.clock += dt;
       d.attackW = math.clamp(d.attackW + (d.attacking ? dt : -dt) * BLEND_RATE, 0, 1);
       d.pileW = math.clamp(d.pileW + (d.piled ? dt : -dt) * BLEND_RATE, 0, 1);
@@ -730,7 +751,8 @@ export function startRotters(): void {
       // Far ones are posed every third frame.
       if (!changed && away > FAR && (frame + id) % 3 !== 0) continue;
       d.hiddenLook = want;
-      placeBody(d.body, d.pos, d.yaw, poseOf(d, walkPose), scratch);
+      if (d.kind === 'crow') placeFlyer(d.body, d.pos, d.yaw, d.clock, d.attacking || d.pos.Y < d.to.Y - 0.5, scratch);
+      else placeBody(d.body, d.pos, d.yaw, poseOf(d, walkPose), scratch);
       d.body.parts.forEach((p, i) => {
         if (want === 'outline' && !d.body.outline[i]) {
           // Limbs park out of sight when it turns to an outline, and stay there.
@@ -753,7 +775,7 @@ export function startRotters(): void {
           parts.push(p);
           frames_.push(HIDDEN);
         }
-        pool.push(f.body);
+        shelf(f.kind).push(f.body);
         dying.remove(i);
         continue;
       }

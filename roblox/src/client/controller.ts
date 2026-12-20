@@ -9,6 +9,7 @@ import {
 import { CARRIER_SPEED, CARRYING_ATTR } from 'shared/flag';
 import { ABILITIES, ABILITY_UNTIL, CARRY_SHARE, DOOR_WALK, MUD_WALK, RUSH_SPEED, dashEnd, dashVelocity } from 'shared/abilities';
 import { inRushMud } from 'shared/patches';
+import { GAS_SLOW } from 'shared/horde';
 import { actionDown, inputGate, onAction, takenElsewhere } from './binds';
 import { playerSettings } from './settings';
 import { impulses } from './camshake';
@@ -664,8 +665,11 @@ class Controller {
     }
     const held = this.animal === 'Cow' ? this.character?.GetAttribute(ABILITY_UNTIL) : undefined;
     const door = typeIs(held, 'number') && Workspace.GetServerTimeNow() < held ? DOOR_WALK : 1;
+    // In a Bloater's cloud on Chopper Hill (zombie plan 5.06): slowed until it clears.
+    const gassed = player.GetAttribute('Gassed');
+    const gas = typeIs(gassed, 'number') && Workspace.GetServerTimeNow() < gassed ? GAS_SLOW : 1;
     if (!this.free)
-      hum.WalkSpeed = this.def.walkSpeed * carrying * runScale(this.runT) * (this.crouching ? CROUCH_SPEED : 1) * (hum.FloorMaterial === Enum.Material.Mud || this.inMud ? MUD_WALK : 1) * door;
+      hum.WalkSpeed = this.def.walkSpeed * carrying * runScale(this.runT) * (this.crouching ? CROUCH_SPEED : 1) * (hum.FloorMaterial === Enum.Material.Mud || this.inMud ? MUD_WALK : 1) * door * gas;
     // Crouching brings the camera down with the body.
     this.low += ((this.crouching ? 1 : 0) - this.low) * math.min(1, dt * 12);
     const offset = hum.CameraOffset;

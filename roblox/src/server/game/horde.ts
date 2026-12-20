@@ -1,5 +1,8 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
-import { Horde, HordeRun, ROTTERS, WAVES, FENCE_HP, MAX_ALIVE, PILE_LEVELS, type Target } from 'shared/horde';
+import {
+  Horde, HordeRun, ROTTERS, ROTTER_KINDS, WAVES, FENCE_HP, MAX_ALIVE, PILE_LEVELS, GAS_DAMAGE, GAS_RADIUS, GAS_SECONDS, SPIT_DAMAGE, SPIT_HIT, SPIT_SPEED,
+  type Target,
+} from 'shared/horde';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
 import { FENCE_R, FENCE_SECTIONS, PAD_R, TOP_Y, fenceSection } from 'shared/mountain';
 import { remote } from 'shared/net';
@@ -24,12 +27,13 @@ import { FLARE_GAP, FlareBag } from 'shared/nightwatch';
  * the phase ends), fenceUp (sections standing), chopperLand (server time it touches down),
  * chopperLift (server time it lifts off).
  *
- * Studio: the Workspace attribute HordeTest = N keeps N Rotters on the hill with no waves (the
+ * Studio: the Workspace attribute HordeKind (a kind's name, such as "brute") makes the test switch's
+ * Rotters all that kind. The Workspace attribute HordeTest = N keeps N Rotters on the hill with no waves (the
  * frame-rate test), and prints how many there are and what they cost the server every 5 seconds.
  */
 const SNAPSHOT_HZ = 10;
-/** Bytes per Rotter in a snapshot: id, x, y, z, yaw, flags, health. */
-const BYTES = 11;
+/** Bytes per Rotter in a snapshot: id, x, y, z, yaw, flags, health, kind. */
+const BYTES = 12;
 /** The test switch's ceiling. */
 const TEST_MAX = 400;
 
@@ -109,6 +113,8 @@ export class HordeMode implements HordeTargets {
   private lastLives = -1;
   private readonly snap = remote('Horde');
   private readonly die = remote('HordeDie');
+  /** The specials' moves for every client to show (plan phase 5): honk, spit, pop, charge. */
+  private readonly act = remote('HordeAct');
 
   /** Flares left this wave (plan 4.06), and the folder they burn in. */
   private readonly flares = new FlareBag();
@@ -166,7 +172,8 @@ export class HordeMode implements HordeTargets {
     const test = RunService.IsStudio() ? Workspace.GetAttribute('HordeTest') : undefined;
     this.testing = typeIs(test, 'number') && test > 0 ? math.min(math.floor(test), TEST_MAX) : 0;
     if (this.testing > 0) {
-      this.run.test(this.testing);
+      const kind = Workspace.GetAttribute('HordeKind');
+      this.run.test(this.testing, ROTTER_KINDS.find((k) => k === kind) ?? 'shambler');
       print(`[horde] test switch: keeping ${this.testing} Rotters on the hill, no waves`);
     }
     this.state.SetAttribute('hordeWaves', WAVES.size());
@@ -190,7 +197,9 @@ export class HordeMode implements HordeTargets {
     for (const f of fighters()) f.SetAttribute('Rescued', undefined);
     this.flares.refill();
     for (const p of Players.GetPlayers()) p.SetAttribute('Flares', undefined);
-    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks'])
+    this.bossId = 0;
+    for (const f of fighters()) f.SetAttribute('Gassed', undefined);
+    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks', 'bossHp', 'bossName'])
       this.state.SetAttribute(k, undefined);
     // Empty snapshot: clients drop every Rotter they are drawing.
     this.snap.FireAllClients(buffer.create(2));
@@ -419,7 +428,13 @@ export class HordeMode implements HordeTargets {
       const orders = run.step(dt, h.size());
       // The last waves' crowds climb over at about 9 to a section (and on through the rescue).
       h.pileLevels = run.wave > 0 && WAVES[math.min(run.wave, WAVES.size()) - 1].overTop ? 1 : PILE_LEVELS;
-      for (const o of orders) h.spawn(o.trail, 'shambler', o.hp, o.speed, this.testing > 0 ? TEST_MAX : MAX_ALIVE);
+      for (const o of orders) {
+        const r = h.spawn(o.trail, o.kind, o.hp, o.speed, this.testing > 0 || ROTTERS[o.kind].boss ? TEST_MAX : MAX_ALIVE);
+        if (r && ROTTERS[o.kind].boss) {
+          this.bossId = r.id;
+          this.hooks.say(`${ROTTERS[o.kind].name} is coming up the hill! Everyone on it!`);
+        }
+      }
       const targets: Target[] = [];
       const byId = new Map<number, Fighter>();
       for (const f of fighters()) {
@@ -438,7 +453,11 @@ export class HordeMode implements HordeTargets {
           inCombat(f);
           // For the respawn card's "why" (UX audit K14).
           if (hum.Health <= 0) f.SetAttribute('FellHow', 'rotters');
-        } else if (e.kind === 'fenceDown') this.hooks.say(h.standing() > 0 ? `The fence is down on one side! ${h.standing()} of ${FENCE_SECTIONS} sections left.` : 'The whole fence is down!');
+        } else if (e.kind === 'pop') this.gas(new Vector3(e.x, e.y, e.z), byId, e.by);
+        else if (e.kind === 'honk') this.act.FireAllClients('honk', e.by, new Vector3(e.x, e.y + 3, e.z));
+        else if (e.kind === 'charge') this.act.FireAllClients('charge', e.by);
+        else if (e.kind === 'spit') this.spit(e.by, new Vector3(e.x, e.y, e.z), new Vector3(e.tx, e.ty + 2.5, e.tz), e.target, byId);
+        else if (e.kind === 'fenceDown') this.hooks.say(h.standing() > 0 ? `The fence is down on one side! ${h.standing()} of ${FENCE_SECTIONS} sections left.` : 'The whole fence is down!');
       }
       this.showFence();
       if (run.phase === 'gone') {
@@ -520,6 +539,11 @@ export class HordeMode implements HordeTargets {
     this.state.SetAttribute('lives', lives);
     this.state.SetAttribute('hordeLeft', h.size() + (run.phase === 'wave' ? run.left : 0));
     this.state.SetAttribute('fenceUp', h.standing());
+    // The boss's health bar (5.09): its share left while it's on the hill.
+    const boss = this.bossId !== 0 ? h.rotters.get(this.bossId) : undefined;
+    if (!boss) this.bossId = 0;
+    this.state.SetAttribute('bossHp', boss ? math.floor((boss.hp / boss.maxHp) * 1000) / 1000 : undefined);
+    this.state.SetAttribute('bossName', boss ? ROTTERS[boss.kind].name : undefined);
     // Each section's look, 0 (down) to 3 (whole), for the minimap.
     if (this.fenceDirty) {
       this.fenceDirty = false;
@@ -535,7 +559,7 @@ export class HordeMode implements HordeTargets {
     const b = buffer.create(2 + n * BYTES);
     buffer.writeu16(b, 0, n);
     let o = 2;
-    const STATES = { climb: 0, fence: 1, inside: 2, chase: 3, return: 4 };
+    const STATES = { climb: 0, fence: 1, inside: 2, chase: 3, return: 4, fly: 5 };
     for (const [, r] of h.rotters) {
       buffer.writeu16(b, o, r.id);
       buffer.writei16(b, o + 2, math.clamp(math.floor(r.x * 4 + 0.5), -32768, 32767));
@@ -543,9 +567,10 @@ export class HordeMode implements HordeTargets {
       buffer.writei16(b, o + 6, math.clamp(math.floor(r.z * 4 + 0.5), -32768, 32767));
       const turn = math.pi * 2;
       buffer.writeu8(b, o + 8, math.floor((((r.yaw % turn) + turn) % turn) / turn * 256) % 256);
-      // +16: on the pile at the fence (the client plays the clamber).
-      buffer.writeu8(b, o + 9, (r.attacking ? 1 : 0) + STATES[r.state] * 2 + (r.lift > 0 ? 16 : 0));
+      // +16: on the pile at the fence, or leaping it (the client plays the clamber); +32 flinching from a hit.
+      buffer.writeu8(b, o + 9, (r.attacking ? 1 : 0) + STATES[r.state] * 2 + (r.lift > 0 ? 16 : 0) + (r.flinch > 0 || r.stagger > 0 ? 32 : 0));
       buffer.writeu8(b, o + 10, math.clamp(math.floor((r.hp / r.maxHp) * 255), 0, 255));
+      buffer.writeu8(b, o + 11, math.max(0, ROTTER_KINDS.indexOf(r.kind)));
       o += BYTES;
     }
     this.snap.FireAllClients(b);
@@ -597,15 +622,60 @@ export class HordeMode implements HordeTargets {
     if (!h || !r || amount <= 0) return false;
     const dealt = math.min(amount, r.hp);
     const pos = new Vector3(r.x, r.y + 2.5, r.z);
+    const kind = r.kind;
     const ko = h.damage(id, amount);
     mark(ko, dealt);
     this.hooks.tally(by, def.id, dealt, ko);
     if (ko) this.kills++;
     if (ko) {
-      this.die.FireAllClients(id, pos, def.id);
+      this.die.FireAllClients(id, pos, def.id, kind);
       this.hooks.killed(by);
+      // Shot, a Bloater still bursts: better far off than at your feet.
+      if (ROTTERS[kind].pops) this.gas(pos, undefined, id);
     }
     return true;
+  }
+
+  /** The boss on the hill, if any (for its health bar). */
+  private bossId = 0;
+
+  /**
+   * A Bloater's cloud at `at` (5.06): everyone in it is blinded and slowed for a few seconds (the
+   * client draws both, from the "Gassed" attribute: the server time it clears) and takes a little.
+   */
+  private gas(at: Vector3, byId: Map<number, Fighter> | undefined, id: number): void {
+    // Burst on its own: the clients still see it go.
+    if (byId) this.die.FireAllClients(id, at, '', 'bloater');
+    this.act.FireAllClients('pop', id, at);
+    const clears = Workspace.GetServerTimeNow() + GAS_SECONDS;
+    for (const f of fighters()) {
+      const root = f.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      const hum = f.Character?.FindFirstChildOfClass('Humanoid');
+      if (!root || !hum || hum.Health <= 0 || root.Position.sub(at).Magnitude > GAS_RADIUS) continue;
+      f.SetAttribute('Gassed', clears);
+      hum.Health = math.max(0, hum.Health - GAS_DAMAGE);
+      inCombat(f);
+      if (hum.Health <= 0) f.SetAttribute('FellHow', 'rotters');
+    }
+  }
+
+  /**
+   * A Spitter's glob (5.08): it flies at where you stood; if you're still near there when it lands,
+   * it hurts. Every client draws it from the HordeAct remote.
+   */
+  private spit(id: number, from: Vector3, to: Vector3, target: number, byId: Map<number, Fighter>): void {
+    const flight = to.sub(from).Magnitude / SPIT_SPEED;
+    this.act.FireAllClients('spit', id, from, to, flight);
+    task.delay(flight, () => {
+      if (!this.horde) return;
+      const f = byId.get(target);
+      const root = f?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      const hum = f?.Character?.FindFirstChildOfClass('Humanoid');
+      if (!f || !root || !hum || hum.Health <= 0 || root.Position.sub(to).Magnitude > SPIT_HIT) return;
+      hum.Health = math.max(0, hum.Health - SPIT_DAMAGE);
+      inCombat(f);
+      if (hum.Health <= 0) f.SetAttribute('FellHow', 'rotters');
+    });
   }
 
   /** A blast at `at`: every Rotter in reach takes its share. Returns whether any did. */

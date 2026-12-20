@@ -283,6 +283,18 @@ export const CUES = C({
   // A floodlight shorting out as the fence near it falls.
   floodFlicker: { ids: [9113414621], vol: 0.7, pitch: [0.7, 0.85], range: 320, slice: [0, 1.5, 0.9] },
   floodPop: { ids: [9114619221, 9114619050], vol: 0.6, pitch: [0.65, 0.75], range: 320, slice: [0, 0.4, 0.5] },
+  // Each special's own cry (zombie plan 5.12), so you hear it through the crowd, and their moves.
+  runnerCry: { ids: [9112824481, 9112824496], vol: 0.6, pitch: [0.7, 0.8], range: 220, slice: [1, 30, 0.4], voices: 3, gap: 0.6 },
+  bruteCry: { ids: [9113628951, 9113626094, 9113626093], vol: 0.9, pitch: [0.5, 0.58], range: 360, slice: [0, 0, 1.8], voices: 2, gap: 1.5 },
+  climberCry: { ids: [9120839010, 9120839174], vol: 0.6, pitch: [0.75, 0.9], range: 200, voices: 2, gap: 1, with: ['leafRustle'] },
+  crowCry: { ids: [9126164777, 9126164779], vol: 0.7, pitch: [0.62, 0.72], range: 300, voices: 3, gap: 0.5 },
+  bloaterCry: { ids: [9120572784, 9120572970, 9120572959], vol: 0.45, pitch: [0.35, 0.45], range: 200, voices: 2, gap: 1 },
+  honk: { ids: [9126164777, 9126164779], vol: 1.3, pitch: [0.5, 0.56], range: 420, voices: 2, gap: 0.4 },
+  spitterCry: { ids: [9112824481, 9112824496], vol: 0.55, pitch: [0.62, 0.7], range: 240, bus: 'sfx', slice: [0, 30, 0.8], voices: 2, gap: 1 },
+  boarCry: { ids: [9117369876, 9117370072, 9117370040], vol: 1.3, pitch: [0.3, 0.36], range: 700, voices: 2, gap: 1.5 },
+  spitLaunch: { ids: [9120572784, 9120572970, 9120572959], vol: 0.6, pitch: [1.3, 1.5], range: 260, voices: 3, gap: 0.2 },
+  spitSplat: { ids: [9120572784, 9120572970, 9120572959], vol: 0.8, pitch: [0.7, 0.8], range: 200, voices: 4 },
+  gasPop: { ids: [9119236749, 9119236757], vol: 0.8, pitch: [0.5, 0.6], range: 360, voices: 3, with: ['bloaterCry'] },
   // The rescue pilot's radio: a crackle either side of each line.
   radioStatic: { ids: [9113414621], vol: 0.22, pitch: [1.7, 1.95], bus: 'voice', slice: [0, 1.5, 0.28], gap: 0.1 },
 });
@@ -684,6 +696,10 @@ export const CAPTIONS: Partial<Record<string, string>> = {
   rotterGroanFar: 'Rotters moaning down the hill',
   floodFlicker: 'Floodlight failing',
   wingsFar: 'Birds scattering from the trees',
+  honk: 'Honker calling the horde',
+  boarCry: 'The Old Boar roaring',
+  gasPop: 'Bloater burst',
+  spitLaunch: 'Spitter spitting',
 };
 /** Set by ui/captions.ts: shown for each captioned cue, with where it came from if placed. */
 export const captionHook: { fn?: (text: string, at?: Vector3) => void } = {};

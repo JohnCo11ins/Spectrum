@@ -13,6 +13,7 @@ import { C, BODY, corner, isPhone, make, stroke } from '../ui/style';
 import { burstFromTrees } from '../worldfx';
 import { modeId, num, state } from './kit';
 import { AT_FENCE, CLIMBING, eachRotter, rotterAt } from './rotters';
+import { EYES_AT } from './rotterlooks';
 
 /**
  * Last Chopper Out by night (plan phase 4): what makes the dark woods feel alive and lets a new
@@ -137,8 +138,9 @@ function eyes(): (dt: number, cam: Vector3, on: boolean) => void {
       // Lighting up slowly, going out quickly.
       s.alpha = at ? math.min(1, s.alpha + dt * 1.3) : math.max(0, s.alpha - dt * 4);
       if (at) {
-        const [pos, yaw] = at;
-        s.spot.WorldPosition = pos.add(new Vector3(0, 4.95, 0)).add(forward(yaw).mul(2.1));
+        const [pos, yaw, kind] = at;
+        const [up, ahead] = EYES_AT[kind];
+        s.spot.WorldPosition = pos.add(new Vector3(0, up, 0)).add(forward(yaw).mul(ahead));
       }
       if (now > s.blinkAt) {
         s.blinkUntil = now + 0.13;
