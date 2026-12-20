@@ -4,6 +4,7 @@ import { budget, fxScale } from './fxbudget';
 import { FX } from './fxstyle';
 import { scareCritters } from './propfx';
 import { currentLook, currentNight, currentPrecip } from './sky';
+import { cinemaStatus } from './showstatus';
 import { Pool, TEX, emitter, fade, grow, kit } from './weaponfx';
 import { play } from './sound';
 
@@ -995,7 +996,8 @@ export function startWorldFx(): void {
     const fair = 1 - smooth01(precip * 3);
     const bugsOut = winter ? 0 : night * (1 - smooth01((precip - 0.3) / 0.4));
     stepFireflies(dt, pos, clock, bugsOut);
-    const fliesOut = winter || scale < 0.5 ? 0 : (1 - night) * fair * (1 - smooth01((look.cover - 0.7) / 0.25) * 0.7);
+    // None on the film set: one close to its camera is a dark shape hanging in front of the heroes.
+    const fliesOut = winter || scale < 0.5 || cinemaStatus.stage ? 0 : (1 - night) * fair * (1 - smooth01((look.cover - 0.7) / 0.25) * 0.7);
     stepButterflies(dt, pos, clock, fliesOut);
     stepBirds(dt, pos, night);
   });
