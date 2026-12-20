@@ -4,6 +4,7 @@ import { DRAWER, MORE_HOME, TOUCH_HOMES, TOUCH_SAYS, drawerSize, homeSize, type 
 import { WEAPONS } from 'shared/weapons';
 import { matchState } from 'shared/net';
 import { setHeld } from '../binds';
+import { aimZoom } from '../aimarc';
 import { assistTarget } from '../camera';
 import { changeSettings, onSettings, playerSettings, touchEditor } from '../settings';
 import { setTrigger, weaponStatus } from '../weapons';
@@ -159,7 +160,9 @@ export function startTouch(): void {
   drawIcon(more, 'more', 26, C.light, C.secondary).Position = UDim2.fromScale(0.5, 0.38);
   title(more, { Text: 'MORE', AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.77), Size: UDim2.fromScale(0.84, 0.25), TextStrokeTransparency: 0.5 });
   touchSpots.set('more', more);
-  const drawer = make('Frame', { Name: 'Drawer', BackgroundColor3: C.pill, BackgroundTransparency: 0.1, BorderSizePixel: 0, AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, DRAWER.x, 0.5, 0), Visible: false, ZIndex: 6 }, canvas);
+  // On a layer of its own, over the mode's panels (Last Chopper Out's sits beside the map).
+  const drawerCanvas = screen('TouchDrawer', LAYER.picker, false, 0.8);
+  const drawer = make('Frame', { Name: 'Drawer', BackgroundColor3: C.pill, BackgroundTransparency: 0.1, BorderSizePixel: 0, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, DRAWER.x, 1, -DRAWER.up), Visible: false }, drawerCanvas);
   const shutDrawer = () => (drawer.Visible = false);
 
   // Both FIRE buttons pull the one trigger: it lets go when the last thumb does.
@@ -288,7 +291,7 @@ export function startTouch(): void {
     const aimBtn = buttons.get('aim')!;
     const aimLabel = aimBtn.FindFirstChildOfClass('TextLabel');
     if (aimLabel) aimLabel.Text = weaponStatus.current === 'PeaRailgun' ? 'SCOPE' : 'AIM';
-    aimBtn.BackgroundColor3 = scopeStatus.wanted || scopeStatus.lens > 0.5 ? C.hay : C.wood;
+    aimBtn.BackgroundColor3 = scopeStatus.wanted || scopeStatus.lens > 0.5 || aimZoom.amount > 0.5 ? C.hayDark : C.wood;
     const time = WEAPONS[weaponStatus.current].reloadSeconds;
     if (reloading) reloadFill.Size = UDim2.fromScale(math.clamp((os.clock() - reloadFrom) / time, 0, 1), 1);
   });
@@ -314,8 +317,8 @@ export function startTouch(): void {
       b.SetAttribute('Quiet', true);
       corner(b, 12);
       drawIcon(b, ICONS[spec.id], 26, C.light, spec.color).Position = new UDim2(0, 24, 0.5, 0);
-      title(b, { Text: spec.label, Position: UDim2.fromOffset(48, 5), Size: UDim2.fromOffset(cellW - 54, 20), TextScaled: false, TextSize: 18, TextXAlignment: Enum.TextXAlignment.Left, TextStrokeTransparency: 1 });
-      body(b, { Text: TOUCH_SAYS[spec.id], Position: UDim2.fromOffset(48, 25), Size: UDim2.fromOffset(cellW - 54, 18), TextScaled: false, TextSize: 15, TextWrapped: false, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left });
+      title(b, { Text: spec.label, Position: UDim2.fromOffset(48, 3), Size: UDim2.fromOffset(cellW - 54, 20), TextScaled: false, TextSize: 18, TextXAlignment: Enum.TextXAlignment.Left, TextStrokeTransparency: 1 });
+      body(b, { Text: TOUCH_SAYS[spec.id], Position: UDim2.fromOffset(48, 23), Size: UDim2.fromOffset(cellW - 54, 18), TextScaled: false, TextSize: 15, TextWrapped: false, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left });
       b.InputBegan.Connect((input) => {
         if (input.UserInputType === Enum.UserInputType.Touch) press(spec, b, input, shutDrawer);
       });

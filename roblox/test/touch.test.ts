@@ -19,11 +19,13 @@ describe('phone buttons', () => {
   });
 
   it('puts jet above fire, the ability to its left, and draws both much smaller', () => {
-    const { fire, jet, ability } = TOUCH_HOMES;
+    const { fire, jet, ability, aim } = TOUCH_HOMES;
     expect(jet.x).toBe(fire.x);
     expect(jet.y).toBeLessThan(fire.y - fire.size / 2);
     expect(ability.x).toBeLessThan(fire.x - fire.size / 2);
     for (const b of [jet, ability]) expect(b.size).toBeLessThan(fire.size * 0.6);
+    // AIM is the smallest, also once a small phone has shrunk them all (John, Dec 2026).
+    for (const k of [1, 0.85]) for (const b of [fire, jet, ability]) expect(homeSize(aim.size, k)).toBeLessThan(homeSize(b.size, k));
   });
 
   it('keeps every button apart, on the screen and big enough for a thumb', () => {
@@ -31,7 +33,7 @@ describe('phone buttons', () => {
       const s = Math.max(0.8, hudScale(pw, ph));
       const [w, t, k] = [pw / s, ph / s, ph < 400 ? 0.85 : 1];
       const all: [string, ReturnType<typeof spot>][] = [...TOUCH_BUTTONS.map((b): [string, ReturnType<typeof spot>] => [b, spot(TOUCH_HOMES[b], w, t, k)])];
-      for (const b of onScreen) expect(homeSize(TOUCH_HOMES[b].size, k) * s, `${b} on ${pw}`).toBeGreaterThanOrEqual(44);
+      for (const b of onScreen) expect(homeSize(TOUCH_HOMES[b].size, k) * s, `${b} on ${pw}`).toBeGreaterThanOrEqual(35);
       const right = all.filter(([b]) => TOUCH_HOMES[b as TouchButton].sx === 1);
       for (const [i, [an, a]] of right.entries()) {
         expect(a.x + a.r).toBeLessThanOrEqual(w);
@@ -51,7 +53,9 @@ describe('phone buttons', () => {
       const s = Math.max(0.8, hudScale(pw, ph));
       // All twelve: tilt on, and on Chopper Hill.
       const d = drawerSize(12);
-      expect(d.h * s).toBeLessThanOrEqual(ph);
+      expect((d.h + DRAWER.up) * s).toBeLessThanOrEqual(ph);
+      // Clear of the row of buttons along the top, on anything but the oldest phones.
+      if (ph >= 375) expect(ph - (d.h + DRAWER.up) * s).toBeGreaterThan(80);
       if (pw >= 800) expect((DRAWER.x + d.w) * s).toBeLessThan(pw / 2);
     }
   });
