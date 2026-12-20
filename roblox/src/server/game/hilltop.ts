@@ -121,14 +121,17 @@ function sandbags(b: Builder, seed: number): void {
       const phi = (i - (n - 1) / 2) * 0.23 + shift * 0;
       const x = math.sin(phi) * R;
       const z = R - math.cos(phi) * R;
-      // Plump, rounded bags (an oval ball each), sitting up out of the grass.
-      b.part(
+      // Plump, rounded bags, sitting up out of the grass: each is drawn as a stretched ball but stays
+      // a solid block to shots and feet (a Ball part would be a small round one, with gaps between).
+      const bag = b.part(
         new Vector3(2.7, 1.05, 1.5),
         new CFrame(x, 0.75 + row * 0.88, z).mul(CFrame.Angles(jitter * 0.4, -phi + jitter, jitter * 0.3)),
         BAGS[(i + row) % BAGS.size()],
         Enum.Material.Fabric,
-        'Ball',
       );
+      const round = new Instance('SpecialMesh');
+      round.MeshType = Enum.MeshType.Sphere;
+      round.Parent = bag;
     }
   });
 }
