@@ -602,9 +602,12 @@ export function startSky(): void {
     // Wind in gusts: the strength breathes by about a sixth and the direction wanders a little
     // round the prevailing one, so grass, clouds and rain never move like a machine.
     // On Chopper Hill the wind is stronger and comes in real gusts through the pines (zombie plan 4.07).
-    const gust = 1 + math.noise(now * 0.13, 3.7) * (hill ? 0.7 : 0.34);
+    // math.noise works in 32-bit floats, and server time is far too big for those: the wind stood still
+    // (playtest). Wrapped at 25600 s, where both noises below come round to where they began.
+    const blow = now % 25600;
+    const gust = 1 + math.noise(blow * 0.13, 3.7) * (hill ? 0.7 : 0.34);
     gustNow = gust;
-    const heading = 0.3805 + math.noise(now * 0.05, 9.1) * 0.35;
+    const heading = 0.3805 + math.noise(blow * 0.05, 9.1) * 0.35;
     const strength = look.wind * 1.077 * gust * (hill ? 1.5 : 1);
     Workspace.GlobalWind = new Vector3(math.cos(heading) * strength, 0, math.sin(heading) * strength);
 
