@@ -1,4 +1,4 @@
-import { RunService, UserInputService } from '@rbxts/services';
+import { RunService, UserInputService, Workspace } from '@rbxts/services';
 import { CUES, play, type CueName } from '../sound';
 import { C, LAYER, TYPE, body, button, make, plate, screen, title } from './style';
 import { closeButton, scrollArea } from './kit';
@@ -71,6 +71,12 @@ export function startSoundBoard(): void {
     }
     list.CanvasSize = UDim2.fromOffset(0, y);
   };
+  // The test tools open it with the Workspace attribute DevSoundBoard.
+  Workspace.GetAttributeChangedSignal('DevSoundBoard').Connect(() => {
+    if (Workspace.GetAttribute('DevSoundBoard') === true) {
+      if (!canvas) show();
+    } else hide();
+  });
   UserInputService.InputBegan.Connect((input) => {
     if (input.KeyCode !== Enum.KeyCode.Semicolon || UserInputService.GetFocusedTextBox()) return;
     if (canvas) hide();

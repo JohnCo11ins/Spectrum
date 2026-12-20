@@ -340,7 +340,7 @@ export const CUES = C({
   bloaterCry: { ids: [9125476000], vol: 0.6, pitch: [0.55, 0.65], range: 200, voices: 2, gap: 1 },
   honk: { ids: [9114821071], vol: 1.1, pitch: [0.82, 0.9], range: 420, voices: 2, gap: 0.4 },
   spitterCry: { ids: [9125476001], vol: 0.65, pitch: [0.95, 1.1], range: 240, voices: 2, gap: 1 },
-  boarCry: { ids: [9113980319], vol: 1.2, pitch: [0.75, 0.85], range: 700, voices: 2, gap: 1.5, with: ['boarGrowl'] },
+  boarCry: { ids: [9113980319], vol: 0.9, pitch: [0.75, 0.85], range: 700, voices: 2, gap: 1.5, with: ['boarGrowl'] },
   boarGrowl: { ids: [9116291909], vol: 1, pitch: [0.5, 0.6], range: 500, voices: 2 },
   spitLaunch: { ids: [9119990100], vol: 0.65, pitch: [0.9, 1.05], range: 260, voices: 3, gap: 0.2 },
   spitSplat: { ids: [9114519753, 9113519332], vol: 0.7, pitch: [0.95, 1.1], range: 200, voices: 4, slice: [0, 0, 0.7] },
