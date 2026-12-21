@@ -193,8 +193,6 @@ const IDLE_LEN: Record<Idle, number> = {
   crick: 3,
   stifle: 3.2,
 };
-/** Violet's in her own first-person view. */
-const VIEW_IDLE_LEN: Partial<Record<Idle, number>> = { nails: 3.6, eyeroll: 2.6, tap: 3.2, flip: 1.8, scan: 3.4, sigh: 2.4 };
 /** The idles that lower a person's weapon to a one-handed carry, and Violet's face while each plays. */
 const RELAXED: Partial<Record<Idle, boolean>> = {
   hip: true,
@@ -1309,12 +1307,15 @@ export class AnimalRig {
     // Idle variations, picked at random while standing still. They fade in and out, so moving
     // off in the middle of one eases out of it instead of snapping. They also make way for emotes
     // and poses, which would otherwise have an idle stacked on top (feet sinking or lifting).
-    const still = move === Move.Walk && speed < 1 && input.grounded && !input.dead && shuffle === 0 && this.wMove < 0.05;
+    // Never in first person (combat audit 1.01): the copy behind the first-person arms is always
+    // fed a standing-still body, so idles started there every few seconds mid-fight, and their
+    // arm moves (preening, a hand on the hip, a hand in a pocket) swept across the view.
+    const still = !this.viewmodel && move === Move.Walk && speed < 1 && input.grounded && !input.dead && shuffle === 0 && this.wMove < 0.05;
     if (still && !this.idle) {
       this.nextIdle -= dt;
       if (this.nextIdle <= 0) {
         this.idle = s.idles[math.random(0, s.idles.size() - 1)];
-        this.idleLen = (this.viewmodel && VIEW_IDLE_LEN[this.idle]) || IDLE_LEN[this.idle];
+        this.idleLen = IDLE_LEN[this.idle];
         this.idleT = 0;
         this.idleSide = math.random() < 0.5 ? -1 : 1;
         this.wIdle = 1; // each idle eases itself in and out; this weight only cuts one short
@@ -1330,8 +1331,7 @@ export class AnimalRig {
         this.wIdle = 0;
         this.nextIdle = 3 + math.random() * 4;
       } else {
-        if (!this.viewmodel || !this.viewIdle(this.idle, this.idleT / this.idleLen, this.wIdle, add))
-          [tipPitch, tipRoll] = this.idlePose(this.idle, this.idleT / this.idleLen, this.wIdle, add);
+        [tipPitch, tipRoll] = this.idlePose(this.idle, this.idleT / this.idleLen, this.wIdle, add);
       }
     }
 
@@ -2671,48 +2671,6 @@ export class AnimalRig {
     // Violet is quicker and crosser about it: whips the old one out, slaps the new one home hard.
     if (!this.style.calm) return { tilt: on(0, 0.12, 0.74, 0.94), reach: on(0.02, 0.15, 0.78, 0.93), belt: on(0.2, 0.34, 0.44, 0.58), knock: 1.9 * on(0.6, 0.64, 0.645, 0.76) - on(0.16, 0.2, 0.21, 0.28) };
     return { tilt: on(0, 0.16, 0.78, 0.97), reach: on(0.04, 0.2, 0.8, 0.95), belt: on(0.24, 0.42, 0.5, 0.66), knock: on(0.66, 0.7, 0.71, 0.8) - on(0.2, 0.24, 0.25, 0.32) };
-  }
-
-  /** Violet's attitude idles in her own first-person view, which keeps its first version of them (arms only). */
-  private viewIdle(idle: Idle, p: number, k: number, add: (name: BoneName, cf: CFrame) => void): boolean {
-    const side = this.idleSide;
-    if (idle === 'hip') {
-      const ease = smooth(math.min(p, 1 - p) * 5) * k;
-      add('LeftArm', rz(-0.62 * ease).mul(ry(-0.3 * ease)));
-      add('LeftForeArm', rz(1.4 * ease));
-      add('LeftHand', rz(-0.35 * ease).mul(rx(0.2 * ease)));
-      add('RightForeArm', rz(0.12 * ease));
-      add('Hips', rz(-0.07 * ease));
-      add('Spine01', rz(0.05 * ease));
-      return true;
-    } else if (idle === 'nails') {
-      const ease = smooth(math.min(p, 1 - p) * 4) * k;
-      const flick = math.sin(math.clamp((p - 0.7) / 0.12, 0, 1) * math.pi) * k;
-      add('LeftArm', rz(-0.85 * ease).mul(ry(-0.95 * ease)));
-      add('LeftForeArm', rz(-1.75 * ease).mul(ry(-0.3 * ease)));
-      add('LeftHand', rx(0.5 * ease).mul(rz(0.6 * flick)));
-      add('Spine01', ry(0.08 * ease));
-      return true;
-    } else if (idle === 'eyeroll') {
-      const ease = smooth(math.min(p, 1 - p) * 4) * k;
-      const sigh = math.sin(math.clamp((p - 0.55) / 0.35, 0, 1) * math.pi) * k;
-      add('Spine', rx(0.1 * sigh));
-      add('LeftShoulder', rz(-0.12 * sigh));
-      add('RightShoulder', rz(0.12 * sigh));
-      return true;
-    } else if (idle === 'tap') {
-      const ease = smooth(math.min(p, 1 - p) * 5) * k;
-      add('LeftArm', rz(-0.62 * ease).mul(ry(-0.3 * ease)));
-      add('LeftForeArm', rz(1.4 * ease));
-      add('LeftHand', rz(-0.35 * ease));
-      add('Hips', rz(-0.06 * ease));
-      return true;
-    } else if (idle === 'flip') {
-      const toss = math.sin(math.clamp((p - 0.15) / 0.35, 0, 1) * math.pi) * k;
-      add('Spine01', ry(0.1 * toss * side));
-      return true;
-    }
-    return false;
   }
 
   /**

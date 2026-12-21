@@ -213,6 +213,8 @@ class Tracked {
       if (lost <= 0 || h <= 0) return;
       const recent = os.clock() - this.lastHitAt < 0.5;
       this.rig.hit(recent ? this.lastHitFrom : undefined, lost >= 25);
+      // The first-person weapon jolts too (combat audit 1.13); the arms themselves don't flail.
+      this.view?.hurt(recent ? this.lastHitFrom : undefined, lost >= 25);
       this.eyes?.hit();
       this.splats.hit(lost);
     });
@@ -302,7 +304,7 @@ class Tracked {
     const weapon = this.local_ ? weaponStatus.current : this.character.GetAttribute('Weapon');
     if (this.weapon !== undefined && weapon !== this.weapon) {
       this.rig.swap();
-      this.view?.rig.swap();
+      // First person draws its own switch, timed to when the weapon can fire (combat audit 1.15).
     }
     this.weapon = weapon;
     const holding = isWeapon(weapon) ? weapon : 'EggLauncher';
@@ -415,12 +417,13 @@ class Tracked {
 
   stopReload(): void {
     this.rig.stopReload();
-    this.view?.rig.stopReload();
+    this.view?.reload(undefined);
   }
 
   reload(seconds: number): void {
     this.rig.reload(seconds);
-    this.view?.rig.reload(seconds);
+    // First person plays its own reload in view (combat audit 1.14), not the body's tilt.
+    this.view?.reload(seconds);
   }
 }
 

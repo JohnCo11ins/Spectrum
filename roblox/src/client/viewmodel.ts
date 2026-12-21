@@ -3,7 +3,7 @@ import type { AnimalId } from 'shared/animals';
 import { AnimalRig, type RigInput } from 'shared/rig';
 import { holdOf, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
-import { INSPECT_SECONDS, stopInspect, weaponStatus } from './weapons';
+import { INSPECT_SECONDS, SWAP_SECONDS, stopInspect, weaponStatus } from './weapons';
 import { HeldProp } from './held';
 import { scopeStatus } from './scopeState';
 
@@ -66,6 +66,34 @@ class Spring {
 const SETTLE = { light: 0.06, heavy: 0.28 };
 
 /**
+ * Each hero's own carriage in first person (combat audit 1.20): how big and how quick the walking
+ * bob is, how hard a landing dips the weapon, and the little weapon check they do when nothing is
+ * happening (1.21). Eggbert is quick and light, Big Moo slow and heavy, Flint barely moves.
+ */
+interface HeroFeel {
+  bob: number;
+  rate: number;
+  land: number;
+  /** The idle weapon check: a roll (radians), a turn toward the face, and how long it takes. */
+  check: { roll: number; turn: number; lift: number; seconds: number };
+}
+const HERO_FEEL: Record<AnimalId, HeroFeel> = {
+  Chicken: { bob: 1.25, rate: 1.2, land: 0.8, check: { roll: 0.32, turn: 0.18, lift: 0.04, seconds: 1.3 } },
+  Pig: { bob: 1.1, rate: 1, land: 1, check: { roll: -0.22, turn: 0.12, lift: 0.03, seconds: 1.6 } },
+  Cow: { bob: 1.3, rate: 0.82, land: 1.35, check: { roll: 0.16, turn: 0.1, lift: 0.02, seconds: 2 } },
+  Violet: { bob: 0.9, rate: 1.05, land: 0.9, check: { roll: 0.42, turn: 0.22, lift: 0.05, seconds: 1.4 } },
+  Flint: { bob: 0.65, rate: 0.95, land: 0.75, check: { roll: 0.24, turn: 0.4, lift: 0.04, seconds: 1.9 } },
+};
+
+/** Seconds off the ground before the weapon counts as in the air. */
+const AIR_GRACE = 0.12;
+/** How long a hit's jolt lasts. */
+const JOLT_SECONDS = 0.35;
+
+/** Out of a fight this long (no shot fired or taken) before the idle weapon check can play. */
+const CALM_SECONDS = 5;
+
+/**
  * How the weapon moves in view (in arm-lengths and radians, camera space): it lags behind quick
  * looks (sway), bobs while walking, lifts and shakes while jetting, tilts while sliding and
  * dips on landing.
@@ -77,6 +105,34 @@ class ViewFeel {
   private phase = 0;
   private wasGrounded = true;
   private fallSpeed = 0;
+  private readonly hero: HeroFeel;
+  private yawRate = 0;
+  private airTime = 0;
+  private inAir = false;
+  /** A hit's jolt (1.13): when, how hard and from which side. Played straight, not through the springs, so it always shows. */
+  private hitAt = -10;
+  private hitK = 0;
+  private hitSide = 0;
+  private pitchRate = 0;
+  /** Seconds since our last shot, and since we were last hit. */
+  private sinceFire = 99;
+  private sinceHurt = 99;
+  /** Weapon lowered on the run (1.16), and pulled back from a wall in front (1.19), 0..1. */
+  private lowered = 0;
+  private walled = 0;
+  /** A reload in view (1.14): when it began and how long it lasts. */
+  private reloadAt?: number;
+  private reloadLen = 1;
+  /** The weapon coming up after a switch (1.15), from when. */
+  private drawAt = -10;
+  /** The idle weapon check (1.21): when the current one began, and when the next may start. */
+  private checkAt?: number;
+  private nextCheck = 8;
+  private checkSide = 1;
+
+  constructor(animal: AnimalId) {
+    this.hero = HERO_FEEL[animal];
+  }
 
   /** Extra climb from a heavy shot, eased back down (radians, and arm-lengths back). */
   private climb = 0;
@@ -88,6 +144,8 @@ class ViewFeel {
    * roll it, then let it settle: a sniper's jolt rather than a buzz.
    */
   fire(kick: number): void {
+    this.sinceFire = 0;
+    this.checkAt = undefined;
     const heavy = math.clamp((kick - 1) / 2.5, 0, 1);
     const side = (math.random() - 0.5) * 2;
     this.move.kick(new Vector3(side * 0.12 * kick, 0.35 * kick, 1.1 * kick));
@@ -96,28 +154,72 @@ class ViewFeel {
     this.climbSettle = SETTLE.light + (SETTLE.heavy - SETTLE.light) * heavy;
   }
 
+  /**
+   * Took a hit (1.13). `side` is where it came from across the view (-1 left to 1 right, 0 for
+   * unknown): the weapon is knocked away from it and the muzzle dips. A big hit knocks harder.
+   */
+  hurt(side: number, big: boolean): void {
+    this.sinceHurt = 0;
+    this.checkAt = undefined;
+    // A sharp shove played straight onto the weapon: through the springs alone a 40-damage hit
+    // only moved it about 4 degrees, the same as firing.
+    this.hitAt = os.clock();
+    this.hitK = big ? 1 : 0.45;
+    this.hitSide = side !== 0 ? side : math.random() < 0.5 ? -1 : 1;
+    this.turn.kick(new Vector3(-0.6 * this.hitK, 0, 0));
+  }
+
+  /** A reload of `seconds` began (or was called off with undefined). */
+  reload(seconds: number | undefined): void {
+    this.reloadAt = seconds !== undefined ? os.clock() : undefined;
+    this.reloadLen = math.max(seconds ?? 1, 0.3);
+    this.checkAt = undefined;
+  }
+
+  /** A different weapon was taken out: it comes up from below the view. */
+  draw(): void {
+    this.drawAt = os.clock();
+    this.checkAt = undefined;
+  }
+
+  /** Something solid this close in front of the eye (studs), or undefined, as a share of `reach`. */
+  wall(share: number | undefined, dt: number): void {
+    this.walled += ((share !== undefined ? 1 - share : 0) - this.walled) * math.min(1, dt * 12);
+  }
+
   step(cam: CFrame, input: RigInput): CFrame {
     const dt = math.clamp(input.dt, 1 / 240, 1 / 20);
+    this.sinceFire += dt;
+    this.sinceHurt += dt;
     this.climb = math.max(0, this.climb - (this.climb / this.climbSettle) * dt);
     // Sway: the weapon trails a little behind the turn of the camera.
     let lookYaw = 0;
     let lookPitch = 0;
     if (this.lastLook) {
       const [pitch, yaw] = this.lastLook.Rotation.ToObjectSpace(cam.Rotation).ToEulerAnglesYXZ();
-      lookYaw = math.clamp(yaw / dt, -8, 8);
-      lookPitch = math.clamp(pitch / dt, -8, 8);
+      // Smoothed over a few frames: uneven frame times made the raw turn rate jump frame to frame.
+      const k = math.min(1, dt * 20);
+      this.yawRate += (math.clamp(yaw / dt, -8, 8) - this.yawRate) * k;
+      this.pitchRate += (math.clamp(pitch / dt, -8, 8) - this.pitchRate) * k;
+      lookYaw = this.yawRate;
+      lookPitch = this.pitchRate;
     }
     this.lastLook = cam;
 
+    // On the ground unless off it for a moment: the ground check can miss for a single frame
+    // mid-stride, which counted as a tiny landing on every step and popped the weapon.
+    this.airTime = input.grounded ? 0 : this.airTime + dt;
+    const grounded = this.airTime < AIR_GRACE;
     const flat = new Vector3(input.velocity.X, 0, input.velocity.Z).Magnitude;
-    const walking = input.grounded && !moveStatus.sliding ? math.clamp(flat / 16, 0, 1.4) : 0;
+    const walking = grounded && !moveStatus.sliding ? math.clamp(flat / 16, 0, 1.4) : 0;
     // About one and a half bob cycles a second at full speed: slow enough to read as walking,
     // never a buzz.
-    this.phase += dt * (3 + flat * 0.28);
+    const hero = this.hero;
+    this.phase += dt * (3 + flat * 0.28) * hero.rate;
     // Bob: a small figure-eight as the feet fall, eased (no sharp dip where the curve turns).
     const dipCurve = 0.5 - 0.5 * math.cos(this.phase * 2);
-    let target = new Vector3(math.sin(this.phase) * 0.025, -dipCurve * 0.03, 0).mul(walking);
-    let tilt = new Vector3(0, 0, math.sin(this.phase) * 0.012 * walking);
+    let target = new Vector3(math.sin(this.phase) * 0.025, -dipCurve * 0.03, 0).mul(walking * hero.bob);
+    let tilt = new Vector3(0, 0, math.sin(this.phase) * 0.012 * walking * hero.bob);
     target = target.add(new Vector3(-lookYaw * 0.012, -lookPitch * 0.012, 0));
     tilt = tilt.add(new Vector3(lookPitch * 0.01, lookYaw * 0.012, lookYaw * 0.02));
     if (moveStatus.thrusting) {
@@ -132,20 +234,91 @@ class ViewFeel {
       tilt = tilt.add(new Vector3(0, 0, 0.35));
     }
     // Landing: a dip that grows with how fast the animal came down.
-    if (!input.grounded) this.fallSpeed = math.max(0, -input.velocity.Y);
-    else if (!this.wasGrounded) {
-      const hard = math.clamp(this.fallSpeed / 60, 0.15, 1);
+    if (!input.grounded) this.fallSpeed = math.max(this.fallSpeed, -input.velocity.Y);
+    if (!grounded) this.inAir = true;
+    else if (!this.wasGrounded && this.inAir) {
+      this.inAir = false;
+      const hard = math.clamp(this.fallSpeed / 60, 0.15, 1) * hero.land;
       this.move.kick(new Vector3(0, -1.4 * hard, 0));
       this.turn.kick(new Vector3(-1.1 * hard, 0, 0));
     }
-    this.wasGrounded = input.grounded;
+    if (grounded && input.grounded) this.fallSpeed = 0;
+    this.wasGrounded = grounded;
+
+    // On the run, and not shooting lately: the muzzle dips and the weapon rolls in a touch (1.16).
+    // Any shot brings it straight back up.
+    const running = grounded && !moveStatus.sliding && flat > 14 && this.sinceFire > 1.2 && this.reloadAt === undefined;
+    this.lowered += ((running ? 1 : 0) - this.lowered) * math.min(1, dt * (running ? 4 : 18));
+    target = target.add(new Vector3(-0.05, -0.07, 0.04).mul(this.lowered));
+    tilt = tilt.add(new Vector3(-0.2, 0.12, 0.22).mul(this.lowered));
+
+    // Up against a wall: pulled back and tipped up instead of poking through it (1.19).
+    target = target.add(new Vector3(0, -0.06, 0.35).mul(this.walled));
+    tilt = tilt.add(new Vector3(0.55, 0, 0.1).mul(this.walled));
+
+    // Reloading in view (1.14): the weapon dips and rolls in toward the middle where the hands
+    // work on it, gets a firm shove home near the end, and comes back up ready.
+    if (this.reloadAt !== undefined) {
+      const p = (os.clock() - this.reloadAt) / this.reloadLen;
+      if (p >= 1) this.reloadAt = undefined;
+      else {
+        const on = (a: number, b: number) => math.clamp((p - a) / (b - a), 0, 1);
+        const sm = (x: number) => x * x * (3 - 2 * x);
+        const down = sm(on(0, 0.18)) * (1 - sm(on(0.82, 1)));
+        const shove = math.sin(on(0.62, 0.72) * math.pi);
+        target = target.add(new Vector3(-0.12 * down, -0.16 * down + 0.03 * shove, 0.05 * down - 0.05 * shove));
+        tilt = tilt.add(new Vector3(-0.35 * down - 0.12 * shove, 0.22 * down, 0.55 * down));
+      }
+    }
+
+    // Taking out a weapon (1.15) is played straight onto the result below, not through the
+    // springs, which lagged it: it sank further before rising and was up only after 0.6 s.
+    const drawn = math.clamp((os.clock() - this.drawAt) / SWAP_SECONDS, 0, 1);
+
+    // Nothing happening for a while, standing still: a short look at the weapon now and then,
+    // hands staying on it, in the hero's own manner (1.21). Any shot or hit ends it.
+    const calm = this.sinceFire > CALM_SECONDS && this.sinceHurt > CALM_SECONDS && walking < 0.05 && grounded &&
+      this.reloadAt === undefined && drawn >= 1 && weaponStatus.inspectAt === undefined && scopeStatus.raise < 0.05;
+    if (!calm) this.checkAt = undefined;
+    else if (this.checkAt === undefined) {
+      this.nextCheck -= dt;
+      if (this.nextCheck <= 0) {
+        this.checkAt = os.clock();
+        this.checkSide = math.random() < 0.5 ? -1 : 1;
+        this.nextCheck = 7 + math.random() * 5;
+      }
+    }
+    if (this.checkAt !== undefined) {
+      const c = hero.check;
+      const p = (os.clock() - this.checkAt) / c.seconds;
+      if (p >= 1) this.checkAt = undefined;
+      else {
+        const e = math.sin(p * math.pi) ** 2;
+        target = target.add(new Vector3(-0.06 * e, c.lift * e, 0));
+        tilt = tilt.add(new Vector3(0.05 * e, c.turn * e, c.roll * this.checkSide * e));
+      }
+    }
 
     // A heavy shot holds the muzzle up and the weapon back for a moment before it settles.
     target = target.add(new Vector3(0, this.climb * 0.6, this.climb * 1.5));
     tilt = tilt.add(new Vector3(this.climb * 1.0, 0, 0));
-    const at = this.move.step(target, dt);
+    let at = this.move.step(target, dt);
     const r = this.turn.step(tilt, dt);
-    return new CFrame(at).mul(CFrame.fromEulerAnglesYXZ(r.X, r.Y, r.Z));
+    let rot = new Vector3(r.X, r.Y, r.Z);
+    // The switch: up from below, eased to rest exactly when the weapon can fire.
+    if (drawn < 1) {
+      const low = (1 - drawn) ** 3;
+      at = at.add(new Vector3(0.05 * low, -0.45 * low, 0.1 * low));
+      rot = rot.add(new Vector3(-0.7 * low, 0, -0.25 * low));
+    }
+    // A hit: knocked away from the side it came from and down, snapping out fast and easing back.
+    const jt = (os.clock() - this.hitAt) / JOLT_SECONDS;
+    if (jt < 1) {
+      const e = this.hitK * math.min(1, jt * 8) * (1 - jt) ** 2;
+      at = at.add(new Vector3(-this.hitSide * 0.1 * e, -0.12 * e, 0.08 * e));
+      rot = rot.add(new Vector3(-0.22 * e, -this.hitSide * 0.1 * e, this.hitSide * 0.3 * e));
+    }
+    return new CFrame(at).mul(CFrame.fromEulerAnglesYXZ(rot.X, rot.Y, rot.Z));
   }
 }
 
@@ -185,6 +358,9 @@ export class ViewModel {
     this.held = new HeldProp(model, this.rig, Players.LocalPlayer);
     this.source = source;
     this.animal = animal;
+    this.feel = new ViewFeel(animal);
+    this.wallParams.FilterType = Enum.RaycastFilterType.Exclude;
+    this.wallParams.RespectCanCollide = true;
   }
 
   /** Adds the forearm pieces once the server has loaded them. */
@@ -233,13 +409,32 @@ export class ViewModel {
   }
 
   private view = VIEW.pistol;
-  private readonly feel = new ViewFeel();
+  private readonly feel: ViewFeel;
+  private readonly wallParams = new RaycastParams();
 
   /** A shot's kick in view (the rig's own recoil runs alongside, in `rig.fire`). */
   kick(kick: number): void {
     this.feel.fire(kick);
   }
+  /** We were hit: the weapon jolts away from where it came from (`from` is a world direction toward the attacker). */
+  hurt(from: Vector3 | undefined, big: boolean): void {
+    const cam = Workspace.CurrentCamera;
+    const side = from && cam && from.Magnitude > 1e-3 ? math.clamp(cam.CFrame.RightVector.Dot(from.Unit), -1, 1) : 0;
+    this.feel.hurt(side, big);
+  }
+  /** A reload began (`seconds` long), or was called off (undefined). */
+  reload(seconds: number | undefined): void {
+    this.feel.reload(seconds);
+  }
+  private weaponId?: WeaponId;
   setWeapon(id: WeaponId): void {
+    if (this.weaponId !== undefined && id !== this.weaponId) {
+      this.feel.draw();
+      // The new weapon's own resting spot at once: easing over from the old one's made it appear
+      // high and sink, a drop rather than a rise from below.
+      this.anchor = undefined;
+    }
+    this.weaponId = id;
     this.view = holdOf(id)?.style === 'rifle' ? VIEW.rifle : VIEW.pistol;
     this.rig.propScale = this.view.scale;
     this.held.set(id);
@@ -276,6 +471,12 @@ export class ViewModel {
     // (recoil, reload, the switch) still show. The arms reach back from it to the hidden body.
     this.anchor = this.anchor ? this.anchor.Lerp(weapon.Position, math.min(1, input.dt * 3)) : weapon.Position;
     const reach = this.rig.armReach;
+    // How near a wall is in front of the weapon (1.19), as a share of the weapon's reach.
+    const reachOut = reach * 2.6;
+    const character = Players.LocalPlayer.Character;
+    this.wallParams.FilterDescendantsInstances = character ? [character, this.model] : [this.model];
+    const wall = Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(reachOut), this.wallParams);
+    this.feel.wall(wall ? wall.Distance / reachOut : undefined, input.dt);
     const feel = this.feel.step(cam.CFrame, input);
     const sway = new CFrame().Lerp(this.rig.body.Rotation, 0.25);
     const shake = new CFrame(feel.Position.mul(reach)).mul(feel.Rotation);
