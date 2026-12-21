@@ -75,6 +75,9 @@ export function assistFade(distance: number, range: number): number {
 
 export function assistFor(def: WeaponDef): Assist {
   if (def.heal !== undefined) return { friction: 0.25, magnet: 0.6, cone: 0.12, range: def.range ?? 40 };
+  // A weapon that knocks out in one or two hits gets slowdown on a target but no pull toward it,
+  // so a controller can't snap the railgun onto heads (combat audit 4.10).
+  if (def.directDamage >= 90) return { friction: 0.45, magnet: 0, cone: 0.05, range: math.min(def.range ?? 400, 400) };
   if (def.mode === 'hitscan' || def.mode === 'beam') {
     const range = def.range ?? 300;
     // Long rails: strong friction, a light pull. Short zaps and pellets: a wider, stronger pull.

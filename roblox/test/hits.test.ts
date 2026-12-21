@@ -137,6 +137,11 @@ describe('spread by stance (combat audit 3.05, 3.18)', () => {
     expect(spreadFor(rail, true, false)).toBe(rail.spread);
     expect(spreadFor(rail, false, false)).toBeGreaterThan(rail.spread);
   });
+  it('aiming tightens guns without a scope', () => {
+    const pop = WEAPONS.CornPopper;
+    expect(spreadFor(pop, false, false, true)).toBeLessThan(spreadFor(pop, false, false));
+    expect(spreadFor(WEAPONS.PeaRailgun, false, false, true)).toBe(spreadFor(WEAPONS.PeaRailgun, false, false));
+  });
   it('jetting widens every gun that spreads at all', () => {
     for (const id of WEAPON_IDS) {
       const def = WEAPONS[id];

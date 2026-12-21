@@ -1,7 +1,8 @@
 import { Players, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
-import { WEAPONS, type DamageType, type WeaponId } from 'shared/weapons';
-import { SWAP_SECONDS, weaponStatus } from './weapons';
+import { WEAPONS, spreadFor, type DamageType, type WeaponId } from 'shared/weapons';
+import { SWAP_SECONDS, fireReadyAt, weaponStatus } from './weapons';
+import { aimZoom, scopeStatus } from './scopeState';
 import { moveStatus } from './controller';
 import { bodyHit } from './weaponfx';
 import { playerById } from 'shared/roster';
@@ -116,6 +117,11 @@ export class CombatFeedback {
   /** A ring that bursts out on a hit to the head (AAA audit 2.2). */
   private readonly burst: Frame;
   private burstT = 1;
+  /** The burst ring's colour and how far it opens: gold for a head hit, red and wider for a knockout. */
+  private burstKo = false;
+  /** The slow pistols: when the next shot was last seen not ready, for the ready pulse (combat audit 4.09). */
+  private waiting = false;
+  private readyT = 1;
 
   constructor(private readonly gui: ScreenGui) {
     // The crosshair and the numbers go in a layer covering the whole view, edge to edge: its
@@ -248,7 +254,11 @@ export class CombatFeedback {
     if (ko) this.show(KO_RED, 0.45, 1.7, 4);
     else if (crit) this.show(GOLD, 0.3, 1.5, 4);
     else this.show(low ? WARM : INK, 0.22, direct ? 1.15 : 0.85, low ? 5 : 3);
-    if (crit && !ko) this.burstT = 0;
+    // A knockout gets its own flourish: a wider red ring (combat audit 4.13).
+    if (crit || ko) {
+      this.burstT = 0;
+      this.burstKo = ko;
+    }
   }
 
   private show(color: Color3, seconds: number, scale: number, thick: number): void {
@@ -369,9 +379,12 @@ export class CombatFeedback {
     this.burstT = math.min(1, this.burstT + dt * 3.5);
     this.burst.Visible = this.burstT < 1;
     if (this.burst.Visible) {
-      const r = 18 + this.burstT * 34;
+      const r = 18 + this.burstT * (this.burstKo ? 56 : 34);
       this.burst.Size = UDim2.fromOffset(r, r);
-      (this.burst.FindFirstChildOfClass('UIStroke') as UIStroke).Transparency = this.burstT;
+      const bs = this.burst.FindFirstChildOfClass('UIStroke') as UIStroke;
+      bs.Transparency = this.burstT;
+      bs.Color = this.burstKo ? KO_RED : GOLD;
+      bs.Thickness = this.burstKo ? 3.5 : 2.5;
     }
     const def = WEAPONS[weapon];
     // Lobbed and exploding shots get the ring; everything else the spread ticks.
@@ -380,9 +393,19 @@ export class CombatFeedback {
     const cam = Workspace.CurrentCamera;
     const pxPerDeg = cam ? cam.ViewportSize.Y / cam.FieldOfView : 10;
     this.kick = math.max(0, this.kick - dt * (egg ? 4 : 5));
-    // The Corn Popper keeps the gap it was tuned with; wider weapons show their real cone.
-    const spread = weapon === 'CornPopper' ? def.spread : def.spread / 2;
-    const gap = spread * pxPerDeg + 4 + this.kick * 10;
+    // Every gun's ticks sit on the edge of its real cone, as it would fire right now: wider while
+    // jetting, tighter when aimed (combat audit 4.16).
+    const cone = spreadFor(def, scopeStatus.lens > 0.5, moveStatus.thrusting, aimZoom.amount > 0.5) / 2;
+    // The slow pistols pulse the ticks the moment the next shot is ready (combat audit 4.09).
+    const slow = !def.auto && def.spinUp === undefined && def.fireInterval >= 0.3;
+    const ready = os.clock() >= fireReadyAt();
+    if (slow && !ready) this.waiting = true;
+    else if (this.waiting) {
+      this.waiting = false;
+      if (slow) this.readyT = 0;
+    }
+    this.readyT = math.min(1, this.readyT + dt * 6);
+    const gap = cone * pxPerDeg + 4 + this.kick * 10 + math.sin(this.readyT * math.pi) * 4;
     // Hitmarker: grows out a touch and fades.
     this.mark = math.max(0, this.mark - dt);
     this.seenT = math.max(0, this.seenT - dt);
