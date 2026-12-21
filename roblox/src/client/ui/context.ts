@@ -30,7 +30,9 @@ export function readContext(dt: number): HudContext {
   const character = player.Character;
   const hum = character?.FindFirstChildOfClass('Humanoid');
   const root = character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-  const a = player.GetAttribute('Animal');
+  // The body you're in, not the hero picked for your next life: switching mid-match changed the
+  // portrait at once while you still played the old hero (combat audit 5.01).
+  const a = character?.GetAttribute('Animal') ?? player.GetAttribute('Animal');
   // The practice yard plays like a match, whatever the farm below is up to.
   const yard = inYard();
   return {
