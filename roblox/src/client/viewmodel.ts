@@ -85,6 +85,11 @@ const HERO_FEEL: Record<AnimalId, HeroFeel> = {
   Flint: { bob: 0.65, rate: 0.95, land: 0.75, check: { roll: 0.24, turn: 0.4, lift: 0.04, seconds: 1.9 } },
 };
 
+/** Seconds off the ground before the weapon counts as in the air. */
+const AIR_GRACE = 0.12;
+/** How long a hit's jolt lasts. */
+const JOLT_SECONDS = 0.35;
+
 /** Out of a fight this long (no shot fired or taken) before the idle weapon check can play. */
 const CALM_SECONDS = 5;
 
@@ -102,6 +107,12 @@ class ViewFeel {
   private fallSpeed = 0;
   private readonly hero: HeroFeel;
   private yawRate = 0;
+  private airTime = 0;
+  private inAir = false;
+  /** A hit's jolt (1.13): when, how hard and from which side. Played straight, not through the springs, so it always shows. */
+  private hitAt = -10;
+  private hitK = 0;
+  private hitSide = 0;
   private pitchRate = 0;
   /** Seconds since our last shot, and since we were last hit. */
   private sinceFire = 99;
@@ -150,10 +161,12 @@ class ViewFeel {
   hurt(side: number, big: boolean): void {
     this.sinceHurt = 0;
     this.checkAt = undefined;
-    // Twice the first try: at half this a 40-damage hit only moved the weapon about 4 degrees.
-    const k = big ? 2 : 0.9;
-    this.move.kick(new Vector3(-side * 0.9 * k, -0.6 * k, 0.5 * k));
-    this.turn.kick(new Vector3(-0.9 * k, -side * 0.5 * k, side * 1.4 * k));
+    // A sharp shove played straight onto the weapon: through the springs alone a 40-damage hit
+    // only moved it about 4 degrees, the same as firing.
+    this.hitAt = os.clock();
+    this.hitK = big ? 1 : 0.45;
+    this.hitSide = side !== 0 ? side : math.random() < 0.5 ? -1 : 1;
+    this.turn.kick(new Vector3(-0.6 * this.hitK, 0, 0));
   }
 
   /** A reload of `seconds` began (or was called off with undefined). */
@@ -193,8 +206,12 @@ class ViewFeel {
     }
     this.lastLook = cam;
 
+    // On the ground unless off it for a moment: the ground check can miss for a single frame
+    // mid-stride, which counted as a tiny landing on every step and popped the weapon.
+    this.airTime = input.grounded ? 0 : this.airTime + dt;
+    const grounded = this.airTime < AIR_GRACE;
     const flat = new Vector3(input.velocity.X, 0, input.velocity.Z).Magnitude;
-    const walking = input.grounded && !moveStatus.sliding ? math.clamp(flat / 16, 0, 1.4) : 0;
+    const walking = grounded && !moveStatus.sliding ? math.clamp(flat / 16, 0, 1.4) : 0;
     // About one and a half bob cycles a second at full speed: slow enough to read as walking,
     // never a buzz.
     const hero = this.hero;
@@ -217,17 +234,20 @@ class ViewFeel {
       tilt = tilt.add(new Vector3(0, 0, 0.35));
     }
     // Landing: a dip that grows with how fast the animal came down.
-    if (!input.grounded) this.fallSpeed = math.max(0, -input.velocity.Y);
-    else if (!this.wasGrounded) {
+    if (!input.grounded) this.fallSpeed = math.max(this.fallSpeed, -input.velocity.Y);
+    if (!grounded) this.inAir = true;
+    else if (!this.wasGrounded && this.inAir) {
+      this.inAir = false;
       const hard = math.clamp(this.fallSpeed / 60, 0.15, 1) * hero.land;
       this.move.kick(new Vector3(0, -1.4 * hard, 0));
       this.turn.kick(new Vector3(-1.1 * hard, 0, 0));
     }
-    this.wasGrounded = input.grounded;
+    if (grounded && input.grounded) this.fallSpeed = 0;
+    this.wasGrounded = grounded;
 
     // On the run, and not shooting lately: the muzzle dips and the weapon rolls in a touch (1.16).
     // Any shot brings it straight back up.
-    const running = input.grounded && !moveStatus.sliding && flat > 14 && this.sinceFire > 1.2 && this.reloadAt === undefined;
+    const running = grounded && !moveStatus.sliding && flat > 14 && this.sinceFire > 1.2 && this.reloadAt === undefined;
     this.lowered += ((running ? 1 : 0) - this.lowered) * math.min(1, dt * (running ? 4 : 18));
     target = target.add(new Vector3(-0.05, -0.07, 0.04).mul(this.lowered));
     tilt = tilt.add(new Vector3(-0.2, 0.12, 0.22).mul(this.lowered));
@@ -251,17 +271,13 @@ class ViewFeel {
       }
     }
 
-    // Taking out a weapon (1.15): it rises from below, up and ready by the time it can fire.
+    // Taking out a weapon (1.15) is played straight onto the result below, not through the
+    // springs, which lagged it: it sank further before rising and was up only after 0.6 s.
     const drawn = math.clamp((os.clock() - this.drawAt) / SWAP_SECONDS, 0, 1);
-    if (drawn < 1) {
-      const low = (1 - drawn) ** 2;
-      target = target.add(new Vector3(0.05 * low, -0.45 * low, 0.1 * low));
-      tilt = tilt.add(new Vector3(-0.7 * low, 0, -0.25 * low));
-    }
 
     // Nothing happening for a while, standing still: a short look at the weapon now and then,
     // hands staying on it, in the hero's own manner (1.21). Any shot or hit ends it.
-    const calm = this.sinceFire > CALM_SECONDS && this.sinceHurt > CALM_SECONDS && walking < 0.05 && input.grounded &&
+    const calm = this.sinceFire > CALM_SECONDS && this.sinceHurt > CALM_SECONDS && walking < 0.05 && grounded &&
       this.reloadAt === undefined && drawn >= 1 && weaponStatus.inspectAt === undefined && scopeStatus.raise < 0.05;
     if (!calm) this.checkAt = undefined;
     else if (this.checkAt === undefined) {
@@ -286,9 +302,23 @@ class ViewFeel {
     // A heavy shot holds the muzzle up and the weapon back for a moment before it settles.
     target = target.add(new Vector3(0, this.climb * 0.6, this.climb * 1.5));
     tilt = tilt.add(new Vector3(this.climb * 1.0, 0, 0));
-    const at = this.move.step(target, dt);
+    let at = this.move.step(target, dt);
     const r = this.turn.step(tilt, dt);
-    return new CFrame(at).mul(CFrame.fromEulerAnglesYXZ(r.X, r.Y, r.Z));
+    let rot = new Vector3(r.X, r.Y, r.Z);
+    // The switch: up from below, eased to rest exactly when the weapon can fire.
+    if (drawn < 1) {
+      const low = (1 - drawn) ** 3;
+      at = at.add(new Vector3(0.05 * low, -0.45 * low, 0.1 * low));
+      rot = rot.add(new Vector3(-0.7 * low, 0, -0.25 * low));
+    }
+    // A hit: knocked away from the side it came from and down, snapping out fast and easing back.
+    const jt = (os.clock() - this.hitAt) / JOLT_SECONDS;
+    if (jt < 1) {
+      const e = this.hitK * math.min(1, jt * 8) * (1 - jt) ** 2;
+      at = at.add(new Vector3(-this.hitSide * 0.1 * e, -0.12 * e, 0.08 * e));
+      rot = rot.add(new Vector3(-0.22 * e, -this.hitSide * 0.1 * e, this.hitSide * 0.3 * e));
+    }
+    return new CFrame(at).mul(CFrame.fromEulerAnglesYXZ(rot.X, rot.Y, rot.Z));
   }
 }
 
