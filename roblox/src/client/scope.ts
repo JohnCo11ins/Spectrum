@@ -190,7 +190,8 @@ export function startScope(): void {
   make('UIGradient', { Transparency: new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(0.5, 0.15), new NumberSequenceKeypoint(1, 1)]) }, glint);
 
   // ---- The etched reticle ----
-  const reticle = frame(lens, { Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1, ZIndex: 2 });
+  // Anchored by its middle so it can be held on the true aim while the glass sways (see below).
+  const reticle = frame(lens, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1, ZIndex: 2 });
   const RET = Color3.fromRGB(18, 16, 12);
   const line = (pos: UDim2, size: UDim2, color = RET, alpha = 0) =>
     frame(reticle, { AnchorPoint: new Vector2(0.5, 0.5), Position: pos, Size: size, BackgroundColor3: color, BackgroundTransparency: alpha, ZIndex: 2 });
@@ -352,6 +353,11 @@ export function startScope(): void {
     lens.Size = UDim2.fromOffset(radius * 2, radius * 2);
     lens.Position = UDim2.fromOffset(mid.X, mid.Y);
     const off = new Vector2(mid.X, mid.Y).sub(cam.ViewportSize.div(2));
+    // The reticle stays on the middle of the screen, where the shot really goes and where the
+    // enemy check looks; only the glass and tube sway. It used to ride on the swaying glass, so
+    // the pea dot drifted off the true aim when turning or moving: the scope lit up with the dot
+    // off the enemy, and a shot with the dot dead on missed (John, Dec 21).
+    reticle.Position = new UDim2(0.5, -off.X, 0.5, -off.Y);
     const spread = math.clamp(off.Magnitude * 0.04, 1, 5);
     const dir = off.Magnitude > 0.5 ? off.Unit : new Vector2(1, 0);
     warm.Position = new UDim2(0.5, dir.X * spread, 0.5, dir.Y * spread);
@@ -377,6 +383,15 @@ export function startScope(): void {
       const mine = player.GetAttribute('Team');
       const mate = typeIs(mine, 'number') && mine >= 0 && f?.GetAttribute('Team') === mine;
       over = f !== undefined && f.UserId !== player.UserId && !mate;
+      // Only where a shot would count: the line has to pass through their hit box, not just
+      // an ear or a head poking out above it (Dec 21 test: a Pig's head lit the scope).
+      if (over && f) {
+        const box = f.Character?.FindFirstChild('Hitbox');
+        const only = new RaycastParams();
+        only.FilterType = Enum.RaycastFilterType.Include;
+        only.FilterDescendantsInstances = box ? [box] : [];
+        over = box !== undefined && Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(1500), only) !== undefined;
+      }
     }
     const pulse = over ? 0.5 + 0.5 * math.sin(clock * 14) : 0;
     const dot = over ? LOCK : PEA;

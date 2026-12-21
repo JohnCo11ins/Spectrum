@@ -31,7 +31,7 @@ import { NECK_ATTR, animalOf } from './characters';
 import { QUICK_SHARE, VANISH_UNTIL, vanished } from 'shared/abilities';
 import { Abilities } from './abilities';
 import { Doors } from './doors';
-import { LagComp } from './lagcomp';
+import { LagComp, MAX_REWIND } from './lagcomp';
 import { allow, finiteVector } from './limits';
 import { funnelStep } from './funnel';
 /** How recent a hit must be to count as an assist when someone else finishes the animal off. */
@@ -142,6 +142,11 @@ function keepMost(f: Fighter, key: string, n: number): void {
 function bump(f: Fighter, key: string, n: number): void {
   f.SetAttribute(key, ((f.GetAttribute(key) as number | undefined) ?? 0) + n);
 }
+
+/** Half the width of a single hitscan shot (railgun, pistols): a zero-width line was too fussy (Dec 21). */
+const HITSCAN_RADIUS = 0.2;
+/** Seconds added to a player's rewind, in the order tried (see rewindFor). */
+const REWIND_TRIES = [0, 0.05, 0.1, 0.15, 0.2, -0.05, 0.25];
 
 export class Combat {
   /** This match's weapon and animal numbers (launch phase 5, item 62). */
@@ -461,14 +466,29 @@ export class Combat {
     if (direction.Magnitude < 0.5 || direction.Magnitude > 1.5) return;
     // From the eye or the shoulder, never from round a corner (combat audit 2.14).
     if (origin.sub(root.Position).Magnitude > 9) return;
-    if (origin.sub(root.Position).Magnitude > 1 && this.walled(root.Position, origin)) return;
+    let from: Vector3 = origin;
+    let redirect: Vector3 | undefined;
+    // Something between the body and where the shot says it left (a wall hugged on the shooting
+    // side, a low beam): the shot leaves from the body's own eye line instead of being thrown away.
+    // Swallowing it silently looked exactly like a miss with the crosshair dead on (John, Dec 21).
+    if (origin.sub(root.Position).Magnitude > 1 && this.walled(root.Position, origin)) {
+      from = root.Position.add(new Vector3(0, 1.4, 0));
+      // Still at what the player aimed at: the point their shoulder line reaches, from the eye.
+      const params = new RaycastParams();
+      params.FilterType = Enum.RaycastFilterType.Exclude;
+      params.FilterDescendantsInstances = player.Character ? [player.Character] : [];
+      const far = Workspace.Raycast(origin, direction.Unit.mul(1500), params);
+      const aimed = far ? far.Position : origin.add(direction.Unit.mul(1500));
+      if (aimed.sub(from).Magnitude > 1) redirect = aimed.sub(from).Unit;
+    }
     inCombat(player);
     const now = os.clock();
     // A little slack for network jitter, and shots that arrive bunched together are still taken
     // (combat audit 2.05): the clock runs on from when this one was due, so sustained fire still
     // can't beat the rate.
     const ready = a.nextFire.get(id) ?? 0;
-    if (now < ready - 0.06) return;
+    // 0.06 s refused several shots of every sprayed burst over a phone's connection (Dec 21 test).
+    if (now < ready - 0.15) return;
     // Only the weapon being reloaded is out of action: the other one in hand still fires
     // (the player's screen lets it, so refusing here would swallow shots they saw leave).
     const left = a.mag.get(id) ?? 0;
@@ -487,7 +507,7 @@ export class Combat {
     // You can't hold up a door and shoot.
     this.doors.drop(player);
     a.lastUsed = id;
-    const dir = direction.Unit;
+    const dir = redirect ?? direction.Unit;
     const shots = math.min(def.burst ?? 1, left);
     this.spend(player, a, id, shots);
     // The player's screen threw its spread from this seed: the server throws the same (2.01).
@@ -500,13 +520,13 @@ export class Combat {
     const aimed = math.floor(flags / 4) % 2 === 1;
     const spread = spreadFor(def, scoped, jetting, aimed);
     for (let i = 0; i < shots; i++) {
-      if (i === 0) this.shoot(player, def, origin, dir, dice(0), spread);
+      if (i === 0) this.shoot(player, def, from, dir, dice(0), spread);
       else
         task.delay(i * (def.burstGap ?? 0.1), () => {
           // Later rounds of a burst leave from wherever the animal is by then.
           const r = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
           const h = player.Character?.FindFirstChildOfClass('Humanoid');
-          if (r && h && h.Health > 0) this.shoot(player, def, origin.add(r.Position.sub(root.Position)), dir, dice(i), spread);
+          if (r && h && h.Health > 0) this.shoot(player, def, from.add(r.Position.sub(root.Position)), dir, dice(i), spread);
         });
     }
   }
@@ -548,7 +568,7 @@ export class Combat {
     const human = asPlayer(player);
     if (human) {
       for (const b of this.lagComp.bodies()) skip.push(b);
-      this.lagComp.rewind(this.lagComp.lagOf(human));
+      this.rewindFor(human, player, friends, origin, dir, def, skip);
     }
     const stops: Vector3[] = [];
     const struck = new Map<Fighter, { n: number; at: Vector3; crit: boolean }>();
@@ -571,7 +591,7 @@ export class Combat {
         const ghostHits: { victim: Fighter; at: Vector3; seen: CFrame }[] = [];
         const done: Instance[] = [...ownGhosts];
         for (let k = 0; k < 7; k++) {
-          const g = this.lagComp.cast(origin, d.mul(reach), 0, done);
+          const g = this.lagComp.cast(origin, d.mul(reach), (def.pellets ?? 1) <= 1 ? HITSCAN_RADIUS : 0, done);
           if (!g) break;
           ghostHits.push({ victim: g.ai, at: g.at, seen: (g.part as BasePart).CFrame });
           done.push(g.part);
@@ -822,6 +842,26 @@ export class Combat {
       keep.push(s);
     }
     this.shots = keep;
+  }
+
+  /**
+   * Put the copies of other animals back to where `human` saw them. A single rewind of ping plus
+   * a tenth missed moving targets over real connections (Dec 21 test: 2 of 8 railgun hits on a
+   * strafing target at 0.15 s lag), because the delay a screen sees is more than the ping. So a
+   * few rewinds around it are tried along the shot's own line, and the first where it meets an
+   * enemy wins, never further back than MAX_REWIND: the shooter gets what they saw.
+   */
+  private rewindFor(human: Player, player: Fighter, friends: Fighter[], origin: Vector3, dir: Vector3, def: WeaponDef, skip: Instance[]): void {
+    const base = this.lagComp.lagOf(human);
+    const own = this.lagComp.ghostsOf([...friends, player]);
+    const reach = traceLine(origin, dir, def, skip).stop.sub(origin).Magnitude;
+    const radius = (def.pellets ?? 1) <= 1 ? HITSCAN_RADIUS : 0.6;
+    for (const extra of REWIND_TRIES) {
+      const ago = math.clamp(base + extra, 0, MAX_REWIND);
+      this.lagComp.rewind(ago);
+      if (this.lagComp.cast(origin, dir.mul(reach), radius, own)) return;
+    }
+    this.lagComp.rewind(base);
   }
 
   /** `shooter`'s teammates: shots fly through them instead of stopping on them. */

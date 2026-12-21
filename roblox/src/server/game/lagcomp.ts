@@ -22,7 +22,7 @@ const KEEP = 1;
 /** Roblox's smoothing of other animals' movement on each screen, in seconds. */
 const SMOOTHING = 0.1;
 /** Never put AI back further than this, so a very laggy player can't hit them round corners. */
-const MAX_REWIND = 0.4;
+export const MAX_REWIND = 0.5;
 
 interface Sample {
   t: number;
