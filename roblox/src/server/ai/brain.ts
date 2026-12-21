@@ -53,6 +53,9 @@ interface SkillDef {
   reach: number;
 }
 
+/** How well bots hold each weapon on target, times the skill's aim error (combat audit 11.01). */
+const AIM_BY_WEAPON: Partial<Record<string, number>> = { PeaRailgun: 2.2, SunflowerPip: 1.3, Haybaler: 0.8, CornPopper: 1, Thresher: 1 };
+
 export const SKILLS: Record<Skill, SkillDef> = {
   // Slower to react, wider of the mark and less far-sighted than it was (launch phase 5, item 66):
   // new players on Easy should win most fights.
@@ -270,6 +273,8 @@ export class Brain {
   private errPitch = 0;
   private bonkAt = 0;
   private errAt = 0;
+  /** The last hit taken that already threw the aim off (combat audit 11.08). */
+  private flinchedAt = 0;
   private pauseUntil = 0;
   /** Bursts: it fires for a second or so, then lets go briefly, like a person on the trigger. */
   private burstUntil = 0;
@@ -457,6 +462,9 @@ export class Brain {
       if (f === this.target) score -= 45;
       if (hitMe) score -= 80;
       if (f.UserId === eggThief) score -= 250;
+      // Finish the hurt ones first (combat audit 11.05).
+      const fh = f.Character?.FindFirstChildOfClass('Humanoid');
+      if (fh && fh.MaxHealth > 0) score -= (1 - fh.Health / fh.MaxHealth) * 40;
       near.push({ f, d, at: r.Position, score });
     }
     near.sort((a, b) => a.score < b.score);
@@ -1282,14 +1290,31 @@ export class Brain {
       if (now > this.errAt) {
         this.errAt = now + 0.25 + math.random() * 0.35;
         const moving = math.clamp(flat(vel).Magnitude / 40, 0, 1.5) + math.clamp(flat(this.root.AssemblyLinearVelocity).Magnitude / 60, 0, 0.6);
-        const spread = math.rad(sk.aimError / this.k()) * (1 + moving);
+        // Each weapon has its own steadiness (combat audit 11.01): a railgun pea is one shot, so
+        // bots hold it less well than a sprayer.
+        const spread = math.rad(sk.aimError / this.k()) * (1 + moving) * (AIM_BY_WEAPON[this.weapon] ?? 1);
         this.errYaw = (math.random() + math.random() - 1) * spread;
         this.errPitch = (math.random() + math.random() - 1) * spread * 0.6;
+        // Easy bots miss in a way you can read (11.07): lobbed shots fall short rather than anywhere.
+        if (this.world.skill() === 'easy' && def.mode === 'projectile') this.errPitch = -math.abs(this.errPitch) * 1.3;
+      }
+      // Being shot throws the aim off for a moment, as it would a player (11.08).
+      const struck = this.ai.GetAttribute('LastAttackedAt');
+      if (typeIs(struck, 'number') && struck > this.flinchedAt && now - struck < 0.3) {
+        this.flinchedAt = struck;
+        this.errYaw += (math.random() - 0.5) * math.rad(10) / this.k();
+        this.errPitch += (math.random() - 0.5) * math.rad(6) / this.k();
+        this.errAt = now + 0.35;
       }
       if (!this.healing) want = CFrame.lookAt(Vector3.zero, want).mul(CFrame.Angles(this.errPitch, this.errYaw, 0)).LookVector;
     } else {
       const ahead = flat(this.root.CFrame.LookVector);
       want = ahead.Magnitude > 0.1 ? ahead.Unit : this.aim;
+      // Nobody in sight: top up a half-empty magazine now rather than mid-duel (combat audit 11.03).
+      if (!target || now - this.seenAt > 1.5) {
+        const a = this.world.combat.arsenal(this.ai, this.weapon);
+        if (a && a.reloading === undefined && (a.mag.get(this.weapon) ?? 0) < WEAPONS[this.weapon].magazine * 0.5) this.world.combat.reload(this.ai, this.weapon);
+      }
     }
     // Swing the aim toward where it wants to point, not instantly.
     const k = 1 - math.exp(-sk.track * this.k() * dt);
@@ -1307,7 +1332,8 @@ export class Brain {
     if (!seen || !r || outOfReach) return;
     // Behind its own door, unless they are right on top of it: shooting would put the door away.
     if (this.world.combat.doors.holding(this.ai) && r.Position.sub(origin).Magnitude > 12) return;
-    if (now - this.targetSince < sk.reaction / this.k()) return;
+    // A one-shot railgun takes a moment longer to line up (11.01).
+    if (now - this.targetSince < (sk.reaction + (this.weapon === 'PeaRailgun' ? 0.45 : 0)) / this.k()) return;
     if (now < this.pauseUntil) return;
     // Right on top of them: a bonk now and then, as a person would, and the only answer up close
     // for an animal holding something that would blow it up too.
