@@ -80,6 +80,17 @@ export class Jiggle {
     }
   }
 
+  /**
+   * A jolt from outside: a shot's kick or a hit. Combs, ears and bells only followed the body's
+   * own movement, so they sat still through recoil and hits (combat audit 6.21).
+   */
+  jolt(amount: number): void {
+    for (const p of this.parts) {
+      const axis = new Vector3(math.random() - 0.5, (math.random() - 0.5) * 0.3, math.random() - 0.5);
+      p.spin = p.spin.add(axis.mul(amount * p.gain * 40));
+    }
+  }
+
   step(dt: number): void {
     if (dt <= 0) return;
     for (const p of this.parts) {
