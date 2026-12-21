@@ -3,7 +3,7 @@ import { ANIMALS, ANIMAL_IDS } from '../src/shared/animals';
 import { fallStyle, headBox, hitFamily, hitPitch, lineMeets, rangeShare } from '../src/shared/hits';
 import { CLIMB_MAX, climbStep, newClimb } from '../src/shared/recoil';
 import { cleanSettings, DEFAULT_PAD, PAD_ACTIONS } from '../src/shared/settings';
-import { MELEE, WEAPONS, WEAPON_IDS, damageTo, isWeaponId } from '../src/shared/weapons';
+import { MELEE, WEAPONS, WEAPON_IDS, damageTo, isWeaponId, spreadFor } from '../src/shared/weapons';
 
 const v = (X: number, Y: number, Z: number) => ({ X, Y, Z });
 
@@ -55,8 +55,8 @@ describe('damage over distance', () => {
     expect(rangeShare(pip, (full + far) / 2)).toBeCloseTo((1 + least) / 2);
     expect(rangeShare(pip, far * 5)).toBeCloseTo(least);
   });
-  it('leaves the Corn Popper and the railgun as they were', () => {
-    expect(rangeShare(WEAPONS.CornPopper, 1000)).toBe(1);
+  it('weakens the Corn Popper far away but leaves the railgun alone', () => {
+    expect(rangeShare(WEAPONS.CornPopper, 1000)).toBeCloseTo(0.6);
     expect(rangeShare(WEAPONS.PeaRailgun, 1500)).toBe(1);
   });
 });
@@ -126,7 +126,22 @@ describe('recoil climb', () => {
     expect(c.view).toBeGreaterThan(-3.05);
     expect(c.view).toBeLessThan(0.1);
   });
-  it('only the Thresher climbs; the Corn Popper is left alone', () => {
-    expect(WEAPON_IDS.filter((id) => WEAPONS[id].climb !== undefined)).toEqual(['Thresher']);
+  it('only the two machine guns climb', () => {
+    expect(WEAPON_IDS.filter((id) => WEAPONS[id].climb !== undefined)).toEqual(['CornPopper', 'Thresher']);
+  });
+});
+
+describe('spread by stance (combat audit 3.05, 3.18)', () => {
+  it('only the scoped railgun is pin-point', () => {
+    const rail = WEAPONS.PeaRailgun;
+    expect(spreadFor(rail, true, false)).toBe(rail.spread);
+    expect(spreadFor(rail, false, false)).toBeGreaterThan(rail.spread);
+  });
+  it('jetting widens every gun that spreads at all', () => {
+    for (const id of WEAPON_IDS) {
+      const def = WEAPONS[id];
+      if (def.spread <= 0) continue;
+      expect(spreadFor(def, true, true)).toBeGreaterThan(spreadFor(def, true, false));
+    }
   });
 });

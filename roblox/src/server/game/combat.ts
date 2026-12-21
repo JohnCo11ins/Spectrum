@@ -9,6 +9,7 @@ import { KIT_BOOST_ATTR, boostShare, kitOf } from 'shared/kits';
 import { FightLog } from 'shared/fights';
 import { COMBAT_AT, recoverAmount } from 'shared/recovery';
 import { Players, Workspace } from '@rbxts/services';
+import { Move } from 'shared/rig';
 import { ANIMALS } from 'shared/animals';
 import { bounceOff, flyStep, isSeed, shotDice, spreadDir, traceLine, type Flight } from 'shared/ballistics';
 import { fallStyle, headBox, lineMeets, rangeShare } from 'shared/hits';
@@ -21,6 +22,7 @@ import {
   isWeaponId,
   knockbackAt,
   splashAt,
+  spreadFor,
   type WeaponDef,
   type WeaponId,
 } from 'shared/weapons';
@@ -95,7 +97,8 @@ export interface HordeTargets {
   blast(by: Fighter, at: Vector3, def: WeaponDef, mark: (ko: boolean, dealt: number, where: Vector3) => void): boolean;
 }
 
-const SELF_DAMAGE = 0.5;
+/** 0.5 until combat audit 3.25: an egg jump cost Eggbert a quarter of their health. */
+const SELF_DAMAGE = 0.35;
 /** Knockback slower than this (studs/s) from a single hit isn't sent at all (2.15). */
 const MIN_PUSH = 20;
 /** How close (studs) a thrown shot must pass to an animal's hit box to hit it. */
@@ -176,9 +179,9 @@ export class Combat {
   constructor(private readonly rules: CombatRules) {
     this.doors = new Doors(rules.isAlly, (who) => this.abilities.ended(who));
     this.abilities = new Abilities(this);
-    remote('Fire').OnServerEvent.Connect((player, weapon, origin, direction, seed) => {
+    remote('Fire').OnServerEvent.Connect((player, weapon, origin, direction, seed, how) => {
       // The fastest weapon fires about 14 times a second; anything far past that is junk.
-      if (allow(player, 'Fire', 30, 40)) this.onFire(asFighter(player), weapon, origin, direction, seed);
+      if (allow(player, 'Fire', 30, 40)) this.onFire(asFighter(player), weapon, origin, direction, seed, how);
     });
     // Scoped in with the railgun or not, for the glint others see on the scope (weapon effects plan 3.12).
     remote('Scope').OnServerEvent.Connect((player, on) => {
@@ -444,7 +447,7 @@ export class Combat {
     return lineMeets(cf.PointToObjectSpace(from), cf.VectorToObjectSpace(dir), headBox(animalOf(victim), neck, box.Size), grow);
   }
 
-  private onFire(player: Fighter, weapon: unknown, origin: unknown, direction: unknown, seed?: unknown): void {
+  private onFire(player: Fighter, weapon: unknown, origin: unknown, direction: unknown, seed?: unknown, how?: unknown): void {
     if (!isWeaponId(weapon) || !typeIs(origin, 'Vector3') || !typeIs(direction, 'Vector3')) return;
     if (!finiteVector(origin) || !finiteVector(direction)) return;
     const real = asPlayer(player);
@@ -489,14 +492,19 @@ export class Combat {
     this.spend(player, a, id, shots);
     // The player's screen threw its spread from this seed: the server throws the same (2.01).
     const dice = (i: number) => (isSeed(seed) ? shotDice(seed, i) : undefined);
+    // Scoped in only if the server has heard so too; jetting if either side says so (3.05, 3.18).
+    const flags = typeIs(how, 'number') ? how : 0;
+    const scoped = flags % 2 === 1 && player.Character?.GetAttribute('Scoped') === true;
+    const jetting = math.floor(flags / 2) % 2 === 1 || player.Character?.GetAttribute('Move') === Move.Jet;
+    const spread = spreadFor(def, scoped, jetting);
     for (let i = 0; i < shots; i++) {
-      if (i === 0) this.shoot(player, def, origin, dir, dice(0));
+      if (i === 0) this.shoot(player, def, origin, dir, dice(0), spread);
       else
         task.delay(i * (def.burstGap ?? 0.1), () => {
           // Later rounds of a burst leave from wherever the animal is by then.
           const r = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
           const h = player.Character?.FindFirstChildOfClass('Humanoid');
-          if (r && h && h.Health > 0) this.shoot(player, def, origin.add(r.Position.sub(root.Position)), dir, dice(i));
+          if (r && h && h.Health > 0) this.shoot(player, def, origin.add(r.Position.sub(root.Position)), dir, dice(i), spread);
         });
     }
   }
@@ -508,7 +516,7 @@ export class Combat {
     if (left <= 0) this.startReload(player, id);
   }
 
-  private shoot(player: Fighter, def: WeaponDef, origin: Vector3, dir: Vector3, dice?: Random): void {
+  private shoot(player: Fighter, def: WeaponDef, origin: Vector3, dir: Vector3, dice?: Random, spread = def.spread): void {
     // Accuracy counts shots meant to hurt (healing ones aren't misses).
     if (def.heal === undefined && player.GetAttribute(YARD_ATTR) === undefined) {
       bump(player, 'Shots', 1);
@@ -517,7 +525,7 @@ export class Combat {
       this.dropShield(player);
     }
     if (def.mode === 'projectile') {
-      const d = spreadDir(dir, def.spread, dice);
+      const d = spreadDir(dir, spread, dice);
       const target = def.homing !== undefined ? this.lockOn(player, def, origin, d) : undefined;
       const human = asPlayer(player);
       const lag = human ? this.lagComp.lagOf(human) : undefined;
@@ -546,7 +554,7 @@ export class Combat {
       struck.set(victim, { n: (prev?.n ?? 0) + 1, at: prev?.at ?? at, crit: crit || prev?.crit === true });
     };
     for (let i = 0; i < (def.pellets ?? 1); i++) {
-      const d = spreadDir(dir, def.spread, dice);
+      const d = spreadDir(dir, spread, dice);
       const tr = traceLine(origin, d, def, skip);
       let stop = tr.stop;
       let surface = tr.surface;

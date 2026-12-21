@@ -4,9 +4,10 @@
  * its full health a second, so any animal goes from nearly out to full in about 11 seconds of
  * quiet. The server heals (server/game/combat.ts); the HUD shows it (client/ui/vitals.ts).
  */
-export const RECOVER_DELAY = 5;
+// 5 s and 10% a second until combat audit 3.26: fights reset before they were won.
+export const RECOVER_DELAY = 6;
 export const RECOVER_RAMP = 1.5;
-export const RECOVER_SHARE = 0.1;
+export const RECOVER_SHARE = 0.08;
 
 /** Fighter attribute: server time (Workspace.GetServerTimeNow) of the last combat. */
 export const COMBAT_AT = 'CombatAt';

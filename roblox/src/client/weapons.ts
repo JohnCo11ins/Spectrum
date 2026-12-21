@@ -6,7 +6,8 @@ import { moveStatus } from './controller';
 import { nextShotAt } from 'shared/firing';
 import { remote } from 'shared/net';
 import { sideColor } from './ui/style';
-import { DEFAULT_LOADOUT, MELEE, WEAPONS, isWeaponId, type WeaponDef, type WeaponId } from 'shared/weapons';
+import { DEFAULT_LOADOUT, MELEE, WEAPONS, isWeaponId, spreadFor, type WeaponDef, type WeaponId } from 'shared/weapons';
+import { scopeStatus } from './scopeState';
 import { blast, bounced, placeShot, releaseShot, shotHit, shotPart, shotPose, shotTick, tintShot, tracer, wakeShot } from './arsenalfx';
 import { hitFx, lockMarker } from './weaponhits';
 import { pickerStatus } from './pickerStage';
@@ -524,13 +525,13 @@ export function aimRay(): { origin: Vector3; dir: Vector3 } | undefined {
  * the direction sent to the server (later rounds of a burst keep it, as the server does), and
  * `dice` the spread it will throw too.
  */
-function shootLocal(def: WeaponDef, dir: Vector3, dice: Random): void {
+function shootLocal(def: WeaponDef, dir: Vector3, dice: Random, spread: number): void {
   const fresh = aimRay();
   if (!fresh) return;
   const aim = { origin: fresh.origin, dir };
   if (def.mode === 'projectile') {
     // Homing shots come back from the server with their target; draw them from there.
-    if (def.homing === undefined) launch(def.id, aim.origin, spreadDir(aim.dir, def.spread, dice), player);
+    if (def.homing === undefined) launch(def.id, aim.origin, spreadDir(aim.dir, spread, dice), player);
     else {
       muzzleFlash(player, def.id);
       fireSound(player, def.id);
@@ -539,7 +540,7 @@ function shootLocal(def: WeaponDef, dir: Vector3, dice: Random): void {
     const skip: Instance[] = player.Character ? [player.Character, ...openDoors(player.Character)] : [];
     const stops: Vector3[] = [];
     for (let i = 0; i < (def.pellets ?? 1); i++) {
-      const tr = traceLine(aim.origin, spreadDir(aim.dir, def.spread, dice), def, skip);
+      const tr = traceLine(aim.origin, spreadDir(aim.dir, spread, dice), def, skip);
       stops.push(tr.stop);
       for (const h of tr.hits) sawHit(h.model, def);
       if (tr.surface) {
@@ -604,20 +605,25 @@ function tryFire(fresh = false): boolean {
     });
   // One seed for the shot's spread, so the server throws the same pellets this screen draws (2.01).
   const seed = math.random(1, SEED_MAX);
-  fireRemote.FireServer(id, aim.origin, aim.dir, seed);
+  // Scoped in (the railgun) and jetting change the spread (combat audit 3.05, 3.18); the server is
+  // told, and checks what it can.
+  const scoped = scopeStatus.lens > 0.5;
+  const jetting = moveStatus.thrusting;
+  const spread = spreadFor(def, scoped, jetting);
+  fireRemote.FireServer(id, aim.origin, aim.dir, seed, (scoped ? 1 : 0) + (jetting ? 2 : 0));
   weaponStatus.fires++;
   shake(SHAKE.ownShot * math.clamp(def.kick, 0.3, 2.6));
   impulses.climb += def.climb ?? 0;
   impulses.firedAt = os.clock();
   for (let i = 0; i < shots; i++) {
     if (i === 0) {
-      shootLocal(def, aim.dir, shotDice(seed, 0));
+      shootLocal(def, aim.dir, shotDice(seed, 0), spread);
       weaponStatus.onFire?.(id);
       weaponStatus.onKick?.(id);
     } else
       task.delay(i * (def.burstGap ?? 0.1), () => {
         if (weaponStatus.current !== id) return;
-        shootLocal(def, aim.dir, shotDice(seed, i));
+        shootLocal(def, aim.dir, shotDice(seed, i), spread);
         weaponStatus.onFire?.(id);
         weaponStatus.onKick?.(id);
       });

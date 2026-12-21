@@ -254,6 +254,8 @@ export interface WeaponDef {
   knockback: number;
   /** Spread in degrees, edge to edge. */
   spread: number;
+  /** Spread from the hip, for a weapon whose `spread` is for aiming down its scope (the railgun). */
+  hipSpread?: number;
   /** Hitscan reach in studs. */
   range?: number;
   /** Pellets per shot; `once` counts a target hit by several pellets only once. */
@@ -310,15 +312,18 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     role: 'All-rounder, splash',
     description: 'Splatting eggs: the all-rounder. Shoot your feet to egg-jump.',
     damageType: 'explosive',
-    fireInterval: 0.75,
+    // Combat audit 3.01-3.02: 45 direct and an 11-stud splash knocked out another Eggbert with one
+    // egg (98 against 85) and took most heroes in 0.75 s with little aim. Now 70 for a direct hit
+    // (81 on Eggbert), a tighter splash, and a touch slower.
+    fireInterval: 0.8,
     magazine: 6,
     reloadSeconds: 1.8,
     projectileSpeed: 190,
     gravityScale: 0.35,
     lifetime: 4,
-    directDamage: 45,
+    directDamage: 30,
     splashDamage: 40,
-    splashRadius: 11,
+    splashRadius: 9.5,
     knockback: 95,
     kick: 1.1,
   },
@@ -339,6 +344,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     knockback: 6,
     spread: 2.5,
     kick: 0.22,
+    // Combat audit 3.17, 3.21: some recoil to hold down, and less bite across the whole map.
+    climb: 0.08,
+    falloff: [70, 220, 0.6],
   },
   Thresher: {
     ...base,
@@ -358,7 +366,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     directDamage: 6.5,
     knockback: 4,
     spread: 3.5,
-    spinUp: 0.6,
+    // 0.6 until combat audit 3.10: Big Moo's main weapon also lost a sixth of its rate to the
+    // frame clock, now fixed (phase 2).
+    spinUp: 0.5,
     kick: 0.2,
     falloff: [80, 240, 0.5],
     climb: 0.15,
@@ -379,6 +389,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     range: 1500,
     directDamage: 130,
     knockback: 70,
+    // Combat audit 3.05: perfect from the hip made the scope pointless. Scoped it's still exact.
+    hipSpread: 3.5,
     pierce: true,
     kick: 3.6,
     crit: 1.5,
@@ -402,8 +414,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadSeconds: 1.8,
     projectileSpeed: 100,
     lifetime: 3,
-    directDamage: 15,
-    splashDamage: 20,
+    // 15 + 20 until combat audit 3.13: four to six hits, too little for Doc Maple to defend herself.
+    directDamage: 20,
+    splashDamage: 22,
     splashRadius: 6,
     knockback: 40,
     homing: 85,
@@ -427,6 +440,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     projectileSpeed: 125,
     gravityScale: 0.8,
     lifetime: 1.6,
+    // A pumpkin to the face counts for something (combat audit 3.15).
+    directDamage: 10,
     splashDamage: 40,
     splashRadius: 11,
     knockback: 70,
@@ -448,9 +463,11 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     projectileSpeed: 150,
     gravityScale: 0.8,
     lifetime: 4,
-    directDamage: 35,
-    splashDamage: 65,
-    splashRadius: 17,
+    // 35 + 65 over 17 studs until combat audit 3.07: a direct churn (100) one-shot Eggbert and
+    // Violet, from a sidearm. Now 70 for a direct hit, over 14 studs.
+    directDamage: 15,
+    splashDamage: 55,
+    splashRadius: 14,
     knockback: 130,
     kick: 2,
   },
@@ -466,7 +483,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadSeconds: 1.9,
     projectileSpeed: 420,
     lifetime: 1.2,
-    directDamage: 16,
+    // 16 until combat audit 3.16: a sidearm out-damaging most mains. Still two bursts for Eggbert.
+    directDamage: 15,
     knockback: 8,
     spread: 0.6,
     burst: 3,
@@ -508,7 +526,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     // 22 and 35 until launch phase 5 (item 45): too short to be worth taking.
     range: 30,
     directDamage: 40,
-    knockback: 130,
+    // 130 until combat audit 3.11: each zap threw the target clean out of the zapper's reach.
+    knockback: 90,
     spread: 22,
     pellets: 7,
     once: true,
@@ -529,7 +548,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadSeconds: 2,
     range: 34,
     directDamage: 2,
-    heal: 3,
+    // 3 (30 a second) until combat audit 3.14: on top of recovering by themselves, too much to beat.
+    heal: 2.5,
     kick: 0,
   },
   Haybaler: {
@@ -544,7 +564,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     magazine: 6,
     reloadSeconds: 2.4,
     range: 120,
-    directDamage: 9,
+    // 9 until combat audit 3.08: two blasts took anyone, Big Moo included. Now three for Big Moo.
+    directDamage: 8,
     knockback: 35,
     spread: 8,
     pellets: 9,
@@ -573,8 +594,17 @@ export const MELEE: WeaponDef = {
   directDamage: 30,
   knockback: 45,
 };
-/** How far off the aim (degrees) a bonk still lands. */
-export const MELEE_CONE = 50;
+/** How far off the aim (degrees) a bonk still lands. 50 until combat audit 3.27. */
+export const MELEE_CONE = 35;
+
+/** Spread is this much wider while jetting (combat audit 3.18): flying is for moving, not sniping. */
+export const JET_SPREAD = 1.6;
+
+/** A weapon's spread now: from the hip or scoped, on foot or jetting. */
+export function spreadFor(def: WeaponDef, scoped: boolean, jetting: boolean): number {
+  const base = def.hipSpread !== undefined && !scoped ? def.hipSpread : def.spread;
+  return base * (jetting ? JET_SPREAD : 1);
+}
 
 /** Splash damage at `distance` from the blast: full at the centre, zero at the radius. */
 export function splashAt(def: WeaponDef, distance: number): number {
