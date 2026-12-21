@@ -315,6 +315,23 @@ export function hitFx(victim: unknown, kind: unknown, at: unknown, weapon: unkno
   else if (weapon === 'PatchCan') steamPool.fire(new CFrame(at), 1, undefined, k);
   else if (weapon === 'ChiliSizzler' && kind === 'direct') flamePool.fire(new CFrame(at), 1, undefined, k);
   else if (weapon === 'BeeZapper' && kind === 'direct' && char) pollenStreak(char);
+  // Each bullet weapon's own mark on a body (combat audit 8.01): shredded straw off the Thresher,
+  // a puff of hay off the Haybaler, sunflower seeds glancing off a Pip hit.
+  else if (k > 0 && kind === 'direct') {
+    const up = new Vector3(0, 1, 0);
+    if (weapon === 'Thresher') {
+      hayPool.fire(new CFrame(at), 0.5, undefined, k);
+      if (math.random() < 0.3) debris('stalk', at, up.mul(6).add(new Vector3(math.random() - 0.5, 0, math.random() - 0.5).mul(10)), 40);
+    } else if (weapon === 'Haybaler') hayPool.fire(new CFrame(at), 0.7, undefined, k);
+    else if (weapon === 'SunflowerPip') debris('seed', at, up.mul(7).add(new Vector3(math.random() - 0.5, 0, math.random() - 0.5).mul(8)), 30);
+  }
+}
+
+/** The Thresher's rounds striking the ground: a scuff with straw shredded out of it (combat audit 8.02). */
+export function shredHit(hit: RaycastResult): void {
+  const at = at0(hit);
+  const k = detail(at, 0.8);
+  hayPool.fire(facing(at, hit.Normal), 0.55, undefined, k);
 }
 
 // ---------------------------------------------------------------- blasts
