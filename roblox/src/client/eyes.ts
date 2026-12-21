@@ -231,6 +231,8 @@ export class EyeLids {
     this.startle = math.max(0, this.startle - dt * 2.5);
     // Rest level: half shut when badly hurt, a scowl while burning the jetpack, shut when out.
     let rest = math.max(math.clamp((0.5 - hurt) * 0.9, 0, 0.45), straining ? 0.3 : 0);
+    // A squint down the sights while firing (combat audit 6.19); the smirk timer runs from each shot.
+    rest = math.max(rest, 0.28 * math.min(1, this.smirkFor * 1.5));
     if (this.startle > 0.6) rest = 0; // wide-eyed for the first instant of a hit
     else if (this.startle > 0) rest = math.max(rest, 0.7 * this.startle);
     let target = dead ? 1 : math.max(rest, blink);

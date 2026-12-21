@@ -386,6 +386,12 @@ const ARM_SWING = math.rad(85);
 const LOOK_MAX = 1.1;
 /** How long a flinch from a hard hit lasts. */
 const FLINCH_SECONDS = 0.55;
+/** How big each hero's hit reactions are (combat audit 6.06 to 6.10). */
+const HIT_REACT: Partial<Record<string, number>> = { Chicken: 1.45, Pig: 1.15, Cow: 0.45, Violet: 1, Flint: 0.6 };
+/** How far each hero's body gives to a shot's recoil (combat audit 6.01 to 6.05). */
+const FIRE_REACT: Partial<Record<string, number>> = { Chicken: 1.35, Pig: 1.1, Cow: 0.7, Violet: 1, Flint: 0.5 };
+/** Eggbert's startled hop on a big hit. */
+const HOP_SECONDS = 0.3;
 /** Knockback tumble length per hero (combat audit 5.15); Big Moo's is a short rock, not a roll. */
 const TUMBLE_SECONDS: Partial<Record<string, number>> = { Chicken: 1, Pig: 0.75, Cow: 0.45 };
 /** Violet's hero landing (a big drop or spawning in): down on one knee, then up. */
@@ -852,6 +858,8 @@ export class AnimalRig {
   private sinceFire = 99;
   /** Seconds since the last hit taken. */
   private sinceHit = 99;
+  /** Eggbert's startled hop, counting down. */
+  private hopT = 0;
   /** How long a knockback tumble lasts: light heroes tumble longer, Big Moo barely rocks (5.15). */
   private tumbleLen = 0.75;
   private heroT = 0;
@@ -891,8 +899,11 @@ export class AnimalRig {
   /** A shot: recoil scaled by the weapon's kick (about 0.5 light to 2 heavy). */
   fire(kick = 1): void {
     if (this.stowed) this.emoteId = undefined; // straight back to business
-    this.recoil.kick(6 * kick);
+    // How each hero takes a shot's kick (combat audit 6.01 to 6.05): Eggbert flinches at every
+    // egg, Big Moo is planted, Flint barely moves.
+    this.recoil.kick(6 * kick * (FIRE_REACT[this.animal] ?? 1));
     this.sinceFire = 0;
+    if (this.soft) this.jiggle.jolt(0.5 + kick * 0.5);
   }
 
   /** The face this body wants from what it's doing (Violet's attitude idles), if any. */
@@ -918,8 +929,13 @@ export class AnimalRig {
   hit(from: Vector3 | undefined, big: boolean, heavy = false): void {
     // Three sizes: a flinch, a bigger knock from 25 damage, and a stagger from a railgun pea or a
     // churn blast (combat audit 5.14).
-    const size = heavy ? 15 : big ? 9 : 4.5;
+    // Each hero takes a hit their own way (combat audit 6.06 to 6.10): Eggbert jumps out of his
+    // feathers, Big Moo hardly notices, Flint gives half a step.
+    const react = HIT_REACT[this.animal] ?? 1;
+    const size = (heavy ? 15 : big ? 9 : 4.5) * react;
     this.sinceHit = 0;
+    if (this.soft) this.jiggle.jolt((heavy ? 3 : big ? 2 : 1) * react);
+    if (this.animal === 'Chicken' && big) this.hopT = HOP_SECONDS;
     // A hit cuts an emote at once (5.16).
     this.emoteId = undefined;
     if (big) {
@@ -952,6 +968,8 @@ export class AnimalRig {
   /** Just spawned: drop in from above and squash on landing. */
   spawnIn(): void {
     this.spawnT = 0.35;
+    // Drawn as they land, rather than appearing already in hand (combat audit 6.25).
+    this.swapT = 0.45;
   }
 
   /** Changed weapon: a quick holster-and-draw with the arms. */
@@ -1012,7 +1030,8 @@ export class AnimalRig {
     }
     if (this.poseId !== undefined) this.poseT += dt;
     const on = this.emoteId !== undefined || this.poseId !== undefined;
-    this.wMove = approach(this.wMove, on ? 1 : 0, on ? 7 : 5, dt);
+    // A victory pose eases over about 0.3 s from the weapon hold rather than snapping (combat audit 6.26).
+    this.wMove = approach(this.wMove, on ? 1 : 0, on ? (this.poseId !== undefined ? 3.5 : 7) : 5, dt);
     if (this.wMove < 0.001) return undefined;
     const s = STYLE[this.animal];
     if (this.emoteId !== undefined) {
@@ -1227,6 +1246,11 @@ export class AnimalRig {
         this.dip.kick(-5);
         this.heroLanding();
       }
+    }
+    // Eggbert's startled hop on a big hit (combat audit 6.06).
+    if (this.hopT > 0) {
+      this.hopT -= dt;
+      spawnLift += math.sin((1 - math.max(this.hopT, 0) / HOP_SECONDS) * math.pi) * 0.6;
     }
     const dip = this.dip.step(dt);
     // The squash folds the legs (below) by as much as it drops the body, so the feet stay
