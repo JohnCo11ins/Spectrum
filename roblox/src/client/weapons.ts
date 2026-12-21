@@ -51,6 +51,11 @@ const BURST: Partial<Record<WeaponId, CueName>> = {
   BigThump: 'boomBig',
 };
 
+/** A weapon's handling sounds' pitch from its size: the Thresher low, the Pip high (combat audit 7.14, 7.15). */
+function handPitch(def: WeaponDef): number {
+  return math.clamp(1.25 - def.kick * 0.18, 0.7, 1.3);
+}
+
 /** A shot going off: at the barrel, or the animal if there's no gun to see. */
 function fireSound(shooter: Player | undefined, id: WeaponId, origin?: Vector3): void {
   const at = muzzlePoint(shooter, id) ?? (shooter?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position ?? origin;
@@ -91,8 +96,28 @@ function landed(part: BasePart): void {
 
 /** A pellet, seed or rail striking the ground. */
 function impactAt(at: Vector3, material?: Enum.Material, vol = 1): void {
-  play(material === Enum.Material.Water ? 'impactWater' : 'impact', { at, vol });
+  play(material !== undefined ? (SURFACE.get(material) ?? 'impact') : 'impact', { at, vol });
 }
+
+/** Which impact each surface makes (combat audit 7.06); anything else is earth. */
+const SURFACE = new Map<Enum.Material, CueName>([
+  [Enum.Material.Water, 'impactWater'],
+  [Enum.Material.Wood, 'impactWood'],
+  [Enum.Material.WoodPlanks, 'impactWood'],
+  [Enum.Material.Slate, 'impactStone'],
+  [Enum.Material.Rock, 'impactStone'],
+  [Enum.Material.Cobblestone, 'impactStone'],
+  [Enum.Material.Brick, 'impactStone'],
+  [Enum.Material.Concrete, 'impactStone'],
+  [Enum.Material.Basalt, 'impactStone'],
+  [Enum.Material.Metal, 'impactMetal'],
+  [Enum.Material.CorrodedMetal, 'impactMetal'],
+  [Enum.Material.DiamondPlate, 'impactMetal'],
+  [Enum.Material.Foil, 'impactMetal'],
+  [Enum.Material.Fabric, 'impactHay'],
+  [Enum.Material.LeafyGrass, 'impactHay'],
+  [Enum.Material.Glass, 'impactGlass'],
+]);
 
 /**
  * Firing and weapon effects on the client. The shot is drawn the moment you click and the
@@ -582,7 +607,8 @@ function tryFire(fresh = false): boolean {
   }
   if (def.spinUp !== undefined && weaponStatus.spin < 1) return false;
   if (left <= 0) {
-    if (fresh || def.auto) play('dryFire');
+    // Each weapon clicks at its own pitch: heavy guns low, pistols high (combat audit 7.14).
+    if (fresh || def.auto) play('dryFire', { tune: handPitch(def) });
     askReload(id);
     return true;
   }
@@ -649,7 +675,7 @@ function selectWeapon(id: WeaponId): void {
   if (id !== weaponStatus.current) {
     // The barrels keep turning and wind down by themselves (combat audit 4.14).
     stopInspect();
-    play('swap');
+    play('swap', { tune: handPitch(WEAPONS[id]) });
     previous = weaponStatus.current;
     weaponStatus.swaps++;
     weaponStatus.swapAt = os.clock();

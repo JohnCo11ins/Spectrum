@@ -67,14 +67,16 @@ export const CUES = C({
   spinThresher: { ids: [9117882503], vol: 0.5, range: 120 },
   fireRail: { ids: [9116236630, 9116235979, 9116233551], vol: 0.8, pitch: [0.95, 1.05], range: 320, with: ['railCrack'], far: 'farRoll' },
   railCrack: { ids: [9118174272, 9118173988, 9118174539, 9118173992], vol: 0.6, pitch: [1.02, 1.1], range: 360 },
-  fireTurnip: { ids: [9120006280, 9120007971, 9120009750], vol: 0.7, pitch: [0.95, 1.1], range: 260, with: ['turnipFlare'] },
+  // The three pistols that took over the old launchers' sounds, pitched up and pulled in so they
+  // sound like pistols, not launchers (combat audit 7.03).
+  fireTurnip: { ids: [9120006280, 9120007971, 9120009750], vol: 0.6, pitch: [1.2, 1.32], range: 200, with: ['turnipFlare'] },
   turnipFlare: { ids: [9118592471, 9118592473, 9118591402, 9118593858], vol: 0.6, pitch: [0.98, 1.1], range: 240, voices: 3 },
   lockOn: { ids: [9125388626], vol: 0.5, pitch: [1, 1], bus: 'ui' },
   // A Turnip Seeker chasing you: something buzzing past, rather than a beep.
   seekerWarn: { ids: [9125692112], vol: 0.5, pitch: [0.95, 1.05], bus: 'ui', gap: 0.6 },
-  fireLob: { ids: [9116973611, 9116973607, 9116973348], vol: 0.9, pitch: [0.95, 1.05], range: 260 },
+  fireLob: { ids: [9116973611, 9116973607, 9116973348], vol: 0.7, pitch: [1.25, 1.4], range: 200 },
   bounceLob: { ids: [9118729926, 9118730532, 9118730507], vol: 0.6, pitch: [0.55, 0.7], range: 120 },
-  fireThump: { ids: [9125698534], vol: 1, pitch: [0.92, 1.02], range: 400, with: ['fireLow'], far: 'farRoll' },
+  fireThump: { ids: [9125698534], vol: 0.85, pitch: [1.1, 1.2], range: 260, with: ['fireLow'] },
   farRoll: { ids: [9113551598, 9113551596], vol: 0.7, pitch: [0.9, 1.1], range: 700, voices: 3, gap: 0.12 },
   fireChili: { ids: [9126218650, 9126220986, 9126220069, 9126221347], vol: 0.65, pitch: [1.05, 1.2], range: 240, with: ['fireChiliSizzle'] },
   fireChiliSizzle: { ids: [9119165650, 9119166424], vol: 0.45, pitch: [1, 1.15], range: 140 },
@@ -126,6 +128,12 @@ export const CUES = C({
   boomPumpkin: { ids: [9114363540, 9114363528], vol: 0.85, pitch: [0.95, 1.05], range: 380, with: ['splatEgg'], far: 'farRoll' },
   boomBig: { ids: [9117876706, 9117876774, 9117876319], vol: 1, pitch: [0.92, 1.02], range: 600, with: ['dirtBurst'], far: 'farRoll' },
   impact: { ids: [9118598279, 9118598469, 9118598729, 9118598470], vol: 0.45, pitch: [0.95, 1.2], range: 90, voices: 8, gap: 0.02 },
+  // What a pellet or seed strikes (combat audit 7.06): boards, stone and metal, hay, glass.
+  impactWood: { ids: [111942687360576, 102803323018443, 131145139892175, 125474652345570], vol: 0.5, pitch: [1.3, 1.5], range: 90, voices: 6, gap: 0.02 },
+  impactStone: { ids: [101633979153080, 70979861237659, 76443996414014, 94915381798840], vol: 0.5, pitch: [1.4, 1.6], range: 90, voices: 6, gap: 0.02 },
+  impactMetal: { ids: [9113570289, 9113573524], vol: 0.3, pitch: [1.7, 1.95], range: 100, voices: 6, gap: 0.02 },
+  impactHay: { ids: [9113470014, 9113470020], vol: 0.35, pitch: [1.3, 1.5], range: 80, voices: 6, gap: 0.02 },
+  impactGlass: { ids: [9114619221, 9114619050], vol: 0.3, pitch: [1.4, 1.6], range: 100, voices: 4, gap: 0.05, slice: [0, 0.2, 0.3] },
   impactWater: { ids: [9125703162, 9125702803, 9125702439], vol: 0.45, pitch: [1.1, 1.3], range: 90, voices: 6 },
 
   // ------------------------------------------------------------------ combat
@@ -136,7 +144,8 @@ export const CUES = C({
   hitThud: { ids: [9113568487, 9113568548], vol: 0.45, pitch: [1.05, 1.2], bus: 'ui', gap: 0.05 },
   hitEnergy: { ids: [15675059323], vol: 0.4, pitch: [1.3, 1.36], bus: 'ui', gap: 0.05, with: ['hitCrackle'] },
   hitCrackle: { ids: [9116279560, 9116279339, 9116275293], vol: 0.3, pitch: [1.2, 1.4], bus: 'ui', slice: [0, 0, 0.35], gap: 0.08 },
-  hitHead: { ids: [9119834423, 9119834424], vol: 0.55, pitch: [1, 1.04], bus: 'ui', gap: 0.08 },
+  // The best sound in the game: louder, with the hit tick layered under it (combat audit 7.08).
+  hitHead: { ids: [9119834423, 9119834424], vol: 0.95, pitch: [1, 1.04], bus: 'ui', gap: 0.08, with: ['hitConfirm'] },
   hitShield: { ids: [9119072660, 9119072674], vol: 0.45, pitch: [0.95, 1.05], bus: 'ui', gap: 0.12 },
   assist: { ids: [9117838330, 9117838603], vol: 0.35, pitch: [0.85, 0.9], bus: 'ui', gap: 0.2 },
   bonkSwing: { ids: [9120972321, 9120972444, 9120972323], vol: 0.45, pitch: [0.95, 1.1], bus: 'ui', gap: 0.2 },
@@ -832,7 +841,9 @@ export function play(name: CueName, opts: PlayOpts = {}): Sound | undefined {
   const most = heard === 'steps' && opts.side !== undefined ? STEPS[opts.side].voices : (cue.voices ?? 4);
   if (list.size() >= most) {
     let out: number | undefined = 0;
-    if (heard === 'steps') out = givesWay(list.map((p) => p.d), d);
+    // Shots too: the furthest gives way to a nearer one, so ten bots spraying far off can't
+    // choke out the fight beside you (combat audit 7.12).
+    if (heard === 'steps' || heard === 'shot') out = givesWay(list.map((p) => p.d), d);
     if (out === undefined) return undefined;
     const old = list.remove(out);
     if (old && old.s.Parent) old.s.Destroy();
