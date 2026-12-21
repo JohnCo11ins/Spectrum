@@ -330,7 +330,7 @@ export function startScope(): void {
     scopedFor = scoped ? scopedFor + dt : 0;
     const moving = new Vector2(vel.X, vel.Z).Magnitude > 4 ? 2.2 : 1;
     const tired = 1 + math.clamp((scopedFor - 3) / 4, 0, 1) * 2.5;
-    const amp = math.rad(0.06) * tired * moving * k;
+    const amp = math.rad(0.16) * tired * moving * k;
     const wobble = new Vector2(
       math.noise(clock * 0.45, 7) * amp,
       math.noise(clock * 0.45, 8) * amp * 0.7 + math.sin(clock * 1.4) * amp * 0.35,

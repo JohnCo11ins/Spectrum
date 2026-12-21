@@ -270,6 +270,8 @@ export class EyeLids {
     else if (this.laughFor > 0) want = 'laugh';
     else if (this.smirkFor > 0) want = 'smirk';
     else want = this.mood;
+    // A body missing one of the faces (some bots' copies) keeps its smile rather than erroring.
+    if (want !== undefined && !this.faces.has(want)) want = undefined;
     if (want !== this.shown) {
       if (this.shown) this.faces.get(this.shown)!.part.Transparency = 1;
       if (want) this.faces.get(want)!.part.Transparency = 0;

@@ -459,7 +459,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     // about two-thirds of the old Big Thump's (50 + 90 over 25 studs, 3 a load).
     fireInterval: 0.5,
     magazine: 1,
-    reloadSeconds: 2.4,
+    reloadSeconds: 1.9, // was 2.4: Big Moo against Big Moo took 8.7 s to a knockout (combat audit 12.04)
     projectileSpeed: 150,
     gravityScale: 0.8,
     lifetime: 4,
@@ -599,13 +599,13 @@ export const MELEE_CONE = 35;
 
 /** Spread is this much wider while jetting (combat audit 3.18): flying is for moving, not sniping. */
 /** Aimed fire: spread times this, for weapons without a scope. */
-export const AIM_SPREAD = 0.75;
+export const AIM_SPREAD = 0.6;
 export const JET_SPREAD = 1.6;
 
 /** A weapon's spread now: from the hip or scoped, on foot or jetting. */
 export function spreadFor(def: WeaponDef, scoped: boolean, jetting: boolean, aimed = false): number {
   const base = def.hipSpread !== undefined && !scoped ? def.hipSpread : def.spread;
-  // Aiming tightens the rest by a quarter, paid for with the narrower view (combat audit 4.03).
+  // Aiming tightens the rest by two fifths (a quarter was hidden by the zoom), paid for with the narrower view (combat audit 4.03).
   const steady = aimed && def.hipSpread === undefined ? AIM_SPREAD : 1;
   return base * steady * (jetting ? JET_SPREAD : 1);
 }

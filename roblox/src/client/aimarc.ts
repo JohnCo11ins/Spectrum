@@ -141,7 +141,9 @@ export function startAimArc(): void {
     let prev = aim.origin;
     let landed: RaycastResult | undefined;
     let shown = 0;
-    for (let i = 1; i <= SHORT; i++) {
+    // The whole path is traced, so the ring still finds where a long lob lands; only the first
+    // stretch of it is drawn.
+    for (let i = 1; i <= DOTS * 3; i++) {
       const t = i * STEP;
       if (t > def.lifetime) break;
       const p = at(t);
@@ -150,6 +152,8 @@ export function startAimArc(): void {
         landed = hit;
         break;
       }
+      prev = p;
+      if (shown >= SHORT) continue;
       // Dots shrink and fade a little towards the far end, and drift along so the arc reads as motion.
       const d = dots[shown];
       const k = shown / SHORT;

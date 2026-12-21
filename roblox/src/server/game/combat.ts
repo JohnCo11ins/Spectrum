@@ -496,7 +496,7 @@ export class Combat {
     const flags = typeIs(how, 'number') ? how : 0;
     const scoped = flags % 2 === 1 && player.Character?.GetAttribute('Scoped') === true;
     const jetting = math.floor(flags / 2) % 2 === 1 || player.Character?.GetAttribute('Move') === Move.Jet;
-    // Aimed is taken on trust: at worst a quarter tighter, and the zoom is the price paid.
+    // Aimed is taken on trust: at worst two fifths tighter, and the zoom is the price paid.
     const aimed = math.floor(flags / 4) % 2 === 1;
     const spread = spreadFor(def, scoped, jetting, aimed);
     for (let i = 0; i < shots; i++) {

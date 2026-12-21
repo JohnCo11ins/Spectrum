@@ -503,8 +503,10 @@ export function muzzleFlash(shooter: Player | undefined, id: WeaponId): void {
   const eject = part.FindFirstChild('Eject');
   const cam = Workspace.CurrentCamera;
   const d = cam ? at.sub(cam.CFrame.Position).Magnitude : 0;
-  if (m.chaff) {
-    if (d < 60) m.chaff.Emit(share(2, k));
+  // The Haybaler has twine chaff and drops a hay wad too (the wad was never reached before).
+  if (m.chaff && d < 60) m.chaff.Emit(share(2, k));
+  if (m.chaff && id !== 'Haybaler') {
+    // The chaff is all this weapon throws out.
   } else if (eject && eject.IsA('Attachment') && d < 60) {
     if (id === 'SunflowerPip') {
       const out = eject.WorldCFrame.UpVector.mul(6 + math.random() * 3).add(new Vector3(0, 4, 0));

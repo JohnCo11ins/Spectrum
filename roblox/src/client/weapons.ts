@@ -1,3 +1,4 @@
+import { KICK_PATTERN } from 'shared/recoil';
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { GRAVITY } from 'shared/movement';
 import { rotterSpots } from './modes/rotters';
@@ -306,6 +307,8 @@ export function chasingUs(): Vector3 | undefined {
 }
 let nextFire = 0;
 let lastHurtShake = -math.huge;
+/** Shots into the current spray, for the sideways pattern. */
+let sprayShot = 0;
 
 /** When the held weapon can fire again: the crosshair pulses for the slow pistols (combat audit 4.09). */
 export function fireReadyAt(): number {
@@ -648,6 +651,11 @@ function tryFire(fresh = false): boolean {
   weaponStatus.fires++;
   shake(SHAKE.ownShot * math.clamp(def.kick, 0.3, 2.6));
   impulses.climb += def.climb ?? 0;
+  // The sprayers' view also walks the sideways pattern, about as far as it climbs (combat audit 4.08).
+  if (def.climb !== undefined) {
+    sprayShot = os.clock() - impulses.firedAt > 0.4 ? 0 : sprayShot + 1;
+    impulses.sway += KICK_PATTERN[sprayShot % KICK_PATTERN.size()] * def.climb * 1.2;
+  }
   impulses.firedAt = os.clock();
   for (let i = 0; i < shots; i++) {
     if (i === 0) {
