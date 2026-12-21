@@ -355,7 +355,14 @@ export function startScope(): void {
     const [edge] = cam.WorldToViewportPoint(pose.PointToWorldSpace(new Vector3((GLASS_R - 0.045) * h(FAR_D), 0, -FAR_D)));
     const radius = math.abs(edge.X - mid.X);
     lens.Size = UDim2.fromOffset(radius * 2, radius * 2);
-    lens.Position = UDim2.fromOffset(mid.X, mid.Y);
+    // The glass is drawn in the scope GUI's own space, which on a notched phone in landscape runs
+    // from the true screen edge, while the camera's viewport starts past the notch's safe area.
+    // Placed in viewport numbers, the glass sat a notch's width (about 6% of the screen) left of
+    // the tube's lip on an iPhone 16 Pro: two rings out of line (John, Dec 21). Screen point
+    // minus the GUI's own corner puts it on the lip on every phone.
+    const [atScreen] = cam.WorldToScreenPoint(pose.PointToWorldSpace(new Vector3(0, 0, -FAR_D)));
+    const corner = gui.AbsolutePosition;
+    lens.Position = UDim2.fromOffset(atScreen.X - corner.X, atScreen.Y - corner.Y);
     const off = new Vector2(mid.X, mid.Y).sub(cam.ViewportSize.div(2));
     // The reticle stays on the middle of the screen, where the shot really goes and where the
     // enemy check looks; only the glass and tube sway. It used to ride on the swaying glass, so
