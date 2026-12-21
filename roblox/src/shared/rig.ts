@@ -386,6 +386,8 @@ const ARM_SWING = math.rad(85);
 const LOOK_MAX = 1.1;
 /** How long a flinch from a hard hit lasts. */
 const FLINCH_SECONDS = 0.55;
+/** Knockback tumble length per hero (combat audit 5.15); Big Moo's is a short rock, not a roll. */
+const TUMBLE_SECONDS: Partial<Record<string, number>> = { Chicken: 1, Pig: 0.75, Cow: 0.45 };
 /** Violet's hero landing (a big drop or spawning in): down on one knee, then up. */
 const HERO_LAND = 1.25;
 /** Violet shaking off a hard hit, annoyed, after the flinch. */
@@ -492,6 +494,14 @@ const VIOLET_HAND: Record<string, { from: BoneName; at: [number, number, number]
   brow: { from: 'Head', at: [0.05, 0.0, 0.14], elbow: [0.8, -0.8, 0.2], hand: rx(0.3) },
 };
 
+/** How a hero throws their body into a bonk: forward lean, turn behind it and shoulder roll (5.13). */
+const BONK_PLAIN = { lean: 0.2, turn: 0.3, roll: 0 };
+const BONK: Partial<Record<string, typeof BONK_PLAIN>> = {
+  Chicken: { lean: 0.55, turn: 0.1, roll: 0 },
+  Pig: { lean: 0.15, turn: 0.55, roll: 0.3 },
+  Cow: { lean: 0.6, turn: 0.15, roll: 0 },
+  Flint: { lean: 0.1, turn: 0.6, roll: 0 },
+};
 /** A bonk, start to finish. */
 const MELEE_SECONDS = 0.45;
 
@@ -840,6 +850,10 @@ export class AnimalRig {
   private lowReady = 0;
   /** Time since her last shot: she keeps the weapon shouldered for a while after firing. */
   private sinceFire = 99;
+  /** Seconds since the last hit taken. */
+  private sinceHit = 99;
+  /** How long a knockback tumble lasts: light heroes tumble longer, Big Moo barely rocks (5.15). */
+  private tumbleLen = 0.75;
   private heroT = 0;
   private heroW = 0;
   /** Flint settled low behind his weapon while he's shooting, 0..1. */
@@ -901,8 +915,13 @@ export class AnimalRig {
   }
 
   /** Took damage. `from` is the world direction the hit came from, if known. */
-  hit(from: Vector3 | undefined, big: boolean): void {
-    const size = big ? 9 : 4.5;
+  hit(from: Vector3 | undefined, big: boolean, heavy = false): void {
+    // Three sizes: a flinch, a bigger knock from 25 damage, and a stagger from a railgun pea or a
+    // churn blast (combat audit 5.14).
+    const size = heavy ? 15 : big ? 9 : 4.5;
+    this.sinceHit = 0;
+    // A hit cuts an emote at once (5.16).
+    this.emoteId = undefined;
     if (big) {
       this.flinchT = FLINCH_SECONDS;
       if (this.style.human) this.shakeT = 0;
@@ -911,6 +930,12 @@ export class AnimalRig {
     if (from && from.Magnitude > 1e-3) {
       const rel = ry(this.yaw).VectorToObjectSpace(from.Unit);
       if (big && math.abs(rel.X) > 0.15) this.flinchSide = rel.X > 0 ? 1 : -1;
+      // The head snaps round toward where it came from (left and right only) and holds a moment (5.20).
+      if (rel.Magnitude > 1e-3 && !this.viewmodel) {
+        this.glanceTo = math.clamp(math.atan2(-rel.X, -rel.Z), -LOOK_MAX, LOOK_MAX);
+        this.glanceT = 1.2;
+        this.snapped = true;
+      }
       // A hit from the front (-Z) knocks the body back (positive pitch).
       this.hitPitch.kick(-rel.Z * size);
       this.hitRoll.kick(rel.X * size);
@@ -1025,7 +1050,8 @@ export class AnimalRig {
   /** Knocked back by an explosion: tumble until we land. */
   knock(): void {
     if (this.tumbleT > 0) return;
-    this.tumbleT = 0.75;
+    this.tumbleLen = TUMBLE_SECONDS[this.animal] ?? 0.75;
+    this.tumbleT = this.tumbleLen;
     this.tumbleAxis = math.random() < 0.5 ? -1 : 1;
   }
 
@@ -1035,6 +1061,9 @@ export class AnimalRig {
     const dt = math.min(input.dt, 0.1);
     const s = this.style;
     this.time += dt;
+    // Kept for every hero now, not just the people: idles and the hold read them (combat audit 5.02, 5.09).
+    this.sinceFire += dt;
+    this.sinceHit += dt;
     const v = input.velocity;
     const flat = new Vector3(v.X, 0, v.Z);
     const speed = flat.Magnitude;
@@ -1310,7 +1339,9 @@ export class AnimalRig {
     // Never in first person (combat audit 1.01): the copy behind the first-person arms is always
     // fed a standing-still body, so idles started there every few seconds mid-fight, and their
     // arm moves (preening, a hand on the hip, a hand in a pocket) swept across the view.
-    const still = !this.viewmodel && move === Move.Walk && speed < 1 && input.grounded && !input.dead && shuffle === 0 && this.wMove < 0.05;
+    // Nor in a fight (5.02): not within 5 s of firing or being hit.
+    const calmNow = this.sinceFire > 5 && this.sinceHit > 5;
+    const still = !this.viewmodel && calmNow && move === Move.Walk && speed < 1 && input.grounded && !input.dead && shuffle === 0 && this.wMove < 0.05;
     if (still && !this.idle) {
       this.nextIdle -= dt;
       if (this.nextIdle <= 0) {
@@ -1397,7 +1428,9 @@ export class AnimalRig {
       const u = math.clamp(this.deathT / 0.9, 0, 1);
       deathYaw = TAU * 2 * this.deathStyle * (1 - (1 - u) ** 3);
     }
-    const tumble = this.tumbleT > 0 ? smooth(1 - this.tumbleT / 0.75) * TAU * this.tumbleAxis : 0;
+    const tumbleP = this.tumbleT > 0 ? 1 - this.tumbleT / this.tumbleLen : 0;
+    const tumble =
+      this.tumbleT <= 0 ? 0 : this.tumbleLen < 0.6 ? math.sin(tumbleP * math.pi) * 0.35 * this.tumbleAxis : smooth(tumbleP) * TAU * this.tumbleAxis;
     const hp = this.hitPitch.step(dt);
     const hr = this.hitRoll.step(dt);
     const rootYaw = input.rootYaw;
@@ -1631,7 +1664,8 @@ export class AnimalRig {
     const counter = -(this.pitch + this.slopePitch) * (move === Move.Slide ? 0.35 : 0.25);
     const rec = this.recoil.step(dt);
     for (const name of ['Spine02', 'Spine01', 'Spine'] as const) {
-      add(name, rx((this.aimPitch * 0.35 + counter + rec * 0.03 + hp * 0.02) / 3).mul(ry(this.twist * 0.2)).mul(rz(hr * 0.01)));
+      // The chest leans further into steep aims so the gun can follow them (5.03).
+      add(name, rx((this.aimPitch * 0.5 + counter + rec * 0.03 + hp * 0.02) / 3).mul(ry(this.twist * 0.2)).mul(rz(hr * 0.01)));
     }
     // The head turns toward the aim, plus its own turn: held against body turns or leading into
     // them (stab), and the odd glance. Only turns: any up-and-down is dropped at the end.
@@ -1654,8 +1688,11 @@ export class AnimalRig {
       this.meleeT -= dt;
       // The body turns in behind it and leans after it.
       const k = this.swing();
-      add('Spine02', rx(-0.2 * math.max(0, k)).mul(ry(this.right * 0.3 * k)));
-      add('Spine01', ry(this.right * 0.15 * k));
+      // Each hero bonks their own way (combat audit 5.13): Eggbert pecks, Hamhock barges with a
+      // shoulder, Big Moo butts with the whole head and chest; the people swing the weapon.
+      const b = BONK[this.animal] ?? BONK_PLAIN;
+      add('Spine02', rx(-b.lean * math.max(0, k)).mul(ry(this.right * b.turn * k)).mul(rz(-this.right * b.roll * math.max(0, k))));
+      add('Spine01', ry(this.right * b.turn * 0.5 * k).mul(rx(-b.lean * 0.5 * math.max(0, k))));
       add('RightArm', rx(0.5 * math.max(0, k)));
     }
     if (this.swapT > 0) {
@@ -1809,7 +1846,6 @@ export class AnimalRig {
   ): void {
     const t = this.time;
     const R = this.right;
-    this.sinceFire += dt;
     // The rifle goes up on her shoulder while an attitude idle plays, or for her taunt.
     const own = !this.viewmodel;
     const taunt = own && this.cheerT > 0;
@@ -1966,7 +2002,6 @@ export class AnimalRig {
   ): void {
     const t = this.time;
     const R = this.right;
-    this.sinceFire += dt;
     const relaxWant = this.idle && RELAXED[this.idle] ? this.wIdle : 0;
     // After a knockout the free hand comes off the weapon for the salute, even straight after firing.
     this.relax = approach(this.relax, this.cheerT > 0 ? 1 : this.sinceFire < 2 ? 0 : relaxWant, this.cheerT > 0 ? 7 : 3, dt);
@@ -2488,7 +2523,7 @@ export class AnimalRig {
     const snap = own ? math.clamp(rec * 6, -0.35, 1.5) * (violet ? 1.15 : 1) : 0;
     const mag = own ? this.changeMag() : undefined;
     const turn = chest.Rotation
-      .mul(rx(this.aimPitch * 0.6 + rec * 0.02 + snap * 0.11 - swap * 0.9 + (mag ? mag.tilt * 0.4 : reload * 0.35)))
+      .mul(rx(this.aimPitch * 0.75 + rec * 0.02 + snap * 0.11 - swap * 0.9 + (mag ? mag.tilt * 0.4 : reload * 0.35)))
       .mul(
         this.viewmodel
           ? rifle
@@ -2498,7 +2533,8 @@ export class AnimalRig {
             ? // A soldier's hold: the barrel straight along the aim, dipped to low ready on the run.
               rx(-(rifle ? (violet ? 0.42 : 0.55) : 0.45) * low).mul(ry(R * (rifle ? 0.04 + (violet ? 0.5 * low : 0) : 0)))
             : rifle
-              ? ry(R * 0.55).mul(rx(-0.1))
+              ? // Turned in across the body at rest; brought round onto the aim line while firing (5.09).
+                ry(R * (0.55 - 0.4 * math.clamp(1.5 - this.sinceFire, 0, 1))).mul(rx(-0.1))
               : I,
       )
       .mul(rz(R * (mag ? mag.tilt * 0.75 : reload * 0.6)))

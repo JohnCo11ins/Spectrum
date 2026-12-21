@@ -212,7 +212,7 @@ class Tracked {
       if (lost > 0 && h <= 0) for (const [, t] of tracked) t.noticeKnockout(this);
       if (lost <= 0 || h <= 0) return;
       const recent = os.clock() - this.lastHitAt < 0.5;
-      this.rig.hit(recent ? this.lastHitFrom : undefined, lost >= 25);
+      this.rig.hit(recent ? this.lastHitFrom : undefined, lost >= 25, lost >= 60);
       // The first-person weapon jolts too (combat audit 1.13); the arms themselves don't flail.
       this.view?.hurt(recent ? this.lastHitFrom : undefined, lost >= 25);
       this.eyes?.hit();
