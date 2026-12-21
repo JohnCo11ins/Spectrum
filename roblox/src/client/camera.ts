@@ -389,6 +389,9 @@ export function startCamera(): void {
       // A sprayed weapon climbs and settles (AAA audit 2.20); pulling down against it counts.
       pitch += math.rad(climbStep(climb, impulses.climb, math.deg(p0 - pitch), dt));
       impulses.climb = 0;
+      // And the sideways pattern, kept like any other turn.
+      yaw -= math.rad(impulses.sway);
+      impulses.sway = 0;
       pitch = math.clamp(pitch, -MAX_PITCH, MAX_PITCH);
       if (math.abs(wrap(yaw - y1)) > 1e-5 || math.abs(pitch - p1) > 1e-5) {
         const look = lookOf(yaw, pitch);

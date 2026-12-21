@@ -1,3 +1,4 @@
+import { KICK_PATTERN } from 'shared/recoil';
 import { Players, ReplicatedStorage, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { AnimalRig, type RigInput } from 'shared/rig';
@@ -91,8 +92,6 @@ const AIR_GRACE = 0.12;
 const JOLT_SECONDS = 0.35;
 
 /** Out of a fight this long (no shot fired or taken) before the idle weapon check can play. */
-/** Sideways kick per shot of a spray, -1 left to 1 right: a lean right, a swing left, then back. */
-const KICK_PATTERN = [0.25, 0.45, 0.6, 0.35, -0.1, -0.45, -0.6, -0.3, 0.1, 0.4];
 const CALM_SECONDS = 5;
 
 /**

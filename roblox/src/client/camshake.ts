@@ -3,7 +3,7 @@
  * fired. client/camera.ts reads
  * and fades them each frame (kept apart so weapons and effects don't depend on the camera).
  */
-export const impulses = { trauma: 0, hitStop: 0, fovPunch: 0, climb: 0, firedAt: -math.huge };
+export const impulses = { trauma: 0, hitStop: 0, fovPunch: 0, climb: 0, sway: 0, firedAt: -math.huge };
 
 /** Shake the camera: 0..1, stronger shakes win over weaker ones and fade over about half a second. */
 export function shake(amount: number): void {

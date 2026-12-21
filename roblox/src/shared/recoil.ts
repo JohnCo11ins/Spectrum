@@ -32,3 +32,10 @@ export function climbStep(c: Climb, kick: number, pulled: number, dt: number): n
   if (c.goal === 0 && c.at < 0.005) c.at = 0;
   return c.at - was;
 }
+
+/**
+ * Sideways kick per shot of a spray, -1 left to 1 right: a lean right, a swing left, then back. The
+ * same every time, so it can be learned (combat audit 4.08); both the view and the first-person
+ * weapon walk through it.
+ */
+export const KICK_PATTERN = [0.25, 0.45, 0.6, 0.35, -0.1, -0.45, -0.6, -0.3, 0.1, 0.4];
