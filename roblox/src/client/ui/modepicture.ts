@@ -69,10 +69,10 @@ const SCENES: Record<PlaylistId, Scene> = {
     // Night on Chopper Hill: back to back behind the fence.
     sky: [rgb(40, 52, 92), rgb(120, 70, 96)], ground: rgb(52, 66, 44), prop: 'pen',
     cast: [
-      { hero: 'Cow', gun: 'Thresher', x: -3.6, z: 0, face: 1.1 }, { hero: 'Flint', gun: 'PeaRailgun', x: 0, z: -1.6, face: 0 },
-      { hero: 'Violet', gun: 'Haybaler', x: 3.6, z: 0, face: -1.1 },
+      { hero: 'Cow', gun: 'Thresher', x: -3, z: -1.6, face: 1.1 }, { hero: 'Flint', gun: 'PeaRailgun', x: 0, z: -0.6, face: 0 },
+      { hero: 'Violet', gun: 'Haybaler', x: 3.2, z: -1, face: -1.1 },
     ],
-    from: new Vector3(0, 4, 14), at: new Vector3(0, 2.8, 0),
+    from: new Vector3(0, 4, 16), at: new Vector3(0, 2.8, 0),
   },
   everything: {
     sky: [rgb(255, 214, 140), rgb(230, 130, 74)], ground: rgb(120, 140, 66), prop: 'bales',

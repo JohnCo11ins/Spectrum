@@ -58,6 +58,8 @@ export const MODE_IDS: readonly ModeId[] = [
   'team_4v4',
   'team_8v8',
   'capture_the_flag',
+  // Listed since Dec 21, so the lobby's Last Chopper Out pick can start it (it was Studio-only).
+  'zombie_survival',
 ];
 
 export const MODES: Record<ModeId, ModeDef> = {

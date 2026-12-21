@@ -12,8 +12,8 @@ function live(mode: (typeof MODE_IDS)[number], players: number): Match {
 }
 
 describe('modes', () => {
-  it('has all seven modes with sane limits', () => {
-    expect(MODE_IDS.length).toBe(7);
+  it('has all eight modes with sane limits', () => {
+    expect(MODE_IDS.length).toBe(8);
     for (const id of MODE_IDS) {
       const d = MODES[id];
       expect(d.id).toBe(id);
