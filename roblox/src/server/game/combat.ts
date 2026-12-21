@@ -514,7 +514,9 @@ export class Combat {
   private spend(player: Fighter, a: Arsenal, id: WeaponId, n: number): void {
     const left = (a.mag.get(id) ?? 0) - n;
     a.mag.set(id, left);
-    this.ammo(player, id, left, false);
+    // The shooter's screen counts its own shots; a sprayer only needs the server's count now and
+    // then, and every shot near the end (combat audit 10.04: 14 messages a second for the Thresher).
+    if (!WEAPONS[id].auto || left <= 5 || left % 4 === 0) this.ammo(player, id, left, false);
     if (left <= 0) this.startReload(player, id);
   }
 
@@ -555,6 +557,8 @@ export class Combat {
       const prev = struck.get(victim);
       struck.set(victim, { n: (prev?.n ?? 0) + 1, at: prev?.at ?? at, crit: crit || prev?.crit === true });
     };
+    // Our side's own copies, worked out once for every pellet (combat audit 10.03).
+    const ownGhosts = human ? this.lagComp.ghostsOf([...friends, player]) : [];
     for (let i = 0; i < (def.pellets ?? 1); i++) {
       const d = spreadDir(dir, spread, dice);
       const tr = traceLine(origin, d, def, skip);
@@ -565,7 +569,7 @@ export class Combat {
         // Animal copies along the line, up to where it stopped (a wall).
         const reach = tr.stop.sub(origin).Magnitude;
         const ghostHits: { victim: Fighter; at: Vector3; seen: CFrame }[] = [];
-        const done: Instance[] = this.lagComp.ghostsOf([...friends, player]);
+        const done: Instance[] = [...ownGhosts];
         for (let k = 0; k < 7; k++) {
           const g = this.lagComp.cast(origin, d.mul(reach), 0, done);
           if (!g) break;
@@ -728,17 +732,27 @@ export class Combat {
       boxes.push(b);
     }
     const aiBodies = this.lagComp.bodies();
+    // One filter per shooter per step, not one per shot (combat audit 10.01): a Corn Popper's
+    // stream of shots all share it.
+    const filters = new Map<string, { params: RaycastParams; friends: Fighter[] }>();
     for (const s of this.shots) {
-      const params = new RaycastParams();
-      const skip: Instance[] = s.shooter.Character ? [s.shooter.Character] : [];
-      // Shots fly through teammates.
-      const friends = this.friendsOf(s.shooter);
-      for (const f of friends) if (f.Character) skip.push(f.Character);
-      for (const d of this.doors.openTo(s.shooter)) skip.push(d);
-      // A player's shot meets other animals where that player saw them (lagcomp.ts).
-      if (s.lag !== undefined) for (const b of aiBodies) skip.push(b);
-      params.FilterDescendantsInstances = skip;
-      params.FilterType = Enum.RaycastFilterType.Exclude;
+      const key = `${s.shooter.UserId}:${s.lag !== undefined}`;
+      let filter = filters.get(key);
+      if (!filter) {
+        const params = new RaycastParams();
+        const skip: Instance[] = s.shooter.Character ? [s.shooter.Character] : [];
+        // Shots fly through teammates.
+        const friends = this.friendsOf(s.shooter);
+        for (const f of friends) if (f.Character) skip.push(f.Character);
+        for (const d of this.doors.openTo(s.shooter)) skip.push(d);
+        // A player's shot meets other animals where that player saw them (lagcomp.ts).
+        if (s.lag !== undefined) for (const b of aiBodies) skip.push(b);
+        params.FilterDescendantsInstances = skip;
+        params.FilterType = Enum.RaycastFilterType.Exclude;
+        filter = { params, friends };
+        filters.set(key, filter);
+      }
+      const { params, friends } = filter;
       const chase = s.target && !this.unseen(s.target) ? (s.target.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined) : undefined;
       const from = s.pos;
       let hit: RaycastResult | undefined = flyStep(s, s.def, dt, params, chase?.Position);
