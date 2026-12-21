@@ -461,7 +461,11 @@ export class Combat {
     if (direction.Magnitude < 0.5 || direction.Magnitude > 1.5) return;
     // From the eye or the shoulder, never from round a corner (combat audit 2.14).
     if (origin.sub(root.Position).Magnitude > 9) return;
-    if (origin.sub(root.Position).Magnitude > 1 && this.walled(root.Position, origin)) return;
+    let from: Vector3 = origin;
+    // Something between the body and where the shot says it left (a wall hugged on the shooting
+    // side, a low beam): the shot leaves from the body's own eye line instead of being thrown away.
+    // Swallowing it silently looked exactly like a miss with the crosshair dead on (John, Dec 21).
+    if (origin.sub(root.Position).Magnitude > 1 && this.walled(root.Position, origin)) from = root.Position.add(new Vector3(0, 1.4, 0));
     inCombat(player);
     const now = os.clock();
     // A little slack for network jitter, and shots that arrive bunched together are still taken
@@ -500,13 +504,13 @@ export class Combat {
     const aimed = math.floor(flags / 4) % 2 === 1;
     const spread = spreadFor(def, scoped, jetting, aimed);
     for (let i = 0; i < shots; i++) {
-      if (i === 0) this.shoot(player, def, origin, dir, dice(0), spread);
+      if (i === 0) this.shoot(player, def, from, dir, dice(0), spread);
       else
         task.delay(i * (def.burstGap ?? 0.1), () => {
           // Later rounds of a burst leave from wherever the animal is by then.
           const r = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
           const h = player.Character?.FindFirstChildOfClass('Humanoid');
-          if (r && h && h.Health > 0) this.shoot(player, def, origin.add(r.Position.sub(root.Position)), dir, dice(i), spread);
+          if (r && h && h.Health > 0) this.shoot(player, def, from.add(r.Position.sub(root.Position)), dir, dice(i), spread);
         });
     }
   }
