@@ -383,6 +383,15 @@ export function startScope(): void {
       const mine = player.GetAttribute('Team');
       const mate = typeIs(mine, 'number') && mine >= 0 && f?.GetAttribute('Team') === mine;
       over = f !== undefined && f.UserId !== player.UserId && !mate;
+      // Only where a shot would count: the line has to pass through their hit box, not just
+      // an ear or a head poking out above it (Dec 21 test: a Pig's head lit the scope).
+      if (over && f) {
+        const box = f.Character?.FindFirstChild('Hitbox');
+        const only = new RaycastParams();
+        only.FilterType = Enum.RaycastFilterType.Include;
+        only.FilterDescendantsInstances = box ? [box] : [];
+        over = box !== undefined && Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(1500), only) !== undefined;
+      }
     }
     const pulse = over ? 0.5 + 0.5 * math.sin(clock * 14) : 0;
     const dot = over ? LOCK : PEA;
