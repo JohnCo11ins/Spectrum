@@ -6,7 +6,7 @@ import { pickerStatus } from './pickerStage';
 import { aimRay, stopInspect, weaponStatus } from './weapons';
 import { playerSettings } from './settings';
 import { actionDown, onAction } from './binds';
-import { SCOPE_FOV, scopeStatus, touchAim } from './scopeState';
+import { SCOPE_FOV, aimZoom, scopeStatus, touchAim } from './scopeState';
 
 /**
  * Aiming the Egg Launcher: hold the right mouse button (or L1 on a gamepad) to zoom in a little
@@ -19,8 +19,8 @@ const STEP = 0.06; // seconds of flight between dots
 // Only the start of the path is drawn, so a lob still takes judgement (combat audit 3.04).
 const SHORT = 10;
 
-/** The aiming zoom: how far in (0..1) and to what field of view. */
-export const aimZoom = { amount: 0, fov: DEFAULT_SETTINGS.aimFov };
+export { aimZoom };
+aimZoom.fov = DEFAULT_SETTINGS.aimFov;
 
 const player = Players.LocalPlayer;
 
@@ -156,7 +156,9 @@ export function startAimArc(): void {
       const slide = (os.clock() * 2) % 1;
       d.Position = at((i - 1 + slide) * STEP);
       d.Size = Vector3.one.mul(0.3 - k * 0.12);
-      d.Transparency = 0.15 + k * 0.5;
+      // Close throws hardly need it and it hides the crosshair: fade the first 15 studs (combat audit 4.15).
+      const near = math.clamp((d.Position.sub(aim.origin).Magnitude - 6) / 9, 0, 1);
+      d.Transparency = 1 - (1 - (0.15 + k * 0.5)) * near;
       shown++;
       prev = p;
     }

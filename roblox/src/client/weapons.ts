@@ -7,7 +7,7 @@ import { nextShotAt } from 'shared/firing';
 import { remote } from 'shared/net';
 import { sideColor } from './ui/style';
 import { DEFAULT_LOADOUT, MELEE, WEAPONS, isWeaponId, spreadFor, type WeaponDef, type WeaponId } from 'shared/weapons';
-import { scopeStatus } from './scopeState';
+import { aimZoom, scopeStatus } from './scopeState';
 import { blast, bounced, placeShot, releaseShot, shotHit, shotPart, shotPose, shotTick, tintShot, tracer, wakeShot } from './arsenalfx';
 import { hitFx, lockMarker } from './weaponhits';
 import { pickerStatus } from './pickerStage';
@@ -279,6 +279,12 @@ export function chasingUs(): Vector3 | undefined {
   return best;
 }
 let nextFire = 0;
+let lastHurtShake = -math.huge;
+
+/** When the held weapon can fire again: the crosshair pulses for the slow pistols (combat audit 4.09). */
+export function fireReadyAt(): number {
+  return nextFire;
+}
 /** Quick Draw: until when the next shot halves the wait after it. */
 let quickUntil = 0;
 /** Flint's Quick Draw on this screen, the moment it's pressed: `id` full, any reload over. The server does the same. */
@@ -609,8 +615,9 @@ function tryFire(fresh = false): boolean {
   // told, and checks what it can.
   const scoped = scopeStatus.lens > 0.5;
   const jetting = moveStatus.thrusting;
-  const spread = spreadFor(def, scoped, jetting);
-  fireRemote.FireServer(id, aim.origin, aim.dir, seed, (scoped ? 1 : 0) + (jetting ? 2 : 0));
+  const aimed = aimZoom.amount > 0.5;
+  const spread = spreadFor(def, scoped, jetting, aimed);
+  fireRemote.FireServer(id, aim.origin, aim.dir, seed, (scoped ? 1 : 0) + (jetting ? 2 : 0) + (aimed ? 4 : 0));
   weaponStatus.fires++;
   shake(SHAKE.ownShot * math.clamp(def.kick, 0.3, 2.6));
   impulses.climb += def.climb ?? 0;
@@ -640,7 +647,7 @@ let previous: WeaponId | undefined;
 function selectWeapon(id: WeaponId): void {
   if (!weaponStatus.slots.includes(id)) return;
   if (id !== weaponStatus.current) {
-    weaponStatus.spin = 0;
+    // The barrels keep turning and wind down by themselves (combat audit 4.14).
     stopInspect();
     play('swap');
     previous = weaponStatus.current;
@@ -803,7 +810,13 @@ export function startWeapons(): void {
     }
     if (victim === player.UserId) {
       weaponStatus.hurt = 0.4;
-      shake(SHAKE.hurt);
+      // Scaled by the hit and spaced out, so a Thresher landing 14 times a second doesn't shake
+      // the screen to pieces and the victim can still aim back (combat audit 4.05).
+      const now = os.clock();
+      if (now - lastHurtShake > 0.2 || damage >= 25) {
+        lastHurtShake = now;
+        shake(SHAKE.hurt * math.clamp(damage / 25, 0.35, 1));
+      }
     }
   });
 
@@ -897,7 +910,7 @@ export function startWeapons(): void {
     if (def.spinUp !== undefined) {
       const holding = triggerHeld && !pickerStatus.open;
       weaponStatus.spin = math.clamp(weaponStatus.spin + (holding ? dt / def.spinUp : -dt / (def.spinUp * 1.5)), 0, 1);
-    }
+    } else weaponStatus.spin = math.max(0, weaponStatus.spin - dt / 0.9);
     if (weaponStatus.inspectAt !== undefined && (triggerHeld || weaponStatus.hurt > 0 || os.clock() - weaponStatus.inspectAt > INSPECT_SECONDS)) stopInspect();
     if (clickUntil > os.clock()) {
       if (tryFire(true)) clickUntil = 0;

@@ -21,7 +21,7 @@ import { noteSettings, playerSettings } from './settings';
 import { weaponStatus } from './weapons';
 import { freezeFrame, impulses, shake } from './camshake';
 import { inputGate, inputKind, keyLabel, onAction } from './binds';
-import { touchLook } from './scopeState';
+import { scopeStatus, touchLook } from './scopeState';
 import { toast } from './ui/kit';
 import { everyone } from 'shared/roster';
 import { hiddenFromMe } from './vanish';
@@ -42,6 +42,12 @@ const UNDO = 'CluckCamUndo';
 const FEEL = 'CluckCamFeel';
 const BLEND_SECONDS = 0.3;
 const SHOULDER_X = 1.8;
+/**
+ * Wider heroes need the camera further out to the side, or the crosshair sits on their own head
+ * (combat audit 4.01: Big Moo's head and jetpack filled the middle of the screen).
+ */
+const SHOULDER_BY: Record<string, number> = { Cow: 3.4, Pig: 2.5 };
+const shoulderFor = (c: Model | undefined) => SHOULDER_BY[(c?.GetAttribute('Animal') as string | undefined) ?? ''] ?? SHOULDER_X;
 const MAX_PITCH = 1.35;
 /** How far a dragged thumb turns the view, in radians a pixel: the same as Roblox's own touch camera. */
 const TOUCH_TURN = new Vector2(math.rad(1), math.rad(0.66));
@@ -185,6 +191,7 @@ export function startCamera(): void {
   let clearT = 0;
   let wallCheck = 0;
   let shoulderX = SHOULDER_X;
+  let widen = 1;
   let smoothDist = -1;
   let smoothRoot: Vector3 | undefined;
   let wasFirst = moveStatus.firstPerson;
@@ -272,7 +279,11 @@ export function startCamera(): void {
     // Field of view: the player's choice, widened with speed, narrowed by aiming. The picker
     // stage sets its own.
     if (!pickerStatus.open && !inputGate.blocked) {
-      const want = settings.fov + speedWiden(alive ? v.Magnitude : 0) * rush;
+      // Held steady while shooting or aiming, so a flick turns the crosshair the same distance
+      // at any speed (combat audit 4.02); it eases back once the shooting stops.
+      const fighting = os.clock() - impulses.firedAt < 0.8 || aimZoom.amount > 0.05;
+      widen += ((fighting ? 0 : 1) - widen) * math.min(1, dt * (fighting ? 8 : 2));
+      const want = settings.fov + speedWiden(alive ? v.Magnitude : 0) * rush * widen;
       fov += (want - fov) * math.min(1, dt * 6);
       const punched = fov - 4 * fovPunch * shakes;
       cam.FieldOfView = punched + (aimZoom.fov - punched) * aimZoom.amount;
@@ -370,6 +381,11 @@ export function startCamera(): void {
       } else gyroLast = undefined;
       // LEVEL: back to the horizon after tilting has carried the view up or down (12.10).
       if (os.clock() - touchLook.levelAt < LEVEL_SECONDS) pitch -= pitch * math.min(1, dt * 14);
+      // The scope's breathing drift (combat audit 4.04), kept like any other turn.
+      yaw += scopeStatus.driftYaw;
+      pitch += scopeStatus.driftPitch;
+      scopeStatus.driftYaw = 0;
+      scopeStatus.driftPitch = 0;
       // A sprayed weapon climbs and settles (AAA audit 2.20); pulling down against it counts.
       pitch += math.rad(climbStep(climb, impulses.climb, math.deg(p0 - pitch), dt));
       impulses.climb = 0;
@@ -395,7 +411,7 @@ export function startCamera(): void {
         params.RespectCanCollide = true;
         const head = root.Position.add(new Vector3(0, 1.5, 0));
         const right = new Vector3(base.RightVector.X, 0, base.RightVector.Z);
-        const open = (side: number) => Workspace.Raycast(head, right.mul(side * (SHOULDER_X + 1.6)), params) === undefined;
+        const open = (side: number) => Workspace.Raycast(head, right.mul(side * (shoulderFor(character) + 1.6)), params) === undefined;
         if (open(own)) clearT += 0.1;
         else {
           clearT = 0;
@@ -404,7 +420,7 @@ export function startCamera(): void {
         if (clearT >= 1) swapped = false;
       }
       const shoulder = swapped ? -own : own;
-      shoulderX += (SHOULDER_X * shoulder - shoulderX) * math.min(1, dt * 10);
+      shoulderX += (shoulderFor(character) * shoulder - shoulderX) * math.min(1, dt * 10);
       hum.CameraOffset = new Vector3(shoulderX, hum.CameraOffset.Y, hum.CameraOffset.Z);
     }
 

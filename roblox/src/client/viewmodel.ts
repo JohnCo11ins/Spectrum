@@ -91,6 +91,8 @@ const AIR_GRACE = 0.12;
 const JOLT_SECONDS = 0.35;
 
 /** Out of a fight this long (no shot fired or taken) before the idle weapon check can play. */
+/** Sideways kick per shot of a spray, -1 left to 1 right: a lean right, a swing left, then back. */
+const KICK_PATTERN = [0.25, 0.45, 0.6, 0.35, -0.1, -0.45, -0.6, -0.3, 0.1, 0.4];
 const CALM_SECONDS = 5;
 
 /**
@@ -143,11 +145,15 @@ class ViewFeel {
    * weapon back and jitter it; heavy ones shove it back into the wing, throw the muzzle up and
    * roll it, then let it settle: a sniper's jolt rather than a buzz.
    */
+  private shot = 0;
   fire(kick: number): void {
+    // A set sideways pattern a spray walks through, with only a little chance in it, so it can be
+    // learned (combat audit 4.08). A pause of 0.4 s starts it again.
+    this.shot = this.sinceFire > 0.4 ? 0 : this.shot + 1;
     this.sinceFire = 0;
     this.checkAt = undefined;
     const heavy = math.clamp((kick - 1) / 2.5, 0, 1);
-    const side = (math.random() - 0.5) * 2;
+    const side = KICK_PATTERN[this.shot % KICK_PATTERN.size()] + (math.random() - 0.5) * 0.3;
     this.move.kick(new Vector3(side * 0.12 * kick, 0.35 * kick, 1.1 * kick));
     this.turn.kick(new Vector3(0.6 * kick, side * 0.25 * kick, (0.15 + 0.6 * heavy) * kick * (side < 0 ? -1 : 1)));
     this.climb = math.max(this.climb, 0.07 * heavy * kick);

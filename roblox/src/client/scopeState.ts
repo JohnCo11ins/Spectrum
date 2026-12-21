@@ -3,7 +3,10 @@
  * sky, the camera and the view model can read it without an import loop.
  * `raise` (0..1): the gun lifting to the eye; `lens` (0..1): the scope tube and glass in view.
  */
-export const scopeStatus = { raise: 0, lens: 0, wanted: false };
+export const scopeStatus = { raise: 0, lens: 0, wanted: false, driftYaw: 0, driftPitch: 0 };
+
+/** The aiming zoom (aimarc.ts drives it): how far in (0..1) and to what field of view. */
+export const aimZoom = { amount: 0, fov: 56 };
 
 /** The field of view once fully scoped; the scope tube is sized for it. */
 export const SCOPE_FOV = 14;

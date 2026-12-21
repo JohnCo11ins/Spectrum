@@ -110,7 +110,8 @@ export function startScreenFx(): void {
       lastHealth = h;
       if (lost <= 0 || h <= 0) return;
       const share = lost / math.max(hum.MaxHealth, 1);
-      hurt = math.min(1, hurt + 0.35 + share * 2);
+      // Builds toward full and fades, rather than restarting on every pellet (combat audit 4.06).
+      hurt = math.min(1, hurt + (0.35 + share * 2) * (1 - hurt * 0.75));
       if (fxScale() >= 0.5) addDrips(math.clamp(math.floor(share * 12), 1, 4));
     });
   };

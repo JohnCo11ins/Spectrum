@@ -31,5 +31,7 @@ describe('camera feel', () => {
       expect(a.range).toBeGreaterThan(10);
     }
     expect(assistFor(WEAPONS.PeaRailgun).friction).toBeGreaterThan(assistFor(WEAPONS.PumpkinLobber).friction);
+    // One-shot weapons slow the aim on a target but never pull it there (combat audit 4.10).
+    expect(assistFor(WEAPONS.PeaRailgun).magnet).toBe(0);
   });
 });

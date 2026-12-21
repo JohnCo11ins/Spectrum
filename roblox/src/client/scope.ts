@@ -279,6 +279,10 @@ export function startScope(): void {
   const scopeRemote = remote('Scope');
   let sentScoped = false;
   let lastLook: Vector3 | undefined;
+  // Hold steady (combat audit 4.04): scoped in, the aim itself drifts with breathing, a touch at
+  // first and more after a few seconds or on the move, so holding a long angle takes a steady hand.
+  let scopedFor = 0;
+  let lastWobble = Vector2.zero;
 
   RunService.RenderStepped.Connect((dt) => {
     const id = weaponStatus.current;
@@ -304,6 +308,8 @@ export function startScope(): void {
     if (!on || !cam) {
       hideSelf(false);
       lastLook = undefined;
+      scopedFor = 0;
+      lastWobble = Vector2.zero;
       return;
     }
 
@@ -320,6 +326,18 @@ export function startScope(): void {
       math.clamp(-turn.Y * 0.05 + math.abs(side.Z) * 0.002 * math.sin(clock * 9), -0.14, 0.14),
     ).add(breathe);
     const s = sway.step(target, dt);
+
+    scopedFor = scoped ? scopedFor + dt : 0;
+    const moving = new Vector2(vel.X, vel.Z).Magnitude > 4 ? 2.2 : 1;
+    const tired = 1 + math.clamp((scopedFor - 3) / 4, 0, 1) * 2.5;
+    const amp = math.rad(0.06) * tired * moving * k;
+    const wobble = new Vector2(
+      math.noise(clock * 0.45, 7) * amp,
+      math.noise(clock * 0.45, 8) * amp * 0.7 + math.sin(clock * 1.4) * amp * 0.35,
+    );
+    scopeStatus.driftYaw += wobble.X - lastWobble.X;
+    scopeStatus.driftPitch += wobble.Y - lastWobble.Y;
+    lastWobble = wobble;
 
     // The tube: comes up from below and a little away as the zoom tightens, then pivots about
     // the eyecup with the sway, so its far end slides and a crescent of tube shows.
