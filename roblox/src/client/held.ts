@@ -4,6 +4,9 @@ import { WEAPON_ART, WEAPON_HOLD, WEAPON_SKINS, holdOf, WEAPON_TINT, type Weapon
 import { playerFromCharacter } from 'shared/roster';
 import { KEEPSAKE_ATTR, keepsakesOn } from 'shared/arsenal';
 
+/** The painted twinkle from the effects set (client/weaponfx.ts TEX.glint). */
+const GLINT = 'rbxassetid://107452601866554';
+
 /**
  * The weapon an animal carries, drawn on this client from the painted models in
  * ReplicatedStorage.Weapons (filled in by the server at start, see server/game/weaponArt.ts).
@@ -23,6 +26,8 @@ export class HeldProp {
   private disc?: Part;
   private charm?: { egg: Part; cord: Part; swing: Vector3; last?: Vector3 };
   private kept = '';
+  /** Each weapon's model once made, kept out of the world while the other is in hand. */
+  private readonly parked = new Map<WeaponId, MeshPart>();
 
   constructor(
     private readonly character: Model,
@@ -44,15 +49,31 @@ export class HeldProp {
     const [r, g, b] = skin.tint;
     // A weapon borrowing another's model wears its own tint under the skin.
     const [tr, tg, tb] = (this.id && WEAPON_TINT[this.id]) || [255, 255, 255];
-    const c = Color3.fromRGB((r * tr) / 255, (g * tg) / 255, (b * tb) / 255);
+    let c = Color3.fromRGB((r * tr) / 255, (g * tg) / 255, (b * tb) / 255);
+    // A dark skin multiplied over the paint turned the weapon to mud (combat audit 9.13): lift the
+    // darkest ones so the painted detail still reads.
+    const lum = 0.3 * c.R + 0.59 * c.G + 0.11 * c.B;
+    if (lum < 0.4) c = c.Lerp(new Color3(1, 1, 1), (0.4 - lum) * 0.7);
     for (const d of this.part.GetDescendants()) if (d.IsA('SurfaceAppearance')) d.Color = c;
     // The fancier skins catch the light: a glint that runs along the barrel now and then.
     this.part.FindFirstChild('SkinGlint')?.Destroy();
+    // A painted twinkle catching the light here and there along the weapon, now and then, in
+    // place of Roblox's old Sparkles (combat audit 9.11).
     if (skin.shine) {
-      const glint = new Instance('Sparkles');
+      const glint = new Instance('ParticleEmitter');
       glint.Name = 'SkinGlint';
-      glint.SparkleColor = c;
-      glint.TimeScale = 0.4;
+      glint.Texture = GLINT;
+      glint.Color = new ColorSequence(c.Lerp(new Color3(1, 1, 1), 0.6));
+      glint.LightEmission = 1;
+      glint.Size = new NumberSequence([new NumberSequenceKeypoint(0, 0), new NumberSequenceKeypoint(0.4, this.part.Size.Z * 0.09), new NumberSequenceKeypoint(1, 0)]);
+      glint.Lifetime = new NumberRange(0.3, 0.4);
+      glint.Rate = 1.2;
+      glint.Speed = new NumberRange(0);
+      glint.Rotation = new NumberRange(0, 90);
+      glint.RotSpeed = new NumberRange(-90, 90);
+      glint.Shape = Enum.ParticleEmitterShape.Box;
+      glint.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface;
+      glint.LockedToPart = true;
       glint.Parent = this.part;
     }
   }
@@ -61,7 +82,12 @@ export class HeldProp {
   set(id: WeaponId | undefined): void {
     if (id === this.id && (this.part || !id)) return;
     this.id = id;
-    this.part?.Destroy();
+    // Kept rather than destroyed: switching back takes the same model up again instead of
+    // cloning and repainting it, which could hitch (combat audit 9.16).
+    if (this.part) {
+      for (const x of this.part.GetChildren()) if (x.Name === 'WeaponExtra') x.Destroy();
+      this.part.Parent = undefined;
+    }
     this.part = undefined;
     this.disc = undefined;
     this.charm = undefined;
@@ -79,7 +105,9 @@ export class HeldProp {
       return;
     }
     const k = (this.rig.armReach * hold.length * this.rig.propScale) / template.Size.Z;
-    const part = template.Clone();
+    const kept = this.parked.get(id);
+    const part = kept ?? template.Clone();
+    this.parked.set(id, part);
     part.Name = 'HeldWeapon';
     part.Size = template.Size.mul(k);
     part.Anchored = true;
@@ -116,7 +144,7 @@ export class HeldProp {
       this.part.Transparency = this.away ? 1 : 0;
       if (this.charm) this.charm.egg.Transparency = this.charm.cord.Transparency = this.away ? 1 : 0;
       const glint = this.part.FindFirstChild('SkinGlint');
-      if (glint && glint.IsA('Sparkles')) glint.Enabled = !this.away;
+      if (glint && glint.IsA('ParticleEmitter')) glint.Enabled = !this.away;
     }
     this.applySkin();
   }
@@ -182,5 +210,7 @@ export class HeldProp {
   destroy(): void {
     this.part?.Destroy();
     this.part = undefined;
+    for (const [, p] of this.parked) p.Destroy();
+    this.parked.clear();
   }
 }
