@@ -60,6 +60,9 @@ const player = Players.LocalPlayer;
 /** The abilities that move you (client/abilities.ts presses them; the server has its own clock). */
 export const moveAbility: { dash?: () => void; rush?: () => void } = {};
 
+/** The most knockback (studs/s) taken from one message: a churn blast on Eggbert. */
+const KNOCK_MAX = 220;
+
 /** Friction while skidding on the ground in free movement without holding slide. */
 const SKID_FRICTION = 0.4;
 /** Camera height over the head, first and third person. */
@@ -165,7 +168,8 @@ class Controller {
       this.dash = undefined;
       this.rush = undefined;
       this.steerUntil = os.clock() + BLAST_STEER_SECONDS;
-      this.root.AssemblyLinearVelocity = this.root.AssemblyLinearVelocity.add(v);
+      // Never more than a big blast's worth in one moment, however many land together (2.16).
+      this.root.AssemblyLinearVelocity = this.root.AssemblyLinearVelocity.add(v.Magnitude > KNOCK_MAX ? v.Unit.mul(KNOCK_MAX) : v);
     });
   }
 

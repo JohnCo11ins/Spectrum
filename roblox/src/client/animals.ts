@@ -287,7 +287,10 @@ class Tracked {
     const dist = toAnimal.Magnitude;
     const b = perf();
     const behind = camLook !== undefined && dist > b.animUnseen && toAnimal.Dot(camLook) < 0;
-    const every = this.local_ ? 1 : behind || dist > b.animHalf ? 4 : dist > b.animFull ? 2 : 1;
+    // Whoever is near the crosshair animates every frame, however far: that's who you're fighting
+    // (combat audit 2.22).
+    const aimedAt = camLook !== undefined && dist > 1 && dist < 600 && toAnimal.Unit.Dot(camLook) > 0.985;
+    const every = this.local_ || aimedAt ? 1 : behind || dist > b.animHalf ? 4 : dist > b.animFull ? 2 : 1;
     this.skipped += dt;
     this.tick++;
     if ((this.tick + this.stagger) % every !== 0) return;
@@ -540,12 +543,13 @@ export function startAnimals(): void {
   });
   remote('Knockback').OnClientEvent.Connect(() => trackedFor(player.UserId)?.rig.knock());
 
-  // Tell everyone else how we're aiming and moving, about 10 times a second.
+  // Tell everyone else how we're aiming and moving, 20 times a second (combat audit 2.17: at 10
+  // other players' guns visibly stepped behind their aim).
   const pose = remote('Pose');
   let acc = 0;
   RunService.Heartbeat.Connect((dt) => {
     acc += dt;
-    if (acc < 0.1) return;
+    if (acc < 0.05) return;
     acc = 0;
     const cam = Workspace.CurrentCamera;
     if (!cam || !player.Character) return;
