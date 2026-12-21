@@ -86,7 +86,8 @@ export const ANIMALS: Record<AnimalId, AnimalDef> = {
     id: 'Cow',
     displayName: 'Big Moo',
     role: 'Tank: slow and heavy, hard to knock back, soaks damage.',
-    health: 170,
+    // 170 until combat audit 3.09: the biggest target, slowest, and 15% extra from bullets.
+    health: 185,
     walkSpeed: 16,
     mass: 1.4,
     jetAccel: 214,
@@ -99,7 +100,7 @@ export const ANIMALS: Record<AnimalId, AnimalDef> = {
     slideFriction: 0.025,
     drag: 0.0009,
     takeExplosive: 0.85,
-    takeBullet: 1.15,
+    takeBullet: 1,
     takeEnergy: 1,
   },
   // The first human hero (art/violet): a nimble all-rounder, quicker than Hamhock and tougher

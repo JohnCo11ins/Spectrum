@@ -52,7 +52,7 @@ export const HEROES: Record<AnimalId, HeroInfo> = {
   Cow: {
     job: 'tank',
     good: ['Most health by a long way', 'Hardest to knock about'],
-    weak: ['Slowest on foot and in the air', 'A big target that bullets hurt more'],
+    weak: ['Slowest on foot and in the air', 'The biggest target on the farm'],
     tip: 'Hold the middle and soak the hits for your team.',
     story: 'Big Moo has stood in the same gateway since she was a calf, and nothing has moved her yet. When the barn door came off in a storm she simply picked it up. It has been very useful.',
     likes: 'Clover, quiet, and people who close gates',

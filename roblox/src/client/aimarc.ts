@@ -3,9 +3,7 @@ import { GRAVITY } from 'shared/movement';
 import { WEAPONS, type WeaponDef } from 'shared/weapons';
 import { DEFAULT_SETTINGS } from 'shared/settings';
 import { pickerStatus } from './pickerStage';
-import { aimRay, hostile, stopInspect, weaponStatus } from './weapons';
-import { hiddenFromMe } from './vanish';
-import { bodies, fighters } from 'shared/roster';
+import { aimRay, stopInspect, weaponStatus } from './weapons';
 import { playerSettings } from './settings';
 import { actionDown, onAction } from './binds';
 import { SCOPE_FOV, scopeStatus, touchAim } from './scopeState';
@@ -18,6 +16,8 @@ import { SCOPE_FOV, scopeStatus, touchAim } from './scopeState';
 
 const DOTS = 28;
 const STEP = 0.06; // seconds of flight between dots
+// Only the start of the path is drawn, so a lob still takes judgement (combat audit 3.04).
+const SHORT = 10;
 
 /** The aiming zoom: how far in (0..1) and to what field of view. */
 export const aimZoom = { amount: 0, fov: DEFAULT_SETTINGS.aimFov };
@@ -32,26 +32,6 @@ const lobbed = (def: WeaponDef) => def.splashRadius > 0;
 
 const RING = Color3.fromRGB(255, 196, 60);
 const RIM = Color3.fromRGB(255, 240, 200);
-/** Someone is in the ring: the red every warning uses. */
-const CAUGHT = Color3.fromRGB(255, 70, 50);
-
-/** Is an enemy you can see standing inside the splash at `at`? (AAA audit 6.17) */
-function catches(at: Vector3, radius: number, cam: Camera): boolean {
-  const params = new RaycastParams();
-  params.FilterType = Enum.RaycastFilterType.Exclude;
-  params.FilterDescendantsInstances = [...bodies(), cam];
-  for (const f of fighters()) {
-    if (!hostile(f.UserId)) continue;
-    const root = f.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-    const hum = f.Character?.FindFirstChildOfClass('Humanoid');
-    if (!root || !hum || hum.Health <= 0 || hiddenFromMe(f.Character) || root.Position.sub(at).Magnitude >= radius) continue;
-    const eye = cam.CFrame.Position;
-    // Behind a wall they aren't given away.
-    if (!Workspace.Raycast(eye, root.Position.sub(eye), params)) return true;
-  }
-  return false;
-}
-
 function dot(): Part {
   const p = new Instance('Part');
   p.Shape = Enum.PartType.Ball;
@@ -92,16 +72,15 @@ export function startAimArc(): void {
   rim.Color = RIM;
   rim.Parent = folder;
 
-  // An open band round the edge, drawn over anything, that thickens and turns red with someone inside.
+  // An open band round the edge of the splash.
   const edge = new Instance('CylinderHandleAdornment');
+  edge.Height = 0.12;
+  edge.Transparency = 0.25;
   edge.Adornee = ring;
   edge.Color3 = RING;
   edge.AlwaysOnTop = false;
   edge.ZIndex = 1;
   edge.Parent = folder;
-  let caught = false;
-  let caughtAt = 0;
-  let heat = 0;
 
   let zoom = 0;
   // Aim as a toggle (UX audit C6): a press starts it and the next stops it; so do dying and swapping.
@@ -162,7 +141,7 @@ export function startAimArc(): void {
     let prev = aim.origin;
     let landed: RaycastResult | undefined;
     let shown = 0;
-    for (let i = 1; i <= DOTS; i++) {
+    for (let i = 1; i <= SHORT; i++) {
       const t = i * STEP;
       if (t > def.lifetime) break;
       const p = at(t);
@@ -173,7 +152,7 @@ export function startAimArc(): void {
       }
       // Dots shrink and fade a little towards the far end, and drift along so the arc reads as motion.
       const d = dots[shown];
-      const k = shown / DOTS;
+      const k = shown / SHORT;
       const slide = (os.clock() * 2) % 1;
       d.Position = at((i - 1 + slide) * STEP);
       d.Size = Vector3.one.mul(0.3 - k * 0.12);
@@ -188,20 +167,11 @@ export function startAimArc(): void {
         CFrame.Angles(0, math.pi / 2, 0),
       );
       const r = def.splashRadius;
-      const pulse = 1 + math.sin(os.clock() * (caught ? 14 : 6)) * 0.04;
-      if (os.clock() - caughtAt > 0.08) {
-        caughtAt = os.clock();
-        caught = catches(landed.Position, r, cam);
-      }
-      heat += ((caught ? 1 : 0) - heat) * math.min(1, dt * 16);
-      ring.Color = RING.Lerp(CAUGHT, heat);
-      ring.Transparency = 0.9 - 0.03 * heat;
-      rim.Color = RIM.Lerp(CAUGHT, heat);
-      edge.Color3 = ring.Color;
-      edge.Transparency = 0.25 - 0.2 * heat;
-      edge.Height = 0.12 + 0.2 * heat;
+      // The ring says where the egg lands, not who it will hit: it no longer turns red on an
+      // enemy (combat audit 3.04).
+      const pulse = 1 + math.sin(os.clock() * 6) * 0.04;
       edge.Radius = r * pulse;
-      edge.InnerRadius = r * pulse - (0.22 + 0.55 * heat);
+      edge.InnerRadius = r * pulse - 0.22;
       // The ring lies along its X axis; the band's own axis is Z.
       edge.CFrame = CFrame.Angles(0, math.pi / 2, 0);
       ring.Size = new Vector3(0.04, r * 2 * pulse, r * 2 * pulse);
