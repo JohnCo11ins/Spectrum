@@ -1,7 +1,9 @@
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { GRAVITY } from 'shared/movement';
 import { rotterSpots } from './modes/rotters';
-import { bounceOff, characterOf, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
+import { SEED_MAX, bounceOff, characterOf, flyStep, shotDice, spreadDir, traceLine, type Flight } from 'shared/ballistics';
+import { moveStatus } from './controller';
+import { nextShotAt } from 'shared/firing';
 import { remote } from 'shared/net';
 import { sideColor } from './ui/style';
 import { DEFAULT_LOADOUT, MELEE, WEAPONS, isWeaponId, type WeaponDef, type WeaponId } from 'shared/weapons';
@@ -496,27 +498,39 @@ export function aimRay(): { origin: Vector3; dir: Vector3 } | undefined {
   const character = player.Character;
   const root = character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
   if (!cam || !character || !root) return undefined;
-  // What's under the crosshair, ignoring our own animal.
+  // What's under the crosshair, ignoring our own animal and teammates (shots pass through them,
+  // so aiming at one would only angle the shot off the real target: combat audit 2.13).
   const params = new RaycastParams();
-  params.FilterDescendantsInstances = [character, ...openDoors(character)];
+  const friends: Instance[] = [];
+  for (const p of Players.GetPlayers()) if (p.Character && p !== player && !hostile(p.UserId)) friends.push(p.Character);
+  params.FilterDescendantsInstances = [character, ...openDoors(character), ...friends];
   params.FilterType = Enum.RaycastFilterType.Exclude;
   const camRay = Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(2000), params);
   const target = camRay
     ? camRay.Position
     : cam.CFrame.Position.add(cam.CFrame.LookVector.mul(2000));
-  const muzzle = root.Position.add(root.CFrame.RightVector.mul(1.6)).add(new Vector3(0, 1.4, 0));
+  // In first person the shot leaves from the eye, so what the crosshair clears the shot clears
+  // too (combat audit 2.12); in third person, from the shoulder beside the camera's view.
+  const muzzle = moveStatus.firstPerson
+    ? cam.CFrame.Position.add(cam.CFrame.LookVector.mul(0.6))
+    : root.Position.add(root.CFrame.RightVector.mul(1.6)).add(new Vector3(0, 1.4, 0));
   const dir = target.sub(muzzle);
   if (dir.Magnitude < 1) return { origin: muzzle, dir: cam.CFrame.LookVector };
   return { origin: muzzle, dir: dir.Unit };
 }
 
-/** One shot of the current weapon, drawn here at once (the server decides what it does). */
-function shootLocal(def: WeaponDef): void {
-  const aim = aimRay();
-  if (!aim) return;
+/**
+ * One shot of the current weapon, drawn here at once (the server decides what it does). `dir` is
+ * the direction sent to the server (later rounds of a burst keep it, as the server does), and
+ * `dice` the spread it will throw too.
+ */
+function shootLocal(def: WeaponDef, dir: Vector3, dice: Random): void {
+  const fresh = aimRay();
+  if (!fresh) return;
+  const aim = { origin: fresh.origin, dir };
   if (def.mode === 'projectile') {
     // Homing shots come back from the server with their target; draw them from there.
-    if (def.homing === undefined) launch(def.id, aim.origin, spreadDir(aim.dir, def.spread), player);
+    if (def.homing === undefined) launch(def.id, aim.origin, spreadDir(aim.dir, def.spread, dice), player);
     else {
       muzzleFlash(player, def.id);
       fireSound(player, def.id);
@@ -525,7 +539,7 @@ function shootLocal(def: WeaponDef): void {
     const skip: Instance[] = player.Character ? [player.Character, ...openDoors(player.Character)] : [];
     const stops: Vector3[] = [];
     for (let i = 0; i < (def.pellets ?? 1); i++) {
-      const tr = traceLine(aim.origin, spreadDir(aim.dir, def.spread), def, skip);
+      const tr = traceLine(aim.origin, spreadDir(aim.dir, def.spread, dice), def, skip);
       stops.push(tr.stop);
       for (const h of tr.hits) sawHit(h.model, def);
       if (tr.surface) {
@@ -567,7 +581,11 @@ function tryFire(fresh = false): boolean {
   }
   const aim = aimRay();
   if (!aim) return false;
-  nextFire = now + def.fireInterval * (now < quickUntil ? QUICK_SHARE : 1);
+  // The clock runs on from when this shot was due, not from this frame, so automatic weapons fire
+  // at their real rate whatever the frame rate (combat audit 2.04: at 60 fps the Thresher fired 12
+  // a second, not 14.3). After a pause it starts afresh.
+  const interval = def.fireInterval * (now < quickUntil ? QUICK_SHARE : 1);
+  nextFire = nextShotAt(now, nextFire, def.fireInterval, interval);
   quickUntil = 0;
   const shots = math.min(def.burst ?? 1, left);
   weaponStatus.ammo.set(id, left - shots);
@@ -584,20 +602,22 @@ function tryFire(fresh = false): boolean {
     task.delay(def.fireInterval + 0.05, () => {
       if (weaponStatus.current === id && (weaponStatus.ammo.get(id) ?? 0) <= 0 && !weaponStatus.reloading.get(id)) reloadRemote.FireServer(id);
     });
-  fireRemote.FireServer(id, aim.origin, aim.dir);
+  // One seed for the shot's spread, so the server throws the same pellets this screen draws (2.01).
+  const seed = math.random(1, SEED_MAX);
+  fireRemote.FireServer(id, aim.origin, aim.dir, seed);
   weaponStatus.fires++;
   shake(SHAKE.ownShot * math.clamp(def.kick, 0.3, 2.6));
   impulses.climb += def.climb ?? 0;
   impulses.firedAt = os.clock();
   for (let i = 0; i < shots; i++) {
     if (i === 0) {
-      shootLocal(def);
+      shootLocal(def, aim.dir, shotDice(seed, 0));
       weaponStatus.onFire?.(id);
       weaponStatus.onKick?.(id);
     } else
       task.delay(i * (def.burstGap ?? 0.1), () => {
         if (weaponStatus.current !== id) return;
-        shootLocal(def);
+        shootLocal(def, aim.dir, shotDice(seed, i));
         weaponStatus.onFire?.(id);
         weaponStatus.onKick?.(id);
       });

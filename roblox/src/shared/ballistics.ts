@@ -7,14 +7,31 @@ import type { WeaponDef } from './weapons';
  * bouncing pumpkin or a turnip chasing its target is drawn along the same path the server flies.
  */
 
-/** `dir` turned by a random amount within `spreadDeg` (edge to edge). */
-export function spreadDir(dir: Vector3, spreadDeg: number): Vector3 {
+/**
+ * `dir` turned by a random amount within `spreadDeg` (edge to edge). With `rng`, the turn comes
+ * from it, so a screen and the server given the same seed throw the same pattern (combat audit 2.01).
+ */
+export function spreadDir(dir: Vector3, spreadDeg: number, rng?: Random): Vector3 {
   if (spreadDeg <= 0) return dir;
   const s = math.rad(spreadDeg);
+  const roll = () => (rng ? rng.NextNumber() : math.random());
   // Uniform over a disc, so pellets fill the cone rather than bunching in a square.
-  const r = math.sqrt(math.random()) * 0.5 * s;
-  const a = math.random() * math.pi * 2;
+  const r = math.sqrt(roll()) * 0.5 * s;
+  const a = roll() * math.pi * 2;
   return CFrame.lookAt(Vector3.zero, dir).mul(CFrame.Angles(math.sin(a) * r, math.cos(a) * r, 0)).LookVector;
+}
+
+/** The largest shot seed: one a Random takes, and one that survives the trip as a number. */
+export const SEED_MAX = 2147483646;
+
+/** A valid shot seed from a request, if it is one. */
+export function isSeed(x: unknown): x is number {
+  return typeIs(x, 'number') && x >= 1 && x <= SEED_MAX && x % 1 === 0;
+}
+
+/** The spread dice for round `round` of the shot with `seed`: the same on every machine. */
+export function shotDice(seed: number, round: number): Random {
+  return new Random(seed + round * 7919);
 }
 
 /** The character model a part belongs to, if any. */

@@ -10,7 +10,7 @@ import { FightLog } from 'shared/fights';
 import { COMBAT_AT, recoverAmount } from 'shared/recovery';
 import { Players, Workspace } from '@rbxts/services';
 import { ANIMALS } from 'shared/animals';
-import { bounceOff, flyStep, spreadDir, traceLine, type Flight } from 'shared/ballistics';
+import { bounceOff, flyStep, isSeed, shotDice, spreadDir, traceLine, type Flight } from 'shared/ballistics';
 import { fallStyle, headBox, lineMeets, rangeShare } from 'shared/hits';
 import { remote } from 'shared/net';
 import {
@@ -96,6 +96,8 @@ export interface HordeTargets {
 }
 
 const SELF_DAMAGE = 0.5;
+/** Knockback slower than this (studs/s) from a single hit isn't sent at all (2.15). */
+const MIN_PUSH = 20;
 /** How close (studs) a thrown shot must pass to an animal's hit box to hit it. */
 const SHOT_RADIUS = 1.1;
 /** How much bigger than the head a flying shot's target is (it is a ball, not a line). */
@@ -105,6 +107,14 @@ const SAVE_SECONDS = 3;
 const SAVE_SHARE = 0.5;
 /** Seconds after a hit during which a knockout still credits the attacker. */
 export const CREDIT_SECONDS = 8;
+
+/** How far `at` is from the nearest point of a box at `cf` of `size` (0 inside it). */
+function nearestGap(at: Vector3, cf: CFrame, size: Vector3): number {
+  const p = cf.PointToObjectSpace(at);
+  const h = size.div(2);
+  const q = new Vector3(math.clamp(p.X, -h.X, h.X), math.clamp(p.Y, -h.Y, h.Y), math.clamp(p.Z, -h.Z, h.Z));
+  return p.sub(q).Magnitude;
+}
 
 /** The two weapons a fighter carries: their hero's kit, main weapon first (shared/kits.ts). */
 export function loadoutOf(player: Fighter): WeaponId[] {
@@ -166,9 +176,9 @@ export class Combat {
   constructor(private readonly rules: CombatRules) {
     this.doors = new Doors(rules.isAlly, (who) => this.abilities.ended(who));
     this.abilities = new Abilities(this);
-    remote('Fire').OnServerEvent.Connect((player, weapon, origin, direction) => {
-      // The fastest weapon fires about 12 times a second; anything far past that is junk.
-      if (allow(player, 'Fire', 30, 40)) this.onFire(asFighter(player), weapon, origin, direction);
+    remote('Fire').OnServerEvent.Connect((player, weapon, origin, direction, seed) => {
+      // The fastest weapon fires about 14 times a second; anything far past that is junk.
+      if (allow(player, 'Fire', 30, 40)) this.onFire(asFighter(player), weapon, origin, direction, seed);
     });
     // Scoped in with the railgun or not, for the glint others see on the scope (weapon effects plan 3.12).
     remote('Scope').OnServerEvent.Connect((player, on) => {
@@ -434,7 +444,7 @@ export class Combat {
     return lineMeets(cf.PointToObjectSpace(from), cf.VectorToObjectSpace(dir), headBox(animalOf(victim), neck, box.Size), grow);
   }
 
-  private onFire(player: Fighter, weapon: unknown, origin: unknown, direction: unknown): void {
+  private onFire(player: Fighter, weapon: unknown, origin: unknown, direction: unknown, seed?: unknown): void {
     if (!isWeaponId(weapon) || !typeIs(origin, 'Vector3') || !typeIs(direction, 'Vector3')) return;
     if (!finiteVector(origin) || !finiteVector(direction)) return;
     const real = asPlayer(player);
@@ -446,12 +456,16 @@ export class Combat {
     const hum = player.Character?.FindFirstChildOfClass('Humanoid');
     if (!a || !root || !hum || hum.Health <= 0 || !a.loadout.includes(id)) return;
     if (direction.Magnitude < 0.5 || direction.Magnitude > 1.5) return;
-    if (origin.sub(root.Position).Magnitude > 14) return;
+    // From the eye or the shoulder, never from round a corner (combat audit 2.14).
+    if (origin.sub(root.Position).Magnitude > 9) return;
+    if (origin.sub(root.Position).Magnitude > 1 && this.walled(root.Position, origin)) return;
     inCombat(player);
     const now = os.clock();
-    // A little slack for network jitter; sustained fire still can't beat the rate.
+    // A little slack for network jitter, and shots that arrive bunched together are still taken
+    // (combat audit 2.05): the clock runs on from when this one was due, so sustained fire still
+    // can't beat the rate.
     const ready = a.nextFire.get(id) ?? 0;
-    if (now < ready - 0.05) return;
+    if (now < ready - 0.06) return;
     // Only the weapon being reloaded is out of action: the other one in hand still fires
     // (the player's screen lets it, so refusing here would swallow shots they saw leave).
     const left = a.mag.get(id) ?? 0;
@@ -466,21 +480,23 @@ export class Combat {
     }
     const quick = a.quickUntil !== undefined && now < a.quickUntil;
     a.quickUntil = undefined;
-    a.nextFire.set(id, math.max(now, ready) + def.fireInterval * (quick ? QUICK_SHARE : 1));
+    a.nextFire.set(id, math.max(now - math.min(0.05, def.fireInterval * 0.25), ready) + def.fireInterval * (quick ? QUICK_SHARE : 1));
     // You can't hold up a door and shoot.
     this.doors.drop(player);
     a.lastUsed = id;
     const dir = direction.Unit;
     const shots = math.min(def.burst ?? 1, left);
     this.spend(player, a, id, shots);
+    // The player's screen threw its spread from this seed: the server throws the same (2.01).
+    const dice = (i: number) => (isSeed(seed) ? shotDice(seed, i) : undefined);
     for (let i = 0; i < shots; i++) {
-      if (i === 0) this.shoot(player, def, origin, dir);
+      if (i === 0) this.shoot(player, def, origin, dir, dice(0));
       else
         task.delay(i * (def.burstGap ?? 0.1), () => {
           // Later rounds of a burst leave from wherever the animal is by then.
           const r = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
           const h = player.Character?.FindFirstChildOfClass('Humanoid');
-          if (r && h && h.Health > 0) this.shoot(player, def, origin.add(r.Position.sub(root.Position)), dir);
+          if (r && h && h.Health > 0) this.shoot(player, def, origin.add(r.Position.sub(root.Position)), dir, dice(i));
         });
     }
   }
@@ -492,7 +508,7 @@ export class Combat {
     if (left <= 0) this.startReload(player, id);
   }
 
-  private shoot(player: Fighter, def: WeaponDef, origin: Vector3, dir: Vector3): void {
+  private shoot(player: Fighter, def: WeaponDef, origin: Vector3, dir: Vector3, dice?: Random): void {
     // Accuracy counts shots meant to hurt (healing ones aren't misses).
     if (def.heal === undefined && player.GetAttribute(YARD_ATTR) === undefined) {
       bump(player, 'Shots', 1);
@@ -501,7 +517,7 @@ export class Combat {
       this.dropShield(player);
     }
     if (def.mode === 'projectile') {
-      const d = spreadDir(dir, def.spread);
+      const d = spreadDir(dir, def.spread, dice);
       const target = def.homing !== undefined ? this.lockOn(player, def, origin, d) : undefined;
       const human = asPlayer(player);
       const lag = human ? this.lagComp.lagOf(human) : undefined;
@@ -530,7 +546,7 @@ export class Combat {
       struck.set(victim, { n: (prev?.n ?? 0) + 1, at: prev?.at ?? at, crit: crit || prev?.crit === true });
     };
     for (let i = 0; i < (def.pellets ?? 1); i++) {
-      const d = spreadDir(dir, def.spread);
+      const d = spreadDir(dir, def.spread, dice);
       const tr = traceLine(origin, d, def, skip);
       let stop = tr.stop;
       let surface = tr.surface;
@@ -807,8 +823,12 @@ export class Combat {
       if (!root) continue;
       // A player's blast meets other animals where that player saw them.
       const seen = s.lag !== undefined && p !== s.shooter ? this.lagComp.pastPosition(p, s.lag) : undefined;
-      const offset = (seen ?? root.Position).sub(at);
-      const dist = offset.Magnitude;
+      const box = p.Character?.FindFirstChild('Hitbox');
+      const middle = seen ?? (box?.IsA('BasePart') ? box.Position : root.Position);
+      const offset = middle.sub(at);
+      // Measured to the nearest point of the body, not its middle (combat audit 2.09): a blast
+      // against Big Moo's flank counts as close as it looks.
+      const dist = box?.IsA('BasePart') ? nearestGap(at, new CFrame(middle).mul(box.CFrame.Rotation), box.Size) : offset.Magnitude;
       if (dist >= s.def.splashRadius) continue;
       if (dist > 1 && this.blocked(s.shooter, at, at.add(offset))) continue;
       // A direct hit takes the direct damage and the splash, as in the browser game.
@@ -902,9 +922,11 @@ export class Combat {
         hits.set(attacker.UserId, os.clock());
         this.recentHits.set(victim, hits);
       }
+      // Only a real shove moves them: a patter of popcorn or seeds used to take the animal off
+      // its controls for a moment on every hit, so being sprayed felt like lag (combat audit 2.15).
       if (dir && def.knockback > 0 && def.splashRadius <= 0) {
         const push = knockbackAt(def, ANIMALS[animalOf(victim)], 0);
-        this.push(victim, dir.mul(push));
+        if (push >= MIN_PUSH) this.push(victim, dir.mul(push));
       }
     }
     const rounded = math.floor(dmg + 0.5);
