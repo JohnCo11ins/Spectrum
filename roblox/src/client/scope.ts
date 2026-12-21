@@ -285,7 +285,11 @@ export function startScope(): void {
   let scopedFor = 0;
   let lastWobble = Vector2.zero;
 
-  RunService.RenderStepped.Connect((dt) => {
+  // After the camera has its final place for the frame (Roblox's camera, then the shake, recoil
+  // and sway on top). Placed any earlier, the 3D tube and the glass drawn over it were worked out
+  // from last frame's camera, and on a phone turning by thumb the tube's orange lip slid off the
+  // glass ring: two rings out of line (John, Dec 21).
+  RunService.BindToRenderStep('CluckstormScope', Enum.RenderPriority.Camera.Value + 5, (dt) => {
     const id = weaponStatus.current;
     // Out while the next pea goes in, and back up by itself once it's ready.
     const ready = id === 'PeaRailgun' && !weaponStatus.reloading.get(id) && (weaponStatus.ammo.get(id) ?? 0) > 0;
