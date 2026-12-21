@@ -507,16 +507,22 @@ export function muzzleFlash(shooter: Player | undefined, id: WeaponId): void {
   if (m.chaff && d < 60) m.chaff.Emit(share(2, k));
   if (m.chaff && id !== 'Haybaler') {
     // The chaff is all this weapon throws out.
+  } else if (id === 'Haybaler') {
+    // A spent hay wad, out of its eject port if it has one, else off its side (combat audit 8.04).
+    if (d < 60) {
+      const from = eject && eject.IsA('Attachment') ? eject.WorldPosition : part.Position;
+      const side = part.CFrame.RightVector.mul(5 + math.random() * 2).add(new Vector3(0, 5, 0));
+      debris('stalk', from, side, 25);
+    }
   } else if (eject && eject.IsA('Attachment') && d < 60) {
     if (id === 'SunflowerPip') {
       const out = eject.WorldCFrame.UpVector.mul(6 + math.random() * 3).add(new Vector3(0, 4, 0));
       debris('seed', eject.WorldPosition, out);
     } else husk(eject.WorldCFrame);
-  } else if (d < 60 && (id === 'Haybaler' || id === 'PeaRailgun')) {
-    // No eject port on these models: a spent hay wad or an empty pea pod drops from the weapon's
-    // side (combat audit 8.04).
+  } else if (d < 60 && id === 'PeaRailgun') {
+    // No eject port: an empty pea pod drops from the weapon's side (combat audit 8.04).
     const side = part.CFrame.RightVector.mul(5 + math.random() * 2).add(new Vector3(0, 5, 0));
-    debris(id === 'Haybaler' ? 'stalk' : 'pea', part.Position, side, 25);
+    debris('pea', part.Position, side, 25);
   }
   // A light only for the nearest few shooters: dozens of lights in a big fight cost frames.
   const cap = math.max(2, math.floor(perf().lights / 4));
