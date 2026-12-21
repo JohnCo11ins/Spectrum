@@ -116,7 +116,6 @@ function roundButton(parent: Instance, spec: Spec): ImageButton {
   return b;
 }
 
-/** Status other scripts read: the layout editor is open (game input off), and the fire button is held. */
 /** Is the middle of the screen on an enemy's hit box within `range`? (auto-fire) */
 function onEnemyBox(cam: Camera, range: number): boolean {
   const boxes: Instance[] = [];
@@ -140,6 +139,7 @@ function onEnemyBox(cam: Camera, range: number): boolean {
   return wall === undefined;
 }
 
+/** Status other scripts read: the layout editor is open (game input off), and the fire button is held. */
 export const touchStatus = { editing: false, fireHeld: false };
 
 
