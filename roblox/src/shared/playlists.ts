@@ -5,7 +5,7 @@ import { MODES, type ModeDef, type ModeId } from './modes';
  * playlist with the most votes among the players in the server; ties and no votes play
  * everything in turn.
  */
-export type PlaylistId = 'everything' | 'teams' | 'solo' | 'storm' | 'war' | 'heist' | 'quick';
+export type PlaylistId = 'everything' | 'teams' | 'solo' | 'storm' | 'war' | 'heist' | 'quick' | 'zombie';
 
 export interface Playlist {
   id: PlaylistId;
@@ -30,6 +30,8 @@ export const PLAYLISTS: Playlist[] = [
   { id: 'solo', name: 'Every Bird for Itself', blurb: 'Solo modes: free-for-all and battle royale.', modes: ['free_for_all', 'battle_royale'] },
   { id: 'storm', name: 'Twister Season', blurb: 'Battle royale: solo and 32 against 32.', modes: ['battle_royale', 'royale_teams'], hidden: true },
   { id: 'war', name: 'Barnyard War', blurb: 'Team battle royale: 32 against 32.', modes: ['royale_teams'] },
+  // Zombie survival, co-op against the Rotters (it was only reachable from Studio until Dec 21).
+  { id: 'zombie', name: 'Last Chopper Out', blurb: 'Co-op: hold the hill against the Rotters until the chopper lands.', modes: ['zombie_survival'] },
   { id: 'heist', name: 'Egg Heists', blurb: 'Objective modes: steal the egg, hold the haystack.', modes: ['capture_the_flag', 'king_of_the_hill'] },
   // Launch phase 5, item 56: for players with only a few minutes.
   { id: 'quick', name: 'Quick Matches', blurb: '5 minutes, half the score: 20 knockouts to win.', modes: ['team_4v4', 'free_for_all', 'king_of_the_hill'], short: true, hidden: true },
@@ -98,6 +100,11 @@ export function playlistFacts(p: Playlist): { size: string; time: string } {
   let big = 0;
   let short = math.huge;
   let long = 0;
+  // Everyone on one side against the Rotters: a co-op group, not two teams.
+  if (p.modes.every((id) => MODES[id].objective === 'extract')) {
+    const m = MODES[p.modes[0]];
+    return { size: `CO-OP, ${m.minPlayers}-${m.maxPlayers}`, time: `ABOUT 10 MIN` };
+  }
   for (const id of p.modes) {
     const m = MODES[id];
     const n = m.teams > 0 ? m.teamSize : m.maxPlayers;
