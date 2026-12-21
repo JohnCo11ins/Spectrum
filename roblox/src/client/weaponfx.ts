@@ -510,6 +510,11 @@ export function muzzleFlash(shooter: Player | undefined, id: WeaponId): void {
       const out = eject.WorldCFrame.UpVector.mul(6 + math.random() * 3).add(new Vector3(0, 4, 0));
       debris('seed', eject.WorldPosition, out);
     } else husk(eject.WorldCFrame);
+  } else if (d < 60 && (id === 'Haybaler' || id === 'PeaRailgun')) {
+    // No eject port on these models: a spent hay wad or an empty pea pod drops from the weapon's
+    // side (combat audit 8.04).
+    const side = part.CFrame.RightVector.mul(5 + math.random() * 2).add(new Vector3(0, 5, 0));
+    debris(id === 'Haybaler' ? 'stalk' : 'pea', part.Position, side, 25);
   }
   // A light only for the nearest few shooters: dozens of lights in a big fight cost frames.
   const cap = math.max(2, math.floor(perf().lights / 4));

@@ -244,7 +244,8 @@ export function hostile(id: number): boolean {
  * ahead to where it will burst, and if we are standing inside the blast, ring the spot (plan 2.13).
  */
 function warnIfComing(v: Visual): void {
-  if (v.def.splashRadius < 14 || !hostile(v.shooterId)) return;
+  // Pumpkins too, not only churns (combat audit 8.15); eggs stay a read of the arc.
+  if (v.def.splashRadius < 10 || !hostile(v.shooterId)) return;
   const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
   if (!root || root.Position.sub(v.pos).Magnitude > 300) return;
   const f: Flight = { pos: v.pos, vel: v.vel, t: v.t };

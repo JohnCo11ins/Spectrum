@@ -21,7 +21,7 @@ import {
   surfaceColor,
   type Spec,
 } from './weaponfx';
-import { chiliHit, bees, hayHit, lidOff, milkPool, peaHit, pumpkinPool, seedHit, turnipPool, waterHit } from './weaponhits';
+import { chiliHit, bees, hayHit, lidOff, milkPool, peaHit, pumpkinPool, seedHit, shredHit, turnipPool, waterHit } from './weaponhits';
 import { line, travel } from './beams';
 import { fxScale } from './fxbudget';
 
@@ -404,7 +404,10 @@ function buildShot(def: WeaponDef, shooter?: Player): BasePart {
 /** A non-exploding shot (or a hitscan pellet) striking a surface. */
 export function shotHit(id: WeaponId, hit: RaycastResult): void {
   if (id === 'CornPopper') popHit(hit);
-  else if (id === 'Thresher') smallHit(hit, 0.9, Color3.fromRGB(90, 70, 50));
+  else if (id === 'Thresher') {
+    smallHit(hit, 0.9, Color3.fromRGB(90, 70, 50));
+    shredHit(hit);
+  }
   else if (id === 'ChiliSizzler') chiliHit(hit);
   else if (id === 'SunflowerPip') seedHit(hit);
   else if (id === 'PeaRailgun') peaHit(hit);
