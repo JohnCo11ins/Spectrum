@@ -459,7 +459,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     // about two-thirds of the old Big Thump's (50 + 90 over 25 studs, 3 a load).
     fireInterval: 0.5,
     magazine: 1,
-    reloadSeconds: 2.4,
+    reloadSeconds: 1.9, // was 2.4: Big Moo against Big Moo took 8.7 s to a knockout (combat audit 12.04)
     projectileSpeed: 150,
     gravityScale: 0.8,
     lifetime: 4,
