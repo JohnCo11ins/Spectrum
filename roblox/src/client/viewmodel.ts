@@ -82,7 +82,7 @@ const HERO_FEEL: Record<AnimalId, HeroFeel> = {
   Pig: { bob: 1.1, rate: 1, land: 1, check: { roll: -0.22, turn: 0.12, lift: 0.03, seconds: 1.6 } },
   Cow: { bob: 1.3, rate: 0.82, land: 1.35, check: { roll: 0.16, turn: 0.1, lift: 0.02, seconds: 2 } },
   Violet: { bob: 0.9, rate: 1.05, land: 0.9, check: { roll: 0.42, turn: 0.22, lift: 0.05, seconds: 1.4 } },
-  Flint: { bob: 0.65, rate: 0.95, land: 0.75, check: { roll: 0.12, turn: 0.3, lift: 0.03, seconds: 1.9 } },
+  Flint: { bob: 0.65, rate: 0.95, land: 0.75, check: { roll: 0.24, turn: 0.4, lift: 0.04, seconds: 1.9 } },
 };
 
 /** Out of a fight this long (no shot fired or taken) before the idle weapon check can play. */
@@ -101,6 +101,8 @@ class ViewFeel {
   private wasGrounded = true;
   private fallSpeed = 0;
   private readonly hero: HeroFeel;
+  private yawRate = 0;
+  private pitchRate = 0;
   /** Seconds since our last shot, and since we were last hit. */
   private sinceFire = 99;
   private sinceHurt = 99;
@@ -148,7 +150,8 @@ class ViewFeel {
   hurt(side: number, big: boolean): void {
     this.sinceHurt = 0;
     this.checkAt = undefined;
-    const k = big ? 1 : 0.45;
+    // Twice the first try: at half this a 40-damage hit only moved the weapon about 4 degrees.
+    const k = big ? 2 : 0.9;
     this.move.kick(new Vector3(-side * 0.9 * k, -0.6 * k, 0.5 * k));
     this.turn.kick(new Vector3(-0.9 * k, -side * 0.5 * k, side * 1.4 * k));
   }
@@ -181,8 +184,12 @@ class ViewFeel {
     let lookPitch = 0;
     if (this.lastLook) {
       const [pitch, yaw] = this.lastLook.Rotation.ToObjectSpace(cam.Rotation).ToEulerAnglesYXZ();
-      lookYaw = math.clamp(yaw / dt, -8, 8);
-      lookPitch = math.clamp(pitch / dt, -8, 8);
+      // Smoothed over a few frames: uneven frame times made the raw turn rate jump frame to frame.
+      const k = math.min(1, dt * 20);
+      this.yawRate += (math.clamp(yaw / dt, -8, 8) - this.yawRate) * k;
+      this.pitchRate += (math.clamp(pitch / dt, -8, 8) - this.pitchRate) * k;
+      lookYaw = this.yawRate;
+      lookPitch = this.pitchRate;
     }
     this.lastLook = cam;
 
@@ -391,7 +398,12 @@ export class ViewModel {
   }
   private weaponId?: WeaponId;
   setWeapon(id: WeaponId): void {
-    if (this.weaponId !== undefined && id !== this.weaponId) this.feel.draw();
+    if (this.weaponId !== undefined && id !== this.weaponId) {
+      this.feel.draw();
+      // The new weapon's own resting spot at once: easing over from the old one's made it appear
+      // high and sink, a drop rather than a rise from below.
+      this.anchor = undefined;
+    }
     this.weaponId = id;
     this.view = holdOf(id)?.style === 'rifle' ? VIEW.rifle : VIEW.pistol;
     this.rig.propScale = this.view.scale;
