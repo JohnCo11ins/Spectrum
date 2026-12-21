@@ -7,7 +7,8 @@ import { setHeld } from '../binds';
 import { aimZoom } from '../aimarc';
 import { assistTarget } from '../camera';
 import { changeSettings, onSettings, playerSettings, touchEditor } from '../settings';
-import { setTrigger, weaponStatus } from '../weapons';
+import { hostile, setTrigger, weaponStatus } from '../weapons';
+import { fighters } from 'shared/roster';
 import { moveStatus } from '../controller';
 import { abilityState } from '../abilities';
 import { C, body, button, corner, isPhone, make, popIn, screen, setSelected, stroke, title, LAYER } from './style';
@@ -116,6 +117,29 @@ function roundButton(parent: Instance, spec: Spec): ImageButton {
 }
 
 /** Status other scripts read: the layout editor is open (game input off), and the fire button is held. */
+/** Is the middle of the screen on an enemy's hit box within `range`? (auto-fire) */
+function onEnemyBox(cam: Camera, range: number): boolean {
+  const boxes: Instance[] = [];
+  for (const f of fighters()) {
+    if (!hostile(f.UserId)) continue;
+    const b = f.Character?.FindFirstChild('Hitbox');
+    if (b) boxes.push(b);
+  }
+  if (boxes.size() === 0) return false;
+  const params = new RaycastParams();
+  params.FilterType = Enum.RaycastFilterType.Include;
+  params.FilterDescendantsInstances = boxes;
+  const hit = Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(range + 20), params);
+  if (!hit) return false;
+  // Not through a wall.
+  const block = new RaycastParams();
+  block.FilterType = Enum.RaycastFilterType.Exclude;
+  const me = Players.LocalPlayer.Character;
+  block.FilterDescendantsInstances = me ? [me, cam, hit.Instance.Parent!] : [cam, hit.Instance.Parent!];
+  const wall = Workspace.Raycast(cam.CFrame.Position, hit.Position.sub(cam.CFrame.Position), block);
+  return wall === undefined;
+}
+
 export const touchStatus = { editing: false, fireHeld: false };
 
 
@@ -459,7 +483,11 @@ export function startTouch(): void {
     let want = false;
     if (playerSettings().autoFire && !touchStatus.editing && cam && character && hum && hum.Health > 0) {
       const def = WEAPONS[weaponStatus.current];
-      want = assistTarget(cam.CFrame, math.rad(2.5), def.range ?? 250, [character, cam]) !== undefined;
+      // Only once the crosshair is really on an enemy's hit box. A cone of 2.5 degrees fired
+      // before the aim got there, and on the railgun that threw away the one shot (Dec 21: "fire
+      // dead on, it misses" on a phone).
+      const near = assistTarget(cam.CFrame, math.rad(2.5), def.range ?? 250, [character, cam]) !== undefined;
+      want = near && onEnemyBox(cam, def.range ?? 400);
     }
     if (want !== autoOn) {
       autoOn = want;

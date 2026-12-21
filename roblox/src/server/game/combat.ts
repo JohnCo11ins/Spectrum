@@ -844,7 +844,6 @@ export class Combat {
     this.shots = keep;
   }
 
-  /** `shooter`'s teammates: shots fly through them instead of stopping on them. */
   /**
    * Put the copies of other animals back to where `human` saw them. A single rewind of ping plus
    * a tenth missed moving targets over real connections (Dec 21 test: 2 of 8 railgun hits on a
@@ -865,6 +864,7 @@ export class Combat {
     this.lagComp.rewind(base);
   }
 
+  /** `shooter`'s teammates: shots fly through them instead of stopping on them. */
   private friendsOf(shooter: Fighter): Fighter[] {
     const out: Fighter[] = [];
     for (const f of fighters()) if (this.rules.isAlly(shooter, f)) out.push(f);

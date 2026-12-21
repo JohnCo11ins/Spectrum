@@ -547,9 +547,13 @@ export function aimRay(): { origin: Vector3; dir: Vector3 } | undefined {
     : cam.CFrame.Position.add(cam.CFrame.LookVector.mul(2000));
   // In first person the shot leaves from the eye, so what the crosshair clears the shot clears
   // too (combat audit 2.12); in third person, from the shoulder beside the camera's view.
-  const muzzle = moveStatus.firstPerson
+  let muzzle = moveStatus.firstPerson
     ? cam.CFrame.Position.add(cam.CFrame.LookVector.mul(0.6))
     : root.Position.add(root.CFrame.RightVector.mul(1.6)).add(new Vector3(0, 1.4, 0));
+  // A wall or tree tight against the shooting shoulder: shoot from the eye line instead, still at
+  // what the crosshair is on (Dec 21 test: hugging a wall on the right lost shots).
+  if (!moveStatus.firstPerson && Workspace.Raycast(root.Position, muzzle.sub(root.Position), params))
+    muzzle = root.Position.add(new Vector3(0, 1.4, 0));
   const dir = target.sub(muzzle);
   if (dir.Magnitude < 1) return { origin: muzzle, dir: cam.CFrame.LookVector };
   return { origin: muzzle, dir: dir.Unit };
