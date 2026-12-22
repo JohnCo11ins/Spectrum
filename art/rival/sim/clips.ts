@@ -49,7 +49,7 @@ const gaits: Part[] = [
   { label: 'diagonal', s: 1.5, on: () => V(13, 0, -13) },
   { label: 'stop', s: 0.8 },
 ];
-const dances: Part[] = [
+const dances: Part[] = hero === 'Celeste' ? [{ label: 'standing', s: 0.6 }, ...([['ce_sway', 6.6], ['ce_bow', 7.7], ['ce_wave', 5.4], ['ce_look', 11.3], ['ce_cherish', 15.7]] as const).map(([a, b]) => emote(a, b))] : [
   { label: 'standing', s: 0.6 },
   ...([['vi_catwalk', 4.2], ['em_allnight', 8.2], ['em_crystal', 6.2], ['em_denim', 8.4], ['em_pound', 2.4]] as const).filter(([a]) => !calm || a !== 'vi_catwalk').map(([a, b]) => emote(a, b)),
 ];

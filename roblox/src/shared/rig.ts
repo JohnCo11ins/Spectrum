@@ -1,9 +1,11 @@
 import type { FallStyle } from './hits';
 import { CROUCH_DROP } from './moves';
 import type { AnimalId } from './animals';
-import { CLIP_BONES, CLIP_DIGITS, CLIP_RATE, CLIPS, GAITS, type ClipId } from './clips';
-import { armAt, DEFAULT_LEGS, EMOTE_FACE, EMOTES, FLINT_HAND, foreAt, PEOPLE_ONLY, POSES, type LegShape, type MoveFrame } from './emotes';
+import { CLIP_BONES, CLIP_DIGITS, CLIP_RATE, GAITS } from './clips';
+import { CELESTE_GAITS } from './clipsCeleste';
+import { armAt, type CapturedId, clipOf, DEFAULT_LEGS, EMOTE_FACE, EMOTES, FLINT_HAND, foreAt, OWN_WAY, PEOPLE_ONLY, POSES, type LegShape, type MoveFrame } from './emotes';
 import { Coat } from './coat';
+import { Ponytail } from './ponytail';
 import { Jiggle } from './jiggle';
 
 /**
@@ -612,16 +614,16 @@ interface ClipFrame {
   hips: Vector3;
   bones: CFrame[];
 }
-const unpacked = new Map<ClipId, ClipFrame[]>();
+const unpacked = new Map<CapturedId, ClipFrame[]>();
 
 /** Unpack a clip the first time it's played (see bake.py for how it's written). */
-function decode(id: ClipId): ClipFrame[] {
+function decode(id: CapturedId): ClipFrame[] {
   const had = unpacked.get(id);
   if (had) return had;
   const digit = new Map<number, number>();
   for (let i = 1; i <= CLIP_DIGITS.size(); i++) digit.set(CLIP_DIGITS.byte(i)[0], i - 1);
   const base = CLIP_DIGITS.size();
-  const data = CLIPS[id].data;
+  const data = clipOf(id).data;
   let at = 1;
   const one = () => digit.get(data.byte(at++)[0])!;
   const num = (reach: number) => {
@@ -661,6 +663,7 @@ function sample(rows: number[][], u: number, col: number): number {
 
 export class AnimalRig {
   private readonly style: Style;
+  private readonly gaits: typeof GAITS;
   private readonly bones = new Map<BoneName, Bone>();
   private readonly rest = new Map<BoneName, CFrame>();
   private readonly restPos = new Map<BoneName, Vector3>();
@@ -748,6 +751,8 @@ export class AnimalRig {
   private readonly recoil = new Spring(400, 22);
   private readonly jiggle: Jiggle;
   private readonly coat: Coat;
+  private readonly tail: Ponytail;
+  private bandAt?: Vector3;
   /**
    * Soft parts (ears, comb, bell) swing on springs. The caller turns this off for animals too far
    * away to see them, which saves the work and lets them settle back to rest.
@@ -810,6 +815,7 @@ export class AnimalRig {
     startYaw: number,
   ) {
     this.style = STYLE[animal];
+    this.gaits = animal === 'Celeste' ? CELESTE_GAITS : GAITS;
     this.dip = new Spring(this.style.landK, this.style.landC);
     this.body = restBody;
     this.yaw = startYaw;
@@ -851,6 +857,7 @@ export class AnimalRig {
     const ra = this.restPos.get('RightArm');
     if (ra && ra.X < 0) this.right = -1;
     this.coat = new Coat(rest, this.right);
+    this.tail = new Ponytail(rest);
     // The chest's front, roughly a third of the depth forward (the jetpack fills the back).
     this.front = -0.32 * mesh.Size.Z;
     const rs = this.restPos.get('RightShoulder');
@@ -1116,7 +1123,7 @@ export class AnimalRig {
   /** Celebrating a knockout (seen in the victim's kill cam): arms up, pumping, chest out. */
   /** Play an emote from shared/emotes (stops any held pose). */
   emote(want: string): void {
-    const id = this.style.human ? want : (PEOPLE_ONLY[want] ?? want);
+    const id = this.style.human ? (OWN_WAY[this.animal]?.[want] ?? want) : (PEOPLE_ONLY[want] ?? want);
     if (!EMOTES[id]) return;
     this.emoteId = id;
     this.emoteT = 0;
@@ -1399,7 +1406,7 @@ export class AnimalRig {
       let strideNow = math.max(math.min(s.stride, reach * s.slip), (2 * speed) / s.cadence, 0.5);
       if (placed) {
         // Her captured strides cover their own ground, so her feet stay put on it.
-        const own = this.mesh.Size.Y * lerp(lerp(GAITS.walk.cycle, GAITS.run.cycle, this.runs), GAITS.sprint.cycle, this.sprint);
+        const own = this.mesh.Size.Y * lerp(lerp(this.gaits.walk.cycle, this.gaits.run.cycle, this.runs), this.gaits.sprint.cycle, this.sprint);
         strideNow = lerp(strideNow, math.max(own, speed / 2.1), this.wStride);
       }
       this.strideNow = strideNow;
@@ -1429,10 +1436,10 @@ export class AnimalRig {
     const cycle = (this.phase / TAU + 0.75) % 1; // how far round from her left foot's landing
     /** Violet's captured stride: one column of her feet or body, blended from a walk to a sprint. */
     const stride = (part: 'foot' | 'body', u: number, col: number) =>
-      lerp(lerp(sample(GAITS.walk[part], u, col), sample(GAITS.run[part], u, col), runs), sample(GAITS.sprint[part], u, col), this.sprint);
+      lerp(lerp(sample(this.gaits.walk[part], u, col), sample(this.gaits.run[part], u, col), runs), sample(this.gaits.sprint[part], u, col), this.sprint);
     const striding = this.wStride * math.clamp(g / 0.3, 0, 1);
     const strideY =
-      this.mesh.Size.Y * (lerp(lerp(GAITS.walk.hips, GAITS.run.hips, runs), GAITS.sprint.hips, this.sprint) + (striding > 0 ? stride('body', cycle, 0) : 0)) -
+      this.mesh.Size.Y * (lerp(lerp(this.gaits.walk.hips, this.gaits.run.hips, runs), this.gaits.sprint.hips, this.sprint) + (striding > 0 ? stride('body', cycle, 0) : 0)) -
       crouchDrop;
     const stepY = strut
       ? -this.legLength * (0.012 + (0.035 + 0.055 * runs) * math.min(g, 1)) - this.legLength * (0.012 + 0.022 * runs) * g * math.cos(2 * this.phase - math.pi * (1.24 - 0.48 * runs)) - crouchDrop
@@ -1977,6 +1984,7 @@ export class AnimalRig {
       f.bone.Transform = f.rest.Inverse().mul(rz(-f.side * this.right * FIST * close)).mul(f.rest);
     }
     if (!this.viewmodel) this.stepCoat(dt, v, yawRate);
+    if (!this.viewmodel && this.tail.grown()) this.stepTail(dt, v, rootYaw);
     if (this.soft) this.jiggle.step(dt);
     else if (this.softOn) this.jiggle.rest();
     this.softOn = this.soft;
@@ -2377,6 +2385,23 @@ export class AnimalRig {
       slide: this.wSlide,
     });
   }
+  /** Swing the ponytail (only Celeste has the bones) from where the head has just been put. */
+  private stepTail(dt: number, v: Vector3, rootYaw: number): void {
+    if (dt <= 0) return;
+    const facing = ry(rootYaw);
+    let back = facing.mul(this.body.Rotation);
+    for (const name of ['Hips', 'Spine02', 'Spine01', 'Spine'] as const) back = back.mul(this.pose.get(name)!);
+    const head = back.mul(this.pose.get('neck')!).mul(this.pose.get('Head')!);
+    // The band's own bobbing and turning about, on top of the ground she covers. It stands well out
+    // behind her, so a turn of the head throws it sideways.
+    const out = 0.35 * this.mesh.Size.Y;
+    const at = facing.mul(this.body.Position).add(head.mul(new Vector3(0, 0.5 * out, 0.6 * out)));
+    const moved = this.bandAt ? at.sub(this.bandAt).div(dt) : Vector3.zero;
+    this.bandAt = at;
+    const own = moved.Magnitude > 30 ? moved.Unit.mul(30) : moved;
+    this.tail.step({ dt, time: this.time, head, back, velocity: v.add(own) });
+  }
+
   /** How fast an emote is turning the whole body round, so a spin flares the coat. */
   private turnRate(dt: number): number {
     const now = (this.lastMove?.yaw ?? 0) * this.wMove;
@@ -2400,7 +2425,7 @@ export class AnimalRig {
   }
 
   /** Where a captured move has taken the hips, in studs from where they stand, facing forward. */
-  private clipHips(clip: { id: ClipId; t: number; w: number }): Vector3 {
+  private clipHips(clip: { id: CapturedId; t: number; w: number }): Vector3 {
     const frames = decode(clip.id);
     const f = math.clamp(clip.t * CLIP_RATE, 0, frames.size() - 1);
     const i = math.min(math.floor(f), frames.size() - 2);
@@ -2576,7 +2601,7 @@ export class AnimalRig {
         if (k > 0.001) {
           const H = this.mesh.Size.Y;
           const cu = cycle + (i === 0 ? 0 : 0.5);
-          const own = H * lerp(lerp(GAITS.walk.cycle, GAITS.run.cycle, runs), GAITS.sprint.cycle, this.sprint);
+          const own = H * lerp(lerp(this.gaits.walk.cycle, this.gaits.run.cycle, runs), this.gaits.sprint.cycle, this.sprint);
           const ahead = stride('foot', cu, 0) * H * math.min(this.strideNow / own, 1.25) * limp;
           const hip = this.restPos.get('Hips')!;
           x += (d.X * ahead + side * (stride('foot', cu, 3) * H - math.abs(ankle0.X - hip.X)) - x) * k;
@@ -2763,9 +2788,9 @@ export class AnimalRig {
     );
     // The spare magazine comes off his belt, on the left hip; Celeste's flares out of the bag on hers.
     const hips = pos.get('Hips');
-    const belt = hips ? hips.add(rot.get('Hips')!.mul(crack ? new Vector3(-R * half * 1.75, reach * 0.02, this.front * 0.5) : new Vector3(-R * half * 1.15, reach * 0.12, this.front * 0.75))) : undefined;
+    const belt = hips ? hips.add(rot.get('Hips')!.mul(crack ? new Vector3(-R * 0.112, 0.028, -0.035).mul(this.mesh.Size.Y) : new Vector3(-R * half * 1.15, reach * 0.12, this.front * 0.75))) : undefined;
     // The quiver rides on the right hip. Her right hand leaves the grip for it, while the left keeps hold of the crossbow.
-    const quiver = hips ? hips.add(rot.get('Hips')!.mul(new Vector3(R * half * 1.35, reach * 0.06, this.front * 0.35))) : undefined;
+    const quiver = hips ? hips.add(rot.get('Hips')!.mul(new Vector3(R * 0.13, 0.088, 0.022).mul(this.mesh.Size.Y))) : undefined;
     const loading = load !== undefined && quiver !== undefined && load.away > 0.001 && w > 0.5;
     for (let k = 0; k < 6; k++) {
       let shift = Vector3.zero;
@@ -2803,7 +2828,12 @@ export class AnimalRig {
       const side = pre === 'Right' ? 1 : -1;
       const gripAt = W.mul(held.grip);
       const nocked = held.slack ? W.mul(held.slack.Lerp(held.nock!, load ? load.draw : 1)) : held.nock ? W.mul(held.nock.add(new Vector3(0, 0, -(load ? load.pull : 0) * held.length * 0.12))) : gripAt;
-      let target = pre === 'Right' ? (loading ? gripAt.Lerp(nocked, load!.nock).Lerp(quiver!, load!.hip) : gripAt) : mag && belt ? W.mul(supportAt).Lerp(belt, mag.belt) : W.mul(supportAt);
+      // Her wrist stops a hand short of the string, above it and behind; on the way over from the quiver
+      // it goes round the outside of the stock, not under it.
+      const tall = this.mesh.Size.Y;
+      const pinch = held.slack ? W.Rotation.mul(new Vector3(-R * 0.03, 0.05, -0.05).mul(tall)) : Vector3.zero;
+      const over = loading && held.slack ? chest.Rotation.mul(new Vector3(R * 0.09, 0.015, -0.03).mul(tall * 4 * load!.hip * (1 - load!.hip) * load!.nock)) : Vector3.zero;
+      let target = pre === 'Right' ? (loading ? gripAt.Lerp(nocked.add(pinch), load!.nock).Lerp(quiver!, load!.hip).add(over) : gripAt) : mag && belt ? W.mul(supportAt).Lerp(belt, mag.belt) : W.mul(supportAt);
       const limb = pre === 'Right' ? right : left;
       if (own && !rifle && pre === 'Left') {
         // The target is where the palm goes: the wrist stops a palm short of it, under the grip.
@@ -2868,6 +2898,16 @@ export class AnimalRig {
         // Palms turn in to the weapon and the fingers close on it.
         const handName = `${pre}Hand` as BoneName;
         this.pose.set(handName, this.pose.get(handName)!.Lerp(rx(pre === 'Right' ? 1 : 1.2), k));
+        if (loading && pre === 'Right') {
+          // Fingers down into the quiver, however the forearm comes to it.
+          const reachIn = arc(lowerRot.mul(l0), rot.get('Hips')!.mul(new Vector3(R * 0.12, -1, 0.05).Unit)).mul(lowerRot);
+          this.pose.set(handName, this.pose.get(handName)!.Lerp(lowerRot.Inverse().mul(reachIn), 0.85 * load!.hip * k));
+          if (held.slack) {
+            // ...and fingertips to the string.
+            const lay = arc(lowerRot.mul(l0), pinch.mul(-1).Unit).mul(lowerRot);
+            this.pose.set(handName, this.pose.get(handName)!.Lerp(lowerRot.Inverse().mul(lay), 0.9 * load!.nock * (1 - load!.hip) * k));
+          }
+        }
       }
     }
 
@@ -2881,7 +2921,7 @@ export class AnimalRig {
       return;
     }
     const hand = new CFrame(handPos).mul(handRot);
-    this.placeBolt(held, W, handPos, load);
+    this.placeBolt(held, W, handRot, handPos, load);
     if ((w > 0.99 && !loading) || !this.inHand) this.inHand = hand.Inverse().mul(W);
     if (own && (violet || !dead)) {
       // Lowered, it's carried by the grip at the side, muzzle forward and down.
@@ -2889,7 +2929,7 @@ export class AnimalRig {
       const carried = new CFrame(handPos).mul(hang.Lerp(W.Rotation, smooth(math.min(1, w + this.sling)))).mul(new CFrame(held.grip.mul(-1)));
       // With her right hand off it, it stays with the left.
       this.weapon = loading ? carried.Lerp(W, smooth(load!.away)) : carried;
-      this.placeBolt(held, this.weapon, handPos, load);
+      this.placeBolt(held, this.weapon, handRot, handPos, load);
       return;
     }
     this.weapon = w > 0.99 ? W : hand.mul(this.inHand);
@@ -2967,10 +3007,10 @@ export class AnimalRig {
   }
 
   /** The bolt is in her hand from the quiver to the groove, and in the groove until it is fired. */
-  private placeBolt(held: HeldWeapon, W: CFrame, handPos: Vector3, load: ReturnType<AnimalRig['loadBolt']>): void {
+  private placeBolt(held: HeldWeapon, W: CFrame, handRot: CFrame, handPos: Vector3, load: ReturnType<AnimalRig['loadBolt']>): void {
     this.bolt = undefined;
     this.handOff = load?.away ?? 0;
-    if (!held.nock) return;
+    if (!held.nock || this.stowed) return;
     if (held.slack) {
       // Shot, the string springs forward and hums; loading, it comes back with the bolt.
       const hum = this.sinceFire < 0.3 ? 0.08 * math.exp(-this.sinceFire * 14) * math.sin(this.sinceFire * 90) : 0;
@@ -2981,11 +3021,15 @@ export class AnimalRig {
     else if (load?.got) {
       // Out of the quiver, then turned to lie along the groove.
       const k = smooth(load.nock) * (1 - load.hip);
-      // Celeste's are tip up in the quiver, so she has it by the shaft until it is down on the rail.
+      // Celeste's are tip up in the quiver: she has it just under the tip, and it hangs from her fingers
+      // until it is down on the rail.
       const up = held.slack !== undefined;
       const lie = rx(up ? -math.pi / 2 : math.pi / 2).Lerp(seat.Rotation, k);
-      const from = up ? handPos.add(lie.mul(new Vector3(0, 0, -held.length * 0.2))) : handPos;
-      this.bolt = new CFrame(from.Lerp(seat.Position, k ** 4)).mul(lie);
+const tips = handPos.add(handRot.mul(new Vector3(this.right * 0.08 * this.mesh.Size.Y, 0, 0)));
+      const from = up ? tips.sub(lie.mul(new Vector3(0, 0, held.length * (0.42 - 0.36 * k)))) : handPos;
+      // It settles into the groove only as her fingers get there.
+      const near = up ? smooth(1 - (tips.sub(seat.Position).Magnitude / this.mesh.Size.Y - 0.02) / 0.1) * k : k ** 4;
+      this.bolt = new CFrame(from.Lerp(seat.Position, near)).mul(lie);
     }
   }
 

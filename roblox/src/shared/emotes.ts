@@ -21,6 +21,7 @@
  * or when the rig fades the move out.
  */
 import { CLIPS, type ClipId } from './clips';
+import { CELESTE_CLIPS, type CelesteClipId } from './clipsCeleste';
 
 export interface MoveFrame {
   bones: [string, CFrame][];
@@ -32,7 +33,13 @@ export interface MoveFrame {
   /** Violet's free hand: which place it goes to (the rig's VIOLET_HAND), how far, and its extra turn. */
   hand?: { to: string; w: number; turn?: CFrame };
   /** A captured move (shared/clips) to play in place of the bones: which, how far in, and its weight. */
-  clip?: { id: ClipId; t: number; w: number };
+  clip?: { id: CapturedId; t: number; w: number };
+}
+
+export type CapturedId = ClipId | CelesteClipId;
+/** A captured move by name, whoever's it is. */
+export function clipOf(id: CapturedId): { seconds: number; data: string } {
+  return (CLIPS as Record<string, { seconds: number; data: string } | undefined>)[id] ?? CELESTE_CLIPS[id as CelesteClipId];
 }
 
 /**
@@ -55,8 +62,8 @@ export const DEFAULT_LEGS: LegShape = { thigh: 0.28, thighRest: 0.27, shin: 0.2,
 type MoveFn = (t: number, k: number, armDown: number, shape: LegShape) => MoveFrame;
 type Bones = [string, CFrame][];
 /** An emote that plays a captured move. */
-const captured = (id: ClipId) => ({
-  seconds: CLIPS[id].seconds,
+const captured = (id: CapturedId) => ({
+  seconds: clipOf(id).seconds,
   fn: (t: number, k: number): MoveFrame => ({ bones: [], lift: 0, yaw: 0, pitch: 0, roll: 0, clip: { id, t, w: envelope(k) } }),
 });
 /** One leg's own move on top of the planted stance: thigh forward, thigh out, knee bend. */
@@ -637,6 +644,13 @@ export const EMOTES: Record<string, { seconds: number; fn: MoveFn }> = {
   // A leap and a fist into the ground.
   em_pound: captured('pound'),
 
+  // ---- Celeste: gracious, and glad to see you. All captured.
+  ce_sway: captured('sway'),
+  ce_cherish: captured('cherish'),
+  ce_bow: captured('bow'),
+  ce_wave: captured('wave'),
+  ce_look: captured('look'),
+
   // ---- Flint: calm and unimpressed, Violet's opposite. Slow, small and unhurried.
 
   // Settles his scarf with one hand, then lets the hand fall and looks at you.
@@ -1003,7 +1017,12 @@ export const POSES: Record<string, MoveFn> = {
 /** Emotes only a person's body can do, and what an animal does instead. The weapon's put away for them. */
 export const PEOPLE_ONLY: Record<string, string> = { em_allnight: 'em_disco', em_crystal: 'em_shuffle', em_denim: 'em_disco', em_pound: 'em_moo' };
 
-/** The face Violet wears through each of her moves. */
+/** Emotes everybody has that a hero does in their own way: Celeste dances instead of strutting like a hen, and bows for a salute. */
+export const OWN_WAY: Partial<Record<string, Record<string, string>>> = {
+  Celeste: { em_wave: 'ce_wave', em_strut: 'ce_sway', em_salute: 'ce_bow', em_disco: 'ce_cherish' },
+};
+
+/** The face Violet and Celeste wear through each of their moves. */
 export const EMOTE_FACE: Record<string, 'laugh' | 'smirk' | 'surprised'> = {
   vi_eyeroll: 'smirk',
   vi_nails: 'smirk',
@@ -1016,4 +1035,6 @@ export const EMOTE_FACE: Record<string, 'laugh' | 'smirk' | 'surprised'> = {
   em_crystal: 'smirk',
   em_denim: 'laugh',
   po_vi_smug: 'smirk',
+  ce_wave: 'laugh',
+  ce_cherish: 'laugh',
 };

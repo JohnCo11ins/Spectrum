@@ -42,8 +42,8 @@ const IDLE: Record<AnimalId, string[]> = {
   Violet: ['vi_eyeroll', 'vi_nails', 'vi_tap', 'vi_flip', 'vi_dismiss', 'vi_scoff', 'vi_catwalk', 'vi_catwalk', 'em_allnight', 'em_crystal', 'em_denim'],
   // Calm and unimpressed, with his own.
   Flint: ['fl_scarf', 'fl_leave', 'fl_dust', 'fl_wait', 'fl_yawn', 'fl_salute'],
-  // Gracious ones only, until she has moves of her own.
-  Celeste: ['em_wave', 'po_bow', 'em_spin'],
+  // Gracious, with her own; the dance comes up most.
+  Celeste: ['ce_sway', 'ce_bow', 'ce_look', 'ce_wave', 'ce_sway', 'ce_cherish'],
 };
 
 /** Where up to three friends stand, either side of the hero and a step behind. */
