@@ -26,12 +26,17 @@ bom = bpy.data.meshes.new('bolt'); bm.to_mesh(bom); bolt = bpy.data.objects.new(
 # Celeste's own gear: the flare pistol in its pieces, and a real bolt.
 flare = None
 if os.environ.get('HERO') == 'Celeste' and os.path.exists(f'{W}/gear/gear.blend'):
-    with bpy.data.libraries.load(f'{W}/gear/gear.blend') as (a, b): b.objects = [n for n in a.objects if n in ('flare_frame', 'flare_barrel', 'flare_shell', 'bolt', 'quiver')]
+    with bpy.data.libraries.load(f'{W}/gear/gear.blend') as (a, b): b.objects = [n for n in a.objects if n in ('flare_frame', 'flare_barrel', 'flare_shell', 'bolt', 'quiver', 'crossbow')]
     gear = {q.name.split('.')[0]: q for q in b.objects}
     flare = [gear['flare_frame'], gear['flare_barrel'], gear['flare_shell'], gear['flare_shell'].copy()]
     for q in flare: sc.collection.objects.link(q); q.hide_render = True
     PIN = Vector((0, .0147, .0221)); L = frames[0]['gunLen'] * H; HALF = Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Scale(L, 4)
-    bolt.data = gear['bolt'].data.copy(); bolt.data.transform(Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Scale(.17 * H, 4) @ Matrix.Translation((0, -.5, 0)))
+    bolt.data = gear['bolt'].data.copy(); bolt.data.transform(Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Scale(.49 * frames[0]['bowLen'] * H, 4) @ Matrix.Translation((0, -.5, 0)))
+    # The crossbow, from its own middle as in the game, and its string.
+    bow = gear['crossbow']; sc.collection.objects.link(bow); bow.data.transform(Matrix.Translation((-.0003, -.0056, .0229))); BL = frames[0]['bowLen'] * H; BOW = Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Scale(BL, 4)
+    cord = mtl('cord', (.85, .78, .66), .8); strings = []
+    for _ in range(2):
+        bpy.ops.mesh.primitive_cylinder_add(radius=.0045, depth=1); strings.append(bpy.context.object); strings[-1].data.materials.append(cord)
 # Tiled ground that slides past, so the feet can be judged against it.
 T = .6; N = 14; vs = []; fs = []; ms = []
 for a in range(-N, N):
@@ -64,6 +69,13 @@ for i, p in enumerate(frames):
     bolt.hide_render = not p.get('bolt')
     if p.get('bolt'): bolt.matrix_world = B @ Cen @ mat(p['bolt'])
     if flare:
+        aim = p.get('gun') == 'bow' and p.get('weapon'); bow.hide_render = not aim
+        for q in strings: q.hide_render = not (aim and p.get('string'))
+        if aim:
+            gun.hide_render = True; G = gun.matrix_world @ BOW; bow.matrix_world = G
+            for q, sx in zip(strings, (1, -1)):
+                a = Vector((sx * .3436, -.289, .03)); s = p['string']; b = Vector((s[0], -s[2], s[1])); d = b - a
+                q.matrix_world = G @ Matrix.Translation((a + b) / 2) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4() @ Matrix.Diagonal((1, 1, d.length, 1))
         on = p.get('gun') == 'flare' and p.get('weapon')
         if on: gun.hide_render = True
         flare[0].hide_render = flare[1].hide_render = not on

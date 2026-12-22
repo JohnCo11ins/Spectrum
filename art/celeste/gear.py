@@ -16,7 +16,9 @@ HERE = os.path.dirname(os.path.abspath(__file__)); OUT = f'{HERE}/work/gear'; os
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
 TURN = Matrix.Rotation(math.pi / 2, 4, 'Z')
-PARTS = {'bolt': (TURN, 1200, 512), 'quiver': (Matrix.Identity(4), 8000, 512), 'jetpack': (Matrix.Identity(4), 12000, 1024), 'flare_pistol': (Matrix.Identity(4), 15000, 1024)}
+# The crossbow's rail slopes down to the front: levelled, so a bolt lies along the aim.
+LEVEL = Matrix.Rotation(-0.081, 4, 'X') @ TURN
+PARTS = {'crossbow': (LEVEL, 20000, 1024), 'bolt': (TURN, 1200, 512), 'quiver': (Matrix.Identity(4), 8000, 512), 'jetpack': (Matrix.Identity(4), 12000, 1024), 'flare_pistol': (Matrix.Identity(4), 15000, 1024)}
 
 def dome(o, S):
     """The texture under the rounded tops of the tanks, caps left out."""
@@ -70,6 +72,16 @@ def load(n, turn, tris, size):
 
 objs = {}; cols = {}
 for n, (turn, tris, size) in PARTS.items(): objs[n], cols[n] = load(n, turn, tris, size)
+
+# ---------------------------------------------------------------- the crossbow, without its painted-on string
+# The game draws the string itself, so it can snap forward and be drawn back.
+XL = 1.854; x = objs['crossbow']; bm = bmesh.new(); bm.from_mesh(x.data); inv = LEVEL.inverted(); gone = []
+for v in bm.verts:
+    p = inv @ v.co; a = Vector((-.53, .637, -.032)); b = Vector((-.015, .15, .022)); q = Vector((p.x, abs(p.y), p.z)); k = (q - a).dot(b - a) / (b - a).length_squared
+    if .045 < k < .97 and (q - a.lerp(b, k) + Vector((0, 0, .06 * k * (1 - k)))).length < .024: gone.append(v)
+print('STRING gone', len(gone)); bmesh.ops.delete(bm, geom=gone, context='VERTS'); bm.to_mesh(x.data); bm.free()
+for n, p in {'tip': (-.525, .637, -.03), 'rest': (-.45, 0, .114), 'latch': (.155, 0, .16), 'grip': (.385, 0, -.035), 'support': (-.3, 0, -.03), 'muzzle': (-.9, 0, .09)}.items():
+    g = LEVEL @ Vector(p) / XL; print('CROSSBOW game', n, [round(q, 4) for q in (g.x, g.z, -g.y)])
 
 # ---------------------------------------------------------------- the pistol, cut at its hinge
 HINGE = Vector((0.028, 0, 0.042)); R = 0.093; BREECH = 0.056
@@ -137,14 +149,14 @@ objs.update(flare_pistol=whole, flare_frame=frame, flare_barrel=barrel, flare_sh
 for n, o in objs.items():
     bpy.ops.object.select_all(action='DESELECT'); o.select_set(True)
     c = [v.co for v in o.data.vertices]; print('PART', n, len(o.data.polygons), [round(min(v[i] for v in c), 3) for i in range(3)], [round(max(v[i] for v in c), 3) for i in range(3)])
-    o.data.transform(Matrix.Scale(1 / 1.904, 4)); c = [v.co for v in o.data.vertices]; m = [(min(v[i] for v in c) + max(v[i] for v in c)) / 2 for i in range(3)]; print('CENTRE game', n, [round(x, 4) for x in (m[0], m[2], -m[1])])
+    o.data.transform(Matrix.Scale(1 / (XL if n == 'crossbow' else 1.904), 4)); c = [v.co for v in o.data.vertices]; m = [(min(v[i] for v in c) + max(v[i] for v in c)) / 2 for i in range(3)]; print('CENTRE game', n, [round(x, 4) for x in (m[0], m[2], -m[1])])
     bpy.ops.export_scene.gltf(filepath=f'{OUT}/{n}.glb', use_selection=True, export_materials='NONE')
 bpy.ops.wm.save_as_mainfile(filepath=f'{OUT}/gear.blend')
 
 # ---------------------------------------------------------------- a look at the pistol shut and open, and the slimmed parts
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (.6, .65, .75, 1)
 l = bpy.data.objects.new('l', bpy.data.lights.new('l', 'SUN')); l.data.energy = 3; l.rotation_euler = (.7, .3, 1.2); sc.collection.objects.link(l)
-cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = 6.4
+cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = 8
 sc.render.engine = 'BLENDER_EEVEE'; sc.render.resolution_x = 1800; sc.render.resolution_y = 1300
 H = Matrix.Translation(h / 1.904); BIG = Matrix.Scale(1.904, 4)
 def show(o, m): c = o.copy(); sc.collection.objects.link(c); c.matrix_world = m
@@ -153,7 +165,7 @@ def place(o, y, z, m=Matrix.Identity(4)):
     o2 = o.copy(); o2.hide_render = False; sc.collection.objects.link(o2); o2.matrix_world = Matrix.Translation((0, y, z)) @ BIG @ m
 for k, (y, z, a) in enumerate(((-2, 1.3, 0), (0.1, 1.3, .35), (2.1, 1.3, .8))):
     place(frame, y, z); place(barrel, y, z, H @ Matrix.Rotation(a, 4, 'X') @ H.inverted())
-place(shell, 2.9, 1.9)
+place(shell, 2.9, 1.9); place(objs['crossbow'], 3.6, -.2, Matrix.Rotation(.5, 4, 'Z'))
 back = Matrix.Rotation(math.pi / 2, 4, 'Z')
 place(objs['jetpack'], -2, -1.1, back); place(objs['quiver'], .1, -1.1, back); place(objs['bolt'], 2, -1.1)
-d = Vector((1, -.25, .3)).normalized(); cam.location = d * 10; cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler(); sc.render.filepath = f'{OUT}/look.png'; bpy.ops.render.render(write_still=True)
+d = Vector((1, -.25, .3)).normalized(); cam.location = d * 10 + Vector((0, .7, 0)); cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler(); sc.render.filepath = f'{OUT}/look.png'; bpy.ops.render.render(write_still=True)

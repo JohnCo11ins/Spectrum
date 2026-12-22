@@ -25,6 +25,8 @@ export class HeldProp {
   turn = 0;
   private disc?: Part;
   private bolt?: [Part, Part];
+  private realBolt?: MeshPart;
+  private string?: [Part, Part];
   private pieces?: { frame: MeshPart; barrel: MeshPart; fresh: MeshPart; spent: MeshPart };
   private charm?: { egg: Part; cord: Part; swing: Vector3; last?: Vector3 };
   private kept = '';
@@ -93,6 +95,8 @@ export class HeldProp {
     this.part = undefined;
     this.disc = undefined;
     this.bolt = undefined;
+    this.realBolt = undefined;
+    this.string = undefined;
     this.pieces = undefined;
     this.charm = undefined;
     this.kept = '';
@@ -131,6 +135,7 @@ export class HeldProp {
       support: new Vector3(sx, sy, sz).mul(k),
       length: part.Size.Z,
       nock: hold.nock ? new Vector3(...hold.nock).mul(k) : undefined,
+      slack: hold.string ? new Vector3(...hold.string.slack).mul(k) : undefined,
       hinge: hold.hinge ? { pin: new Vector3(...hold.hinge.pin).mul(k), seat: new Vector3(...hold.hinge.seat).mul(k) } : undefined,
     };
     this.rig.setWeapon(held);
@@ -144,6 +149,7 @@ export class HeldProp {
     this.part.CFrame = this.turn === 0 ? body.mul(at) : body.mul(at).mul(CFrame.Angles(0, this.turn, 0));
     this.stepDisc();
     this.stepBolt(body);
+    this.stepString();
     this.stepHinge(body);
     this.stepCharm();
     // Put away while its owner dances.
@@ -176,6 +182,23 @@ export class HeldProp {
   /** Celeste's bolt, in her hand or in the groove: a glowing shaft with a gold tip, until it has a model of its own. */
   private stepBolt(body: CFrame): void {
     const at = this.rig.bolt;
+    const size = this.id && holdOf(this.id)?.string?.bolt;
+    if (size) {
+      const made = ReplicatedStorage.FindFirstChild('Weapons')?.FindFirstChild('StarBolt');
+      if (at && !this.realBolt && made && made.IsA('MeshPart')) {
+        const b = made.Clone();
+        b.Name = 'WeaponExtra';
+        b.Size = made.Size.mul((this.part!.Size.Z * size) / made.Size.Z);
+        b.Parent = this.part;
+        this.realBolt = b;
+        this.applySkin(true);
+      }
+      if (this.realBolt) {
+        this.realBolt.Transparency = at && !this.away ? 0 : 1;
+        if (at) this.realBolt.CFrame = body.mul(at).mul(new CFrame(0, 0, this.realBolt.Size.Z / 2));
+        return;
+      }
+    }
     const L = this.part!.Size.Z * 0.42;
     if (at && !this.bolt) {
       this.bolt = [
@@ -191,6 +214,27 @@ export class HeldProp {
     const lie = CFrame.Angles(0, math.pi / 2, 0);
     shaft.CFrame = w.mul(new CFrame(0, 0, L * 0.4)).mul(lie);
     tip.CFrame = w.mul(new CFrame(0, 0, L * 0.9)).mul(lie);
+  }
+
+  /** The crossbow's string: from the end of each limb to its middle, wherever that has got to. */
+  private stepString(): void {
+    const part = this.part!;
+    const mid = this.rig.string;
+    const spec = this.id && holdOf(this.id)?.string;
+    if (!spec || !mid) return;
+    const L = part.Size.Z;
+    if (!this.string) {
+      const make = () => this.extra(Enum.PartType.Cylinder, new Vector3(L * 0.4, L * 0.009, L * 0.009), Color3.fromRGB(238, 226, 205), Enum.Material.Fabric);
+      this.string = [make(), make()];
+    }
+    const [x, y, z] = spec.tip;
+    const to = part.CFrame.mul(mid);
+    this.string.forEach((s, i) => {
+      const from = part.CFrame.mul(new Vector3(i === 0 ? x : -x, y, z).mul(L));
+      s.Transparency = this.away ? 1 : 0;
+      s.Size = new Vector3(from.sub(to).Magnitude, s.Size.Y, s.Size.Z);
+      s.CFrame = CFrame.lookAt(from.Lerp(to, 0.5), to).mul(CFrame.Angles(0, math.pi / 2, 0));
+    });
   }
 
   /** The flare pistol broken open: the whole model gives way to its frame, its barrel on the hinge, and the flares. */

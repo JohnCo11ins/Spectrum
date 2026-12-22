@@ -10,12 +10,18 @@ import type { WeaponArtId } from 'shared/weapons';
  * Model space: the barrel points along +Z, Y is up; sizes are as imported (about 1 stud long)
  * and are scaled to the animal when held.
  */
-const MESH_IDS: Record<WeaponArtId, string> = {
+const MESH_IDS: Record<WeaponArtId | 'StarBolt' | 'FlareFrame' | 'FlareBarrel' | 'FlareShell', string> = {
   BigThump: 'rbxassetid://136305544416676',
   Bouncer: 'rbxassetid://96605619182217',
   Buzzline: 'rbxassetid://139885565853381',
   Grinder: 'rbxassetid://91845345716779',
-  FlarePistol: '', // Celeste's, not uploaded yet (art/celeste/gear.py)
+  // Celeste's, not uploaded yet (art/celeste/gear.py).
+  FlarePistol: '',
+  FlareFrame: '',
+  FlareBarrel: '',
+  FlareShell: '',
+  StarBow: '',
+  StarBolt: '',
   Longshot: 'rbxassetid://97454168821651',
   PatchBeam: 'rbxassetid://112157936785199',
   Pip: 'rbxassetid://105167462524010',

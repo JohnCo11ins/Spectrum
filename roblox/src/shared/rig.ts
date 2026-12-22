@@ -76,6 +76,8 @@ export interface HeldWeapon {
   length: number;
   /** A crossbow: where the tail of its bolt sits, in the weapon's own frame. It is loaded by hand, one bolt at a time. */
   nock?: Vector3;
+  /** Where the middle of its string rests once it has been shot. She draws it back from there to the nock. */
+  slack?: Vector3;
   /** A break-open pistol, loaded after every shot: its hinge pin, and where a flare sits in the barrel. */
   hinge?: { pin: Vector3; seat: Vector3 };
 }
@@ -679,6 +681,8 @@ export class AnimalRig {
   leftOff = 0;
   /** How far her right hand is off the grip, loading: 0 to 1. */
   handOff = 0;
+  /** The middle of the crossbow's string, in the weapon's own frame. */
+  string?: Vector3;
   private loaded = true;
   private wHold = 0;
   /** The weapon relative to the right hand, so it stays in the hand when the arms let go. */
@@ -1102,6 +1106,7 @@ export class AnimalRig {
     this.held = held;
     this.inHand = undefined;
     this.bolt = undefined;
+    this.string = undefined;
     this.broken = undefined;
     this.breakIn = 0;
     this.loaded = true;
@@ -2797,7 +2802,7 @@ export class AnimalRig {
     for (const pre of ['Right', 'Left'] as const) {
       const side = pre === 'Right' ? 1 : -1;
       const gripAt = W.mul(held.grip);
-      const nocked = held.nock ? W.mul(held.nock.add(new Vector3(0, 0, -(load ? load.pull : 0) * held.length * 0.12))) : gripAt;
+      const nocked = held.slack ? W.mul(held.slack.Lerp(held.nock!, load ? load.draw : 1)) : held.nock ? W.mul(held.nock.add(new Vector3(0, 0, -(load ? load.pull : 0) * held.length * 0.12))) : gripAt;
       let target = pre === 'Right' ? (loading ? gripAt.Lerp(nocked, load!.nock).Lerp(quiver!, load!.hip) : gripAt) : mag && belt ? W.mul(supportAt).Lerp(belt, mag.belt) : W.mul(supportAt);
       const limb = pre === 'Right' ? right : left;
       if (own && !rifle && pre === 'Left') {
@@ -2954,11 +2959,11 @@ export class AnimalRig {
    * her hip (hip), brings a bolt up and lays it in the groove (nock), draws the string back with it
    * (pull) and takes the grip again.
    */
-  private loadBolt(): { dip: number; away: number; hip: number; nock: number; pull: number; got: boolean; laid: boolean } | undefined {
+  private loadBolt(): { dip: number; away: number; hip: number; nock: number; pull: number; draw: number; got: boolean; laid: boolean } | undefined {
     if (this.reloadT <= 0) return undefined;
     const p = math.clamp(1 - this.reloadT / this.reloadLen, 0, 1);
     const on = (a: number, b: number, c: number, d: number) => smooth((p - a) / (b - a)) * (1 - smooth((p - c) / (d - c)));
-    return { dip: on(0, 0.2, 0.8, 1), away: on(0, 0.08, 0.9, 1), hip: on(0, 0.24, 0.32, 0.56), nock: on(0.2, 0.4, 0.8, 0.98), pull: on(0.6, 0.74, 0.76, 0.84), got: p > 0.28, laid: p > 0.6 };
+    return { dip: on(0, 0.2, 0.8, 1), away: on(0, 0.08, 0.9, 1), hip: on(0, 0.24, 0.32, 0.56), nock: on(0.2, 0.4, 0.8, 0.98), pull: on(0.6, 0.74, 0.76, 0.84), draw: smooth((p - 0.6) / 0.17), got: p > 0.28, laid: p > 0.6 };
   }
 
   /** The bolt is in her hand from the quiver to the groove, and in the groove until it is fired. */
@@ -2966,13 +2971,21 @@ export class AnimalRig {
     this.bolt = undefined;
     this.handOff = load?.away ?? 0;
     if (!held.nock) return;
-    const seat = W.mul(new CFrame(held.nock));
+    if (held.slack) {
+      // Shot, the string springs forward and hums; loading, it comes back with the bolt.
+      const hum = this.sinceFire < 0.3 ? 0.08 * math.exp(-this.sinceFire * 14) * math.sin(this.sinceFire * 90) : 0;
+      this.string = held.slack.Lerp(held.nock, load ? (load.laid ? load.draw : 0) : this.loaded ? 1 : 0).add(new Vector3(0, 0, hum * held.length));
+    } else this.string = undefined;
+    const seat = W.mul(new CFrame(this.string ?? held.nock));
     if (load?.laid || (!load && this.loaded)) this.bolt = seat;
     else if (load?.got) {
-      // Out of the quiver tail first, then turned to lie along the groove.
+      // Out of the quiver, then turned to lie along the groove.
       const k = smooth(load.nock) * (1 - load.hip);
-      const out = new CFrame(handPos).mul(rx(math.pi / 2));
-      this.bolt = new CFrame(handPos.Lerp(seat.Position, k ** 4)).mul(out.Rotation.Lerp(seat.Rotation, k));
+      // Celeste's are tip up in the quiver, so she has it by the shaft until it is down on the rail.
+      const up = held.slack !== undefined;
+      const lie = rx(up ? -math.pi / 2 : math.pi / 2).Lerp(seat.Rotation, k);
+      const from = up ? handPos.add(lie.mul(new Vector3(0, 0, -held.length * 0.2))) : handPos;
+      this.bolt = new CFrame(from.Lerp(seat.Position, k ** 4)).mul(lie);
     }
   }
 

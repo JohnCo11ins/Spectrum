@@ -58,6 +58,7 @@ export type WeaponArtId =
   | 'Ringer'
   | 'Seeker'
   | 'Sizzler'
+  | 'StarBow'
   | 'Zapper';
 
 /** Which model each weapon wears. */
@@ -107,6 +108,8 @@ export interface WeaponHold {
   muzzle: readonly [number, number, number];
   /** A crossbow: where the tail of its bolt sits. */
   nock?: [number, number, number];
+  /** ...where the middle of its string rests after a shot, the end of its left limb (the right mirrors it), and the bolt's length. */
+  string?: { slack: [number, number, number]; tip: [number, number, number]; bolt: number };
   /**
    * A break-open pistol: its hinge pin and where a flare sits in the barrel. It opens as separate
    * pieces (art/celeste/gear.py), whose middles are given from the whole pistol's.
@@ -192,6 +195,15 @@ export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
     grip: [0, -0.148, -0.228],
     support: [0.06, -0.188, -0.178],
     muzzle: [0, 0.167, 0.5],
+  },
+  StarBow: {
+    style: 'rifle',
+    length: 1.45,
+    grip: [0, -0.0127, -0.2],
+    support: [0.01, -0.02, 0.15],
+    muzzle: [0, 0.11, 0.485],
+    nock: [0, 0.102, -0.085],
+    string: { slack: [0, 0.104, 0.2425], tip: [0.3436, 0.03, 0.289], bolt: 0.49 },
   },
   Zapper: {
     style: 'pistol',
