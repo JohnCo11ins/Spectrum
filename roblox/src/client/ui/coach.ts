@@ -72,7 +72,9 @@ interface Tip {
   key?: string;
 }
 const TIPS = {
-  overheat: (): Tip => ({ head: 'JETPACK OVERHEATED', line: 'Land to cool it. It works again at half a tank.' }),
+  overheat: (): Tip => moveStatus.wings
+    ? { head: 'WINGS TIRED OUT', line: 'Land to rest them. You can fly again at half a bar.' }
+    : { head: 'JETPACK OVERHEATED', line: 'Land to cool it. It works again at half a tank.' },
   recover: (): Tip => ({ head: 'HEALING', line: `Stay out of the fight for ${RECOVER_DELAY} seconds to heal.` }),
   slide: (): Tip => ({ head: 'DOWNHILL!', line: 'Hold to slide and build speed.', key: inputKind() === 'touch' ? undefined : keyLabel('slide') }),
   cursor: (): Tip => ({ head: 'MOUSE POINTER', line: 'Hold for the pointer and the menu buttons.', key: keyLabel('cursor') }),

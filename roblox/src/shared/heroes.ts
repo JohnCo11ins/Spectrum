@@ -133,7 +133,7 @@ export function heroExact(id: AnimalId, stat: number): string {
   const tenth = (n: number) => math.floor(n * 10 + 0.5) / 10;
   if (stat === 0) return `${v} health (most ${most[0]})`;
   if (stat === 1) return `${v} walking speed (fastest ${most[1]})`;
-  if (stat === 2) return `${tenth(v)} seconds of jetpack (most ${tenth(most[2])})`;
+  if (stat === 2) return `${tenth(v)} seconds of flight (most ${tenth(most[2])})`;
   return 'How hard it is to knock about: weight against the damage it takes';
 }
 

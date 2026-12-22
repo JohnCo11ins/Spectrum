@@ -430,10 +430,21 @@ const wavePool = new Pool(
     ]),
   6,
 );
-export function lightWave(from: Vector3, dir: Vector3): void {
+/** The same through her own eyes: no bright core, and thin enough to go on aiming through while it repeats. */
+const waveEyesPool = new Pool(
+  (at) =>
+    kit(at, [
+      [{ texture: TEX.smoke, color: new ColorSequence(Color3.fromRGB(255, 244, 205), Color3.fromRGB(255, 205, 120)), size: grow(1, 6), transparency: fade(0.88, 1), lifetime: [0.4, 0.55], speed: [55, 80], spread: 22, drag: 1.2, light: 0.4 }, 6],
+      [{ texture: TEX.glint, color: Color3.fromRGB(255, 236, 170), size: grow(0.6, 0), transparency: fade(0.15, 1), lifetime: [0.45, 0.7], speed: [45, 85], spread: 22, drag: 1.4, light: 1 }, 18],
+    ]),
+  2,
+);
+export function lightWave(from: Vector3, dir: Vector3, throughEyes = false): void {
   // The pool throws along its up axis.
   const up = math.abs(dir.Y) > 0.95 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
-  wavePool.fire(CFrame.lookAt(from, from.add(dir), up).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1, undefined, detail(from, 6));
+  const pool = throughEyes ? waveEyesPool : wavePool;
+  const at = throughEyes ? from.add(dir.mul(5)) : from;
+  pool.fire(CFrame.lookAt(at, at.add(dir), up).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1, undefined, detail(from, 6));
 }
 
 /** From the staff to someone it healed. */

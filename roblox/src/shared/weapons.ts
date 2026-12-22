@@ -619,7 +619,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadSeconds: 0,
     range: 45,
     heal: 30,
-    healCone: 20,
+    healCone: 28,
     kick: 0,
     charge: true,
   },

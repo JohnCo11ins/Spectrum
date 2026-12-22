@@ -749,7 +749,7 @@ export function heal(fresh: boolean): void {
   fireRemote.FireServer(id, aim.origin, aim.dir, 0, 0);
   muzzleFlash(player, id);
   fireSound(player, id);
-  lightWave(muzzlePoint(player, id) ?? aim.origin, aim.dir);
+  lightWave(muzzlePoint(player, id) ?? aim.origin, aim.dir, moveStatus.firstPerson);
   weaponStatus.onKick?.(id);
 }
 

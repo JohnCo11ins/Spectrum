@@ -74,6 +74,8 @@ describe('who the light finds', () => {
   it('reaches what is roughly in front, and no further than its range', () => {
     expect(inLight(DAWN, 0, 0, -30, 0, 0, -1)).toBe(true);
     expect(inLight(DAWN, 9, 0, -30, 0, 0, -1)).toBe(true);
+    // A teammate a little off to the side on screen is further round from her than from the camera behind her.
+    expect(inLight(DAWN, 14, 0, -30, 0, 0, -1)).toBe(true);
     expect(inLight(DAWN, 20, 0, -30, 0, 0, -1)).toBe(false);
     expect(inLight(DAWN, 0, 0, 30, 0, 0, -1)).toBe(false);
     expect(inLight(DAWN, 0, 0, -DAWN.range! - 1, 0, 0, -1)).toBe(false);
