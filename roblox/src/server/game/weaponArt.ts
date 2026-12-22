@@ -36,6 +36,8 @@ const MESH_IDS: Record<WeaponArtId | 'StarBolt' | 'FlareFrame' | 'FlareBarrel' |
  * animal model in Blender. They borrow the body's paint at runtime.
  */
 const ARM_IDS: Record<string, string> = {
+  // Celeste's hands and sleeves, skinned (art/celeste/arms.py), once uploaded.
+  Arms_Celeste: '',
   Arm_Chicken_Left: 'rbxassetid://115949984591285',
   Arm_Chicken_Right: 'rbxassetid://126297573845269',
   Arm_Pig_Left: 'rbxassetid://122115453728524',

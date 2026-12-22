@@ -33,6 +33,7 @@ class CF {
   static Angles(x: number, y: number, z: number) { return CF.of(mm(mm(axis(X, x), axis(Y, y)), axis(Z, z))); }
   static fromEulerAnglesYXZ(x: number, y: number, z: number) { return CF.of(mm(mm(axis(Y, y), axis(X, x)), axis(Z, z))); }
   static fromAxisAngle(u: V3, t: number) { return u.Magnitude < 1e-6 ? new CF() : CF.of(axis(u.Unit, t)); }
+  static fromMatrix(p: V3, x: V3, y: V3) { x = x.Unit; const z = x.Cross(y).Unit; y = z.Cross(x); return CF.of([x.X, y.X, z.X, x.Y, y.Y, z.Y, x.Z, y.Z, z.Z] as M, p); }
   get Rotation() { return CF.of(this.R); }
   get X() { return this.Position.X; } get Y() { return this.Position.Y; } get Z() { return this.Position.Z; }
   mul(o: CF | V3): never { return (o instanceof V3 ? mv(this.R, o).add(this.Position) : CF.of(mm(this.R, o.R), mv(this.R, o.Position).add(this.Position))) as never; }

@@ -49,11 +49,11 @@ def sun(e, r):
     l = bpy.data.lights.new('s', 'SUN'); l.energy = e; q = bpy.data.objects.new('s', l); q.rotation_euler = r; sc.collection.objects.link(q)
 sun(3.6, (.8, .2, -.5)); sun(1.8, (.9, 0, 2.6))
 w = sc.world or bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; g = w.node_tree.nodes['Background']; g.inputs[0].default_value = (.62, .78, .95, 1); g.inputs[1].default_value = .9
-cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = float(os.environ.get('ZOOM', 2.75)); LOOK = float(os.environ.get('LOOK', .98)); ANGLES = [float(q) for q in os.environ.get('ANGLES', '-32,148').split(',')]
+cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = float(os.environ.get('ZOOM', 2.75)); LOOK = float(os.environ.get('LOOK', .98)); ANGLES = [0] if NAME.startswith('fp') else [float(q) for q in os.environ.get('ANGLES', '-32,148').split(',')]
 tc = bpy.data.curves.new('t', 'FONT'); tc.size = .13; tc.align_x = 'CENTER'; txt = bpy.data.objects.new('t', tc); sc.collection.objects.link(txt); txt.parent = cam; txt.location = (0, -1.3 * cam.data.ortho_scale / 2.75, -2); tc.size *= cam.data.ortho_scale / 2.75; tm = bpy.data.materials.new('t'); tm.use_nodes = True; n = tm.node_tree; e = n.nodes.new('ShaderNodeEmission'); e.inputs[0].default_value = (1, 1, 1, 1); n.links.new(e.outputs[0], n.nodes['Material Output'].inputs['Surface']); tc.materials.append(tm)
 eng = [x.identifier for x in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]; sc.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in eng else 'BLENDER_EEVEE'
 sc.eevee.taa_render_samples = 8; sc.view_settings.view_transform = 'Standard'
-S = 540; sc.render.resolution_x = S; sc.render.resolution_y = S; sc.render.image_settings.file_format = 'JPEG'; sc.render.image_settings.quality = 92
+S = 540; sc.render.resolution_x = S * 16 // 9 if NAME.startswith('fp') else S; sc.render.resolution_y = S; sc.render.image_settings.file_format = 'JPEG'; sc.render.image_settings.quality = 92
 STEP = int(os.environ.get('STEP', 1)); FROM = int(os.environ.get('FROM', 0))
 Cen = Matrix.Translation(c); base = arm.matrix_world.copy()
 for i, p in enumerate(frames):
@@ -87,6 +87,10 @@ for i, p in enumerate(frames):
     x, z = p['floor']; floor.location = ((x * H) % (2 * T), (-z * H) % (2 * T), lo.z - .002)
     if tc.body != p['label']: tc.body = p['label']
     for j, ang in enumerate(ANGLES):
+        if p.get('eye'):  # first person
+            cam.data.type = 'PERSP'; cam.data.sensor_fit = 'VERTICAL'; cam.data.angle_y = math.radians(70); cam.data.clip_start = .01
+            cam.matrix_world = Matrix.Translation(C.transposed() @ Vector(p['eye']) * H + c) @ Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Rotation(math.pi / 2, 4, 'X')
+            txt.hide_render = floor.hide_render = True; sc.render.filepath = f'{OUT}/{j}_{i:04d}.jpg'; bpy.ops.render.render(write_still=True); continue
         a = math.radians(ang); t = Vector((c.x, 0, LOOK + p['up'] * H * .6)); cam.location = t + Vector((math.sin(a) * 6, -math.cos(a) * 6, 1.3)); cam.rotation_euler = (t - cam.location).to_track_quat('-Z', 'Y').to_euler()
         sc.render.filepath = f'{OUT}/{j}_{i:04d}.jpg'; bpy.ops.render.render(write_still=True)
 if STEP > 1: print('FILM stills', NAME); sys.exit(0)

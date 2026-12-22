@@ -8,4 +8,4 @@ B=/Applications/Blender.app/Contents/MacOS/Blender; W=$WORK; BL=$W/${HERO:l}_bui
 [ -f $W/bones.json ] || BONES=$W/bones.json $B -b $BL --python-exit-code 1 --python ../measure.py 2>&1 | grep -E "Error|line |M size"
 ../../../roblox/node_modules/.bin/esbuild clips.ts --bundle --platform=node --outfile=$W/sim/clips.cjs --log-level=warning || exit 1
 (( $# )) || set -- idle combat
-for n in $@; do (node $W/sim/clips.cjs $W $n $HERO && [ -z "$DRY" ] && $B -b $BL --python-exit-code 1 --python film.py -- $n 2>&1 | grep -E "FILM|Error|line ") & done; wait
+for n in $@; do (node $W/sim/clips.cjs $W $n $HERO && [ -z "$DRY" ] && $B -b ${${(M)n:#fp*}:+$W/celeste_arms.blend}${${n:#fp*}:+$BL} --python-exit-code 1 --python film.py -- $n 2>&1 | grep -E "FILM|Error|line ") & done; wait

@@ -28,6 +28,14 @@ const VIEW = {
   pistol: { at: new Vector3(0.6, -0.45, -1.6), scale: 1.5, wingDrop: 0 },
   rifle: { at: new Vector3(0.8, -0.8, -2.0), scale: 1.8, wingDrop: 1 },
 };
+/**
+ * Heroes with real hands on screen (Arms_<hero>): the same picture, but nearer and smaller, so the
+ * weapon is the right size for the hands that hold it.
+ */
+const HANDS_VIEW = {
+  pistol: { at: new Vector3(0.4, -0.3, -1.07), scale: 1, wingDrop: 0 },
+  rifle: { at: new Vector3(0.44, -0.44, -1.1), scale: 1, wingDrop: 0 },
+};
 
 /** Where the railgun is held when it's brought up to the scope: centred, high and close. */
 const SCOPE_AT = new Vector3(0, -0.42, -1.25);
@@ -125,6 +133,8 @@ class ViewFeel {
   /** A reload in view (1.14): when it began and how long it lasts. */
   private reloadAt?: number;
   private reloadLen = 1;
+  /** How much of the dip to play: little when the hands themselves are seen loading it. */
+  private reloadShare = 1;
   /** The weapon coming up after a switch (1.15), from when. */
   private drawAt = -10;
   /** The idle weapon check (1.21): when the current one began, and when the next may start. */
@@ -176,7 +186,8 @@ class ViewFeel {
   }
 
   /** A reload of `seconds` began (or was called off with undefined). */
-  reload(seconds: number | undefined): void {
+  reload(seconds: number | undefined, share = 1): void {
+    this.reloadShare = share;
     this.reloadAt = seconds !== undefined ? os.clock() : undefined;
     this.reloadLen = math.max(seconds ?? 1, 0.3);
     this.checkAt = undefined;
@@ -270,8 +281,8 @@ class ViewFeel {
       else {
         const on = (a: number, b: number) => math.clamp((p - a) / (b - a), 0, 1);
         const sm = (x: number) => x * x * (3 - 2 * x);
-        const down = sm(on(0, 0.18)) * (1 - sm(on(0.82, 1)));
-        const shove = math.sin(on(0.62, 0.72) * math.pi);
+        const down = sm(on(0, 0.18)) * (1 - sm(on(0.82, 1))) * this.reloadShare;
+        const shove = math.sin(on(0.62, 0.72) * math.pi) * this.reloadShare;
         target = target.add(new Vector3(-0.12 * down, -0.16 * down + 0.03 * shove, 0.05 * down - 0.05 * shove));
         tilt = tilt.add(new Vector3(-0.35 * down - 0.12 * shove, 0.22 * down, 0.55 * down));
       }
@@ -369,13 +380,49 @@ export class ViewModel {
     this.wallParams.RespectCanCollide = true;
   }
 
+  /** Paints a first-person piece like the body, and keeps it so. */
+  private wear(part: MeshPart): void {
+    const paint = this.source.FindFirstChildOfClass('SurfaceAppearance');
+    if (paint) paint.Clone().Parent = part;
+    // In a colourway (cosmetics/patterns.ts) the body wears a picture instead: the arms follow it.
+    const from = this.source as unknown as { TextureContent: Content };
+    const to = part as unknown as { TextureContent: Content };
+    const follow = () => {
+      const worn = part.FindFirstChildOfClass('SurfaceAppearance');
+      const now = this.source.FindFirstChildOfClass('SurfaceAppearance');
+      to.TextureContent = from.TextureContent;
+      if (from.TextureContent.SourceType !== Enum.ContentSourceType.None) worn?.Destroy();
+      else if (!worn && now) now.Clone().Parent = part;
+    };
+    follow();
+    const link = (this.source as Instance).GetPropertyChangedSignal('TextureContent' as never).Connect(follow);
+    part.Destroying.Connect(() => link.Disconnect());
+  }
+
+  /** Real hands on screen, rather than a pair of forearm pieces. */
+  private hands = false;
+
   /** Adds the forearm pieces once the server has loaded them. */
   private addArms(): void {
     const folder = ReplicatedStorage.FindFirstChild('Arms');
     if (!folder || folder.GetAttribute('Ready') !== true) return;
     this.armsAdded = true;
     const { mesh, model, animal } = this;
-    const paint = this.source.FindFirstChildOfClass('SurfaceAppearance');
+    const whole = folder.FindFirstChild(`Arms_${animal}`);
+    if (whole && whole.IsA('MeshPart') && whole.MeshId !== '') {
+      // Her own hands and sleeves, on the skeleton this copy already has: every finger moves.
+      const size = mesh.Size;
+      mesh.ApplyMesh(whole);
+      mesh.Size = size;
+      mesh.Transparency = 0;
+      this.hands = true;
+      this.wear(mesh);
+      // The weapon again, at its size for real hands.
+      this.anchor = undefined;
+      this.held.set(undefined);
+      this.setView();
+      return;
+    }
     for (const side of ['Left', 'Right']) {
       const template = folder?.FindFirstChild(`Arm_${animal}_${side}`);
       const bone = mesh.FindFirstChild(`${side}ForeArm`, true);
@@ -388,20 +435,7 @@ export class ViewModel {
       part.CanQuery = false;
       part.CanTouch = false;
       part.CastShadow = false;
-      if (paint) paint.Clone().Parent = part;
-      // In a colourway (cosmetics/patterns.ts) the body wears a picture instead: the arms follow it.
-      const from = this.source as unknown as { TextureContent: Content };
-      const to = part as unknown as { TextureContent: Content };
-      const follow = () => {
-        const worn = part.FindFirstChildOfClass('SurfaceAppearance');
-        const now = this.source.FindFirstChildOfClass('SurfaceAppearance');
-        to.TextureContent = from.TextureContent;
-        if (from.TextureContent.SourceType !== Enum.ContentSourceType.None) worn?.Destroy();
-        else if (!worn && now) now.Clone().Parent = part;
-      };
-      follow();
-      const link = (this.source as Instance).GetPropertyChangedSignal('TextureContent' as never).Connect(follow);
-      part.Destroying.Connect(() => link.Disconnect());
+      this.wear(part);
       part.Parent = model;
       // The bone's resting frame in the body's own space (its CFrame chain up to the mesh).
       let rest = bone.CFrame;
@@ -430,7 +464,7 @@ export class ViewModel {
   }
   /** A reload began (`seconds` long), or was called off (undefined). */
   reload(seconds: number | undefined): void {
-    this.feel.reload(seconds);
+    this.feel.reload(seconds, this.hands ? 0.25 : 1);
   }
   private weaponId?: WeaponId;
   setWeapon(id: WeaponId): void {
@@ -441,7 +475,14 @@ export class ViewModel {
       this.anchor = undefined;
     }
     this.weaponId = id;
-    this.view = holdOf(id)?.style === 'rifle' ? VIEW.rifle : VIEW.pistol;
+    this.setView();
+  }
+
+  private setView(): void {
+    const id = this.weaponId;
+    if (id === undefined) return;
+    const views = this.hands ? HANDS_VIEW : VIEW;
+    this.view = holdOf(id)?.style === 'rifle' ? views.rifle : views.pistol;
     this.rig.propScale = this.view.scale;
     this.held.set(id);
   }

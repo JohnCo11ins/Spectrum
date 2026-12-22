@@ -840,7 +840,7 @@ export class AnimalRig {
         }
       }
     }
-    if (this.style.human && !this.viewmodel) {
+    if (this.style.human) {
       const finger = new Map<string, number>();
       for (const side of ['Left', 'Right'])
         for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (const j of ['1', '2', '3']) finger.set(`${side}Hand${f}${j}`, side === 'Left' ? -1 : 1);
@@ -1956,7 +1956,12 @@ export class AnimalRig {
       this.limit(['LeftArm', 'LeftForeArm', 'LeftHand'], this.held?.hinge && this.reloadT > 0 ? 17 : 13, dt);
     }
     if (this.held?.hinge && this.weapon) this.placeFlare(this.held, this.weapon);
-    if (this.fingers.size() > 0 && (s.calm || strut)) {
+    if (this.animal === 'Celeste') {
+      // Closed on the grip and the stock; half open round a bolt or a flare, and at rest.
+      const hold = this.held && !input.dead && !this.stowed ? this.wHold : 0;
+      this.grasp.right = approach(this.grasp.right, lerp(0.15, lerp(1, 0.5, this.handOff), hold), 14, dt);
+      this.grasp.left = approach(this.grasp.left, lerp(0.15, lerp(0.75, 0.5, this.leftOff), hold), 14, dt);
+    } else if (this.fingers.size() > 0 && !this.viewmodel && (s.calm || strut)) {
       // The gun stays in the right hand at all times; the left lets go when the hold does.
       const hold = this.held && !input.dead;
       const ease = strut ? 14 : 1000;
@@ -2832,8 +2837,28 @@ export class AnimalRig {
       // it goes round the outside of the stock, not under it.
       const tall = this.mesh.Size.Y;
       const pinch = held.slack ? W.Rotation.mul(new Vector3(-R * 0.03, 0.05, -0.05).mul(tall)) : Vector3.zero;
+      // Up close, her palm is on the grip and under the stock, so the wrist stops short of them.
+      const near = this.viewmodel && this.animal === 'Celeste';
+      const [ahd, top, lft] = [W.Rotation.mul(new Vector3(0, 0, 1)), W.Rotation.mul(Y), W.Rotation.mul(new Vector3(R, 0, 0))];
+      const under = pre === 'Left' && rifle;
+      const points = under ? ahd.mul(0.55).sub(lft.mul(0.83)) : ahd;
+      const short = near ? (under ? points.mul(-0.045).sub(top.mul(0.02)) : ahd.mul(-0.045).add(lft.mul(pre === 'Right' ? -0.014 : 0.03))).mul(tall) : Vector3.zero;
+      // Loading a flare up close: it goes in off her fingertips, then her palm lifts the barrel shut.
+      let feed: { points: Vector3; back: Vector3; short: Vector3 } | undefined;
+      if (near && crack && pre === 'Left') {
+        const shut = smooth((crack.p - 0.65) / 0.08);
+        const into = W.Rotation.mul(rx(crack.open)).mul(new Vector3(0, 0, 1)).mul(0.75).sub(lft.mul(0.65)).Unit;
+        const lifts = ahd.mul(0.55).sub(lft.mul(0.83));
+        feed = {
+          points: into.Lerp(lifts, shut).Unit,
+          back: lft.mul(0.6).add(top.mul(0.8)).Lerp(top.mul(-1).add(lft.mul(0.3)), shut),
+          short: into.mul(-0.08).Lerp(lifts.mul(-0.045).sub(top.mul(0.025)), shut),
+        };
+      }
       const over = loading && held.slack ? chest.Rotation.mul(new Vector3(R * 0.09, 0.015, -0.03).mul(tall * 4 * load!.hip * (1 - load!.hip) * load!.nock)) : Vector3.zero;
-      let target = pre === 'Right' ? (loading ? gripAt.Lerp(nocked.add(pinch), load!.nock).Lerp(quiver!, load!.hip).add(over) : gripAt) : mag && belt ? W.mul(supportAt).Lerp(belt, mag.belt) : W.mul(supportAt);
+      const onGrip = gripAt.add(short);
+      const onStock = W.mul(supportAt).add(short.mul(mag ? 1 - mag.reach : 1)).add(feed ? feed.short.mul(crack!.reach * tall) : Vector3.zero);
+      let target = pre === 'Right' ? (loading ? onGrip.Lerp(nocked.add(pinch), load!.nock).Lerp(near ? quiver!.add(new Vector3(R * 0.06, -0.14, 0.1).mul(tall)) : quiver!, load!.hip).add(over) : onGrip) : mag && belt ? onStock.Lerp(near ? left.sh.add(new Vector3(-R * 0.05, -0.185, -0.12).mul(tall)) : belt, mag.belt) : onStock;
       const limb = pre === 'Right' ? right : left;
       if (own && !rifle && pre === 'Left') {
         // The target is where the palm goes: the wrist stops a palm short of it, under the grip.
@@ -2864,7 +2889,9 @@ export class AnimalRig {
       const bend = human
         ? across(
             pre === 'Right'
-              ? new Vector3(R * (rifle ? 0.95 : 0.5), rifle ? -0.55 : -1, 0.15)
+              ? near
+                ? new Vector3(R * 0.45, -1, 0.3)
+                : new Vector3(R * (rifle ? 0.95 : 0.5), rifle ? -0.55 : -1, 0.15)
               : new Vector3(-R * (rifle ? 0.2 : 0.5), -1, 0.05),
             dir,
             new Vector3(0, -1, 0),
@@ -2894,10 +2921,20 @@ export class AnimalRig {
       const k = violet ? math.min(1, w + this.sling) : w;
       this.pose.set(armName, this.pose.get(armName)!.Lerp(up.Inverse().mul(upperRot), k));
       this.pose.set(foreName, this.pose.get(foreName)!.Lerp(upperRot.Inverse().mul(lowerRot), k));
-      if (own && !dead) {
+      if (human && !dead) {
         // Palms turn in to the weapon and the fingers close on it.
         const handName = `${pre}Hand` as BoneName;
         this.pose.set(handName, this.pose.get(handName)!.Lerp(rx(pre === 'Right' ? 1 : 1.2), k));
+        if (near) {
+          const away = pre === 'Right' ? (loading ? load!.away : 0) : mag ? mag.reach : 0;
+          const back = under ? top.mul(-1) : pre === 'Right' ? lft.mul(-1) : lft;
+          const grips = CFrame.fromMatrix(Vector3.zero, points.mul(pre === 'Right' ? R : -R), back);
+          this.pose.set(handName, this.pose.get(handName)!.Lerp(lowerRot.Inverse().mul(grips), k * (1 - away)));
+          if (feed) {
+            const feeds = CFrame.fromMatrix(Vector3.zero, feed.points.mul(-R), feed.back);
+            this.pose.set(handName, this.pose.get(handName)!.Lerp(lowerRot.Inverse().mul(feeds), k * crack!.reach));
+          }
+        }
         if (loading && pre === 'Right') {
           // Fingers down into the quiver, however the forearm comes to it.
           const reachIn = arc(lowerRot.mul(l0), rot.get('Hips')!.mul(new Vector3(R * 0.12, -1, 0.05).Unit)).mul(lowerRot);
@@ -3025,7 +3062,7 @@ export class AnimalRig {
       // until it is down on the rail.
       const up = held.slack !== undefined;
       const lie = rx(up ? -math.pi / 2 : math.pi / 2).Lerp(seat.Rotation, k);
-const tips = handPos.add(handRot.mul(new Vector3(this.right * 0.08 * this.mesh.Size.Y, 0, 0)));
+      const tips = handPos.add(handRot.mul(new Vector3(this.right * 0.08 * this.mesh.Size.Y, 0, 0)));
       const from = up ? tips.sub(lie.mul(new Vector3(0, 0, held.length * (0.42 - 0.36 * k)))) : handPos;
       // It settles into the groove only as her fingers get there.
       const near = up ? smooth(1 - (tips.sub(seat.Position).Magnitude / this.mesh.Size.Y - 0.02) / 0.1) * k : k ** 4;
@@ -3080,7 +3117,7 @@ const tips = handPos.add(handRot.mul(new Vector3(this.right * 0.08 * this.mesh.S
       // In her fingers, a palm's length past the wrist.
       const { rot, pos } = this.solve();
       const along = this.restPos.get('LeftHand')!.sub(this.restPos.get('LeftForeArm')!).Unit;
-      const palm = pos.get('LeftHand')!.add(rot.get('LeftHand')!.mul(along).mul(this.mesh.Size.Y * 0.05));
+      const palm = pos.get('LeftHand')!.add(rot.get('LeftHand')!.mul(along).mul(this.mesh.Size.Y * (this.viewmodel ? 0.08 : 0.05)));
       const inPalm = new CFrame(palm).mul(barrel.Rotation).mul(new CFrame(0, 0, L * 0.06));
       fresh = inPalm.Lerp(barrel.mul(new CFrame(0, 0, -crack.out)), k);
     }

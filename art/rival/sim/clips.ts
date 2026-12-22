@@ -21,7 +21,12 @@ for (const [n, b] of made) {
 }
 const rig = new AnimalRig(hero as 'Flint', mesh as never, new CF() as never, 0);
 rig.setWeapon({ style: 'rifle', grip: new V3(0, -0.25, -0.5), support: new V3(0, -0.05, 1.0), length: 2.4 } as never);
-// Celeste's flare pistol, held as in the game.
+// Celeste's flare pistol, held as in the game. In first person (fp...) as client/viewmodel.ts draws it.
+const fp = which.startsWith('fp');
+const FP_VIEW = JSON.parse(process.env.VIEW ?? '{"at":[0.44,-0.44,-1.1],"scale":1.0}') as { at: [number, number, number]; scale: number };
+if (hero === 'Celeste') rig.propScale = fp ? FP_VIEW.scale : 1.25;
+rig.viewmodel = fp;
+let anchor: V3 | undefined;
 const FP = WEAPON_HOLD.FlarePistol!;
 const flareLen = rig.armReach * FP.length * rig.propScale;
 const v3 = (a: readonly number[]) => new V3(...(a.map((x) => x * flareLen) as [number, number, number]));
@@ -112,7 +117,7 @@ const still = { velocity: new V3(), move: Move.Walk, grounded: true, aimYaw: 0, 
 Object.assign(rig, { time: 10, nextIdle: 99 });
 for (let i = 0; i < 72; i++) rig.step({ dt, ...still } as never);
 let n = 0;
-for (const p of { idle: idles, combat, gait: gaits, dance: dances, load, jet, flare }[which as 'idle']) {
+for (const p of { idle: idles, combat, gait: gaits, dance: dances, load, jet, flare, fpload: load.slice(0, 1), fpflare: flare.slice(0, 2) }[which as 'idle']) {
   const todo = Object.entries(p.at ?? {}).map(([k, fn]) => [+k, fn] as const).sort((a, b) => a[0] - b[0]);
   for (let i = 0; i < Math.round(p.s * 72); i++, n++) {
     const t = i * dt;
@@ -139,7 +144,10 @@ for (const p of { idle: idles, combat, gait: gaits, dance: dances, load, jet, fl
       }
       last.set(name, R);
     }
-    if (n % 3 === 0) frames.push({ label: p.label, floor: [floor.X, floor.Z], up, body: f(rig.body as never), weapon: rig.weapon && !rig.stowed && f(rig.weapon as never), bolt: rig.bolt && f(rig.bolt as never), gun: rig.held?.hinge ? 'flare' : rig.held?.slack ? 'bow' : 'rifle', gunLen: flareLen / H, bowLen: bowLen / H, string: rig.string && [rig.string.X / bowLen, rig.string.Y / bowLen, rig.string.Z / bowLen], open: rig.broken?.open ?? 0, shells: [rig.broken?.fresh, rig.broken?.spent].map((s) => s && f(s as never)), bones: Object.fromEntries([...made].map(([k, b]) => [k, b.Transform.R.map((x) => +x.toFixed(5))])) });
+    const wat = rig.weapon as unknown as { X: number; Y: number; Z: number } | undefined;
+    if (fp && wat) anchor = anchor ? anchor.Lerp(new V3(wat.X, wat.Y, wat.Z) as never, dt * 3) : new V3(wat.X, wat.Y, wat.Z);
+    const eye = fp && anchor ? anchor.sub(new V3(...FP_VIEW.at).mul(rig.armReach)) : undefined;
+    if (n % 3 === 0) frames.push({ eye: eye && [eye.X / H, eye.Y / H, eye.Z / H], label: p.label, floor: [floor.X, floor.Z], up, body: f(rig.body as never), weapon: rig.weapon && !rig.stowed && f(rig.weapon as never), bolt: rig.bolt && f(rig.bolt as never), gun: rig.held?.hinge ? 'flare' : rig.held?.slack ? 'bow' : 'rifle', gunLen: flareLen / H, bowLen: bowLen / H, string: rig.string && [rig.string.X / bowLen, rig.string.Y / bowLen, rig.string.Z / bowLen], open: rig.broken?.open ?? 0, shells: [rig.broken?.fresh, rig.broken?.spent].map((s) => s && f(s as never)), bones: Object.fromEntries([...made].map(([k, b]) => [k, b.Transform.R.map((x) => +x.toFixed(5))])) });
   }
 }
 writeFileSync(`${dir}/clip_${which}.json`, JSON.stringify(frames));
