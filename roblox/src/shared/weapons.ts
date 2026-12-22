@@ -16,8 +16,8 @@ export type WeaponId =
   | 'BeeZapper'
   | 'PatchCan'
   | 'Haybaler'
-  | 'StarStaff'
-  | 'DawnLight';
+  | 'StarCrossbow'
+  | 'DawnFlare';
 
 /** Every weapon. Each hero carries two of them: their kit (shared/kits.ts). */
 export const WEAPON_IDS: readonly WeaponId[] = [
@@ -33,8 +33,8 @@ export const WEAPON_IDS: readonly WeaponId[] = [
   'BeeZapper',
   'PatchCan',
   'Haybaler',
-  'StarStaff',
-  'DawnLight',
+  'StarCrossbow',
+  'DawnFlare',
 ];
 
 /** How many weapons an animal carries, and what anyone whose hero is unknown carries (Eggbert's kit). */
@@ -74,16 +74,16 @@ export const WEAPON_ART: Record<WeaponId, WeaponArtId> = {
   PatchCan: 'PatchBeam',
   // No model of its own yet: the pumpkin gun's, painted gourd green.
   Haybaler: 'Bouncer',
-  // Stand-ins until Celeste's staff is made: one staff for both, so nothing changes hands to heal.
-  StarStaff: 'PatchBeam',
-  DawnLight: 'PatchBeam',
+  // Stand-ins until Celeste's crossbow and flare pistol are made.
+  StarCrossbow: 'Longshot',
+  DawnFlare: 'Pip',
 };
 
 /** A tint over the model's paint, for weapons that borrow another's model. */
 export const WEAPON_TINT: Partial<Record<WeaponId, readonly [number, number, number]>> = {
   Haybaler: [175, 220, 110],
-  StarStaff: [255, 224, 150],
-  DawnLight: [255, 224, 150],
+  StarCrossbow: [255, 224, 150],
+  DawnFlare: [255, 224, 150],
 };
 
 /**
@@ -293,8 +293,10 @@ export interface WeaponDef {
   spinUp?: number;
   /** Health given to a teammate per hit. */
   heal?: number;
-  /** A heal thrown out in front: it finds the hurt within this many degrees of the aim, rather than having to hit them. */
-  healCone?: number;
+  /** Health a shot gives a hurt teammate it reaches, where an enemy would be hurt by it. */
+  mends?: number;
+  /** A heal fired as a flare: it bursts and finds the hurt within this many studs, rather than having to hit them. */
+  healBurst?: number;
   /** Never reloaded: filled by what the hero does with their other weapon (shared/charge.ts). */
   charge?: boolean;
   /**
@@ -585,42 +587,42 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     kick: 2,
     falloff: [25, 90, 0.4],
   },
-  // Celeste's pair. A light attack on purpose: she is worth having for the healing, and each bolt
-  // that lands charges it (shared/charge.ts). About 36 damage a second, under half a sprayer's.
-  StarStaff: {
+  // Celeste's pair. One bolt at a time, a tranquilizer for enemies and medicine for teammates
+  // (shared/charge.ts). About 38 damage a second, under half a sprayer's: she is worth having for the healing.
+  StarCrossbow: {
     ...base,
-    id: 'StarStaff',
-    displayName: 'Star Staff',
-    role: 'Light bolts that charge her healing',
-    description: 'Quick, gentle bolts of starlight. Every one that lands charges Dawn Light.',
+    id: 'StarCrossbow',
+    displayName: 'Star Crossbow',
+    role: 'Tranquilizes enemies, heals teammates',
+    description: 'One bolt at a time. It makes an enemy drowsy, or heals the hurt teammate it hits. Each kind of hit makes the next of the other kind stronger.',
     damageType: 'energy',
-    auto: true,
-    fireInterval: 1 / 3,
-    magazine: 20,
-    reloadSeconds: 0,
+    fireInterval: 0.3,
+    magazine: 1,
+    reloadSeconds: 0.9,
     projectileSpeed: 300,
     lifetime: 1,
-    directDamage: 12,
-    knockback: 5,
-    spread: 0.4,
-    kick: 0.35,
-    charge: true,
+    directDamage: 36,
+    mends: 22,
+    knockback: 10,
+    spread: 0.2,
+    kick: 1,
   },
-  DawnLight: {
+  DawnFlare: {
     ...base,
-    id: 'DawnLight',
-    displayName: 'Dawn Light',
-    role: 'Heals teammates in front',
-    description: 'A wave of light that heals up to three hurt teammates in front of her, and recharges the staff.',
+    id: 'DawnFlare',
+    displayName: 'Dawn Flare',
+    role: 'A flare that heals teammates near it',
+    description: 'A break-open flare pistol, loaded one shell at a time. The flare bursts into light that heals up to three hurt teammates. Bolts that land load it.',
     damageType: 'energy',
     mode: 'hitscan',
     fireInterval: 1.2,
-    magazine: 4,
+    magazine: 3,
     reloadSeconds: 0,
     range: 45,
     heal: 30,
-    healCone: 28,
-    kick: 0,
+    healBurst: 14,
+    projectileSpeed: 130,
+    kick: 1.2,
     charge: true,
   },
 };
@@ -733,9 +735,8 @@ const RANGE_WORD = { Close: 'CLOSE', Mid: 'MID', Long: 'LONG' } as const;
 export function weaponStatsLine(def: WeaponDef): string {
   const s = weaponStats(def);
   if (def.charge)
-    return def.heal !== undefined
-      ? `HEALS ${def.heal}  ·  ${RANGE_WORD[s.range]} RANGE  ·  ${s.magazine} HEALS  ·  CHARGED BY HITTING`
-      : `DAMAGE ${s.damage}  ·  ${RANGE_WORD[s.range]} RANGE  ·  ${s.rate} A SECOND  ·  ${s.magazine} BOLTS  ·  CHARGED BY HEALING`;
+    return `HEALS ${def.heal ?? 0}  ·  ${RANGE_WORD[s.range]} RANGE  ·  ${s.magazine} FLARES  ·  LOADED BY BOLT HITS`;
+  if (def.mends !== undefined) return `DAMAGE ${s.damage}  ·  HEALS ${def.mends}  ·  ${RANGE_WORD[s.range]} RANGE  ·  ONE BOLT  ·  RELOAD ${s.reload}s`;
   if (def.heal !== undefined) return `HEALS ${def.heal * (def.pellets ?? 1)} A HIT  ·  ${RANGE_WORD[s.range]} RANGE  ·  ${s.rate} A SECOND  ·  ${s.magazine} A LOAD`;
   return `DAMAGE ${s.damage}  ·  ${RANGE_WORD[s.range]} RANGE  ·  ${s.rate} A SECOND  ·  ${s.magazine} A LOAD  ·  RELOAD ${s.reload}s`;
 }

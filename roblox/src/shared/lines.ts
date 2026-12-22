@@ -135,9 +135,9 @@ export const HERO_LINES: Record<Talker, Record<HeroMoment, readonly string[]>> =
   Celeste: {
     pick: ['I am with you.', 'The morning is ours.', 'Come. There is work to do.'],
     start: ['Walk in my light.', 'Stay close to me.', 'Let us be gracious, and quick.'],
-    knockout: ['You may rest now.', 'Good night.', 'That will do.', 'Do not get up on my account.'],
+    knockout: ['Sweet dreams.', 'Good night.', 'You may rest now.', 'Do not get up on my account.'],
     low: ['My light is fading.', 'To me, if you would.'],
-    win: ['As it was written.', 'A fine day for the farm.'],
+    win: ['As it was written.', 'Everyone rests well tonight.'],
     hurt: ['How bold!', 'Careful!'],
     down: ['Until morning!', 'I shall return!'],
   },

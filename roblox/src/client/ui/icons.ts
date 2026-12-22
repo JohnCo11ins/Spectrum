@@ -178,8 +178,8 @@ const WEAPON_BACKDROP: Record<WeaponId, Color3> = {
   BeeZapper: Color3.fromRGB(255, 220, 70),
   PatchCan: Color3.fromRGB(130, 200, 255),
   Haybaler: Color3.fromRGB(235, 200, 120),
-  StarStaff: Color3.fromRGB(255, 226, 140),
-  DawnLight: Color3.fromRGB(255, 200, 150),
+  StarCrossbow: Color3.fromRGB(255, 226, 140),
+  DawnFlare: Color3.fromRGB(255, 200, 150),
 };
 
 /**

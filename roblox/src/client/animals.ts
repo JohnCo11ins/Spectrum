@@ -94,6 +94,10 @@ function isWeapon(id: unknown): id is WeaponId {
   return typeIs(id, 'string') && WEAPONS[id as WeaponId] !== undefined;
 }
 
+/** Seconds the flare pistol stays in hand after a heal (a little over one shot to the next), and to load it again. */
+const FLARE_OUT = 1.3;
+const FLARE_LOAD = 0.75;
+
 class Tracked {
   readonly rig: AnimalRig;
   private readonly weld: Weld;
@@ -122,6 +126,8 @@ class Tracked {
   private readonly emoteWatch: RBXScriptConnection;
   private readonly splats: Splats;
   private readonly held: HeldProp;
+  /** The flare pistol, while it is out to heal, and until when. */
+  private flareOut?: { id: WeaponId; till: number };
   private readonly glow?: PointLight;
   private painted?: Color3;
   private repaintAt = 0;
@@ -304,7 +310,8 @@ class Tracked {
     }
 
     const ground = Workspace.Raycast(this.root.Position, new Vector3(0, -this.reach, 0), this.params);
-    const weapon = this.local_ ? weaponStatus.current : this.character.GetAttribute('Weapon');
+    if (this.flareOut && os.clock() > this.flareOut.till) this.flareOut = undefined;
+    const weapon = this.flareOut?.id ?? (this.local_ ? weaponStatus.current : this.character.GetAttribute('Weapon'));
     if (this.weapon !== undefined && weapon !== this.weapon) {
       this.rig.swap();
       // First person draws its own switch, timed to when the weapon can fire (combat audit 1.15).
@@ -406,6 +413,20 @@ class Tracked {
     this.eyes?.smirk();
     this.view?.rig.fire(kick);
     this.view?.kick(kick);
+  }
+
+  /** Celeste draws her flare pistol to heal, then snaps it open and drops in the next shell. */
+  drawFlare(id: WeaponId): void {
+    const out = { id, till: os.clock() + FLARE_OUT };
+    this.flareOut = out;
+    task.delay(0.3, () => this.flareOut === out && this.root.Parent && this.reload(FLARE_LOAD));
+  }
+
+  /** Back to the main weapon at once (it has just been fired). */
+  putFlareAway(): void {
+    if (!this.flareOut) return;
+    this.flareOut = undefined;
+    this.stopReload();
   }
 
   /** Violet laughs (the other heroes have no face to change). */
@@ -517,13 +538,21 @@ export function startAnimals(): void {
   // Every shot kicks, the hitscan ones too (the railgun's recoil went missing: only flying shots
   // came back with one). Our own shots kick at once, on the trigger, not when the server echoes.
   const kickOf = (weapon: WeaponId) => WEAPONS[weapon].kick;
-  const kicked = (shooter: unknown, weapon: unknown) => {
+  const kicked = (shooter: unknown, weapon: unknown, origin: unknown, stops: unknown) => {
     if (!isWeapon(weapon) || shooter === player.UserId || kickOf(weapon) <= 0) return;
+    // A flare tells us twice, as it leaves and as it bursts: only the first is a shot.
+    if (WEAPONS[weapon].healBurst !== undefined) {
+      const first = typeIs(stops, 'table') ? (stops as unknown[])[0] : undefined;
+      if (!typeIs(origin, 'Vector3') || !typeIs(first, 'Vector3') || first.sub(origin).Magnitude < 0.1) return;
+      trackedFor(shooter)?.drawFlare(weapon);
+    } else trackedFor(shooter)?.putFlareAway();
     trackedFor(shooter)?.fire(math.clamp(kickOf(weapon), 0.3, 3));
   };
   remote('Projectile').OnClientEvent.Connect(kicked);
   remote('Tracer').OnClientEvent.Connect(kicked);
+  weaponStatus.onHeal = (id) => trackedFor(player.UserId)?.drawFlare(id);
   weaponStatus.onKick = (id) => {
+    if (WEAPONS[id].healBurst === undefined) trackedFor(player.UserId)?.putFlareAway();
     if (kickOf(id) > 0) trackedFor(player.UserId)?.fire(math.clamp(kickOf(id), 0.3, 3));
   };
   weaponStatus.onMelee = () => trackedFor(player.UserId)?.melee();

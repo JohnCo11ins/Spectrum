@@ -30,9 +30,8 @@ const SOUNDS: Record<WeaponId, ReloadSounds> = {
   BeeZapper: { out: 1.05, in: 1.1, ready: 1.2, fill: 'loadBuzz', fillPitch: 1.2 },
   PatchCan: { out: 1, in: 0.95, ready: 1.05, fill: 'loadWater', fillPitch: 0.9 },
   Haybaler: { out: 0.9, in: 0.95, ready: 0.95, fill: 'loadSoft', fillPitch: 1.1 },
-  // Never reloaded; only the ready note is ever asked for.
-  StarStaff: { out: 1.2, in: 1.2, ready: 1.4, fill: 'loadSoft', fillPitch: 1.6 },
-  DawnLight: { out: 1.2, in: 1.2, ready: 1.4, fill: 'loadSoft', fillPitch: 1.6 },
+  StarCrossbow: { out: 1.2, in: 1.2, ready: 1.4, fill: 'loadSoft', fillPitch: 1.6 },
+  DawnFlare: { out: 1.2, in: 1.2, ready: 1.4, fill: 'loadSoft', fillPitch: 1.6 },
 };
 
 /** When the hands take the old magazine out and knock the new one home, as shares of the reload. */

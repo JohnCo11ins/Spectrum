@@ -9,8 +9,8 @@ describe('hero kits', () => {
       const [main, pistol] = kitOf(id);
       expect(HERO_KITS[id], id).toBeDefined();
       expect(main, id).not.toBe(pistol);
-      // Celeste has one staff: her second is a heal with a button of its own, never taken in hand.
-      if (WEAPONS[pistol].healCone !== undefined) expect(pistol, id).toBe(healOf(kitOf(id)));
+      // Celeste's second is a heal with a button of its own, drawn and put away by itself.
+      if (WEAPONS[pistol].healBurst !== undefined) expect(pistol, id).toBe(healOf(kitOf(id)));
       else expect(holdOf(pistol)?.style, `${id} ${pistol}`).toBe('pistol');
     }
   });

@@ -23,8 +23,8 @@ export const WEAPON_JOB: Record<WeaponId, WeaponJob> = {
   PeaRailgun: 'long',
   TurnipSeeker: 'medium',
   PatchCan: 'support',
-  StarStaff: 'medium',
-  DawnLight: 'support',
+  StarCrossbow: 'medium',
+  DawnFlare: 'support',
 };
 
 /** Every weapon, sorted by job, in the order the menus show them. */
@@ -47,8 +47,8 @@ export const SHORT_NAME: Record<WeaponId, string> = {
   BeeZapper: 'ZAPPER',
   PatchCan: 'PATCH CAN',
   Haybaler: 'HAYBALER',
-  StarStaff: 'STAFF',
-  DawnLight: 'DAWN',
+  StarCrossbow: 'CROSSBOW',
+  DawnFlare: 'FLARE',
 };
 
 /** The three distances on the range strip, in studs: close up to the first, middle up to the second, far past it. */
@@ -69,8 +69,8 @@ export const RANGE_FIT: Record<WeaponId, readonly [number, number, number]> = {
   BeeZapper: [1, 0, 0],
   PatchCan: [1, 0, 0],
   Haybaler: [1, 0.4, 0],
-  StarStaff: [0.8, 1, 0.5],
-  DawnLight: [1, 0.3, 0],
+  StarCrossbow: [0.8, 1, 0.5],
+  DawnFlare: [1, 0.3, 0],
 };
 
 /** What beats each weapon, or what to be careful of. The tests check each against the weapon's numbers. */
@@ -87,8 +87,8 @@ export const WATCH_OUT: Record<WeaponId, string> = {
   BeeZapper: 'anyone who keeps their distance. It reaches about ten steps.',
   PatchCan: 'fighting alone. It heals friends and barely stings.',
   Haybaler: 'distance. Past ten steps the hay scatters.',
-  StarStaff: 'a straight duel. Her bolts are light; stay near the team.',
-  DawnLight: 'an empty bar. Land some bolts and it fills again.',
+  StarCrossbow: 'a straight duel. One bolt, then a reload; stay near the team.',
+  DawnFlare: 'an empty bar. Land some bolts to load more flares.',
 };
 
 export type WeaponPair = readonly [WeaponId, WeaponId];
@@ -158,7 +158,7 @@ export function compareWeapons(def: WeaponDef, old?: WeaponDef): StatRow[] {
     row('SHOTS', st.rate, was?.rate, '/s'),
     row('LOAD', st.magazine, was?.magazine),
     // Some are never reloaded: they are charged by the hero's other half (shared/charge.ts).
-    def.charge ? { label: 'REFILLS', value: heals ? 'HITTING' : 'HEALING', diff: '', better: false } : row('RELOAD', st.reload, old?.charge ? undefined : was?.reload, 's', true),
+    def.charge ? { label: 'REFILLS', value: 'BOLT HITS', diff: '', better: false } : row('RELOAD', st.reload, old?.charge ? undefined : was?.reload, 's', true),
   ];
 }
 

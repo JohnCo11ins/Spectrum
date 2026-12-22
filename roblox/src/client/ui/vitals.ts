@@ -60,8 +60,8 @@ const PIPS: Record<WeaponId, [Color3, PipShape]> = {
   BeeZapper: [Color3.fromRGB(255, 210, 40), 'long'],
   PatchCan: [Color3.fromRGB(100, 180, 240), 'drop'],
   Haybaler: [Color3.fromRGB(226, 186, 92), 'bale'],
-  StarStaff: [Color3.fromRGB(255, 226, 120), 'round'],
-  DawnLight: [Color3.fromRGB(255, 210, 150), 'round'],
+  StarCrossbow: [Color3.fromRGB(255, 226, 120), 'round'],
+  DawnFlare: [Color3.fromRGB(255, 210, 150), 'round'],
 };
 
 function pip(parent: Instance, shape: PipShape, color: Color3, order: number): Frame {
@@ -494,8 +494,8 @@ export class Vitals {
     this.reloadBar.Visible = reloading;
     if (reloading) this.reloadBar.Size = new UDim2(math.clamp((os.clock() - reloadFrom) / math.max(0.1, w.reloadSeconds), 0, 1), 0, 0, 5);
     // Pips for small magazines, where you can count them; just the number for big ones (UI audit D15).
-    // A charged staff shows its heals here instead: how many are ready, and how far along the next is.
-    const healId = w.charge ? healOf(slots) : undefined;
+    // A healer with a single-shot crossbow counts her flares here instead: how many are ready, and how far along the next is.
+    const healId = healOf(slots);
     const pipDef = healId !== undefined ? WEAPONS[healId] : w;
     const big = pipDef.magazine > 8;
     const key = `${pipDef.id}`;
@@ -531,14 +531,14 @@ export class Vitals {
     const lowAmmo = !reloading && left <= (w.magazine === 1 ? 0 : math.max(1, math.floor(w.magazine / 4)));
     const beat = lowAmmo ? (math.sin(os.clock() * (left === 0 ? 10 : 6)) + 1) / 2 : 0;
     this.count.TextColor3 = lowAmmo ? (left === 0 ? C.bad : C.warn).Lerp(C.light, beat * 0.35) : C.light;
-    // Nothing to reload on a charged staff: its cue is to heal, while there is a heal to throw.
-    this.hint.Visible = lowAmmo && ctx.alive && !this.watching && (healId === undefined || shown >= 1);
+    // A crossbow loads itself after every bolt: nothing to say.
+    this.hint.Visible = lowAmmo && ctx.alive && !this.watching && healId === undefined;
     if (this.hint.Visible) {
       // The key can change (rebinding, or picking up a controller).
       const k = this.hint.FindFirstChild('Key')?.FindFirstChildWhichIsA('TextLabel');
-      if (k) k.Text = keyLabel(healId !== undefined ? 'aim' : 'reload');
+      if (k) k.Text = keyLabel('reload');
       const say = this.hint.FindFirstChild('Say');
-      if (say && say.IsA('TextLabel')) say.Text = healId !== undefined ? 'HEAL' : 'RELOAD';
+      if (say && say.IsA('TextLabel')) say.Text = 'RELOAD';
     }
   }
 

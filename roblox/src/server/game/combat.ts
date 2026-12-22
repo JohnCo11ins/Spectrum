@@ -6,7 +6,7 @@ import { tallyDamage, tallyKnockout, tallyShot } from 'shared/balance';
 import { knockedOut } from './events';
 import { BalanceLog } from './balance';
 import { KIT_BOOST_ATTR, boostShare, kitOf } from 'shared/kits';
-import { SELF_HEAL, afterBolt, afterHealing, afterSpill, creep, hasShot, inLight, mostHurt } from 'shared/charge';
+import { DOSE_ATTR, HEAL_BANK, SELF_HEAL, afterHit, creep, dosed, flareStop, hasShot, healRoom, mostHurt, passesFriend } from 'shared/charge';
 import { FightLog } from 'shared/fights';
 import { COMBAT_AT, recoverAmount } from 'shared/recovery';
 import { Players, Workspace } from '@rbxts/services';
@@ -519,10 +519,10 @@ export class Combat {
     a.nextFire.set(id, math.max(now - math.min(0.05, def.fireInterval * 0.25), ready) + def.fireInterval * (quick ? QUICK_SHARE : 1));
     // You can't hold up a door and shoot.
     this.doors.drop(player);
-    if (def.healCone === undefined) a.lastUsed = id;
+    if (def.healBurst === undefined) a.lastUsed = id;
     const dir = redirect ?? direction.Unit;
-    if (def.healCone !== undefined) {
-      this.shed(player, a, def, from, dir);
+    if (def.healBurst !== undefined) {
+      this.flare(player, a, def, from, dir);
       return;
     }
     const shots = math.min(def.burst ?? 1, left);
@@ -666,7 +666,7 @@ export class Combat {
     return (ko, dealt) => {
       if (dealt > 0) {
         bump(attacker, 'Damage', dealt);
-        this.earnLight(attacker, def);
+        this.earnFlare(attacker, def, 'cure');
       }
       this.tellHit(attacker, attacker.UserId, 0, math.floor(dealt + 0.5), kind, ko, at, def.damageType, def.id, crit, 1);
     };
@@ -726,14 +726,38 @@ export class Combat {
     return vanished(Workspace.GetServerTimeNow(), f.Character?.GetAttribute(VANISH_UNTIL));
   }
 
-  // ---- Celeste's two bars (shared/charge.ts) ----
+  // ---- Celeste's bolts and flares (shared/charge.ts) ----
 
-  /** A shot of `def` landed: if it is one that charges a heal, a bit more light. */
-  private earnLight(who: Fighter, def: WeaponDef): void {
-    if (!def.charge || def.heal !== undefined) return;
+  /** A bolt of hers landed, on an enemy or a teammate: part of another flare, and the next bolt of the other kind is stronger. */
+  private earnFlare(who: Fighter, def: WeaponDef, dose: 'sleep' | 'cure'): void {
+    if (def.mends === undefined) return;
+    who.Character?.SetAttribute(DOSE_ATTR, dose);
     const a = this.arsenals.get(who);
-    const id = a?.loadout.find((w) => WEAPONS[w].healCone !== undefined);
-    if (a && id) this.setCharge(who, a, id, afterBolt(a.mag.get(id) ?? 0, WEAPONS[id]));
+    const id = a?.loadout.find((w) => WEAPONS[w].healBurst !== undefined);
+    if (a && id) this.setCharge(who, a, id, afterHit(a.mag.get(id) ?? 0, WEAPONS[id]));
+  }
+
+  /** What a bolt does to an enemy: more after she has healed somebody. */
+  private sting(who: Fighter, def: WeaponDef): number {
+    return def.mends === undefined ? def.directDamage : dosed(def.directDamage, 'sleep', who.Character?.GetAttribute(DOSE_ATTR));
+  }
+
+  /** The nearest hurt teammate a bolt reaches on its way from `from` to `to`, if any. */
+  private friendOnTheWay(friends: Fighter[], from: Vector3, to: Vector3): { f: Fighter; at: Vector3 } | undefined {
+    const way = to.sub(from);
+    let best: { f: Fighter; at: Vector3 } | undefined;
+    let first = math.huge;
+    for (const f of friends) {
+      const root = f.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      const hum = f.Character?.FindFirstChildOfClass('Humanoid');
+      if (!root || !hum || hum.Health <= 0 || hum.Health >= hum.MaxHealth) continue;
+      const o = root.Position.sub(from);
+      const k = passesFriend(way.X, way.Y, way.Z, o.X, o.Y, o.Z);
+      if (k === undefined || k >= first || this.walled(from.add(way.mul(k)), root.Position)) continue;
+      first = k;
+      best = { f, at: root.Position };
+    }
+    return best;
   }
 
   private setCharge(who: Fighter, a: Arsenal, id: WeaponId, left: number): void {
@@ -742,52 +766,72 @@ export class Combat {
     this.ammo(who, id, left, false);
   }
 
-  /**
-   * A heal thrown out in front: the most hurt teammates near enough the aim, with nothing solid in
-   * between. Nobody hurt there, and she mends herself by half as much; nobody hurt at all, and the
-   * light goes into her staff. With the staff full too, it is kept.
-   */
-  private shed(who: Fighter, a: Arsenal, def: WeaponDef, from: Vector3, dir: Vector3): void {
-    const id = def.id as WeaponId;
-    const staff = a.loadout.find((w) => WEAPONS[w].charge === true && w !== id);
-    const near: { f: Fighter; at: Vector3; share: number }[] = [];
+  /** Teammates of `who` on their feet, and where each is. */
+  private friends(who: Fighter): { f: Fighter; at: Vector3; share: number }[] {
+    const out: { f: Fighter; at: Vector3; share: number }[] = [];
     for (const f of fighters()) {
       if (!this.rules.isAlly(who, f)) continue;
       const root = f.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       const hum = f.Character?.FindFirstChildOfClass('Humanoid');
-      if (!root || !hum || hum.Health <= 0) continue;
-      const to = root.Position.sub(from);
-      if (!inLight(def, to.X, to.Y, to.Z, dir.X, dir.Y, dir.Z) || this.blocked(who, from, root.Position)) continue;
-      near.push({ f, at: root.Position, share: hum.Health / math.max(1, hum.MaxHealth) });
+      if (root && hum && hum.Health > 0) out.push({ f, at: root.Position, share: hum.Health / math.max(1, hum.MaxHealth) });
     }
+    return out;
+  }
+
+  /** A healing flare leaves the pistol. It bursts beside a hurt teammate on its way, or where its flight ends (flareStop). */
+  private flare(who: Fighter, a: Arsenal, def: WeaponDef, from: Vector3, dir: Vector3): void {
+    const id = def.id as WeaponId;
+    const marks = this.friends(who)
+      .filter((n) => n.at.sub(from).Magnitude < def.range! + def.healBurst! && !this.blocked(who, from, n.at))
+      .map((n) => {
+        const to = n.at.sub(from);
+        return { x: to.X, y: to.Y, z: to.Z, share: n.share };
+      });
+    const params = new RaycastParams();
+    params.FilterType = Enum.RaycastFilterType.Exclude;
+    params.FilterDescendantsInstances = bodies();
+    params.RespectCanCollide = true;
+    const wall = Workspace.Raycast(from, dir.mul(def.range!), params);
+    const far = flareStop(def, marks, dir.X, dir.Y, dir.Z, wall?.Distance);
+    const at = from.add(dir.mul(far));
+    this.spend(who, a, id, 1);
+    // Off it goes (one stop, away from where it left), and later the burst (its first stop is where it is).
+    this.tracerRemote.FireAllClients(who.UserId, id, from, [at]);
+    task.delay(far / def.projectileSpeed, () => this.flareBurst(who, a, def, at));
+  }
+
+  /**
+   * The flare bursts: the most hurt teammates near it, with nothing solid in between, are healed.
+   * Nobody hurt there, and she mends herself by half as much; nobody hurt at all, and she has the flare back.
+   */
+  private flareBurst(who: Fighter, a: Arsenal, def: WeaponDef, at: Vector3): void {
+    const id = def.id as WeaponId;
+    const near = this.friends(who).filter((n) => {
+      const d = n.at.sub(at).Magnitude;
+      return d <= def.healBurst! && (d < 2 || !this.blocked(who, at, n.at));
+    });
     const lit = mostHurt(near);
     let given = 0;
     for (const n of lit) given += this.healOne(who, n.f, def.heal!, n.at, id);
+    this.tracerRemote.FireAllClients(who.UserId, id, at, [at, ...lit.map((n) => n.at)]);
+    // Gone, or out and back with a fresh kit, while it was in the air: there is nothing to fill.
+    const hum = who.Character?.FindFirstChildOfClass('Humanoid');
+    if (this.arsenals.get(who) !== a || !hum || hum.Health <= 0) return;
     if (given <= 0) {
       const root = who.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       if (root) given = this.healOne(who, who, SELF_HEAL, root.Position, id);
     }
-    const had = staff ? a.mag.get(staff) ?? 0 : 0;
-    const bolts = !staff ? had : given > 0 ? afterHealing(had, given, WEAPONS[staff]) : afterSpill(had, WEAPONS[staff]);
-    if (bolts === undefined) {
-      // Their screen has already counted it spent: put it back.
-      this.ammo(who, id, a.mag.get(id) ?? 0, false);
-      return;
-    }
-    this.spend(who, a, id, 1);
-    if (staff) this.setCharge(who, a, staff, bolts);
-    // Where the light reaches, then everyone it found.
-    this.tracerRemote.FireAllClients(who.UserId, id, from, [from.add(dir.mul(def.range!)), ...lit.map((n) => n.at)]);
+    if (given <= 0) this.setCharge(who, a, id, math.min(def.magazine, (a.mag.get(id) ?? 0) + 1));
   }
 
-  /** A charged weapon left alone creeps back a little, so nobody is stuck with two empty bars. In the practice yard, all the way. */
+  /** A charged weapon left alone creeps back a little, so nobody is stuck with nothing. In the practice yard, all the way. */
   private creepBack(who: Fighter, a: Arsenal, now: number, dt: number): void {
     for (const id of a.loadout) {
       const def = WEAPONS[id];
       if (!def.charge) continue;
       const left = a.mag.get(id) ?? 0;
       const idle = now - (a.usedAt.get(id) ?? 0);
-      const filled = who.GetAttribute(YARD_ATTR) !== undefined && idle > 1 ? math.min(def.magazine, left + (def.magazine / 3) * dt) : creep(left, def, idle, dt);
+      const filled = who.GetAttribute(YARD_ATTR) !== undefined && idle > 1 ? math.min(def.magazine, left + (def.magazine / 3) * dt) : creep(left, idle, dt);
       if (filled <= left) continue;
       a.mag.set(id, filled);
       // Told a few times a second at most: every whole shot, and when it stops.
@@ -795,11 +839,25 @@ export class Combat {
     }
   }
 
+  /** How much each healer may still give each teammate for now (healRoom). */
+  private readonly healBanks = new WeakMap<Fighter, Map<Fighter, { left: number; at: number }>>();
+
   /** Returns how much health it gave. */
   private healOne(healer: Fighter, ally: Fighter, amount: number, at: Vector3, weapon: WeaponId): number {
     const hum = ally.Character?.FindFirstChildOfClass('Humanoid');
     if (!hum || hum.Health <= 0 || hum.Health >= hum.MaxHealth) return 0;
-    const gain = math.min(amount, hum.MaxHealth - hum.Health);
+    let gain = math.min(amount, hum.MaxHealth - hum.Health);
+    // One healer can only keep up so much on one teammate, whatever they heal with.
+    if (healer !== ally) {
+      const banks = this.healBanks.get(healer) ?? new Map<Fighter, { left: number; at: number }>();
+      this.healBanks.set(healer, banks);
+      const now = os.clock();
+      const bank = banks.get(ally);
+      const room = healRoom(bank?.left ?? HEAL_BANK, bank ? now - bank.at : 0);
+      gain = math.min(gain, room);
+      banks.set(ally, { left: room - gain, at: now });
+      if (gain <= 0) return 0;
+    }
     hum.Health += gain;
     bump(healer, 'Healed', gain);
     if (healer !== ally) {
@@ -901,6 +959,14 @@ export class Combat {
           }
         }
       }
+      // Her medicine: a hurt teammate the bolt reaches before anything else.
+      if (s.def.mends !== undefined) {
+        const m = this.friendOnTheWay(friends, from, at ?? s.pos);
+        if (m) {
+          if (this.healOne(s.shooter, m.f, dosed(s.def.mends, 'cure', s.shooter.Character?.GetAttribute(DOSE_ATTR)), m.at, s.id) > 0) this.earnFlare(s.shooter, s.def, 'sleep');
+          continue;
+        }
+      }
       // Zombie survival: a Rotter before whatever it hit (or where it got to) stops it.
       const horde = this.rules.horde?.();
       if (!victim && horde) {
@@ -908,7 +974,7 @@ export class Combat {
         const z = to.Magnitude > 0.01 ? horde.line(from, to.Unit, to.Magnitude, SHOT_RADIUS)[0] : undefined;
         if (z) {
           const crit = z.head && s.def.crit !== undefined;
-          const direct = s.def.directDamage * rangeShare(s.def, z.at.sub(s.from).Magnitude) * (crit ? s.def.crit! : 1);
+          const direct = this.sting(s.shooter, s.def) * rangeShare(s.def, z.at.sub(s.from).Magnitude) * (crit ? s.def.crit! : 1);
           let landed = direct > 0 && horde.hit(s.shooter, z.id, direct, s.def, z.at, crit, this.rotterMark(s.shooter, s.def, z.at, crit, 'direct'));
           if (s.def.splashRadius > 0 && this.explode(z.at, s)) landed = true;
           if (landed) bump(s.shooter, 'ShotsHit', 1);
@@ -924,7 +990,7 @@ export class Combat {
         }
         if (!victim && hit && !this.doors.strike(hit.Instance, s.def.directDamage + s.def.splashDamage)) this.props.strike(hit.Instance, hit.Position, s.shooter);
         const crit = victim !== undefined && this.headshot(victim, s.def, from, s.vel, seen, SHOT_HEAD);
-        const direct = s.def.directDamage * rangeShare(s.def, where.sub(s.from).Magnitude) * (crit ? s.def.crit! : 1);
+        const direct = this.sting(s.shooter, s.def) * rangeShare(s.def, where.sub(s.from).Magnitude) * (crit ? s.def.crit! : 1);
         let landed = victim !== undefined && direct > 0 && this.hurt(s.shooter, victim, direct, s.def, s.vel.Unit, where, crit) > 0;
         if (s.def.splashRadius > 0 && this.explode(where, s)) landed = true;
         if (landed) bump(s.shooter, 'ShotsHit', 1);
@@ -1060,7 +1126,7 @@ export class Combat {
       // For the match result screen (launch phase 4, item 147).
       if (dealt > 0) {
         bump(attacker, 'Damage', dealt);
-        this.earnLight(attacker, def);
+        this.earnFlare(attacker, def, 'cure');
         this.fights.note(attacker.UserId, victim.UserId, def.id, dealt);
         if (crit) bump(attacker, 'HeadHits', 1);
         // How far a shot that landed had come, for the awards (splash doesn't count).

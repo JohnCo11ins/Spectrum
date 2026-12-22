@@ -44,7 +44,11 @@ interface Look {
 }
 
 const LOOKS: Partial<Record<WeaponId, Look>> = {
-  StarStaff: {
+  DawnFlare: {
+    shape: Enum.PartType.Ball, size: new Vector3(1.1, 1.1, 1.1), color: Color3.fromRGB(255, 236, 170),
+    material: Enum.Material.Neon, trail: [Color3.fromRGB(255, 250, 225), Color3.fromRGB(255, 190, 90), 0.45, 1],
+  },
+  StarCrossbow: {
     shape: Enum.PartType.Ball, size: new Vector3(0.75, 0.75, 0.75), color: Color3.fromRGB(255, 240, 185),
     material: Enum.Material.Neon, stretch: new Vector3(0.75, 0.75, 1.5), trail: [Color3.fromRGB(255, 252, 235), Color3.fromRGB(255, 205, 110), 0.16, 1],
   },
@@ -209,7 +213,12 @@ function piece(p: BasePart, name: string, shape: Enum.PartType, size: Vector3, c
  * run while it flies, at `rate` a second on the best devices.
  */
 const FLYING: Partial<Record<WeaponId, [Spec, number][]>> = {
-  StarStaff: [
+  DawnFlare: [
+    // Sparks fizzing off it, falling away behind.
+    [{ texture: TEX.glint, color: Color3.fromRGB(255, 215, 120), size: grow(0.6, 0), transparency: fade(0, 1), lifetime: [0.4, 0.8], speed: [2, 7],
+      spread: 180, drag: 2, accel: new Vector3(0, -10, 0), light: 1 }, 40],
+  ],
+  StarCrossbow: [
     // Twinkles left hanging where it passed.
     [{ texture: TEX.glint, color: Color3.fromRGB(255, 232, 165), size: grow(0.35, 0), transparency: fade(0.1, 1), lifetime: [0.3, 0.6], speed: [0.5, 2],
       spread: 180, drag: 2, light: 1 }, 14],
@@ -420,34 +429,21 @@ const starPool = new Pool(
   10,
 );
 
-/** Dawn Light leaving the staff: a soft wave of gold that rolls out the way she aimed. */
-const wavePool = new Pool(
+/** A healing flare bursting: a soft ball of gold that opens out and hangs, with sparks drifting down out of it. */
+const flarePool = new Pool(
   (at) =>
     kit(at, [
-      [{ texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 252, 235), Color3.fromRGB(255, 220, 140)), size: grow(1, 5), transparency: fade(0.35, 1), lifetime: [0.2, 0.26], light: 0.9, zoff: 0.5 }, 1],
-      [{ texture: TEX.smoke, color: new ColorSequence(Color3.fromRGB(255, 244, 205), Color3.fromRGB(255, 205, 120)), size: grow(1, 7), transparency: fade(0.6, 1), lifetime: [0.45, 0.6], speed: [55, 80], spread: 17, drag: 1.2, light: 0.7 }, 9],
-      [{ texture: TEX.glint, color: Color3.fromRGB(255, 236, 170), size: grow(0.8, 0), transparency: fade(0, 1), lifetime: [0.5, 0.8], speed: [40, 85], spread: 19, drag: 1.4, light: 1 }, 22],
+      [{ texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 252, 235), Color3.fromRGB(255, 220, 140)), size: grow(2, 11), transparency: fade(0.4, 1), lifetime: [0.25, 0.32], light: 0.9, zoff: 0.5 }, 1],
+      [{ texture: TEX.smoke, color: new ColorSequence(Color3.fromRGB(255, 244, 205), Color3.fromRGB(255, 205, 120)), size: grow(2, 9), transparency: fade(0.65, 1), lifetime: [0.7, 1], speed: [10, 18], spread: 180, drag: 2.5, light: 0.7 }, 12],
+      [{ texture: TEX.glint, color: Color3.fromRGB(255, 236, 170), size: grow(0.9, 0), transparency: fade(0, 1), lifetime: [0.8, 1.4], speed: [14, 30], spread: 180, drag: 2.2, accel: new Vector3(0, -9, 0), light: 1 }, 30],
     ]),
-  6,
+  8,
 );
-/** The same through her own eyes: no bright core, and thin enough to go on aiming through while it repeats. */
-const waveEyesPool = new Pool(
-  (at) =>
-    kit(at, [
-      [{ texture: TEX.smoke, color: new ColorSequence(Color3.fromRGB(255, 244, 205), Color3.fromRGB(255, 205, 120)), size: grow(1, 6), transparency: fade(0.88, 1), lifetime: [0.4, 0.55], speed: [55, 80], spread: 22, drag: 1.2, light: 0.4 }, 6],
-      [{ texture: TEX.glint, color: Color3.fromRGB(255, 236, 170), size: grow(0.6, 0), transparency: fade(0.15, 1), lifetime: [0.45, 0.7], speed: [45, 85], spread: 22, drag: 1.4, light: 1 }, 18],
-    ]),
-  2,
-);
-export function lightWave(from: Vector3, dir: Vector3, throughEyes = false): void {
-  // The pool throws along its up axis.
-  const up = math.abs(dir.Y) > 0.95 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
-  const pool = throughEyes ? waveEyesPool : wavePool;
-  const at = throughEyes ? from.add(dir.mul(5)) : from;
-  pool.fire(CFrame.lookAt(at, at.add(dir), up).mul(CFrame.Angles(-math.pi / 2, 0, 0)), 1, undefined, detail(from, 6));
+export function flareLight(at: Vector3): void {
+  flarePool.fire(new CFrame(at), 1, undefined, detail(at, 10));
 }
 
-/** From the staff to someone it healed. */
+/** From the burst to someone it healed. */
 export function lightThread(from: Vector3, to: Vector3): void {
   line(from, to, { width: 0.35, color: Color3.fromRGB(255, 226, 140), life: 0.4, transparency: 0.35, glow: 1, brightness: 1.5 });
 }
@@ -463,7 +459,7 @@ export function shotHit(id: WeaponId, hit: RaycastResult): void {
   else if (id === 'SunflowerPip') seedHit(hit);
   else if (id === 'PeaRailgun') peaHit(hit);
   else if (id === 'Haybaler') hayHit(hit);
-  else if (id === 'StarStaff') starPool.fire(new CFrame(hit.Position.add(hit.Normal.mul(0.2))), 1, undefined, detail(hit.Position, 1));
+  else if (id === 'StarCrossbow') starPool.fire(new CFrame(hit.Position.add(hit.Normal.mul(0.2))), 1, undefined, detail(hit.Position, 1));
   else if (id === 'PatchCan') {
     // A wet, darker patch where the water lands (plan 2.07), and droplets thrown off (3.36).
     const c = surfaceColor(hit);

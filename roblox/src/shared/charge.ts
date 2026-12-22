@@ -1,31 +1,36 @@
 import type { WeaponDef } from './weapons';
 
 /**
- * Celeste's two bars. Her staff is never reloaded: the light in it is spent by healing and earned by
- * hitting, and the bolts are spent by hitting and earned by healing. Plain sums, so the server and the
- * tests read the same thing (server/game/combat.ts does the spending and the earning).
+ * How Celeste's fighting and healing feed each other. Plain sums, so the server and the tests read the
+ * same thing (server/game/combat.ts does the shooting and the healing).
  *
- * The counts are in shots: `bolts` out of the Star Staff's magazine, `light` out of Dawn Light's.
- * They hold parts of a shot, so a heal is ready once there is a whole one.
+ * Her crossbow fires one bolt at a time: a tranquilizer to an enemy, medicine to a hurt teammate. Each
+ * kind of hit makes the next of the other kind stronger, and both load the flare pistol. Flares are
+ * counted in parts of one, so a flare is ready once there is a whole one.
  */
 
-/** Light earned by each star bolt that lands: ten of them fill the bar. */
-export const LIGHT_PER_BOLT = 0.4;
-/** Bolts earned by each point of health given back, and the most one heal can earn. */
-export const BOLTS_PER_HEALTH = 0.2;
-export const MOST_BOLTS = 8;
-/** Nobody hurt in front of her: the light mends herself instead, by this much. */
+/** What her next bolt has extra of: 'sleep' after healing somebody, 'cure' after hitting an enemy. On her character, for every screen to see. */
+export const DOSE_ATTR = 'Dose';
+export type Dose = 'sleep' | 'cure';
+/** How much stronger a bolt is when its dose is up. */
+export const DOSE_BOOST = 1.5;
+
+/** The share of a flare each bolt that lands loads, on either side: three to a flare. */
+export const FLARE_PER_HIT = 0.34;
+/** Nobody hurt near the flare: the light mends herself instead, by this much. */
 export const SELF_HEAL = 15;
-/** Nobody hurt at all: the light goes into the staff, at half of what a good heal earns. */
-export const SPILL_BOLTS = 4;
-/** The most teammates one heal reaches. */
+/** The most teammates one flare reaches. */
 export const HEAL_MOST = 3;
 
-/** With a bar unused for this long it creeps back, but only to this share, so she is never stuck. */
+/** The most health one healer can keep giving one teammate, each second, and how much of it can build up for a rush. */
+export const HEAL_RATE = 25;
+export const HEAL_BANK = 40;
+
+/** With the pistol unused for this long a flare slowly loads by itself, but only the first, so she is never stuck. */
 export const CREEP_AFTER = 3;
-export const CREEP_TO = 0.25;
-/** Seconds from empty to that share. */
-export const CREEP_SECONDS = 3;
+export const CREEP_TO = 1;
+/** Seconds for that one flare. */
+export const CREEP_SECONDS = 6;
 
 /** Tenths added up over and over drift just short of a whole shot; a thousandth is close enough. */
 function tidy(n: number): number {
@@ -36,36 +41,73 @@ export function hasShot(left: number): boolean {
   return left >= 1;
 }
 
-/** The light after a bolt lands. */
-export function afterBolt(light: number, def: WeaponDef): number {
-  return math.min(def.magazine, tidy(light + LIGHT_PER_BOLT));
+/** The flares after a bolt lands. */
+export function afterHit(flares: number, def: WeaponDef): number {
+  return math.min(def.magazine, tidy(flares + FLARE_PER_HIT));
 }
 
-/** The bolts after a heal that gave back `health` in all. */
-export function afterHealing(bolts: number, health: number, def: WeaponDef): number {
-  return math.min(def.magazine, tidy(bolts + math.min(MOST_BOLTS, math.max(0, health) * BOLTS_PER_HEALTH)));
+/** A bolt's strength with `dose` up. */
+export function dosed(amount: number, kind: Dose, dose: unknown): number {
+  return dose === kind ? amount * DOSE_BOOST : amount;
 }
 
-/** The bolts after a heal with nobody to mend, or undefined when the staff is full too and the light is better kept. */
-export function afterSpill(bolts: number, def: WeaponDef): number | undefined {
-  if (bolts >= def.magazine) return undefined;
-  return math.min(def.magazine, tidy(bolts + SPILL_BOLTS));
+/** How much more a healer may give a teammate now, with `bank` left `since` seconds ago. */
+export function healRoom(bank: number, since: number): number {
+  return math.min(HEAL_BANK, bank + math.max(0, since) * HEAL_RATE);
 }
 
-/** A bar left alone for `idle` seconds, `dt` seconds on. Never lowers one, and never fills one past its share. */
-export function creep(left: number, def: WeaponDef, idle: number, dt: number): number {
-  const top = def.magazine * CREEP_TO;
-  if (idle < CREEP_AFTER || left >= top) return left;
-  return math.min(top, left + (top / CREEP_SECONDS) * dt);
+/** Flares left alone for `idle` seconds, `dt` seconds on. Never fewer, and never more than the first. */
+export function creep(left: number, idle: number, dt: number): number {
+  if (idle < CREEP_AFTER || left >= CREEP_TO) return left;
+  return math.min(CREEP_TO, left + (CREEP_TO / CREEP_SECONDS) * dt);
 }
 
-/** Is something at (x, y, z) from her within the heal's reach, and near enough the way she is aiming (a unit direction)? */
-export function inLight(def: WeaponDef, x: number, y: number, z: number, dx: number, dy: number, dz: number): boolean {
-  const d = math.sqrt(x * x + y * y + z * z);
-  if (d > (def.range ?? 0)) return false;
-  // Shoulder to shoulder, there is no aiming to speak of.
-  if (d < 4) return true;
-  return (x * dx + y * dy + z * dz) / d >= math.cos(math.rad(def.healCone ?? 0));
+/** How near a bolt has to pass a hurt teammate to reach them, in studs: roughly the right way is enough. */
+export const MEDICINE_REACH = 3.2;
+/** Half the height of an animal's body, near enough. */
+const HALF_TALL = 1.6;
+
+/**
+ * Does a bolt going from the origin to (dx, dy, dz) pass near enough a teammate standing at (x, y, z)?
+ * How far along it does, as a share of the way, or undefined.
+ */
+export function passesFriend(dx: number, dy: number, dz: number, x: number, y: number, z: number): number | undefined {
+  const len2 = dx * dx + dy * dy + dz * dz;
+  if (len2 < 1e-6) return undefined;
+  const k = math.clamp((x * dx + y * dy + z * dz) / len2, 0, 1);
+  const up = math.max(0, math.abs(dy * k - y) - HALF_TALL);
+  const [ox, oz] = [dx * k - x, dz * k - z];
+  return ox * ox + up * up + oz * oz <= MEDICINE_REACH * MEDICINE_REACH ? k : undefined;
+}
+
+/** How far off the flare's path somebody may be and still set it off, as a share of its burst. */
+export const FLARE_FUSE = 0.85;
+
+/** Someone a flare could be for: where they are from her, and the share of their health they have left. */
+export interface FlareMark { x: number; y: number; z: number; share: number }
+
+/**
+ * How far a flare goes before it bursts, in studs along (dx, dy, dz), a unit direction: beside the most
+ * hurt teammate its burst would reach, or else against whatever is in the way (`wall` studs off, if
+ * anything is) or at the end of its flight. The server and her own screen work it out the same way.
+ */
+export function flareStop(def: WeaponDef, marks: readonly FlareMark[], dx: number, dy: number, dz: number, wall?: number): number {
+  const far = math.min(def.range ?? 0, wall !== undefined ? math.max(0, wall - 1) : math.huge);
+  const reach = (def.healBurst ?? 0) * FLARE_FUSE;
+  let stop = far;
+  let worst = 1;
+  for (const m of marks) {
+    if (m.share <= 0 || m.share >= worst) continue;
+    const along = m.x * dx + m.y * dy + m.z * dz;
+    const d2 = m.x * m.x + m.y * m.y + m.z * m.z;
+    // Shoulder to shoulder, there is no aiming to speak of.
+    if (d2 > 16 && (along <= 0 || along > far + reach)) continue;
+    const at = math.clamp(along, 0, far);
+    if (d2 - 2 * at * along + at * at > reach * reach) continue;
+    worst = m.share;
+    stop = at;
+  }
+  return stop;
 }
 
 /** Who a heal goes to: the most hurt first, by the share of their health they have left, and only the hurt. */

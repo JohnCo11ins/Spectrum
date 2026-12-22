@@ -5,8 +5,9 @@ import { bounceOff, characterOf, flyStep, spreadDir, traceLine, type Flight } fr
 import { rangeShare } from 'shared/hits';
 import { distanceText } from 'shared/hud';
 import { WEAPONS, WEAPON_ART, WEAPON_HOLD, holdOf, splashAt, type WeaponDef, type WeaponId } from 'shared/weapons';
-import { blast, placeShot, releaseShot, shotHit, shotPart, shotPose, shotTick, tracer, wakeShot, lightThread, lightWave } from './arsenalfx';
-import { inLight } from 'shared/charge';
+import { blast, placeShot, releaseShot, shotHit, shotPart, shotPose, shotTick, tracer, wakeShot, lightThread, flareLight } from './arsenalfx';
+import { flareStop } from 'shared/charge';
+import { throwFlare } from './flares';
 import { isAction } from './binds';
 import type { HeldProp } from './held';
 import { reloadOver, reloadStarted } from './reloadsounds';
@@ -39,7 +40,7 @@ export interface RangeStatus {
 const BASE = new Vector3(240, 2600, 0);
 const FIRE: Record<WeaponId, CueName> = {
   EggLauncher: 'fireEgg', CornPopper: 'fireCorn', Thresher: 'fireThresher', PeaRailgun: 'fireRail', TurnipSeeker: 'fireTurnip', PumpkinLobber: 'fireLob',
-  BigThump: 'fireThump', ChiliSizzler: 'fireChili', SunflowerPip: 'firePip', BeeZapper: 'fireZap', PatchCan: 'firePatch', Haybaler: 'fireHay', StarStaff: 'fireStar', DawnLight: 'castLight',
+  BigThump: 'fireThump', ChiliSizzler: 'fireChili', SunflowerPip: 'firePip', BeeZapper: 'fireZap', PatchCan: 'firePatch', Haybaler: 'fireHay', StarCrossbow: 'fireStar', DawnFlare: 'castLight',
 };
 /** How far off each dummy stands, and to which side. */
 const STANDS = [[18, -7], [60, 8], [125, -6]] as const;
@@ -439,14 +440,22 @@ export class PracticeRange {
     const barrel = this.muzzle(who, def.id);
     who.rig.fire(def.kick);
     play(FIRE[def.id], { at: barrel });
-    if (def.healCone !== undefined) {
-      lightWave(barrel, way);
-      for (const d of this.dummies) {
+    if (def.healBurst !== undefined) {
+      const far = flareStop(def, this.dummies.map((d) => {
         const to = d.chest.sub(from);
-        if (!inLight(def, to.X, to.Y, to.Z, way.X, way.Y, way.Z)) continue;
-        lightThread(barrel, d.chest);
-        this.land(d, def, from, d.chest);
-      }
+        return { x: to.X, y: to.Y, z: to.Z, share: 0.5 };
+      }), way.X, way.Y, way.Z);
+      const at = from.add(way.mul(far));
+      throwFlare(def.id, barrel, at);
+      task.delay(far / def.projectileSpeed, () => {
+        if (!this.active) return;
+        flareLight(at);
+        for (const d of this.dummies) {
+          if (d.chest.sub(at).Magnitude > def.healBurst!) continue;
+          lightThread(at, d.chest);
+          this.land(d, def, at, d.chest);
+        }
+      });
       return;
     }
     if (def.mode !== 'projectile') {

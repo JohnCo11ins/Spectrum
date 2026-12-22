@@ -87,7 +87,7 @@ export function startAimArc(): void {
   let latched = false;
   let latchedFor = weaponStatus.current;
   onAction('aim', () => {
-    // A healer's aim button throws the heal instead: her staff has no closer look.
+    // A healer's aim button fires her flare instead: her crossbow has no closer look.
     if (healSlot() !== undefined) {
       heal(true);
       return;

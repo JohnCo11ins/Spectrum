@@ -16,25 +16,25 @@ export const HERO_KITS: Record<string, Kit> = {
   Violet: ['Haybaler', 'ChiliSizzler'],
   Flint: ['PeaRailgun', 'SunflowerPip'],
   Maple: ['PatchCan', 'TurnipSeeker'],
-  // One staff that does both: nothing to swap to, and the heal has a button of its own.
-  Celeste: ['StarStaff', 'DawnLight'],
+  // The flare pistol has a button of its own: she draws it, fires and goes back to the crossbow.
+  Celeste: ['StarCrossbow', 'DawnFlare'],
 };
 
 /** What each slot is called on the cards. */
 export const KIT_SLOTS = ['MAIN', 'PISTOL'] as const;
 
-/** What slot `i` of a kit is called: a hero who heals from the same staff has a heal there, not a pistol. */
+/** What slot `i` of a kit is called: a hero with a heal on its own button has a heal there, not a pistol. */
 export function slotName(kit: readonly WeaponId[], i: number): string {
   const id = kit[i];
-  return id !== undefined && WEAPONS[id].healCone !== undefined ? 'HEAL' : KIT_SLOTS[i] ?? '';
+  return id !== undefined && WEAPONS[id].healBurst !== undefined ? 'HEAL' : KIT_SLOTS[i] ?? '';
 }
 
 /** The heal a hero carries beside their main weapon, on a button of its own, if any. */
 export function healOf(slots: readonly WeaponId[]): WeaponId | undefined {
-  return slots.find((id) => WEAPONS[id].healCone !== undefined);
+  return slots.find((id) => WEAPONS[id].healBurst !== undefined);
 }
 
-/** Does this hero look after the team (Maple with the Patch Can, Celeste with Dawn Light)? */
+/** Does this hero look after the team (Maple with the Patch Can, Celeste with her flares)? */
 export function heals(hero: unknown): boolean {
   return typeIs(hero, 'string') && (HERO_KITS[hero]?.some((id) => WEAPONS[id].heal !== undefined) ?? false);
 }

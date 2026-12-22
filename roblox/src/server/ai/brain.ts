@@ -80,8 +80,8 @@ const BAND: Record<WeaponId, [number, number]> = {
   BeeZapper: [0, 28],
   PatchCan: [0, 30],
   Haybaler: [0, 45],
-  StarStaff: [8, 90],
-  DawnLight: [0, 42],
+  StarCrossbow: [8, 90],
+  DawnFlare: [0, 42],
 };
 
 /**
@@ -537,7 +537,7 @@ export class Brain {
     if (this.target && !this.healing && math.random() < sk.dodge && this.energy > this.def.jetEnergy * 0.5) this.jetHold = 0.35;
   }
 
-  /** A hurt teammate this healer means to help, and since when it has meant to: a heal thrown out in front (Dawn Light). */
+  /** A hurt teammate this healer means to help, and since when it has meant to: a heal thrown out in front (her flares). */
   private mend?: { f: Fighter; since: number };
 
   /** With a heal of their own beside the weapon (Celeste), they look after the team while they fight: the most hurt one near. */
@@ -546,11 +546,12 @@ export class Brain {
     const heal = a ? healOf(a.loadout) : undefined;
     const was = this.mend;
     this.mend = undefined;
-    if (!a || !heal || !hasShot(a.mag.get(heal) ?? 0)) return;
+    if (!a || !heal) return;
     const me = this.root.Position;
     const reach = WEAPONS[heal].range! * 0.9;
-    // Nearly full bars are for topping people up; a last heal is kept for someone who needs it.
-    let worst = (a.mag.get(heal) ?? 0) >= 2 ? 0.8 : 0.55;
+    const flares = hasShot(a.mag.get(heal) ?? 0);
+    // Medicine bolts are for topping people up as well.
+    let worst = 0.8;
     let best: Fighter | undefined;
     for (const f of this.world.others()) {
       if (f === this.ai || !aliveOf(f) || !this.world.combat.sameSide(this.ai, f)) continue;
@@ -565,11 +566,11 @@ export class Brain {
     }
     const h = this.hum.Health / math.max(1, this.hum.MaxHealth);
     // Nobody else, and hurt themselves: it works on them too.
-    if (!best && h < 0.5) best = this.ai;
+    if (!best && flares && h < 0.5) best = this.ai;
     if (best) this.mend = { f: best, since: was?.f === best ? was.since : now };
   }
 
-  /** Turn to whoever needs it and throw the light. True while busy with that rather than the enemy. */
+  /** Turn to whoever needs it and fire: a flare if they are badly off, or else a medicine bolt. True while busy with that rather than the enemy. */
   private tend(dt: number, now: number): boolean {
     const m = this.mend;
     if (!m) return false;
@@ -577,9 +578,16 @@ export class Brain {
     // It takes them a moment to notice, as an enemy does.
     if (now - m.since < sk.reaction / this.k()) return false;
     const a = this.world.combat.arsenal(this.ai);
-    const heal = a ? healOf(a.loadout) : undefined;
+    const flare = a ? healOf(a.loadout) : undefined;
     const r = rootOf(m.f);
-    if (!a || !heal || !r || !aliveOf(m.f) || !this.world.combat.arsenal(this.ai, heal)?.ready) return false;
+    if (!a || !flare || !r || !aliveOf(m.f)) return false;
+    const hum = m.f.Character?.FindFirstChildOfClass('Humanoid');
+    const low = m.f === this.ai || (hum !== undefined && hum.Health / math.max(1, hum.MaxHealth) < 0.55);
+    const canFlare = hasShot(a.mag.get(flare) ?? 0) && this.world.combat.arsenal(this.ai, flare)?.ready === true;
+    const bow = m.f !== this.ai ? a.loadout.find((w) => WEAPONS[w].mends !== undefined) : undefined;
+    const canBolt = bow !== undefined && a.reloading !== bow && (a.mag.get(bow) ?? 0) >= 1 && this.world.combat.arsenal(this.ai, bow)?.ready === true;
+    const heal = low && canFlare ? flare : canBolt ? bow : undefined;
+    if (!heal) return false;
     const origin = this.eye();
     const to = m.f === this.ai ? this.aim : r.Position.sub(origin);
     if (to.Magnitude < 0.1) return false;
@@ -612,8 +620,8 @@ export class Brain {
     let bestScore = -math.huge;
     for (const id of arsenal.loadout) {
       const def = WEAPONS[id];
-      // Not one to hold: it goes off beside the staff (see tend).
-      if (def.healCone !== undefined) continue;
+      // Not one to hold: she draws it, fires and puts it away (see tend).
+      if (def.healBurst !== undefined) continue;
       const [lo, hi] = BAND[id];
       let score = d < lo ? 10 - (lo - d) / 6 : d > hi ? 10 - (d - hi) / 12 : 10;
       const sweet = SWEET[id];
@@ -1414,8 +1422,6 @@ export class Brain {
     }
     const arsenal = this.world.combat.arsenal(this.ai, this.weapon);
     if (!arsenal || !arsenal.ready || arsenal.reloading === this.weapon) return;
-    // A charged staff has nothing to reload: it fills by healing, or by waiting.
-    if (WEAPONS[this.weapon].charge && !hasShot(arsenal.mag.get(this.weapon) ?? 0)) return;
     if ((arsenal.mag.get(this.weapon) ?? 0) <= 0) {
       this.world.combat.reload(this.ai, this.weapon);
       return;
