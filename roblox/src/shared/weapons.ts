@@ -1,4 +1,5 @@
 import type { AnimalDef } from './animals';
+import { CELESTE_WEAPONS } from './celesteArt';
 
 /** Damage types: each animal takes a different share of each (see animals.ts). */
 export type DamageType = 'explosive' | 'bullet' | 'energy';
@@ -77,15 +78,15 @@ export const WEAPON_ART: Record<WeaponId, WeaponArtId> = {
   // No model of its own yet: the pumpkin gun's, painted gourd green.
   Haybaler: 'Bouncer',
   // Stand-ins until Celeste's crossbow and flare pistol are made.
-  StarCrossbow: 'Longshot',
-  DawnFlare: 'Pip',
+  StarCrossbow: CELESTE_WEAPONS ? 'StarBow' : 'Longshot',
+  DawnFlare: CELESTE_WEAPONS ? 'FlarePistol' : 'Pip',
 };
 
 /** A tint over the model's paint, for weapons that borrow another's model. */
 export const WEAPON_TINT: Partial<Record<WeaponId, readonly [number, number, number]>> = {
   Haybaler: [175, 220, 110],
-  StarCrossbow: [255, 224, 150],
-  DawnFlare: [255, 224, 150],
+  StarCrossbow: CELESTE_WEAPONS ? undefined : [255, 224, 150],
+  DawnFlare: CELESTE_WEAPONS ? undefined : [255, 224, 150],
 };
 
 /**
@@ -226,7 +227,7 @@ export const HOLD_FOR: Partial<Record<WeaponId, Partial<WeaponHold>>> = {
   BigThump: { style: 'pistol', length: 0.95, support: [0.06, -0.27, -0.33] },
   TurnipSeeker: { style: 'pistol', length: 0.9, support: [0.05, -0.18, -0.22] },
   // Loaded by hand (rig.ts loadBolt); on the stand-in model the bolt lies along the top.
-  StarCrossbow: { nock: [0, 0.1, 0.02] },
+  StarCrossbow: CELESTE_WEAPONS ? undefined : { nock: [0, 0.1, 0.02] },
 };
 
 /** How `id` is held: its model's hold with any change for the weapon itself. */

@@ -1,5 +1,6 @@
 import { Debris, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
+import { CELESTE_BODY } from 'shared/celesteArt';
 
 /**
  * Team gear drawn on this client for every animal, following the animated body each frame: a
@@ -7,7 +8,7 @@ import type { AnimalId } from 'shared/animals';
  */
 
 /** Distance from the spine bone back to the jetpack, in studs. */
-const BACK: Record<AnimalId, number> = { Chicken: 2, Pig: 2.1, Cow: 2.2, Violet: 0.75, Flint: 1, Celeste: 0.75 };
+const BACK: Record<AnimalId, number> = { Chicken: 2, Pig: 2.1, Cow: 2.2, Violet: 0.75, Flint: 1, Celeste: CELESTE_BODY ? 0.7 : 0.75 };
 /** A shorter pole and a smaller pennant: from behind, a big one covered a teammate's head (playtest #81). */
 const POLE = 2;
 

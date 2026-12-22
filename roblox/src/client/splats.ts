@@ -1,4 +1,5 @@
 import type { AnimalId } from 'shared/animals';
+import { CELESTE_BODY } from 'shared/celesteArt';
 
 /**
  * Damage splats: yolk and mud blobs that stick to an animal as it takes damage and build up as
@@ -171,8 +172,30 @@ const ANCHORS: Record<AnimalId, Anchor[]> = {
     ['CoatFL', -0.115, -0.052, -0.078, -0.66, 0.21, -0.72],
     ['CoatFL', -0.122, -0.037, -0.061, -0.87, 0.29, -0.40],
   ],
-  // On Violet's body for now.
-  Celeste: VIOLET_SPOTS,
+  // art/rival/measure.py on her own body; the skirt's panels carry their own.
+  Celeste: CELESTE_BODY
+    ? [
+        ['Head', -0.032, 0.448, -0.000, -0.25, 0.45, 0.86],
+        ['Spine', 0.057, 0.239, -0.040, -0.36, -0.47, -0.81],
+        ['Spine01', 0.031, 0.204, -0.079, 0.52, 0.14, -0.84],
+        ['Spine01', 0.049, 0.205, -0.036, 0.93, -0.36, -0.05],
+        ['Hips', -0.078, 0.017, -0.083, -0.36, 0.11, -0.93],
+        ['Hips', -0.097, 0.061, -0.065, -0.37, -0.91, -0.18],
+        ['LeftArm', -0.169, 0.274, -0.035, 0.00, -0.01, -1.00],
+        ['RightArm', 0.118, 0.262, -0.035, 0.02, -0.76, -0.65],
+        ['RightArm', 0.155, 0.256, -0.019, 0.35, -0.92, 0.15],
+        ['LeftForeArm', -0.263, 0.302, -0.020, -0.48, -0.28, 0.83],
+        ['LeftForeArm', -0.262, 0.267, -0.025, -0.12, -0.80, 0.59],
+        ['RightForeArm', 0.333, 0.297, -0.030, -0.17, 0.93, -0.33],
+        ['RightForeArm', 0.296, 0.298, -0.023, 0.10, 0.99, 0.11],
+        ['LeftLeg', -0.069, -0.377, -0.030, -0.98, 0.17, 0.03],
+        ['RightLeg', 0.069, -0.222, -0.050, 0.91, -0.37, -0.16],
+        ['CoatFL', -0.100, -0.061, -0.080, -0.30, 0.03, -0.95],
+        ['CoatFR', 0.133, -0.120, -0.070, 0.10, 0.26, -0.96],
+        ['CoatBL', -0.047, -0.119, 0.078, -0.04, 0.18, 0.98],
+        ['CoatBR', 0.026, -0.091, 0.073, 0.26, -0.54, 0.80],
+      ]
+    : VIOLET_SPOTS,
 };
 
 const YOLK = [Color3.fromRGB(250, 196, 40), Color3.fromRGB(255, 222, 90)];

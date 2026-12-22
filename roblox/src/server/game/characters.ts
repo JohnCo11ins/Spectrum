@@ -3,6 +3,7 @@ import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { TEAM_COLORS } from 'shared/net';
 import { CROUCH_DROP } from 'shared/moves';
 import { asFighter, asPlayer, type AIPlayer, type Fighter } from 'shared/roster';
+import { CELESTE_BODY } from 'shared/celesteArt';
 
 /**
  * Spawning and dressing characters as their animal. The standard R15 rig stays underneath for
@@ -261,7 +262,7 @@ function cow(m: Model, torso: BasePart, head: BasePart, team: Color3): void {
  * the bones and the PBR SurfaceAppearance; the mesh itself is loaded here by asset id.
  */
 /** Heroes borrowing another's body while their own is made: the template comes from there too. */
-const BODY_FROM: Partial<Record<AnimalId, AnimalId>> = { Celeste: 'Violet' };
+const BODY_FROM: Partial<Record<AnimalId, AnimalId>> = CELESTE_BODY ? {} : { Celeste: 'Violet' };
 
 const MESH_IDS: Record<AnimalId, string> = {
   Chicken: 'rbxassetid://123145905486031',
@@ -269,7 +270,7 @@ const MESH_IDS: Record<AnimalId, string> = {
   Cow: 'rbxassetid://131304702436971',
   Violet: 'rbxassetid://76137633866185',
   Flint: 'rbxassetid://80069034824832',
-  Celeste: 'rbxassetid://76137633866185',
+  Celeste: CELESTE_BODY ? '' : 'rbxassetid://76137633866185',
 };
 
 /**
@@ -278,7 +279,7 @@ const MESH_IDS: Record<AnimalId, string> = {
  */
 const FACE_MESH_ID: Partial<Record<AnimalId, string>> = {
   Violet: 'rbxassetid://114596223041875',
-  Celeste: 'rbxassetid://114596223041875',
+  Celeste: CELESTE_BODY ? '' : 'rbxassetid://114596223041875',
 };
 
 /**

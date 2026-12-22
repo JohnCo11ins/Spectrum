@@ -5,6 +5,7 @@ import { piece } from './gear';
 import { sideOf } from './whose';
 import { JETS } from 'shared/mix';
 import { Loop, play } from './sound';
+import { CELESTE_BODY } from 'shared/celesteArt';
 
 /**
  * Jetpack effects for one animal, drawn on this client and following the animated body:
@@ -33,8 +34,8 @@ export const NOZZLE: Record<AnimalId, Vector3> = {
   Violet: new Vector3(0.22, -1.08, 0.43),
   // art/rival: right silo's nozzle 0.078 m right, 0.365 m down and 0.208 m back, at 3.39 studs a metre.
   Flint: new Vector3(0.26, -1.24, 0.71),
-  // Violet's painted pack, until she has one of her own.
-  Celeste: new Vector3(0.22, -1.08, 0.43),
+  // art/celeste/build.py: right tank's nozzle 0.109 m right, 0.126 m down and 0.145 m back, at 3.26 studs a metre.
+  Celeste: CELESTE_BODY ? new Vector3(0.355, -0.41, 0.47) : new Vector3(0.22, -1.08, 0.43),
 };
 const WHITE_HOT = Color3.fromRGB(255, 250, 225);
 const CORE = Color3.fromRGB(170, 215, 255);
