@@ -40,8 +40,6 @@ export interface MoveStatus {
   speed: number;
   /** Camera in the animal's head (V / R3). */
   firstPerson: boolean;
-  /** Flying on wings, not a jetpack: the buttons say FLY. */
-  wings: boolean;
 }
 
 export const moveStatus: MoveStatus = {
@@ -55,7 +53,6 @@ export const moveStatus: MoveStatus = {
   free: false,
   speed: 0,
   firstPerson: false,
-  wings: false,
 };
 
 const player = Players.LocalPlayer;
@@ -231,7 +228,7 @@ class Controller {
     fx.Speed = new NumberRange(18, 26);
     fx.SpreadAngle = new Vector2(12, 12);
     fx.EmissionDirection = Enum.NormalId.Bottom;
-    fx.Rate = this.def.wings ? 0 : 90;
+    fx.Rate = 90;
     fx.Enabled = false;
     fx.Parent = back;
     this.jetFx = fx;
@@ -242,7 +239,6 @@ class Controller {
       if (d.IsA('BasePart') && d.Name !== 'AnimalPart')
         this.normalProps.set(d, d.CustomPhysicalProperties);
     moveStatus.maxEnergy = this.def.jetEnergy;
-    moveStatus.wings = this.def.wings === true;
   }
 
   private grounded(): boolean {

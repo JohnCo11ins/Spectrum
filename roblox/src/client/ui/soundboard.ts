@@ -14,7 +14,7 @@ const GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ['RELOADS AND AMMO', ['reload', 'load', 'lastRound', 'lowAmmo', 'dryFire', 'scope', 'sweep', 'lockOn']],
   ['SHOTS IN THE AIR AND LANDING', ['flight', 'whiz', 'boom', 'splat', 'impact', 'crack', 'farRoll', 'bounce', 'dirt', 'smash', 'break', 'hay', 'seeker']],
   ['HITS AND HEALTH', ['hit', 'ko', 'hurt', 'heal', 'heart', 'knockback', 'bonk', 'streak']],
-  ['MOVING AND JETPACK', ['jet', 'fuel', 'step', 'mudStep', 'slide', 'land', 'jump', 'wing', 'speed', 'mantle', 'emote']],
+  ['MOVING AND JETPACK', ['jet', 'fuel', 'step', 'mudStep', 'slide', 'land', 'jump', 'wings', 'speed', 'mantle', 'emote']],
   ['ABILITIES AND VOICES', ['mud', 'castLight', 'starChime', 'sanctuary', 'vanish', 'flap', 'foeAbility', 'voice', 'crow', 'ability']],
   ['LAST CHOPPER OUT', ['rotter', 'runner', 'fence', 'wave', 'boss', 'chopper', 'honk', 'boar', 'gas', 'spit', 'flare', 'flood', 'radio', 'forest', 'twig', 'leaf', 'bloater']],
   ['WEATHER AND THE FARM', ['amb', 'thunder', 'twister', 'plane', 'hen', 'goat', 'owl', 'creak', 'barn', 'gate', 'mill', 'splash', 'water']],

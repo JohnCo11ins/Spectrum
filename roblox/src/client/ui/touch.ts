@@ -320,8 +320,6 @@ export function startTouch(): void {
     const light = healId !== undefined ? weaponStatus.ammo.get(healId) ?? 0 : 0;
     healTrack.Visible = healId !== undefined;
     if (healId !== undefined) healFill.Size = UDim2.fromScale(math.clamp(light / WEAPONS[healId].magazine, 0, 1), 1);
-    const jetLabel = buttons.get('jet')!.FindFirstChildOfClass('TextLabel');
-    if (jetLabel) jetLabel.Text = moveStatus.wings ? 'FLY' : 'JET';
     const aimLabel = aimBtn.FindFirstChildOfClass('TextLabel');
     if (aimLabel) aimLabel.Text = healId !== undefined ? 'HEAL' : weaponStatus.current === 'PeaRailgun' ? 'SCOPE' : 'AIM';
     // Gold while there is a heal to throw.

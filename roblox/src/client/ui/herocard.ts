@@ -1,5 +1,5 @@
 import { Players } from '@rbxts/services';
-import { ANIMALS, type AnimalId } from 'shared/animals';
+import type { AnimalId } from 'shared/animals';
 import { HEROES, STAT_NAMES, heroExact, heroLevelAttr, heroShares, heroTenths, trimAt, type Trim } from 'shared/heroes';
 import { drawIcon } from './draw';
 import { bar, tooltip } from './kit';
@@ -43,7 +43,7 @@ export function jobBadge(id: AnimalId, size: number, parent: Instance, color = C
 
 /** The four bars with a number out of ten on each, and the difference from another hero when there is one to compare. */
 export class StatBars {
-  private readonly rows: { name: TextLabel; fill: Frame; delta: Frame; value: TextLabel; diff: TextLabel }[] = [];
+  private readonly rows: { fill: Frame; delta: Frame; value: TextLabel; diff: TextLabel }[] = [];
   private id: AnimalId;
   private against?: AnimalId;
 
@@ -51,14 +51,14 @@ export class StatBars {
     this.id = start;
     STAT_NAMES.forEach((name, i) => {
       const at = y + i * pitch;
-      const label = body(parent, { Text: name, Position: UDim2.fromOffset(x, at), Size: UDim2.fromOffset(96, 18), TextScaled: false, TextSize: TYPE.small, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
+      body(parent, { Text: name, Position: UDim2.fromOffset(x, at), Size: UDim2.fromOffset(96, 18), TextScaled: false, TextSize: TYPE.small, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
       const b = bar(parent, { Position: UDim2.fromOffset(x + 100, at + 4), Size: UDim2.fromOffset(w - 178, 10) }, STAT_COLORS[i], 0.5);
       tooltip(b.frame, () => heroExact(this.id, i));
       const delta = make('Frame', { BorderSizePixel: 0, Size: UDim2.fromScale(0, 1), ZIndex: b.frame.ZIndex + 1 }, b.frame);
       corner(delta, 5);
       const value = title(parent, { AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(x + w - 30, at), Size: UDim2.fromOffset(44, 18), TextScaled: false, TextSize: TYPE.small, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Right });
       const diff = title(parent, { AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(x + w, at), Size: UDim2.fromOffset(28, 18), TextScaled: false, TextSize: TYPE.small, TextXAlignment: Enum.TextXAlignment.Right });
-      this.rows.push({ name: label, fill: b.fill, delta, value, diff });
+      this.rows.push({ fill: b.fill, delta, value, diff });
     });
     this.show(start);
   }
@@ -69,8 +69,6 @@ export class StatBars {
     this.against = against === id ? undefined : against;
     const tenths = heroTenths(id);
     const others = this.against ? heroTenths(this.against) : undefined;
-    // Some fly without a jetpack.
-    this.rows[2].name.Text = ANIMALS[id].wings ? 'WINGS' : STAT_NAMES[2];
     this.rows.forEach((r, i) => {
       r.value.Text = `${tenths[i]}/10`;
       const d = others ? tenths[i] - others[i] : 0;

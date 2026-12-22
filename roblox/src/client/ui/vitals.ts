@@ -423,7 +423,6 @@ export class Vitals {
     if (hot !== this.wasHot) {
       this.jetGlow.Color = hot ? HOT_COLORS : JET_COLORS;
       this.jetMark.Visible = hot;
-      this.jetHot.Text = moveStatus.wings ? 'TIRED OUT' : 'OVERHEATED';
       this.jetHot.Visible = hot;
       if (hot) {
         popIn(this.jetHot);

@@ -194,8 +194,6 @@ export const CUES = C({
   castLight: { ids: [9116395089, 9116395179], vol: 0.8, pitch: [0.8, 0.86], range: 170, with: ['starChime'] },
   starChime: { ids: [9126072431], vol: 0.45, pitch: [1.1, 1.16], range: 150 },
   sanctuary: { ids: [9116394756], vol: 0.9, pitch: [0.7, 0.74], range: 180, with: ['starChime'] },
-  wingOpen: { ids: [9120781361, 9120781614], vol: 0.6, pitch: [0.85, 0.95], range: 160, slice: [0, 0, 0.8], tail: 0.3 },
-  wingBeat: { ids: [9113444620, 9125386815, 9125386730], vol: 0.3, pitch: [0.7, 0.8], range: 90, voices: 4, gap: 0.1 },
   sanctuaryEnd: { ids: [9125647873], vol: 0.35, pitch: [1.4, 1.5], range: 100 },
   bell: { ids: [9125934750], vol: 0.6, pitch: [1, 1.05], range: 200 },
   poof: { ids: [9117841338, 9117841516], vol: 0.6, pitch: [0.9, 1.1], range: 160 },
@@ -822,7 +820,7 @@ export const captionHook: { fn?: (text: string, at?: Vector3) => void } = {};
 /** What the sound ring marks (AAA audit 10.15): other people's feet, shots and jetpacks. */
 export type HeardKind = 'steps' | 'shot' | 'jet';
 const HEARD: Partial<Record<string, HeardKind>> = {
-  stepSoft: 'steps', stepHoof: 'steps', stepSnow: 'steps', stepWater: 'steps', stepGrass: 'steps', stepWood: 'steps', stepStone: 'steps', jetIgnite: 'jet', wingOpen: 'jet', wingBeat: 'jet', jetRoar: 'jet',
+  stepSoft: 'steps', stepHoof: 'steps', stepSnow: 'steps', stepWater: 'steps', stepGrass: 'steps', stepWood: 'steps', stepStone: 'steps', jetIgnite: 'jet', jetRoar: 'jet',
   fireEgg: 'shot', fireCorn: 'shot', fireThresher: 'shot', burstThresher: 'shot', fireRail: 'shot', fireTurnip: 'shot', fireLob: 'shot', fireThump: 'shot',
   fireChili: 'shot', firePip: 'shot', fireZap: 'shot', firePatch: 'shot', fireHay: 'shot', fireStar: 'shot',
 };
