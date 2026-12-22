@@ -5,7 +5,7 @@ import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { HEROES_FOOT, HEROES_TOP, heroRows } from 'shared/layout';
 import { remote } from 'shared/net';
 import { WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
-import { FALLBACK_KIT, KIT_SLOTS, kitOf } from 'shared/kits';
+import { FALLBACK_KIT, slotName, kitOf } from 'shared/kits';
 import { SHORT_NAME, WATCH_OUT, compareWeapons } from 'shared/arsenal';
 import { RangeStrip, dressCard, weaponJobBadge } from './arms';
 import { inputKind, keyLabel } from '../binds';
@@ -233,7 +233,7 @@ export class Picker {
       make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.cream, Transparency: 0.75, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, b);
       const num = title(b, { Text: `${i + 1}`, Position: UDim2.fromOffset(7, 6), Size: UDim2.fromOffset(16, 18), TextColor3: C.light, TextStrokeTransparency: 1, ZIndex: 9 });
       make('UIStroke', { Thickness: 2, Color: C.dark, ApplyStrokeMode: Enum.ApplyStrokeMode.Contextual }, num);
-      title(b, { Text: KIT_SLOTS[i], Position: UDim2.fromOffset(112, 8), Size: new UDim2(1, -118, 0, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+      title(b, { Name: 'Slot', Text: slotName(FALLBACK_KIT, i), Position: UDim2.fromOffset(112, 8), Size: new UDim2(1, -118, 0, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
       const name = title(b, { Position: UDim2.fromOffset(112, 26), Size: new UDim2(1, -118, 0, 36), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextWrapped: true, TextScaled: true });
       make('UITextSizeConstraint', { MaxTextSize: 18 }, name);
       // Hover, controller focus or a touch all show its card (UI audit C27).
@@ -352,7 +352,7 @@ export class Picker {
     weaponJobBadge(id, 28, this.detailJob);
     this.detailName.Text = show.displayName.upper();
     this.weaponTip.Text = show.description;
-    this.detailVs.Text = KIT_SLOTS[this.chosen.indexOf(id)] ?? '';
+    this.detailVs.Text = slotName(this.chosen, this.chosen.indexOf(id));
     this.watch.Text = `Watch out for ${WATCH_OUT[id]}`;
     this.strip.show(id);
     this.statRow.GetChildren().forEach((c) => c.IsA('GuiObject') && c.Destroy());
@@ -535,6 +535,8 @@ export class Picker {
         dressCard(s.icon, id);
       }
       s.name.Text = WEAPONS[id].displayName.upper();
+      const slot = s.button.FindFirstChild('Slot');
+      if (slot && slot.IsA('TextLabel')) slot.Text = slotName(this.chosen, i);
     });
     // A window narrower than the strip shrinks it rather than cutting off its ends.
     this.stripScale.Scale = math.min(1, (this.root.AbsoluteSize.X / math.max(0.1, canvasScale(this.root.Parent as Frame)) - 20) / STRIP_W);

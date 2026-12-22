@@ -97,18 +97,20 @@ export function streakCall(n: number): CallId | undefined {
 /** When a hero speaks up. The last two are efforts: short and cartoonish, never a person's groan. */
 export type HeroMoment = 'pick' | 'start' | 'knockout' | 'low' | 'win' | 'hurt' | 'down';
 
-export type Talker = 'Violet' | 'Flint';
+export type Talker = 'Violet' | 'Flint' | 'Celeste';
+export const TALKERS: readonly Talker[] = ['Violet', 'Flint', 'Celeste'];
 export function talks(id: AnimalId): id is Talker {
-  return id === 'Violet' || id === 'Flint';
+  return TALKERS.includes(id as Talker);
 }
 
-/** Roblox's voices, by number: the announcer's host, Violet's and Flint's, each with a pitch (semitones) and pace. */
+/** Roblox's voices, by number: the announcer's host and each talking hero's, each with a pitch (semitones) and pace. */
 export const VOICES: Record<'host' | 'pilot' | Talker, { id: string; pitch: number; speed: number; radio?: boolean }> = {
   host: { id: '11', pitch: 0, speed: 1.1 },
   // The rescue pilot on Chopper Hill (zombie plan 4.08), heard through a radio: Flint's voice, quicker and lower.
   pilot: { id: '5', pitch: -1, speed: 1.15, radio: true },
   Violet: { id: '2', pitch: 1, speed: 1.1 },
   Flint: { id: '5', pitch: -2, speed: 0.95 },
+  Celeste: { id: '2', pitch: -1, speed: 0.92 },
 };
 
 export const HERO_LINES: Record<Talker, Record<HeroMoment, readonly string[]>> = {
@@ -129,6 +131,15 @@ export const HERO_LINES: Record<Talker, Record<HeroMoment, readonly string[]>> =
     win: ['Good work, everyone.', 'Back to the forge, then.'],
     hurt: ['Whoa!', 'Easy now!'],
     down: ['Well, shoot!', 'Fair enough!'],
+  },
+  Celeste: {
+    pick: ['I am with you.', 'The morning is ours.', 'Come. There is work to do.'],
+    start: ['Walk in my light.', 'Stay close to me.', 'Let us be gracious, and quick.'],
+    knockout: ['You may rest now.', 'Good night.', 'That will do.', 'Do not get up on my account.'],
+    low: ['My light is fading.', 'To me, if you would.'],
+    win: ['As it was written.', 'A fine day for the farm.'],
+    hurt: ['How bold!', 'Careful!'],
+    down: ['Until morning!', 'I shall return!'],
   },
 };
 

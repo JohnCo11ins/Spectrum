@@ -33,6 +33,8 @@ export const NOZZLE: Record<AnimalId, Vector3> = {
   Violet: new Vector3(0.22, -1.08, 0.43),
   // art/rival: right silo's nozzle 0.078 m right, 0.365 m down and 0.208 m back, at 3.39 studs a metre.
   Flint: new Vector3(0.26, -1.24, 0.71),
+  // No pack: only where her wing dust falls from.
+  Celeste: new Vector3(0.5, -0.6, 0.6),
 };
 const WHITE_HOT = Color3.fromRGB(255, 250, 225);
 const CORE = Color3.fromRGB(170, 215, 255);

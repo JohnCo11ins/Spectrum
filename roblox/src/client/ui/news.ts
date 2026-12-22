@@ -1,3 +1,4 @@
+import { isAnimalId } from '../animalid';
 import { abilityState } from '../abilities';
 import { moveStatus } from '../controller';
 import { LOSING_STREAK, LOSING_TIPS, losingTip, type Fall, type LosingTip } from 'shared/losing';
@@ -10,7 +11,7 @@ import { tipsFor } from 'first/tips';
 import { play } from '../sound';
 import type { HudContext } from './context';
 import { SHORT_NAME, chaseBeep, keepsakesOn, KEEPSAKE_ATTR } from 'shared/arsenal';
-import { FALLBACK_KIT, KIT_SLOTS, kitOf, type Kit } from 'shared/kits';
+import { FALLBACK_KIT, slotName, kitOf, type Kit } from 'shared/kits';
 import { KEEPSAKE_GOLD, dressCard } from './arms';
 import { heroPortrait } from './portrait';
 import { chasingUs, weaponStatus } from '../weapons';
@@ -64,7 +65,7 @@ function respawnTip(): string {
 function animalOfId(userId: number): AnimalId {
   const p = playerById(userId);
   const a = p?.GetAttribute('Animal');
-  return a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : 'Chicken';
+  return isAnimalId(a) ? a : 'Chicken';
 }
 
 /** A name for the feed, cut short with "…" so a long one can't push the line off the screen (UI audit D25). */
@@ -186,7 +187,7 @@ export class News {
       const slot = make('Frame', { BackgroundColor3: C.pill, BorderSizePixel: 0, Position: UDim2.fromOffset(16 + i * (inner / 2 + 2), 180), Size: UDim2.fromOffset(inner / 2 - 2, 48) }, this.respawn);
       corner(slot, 10);
       make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.cream, Transparency: 0.75, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, slot);
-      title(slot, { Text: KIT_SLOTS[i], Position: UDim2.fromOffset(86, 4), Size: new UDim2(1, -92, 0, 14), TextScaled: false, TextSize: 12, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+      title(slot, { Name: 'Slot', Text: slotName(FALLBACK_KIT, i), Position: UDim2.fromOffset(86, 4), Size: new UDim2(1, -92, 0, 14), TextScaled: false, TextSize: 12, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
       const name = title(slot, { Position: UDim2.fromOffset(86, 18), Size: new UDim2(1, -92, 0, 24), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left });
       this.weaponSlots.push({ button: slot, name });
     }
@@ -247,6 +248,8 @@ export class News {
       s.icon.Position = UDim2.fromOffset(4, 4);
       dressCard(s.icon, id);
       s.name.Text = SHORT_NAME[id];
+      const slot = s.button.FindFirstChild('Slot');
+      if (slot && slot.IsA('TextLabel')) slot.Text = slotName(this.loadout, i);
     });
   }
 

@@ -3,7 +3,7 @@ import { ABILITY_SOUND } from 'shared/mix';
 import { sideOf } from './whose';
 import { Players, RunService, TweenService, Workspace } from '@rbxts/services';
 import {
-  ABILITIES, ABILITY_AT, ABILITY_READY, ABILITY_UNTIL, DOORS, DOOR_SIZE, MUD, MUD_RADIUS, MUD_SECONDS, VANISH_MATE, othersSide, readiness,
+  ABILITIES, ABILITY_AT, ABILITY_READY, ABILITY_UNTIL, DOORS, DOOR_SIZE, MUD, MUD_RADIUS, MUD_SECONDS, SANCTUARIES, SANCTUARY_RADIUS, VANISH_MATE, othersSide, readiness,
   type AbilityDef,
 } from 'shared/abilities';
 import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
@@ -14,8 +14,8 @@ import { moveAbility, moveStatus } from './controller';
 import { pickerStatus } from './pickerStage';
 import { carry, play } from './sound';
 import { hiddenFromMe, isVanished } from './vanish';
-import { MUD_BROWN, doorPieces, featherPool, mudPool, returnPool, smokePool, sparkPool, splinterPool, type DoorPiece } from './abilityfx';
-import { detail } from './weaponfx';
+import { MUD_BROWN, dawnPool, doorPieces, featherPool, mudPool, returnPool, smokePool, sparkPool, splinterPool, type DoorPiece } from './abilityfx';
+import { TEX, detail } from './weaponfx';
 import { quickDraw, weaponStatus } from './weapons';
 
 /**
@@ -119,6 +119,7 @@ function show(c: Model, def: AbilityDef): void {
       }
     });
   } else if (def.id === 'barnDoor') play('barnDoor', sound);
+  else if (def.id === 'sanctuary') play('sanctuary', sound); // the light itself comes from the circle the server lays
   else if (def.id === 'vanish') {
     smokePool.fire(new CFrame(at), 1, undefined, detail(at, 10));
     play('vanish', sound);
@@ -310,6 +311,84 @@ function buildMud(part: BasePart): void {
   });
 }
 
+// ---- Sanctuary: the circle of light -----------------------------------------------------------
+
+const DAWN = Color3.fromRGB(255, 226, 150);
+const DUSK = Color3.fromRGB(255, 120, 90);
+
+function buildCircle(part: BasePart): void {
+  const foe = othersSide(part.GetAttribute('By'), part.GetAttribute('Team'), player.UserId, player.GetAttribute('Team'));
+  const color = foe ? DUSK : DAWN;
+  const seconds = part.GetAttribute('Seconds');
+  const lasts = typeIs(seconds, 'number') ? seconds : ABILITIES.Celeste.seconds;
+  const holder = new Instance('Model');
+  holder.Name = 'SanctuaryLook';
+  const disc = new Instance('Part');
+  disc.Shape = Enum.PartType.Cylinder;
+  disc.Anchored = true;
+  disc.CanCollide = false;
+  disc.CanQuery = false;
+  disc.CanTouch = false;
+  disc.CastShadow = false;
+  disc.Material = Enum.Material.Neon;
+  disc.Color = color;
+  disc.Transparency = 1;
+  disc.Parent = holder;
+  // The edge is what matters: a bright band exactly where the shelter ends.
+  const rim = new Instance('CylinderHandleAdornment');
+  rim.Adornee = disc;
+  rim.CFrame = CFrame.Angles(0, math.pi / 2, 0);
+  rim.Height = 0.25;
+  rim.Color3 = color;
+  rim.Transparency = 1;
+  rim.Parent = disc;
+  const motes = new Instance('ParticleEmitter');
+  motes.Texture = TEX.glint;
+  motes.Color = new ColorSequence(color);
+  motes.Size = new NumberSequence(0.6, 0);
+  motes.Lifetime = new NumberRange(1, 1.8);
+  motes.Speed = new NumberRange(3, 6);
+  motes.EmissionDirection = Enum.NormalId.Right;
+  motes.LightEmission = 1;
+  motes.Rate = 26 * detail(part.Position, SANCTUARY_RADIUS);
+  motes.Parent = disc;
+  const light = new Instance('PointLight');
+  light.Color = color;
+  light.Range = SANCTUARY_RADIUS * 1.4;
+  light.Brightness = 0;
+  light.Shadows = false;
+  light.Parent = disc;
+  holder.Parent = Workspace;
+  dawnPool.fire(new CFrame(part.Position.add(new Vector3(0, 0.5, 0))), 1, undefined, detail(part.Position, SANCTUARY_RADIUS));
+  const base = new CFrame(part.Position.add(new Vector3(0, 0.12, 0))).mul(CFrame.Angles(0, 0, math.pi / 2));
+  const from = os.clock();
+  let ended = false;
+  const run = RunService.RenderStepped.Connect(() => {
+    const t = os.clock() - from;
+    // Cleared early (a new round), or run out: it closes over the last half second.
+    if (t >= lasts + 0.5 || (t < lasts - 0.6 && !part.IsDescendantOf(Workspace))) {
+      run.Disconnect();
+      holder.Destroy();
+      return;
+    }
+    if (!ended && t >= lasts) {
+      ended = true;
+      motes.Enabled = false;
+      play('sanctuaryEnd', { at: part.Position });
+    }
+    const grown = 1 - (1 - math.min(1, t / 0.35)) ** 3;
+    const k = grown * math.clamp((lasts + 0.5 - t) / 0.5, 0, 1);
+    const r = SANCTUARY_RADIUS * grown;
+    disc.Size = new Vector3(0.05, r * 2, r * 2);
+    disc.CFrame = base;
+    disc.Transparency = 1 - k * (0.16 + math.sin(t * 3) * 0.03);
+    rim.Radius = math.max(0.4, r);
+    rim.InnerRadius = math.max(0.1, r - 0.35);
+    rim.Transparency = 1 - k * 0.75;
+    light.Brightness = k * 0.8;
+  });
+}
+
 /** Call `fn` for each part that is or comes into the server's folder `name`. */
 function eachPart(name: string, fn: (p: BasePart) => void): void {
   task.spawn(() => {
@@ -342,6 +421,7 @@ export function startAbilities(): void {
   });
   eachPart(DOORS, buildDoor);
   eachPart(MUD, buildMud);
+  eachPart(SANCTUARIES, buildCircle);
   RunService.RenderStepped.Connect((dt) => {
     stepDoors(dt);
     for (const [c, v] of veils) if (!v.step(dt)) veils.delete(c);

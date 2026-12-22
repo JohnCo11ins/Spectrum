@@ -40,6 +40,7 @@ const SKIN: Record<AnimalId, [number, number, number]> = {
   Violet: [92, 56, 140],
   // Flint's black leather: patterns go on the duster.
   Flint: [46, 42, 42],
+  Celeste: [92, 56, 140],
 };
 
 /** The folder in a painted mesh where its own skin waits (it only shows as a direct child). */

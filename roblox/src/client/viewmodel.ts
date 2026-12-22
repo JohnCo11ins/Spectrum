@@ -84,6 +84,7 @@ const HERO_FEEL: Record<AnimalId, HeroFeel> = {
   Cow: { bob: 1.3, rate: 0.82, land: 1.35, check: { roll: 0.16, turn: 0.1, lift: 0.02, seconds: 2 } },
   Violet: { bob: 0.9, rate: 1.05, land: 0.9, check: { roll: 0.42, turn: 0.22, lift: 0.05, seconds: 1.4 } },
   Flint: { bob: 0.65, rate: 0.95, land: 0.75, check: { roll: 0.24, turn: 0.4, lift: 0.04, seconds: 1.9 } },
+  Celeste: { bob: 0.6, rate: 0.95, land: 0.7, check: { roll: 0.2, turn: 0.3, lift: 0.06, seconds: 2 } },
 };
 
 /** Seconds off the ground before the weapon counts as in the air. */

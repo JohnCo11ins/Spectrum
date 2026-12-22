@@ -125,7 +125,7 @@ describe('the heroes', () => {
   });
 
   it('never groan: efforts are words', () => {
-    for (const who of ['Violet', 'Flint'] as const)
+    for (const who of ['Violet', 'Flint', 'Celeste'] as const)
       for (const m of ['hurt', 'down'] as const) for (const t of HERO_LINES[who][m]) expect(t).not.toMatch(/\b(oof|ugh|ow|ouch|argh|aah)\b/i);
     expect(new Set(Object.values(VOICES).map((x) => x.id)).size).toBe(3);
   });

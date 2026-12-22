@@ -40,7 +40,7 @@ import { ROAD_LEVELS, gainAt, nextBonus } from 'shared/wardrobe';
 import { play as playCue } from '../sound';
 
 /** What each hero says when picked. */
-const PICKED: Record<AnimalId, CueName> = { Chicken: 'pickChicken', Pig: 'pickPig', Cow: 'pickCow', Violet: 'pickViolet', Flint: 'pickFlint' };
+const PICKED: Record<AnimalId, CueName> = { Chicken: 'pickChicken', Pig: 'pickPig', Cow: 'pickCow', Violet: 'pickViolet', Flint: 'pickFlint', Celeste: 'pickCeleste' };
 
 /**
  * The lobby menu (plan 9.17), the first screen after loading. Your hero stands lit on the barn

@@ -1,13 +1,13 @@
-import { HERO_LINES, clucked, crier, cry, talks, type HeroMoment, type Note } from 'shared/lines';
+import { HERO_LINES, clucked, crier, cry, talks, type HeroMoment, type Note, type Talker } from 'shared/lines';
 import type { AnimalId } from 'shared/animals';
 import { play, type CueName } from './sound';
 import { say } from './speech';
 
 /**
- * The heroes' own voices (AAA audit 11.7 to 11.9). Violet and Flint speak; Eggbert, Hamhock and Big
+ * The heroes' own voices (AAA audit 11.7 to 11.9). The people speak; Eggbert, Hamhock and Big
  * Moo cluck, oink and moo, each moment with its own tunes and each phrase with its own run of notes.
  */
-const NOTE: Record<Exclude<AnimalId, 'Violet' | 'Flint'>, CueName> = { Chicken: 'voiceChicken', Pig: 'voicePig', Cow: 'voiceCow' };
+const NOTE: Record<Exclude<AnimalId, Talker>, CueName> = { Chicken: 'voiceChicken', Pig: 'voicePig', Cow: 'voiceCow' };
 
 /** The last thing each hero said at each moment, so they don't repeat themselves. */
 const lastSaid = new Map<string, number>();

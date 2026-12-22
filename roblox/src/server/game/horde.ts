@@ -9,6 +9,7 @@ import { remote } from 'shared/net';
 import { fighters, type Fighter } from 'shared/roster';
 import { splashAt, type WeaponDef } from 'shared/weapons';
 import { inCombat, type HordeTargets } from './combat';
+import { shelterShare } from './sanctuary';
 import { buildCamp, buildStumps } from './hilltop';
 import { throwFlare } from './flares';
 import { allow } from './limits';
@@ -449,7 +450,7 @@ export class HordeMode implements HordeTargets {
           const f = byId.get(e.target);
           const hum = f?.Character?.FindFirstChildOfClass('Humanoid');
           if (!f || !hum || hum.Health <= 0) continue;
-          hum.Health = math.max(0, hum.Health - e.damage);
+          hum.Health = math.max(0, hum.Health - e.damage * shelterShare(f));
           inCombat(f);
           // So the bitten player hears it.
           const bitten = Players.GetPlayerByUserId(e.target);
@@ -656,7 +657,7 @@ export class HordeMode implements HordeTargets {
       const hum = f.Character?.FindFirstChildOfClass('Humanoid');
       if (!root || !hum || hum.Health <= 0 || root.Position.sub(at).Magnitude > GAS_RADIUS) continue;
       f.SetAttribute('Gassed', clears);
-      hum.Health = math.max(0, hum.Health - GAS_DAMAGE);
+      hum.Health = math.max(0, hum.Health - GAS_DAMAGE * shelterShare(f));
       inCombat(f);
       if (hum.Health <= 0) f.SetAttribute('FellHow', 'rotters');
     }
@@ -675,7 +676,7 @@ export class HordeMode implements HordeTargets {
       const root = f?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       const hum = f?.Character?.FindFirstChildOfClass('Humanoid');
       if (!f || !root || !hum || hum.Health <= 0 || root.Position.sub(to).Magnitude > SPIT_HIT) return;
-      hum.Health = math.max(0, hum.Health - SPIT_DAMAGE);
+      hum.Health = math.max(0, hum.Health - SPIT_DAMAGE * shelterShare(f));
       inCombat(f);
       if (hum.Health <= 0) f.SetAttribute('FellHow', 'rotters');
     });

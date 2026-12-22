@@ -4,7 +4,7 @@ import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { HEROES, type StageProp } from 'shared/heroes';
 import { ABILITIES, DOOR_SIZE } from 'shared/abilities';
-import { doorPieces, featherPool, mudPool, returnPool, smokePool, sparkPool } from './abilityfx';
+import { dawnPool, doorPieces, featherPool, mudPool, returnPool, smokePool, sparkPool } from './abilityfx';
 import { blast, releaseShot, shotPart, tracer } from './arsenalfx';
 import { AnimalRig, Move } from 'shared/rig';
 import { Wear } from './cosmetics/wear';
@@ -42,6 +42,8 @@ const IDLE: Record<AnimalId, string[]> = {
   Violet: ['vi_eyeroll', 'vi_nails', 'vi_tap', 'vi_flip', 'vi_dismiss', 'vi_scoff', 'vi_catwalk', 'vi_catwalk', 'em_allnight', 'em_crystal', 'em_denim'],
   // Calm and unimpressed, with his own.
   Flint: ['fl_scarf', 'fl_leave', 'fl_dust', 'fl_wait', 'fl_yawn', 'fl_salute'],
+  // Gracious ones only, until she has moves of her own.
+  Celeste: ['em_wave', 'po_bow', 'em_spin'],
 };
 
 /** Where up to three friends stand, either side of the hero and a step behind. */
@@ -793,6 +795,11 @@ export class PickerStage {
       if (t > back + 0.35) this.endAct();
       return { off: Vector3.zero };
     }
+    if (kind === 'sanctuary') {
+      if (first) dawnPool.fire(new CFrame(at.X, ORIGIN.Y + 1, at.Z), 1);
+      if (t > 1.6) this.endAct();
+      return { off: Vector3.zero };
+    }
     // Quick Draw: two shots, hardly apart.
     if (first) sparkPool.fire(new CFrame(at.add(new Vector3(0, 0, 2))), 1);
     const gun = this.firstWeapon();
@@ -1000,7 +1007,7 @@ export class PickerStage {
     const face = act.face ?? this.turned + (win ? this.frameNow.face : 0) + math.sin(a.spin) * (win ? this.frameNow.sway : 0.6) * sway * (1 - this.lock);
     a.mesh.CFrame = a.base.add(new Vector3(0, lift, 0)).add(act.off).mul(CFrame.Angles(0, face + math.pi, 0)).mul(a.rig.body);
     a.wear.step(dt);
-    if (a.id === 'Violet') {
+    if (a.id === 'Violet' || a.id === 'Celeste') {
       if (!a.eyes) {
         const headBone = a.mesh.FindFirstChild('Head', true);
         if (headBone && headBone.IsA('Bone')) a.eyes = new EyeLids(a.mesh, headBone, a.id);

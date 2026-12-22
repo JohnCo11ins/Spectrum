@@ -82,7 +82,7 @@ export function climbPath(t: number): { up: number; over: number } {
 }
 
 /** How far crouching lowers each animal, in studs: what you see, and the hit shape (3.7). */
-export const CROUCH_DROP: Record<AnimalId, number> = { Chicken: 0.8, Pig: 0.8, Cow: 1.1, Violet: 1.1, Flint: 1.15 };
+export const CROUCH_DROP: Record<AnimalId, number> = { Chicken: 0.8, Pig: 0.8, Cow: 1.1, Violet: 1.1, Flint: 1.15, Celeste: 1.1 };
 /** Walking speed while crouched. */
 export const CROUCH_SPEED = 0.5;
 

@@ -32,6 +32,12 @@ describe('time to knockout (combat audit 12.04)', () => {
     for (const kit of Object.values(HERO_KITS)) {
       const main = kit[0] as WeaponId;
       if (WEAPONS[main].heal !== undefined) continue;
+      // Celeste's bolts are light on purpose: they are how she charges her healing. Slower, but not hopeless.
+      if (WEAPONS[main].charge) {
+        expect(ttk(main, 'Violet').seconds, main).toBeGreaterThan(2);
+        expect(ttk(main, 'Violet').seconds, main).toBeLessThanOrEqual(3);
+        continue;
+      }
       expect(ttk(main, 'Violet').seconds, main).toBeLessThanOrEqual(2);
     }
   });

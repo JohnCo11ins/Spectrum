@@ -1,3 +1,4 @@
+import { isAnimalId } from './animalid';
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { eachFighter, everyone, playerFromCharacter } from 'shared/roster';
 import { healthColor, sideColor } from './ui/style';
@@ -7,7 +8,8 @@ import { animalIcon, setSurround } from './ui/icons';
 import { drawIcon } from './ui/draw';
 import { trimOf } from './ui/herocard';
 import { HEROES } from 'shared/heroes';
-import { weaponStatus } from './weapons';
+import { WEAPONS } from 'shared/weapons';
+import { healSlot, weaponStatus } from './weapons';
 import { matchState } from 'shared/net';
 import { characterOf } from 'shared/ballistics';
 import { hiddenFromMe, openDoors } from './vanish';
@@ -191,7 +193,7 @@ function stepRing(tag: Tag, humanoid: Humanoid | undefined, healer: boolean): vo
 function stepFace(tag: Tag, show: boolean): void {
   if (show && !tag.face) {
     const a = tag.character.GetAttribute('Animal');
-    const id: AnimalId = a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : 'Chicken';
+    const id: AnimalId = isAnimalId(a) ? a : 'Chicken';
     const chip = new Instance('Frame');
     chip.BackgroundColor3 = tag.bar.BackgroundColor3;
     chip.BorderSizePixel = 0;
@@ -265,7 +267,7 @@ export function startTags(): void {
     for (const [character, tag] of tags) if (tag.mate && tag.root.Parent) mates.push([character, tag.root.Position.sub(cam.CFrame.Position).Magnitude]);
     mates.sort((a, b) => a[1] < b[1]);
     for (let i = 0; i < math.min(MATE_MARKERS, mates.size()); i++) near.add(mates[i][0]);
-    const healer = weaponStatus.current === 'PatchCan';
+    const healer = WEAPONS[weaponStatus.current].heal !== undefined || healSlot() !== undefined;
     let faces = 0;
     for (const [, tag] of tags) if (tag.face) faces++;
     for (const [character, tag] of tags) {

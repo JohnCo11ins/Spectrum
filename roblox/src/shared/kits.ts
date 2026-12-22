@@ -1,4 +1,4 @@
-import type { WeaponId } from './weapons';
+import { WEAPONS, type WeaponId } from './weapons';
 
 /**
  * Hero kits (Dec 2026): every hero carries one main weapon and one pistol of their own, and nobody
@@ -16,10 +16,28 @@ export const HERO_KITS: Record<string, Kit> = {
   Violet: ['Haybaler', 'ChiliSizzler'],
   Flint: ['PeaRailgun', 'SunflowerPip'],
   Maple: ['PatchCan', 'TurnipSeeker'],
+  // One staff that does both: nothing to swap to, and the heal has a button of its own.
+  Celeste: ['StarStaff', 'DawnLight'],
 };
 
 /** What each slot is called on the cards. */
 export const KIT_SLOTS = ['MAIN', 'PISTOL'] as const;
+
+/** What slot `i` of a kit is called: a hero who heals from the same staff has a heal there, not a pistol. */
+export function slotName(kit: readonly WeaponId[], i: number): string {
+  const id = kit[i];
+  return id !== undefined && WEAPONS[id].healCone !== undefined ? 'HEAL' : KIT_SLOTS[i] ?? '';
+}
+
+/** The heal a hero carries beside their main weapon, on a button of its own, if any. */
+export function healOf(slots: readonly WeaponId[]): WeaponId | undefined {
+  return slots.find((id) => WEAPONS[id].healCone !== undefined);
+}
+
+/** Does this hero look after the team (Maple with the Patch Can, Celeste with Dawn Light)? */
+export function heals(hero: unknown): boolean {
+  return typeIs(hero, 'string') && (HERO_KITS[hero]?.some((id) => WEAPONS[id].heal !== undefined) ?? false);
+}
 
 /** Anyone whose hero is unknown carries Eggbert's. */
 export const FALLBACK_KIT: Kit = HERO_KITS.Chicken;

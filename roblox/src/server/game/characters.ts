@@ -260,19 +260,26 @@ function cow(m: Model, torso: BasePart, head: BasePart, team: Color3): void {
  * ReplicatedStorage.Animals (assets/Animals.rbxm) arrive with an empty MeshPart that still holds
  * the bones and the PBR SurfaceAppearance; the mesh itself is loaded here by asset id.
  */
+/** Heroes borrowing another's body while their own is made: the template comes from there too. */
+const BODY_FROM: Partial<Record<AnimalId, AnimalId>> = { Celeste: 'Violet' };
+
 const MESH_IDS: Record<AnimalId, string> = {
   Chicken: 'rbxassetid://123145905486031',
   Pig: 'rbxassetid://90218245673215',
   Cow: 'rbxassetid://131304702436971',
   Violet: 'rbxassetid://76137633866185',
   Flint: 'rbxassetid://80069034824832',
+  Celeste: 'rbxassetid://76137633866185',
 };
 
 /**
  * Violet's face masks (Face_laugh, Face_surprised, Face_smirk): one mesh, three textures on the
  * SurfaceAppearances in the template. Loaded the same way as the bodies.
  */
-const FACE_MESH_ID: Partial<Record<AnimalId, string>> = { Violet: 'rbxassetid://114596223041875' };
+const FACE_MESH_ID: Partial<Record<AnimalId, string>> = {
+  Violet: 'rbxassetid://114596223041875',
+  Celeste: 'rbxassetid://114596223041875',
+};
 
 /**
  * Each animal's hit box (width, height, depth in studs), fitted to the visible body rather than
@@ -286,6 +293,7 @@ const HITBOX: Record<AnimalId, Vector3> = {
   Cow: new Vector3(5.6, 7, 4.5),
   Violet: new Vector3(2.4, 6, 2),
   Flint: new Vector3(2.5, 6.3, 2.1),
+  Celeste: new Vector3(2.4, 6, 2),
 };
 
 /** Accent colours for free-for-all, one per player, so everyone is easy to tell apart. */
@@ -324,7 +332,7 @@ export function forgetColor(id: number): void {
 }
 
 /** How tall each animal stands, in studs. */
-const HEIGHT: Record<AnimalId, number> = { Chicken: 5, Pig: 5.6, Cow: 7.4, Violet: 6.2, Flint: 6.5 };
+const HEIGHT: Record<AnimalId, number> = { Chicken: 5, Pig: 5.6, Cow: 7.4, Violet: 6.2, Flint: 6.5, Celeste: 6.2 };
 
 /**
  * Width and depth stretch per animal, so the three read apart as silhouettes (art style guide):
@@ -336,6 +344,7 @@ const SHAPE: Record<AnimalId, Vector3> = {
   Cow: new Vector3(1.13, 1, 1.08),
   Violet: new Vector3(1, 1, 1),
   Flint: new Vector3(1, 1, 1),
+  Celeste: new Vector3(1, 1, 1),
 };
 
 /**
@@ -398,6 +407,7 @@ const SOFT_BONES: Record<AnimalId, Record<string, number[]>> = {
   },
   Violet: {},
   Flint: {},
+  Celeste: {},
 };
 
 function addSoftBones(animal: AnimalId, mesh: MeshPart): void {
@@ -414,7 +424,7 @@ function addSoftBones(animal: AnimalId, mesh: MeshPart): void {
 
 /** The rigged mesh body at its game size, not yet placed anywhere. */
 function buildBody(animal: AnimalId): Model | undefined {
-  const template = ReplicatedStorage.FindFirstChild('Animals')?.FindFirstChild(animal);
+  const template = ReplicatedStorage.FindFirstChild('Animals')?.FindFirstChild(BODY_FROM[animal] ?? animal);
   if (!template || !template.IsA('Model')) return undefined;
   const base = loadMesh(animal);
   if (!base) return undefined;

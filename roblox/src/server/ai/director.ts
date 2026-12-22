@@ -88,6 +88,7 @@ const NAMES: Record<AnimalId, string[]> = {
   Cow: ['Bessie', 'Moolissa', 'Daisy', 'Buttercup', 'Clover', 'Moocifer', 'Milkshake', 'Brisket', 'Cud Lightyear', 'Moo Shu', 'Udderly Bob', 'Mooana'],
   Violet: ['Lilac', 'Iris', 'Plum', 'Mauve', 'Juniper', 'Orchid', 'Heather', 'Indigo', 'Amethyst', 'Lavender', 'Hazel', 'Rosie'],
   Flint: ['Slate', 'Ash', 'Cole', 'Onyx', 'Cinder', 'Jasper', 'Rook', 'Grey', 'Sable', 'Wick', 'Harrow', 'Crowley'],
+  Celeste: ['Aurora', 'Stella', 'Vesper', 'Luna', 'Seraphina', 'Halo', 'Dawn', 'Lyra', 'Serenity', 'Astra', 'Marigold', 'Skye'],
 };
 const ANY_NAMES = [
   'Waffles', 'Biscuit', 'Hay Day', 'Pickles', 'Tater Tot', 'Sprout', 'Turnip Tom', 'Corn Dog', 'Pumpkin Pie', 'Radish', 'Chili Bean', 'Parsnip', 'Barley',

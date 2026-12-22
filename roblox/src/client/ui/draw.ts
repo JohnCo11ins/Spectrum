@@ -13,8 +13,8 @@ export type DrawnIcon =
   | 'crosshair' | 'scope' | 'level' | 'more' | 'hand' | 'jet' | 'slide' | 'swap' | 'reload' | 'eye' | 'hero' | 'clock'
   | 'steps' | 'pad' | 'sound' | 'book' | 'access' | 'thumb'
   // The heroes' abilities and jobs (shared/abilities.ts, shared/heroes.ts): the same ids.
-  | 'flapDash' | 'mudRush' | 'barnDoor' | 'vanish' | 'quickDraw'
-  | 'flanker' | 'allRounder' | 'tank' | 'duelist'
+  | 'flapDash' | 'mudRush' | 'barnDoor' | 'vanish' | 'quickDraw' | 'sanctuary'
+  | 'flanker' | 'allRounder' | 'tank' | 'duelist' | 'healer'
   // What each weapon is for (shared/arsenal.ts): the same ids.
   | 'close' | 'medium' | 'long' | 'support';
 
@@ -335,6 +335,20 @@ export function drawIcon(parent: Instance, kind: DrawnIcon, size: number, color:
       line(box, 0.84, 0.14, 0.2, 0.82, w * 0.95, color);
       line(box, 0.14, 0.64, 0.36, 0.86, w * 0.8, color);
       line(box, 0.86, 0.64, 0.64, 0.86, w * 0.8, color);
+      break;
+    case 'healer':
+      // A cross in a ring of light.
+      ring(box, 0.5, 0.5, 0.42, 0.08, color);
+      line(box, 0.5, 0.3, 0.5, 0.7, w * 1.2, color);
+      line(box, 0.3, 0.5, 0.7, 0.5, w * 1.2, color);
+      break;
+    case 'sanctuary':
+      // The sun coming up out of a circle on the ground.
+      disc(box, 0.5, 0.6, 0.2, color);
+      rect(box, 0.5, 0.78, 0.86, 0.14, color, 0.5);
+      line(box, 0.5, 0.1, 0.5, 0.28, w * 0.8, color);
+      line(box, 0.16, 0.24, 0.29, 0.38, w * 0.8, color);
+      line(box, 0.84, 0.24, 0.71, 0.38, w * 0.8, color);
       break;
   }
   return box;

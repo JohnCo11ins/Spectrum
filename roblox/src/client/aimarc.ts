@@ -3,7 +3,7 @@ import { GRAVITY } from 'shared/movement';
 import { WEAPONS, type WeaponDef } from 'shared/weapons';
 import { DEFAULT_SETTINGS } from 'shared/settings';
 import { pickerStatus } from './pickerStage';
-import { aimRay, stopInspect, weaponStatus } from './weapons';
+import { aimRay, heal, healSlot, stopInspect, weaponStatus } from './weapons';
 import { playerSettings } from './settings';
 import { actionDown, onAction } from './binds';
 import { SCOPE_FOV, aimZoom, scopeStatus, touchAim } from './scopeState';
@@ -87,6 +87,11 @@ export function startAimArc(): void {
   let latched = false;
   let latchedFor = weaponStatus.current;
   onAction('aim', () => {
+    // A healer's aim button throws the heal instead: her staff has no closer look.
+    if (healSlot() !== undefined) {
+      heal(true);
+      return;
+    }
     if (!playerSettings().aimToggle) return;
     latched = !latched;
     latchedFor = weaponStatus.current;
@@ -102,14 +107,18 @@ export function startAimArc(): void {
     const hum = player.Character?.FindFirstChildOfClass('Humanoid');
     if (touchAim.taps !== tapsSeen) {
       tapsSeen = touchAim.taps;
+      if (healSlot() !== undefined) heal(true);
       tapped = !tapped;
       tappedFor = weaponStatus.current;
     }
     if (tapped && (hum === undefined || hum.Health <= 0 || tappedFor !== weaponStatus.current)) tapped = false;
     if (latched && (hum === undefined || hum.Health <= 0 || latchedFor !== weaponStatus.current)) latched = false;
-    const held = playerSettings().aimToggle
-      ? latched
-      : actionDown('aim');
+    const healer = healSlot() !== undefined;
+    if (healer) {
+      tapped = latched = false;
+      if (actionDown('aim')) heal(false);
+    }
+    const held = healer ? false : playerSettings().aimToggle ? latched : actionDown('aim');
     const aiming =
       (held || tapped) && !pickerStatus.open && hum !== undefined && hum.Health > 0;
 

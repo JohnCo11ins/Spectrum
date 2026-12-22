@@ -3,9 +3,9 @@
  * second squared (Roblox gravity is 196.2). Health and damage-taken multipliers match the web
  * game's balance table (balance/armor.csv).
  */
-export type AnimalId = 'Chicken' | 'Pig' | 'Cow' | 'Violet' | 'Flint';
+export type AnimalId = 'Chicken' | 'Pig' | 'Cow' | 'Violet' | 'Flint' | 'Celeste';
 
-export const ANIMAL_IDS: readonly AnimalId[] = ['Chicken', 'Pig', 'Cow', 'Violet', 'Flint'];
+export const ANIMAL_IDS: readonly AnimalId[] = ['Chicken', 'Pig', 'Cow', 'Violet', 'Flint', 'Celeste'];
 
 export interface AnimalDef {
   id: AnimalId;
@@ -34,6 +34,8 @@ export interface AnimalDef {
   slideFriction: number;
   /** Quadratic air drag (higher tops out sooner). */
   drag: number;
+  /** Flies on wings: the same energy and rules as a jetpack, but no pack, no flames, and FLY on the buttons. */
+  wings?: boolean;
   /** Damage taken multipliers by damage type. */
   takeExplosive: number;
   takeBullet: number;
@@ -146,5 +148,27 @@ export const ANIMALS: Record<AnimalId, AnimalDef> = {
     takeExplosive: 0.95,
     takeBullet: 1,
     takeEnergy: 1.1,
+  },
+  // The healer: middling health and speed, a gentle glide on her own wings, and easy to steer.
+  Celeste: {
+    id: 'Celeste',
+    displayName: 'Celeste',
+    role: 'Healer: mends the team in front of her, and charges it by fighting.',
+    health: 100,
+    walkSpeed: 20,
+    mass: 0.9,
+    jetAccel: 226,
+    jetEnergy: 100,
+    jetDrain: 31,
+    jetRegen: 24,
+    jetCruise: 80,
+    jetClimb: 42,
+    airControl: 66,
+    slideFriction: 0.026,
+    drag: 0.00108,
+    wings: true,
+    takeExplosive: 1.05,
+    takeBullet: 1,
+    takeEnergy: 0.95,
   },
 };

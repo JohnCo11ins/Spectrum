@@ -6,7 +6,7 @@ import { HINT_MATCHES, isNewPlayer } from 'shared/onboarding';
 import { inputKind, keyLabel } from '../binds';
 import { moveStatus } from '../controller';
 import { markTip, onboard } from '../onboarding';
-import { hostile, weaponStatus } from '../weapons';
+import { healSlot, hostile, weaponStatus } from '../weapons';
 import { aimZoom } from '../aimarc';
 import { isVanished } from '../vanish';
 import type { HudContext } from './context';
@@ -216,7 +216,7 @@ export class Coach {
       jetting: move === Move.Jet || moveStatus.thrusting,
       aiming: aimZoom.amount > 0.5,
       sliding: moveStatus.sliding,
-      fires: weaponStatus.fires, reloads: weaponStatus.reloads, swaps: weaponStatus.swaps,
+      fires: weaponStatus.fires, reloads: weaponStatus.reloads, swaps: weaponStatus.swaps, heals: healSlot() !== undefined ? weaponStatus.heals : undefined,
       casts: typeIs(cast, 'number') ? cast : 0,
     };
   }
@@ -427,7 +427,7 @@ export class Coach {
       const id = this.steps[this.step];
       const gun = weaponStatus.current;
       const full = !weaponStatus.reloading.get(gun) && (weaponStatus.ammo.get(gun) ?? 0) >= WEAPONS[gun].magazine;
-      this.text.Text = stepText(id, kind, this.yard, full, stepWhere(id, touchWhere) === 'drawer');
+      this.text.Text = stepText(id, kind, this.yard, full, stepWhere(id, touchWhere) === 'drawer', healSlot() !== undefined);
       const bind = id === 'reload' && full ? 'fire' : STEP_KEYS[id];
       // The space bar jumps too, and is the key everyone knows.
       const key = kind === 'touch' || bind === undefined ? undefined : id === 'jump' && kind === 'keys' ? 'Space' : keyLabel(bind);

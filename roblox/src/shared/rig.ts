@@ -372,6 +372,40 @@ const STYLE: Record<AnimalId, Style> = {
     human: true,
     calm: true,
   },
+  // Tall, level and unhurried: a queen crossing her own hall. Stand-in numbers on Violet's body
+  // until Celeste has a body and moves of her own.
+  Celeste: {
+    stride: 7.8,
+    runSpeed: 20,
+    turn: 9.5,
+    lean: 0.5,
+    belly: false,
+    slidePitch: -22,
+    slideDrop: 2.2,
+    bob: 0.035,
+    sway: 0.035,
+    twist: 0.08,
+    thigh: 0.76,
+    knee: 0.95,
+    armSwing: 0.32,
+    flap: 0,
+    headBob: 0.01,
+    slip: 1.1,
+    cadence: 5.2,
+    land: 0.6,
+    landK: 160,
+    landC: 18,
+    stab: 0,
+    lead: 0.08,
+    glance: 0.24,
+    glanceEvery: 3.8,
+    glanceRate: 3.5,
+    shift: 0.009,
+    shiftRate: 0.5,
+    armDown: 1.32,
+    idles: ['look', 'scan', 'look'],
+    human: true,
+  },
 };
 
 const CHEER_SECONDS = 2.4;
@@ -387,9 +421,9 @@ const LOOK_MAX = 1.1;
 /** How long a flinch from a hard hit lasts. */
 const FLINCH_SECONDS = 0.55;
 /** How big each hero's hit reactions are (combat audit 6.06 to 6.10). */
-const HIT_REACT: Partial<Record<string, number>> = { Chicken: 1.45, Pig: 1.15, Cow: 0.45, Violet: 1, Flint: 0.6 };
+const HIT_REACT: Partial<Record<string, number>> = { Chicken: 1.45, Pig: 1.15, Cow: 0.45, Violet: 1, Flint: 0.6, Celeste: 0.8 };
 /** How far each hero's body gives to a shot's recoil (combat audit 6.01 to 6.05). */
-const FIRE_REACT: Partial<Record<string, number>> = { Chicken: 1.35, Pig: 1.1, Cow: 0.7, Violet: 1, Flint: 0.5 };
+const FIRE_REACT: Partial<Record<string, number>> = { Chicken: 1.35, Pig: 1.1, Cow: 0.7, Violet: 1, Flint: 0.5, Celeste: 0.6 };
 /** Eggbert's startled hop on a big hit. */
 const HOP_SECONDS = 0.3;
 /** Knockback tumble length per hero (combat audit 5.15); Big Moo's is a short rock, not a roll. */

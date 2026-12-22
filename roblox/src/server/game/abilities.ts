@@ -11,6 +11,7 @@ import { isWeaponId, type WeaponId } from 'shared/weapons';
 import { animalOf } from './characters';
 import type { Combat } from './combat';
 import { allow, finiteVector } from './limits';
+import { clearCircles, layCircle } from './sanctuary';
 
 /**
  * The server's side of the heroes' abilities (AAA audit 5.1 to 5.6). One way in for players and AI
@@ -60,7 +61,9 @@ export class Abilities {
       if (!weapon || !this.combat.quickDraw(who, weapon, def.seconds)) return false;
     } else if (def.id === 'barnDoor') this.combat.doors.raise(who, root, def.seconds);
     else if (def.id === 'vanish') body.SetAttribute(VANISH_UNTIL, now + def.seconds);
-    else if (def.id === 'mudRush') {
+    else if (def.id === 'sanctuary') {
+      if (!layCircle(who, root, def.seconds, (f) => this.combat.sameSide(who, f))) return false;
+    } else if (def.id === 'mudRush') {
       const share = who.GetAttribute(CARRYING_ATTR) === true ? CARRY_SHARE : 1;
       this.rushes.push({ who, body, ends: os.clock() + def.seconds * share, struck: new Set() });
     }
@@ -144,5 +147,6 @@ export class Abilities {
   clear(): void {
     this.rushes.clear();
     this.mud.ClearAllChildren();
+    clearCircles();
   }
 }

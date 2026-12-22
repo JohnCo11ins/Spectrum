@@ -7,7 +7,7 @@ import { MELEE, type WeaponDef, type WeaponId } from './weapons';
  * player's own screen moves their own body (client/controller.ts), and every screen draws it
  * (client/abilities.ts). No Roblox in here, so it can be tested.
  */
-export type AbilityId = 'flapDash' | 'mudRush' | 'barnDoor' | 'vanish' | 'quickDraw';
+export type AbilityId = 'flapDash' | 'mudRush' | 'barnDoor' | 'vanish' | 'quickDraw' | 'sanctuary';
 
 export interface AbilityDef {
   id: AbilityId;
@@ -40,6 +40,10 @@ export const ABILITIES: Record<AnimalId, AbilityDef> = {
   Flint: {
     id: 'quickDraw', name: 'Quick Draw', cooldown: 12, seconds: 3,
     line: 'Reloads the weapon in your hand at once, and halves the wait after your next shot.',
+  },
+  Celeste: {
+    id: 'sanctuary', name: 'Sanctuary', cooldown: 15, seconds: 5,
+    line: 'A circle of light on the ground. She and teammates inside take a quarter less damage.',
   },
 };
 
@@ -177,3 +181,18 @@ export function vanished(now: number, ends: unknown): boolean {
 
 /** The wait after the next shot is this share of the usual. */
 export const QUICK_SHARE = 0.5;
+
+// ---- Sanctuary -------------------------------------------------------------------------------
+
+/** Folder in Workspace: the circles of light. Parts carry By (UserId) and Team, as mud does. */
+export const SANCTUARIES = 'Sanctuaries';
+/** How far across it shelters from its middle, and how high above the ground, so she can hover in her own. */
+export const SANCTUARY_RADIUS = 14;
+export const SANCTUARY_TALL = 12;
+/** The share of a hit that still gets through. */
+export const SANCTUARY_SHARE = 0.75;
+
+/** Is something `dx, dy, dz` from the middle of a circle inside it? */
+export function sheltered(dx: number, dy: number, dz: number): boolean {
+  return dx * dx + dz * dz <= SANCTUARY_RADIUS * SANCTUARY_RADIUS && dy > -4 && dy < SANCTUARY_TALL;
+}

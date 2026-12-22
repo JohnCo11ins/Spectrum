@@ -1,7 +1,8 @@
 import { ContextActionService, Players, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
-import { ANIMAL_IDS } from 'shared/animals';
+import { ANIMALS, ANIMAL_IDS } from 'shared/animals';
 import { AnimalRig, Move, yawOf } from 'shared/rig';
 import { JetFx } from './jetfx';
+import { WingFx } from './wingfx';
 import { EyeLids } from './eyes';
 import { HeldProp } from './held';
 import type { WeaponId } from 'shared/weapons';
@@ -112,7 +113,7 @@ interface Actor {
   rig: AnimalRig;
   animal: (typeof ANIMAL_IDS)[number];
   mesh: BasePart;
-  jet?: JetFx;
+  jet?: JetFx | WingFx;
   eyes?: EyeLids;
   held: HeldProp;
   base: CFrame;
@@ -186,7 +187,7 @@ function open(): void {
     weld.Parent = mesh;
     const rig = new AnimalRig(animal, mesh, new CFrame(), yawOf(root.CFrame.LookVector));
     const spine = mesh.FindFirstChild('Spine', true);
-    const jet = spine && spine.IsA('Bone') ? new JetFx(mesh, spine, animal, body) : undefined;
+    const jet = spine && spine.IsA('Bone') ? (ANIMALS[animal].wings ? new WingFx(mesh, spine, animal, body) : new JetFx(mesh, spine, animal, body)) : undefined;
     const head = mesh.FindFirstChild('Head', true);
     const eyes = head && head.IsA('Bone') ? new EyeLids(mesh, head, animal) : undefined;
     actors.push({ root, weld, rig, animal, mesh, jet, eyes, held: new HeldProp(body, rig), base: root.CFrame, lift: 0 });

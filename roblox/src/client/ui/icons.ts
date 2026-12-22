@@ -161,6 +161,7 @@ export const HERO_BACKDROP: Record<AnimalId, [Color3, Color3]> = {
   Cow: [Color3.fromRGB(140, 200, 250), Color3.fromRGB(48, 112, 200)],
   Violet: [Color3.fromRGB(200, 160, 250), Color3.fromRGB(110, 52, 190)],
   Flint: [Color3.fromRGB(214, 150, 112), Color3.fromRGB(120, 58, 38)],
+  Celeste: [Color3.fromRGB(255, 240, 190), Color3.fromRGB(70, 96, 176)],
 };
 
 /** Each weapon's card colour, from its muzzle flash or splat: light at the top, deep at the bottom. */
@@ -177,6 +178,8 @@ const WEAPON_BACKDROP: Record<WeaponId, Color3> = {
   BeeZapper: Color3.fromRGB(255, 220, 70),
   PatchCan: Color3.fromRGB(130, 200, 255),
   Haybaler: Color3.fromRGB(235, 200, 120),
+  StarStaff: Color3.fromRGB(255, 226, 140),
+  DawnLight: Color3.fromRGB(255, 200, 150),
 };
 
 /**

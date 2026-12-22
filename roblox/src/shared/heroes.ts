@@ -1,13 +1,13 @@
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from './animals';
-import { kitOf } from './kits';
+import { heals } from './kits';
 
 /**
  * Who each hero is, for hero select and the lobby (AAA audit phase 5): their job, what they are
  * good and bad at, their story, the prop and light on their stage, and how far you have come with
  * them. Plain facts and sums, so the words can be checked against shared/animals.ts in the tests.
  */
-export type JobId = 'flanker' | 'allRounder' | 'tank' | 'duelist';
-export const JOB_NAMES: Record<JobId, string> = { flanker: 'Flanker', allRounder: 'All-rounder', tank: 'Tank', duelist: 'Duelist' };
+export type JobId = 'flanker' | 'allRounder' | 'tank' | 'duelist' | 'healer';
+export const JOB_NAMES: Record<JobId, string> = { flanker: 'Flanker', allRounder: 'All-rounder', tank: 'Tank', duelist: 'Duelist', healer: 'Healer' };
 
 export type StageProp = 'straw' | 'mud' | 'churns' | 'flowers' | 'anvil';
 
@@ -82,6 +82,17 @@ export const HEROES: Record<AnimalId, HeroInfo> = {
     prop: 'anvil',
     light: [255, 150, 90],
   },
+  Celeste: {
+    job: 'healer',
+    good: ['Heals three teammates at once', 'Glides well and turns quickly in the air'],
+    weak: ['A light attack on her own', 'Has to keep hitting to keep healing'],
+    tip: 'Hit something, then heal someone. Each one charges the other.',
+    story: 'Celeste came down with the first light of a midsummer morning and decided that the farm would do. She speaks to the hens as if they were a royal court, and they have begun to behave like one. Nobody has ever seen her hurry.',
+    likes: 'The hour before sunrise',
+    rival: 'Violet',
+    prop: 'flowers',
+    light: [255, 226, 150],
+  },
 };
 
 export function jobOf(id: AnimalId): string {
@@ -131,9 +142,9 @@ export function heroExact(id: AnimalId, stat: number): string {
 /** One gentle hint for a side from what its members have picked, or nothing when it looks fine. */
 export function teamHint(team: readonly { hero: AnimalId }[]): string | undefined {
   if (team.size() < 2) return undefined;
-  // The healer is whoever carries the Patch Can in their kit (shared/kits.ts), once that hero is in the game.
-  const healer = ANIMAL_IDS.find((id) => kitOf(id).includes('PatchCan'));
-  if (healer !== undefined && !team.some((m) => m.hero === healer)) return `No healer yet: ${ANIMALS[healer].displayName} heals teammates`;
+  // A healer is whoever carries something that heals in their kit (shared/kits.ts).
+  const healer = ANIMAL_IDS.find((id) => heals(id));
+  if (healer !== undefined && !team.some((m) => heals(m.hero))) return `No healer yet: ${ANIMALS[healer].displayName} heals teammates`;
   if (!team.some((m) => HEROES[m.hero].job === 'tank')) return 'No tank yet: Big Moo can hold the front';
   const first = team[0].hero;
   if (team.size() >= 3 && team.every((m) => m.hero === first)) return `Everyone is ${ANIMALS[first].displayName}: a mix covers more`;

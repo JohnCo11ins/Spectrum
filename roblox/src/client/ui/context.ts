@@ -1,3 +1,4 @@
+import { isAnimalId } from '../animalid';
 import { inYard } from '../yardStatus';
 import { GuiService, Players, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
@@ -41,7 +42,7 @@ export function readContext(dt: number): HudContext {
     phase: yard ? 'live' : (state.GetAttribute('phase') as string | undefined) ?? 'waiting',
     timeLeft: (state.GetAttribute('timeLeft') as number | undefined) ?? 0,
     myTeam: (player.GetAttribute('Team') as number | undefined) ?? -1,
-    animal: a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : 'Chicken',
+    animal: isAnimalId(a) ? a : 'Chicken',
     character,
     hum,
     root,

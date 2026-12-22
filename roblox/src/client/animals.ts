@@ -1,5 +1,5 @@
 import { CollectionService, Players, RunService, Workspace } from '@rbxts/services';
-import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
+import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { TrailFx, watchKnockouts } from './cosmetics/fx';
 import { Wear } from './cosmetics/wear';
 import { remote } from 'shared/net';
@@ -10,6 +10,7 @@ import { pickerStatus } from './pickerStage';
 import { ViewModel } from './viewmodel';
 import { Gear, hayPuff } from './gear';
 import { JetFx } from './jetfx';
+import { WingFx } from './wingfx';
 import { MoveFx } from './movefx';
 import { EyeLids } from './eyes';
 import { emoteSound } from './emotesound';
@@ -113,7 +114,7 @@ class Tracked {
   private health: number;
   private weapon?: unknown;
   private readonly gear?: Gear;
-  private readonly jet?: JetFx;
+  private readonly jet?: JetFx | WingFx;
   private readonly moveFx: MoveFx;
   private readonly eyes?: EyeLids;
   private readonly wear: Wear;
@@ -160,7 +161,7 @@ class Tracked {
     this.glow = teamLook(character, mesh, local_, color);
     this.recolor();
     const spine = mesh.FindFirstChild('Spine', true);
-    if (spine && spine.IsA('Bone')) this.jet = new JetFx(mesh, spine, animal, character);
+    if (spine && spine.IsA('Bone')) this.jet = ANIMALS[animal].wings ? new WingFx(mesh, spine, animal, character) : new JetFx(mesh, spine, animal, character);
     const head = mesh.FindFirstChild('Head', true);
     if (head && head.IsA('Bone')) this.eyes = new EyeLids(mesh, head, animal);
     this.splats = new Splats(mesh, animal);

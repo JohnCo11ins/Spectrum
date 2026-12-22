@@ -1,5 +1,6 @@
 import { flashScale } from '../fxbudget';
 import type { AnimalId } from 'shared/animals';
+import { healOf } from 'shared/kits';
 import { WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { Players, Workspace } from '@rbxts/services';
 import { JET_COOL_SHARE } from 'shared/movement';
@@ -59,6 +60,8 @@ const PIPS: Record<WeaponId, [Color3, PipShape]> = {
   BeeZapper: [Color3.fromRGB(255, 210, 40), 'long'],
   PatchCan: [Color3.fromRGB(100, 180, 240), 'drop'],
   Haybaler: [Color3.fromRGB(226, 186, 92), 'bale'],
+  StarStaff: [Color3.fromRGB(255, 226, 120), 'round'],
+  DawnLight: [Color3.fromRGB(255, 210, 150), 'round'],
 };
 
 function pip(parent: Instance, shape: PipShape, color: Color3, order: number): Frame {
@@ -280,7 +283,7 @@ export class Vitals {
     this.hint = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, left, 0, 90), Size: UDim2.fromOffset(170, 30), Visible: false }, this.ammoRoot);
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6), SortOrder: Enum.SortOrder.LayoutOrder }, this.hint);
     keyCap(this.hint, { LayoutOrder: 1, Name: 'Key' }, keyLabel('reload'));
-    title(this.hint, { Text: 'RELOAD', LayoutOrder: 2, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 24), TextScaled: false, TextSize: TYPE.body, TextColor3: C.warn });
+    title(this.hint, { Name: 'Say', Text: 'RELOAD', LayoutOrder: 2, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 24), TextScaled: false, TextSize: TYPE.body, TextColor3: C.warn });
     this.slotRow = make('CanvasGroup', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, 4, 1, 4), Size: UDim2.fromOffset(CARD_W + 8, 42) }, this.ammoRoot);
     make('UIPadding', { PaddingRight: new UDim(0, 4) }, this.slotRow);
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6) }, this.slotRow);
@@ -491,32 +494,36 @@ export class Vitals {
     this.reloadBar.Visible = reloading;
     if (reloading) this.reloadBar.Size = new UDim2(math.clamp((os.clock() - reloadFrom) / math.max(0.1, w.reloadSeconds), 0, 1), 0, 0, 5);
     // Pips for small magazines, where you can count them; just the number for big ones (UI audit D15).
-    const big = w.magazine > 8;
-    const key = `${w.id}`;
+    // A charged staff shows its heals here instead: how many are ready, and how far along the next is.
+    const healId = w.charge ? healOf(slots) : undefined;
+    const pipDef = healId !== undefined ? WEAPONS[healId] : w;
+    const big = pipDef.magazine > 8;
+    const key = `${pipDef.id}`;
     if (this.pipsFor !== key) {
       this.pipsFor = key;
       this.pipRow.GetChildren().forEach((c) => c.IsA('Frame') && c.Destroy());
       this.pips = [];
-      const [color, shape] = PIPS[w.id];
-      const n = big ? 0 : w.magazine;
+      const [color, shape] = PIPS[pipDef.id];
+      const n = big ? 0 : pipDef.magazine;
       for (let i = 0; i < n; i++) this.pips.push(pip(this.pipRow, shape, color, n - i));
     }
-    const shown = left;
+    const shown = healId === undefined ? left : ((this.watching ? theirs?.ammo.get(healId) : weaponStatus.ammo.get(healId)) ?? 0);
     this.pips.forEach((p, i) => {
       const on = math.clamp(shown - i, 0, 1);
-      p.BackgroundTransparency = on > 0 ? 1 - on : 0.85;
+      // A heal still filling is plainly not ready yet: dim until it is whole.
+      p.BackgroundTransparency = healId !== undefined && on < 1 ? 0.85 - on * 0.45 : on > 0 ? 1 - on : 0.85;
       (p.FindFirstChildOfClass('UIStroke') as UIStroke).Transparency = on > 0 ? 0.2 : 0.7;
     });
     // A shot: the card kicks and flashes, the spent pip pops.
-    if (left < this.lastAmmo && this.lastAmmo >= 0) {
+    if (math.floor(left) < math.floor(this.lastAmmo) && this.lastAmmo >= 0) {
       this.cardScale.Scale = 1.06;
       this.fireFlash.BackgroundTransparency = 1 - 0.4 * flashScale();
-      if (this.pips[left] && !big) popIn(this.pips[math.min(left, this.pips.size() - 1)]);
+      if (healId === undefined && this.pips[left] && !big) popIn(this.pips[math.min(left, this.pips.size() - 1)]);
     }
     this.cardScale.Scale += (1 - this.cardScale.Scale) * math.min(1, ctx.dt * 14);
     this.fireFlash.BackgroundTransparency = math.min(1, this.fireFlash.BackgroundTransparency + ctx.dt * 4);
     this.lastAmmo = left;
-    this.count.Text = reloading ? '' : `${left}`;
+    this.count.Text = reloading ? '' : `${math.floor(left)}`;
     this.countOf.Text = reloading ? '' : `/${w.magazine}`;
     if (reloading) this.weaponName.Text = 'RELOADING…';
     this.count.Font = DISPLAY;
@@ -524,11 +531,14 @@ export class Vitals {
     const lowAmmo = !reloading && left <= (w.magazine === 1 ? 0 : math.max(1, math.floor(w.magazine / 4)));
     const beat = lowAmmo ? (math.sin(os.clock() * (left === 0 ? 10 : 6)) + 1) / 2 : 0;
     this.count.TextColor3 = lowAmmo ? (left === 0 ? C.bad : C.warn).Lerp(C.light, beat * 0.35) : C.light;
-    this.hint.Visible = lowAmmo && ctx.alive && !this.watching;
+    // Nothing to reload on a charged staff: its cue is to heal, while there is a heal to throw.
+    this.hint.Visible = lowAmmo && ctx.alive && !this.watching && (healId === undefined || shown >= 1);
     if (this.hint.Visible) {
       // The key can change (rebinding, or picking up a controller).
       const k = this.hint.FindFirstChild('Key')?.FindFirstChildWhichIsA('TextLabel');
-      if (k) k.Text = keyLabel('reload');
+      if (k) k.Text = keyLabel(healId !== undefined ? 'aim' : 'reload');
+      const say = this.hint.FindFirstChild('Say');
+      if (say && say.IsA('TextLabel')) say.Text = healId !== undefined ? 'HEAL' : 'RELOAD';
     }
   }
 

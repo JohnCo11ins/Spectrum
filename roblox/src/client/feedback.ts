@@ -1,7 +1,7 @@
 import { Players, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
 import { WEAPONS, spreadFor, type DamageType, type WeaponId } from 'shared/weapons';
-import { SWAP_SECONDS, fireReadyAt, weaponStatus } from './weapons';
+import { SWAP_SECONDS, fireReadyAt, healSlot, weaponStatus } from './weapons';
 import { aimZoom, scopeStatus } from './scopeState';
 import { moveStatus } from './controller';
 import { bodyHit } from './weaponfx';
@@ -364,11 +364,14 @@ export class CombatFeedback {
       });
     }
     // A quiet word at a fifth of the magazine, a solid red one at nothing, with the player's own key.
-    const low = reloading ? undefined : reloadCue(weaponStatus.ammo.get(weapon) ?? WEAPONS[weapon].magazine, WEAPONS[weapon].magazine);
+    // A charged staff is never reloaded: when it runs low the word is HEAL, while there is a heal to throw.
+    const healWith = WEAPONS[weapon].charge ? healSlot() : undefined;
+    const noCue = reloading || (WEAPONS[weapon].charge && (healWith === undefined || (weaponStatus.ammo.get(healWith) ?? 0) < 1));
+    const low = noCue ? undefined : reloadCue(weaponStatus.ammo.get(weapon) ?? WEAPONS[weapon].magazine, WEAPONS[weapon].magazine);
     this.cue.Visible = low !== undefined;
     if (low) {
-      const key = inputKind() === 'touch' ? '' : `  ${keyLabel('reload')}`;
-      this.cue.Text = `RELOAD${key}`;
+      const key = inputKind() === 'touch' ? '' : `  ${keyLabel(healWith !== undefined ? 'aim' : 'reload')}`;
+      this.cue.Text = `${healWith !== undefined ? 'HEAL' : 'RELOAD'}${key}`;
       const empty = low === 'empty';
       this.cue.BackgroundColor3 = empty ? KO_RED : SHADOW;
       this.cue.BackgroundTransparency = empty ? 0 : 1;

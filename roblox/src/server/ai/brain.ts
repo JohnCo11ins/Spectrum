@@ -9,6 +9,8 @@ import type { ModeDef } from 'shared/modes';
 import { extraAccel, GRAVITY, newJetHeat, spoolJet, updateJet } from 'shared/movement';
 import { fighterFromPart, type AIPlayer, type Fighter } from 'shared/roster';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
+import { hasShot } from 'shared/charge';
+import { healOf } from 'shared/kits';
 import { EMOTES } from 'shared/emotes';
 import { slotAttr } from 'shared/cosmetics';
 import type { Combat } from '../game/combat';
@@ -78,6 +80,8 @@ const BAND: Record<WeaponId, [number, number]> = {
   BeeZapper: [0, 28],
   PatchCan: [0, 30],
   Haybaler: [0, 45],
+  StarStaff: [8, 90],
+  DawnLight: [0, 42],
 };
 
 /**
@@ -201,6 +205,7 @@ const CHEERS: Record<string, string[]> = {
   Cow: ['em_moo', 'em_laugh', 'em_flex', 'em_taunt'],
   Violet: ['vi_scoff', 'vi_dismiss', 'vi_flip', 'vi_eyeroll', 'em_pound'],
   Flint: ['fl_salute', 'fl_dust', 'fl_leave', 'fl_yawn'],
+  Celeste: ['em_wave', 'em_spin', 'em_salute'],
 };
 
 /** How quickly an AI animal turns to face where it's going or aiming, on foot. */
@@ -488,6 +493,8 @@ export class Brain {
       this.lastSeen = best.at;
     } else if (this.target && (now - this.seenAt > 2.5 || !aliveOf(this.target))) this.target = undefined;
 
+    this.lookForHurt(now);
+
     // A teammate to water back to health (Patch Can) when there's no one to fight.
     const arsenal = this.world.combat.arsenal(this.ai);
     if (!this.target && arsenal?.loadout.includes('PatchCan') && this.world.mode().teams > 0) {
@@ -530,6 +537,62 @@ export class Brain {
     if (this.target && !this.healing && math.random() < sk.dodge && this.energy > this.def.jetEnergy * 0.5) this.jetHold = 0.35;
   }
 
+  /** A hurt teammate this healer means to help, and since when it has meant to: a heal thrown out in front (Dawn Light). */
+  private mend?: { f: Fighter; since: number };
+
+  /** With a heal of their own beside the weapon (Celeste), they look after the team while they fight: the most hurt one near. */
+  private lookForHurt(now: number): void {
+    const a = this.world.combat.arsenal(this.ai);
+    const heal = a ? healOf(a.loadout) : undefined;
+    const was = this.mend;
+    this.mend = undefined;
+    if (!a || !heal || !hasShot(a.mag.get(heal) ?? 0)) return;
+    const me = this.root.Position;
+    const reach = WEAPONS[heal].range! * 0.9;
+    // Nearly full bars are for topping people up; a last heal is kept for someone who needs it.
+    let worst = (a.mag.get(heal) ?? 0) >= 2 ? 0.8 : 0.55;
+    let best: Fighter | undefined;
+    for (const f of this.world.others()) {
+      if (f === this.ai || !aliveOf(f) || !this.world.combat.sameSide(this.ai, f)) continue;
+      const h = f.Character?.FindFirstChildOfClass('Humanoid');
+      const r = rootOf(f);
+      if (!h || !r || r.Position.sub(me).Magnitude > reach) continue;
+      const share = h.Health / math.max(1, h.MaxHealth);
+      if (share < worst && this.canSee(f, r.Position.add(new Vector3(0, 0.5, 0)))) {
+        best = f;
+        worst = share;
+      }
+    }
+    const h = this.hum.Health / math.max(1, this.hum.MaxHealth);
+    // Nobody else, and hurt themselves: it works on them too.
+    if (!best && h < 0.5) best = this.ai;
+    if (best) this.mend = { f: best, since: was?.f === best ? was.since : now };
+  }
+
+  /** Turn to whoever needs it and throw the light. True while busy with that rather than the enemy. */
+  private tend(dt: number, now: number): boolean {
+    const m = this.mend;
+    if (!m) return false;
+    const sk = this.skill();
+    // It takes them a moment to notice, as an enemy does.
+    if (now - m.since < sk.reaction / this.k()) return false;
+    const a = this.world.combat.arsenal(this.ai);
+    const heal = a ? healOf(a.loadout) : undefined;
+    const r = rootOf(m.f);
+    if (!a || !heal || !r || !aliveOf(m.f) || !this.world.combat.arsenal(this.ai, heal)?.ready) return false;
+    const origin = this.eye();
+    const to = m.f === this.ai ? this.aim : r.Position.sub(origin);
+    if (to.Magnitude < 0.1) return false;
+    const want = to.Unit;
+    this.aim = this.aim.Lerp(want, 1 - math.exp(-sk.track * 1.5 * this.k() * dt));
+    this.aim = this.aim.Magnitude > 0.01 ? this.aim.Unit : want;
+    if (math.acos(math.clamp(this.aim.Dot(want), -1, 1)) < math.rad(10)) {
+      this.world.combat.fire(this.ai, heal, origin, this.aim);
+      this.mend = undefined;
+    }
+    return true;
+  }
+
   /** The enemy carrying our golden egg, if any. */
   private thiefId(): number {
     for (const e of this.world.eggs())
@@ -549,6 +612,8 @@ export class Brain {
     let bestScore = -math.huge;
     for (const id of arsenal.loadout) {
       const def = WEAPONS[id];
+      // Not one to hold: it goes off beside the staff (see tend).
+      if (def.healCone !== undefined) continue;
       const [lo, hi] = BAND[id];
       let score = d < lo ? 10 - (lo - d) / 6 : d > hi ? 10 - (d - hi) / 12 : 10;
       const sweet = SWEET[id];
@@ -1001,6 +1066,10 @@ export class Brain {
       if (to && seen && hitLately && d > 14 && hp < 0.85) abilities.use(this.ai);
     } else if (id === 'vanish') {
       if (to && seen && d < 70 && (hitLately || hp < 0.6)) abilities.use(this.ai);
+    } else if (id === 'sanctuary') {
+      // With a fight on and someone feeling it: under herself, or a friend right by her.
+      const pressed = hitLately || (this.mend !== undefined && this.mend.f !== this.ai && (rootOf(this.mend.f)?.Position.sub(me).Magnitude ?? 99) < 12);
+      if (to && seen && d < 90 && pressed && me.Y - this.ground(me.X, me.Z) < 10) abilities.use(this.ai);
     } else if (to && seen && (this.world.combat.arsenal(this.ai)?.mag.get(this.weapon) ?? 9) <= 1) abilities.use(this.ai, undefined, this.weapon);
   }
 
@@ -1262,6 +1331,7 @@ export class Brain {
   // ---- aiming and shooting ---------------------------------------------------------------
 
   private shoot(dt: number, now: number): void {
+    if (this.tend(dt, now)) return;
     const sk = this.skill();
     const target = this.target;
     const r = rootOf(target);
@@ -1344,6 +1414,8 @@ export class Brain {
     }
     const arsenal = this.world.combat.arsenal(this.ai, this.weapon);
     if (!arsenal || !arsenal.ready || arsenal.reloading === this.weapon) return;
+    // A charged staff has nothing to reload: it fills by healing, or by waiting.
+    if (WEAPONS[this.weapon].charge && !hasShot(arsenal.mag.get(this.weapon) ?? 0)) return;
     if ((arsenal.mag.get(this.weapon) ?? 0) <= 0) {
       this.world.combat.reload(this.ai, this.weapon);
       return;

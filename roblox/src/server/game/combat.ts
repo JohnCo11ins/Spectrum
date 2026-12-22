@@ -6,6 +6,7 @@ import { tallyDamage, tallyKnockout, tallyShot } from 'shared/balance';
 import { knockedOut } from './events';
 import { BalanceLog } from './balance';
 import { KIT_BOOST_ATTR, boostShare, kitOf } from 'shared/kits';
+import { SELF_HEAL, afterBolt, afterHealing, afterSpill, creep, hasShot, inLight, mostHurt } from 'shared/charge';
 import { FightLog } from 'shared/fights';
 import { COMBAT_AT, recoverAmount } from 'shared/recovery';
 import { Players, Workspace } from '@rbxts/services';
@@ -31,6 +32,7 @@ import { NECK_ATTR, animalOf } from './characters';
 import { QUICK_SHARE, VANISH_UNTIL, vanished } from 'shared/abilities';
 import { Abilities } from './abilities';
 import { Doors } from './doors';
+import { shelterShare } from './sanctuary';
 import { LagComp, MAX_REWIND } from './lagcomp';
 import { allow, finiteVector } from './limits';
 import { funnelStep } from './funnel';
@@ -68,6 +70,8 @@ interface Arsenal {
   quickUntil?: number;
   /** The weapon last fired: the one in hand, near enough. */
   lastUsed?: WeaponId;
+  /** When each charged weapon was last used: left alone, it creeps back a little (shared/charge.ts). */
+  usedAt: Map<WeaponId, number>;
 }
 
 export interface CombatRules {
@@ -281,7 +285,7 @@ export class Combat {
     this.fights.forget(player.UserId);
     const real = asPlayer(player);
     if (real) this.watchers.delete(real);
-    this.arsenals.set(player, { loadout, mag, nextFire: new Map(), reloadingUntil: 0 });
+    this.arsenals.set(player, { loadout, mag, nextFire: new Map(), usedAt: new Map(), reloadingUntil: 0 });
     player.SetAttribute('Armed', loadout.join(','));
     // Royale crate upgrades last one life.
     player.SetAttribute(KIT_BOOST_ATTR, undefined);
@@ -328,6 +332,10 @@ export class Combat {
 
   // ---- what the abilities need (abilities.ts) ----
 
+  sameSide(a: Fighter, b: Fighter): boolean {
+    return a === b || this.rules.isAlly(a, b);
+  }
+
   mayHurt(a: Fighter, v: Fighter): boolean {
     return this.rules.canHurt(a, v);
   }
@@ -369,7 +377,7 @@ export class Combat {
     const a = this.arsenals.get(player);
     if (!a || a.reloading !== undefined) return;
     const def = WEAPONS[id];
-    if ((a.mag.get(id) ?? 0) >= def.magazine) return;
+    if (def.charge || (a.mag.get(id) ?? 0) >= def.magazine) return;
     a.reloading = id;
     a.reloadingUntil = os.clock() + def.reloadSeconds;
     this.ammo(player, id, a.mag.get(id) ?? 0, true);
@@ -497,6 +505,11 @@ export class Combat {
       if (left <= 0) return;
       this.stopReload(player, a);
     }
+    if (def.charge) {
+      // Never reloaded: with less than a whole shot there is nothing to do but earn one.
+      if (!hasShot(left)) return;
+      a.usedAt.set(id, now);
+    }
     if (left <= 0) {
       this.startReload(player, id);
       return;
@@ -506,8 +519,12 @@ export class Combat {
     a.nextFire.set(id, math.max(now - math.min(0.05, def.fireInterval * 0.25), ready) + def.fireInterval * (quick ? QUICK_SHARE : 1));
     // You can't hold up a door and shoot.
     this.doors.drop(player);
-    a.lastUsed = id;
+    if (def.healCone === undefined) a.lastUsed = id;
     const dir = redirect ?? direction.Unit;
+    if (def.healCone !== undefined) {
+      this.shed(player, a, def, from, dir);
+      return;
+    }
     const shots = math.min(def.burst ?? 1, left);
     this.spend(player, a, id, shots);
     // The player's screen threw its spread from this seed: the server throws the same (2.01).
@@ -536,8 +553,9 @@ export class Combat {
     a.mag.set(id, left);
     // The shooter's screen counts its own shots; a sprayer only needs the server's count now and
     // then, and every shot near the end (combat audit 10.04: 14 messages a second for the Thresher).
-    if (!WEAPONS[id].auto || left <= 5 || left % 4 === 0) this.ammo(player, id, left, false);
-    if (left <= 0) this.startReload(player, id);
+    const charged = WEAPONS[id].charge === true;
+    if (charged || !WEAPONS[id].auto || left <= 5 || left % 4 === 0) this.ammo(player, id, left, false);
+    if (left <= 0 && !charged) this.startReload(player, id);
   }
 
   private shoot(player: Fighter, def: WeaponDef, origin: Vector3, dir: Vector3, dice?: Random, spread = def.spread): void {
@@ -646,7 +664,10 @@ export class Combat {
   /** Hit feedback for a shot that struck a Rotter: the same marker and number as hitting an animal. */
   private rotterMark(attacker: Fighter, def: WeaponDef, at: Vector3, crit: boolean, kind: 'direct' | 'splash'): (ko: boolean, dealt: number) => void {
     return (ko, dealt) => {
-      if (dealt > 0) bump(attacker, 'Damage', dealt);
+      if (dealt > 0) {
+        bump(attacker, 'Damage', dealt);
+        this.earnLight(attacker, def);
+      }
       this.tellHit(attacker, attacker.UserId, 0, math.floor(dealt + 0.5), kind, ko, at, def.damageType, def.id, crit, 1);
     };
   }
@@ -705,18 +726,91 @@ export class Combat {
     return vanished(Workspace.GetServerTimeNow(), f.Character?.GetAttribute(VANISH_UNTIL));
   }
 
-  private healOne(healer: Fighter, ally: Fighter, amount: number, at: Vector3, weapon: WeaponId): void {
+  // ---- Celeste's two bars (shared/charge.ts) ----
+
+  /** A shot of `def` landed: if it is one that charges a heal, a bit more light. */
+  private earnLight(who: Fighter, def: WeaponDef): void {
+    if (!def.charge || def.heal !== undefined) return;
+    const a = this.arsenals.get(who);
+    const id = a?.loadout.find((w) => WEAPONS[w].healCone !== undefined);
+    if (a && id) this.setCharge(who, a, id, afterBolt(a.mag.get(id) ?? 0, WEAPONS[id]));
+  }
+
+  private setCharge(who: Fighter, a: Arsenal, id: WeaponId, left: number): void {
+    if (left === a.mag.get(id)) return;
+    a.mag.set(id, left);
+    this.ammo(who, id, left, false);
+  }
+
+  /**
+   * A heal thrown out in front: the most hurt teammates near enough the aim, with nothing solid in
+   * between. Nobody hurt there, and she mends herself by half as much; nobody hurt at all, and the
+   * light goes into her staff. With the staff full too, it is kept.
+   */
+  private shed(who: Fighter, a: Arsenal, def: WeaponDef, from: Vector3, dir: Vector3): void {
+    const id = def.id as WeaponId;
+    const staff = a.loadout.find((w) => WEAPONS[w].charge === true && w !== id);
+    const near: { f: Fighter; at: Vector3; share: number }[] = [];
+    for (const f of fighters()) {
+      if (!this.rules.isAlly(who, f)) continue;
+      const root = f.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      const hum = f.Character?.FindFirstChildOfClass('Humanoid');
+      if (!root || !hum || hum.Health <= 0) continue;
+      const to = root.Position.sub(from);
+      if (!inLight(def, to.X, to.Y, to.Z, dir.X, dir.Y, dir.Z) || this.blocked(who, from, root.Position)) continue;
+      near.push({ f, at: root.Position, share: hum.Health / math.max(1, hum.MaxHealth) });
+    }
+    const lit = mostHurt(near);
+    let given = 0;
+    for (const n of lit) given += this.healOne(who, n.f, def.heal!, n.at, id);
+    if (given <= 0) {
+      const root = who.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      if (root) given = this.healOne(who, who, SELF_HEAL, root.Position, id);
+    }
+    const had = staff ? a.mag.get(staff) ?? 0 : 0;
+    const bolts = !staff ? had : given > 0 ? afterHealing(had, given, WEAPONS[staff]) : afterSpill(had, WEAPONS[staff]);
+    if (bolts === undefined) {
+      // Their screen has already counted it spent: put it back.
+      this.ammo(who, id, a.mag.get(id) ?? 0, false);
+      return;
+    }
+    this.spend(who, a, id, 1);
+    if (staff) this.setCharge(who, a, staff, bolts);
+    // Where the light reaches, then everyone it found.
+    this.tracerRemote.FireAllClients(who.UserId, id, from, [from.add(dir.mul(def.range!)), ...lit.map((n) => n.at)]);
+  }
+
+  /** A charged weapon left alone creeps back a little, so nobody is stuck with two empty bars. In the practice yard, all the way. */
+  private creepBack(who: Fighter, a: Arsenal, now: number, dt: number): void {
+    for (const id of a.loadout) {
+      const def = WEAPONS[id];
+      if (!def.charge) continue;
+      const left = a.mag.get(id) ?? 0;
+      const idle = now - (a.usedAt.get(id) ?? 0);
+      const filled = who.GetAttribute(YARD_ATTR) !== undefined && idle > 1 ? math.min(def.magazine, left + (def.magazine / 3) * dt) : creep(left, def, idle, dt);
+      if (filled <= left) continue;
+      a.mag.set(id, filled);
+      // Told a few times a second at most: every whole shot, and when it stops.
+      if (math.floor(filled * (def.magazine > 8 ? 1 : 4)) > math.floor(left * (def.magazine > 8 ? 1 : 4))) this.ammo(who, id, filled, false);
+    }
+  }
+
+  /** Returns how much health it gave. */
+  private healOne(healer: Fighter, ally: Fighter, amount: number, at: Vector3, weapon: WeaponId): number {
     const hum = ally.Character?.FindFirstChildOfClass('Humanoid');
-    if (!hum || hum.Health <= 0 || hum.Health >= hum.MaxHealth) return;
+    if (!hum || hum.Health <= 0 || hum.Health >= hum.MaxHealth) return 0;
     const gain = math.min(amount, hum.MaxHealth - hum.Health);
     hum.Health += gain;
     bump(healer, 'Healed', gain);
-    const list = this.recentHeals.get(ally) ?? new Map<number, number>();
-    list.set(healer.UserId, os.clock());
-    this.recentHeals.set(ally, list);
+    if (healer !== ally) {
+      const list = this.recentHeals.get(ally) ?? new Map<number, number>();
+      list.set(healer.UserId, os.clock());
+      this.recentHeals.set(ally, list);
+    }
     const args = [healer.UserId, ally.UserId, math.floor(gain + 0.5), 'heal', false, at, 'energy', weapon] as const;
     this.tellHit(healer, ...args);
-    this.tellHit(ally, ...args);
+    if (healer !== ally) this.tellHit(ally, ...args);
+    return gain;
   }
 
   step(dt: number): void {
@@ -731,6 +825,7 @@ export class Combat {
       if (add > 0) hum.Health = math.min(hum.MaxHealth, hum.Health + add);
     }
     for (const [player, a] of this.arsenals) {
+      this.creepBack(player, a, now, dt);
       if (a.reloading !== undefined && now >= a.reloadingUntil) {
         const id = a.reloading;
         a.mag.set(id, WEAPONS[id].magazine);
@@ -952,6 +1047,7 @@ export class Combat {
     if (attacker !== victim) dmg *= boostShare(attacker.GetAttribute(KIT_BOOST_ATTR));
     const guard = victim.GetAttribute(EGG_GUARD_ATTR);
     if (typeIs(guard, 'number') && os.clock() < guard) dmg *= EGG_GUARD_SHARE;
+    if (attacker !== victim) dmg *= shelterShare(victim);
     // How they go down (shared/hits.ts), on the body before the health runs out so every screen has it in time.
     if (dmg >= hum.Health) victim.Character?.SetAttribute('KnockedHow', fallStyle(def));
     hum.Health = math.max(0, hum.Health - dmg);
@@ -964,6 +1060,7 @@ export class Combat {
       // For the match result screen (launch phase 4, item 147).
       if (dealt > 0) {
         bump(attacker, 'Damage', dealt);
+        this.earnLight(attacker, def);
         this.fights.note(attacker.UserId, victim.UserId, def.id, dealt);
         if (crit) bump(attacker, 'HeadHits', 1);
         // How far a shot that landed had come, for the awards (splash doesn't count).

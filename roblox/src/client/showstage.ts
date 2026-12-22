@@ -84,7 +84,7 @@ export function poseOf(p: Player): string {
   const id = p.GetAttribute('Cos_pose');
   if (typeIs(id, 'string') && id !== '') return id;
   const a = p.GetAttribute('Animal');
-  return a === 'Cow' ? 'po_flex' : a === 'Pig' ? 'po_hips' : a === 'Violet' ? 'po_vi_smug' : a === 'Flint' ? 'po_fl_back' : 'po_cheer';
+  return a === 'Cow' ? 'po_flex' : a === 'Pig' ? 'po_hips' : a === 'Violet' ? 'po_vi_smug' : a === 'Flint' ? 'po_fl_back' : a === 'Celeste' ? 'po_bow' : 'po_cheer';
 }
 
 export function heroOf(p: Player): AnimalId {

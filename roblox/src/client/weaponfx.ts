@@ -55,6 +55,8 @@ const FLASH: Partial<Record<WeaponId, Color3>> = {
   BeeZapper: Color3.fromRGB(255, 235, 80),
   PatchCan: Color3.fromRGB(150, 210, 255),
   Haybaler: Color3.fromRGB(255, 215, 120),
+  StarStaff: Color3.fromRGB(255, 232, 160),
+  DawnLight: Color3.fromRGB(255, 224, 170),
 };
 
 export interface Spec {

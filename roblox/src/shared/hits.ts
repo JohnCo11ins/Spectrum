@@ -28,6 +28,7 @@ const HEAD: Record<AnimalId, { wide: number; deep: number; ahead: number }> = {
   Cow: { wide: 1.4, deep: 1.5, ahead: 0.6 },
   Violet: { wide: 0.75, deep: 0.75, ahead: 0.05 },
   Flint: { wide: 0.75, deep: 0.75, ahead: 0.05 },
+  Celeste: { wide: 0.75, deep: 0.75, ahead: 0.05 },
 };
 
 /** The head: from the neck joint up to just over the top of the hit box. `neck` is in the box's space. */

@@ -7,7 +7,7 @@ import { setHeld } from '../binds';
 import { aimZoom } from '../aimarc';
 import { assistTarget } from '../camera';
 import { changeSettings, onSettings, playerSettings, touchEditor } from '../settings';
-import { hostile, setTrigger, weaponStatus } from '../weapons';
+import { healSlot, hostile, setTrigger, weaponStatus } from '../weapons';
 import { fighters } from 'shared/roster';
 import { moveStatus } from '../controller';
 import { abilityState } from '../abilities';
@@ -281,6 +281,9 @@ export function startTouch(): void {
   };
   const [, fuelFill] = under(buttons.get('jet')!, C.hay);
   const [reloadTrack, reloadFill] = under(buttons.get('reload')!, C.hay);
+  // Under HEAL (the AIM button, on a healer): how much light is ready.
+  const [healTrack, healFill] = under(buttons.get('aim')!, C.hay);
+  healTrack.Visible = false;
   let reloadFrom = 0;
   // The ability button: the hero's own picture, and a count while it comes back.
   const abilityBtn = buttons.get('ability')!;
@@ -313,9 +316,16 @@ export function startTouch(): void {
     reloadTrack.Visible = reloading;
     // Every weapon aims (AAA audit 12.8): SCOPE on the railgun, and lit while it's on.
     const aimBtn = buttons.get('aim')!;
+    const healId = healSlot();
+    const light = healId !== undefined ? weaponStatus.ammo.get(healId) ?? 0 : 0;
+    healTrack.Visible = healId !== undefined;
+    if (healId !== undefined) healFill.Size = UDim2.fromScale(math.clamp(light / WEAPONS[healId].magazine, 0, 1), 1);
+    const jetLabel = buttons.get('jet')!.FindFirstChildOfClass('TextLabel');
+    if (jetLabel) jetLabel.Text = moveStatus.wings ? 'FLY' : 'JET';
     const aimLabel = aimBtn.FindFirstChildOfClass('TextLabel');
-    if (aimLabel) aimLabel.Text = weaponStatus.current === 'PeaRailgun' ? 'SCOPE' : 'AIM';
-    aimBtn.BackgroundColor3 = scopeStatus.wanted || scopeStatus.lens > 0.5 || aimZoom.amount > 0.5 ? C.hayDark : C.wood;
+    if (aimLabel) aimLabel.Text = healId !== undefined ? 'HEAL' : weaponStatus.current === 'PeaRailgun' ? 'SCOPE' : 'AIM';
+    // Gold while there is a heal to throw.
+    aimBtn.BackgroundColor3 = light >= 1 || scopeStatus.wanted || scopeStatus.lens > 0.5 || aimZoom.amount > 0.5 ? C.hayDark : C.wood;
     const time = WEAPONS[weaponStatus.current].reloadSeconds;
     if (reloading) reloadFill.Size = UDim2.fromScale(math.clamp((os.clock() - reloadFrom) / time, 0, 1), 1);
   });

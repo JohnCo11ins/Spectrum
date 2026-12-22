@@ -1,6 +1,6 @@
 import { Players, RunService } from '@rbxts/services';
 import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
-import { CALLS, CALL_ORDER, HERO_LINES, bannerCall, leadCall, nearCall, streakCall, talks, type CallId, type HeroMoment } from 'shared/lines';
+import { CALLS, CALL_ORDER, HERO_LINES, TALKERS, bannerCall, leadCall, nearCall, streakCall, talks, type CallId, type HeroMoment } from 'shared/lines';
 import { MODES, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState, remote } from 'shared/net';
 import { playerById } from 'shared/roster';
@@ -217,7 +217,7 @@ export function startCaller(): void {
         for (const c of CALL_ORDER) if (wanting('host', CALLS[c].lines[0])) return ['host', CALLS[c].lines[0]];
         if (id && talks(id)) for (const [, said] of pairs(HERO_LINES[id])) for (const t of said) if (wanting(id, t)) return [id, t];
         for (const c of CALL_ORDER) for (const t of CALLS[c].lines) if (wanting('host', t)) return ['host', t];
-        for (const who of ['Violet', 'Flint'] as const)
+        for (const who of TALKERS)
           for (const m of ['hurt', 'down', 'knockout'] as const) for (const t of HERO_LINES[who][m]) if (wanting(who, t)) return [who, t];
         return undefined;
       });

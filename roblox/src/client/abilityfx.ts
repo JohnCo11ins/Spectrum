@@ -62,6 +62,16 @@ export const sparkPool = new Pool(
     ]),
   5,
 );
+/** Sanctuary opening: gold thrown up out of the ground in a ring. */
+export const dawnPool = new Pool(
+  (at) =>
+    kit(at, [
+      [flatRing(Color3.fromRGB(255, 226, 150), 28, 0.5), 1],
+      [{ texture: TEX.glint, color: Color3.fromRGB(255, 236, 170), size: grow(0.9, 0), transparency: fade(0, 1), lifetime: [0.7, 1.3], speed: [10, 24], spread: 60, drag: 2, light: 1 }, 22],
+      [{ ...billow(Color3.fromRGB(255, 246, 215), Color3.fromRGB(255, 214, 130), 6, [-30, 30], [0.5, 0.9], 0.5), speed: [6, 14] }, 6],
+    ]),
+  4,
+);
 export const splinterPool = new Pool(
   (at) =>
     kit(at, [

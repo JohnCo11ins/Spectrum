@@ -1,3 +1,4 @@
+import { isAnimalId } from '../animalid';
 import { Players, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { everyone } from 'shared/roster';
@@ -84,7 +85,7 @@ export class Sides {
         if (!out) up++;
         if (!faces || i >= MOST_FACES) return;
         const a = p.GetAttribute('Animal');
-        const animal: AnimalId = a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : 'Chicken';
+        const animal: AnimalId = isAnimalId(a) ? a : 'Chicken';
         const key = `${p.UserId}:${animal}:${s}:${tostring(color)}`;
         keep.add(key);
         let c = this.cells.get(key);

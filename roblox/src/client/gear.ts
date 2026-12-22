@@ -7,7 +7,7 @@ import type { AnimalId } from 'shared/animals';
  */
 
 /** Distance from the spine bone back to the jetpack, in studs. */
-const BACK: Record<AnimalId, number> = { Chicken: 2, Pig: 2.1, Cow: 2.2, Violet: 0.75, Flint: 1 };
+const BACK: Record<AnimalId, number> = { Chicken: 2, Pig: 2.1, Cow: 2.2, Violet: 0.75, Flint: 1, Celeste: 0.75 };
 /** A shorter pole and a smaller pennant: from behind, a big one covered a teammate's head (playtest #81). */
 const POLE = 2;
 

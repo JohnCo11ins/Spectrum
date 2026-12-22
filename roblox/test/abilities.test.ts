@@ -1,4 +1,3 @@
-import { kitOf } from '../src/shared/kits';
 import { describe, expect, it } from 'vitest';
 import {
   ABILITIES, DASH_SPEED, DOOR_SIZE, MUD_RUSH, RUSH_SPEED, abilityReady, crossesDoor, dashEnd, dashVelocity, othersSide, readiness, rushThrow, vanished,
@@ -109,16 +108,9 @@ describe('who each hero is (AAA audit phase 5)', () => {
 
   it('hints at what a team is missing, once', () => {
     expect(teamHint([{ hero: 'Cow' }])).toBeUndefined();
-    // The healer carries the Patch Can in their kit; until that hero is in the game there is no hint for one.
-    const healer = ANIMAL_IDS.find((id) => kitOf(id).includes('PatchCan'));
-    if (healer) {
-      expect(teamHint([{ hero: 'Cow' }, { hero: 'Pig' }])).toContain('healer');
-      expect(teamHint([{ hero: healer }, { hero: 'Pig' }])).toContain('tank');
-      expect(teamHint([{ hero: 'Cow' }, { hero: healer }])).toBeUndefined();
-    } else {
-      expect(teamHint([{ hero: 'Violet' }, { hero: 'Pig' }])).toContain('tank');
-      expect(teamHint([{ hero: 'Cow' }, { hero: 'Pig' }])).toBeUndefined();
-    }
+    expect(teamHint([{ hero: 'Cow' }, { hero: 'Pig' }])).toContain('Celeste');
+    expect(teamHint([{ hero: 'Celeste' }, { hero: 'Pig' }])).toContain('tank');
+    expect(teamHint([{ hero: 'Cow' }, { hero: 'Celeste' }])).toBeUndefined();
     expect(WEAPON_IDS as readonly string[]).toContain('PatchCan');
   });
 
@@ -139,7 +131,7 @@ describe('who each hero is (AAA audit phase 5)', () => {
   });
 
   it('puts each hero in the spotlight in turn, and pays for it', () => {
-    expect(new Set([0, 1, 2, 3, 4].map((d) => spotlight(20000 + d))).size).toBe(ANIMAL_IDS.length);
+    expect(new Set(ANIMAL_IDS.map((_, d) => spotlight(20000 + d))).size).toBe(ANIMAL_IDS.length);
     const r = { knockouts: 0, score: 0, won: false, seconds: 300 };
     expect(roundXp({ ...r, spotlight: true }).total - roundXp(r).total).toBe(SPOTLIGHT_XP);
   });

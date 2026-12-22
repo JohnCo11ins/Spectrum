@@ -1,3 +1,4 @@
+import { isAnimalId } from '../animalid';
 import { isOpen } from 'shared/firstmatches';
 import { sackIcon } from './season';
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
@@ -62,7 +63,7 @@ function numAttr(p: Player, key: string): number {
 
 function animalOf(p: Player): AnimalId {
   const a = p.GetAttribute('Animal');
-  return a === 'Pig' || a === 'Cow' || a === 'Violet' || a === 'Flint' ? a : 'Chicken';
+  return isAnimalId(a) ? a : 'Chicken';
 }
 
 function objective(): Objective {

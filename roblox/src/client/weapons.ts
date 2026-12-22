@@ -9,7 +9,7 @@ import { remote } from 'shared/net';
 import { sideColor } from './ui/style';
 import { DEFAULT_LOADOUT, MELEE, WEAPONS, isWeaponId, spreadFor, type WeaponDef, type WeaponId } from 'shared/weapons';
 import { aimZoom, scopeStatus } from './scopeState';
-import { blast, bounced, placeShot, releaseShot, shotHit, shotPart, shotPose, shotTick, tintShot, tracer, wakeShot } from './arsenalfx';
+import { blast, bounced, lightThread, lightWave, placeShot, releaseShot, shotHit, shotPart, shotPose, shotTick, tintShot, tracer, wakeShot } from './arsenalfx';
 import { hitFx, lockMarker } from './weaponhits';
 import { pickerStatus } from './pickerStage';
 import { emptyPuff, muzzleFlash, muzzlePoint, spinGlow, warnLanding } from './weaponfx';
@@ -20,12 +20,14 @@ import { playerSettings } from './settings';
 import { boardStatus } from './ui/menus';
 import { SHAKE } from 'shared/camerafeel';
 import { Loop, carry, play, sustain, type CueName } from './sound';
-import { playerById, playerFromCharacter } from 'shared/roster';
+import { everyone, playerById, playerFromCharacter } from 'shared/roster';
 import { QUICK_SHARE } from 'shared/abilities';
 import { hiddenFromMe, isVanished, openDoors } from './vanish';
 import { track } from './fxstats';
 import { lastRounds } from 'shared/arsenal';
 import { passesBy } from 'shared/mix';
+import { inLight } from 'shared/charge';
+import { healOf } from 'shared/kits';
 import { sideOfId } from './whose';
 import { stirFight } from './sound';
 import { reloadOver, reloadStarted } from './reloadsounds';
@@ -44,6 +46,8 @@ const FIRE: Record<WeaponId, CueName> = {
   BeeZapper: 'fireZap',
   PatchCan: 'firePatch',
   Haybaler: 'fireHay',
+  StarStaff: 'fireStar',
+  DawnLight: 'castLight',
 };
 const BURST: Partial<Record<WeaponId, CueName>> = {
   EggLauncher: 'splatEgg',
@@ -157,6 +161,8 @@ export interface WeaponStatus {
   /** What the player has asked of their weapons, counting up, for the coach's steps (12.15). */
   fires: number;
   reloads: number;
+  /** Presses of the heal button, for the coach. */
+  heals: number;
   swaps: number;
   /** In the practice yard (client/yard.ts): where each of our shots lands, and on what. */
   onLand?: (at: Vector3, def: WeaponDef, struck?: Instance) => void;
@@ -177,6 +183,7 @@ export const weaponStatus: WeaponStatus = {
   hurt: 0,
   fires: 0,
   reloads: 0,
+  heals: 0,
   swaps: 0,
 };
 
@@ -467,6 +474,18 @@ function burstLanded(at: Vector3, id: WeaponId, shooterId: unknown): void {
   if (best) finish(best);
 }
 
+/** A heal: the wave of light (our own was drawn as the button went down), and a thread to everyone it found. */
+function drawHeal(id: WeaponId, origin: Vector3, stops: Vector3[], shooter?: Player): void {
+  if (shotTap.quiet || stops.size() === 0) return;
+  const barrel = muzzlePoint(shooter, id) ?? origin;
+  if (shooter !== player) {
+    muzzleFlash(shooter, id);
+    fireSound(shooter, id, origin);
+    if (stops[0].sub(origin).Magnitude > 0.1) lightWave(barrel, stops[0].sub(origin).Unit);
+  }
+  for (let i = 1; i < stops.size(); i++) lightThread(barrel, stops[i]);
+}
+
 /** A hitscan shot: lines from the barrel to where each pellet stopped. */
 function drawTrace(id: WeaponId, origin: Vector3, stops: Vector3[], shooter?: Player): void {
   shotTap.note?.({ kind: 'trace', id, shooter: shooter?.UserId ?? 0, origin, stops });
@@ -614,6 +633,11 @@ function tryFire(fresh = false): boolean {
     reloadOver(id, false);
   }
   if (def.spinUp !== undefined && weaponStatus.spin < 1) return false;
+  if (def.charge && left < 1) {
+    // Nothing to reload: her healing fills it (shared/charge.ts).
+    if (fresh) play('dryFire', { tune: handPitch(def) });
+    return true;
+  }
   if (left <= 0) {
     // Each weapon clicks at its own pitch: heavy guns low, pistols high (combat audit 7.14).
     if (fresh || def.auto) play('dryFire', { tune: handPitch(def) });
@@ -632,14 +656,14 @@ function tryFire(fresh = false): boolean {
   weaponStatus.ammo.set(id, left - shots);
   // A beep as the magazine runs low (UX audit M7), and a reload by itself once it's empty (M6).
   const low = math.max(1, math.floor(def.magazine / 4));
-  if (left > low && left - shots <= low && left - shots > 0) play('lowAmmo');
+  if (!def.charge && left > low && left - shots <= low && left - shots > 0) play('lowAmmo');
   // Then a click over each of the last shots, rising to the last one (AAA audit 6.11).
-  const near = lastRounds(left - shots, def.magazine);
+  const near = def.charge ? undefined : lastRounds(left - shots, def.magazine);
   if (near !== undefined) play('lastRound', { pitch: 1 + near * 0.7 });
   stopInspect();
   // Run dry: a puff of smoke out of the barrel after the last shot (plan 4.06).
-  if (left - shots <= 0) task.delay((shots - 1) * (def.burstGap ?? 0.1) + 0.06, () => emptyPuff(player, id));
-  if (left - shots <= 0)
+  if (!def.charge && left - shots <= 0) task.delay((shots - 1) * (def.burstGap ?? 0.1) + 0.06, () => emptyPuff(player, id));
+  if (!def.charge && left - shots <= 0)
     task.delay(def.fireInterval + 0.05, () => {
       if (weaponStatus.current === id && (weaponStatus.ammo.get(id) ?? 0) <= 0 && !weaponStatus.reloading.get(id)) reloadRemote.FireServer(id);
     });
@@ -677,6 +701,58 @@ function tryFire(fresh = false): boolean {
   return true;
 }
 
+/** When the heal beside the main weapon may be thrown again. */
+let nextHeal = 0;
+
+/** Has a hero of ours a heal on a button of its own (Celeste)? */
+export function healSlot(): WeaponId | undefined {
+  return healOf(weaponStatus.slots);
+}
+
+/** Is there any use in healing now: a hurt teammate in front, ourselves hurt, or room in the staff? */
+function worthHealing(def: WeaponDef, origin: Vector3, dir: Vector3): boolean {
+  const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+  if (hum && hum.Health < hum.MaxHealth) return true;
+  for (const id of weaponStatus.slots) if (id !== def.id && (weaponStatus.ammo.get(id) ?? 0) < WEAPONS[id].magazine) return true;
+  for (const p of everyone()) {
+    if (p === player || hostile(p.UserId)) continue;
+    const h = p.Character?.FindFirstChildOfClass('Humanoid');
+    const r = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+    if (!h || !r || h.Health <= 0 || h.Health >= h.MaxHealth) continue;
+    const to = r.Position.sub(origin);
+    if (inLight(def, to.X, to.Y, to.Z, dir.X, dir.Y, dir.Z)) return true;
+  }
+  return false;
+}
+
+/**
+ * Throw the heal the way we are looking, without putting the main weapon away. `fresh`: an actual
+ * press, not the button still being held. The server decides who it reaches.
+ */
+export function heal(fresh: boolean): void {
+  const id = healSlot();
+  const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+  const now = os.clock();
+  if (fresh) weaponStatus.heals++;
+  if (id === undefined || !hum || hum.Health <= 0 || now < nextHeal || pickerStatus.open || cursorStatus.free) return;
+  const def = WEAPONS[id];
+  const left = weaponStatus.ammo.get(id) ?? 0;
+  const aim = aimRay();
+  if (!aim) return;
+  if (left < 1 || !worthHealing(def, aim.origin, aim.dir)) {
+    if (fresh) play('cant');
+    return;
+  }
+  stopInspect();
+  nextHeal = now + def.fireInterval;
+  weaponStatus.ammo.set(id, left - 1);
+  fireRemote.FireServer(id, aim.origin, aim.dir, 0, 0);
+  muzzleFlash(player, id);
+  fireSound(player, id);
+  lightWave(muzzlePoint(player, id) ?? aim.origin, aim.dir);
+  weaponStatus.onKick?.(id);
+}
+
 /** A weapon just swapped to can't fire for this long. */
 export const SWAP_SECONDS = 0.25;
 
@@ -685,6 +761,11 @@ let previous: WeaponId | undefined;
 
 function selectWeapon(id: WeaponId): void {
   if (!weaponStatus.slots.includes(id)) return;
+  // A heal with a button of its own is thrown, not taken in hand.
+  if (WEAPONS[id].healCone !== undefined) {
+    heal(true);
+    return;
+  }
   if (id !== weaponStatus.current) {
     // The barrels keep turning and wind down by themselves (combat audit 4.14).
     stopInspect();
@@ -698,7 +779,8 @@ function selectWeapon(id: WeaponId): void {
 }
 
 function cycle(step: number): void {
-  const slots = weaponStatus.slots;
+  const slots = weaponStatus.slots.filter((id) => WEAPONS[id].healCone === undefined);
+  if (slots.size() < 2) return;
   const i = slots.indexOf(weaponStatus.current);
   selectWeapon(slots[(i + step + slots.size()) % slots.size()]);
 }
@@ -711,7 +793,7 @@ function readArmed(): void {
   for (const part of raw.split(',')) if (isWeaponId(part)) slots.push(part);
   if (slots.size() === 0) return;
   weaponStatus.slots = slots;
-  if (!slots.includes(weaponStatus.current)) {
+  if (!slots.includes(weaponStatus.current) || WEAPONS[weaponStatus.current].healCone !== undefined) {
     weaponStatus.current = slots[0];
     weaponStatus.spin = 0;
   }
@@ -814,10 +896,15 @@ export function startWeapons(): void {
     },
   );
   remote('Tracer').OnClientEvent.Connect((shooter: unknown, id: unknown, origin: unknown, stops: unknown) => {
-    if (shooter === player.UserId || !isWeaponId(id) || !typeIs(origin, 'Vector3') || !typeIs(stops, 'table')) return;
+    if (!isWeaponId(id) || !typeIs(origin, 'Vector3') || !typeIs(stops, 'table')) return;
     const ends: Vector3[] = [];
     for (const s of stops as unknown[]) if (typeIs(s, 'Vector3')) ends.push(s);
     const who = typeIs(shooter, 'number') ? playerById(shooter) : undefined;
+    if (WEAPONS[id].healCone !== undefined) {
+      drawHeal(id, origin, ends, who);
+      return;
+    }
+    if (shooter === player.UserId) return;
     drawTrace(id, origin, ends, who);
     if (ends.size() > 0 && !shotTap.quiet) impactAt(ends[0], undefined, 0.7);
   });
@@ -886,6 +973,7 @@ export function startWeapons(): void {
   onAction('ability', stopInspect);
   onAction('reload', () => {
     const id = weaponStatus.current;
+    if (WEAPONS[id].charge) return;
     if ((weaponStatus.ammo.get(id) ?? 0) < WEAPONS[id].magazine) weaponStatus.reloads++;
     reloadRemote.FireServer(id);
   });

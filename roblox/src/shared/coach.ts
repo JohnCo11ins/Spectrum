@@ -35,8 +35,9 @@ export function touchSteps(all: readonly StepId[], where: (b: TouchButton) => To
 export const STEP_WORDS = 6;
 
 /** What a step says. `full`: the magazine is full, so there is nothing to reload yet. */
-export function stepText(id: StepId, i: CoachInput, yard: boolean, full = false, drawer = false): string {
+export function stepText(id: StepId, i: CoachInput, yard: boolean, full = false, drawer = false, healer = false): string {
   const t = i === 'touch';
+  if (healer && id === 'aim') return t ? (drawer ? 'Tap MORE, then HEAL' : 'Tap HEAL to heal friends') : 'Press to heal friends';
   if (t && drawer && id === 'switch') return 'Tap MORE, then SWAP';
   if (t && drawer && id === 'ability') return 'Tap MORE, then ABILITY';
   if (t && drawer && id === 'aim') return 'Tap MORE, then AIM';
@@ -64,6 +65,8 @@ export interface Doings {
   reloads: number;
   swaps: number;
   casts: number;
+  /** Heals thrown, for a hero with a heal on the aim button; undefined for everyone else. */
+  heals?: number;
 }
 
 const MOVE_FOR = 0.8;
@@ -85,6 +88,11 @@ export class StepWatch {
     this.was = was;
     const id = this.id;
     if (id === 'fire') return now.fires > was.fires;
+    if (now.heals !== undefined) {
+      if (id === 'aim') return now.heals > (was.heals ?? now.heals);
+      // Nothing to reload and nothing to swap to.
+      if (id === 'reload' || id === 'switch') return true;
+    }
     if (id === 'reload') return now.reloads > was.reloads;
     if (id === 'switch') return now.swaps > was.swaps;
     if (id === 'ability') return now.casts > was.casts;
