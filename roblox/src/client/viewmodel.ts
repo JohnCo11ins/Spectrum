@@ -416,7 +416,10 @@ export class ViewModel {
       mesh.Size = size;
       mesh.Transparency = 0;
       this.hands = true;
-      this.wear(mesh);
+      // Hands with maps of their own keep them; the others are laid out like the body and follow its paint.
+      const own = whole.FindFirstChildOfClass('SurfaceAppearance');
+      if (own) own.Clone().Parent = mesh;
+      else this.wear(mesh);
       // The weapon again, at its size for real hands.
       this.anchor = undefined;
       this.held.set(undefined);

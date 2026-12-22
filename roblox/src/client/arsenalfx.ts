@@ -406,9 +406,10 @@ function buildShot(def: WeaponDef, shooter?: Player): BasePart {
     }
     halo.Parent = p;
     const light = new Instance('PointLight');
-    light.Color = gold;
-    light.Range = 11;
-    light.Brightness = 2;
+    // Small and pale: the glow is the halo's; a wide gold light turned the whole ground orange.
+    light.Color = Color3.fromRGB(255, 226, 160);
+    light.Range = 5;
+    light.Brightness = 0.8;
     light.Shadows = false;
     light.Parent = p;
   }

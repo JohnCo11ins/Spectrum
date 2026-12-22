@@ -178,7 +178,8 @@ const WEAPON_BACKDROP: Record<WeaponId, Color3> = {
   BeeZapper: Color3.fromRGB(255, 220, 70),
   PatchCan: Color3.fromRGB(130, 200, 255),
   Haybaler: Color3.fromRGB(235, 200, 120),
-  StarCrossbow: Color3.fromRGB(255, 226, 140),
+  // Her blue: the bow is white and gold, and vanished on a pale gold card.
+  StarCrossbow: Color3.fromRGB(44, 84, 196),
   DawnFlare: Color3.fromRGB(255, 200, 150),
 };
 
@@ -364,7 +365,7 @@ function whenWeapons(f: Frame, fill: () => void): void {
  * Point a viewport's camera at a weapon side-on, the barrel to the right, turned `turn` degrees
  * toward you and tilted `roll` degrees, fitting every corner of it into a view `aspect` wide.
  */
-function fitSideOn(vp: ViewportFrame, m: Model, aspect: number, turn: number, roll: number, above = 6): void {
+function fitSideOn(vp: ViewportFrame, m: Model, aspect: number, turn: number, roll: number, above = 6, ends?: Vector3[]): void {
   const [cf, size] = m.GetBoundingBox();
   const cam = make('Camera', { FieldOfView: 20 }, vp);
   vp.CurrentCamera = cam;
@@ -387,10 +388,24 @@ function fitSideOn(vp: ViewportFrame, m: Model, aspect: number, turn: number, ro
           const toward = o.Dot(dir);
           dist = math.max(dist, math.abs(o.Dot(look.RightVector)) / tanH + toward, math.abs(o.Dot(look.UpVector)) / tanV + toward);
         }
+  let aim = cf.Position;
+  if (ends) {
+    // A shape its box says little about (a bow is a T): fit the ends it really has, and centre those.
+    const [r, u] = [look.RightVector, look.UpVector];
+    const at = ends.map((e) => cf.PointToWorldSpace(e.mul(size)).sub(cf.Position));
+    const span = (axis: Vector3) => [math.min(...at.map((o) => o.Dot(axis))), math.max(...at.map((o) => o.Dot(axis)))];
+    const [x0, x1] = span(r);
+    const [y0, y1] = span(u);
+    aim = aim.add(r.mul((x0 + x1) / 2)).add(u.mul((y0 + y1) / 2));
+    dist = math.max((x1 - x0) / 2 / tanH, (y1 - y0) / 2 / tanV) + math.max(...at.map((o) => o.Dot(dir))) * 0.5;
+  }
   dist *= 1.03;
-  cam.CFrame = CFrame.lookAt(cf.Position.add(dir.mul(dist)), cf.Position).mul(CFrame.Angles(0, 0, math.rad(roll)));
+  cam.CFrame = CFrame.lookAt(aim.add(dir.mul(dist)), aim).mul(CFrame.Angles(0, 0, math.rad(roll)));
   lightFromCamera(vp, cam);
 }
+
+/** Where a bow ends, in its box: the butt of the stock, the nose, and the two swept-back tips. */
+const BOW_ENDS = [new Vector3(0, -0.5, -0.5), new Vector3(0, 0.4, -0.45), new Vector3(0, 0, 0.5), new Vector3(-0.5, 0, 0.25), new Vector3(0.5, 0, 0.25)];
 
 /**
  * A weapon on a wide card in its own colour (icon overhaul, phase 3): the gun big and side-on,
@@ -421,8 +436,8 @@ export function weaponCard(id: WeaponId, width: number, height: number, parent?:
     m.Parent = vp;
     redrawWhenLoaded(m);
     const aspect = vp.AbsoluteSize.X > 0 ? vp.AbsoluteSize.X / math.max(1, vp.AbsoluteSize.Y) : (popOut ? (width - 12) / (height - 26) : nameBand ? (width - 10) / (height - 18) : (width - 6) / (height - 4));
-    // A crossbow side-on is only its stock, a rifle to look at: seen from above, the bow shows.
-    if (WEAPON_ART[id] === 'StarBow') fitSideOn(vp, m, aspect, 30, 0, 42);
+    // A crossbow side-on is only its stock, a rifle to look at: seen from a little above, the bow shows and still fills a wide card.
+    if (WEAPON_ART[id] === 'StarBow') fitSideOn(vp, m, aspect, 12, -4, 36, BOW_ENDS);
     else fitSideOn(vp, m, aspect, 24, popOut ? -6 : -9);
   });
   if (parent) f.Parent = parent;

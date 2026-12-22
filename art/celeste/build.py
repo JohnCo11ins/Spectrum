@@ -1,7 +1,7 @@
 """
 Celeste, step 2: slim enough for Roblox, jetpack and quiver on, one set of maps, GLB.
 
-  blender -b work/celeste_t.blend --python-exit-code 1 --python build.py      (after prep.py and gear.py)
+  blender -b work/celeste_touched.blend --python-exit-code 1 --python build.py      (after prep.py, touchup.py and gear.py)
 
 - under Roblox's 20,000 triangles a mesh; her face, hands and hair keep the most, and the slim mesh
   is shaded with the full one's normals. Her own texture layout is hundreds of scraps, whose edges would
@@ -15,7 +15,7 @@ import bpy, math, os
 import numpy as np
 from mathutils import Vector, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__)); W = f'{HERE}/work'; K = 1.9 / 1.7
-BODY, PACK, QUIV = 15400, 3200, 1100; SQ = .75; N = 2048
+BODY, PACK, QUIV = 16400, 2500, 900; SQ = .75; N = 2048
 arm, body = bpy.data.objects['Armature'], bpy.data.objects['Celeste']; me = body.data; mat = me.materials[0]; nodes, links = mat.node_tree.nodes, mat.node_tree.links; sc = bpy.context.scene
 def activate(o, *others):
     bpy.ops.object.select_all(action='DESELECT')
@@ -45,11 +45,13 @@ hz = bone('Head').z
 def keep(v):
     x, y, z = v.co
     if z > hz - .04 and y < .02 and abs(x) < .1: return .04
-    if abs(x) > .60: return .35
+    if abs(x) > .60: return .6  # first person has hands of its own (arms.py)
+    if any(gn[g.group].startswith('Coat') and g.weight > .05 for g in v.groups): return .2 if .55 * K < z < .85 * K and y > .08 * K and abs(x) < .10 * K else .35  # her skirt: thin cloth, white over blue
     if z > 1.27 * K and .10 * K < abs(x) < .21 * K and any(abs(sum(g.weight for g in v.groups if gn[g.group] == q) - .55) < .01 for q in ('LeftArm', 'RightArm')): return .12  # shoulder stars
     if .55 * K < z < .85 * K and y > .08 * K and abs(x) < .10 * K: return .2  # the star on her skirt
     if x > .1 * K and .84 * K < z < 1.06 * K: return .5  # bag and pouch
     if abs(x) < .1 * K and y < -.05 * K and 1.1 * K < z < 1.4 * K: return .5  # her front
+    if z < .52 * K: return .6  # boots
     return .55 if z > hz else 1
 high = body.copy(); high.data = me.copy(); high.name = 'high'; sc.collection.objects.link(high); high.modifiers.clear(); high.parent = None
 import bmesh
@@ -75,19 +77,20 @@ print('BUILD body', n0, '->', len(me.polygons))
 while me.uv_layers: me.uv_layers.remove(me.uv_layers[0])
 name = me.uv_layers.new(name='UVMap').name
 bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=0); bpy.ops.object.mode_set(mode='OBJECT')
+import sys; sys.path.insert(0, HERE); from transfer import transfer, unfold; unfold(me)
 face = [p for p in me.polygons if p.center.z > hz + .01 and p.center.z < hz + .17 and abs(p.center.x) < .085 and p.center.y < -.055 and p.normal.y < -.25]
 face = [p.index for p in face]; FZ = {i for i in face if me.polygons[i].center.z < 1.712}; uvd = me.uv_layers[0].data
 for p in (me.polygons[i] for i in face):
-    for l in p.loop_indices: c = me.vertices[me.loops[l].vertex_index].co; uvd[l].uv = (5 + c.x, 5 + c.z)
+    for l in p.loop_indices: c = me.vertices[me.loops[l].vertex_index].co; uvd[l].uv = (c.x - 5, c.z - 5)
 bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.object.mode_set(mode='OBJECT'); uvd = me.uv_layers[0].data
 ls = [l for i in face for l in me.polygons[i].loop_indices]; mid = sum((uvd[l].uv for l in ls), Vector((0, 0))) / len(ls)
 for l in ls: uvd[l].uv = mid + (uvd[l].uv - mid) * 2
 bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.pack_islands(rotate=True, margin_method='ADD', margin=.0015); bpy.ops.object.mode_set(mode='OBJECT')
-import sys; sys.path.insert(0, HERE); from transfer import transfer
 src = {}
 for n in nodes:
     if n.type == 'TEX_IMAGE': to = n.outputs[0].links[0].to_node.type; src['color' if to == 'BSDF_PRINCIPLED' else 'normal' if to == 'NORMAL_MAP' else 'mr'] = np.array(n.image.pixels[:], np.float32).reshape(n.image.size[1], n.image.size[0], 4)
-baked = transfer(high.data, me, src, N, int(N * SQ), lambda c: c[:, 2] > hz); bpy.data.objects.remove(high)
+baked = transfer(high.data, me, src, N, int(N * SQ), lambda c: c[:, 2] > hz, proud=lambda p, n: (p[:, 1] > .08 * K) & (n[:, 1] > .5) & (abs(p[:, 0]) < .115 * K) & (p[:, 2] > .52 * K) & (p[:, 2] < .88 * K));  # the star on her skirt
+bpy.data.objects.remove(high)
 # Her skin is smooth: the full mesh's creases between brow and nose only smudge the slim one.
 uvd = me.uv_layers[0].data; fs = FZ; h = int(N * SQ); yy, xx = np.mgrid[0:h, 0:N]
 for i in fs:
