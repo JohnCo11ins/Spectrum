@@ -447,6 +447,11 @@ const TUMBLE_SECONDS: Partial<Record<string, number>> = { Chicken: 1, Pig: 0.75,
 const HERO_LAND = 1.25;
 /** Celeste kneeling to call up her circle, down and up again. */
 const CAST_SECONDS = 1.15;
+/** Celeste leaving the ground on her jetpack: a deep gather, a long stretch up and one turn on the way. */
+const RISE_SECONDS = 1.15;
+/** She only turns like that now and then, and not when she is flying off somewhere fast. */
+const TWIRL_EVERY = 3;
+const TWIRL_SPEED = 26;
 /** Violet shaking off a hard hit, annoyed, after the flinch. */
 const SHAKE_OFF = 0.7;
 /** Flint looking back at whoever hit him, after the flinch. */
@@ -553,6 +558,10 @@ const VIOLET_HAND: Record<string, { from: BoneName; at: [number, number, number]
   heart: { from: 'Spine', at: [0.015, 0.015, 0.115], elbow: [1, -0.6, 0.1], hand: rx(0.25) },
   offer: { from: 'Spine', at: [0.19, -0.09, 0.17], elbow: [0.8, -1, -0.1], hand: rz(-0.5) },
   thigh: { from: 'Hips', at: [0.12, -0.06, 0.06], elbow: [1, 0.1, -0.5], hand: rx(0.2) },
+  // Flying: straight up over her head, and held out on the air.
+  aloft: { from: 'Head', at: [0.05, 0.2, 0.03], elbow: [1, 0.3, 0.3], hand: rx(0.1) },
+  air: { from: 'Spine', at: [0.24, -0.09, 0.0], elbow: [0.5, 0.2, -1], hand: rz(-0.5) },
+  trail: { from: 'Hips', at: [0.13, 0.02, -0.12], elbow: [1, 0.3, -0.4], hand: rx(-0.2) },
   ground: { from: 'Hips', at: [-0.02, -0.35, 0.17], elbow: [0.6, 0.2, 0.6], hand: rx(-1.1) },
 };
 
@@ -928,6 +937,14 @@ export class AnimalRig {
   private castDown = 0;
   /** How far down on her knee she is for it. */
   private castW = 0;
+  private riseT = 0;
+  private lastRise = -99;
+  private twirls = false;
+  /** How far round she is in the turn, unwinding to straight ahead if a shot cuts it short. */
+  private twirl = 0;
+  private gather = 0;
+  private stretch = 0;
+  private groundedAt = -99;
   private heroW = 0;
   /** Flint settled low behind his weapon while he's shooting, 0..1. */
   private settle = 0;
@@ -1168,6 +1185,8 @@ export class AnimalRig {
     // falling: running over bumps and down steps used to flick the legs into the air pose.
     this.airT = input.grounded ? 0 : this.airT + dt;
     if (move === Move.Walk && !input.grounded && (this.airT > 0.12 || math.abs(v.Y) > 10)) move = Move.Air;
+
+    if (this.animal === 'Celeste' && !this.viewmodel) this.takeOff(dt, move, input, speed);
 
     // Body-level state blends.
     this.wJet = approach(this.wJet, move === Move.Jet ? 1 : 0, 9, dt);
@@ -1557,8 +1576,8 @@ export class AnimalRig {
       tipPitch !== 0 || tipRoll !== 0
         ? new CFrame(0, -feet, 0).mul(rx(tipPitch)).mul(rz(tipRoll)).mul(new CFrame(0, feet, 0))
         : I;
-    this.body = new CFrame(pos)
-      .mul(ry(angleDiff(this.yaw, rootYaw) + deathYaw))
+    this.body = new CFrame(pos.sub(new Vector3(0, this.gather * this.legLength * 0.34, 0)))
+      .mul(ry(angleDiff(this.yaw, rootYaw) + deathYaw + this.twirl))
       .mul(rx(this.slopePitch))
       .mul(rz(this.slopeRoll))
       .mul(rx(this.pitch + hp * 0.04 + deathPitch + tumble + this.brace * 0.25))
@@ -1952,8 +1971,10 @@ export class AnimalRig {
     // The rifle goes up on her shoulder while an attitude idle plays, or for her taunt.
     const own = !this.viewmodel;
     const taunt = own && this.cheerT > 0;
-    const relaxWant = taunt ? 1 : this.idle && RELAXED[this.idle] ? this.wIdle : 0;
-    this.relax = approach(this.relax, this.sinceFire < 2 && !taunt ? 0 : relaxWant, taunt ? 7 : !own ? 4 : this.sinceFire < 0.3 ? 16 : 4.5, dt);
+    // In the air Celeste lowers the crossbow until she needs it.
+    const aloft = own && this.animal === 'Celeste' && move === Move.Jet && this.reloadT <= 0;
+    const relaxWant = taunt || aloft ? 1 : this.idle && RELAXED[this.idle] ? this.wIdle : 0;
+    this.relax = approach(this.relax, this.sinceFire < 2 && !taunt ? 0 : relaxWant, taunt ? 7 : aloft && this.sinceFire >= 2 ? 9 : !own ? 4 : this.sinceFire < 0.3 ? 16 : 4.5, dt);
     const posing = !this.stowed && (this.emoteId === undefined || PEOPLE_ONLY[this.emoteId] === undefined) && ((this.emoteId !== undefined && EMOTE_FACE[this.emoteId] !== undefined) || (this.poseId !== undefined && EMOTE_FACE[this.poseId] !== undefined) || (this.emoteId === undefined && this.poseId === undefined && this.wMove > 0.05 && this.sling > 0.5));
     this.sling = input.dead ? approach(this.sling, 0, 10, dt) : approach(this.sling, math.max(this.relax, posing ? 1 : 0), this.sinceFire < 0.3 ? 16 : 6, dt);
     // Low ready on the run, unless she's just been shooting.
@@ -1992,7 +2013,8 @@ export class AnimalRig {
 
     // Jetpack: hovering, a hero's float (one knee drawn up, the other leg hanging, toes
     // pointed); flying fast, legs together and trailing, one knee bent, chest lifted to aim.
-    if (this.wJet > 0.01) {
+    if (this.wJet > 0.01 && this.animal === 'Celeste') this.glide(this.wJet, speed, add);
+    else if (this.wJet > 0.01) {
       const w = this.wJet;
       const trail = math.clamp(speed / 55, 0, 1);
       const hover = 1 - trail;
@@ -2833,6 +2855,65 @@ export class AnimalRig {
       return;
     }
     this.weapon = w > 0.99 ? W : hand.mul(this.inHand);
+  }
+
+  /** Celeste's take-off: when it starts, how far through it she is, and what cuts it short. */
+  private takeOff(dt: number, move: Move, input: RigInput, speed: number): void {
+    const now = this.time;
+    const from = now - this.groundedAt < 0.3;
+    if (input.grounded) this.groundedAt = now;
+    if (move === Move.Jet && this.wJet < 0.35 && this.riseT <= 0 && from && now - this.lastRise > 0.8 && !input.dead) {
+      this.twirls = now - this.lastRise > TWIRL_EVERY && speed < TWIRL_SPEED && this.sinceFire > 1;
+      this.riseT = RISE_SECONDS;
+      this.lastRise = now;
+    }
+    const flying = move === Move.Jet || move === Move.Air;
+    if (this.riseT > 0 && (!flying || input.dead || this.tumbleT > 0)) this.riseT = 0;
+    if (this.sinceFire < 0.3) this.twirls = false;
+    if (this.riseT <= 0) {
+      this.gather = approach(this.gather, 0, 12, dt);
+      this.stretch = approach(this.stretch, 0, 7, dt);
+    } else {
+      this.riseT = math.max(0, this.riseT - dt);
+      const p = 1 - this.riseT / RISE_SECONDS;
+      this.gather = smooth(p / 0.09) * (1 - smooth((p - 0.13) / 0.15));
+      this.stretch = smooth((p - 0.13) / 0.2) * (1 - smooth((p - 0.6) / 0.4));
+      if (this.twirls) {
+        // Quick out of the gather, slowing as she opens up at the top.
+        const q = math.clamp((p - 0.14) / 0.74, 0, 1);
+        this.twirl = this.right * TAU * (1 - (1 - q) ** 2.4) * smooth(q * 5);
+        return;
+      }
+    }
+    // Straight ahead again by the shortest way, at once if she has to shoot.
+    this.twirl = approach(angleDiff(this.twirl, 0), 0, this.sinceFire < 0.3 ? 24 : 10, dt);
+  }
+
+  /** How Celeste flies: tall and still, one foot drawn up to the other knee, a hand resting on the air. */
+  private glide(w: number, speed: number, add: (name: BoneName, cf: CFrame) => void): void {
+    const t = this.time;
+    const R = this.right;
+    const trail = smooth((speed - 12) / 45);
+    const hover = (1 - trail) * (1 - this.gather);
+    const g = this.gather;
+    const up = this.stretch * (1 - g);
+    const float = math.sin(t * 1.7);
+    // The gather: knees up under her. Then the left foot slides up beside the right knee.
+    add('LeftUpLeg', rx(g * 1.15 + w * (hover * (0.55 + 0.04 * float + 0.5 * up) - trail * 0.08)).mul(rz(-R * 0.16 * w * (hover + up))));
+    add('LeftLeg', rx(-g * 1.95 - w * (hover * (1.05 + 0.65 * up) + trail * 0.32)));
+    add('LeftFoot', rx(g * 0.6 - w * (hover + trail) * 0.6));
+    add('RightUpLeg', rx(g * 0.95 + w * (hover * (0.06 - 0.03 * float) - trail * 0.12 - 0.06 * up)));
+    add('RightLeg', rx(-g * 1.75 - w * (hover * 0.14 * (1 - up) + trail * 0.05)));
+    add('RightFoot', rx(g * 0.6 - w * (hover + trail) * 0.72));
+    add('Spine02', rx(-0.45 * g + w * 0.05 * up));
+    add('Spine01', rx(w * (0.26 * trail + 0.1 * up)));
+    add('Spine', rx(w * (0.17 * trail + 0.08 * up)).mul(rz(0.015 * float * hover)));
+    add('Head', rx(w * (0.2 * trail + 0.14 * up - 0.2 * g)));
+    // Her free hand sweeps up over her head, then opens out to the side. Flying fast it trails behind.
+    const free = w * smooth(this.relax);
+    this.reachTo('air', free * (1 - g) * (1 - trail), rz(0.08 * float));
+    this.reachTo('trail', free * trail * (1 - up));
+    this.reachTo('aloft', free * up);
   }
 
   /**

@@ -67,6 +67,17 @@ const load: Part[] = [
   { label: 'strafing', s: 2.4, on: () => V(15, 0, 0), at: shoot(0.2, 2) },
   { label: 'jetpack hover', s: 2.4, on: () => ({ ...V(0, 2, 0), ...air }), at: shoot(0.2, 2) },
 ];
+const jet: Part[] = [
+  { label: 'standing', s: 0.8 },
+  { label: 'jetpack take-off', s: 2.6, on: (t) => ({ ...V(0, 22 * Math.min(1, t * 3), 0), ...air }) },
+  { label: 'jetpack fast', s: 2, on: (t) => ({ ...V(0, 3, -60 * Math.min(1, t * 1.6)), ...air }) },
+  { label: 'jetpack slow again', s: 1.5, on: () => ({ ...V(0, 0, 0), ...air }) },
+  { label: 'landing', s: 1.4, on: (t) => (t < 0.35 ? { ...V(0, -25, 0), grounded: false } : V(0, 0, 0)) },
+  { label: 'running', s: 1.2, on: () => V(0, 0, -20) },
+  { label: 'jetpack off a run', s: 2, on: (t) => ({ ...V(0, 14, -20 - 25 * Math.min(1, t)), ...air }) },
+  { label: 'landing again', s: 3.4, on: (t) => (t < 0.35 ? { ...V(0, -25, 0), grounded: false } : V(0, 0, 0)) },
+  { label: 'jetpack, then shoots', s: 2.4, on: (t) => ({ ...V(0, 22 * Math.min(1, t * 3), 0), ...air }), at: { 0.45: () => rig.fire(1), 0.6: () => rig.reload(0.9) } },
+];
 const violet: Part[] = [{ label: 'standing', s: 1 }, ...['hip', 'nails', 'eyeroll', 'tap', 'flip', 'scan', 'sigh'].map(idle), ...([['vi_eyeroll', 2.6], ['vi_nails', 3.4], ['vi_tap', 3], ['vi_flip', 2.2], ['vi_dismiss', 2.4], ['vi_scoff', 2.6]] as const).map(([a, b]) => emote(a, b))];
 const celeste: Part[] = [{ label: 'standing', s: 1 }, ...['listen', 'stars', 'grace', 'skirt'].map(idle),
   { label: 'sanctuary', s: 2, at: { 0.2: () => rig.sanctuary() } },
@@ -84,7 +95,7 @@ const still = { velocity: new V3(), move: Move.Walk, grounded: true, aimYaw: 0, 
 Object.assign(rig, { time: 10, nextIdle: 99 });
 for (let i = 0; i < 72; i++) rig.step({ dt, ...still } as never);
 let n = 0;
-for (const p of { idle: idles, combat, gait: gaits, dance: dances, load }[which as 'idle']) {
+for (const p of { idle: idles, combat, gait: gaits, dance: dances, load, jet }[which as 'idle']) {
   const todo = Object.entries(p.at ?? {}).map(([k, fn]) => [+k, fn] as const).sort((a, b) => a[0] - b[0]);
   for (let i = 0; i < Math.round(p.s * 72); i++, n++) {
     const t = i * dt;
