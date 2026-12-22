@@ -23,6 +23,15 @@ for m in (mtl('g0', (.12, .3, .5)), mtl('g1', (.05, .05, .06), .4, .8), mtl('g2'
 bm = bmesh.new()  # a stand-in crossbow bolt, its tail at the origin
 v = bmesh.ops.create_cube(bm, size=1)['verts']; bmesh.ops.transform(bm, matrix=(C.transposed().to_4x4() @ Matrix.Translation((0, 0, .5 * k)) @ Matrix.Diagonal((.11 * k, .11 * k, 1.0 * k, 1))), verts=v)
 bom = bpy.data.meshes.new('bolt'); bm.to_mesh(bom); bolt = bpy.data.objects.new('bolt', bom); sc.collection.objects.link(bolt); bom.materials.append(mtl('b0', (.2, .8, 1)))
+# Celeste's own gear: the flare pistol in its pieces, and a real bolt.
+flare = None
+if os.environ.get('HERO') == 'Celeste' and os.path.exists(f'{W}/gear/gear.blend'):
+    with bpy.data.libraries.load(f'{W}/gear/gear.blend') as (a, b): b.objects = [n for n in a.objects if n in ('flare_frame', 'flare_barrel', 'flare_shell', 'bolt', 'quiver')]
+    gear = {q.name.split('.')[0]: q for q in b.objects}
+    flare = [gear['flare_frame'], gear['flare_barrel'], gear['flare_shell'], gear['flare_shell'].copy()]
+    for q in flare: sc.collection.objects.link(q); q.hide_render = True
+    PIN = Vector((0, .0147, .0221)); L = frames[0]['gunLen'] * H; HALF = Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Scale(L, 4)
+    bolt.data = gear['bolt'].data.copy(); bolt.data.transform(Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Scale(.17 * H, 4) @ Matrix.Translation((0, -.5, 0)))
 # Tiled ground that slides past, so the feet can be judged against it.
 T = .6; N = 14; vs = []; fs = []; ms = []
 for a in range(-N, N):
@@ -35,8 +44,8 @@ def sun(e, r):
     l = bpy.data.lights.new('s', 'SUN'); l.energy = e; q = bpy.data.objects.new('s', l); q.rotation_euler = r; sc.collection.objects.link(q)
 sun(3.6, (.8, .2, -.5)); sun(1.8, (.9, 0, 2.6))
 w = sc.world or bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; g = w.node_tree.nodes['Background']; g.inputs[0].default_value = (.62, .78, .95, 1); g.inputs[1].default_value = .9
-cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = 2.75
-tc = bpy.data.curves.new('t', 'FONT'); tc.size = .13; tc.align_x = 'CENTER'; txt = bpy.data.objects.new('t', tc); sc.collection.objects.link(txt); txt.parent = cam; txt.location = (0, -1.3, -2); tm = bpy.data.materials.new('t'); tm.use_nodes = True; n = tm.node_tree; e = n.nodes.new('ShaderNodeEmission'); e.inputs[0].default_value = (1, 1, 1, 1); n.links.new(e.outputs[0], n.nodes['Material Output'].inputs['Surface']); tc.materials.append(tm)
+cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = float(os.environ.get('ZOOM', 2.75)); LOOK = float(os.environ.get('LOOK', .98)); ANGLES = [float(q) for q in os.environ.get('ANGLES', '-32,148').split(',')]
+tc = bpy.data.curves.new('t', 'FONT'); tc.size = .13; tc.align_x = 'CENTER'; txt = bpy.data.objects.new('t', tc); sc.collection.objects.link(txt); txt.parent = cam; txt.location = (0, -1.3 * cam.data.ortho_scale / 2.75, -2); tc.size *= cam.data.ortho_scale / 2.75; tm = bpy.data.materials.new('t'); tm.use_nodes = True; n = tm.node_tree; e = n.nodes.new('ShaderNodeEmission'); e.inputs[0].default_value = (1, 1, 1, 1); n.links.new(e.outputs[0], n.nodes['Material Output'].inputs['Surface']); tc.materials.append(tm)
 eng = [x.identifier for x in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]; sc.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in eng else 'BLENDER_EEVEE'
 sc.eevee.taa_render_samples = 8; sc.view_settings.view_transform = 'Standard'
 S = 540; sc.render.resolution_x = S; sc.render.resolution_y = S; sc.render.image_settings.file_format = 'JPEG'; sc.render.image_settings.quality = 92
@@ -54,10 +63,19 @@ for i, p in enumerate(frames):
     if p.get('weapon'): gun.matrix_world = B @ Cen @ mat(p['weapon'])
     bolt.hide_render = not p.get('bolt')
     if p.get('bolt'): bolt.matrix_world = B @ Cen @ mat(p['bolt'])
+    if flare:
+        on = p.get('gun') == 'flare' and p.get('weapon')
+        if on: gun.hide_render = True
+        flare[0].hide_render = flare[1].hide_render = not on
+        if on:
+            G = gun.matrix_world @ HALF; flare[0].matrix_world = G; flare[1].matrix_world = G @ Matrix.Translation(PIN) @ Matrix.Rotation(p['open'], 4, 'X') @ Matrix.Translation(-PIN)
+        for q, m in zip(flare[2:], p['shells']):
+            q.hide_render = not (on and m)
+            if on and m: q.matrix_world = B @ Cen @ mat(m) @ HALF
     x, z = p['floor']; floor.location = ((x * H) % (2 * T), (-z * H) % (2 * T), lo.z - .002)
     if tc.body != p['label']: tc.body = p['label']
-    for j, ang in enumerate((-32, 148)):
-        a = math.radians(ang); t = Vector((c.x, 0, .98 + p['up'] * H * .6)); cam.location = t + Vector((math.sin(a) * 6, -math.cos(a) * 6, 1.3)); cam.rotation_euler = (t - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    for j, ang in enumerate(ANGLES):
+        a = math.radians(ang); t = Vector((c.x, 0, LOOK + p['up'] * H * .6)); cam.location = t + Vector((math.sin(a) * 6, -math.cos(a) * 6, 1.3)); cam.rotation_euler = (t - cam.location).to_track_quat('-Z', 'Y').to_euler()
         sc.render.filepath = f'{OUT}/{j}_{i:04d}.jpg'; bpy.ops.render.render(write_still=True)
 if STEP > 1: print('FILM stills', NAME); sys.exit(0)
 # Side by side into one film.

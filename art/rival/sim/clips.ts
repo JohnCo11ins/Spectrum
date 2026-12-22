@@ -1,6 +1,7 @@
 // Plays Flint through whole sequences at 24 frames a second for film.py: idle or combat.
 import { CF, FakeBone, V3 } from './roblox';
 import { readFileSync, writeFileSync } from 'fs';
+import { WEAPON_HOLD } from '../../../roblox/src/shared/weapons';
 import { AnimalRig, Move } from '../../../roblox/src/shared/rig';
 const [, , dir, which, hero = 'Flint'] = process.argv;
 const calm = hero === 'Flint';
@@ -20,6 +21,11 @@ for (const [n, b] of made) {
 }
 const rig = new AnimalRig(hero as 'Flint', mesh as never, new CF() as never, 0);
 rig.setWeapon({ style: 'rifle', grip: new V3(0, -0.25, -0.5), support: new V3(0, -0.05, 1.0), length: 2.4, nock: hero === 'Celeste' ? new V3(0, 0.16, 0.05) : undefined } as never);
+// Celeste's flare pistol, held as in the game.
+const FP = WEAPON_HOLD.FlarePistol!;
+const flareLen = rig.armReach * FP.length * rig.propScale;
+const v3 = (a: readonly number[]) => new V3(...(a.map((x) => x * flareLen) as [number, number, number]));
+const flarePistol = () => rig.setWeapon({ style: 'pistol', grip: v3(FP.grip), support: v3(FP.support), length: flareLen, hinge: { pin: v3(FP.hinge!.pin), seat: v3(FP.hinge!.seat) } } as never);
 interface Part { label: string; s: number; on?: (t: number) => Record<string, unknown>; at?: Record<number, () => void>; free?: boolean }
 const V = (x: number, y: number, z: number) => ({ velocity: new V3(x, y, z) });
 const LEN: Record<string, number> = { listen: 4.8, stars: 5.2, grace: 3.4, skirt: 2.6, hip: 4.5, nails: 4, eyeroll: 3, tap: 3.4, flip: 1.8, scan: 4.5, sigh: 2.6, pocket: 5.5, scarf: 3, dust: 2.8, horizon: 5, crick: 3, stifle: 3.2 };
@@ -67,6 +73,12 @@ const load: Part[] = [
   { label: 'strafing', s: 2.4, on: () => V(15, 0, 0), at: shoot(0.2, 2) },
   { label: 'jetpack hover', s: 2.4, on: () => ({ ...V(0, 2, 0), ...air }), at: shoot(0.2, 2) },
 ];
+const flare: Part[] = [
+  { label: 'flare pistol', s: 0.8, at: { 0: flarePistol } },
+  { label: 'fire and load', s: 3, at: shots(0.2, 2, 1.4, 1.2) },
+  { label: 'walking', s: 1.8, on: () => V(0, 0, -14), at: shots(0.2, 1, 1, 1.2) },
+  { label: 'jetpack hover', s: 2, on: () => ({ ...V(0, 2, 0), ...air }), at: shots(0.4, 1, 1, 1.2) },
+];
 const jet: Part[] = [
   { label: 'standing', s: 0.8 },
   { label: 'jetpack take-off', s: 2.6, on: (t) => ({ ...V(0, 22 * Math.min(1, t * 3), 0), ...air }) },
@@ -95,7 +107,7 @@ const still = { velocity: new V3(), move: Move.Walk, grounded: true, aimYaw: 0, 
 Object.assign(rig, { time: 10, nextIdle: 99 });
 for (let i = 0; i < 72; i++) rig.step({ dt, ...still } as never);
 let n = 0;
-for (const p of { idle: idles, combat, gait: gaits, dance: dances, load, jet }[which as 'idle']) {
+for (const p of { idle: idles, combat, gait: gaits, dance: dances, load, jet, flare }[which as 'idle']) {
   const todo = Object.entries(p.at ?? {}).map(([k, fn]) => [+k, fn] as const).sort((a, b) => a[0] - b[0]);
   for (let i = 0; i < Math.round(p.s * 72); i++, n++) {
     const t = i * dt;
@@ -122,7 +134,7 @@ for (const p of { idle: idles, combat, gait: gaits, dance: dances, load, jet }[w
       }
       last.set(name, R);
     }
-    if (n % 3 === 0) frames.push({ label: p.label, floor: [floor.X, floor.Z], up, body: f(rig.body as never), weapon: rig.weapon && !rig.stowed && f(rig.weapon as never), bolt: rig.bolt && f(rig.bolt as never), bones: Object.fromEntries([...made].map(([k, b]) => [k, b.Transform.R.map((x) => +x.toFixed(5))])) });
+    if (n % 3 === 0) frames.push({ label: p.label, floor: [floor.X, floor.Z], up, body: f(rig.body as never), weapon: rig.weapon && !rig.stowed && f(rig.weapon as never), bolt: rig.bolt && f(rig.bolt as never), gun: rig.held?.hinge ? 'flare' : 'rifle', gunLen: flareLen / H, open: rig.broken?.open ?? 0, shells: [rig.broken?.fresh, rig.broken?.spent].map((s) => s && f(s as never)), bones: Object.fromEntries([...made].map(([k, b]) => [k, b.Transform.R.map((x) => +x.toFixed(5))])) });
   }
 }
 writeFileSync(`${dir}/clip_${which}.json`, JSON.stringify(frames));

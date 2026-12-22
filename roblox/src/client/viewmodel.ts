@@ -503,8 +503,8 @@ export class ViewModel {
     // Each forearm piece turns with its bone, about the body's frame.
     // Dropped below the weapon (in view): the Corn Popper hides its wings off the bottom edge.
     const drop = cam.CFrame.UpVector.mul(-this.view.wingDrop * reach);
-    // Loading a crossbow, the hand with the bolt comes up to where it can be seen.
-    for (const { part, bone, rest } of this.arms) part.CFrame = bone.TransformedWorldCFrame.mul(rest).add(drop.mul(bone.Name === 'RightForeArm' ? 1 - this.rig.handOff : 1));
+    // Loading by hand, the hand with the bolt or the flare comes up to where it can be seen.
+    for (const { part, bone, rest } of this.arms) part.CFrame = bone.TransformedWorldCFrame.mul(rest).add(drop.mul(1 - (bone.Name === 'RightForeArm' ? this.rig.handOff : this.rig.leftOff)));
   }
 
   destroy(): void {

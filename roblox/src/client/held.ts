@@ -25,6 +25,7 @@ export class HeldProp {
   turn = 0;
   private disc?: Part;
   private bolt?: [Part, Part];
+  private pieces?: { frame: MeshPart; barrel: MeshPart; fresh: MeshPart; spent: MeshPart };
   private charm?: { egg: Part; cord: Part; swing: Vector3; last?: Vector3 };
   private kept = '';
   /** Each weapon's model once made, kept out of the world while the other is in hand. */
@@ -92,6 +93,7 @@ export class HeldProp {
     this.part = undefined;
     this.disc = undefined;
     this.bolt = undefined;
+    this.pieces = undefined;
     this.charm = undefined;
     this.kept = '';
     if (!id) {
@@ -129,6 +131,7 @@ export class HeldProp {
       support: new Vector3(sx, sy, sz).mul(k),
       length: part.Size.Z,
       nock: hold.nock ? new Vector3(...hold.nock).mul(k) : undefined,
+      hinge: hold.hinge ? { pin: new Vector3(...hold.hinge.pin).mul(k), seat: new Vector3(...hold.hinge.seat).mul(k) } : undefined,
     };
     this.rig.setWeapon(held);
   }
@@ -141,6 +144,7 @@ export class HeldProp {
     this.part.CFrame = this.turn === 0 ? body.mul(at) : body.mul(at).mul(CFrame.Angles(0, this.turn, 0));
     this.stepDisc();
     this.stepBolt(body);
+    this.stepHinge(body);
     this.stepCharm();
     // Put away while its owner dances.
     if (this.rig.stowed !== this.away) {
@@ -187,6 +191,44 @@ export class HeldProp {
     const lie = CFrame.Angles(0, math.pi / 2, 0);
     shaft.CFrame = w.mul(new CFrame(0, 0, L * 0.4)).mul(lie);
     tip.CFrame = w.mul(new CFrame(0, 0, L * 0.9)).mul(lie);
+  }
+
+  /** The flare pistol broken open: the whole model gives way to its frame, its barrel on the hinge, and the flares. */
+  private stepHinge(body: CFrame): void {
+    const part = this.part!;
+    const hinge = this.id && holdOf(this.id)?.hinge;
+    const at = this.rig.broken;
+    if (!hinge || (!at && !this.pieces)) return;
+    if (!this.pieces) {
+      const folder = ReplicatedStorage.FindFirstChild('Weapons')!;
+      const whole = folder.FindFirstChild(WEAPON_ART[this.id!]) as MeshPart | undefined;
+      const make = (name: string) => {
+        const t = folder.FindFirstChild(name);
+        if (!whole || !t || !t.IsA('MeshPart')) return undefined;
+        const p = t.Clone();
+        p.Name = 'WeaponExtra';
+        p.Size = t.Size.mul(part.Size.Z / whole.Size.Z);
+        p.Parent = part;
+        return p;
+      };
+      const [frame, barrel, fresh, spent] = [make('FlareFrame'), make('FlareBarrel'), make('FlareShell'), make('FlareShell')];
+      if (!frame || !barrel || !fresh || !spent) return;
+      this.pieces = { frame, barrel, fresh, spent };
+      this.applySkin(true);
+    }
+    const { frame, barrel, fresh, spent } = this.pieces;
+    const shown = at !== undefined && !this.away;
+    part.Transparency = shown || this.away ? 1 : 0;
+    frame.Transparency = barrel.Transparency = shown ? 0 : 1;
+    fresh.Transparency = shown && at.fresh ? 0 : 1;
+    spent.Transparency = shown && at.spent ? 0 : 1;
+    if (!at) return;
+    const L = part.Size.Z;
+    const pin = new Vector3(...hinge.pin);
+    frame.CFrame = part.CFrame.mul(new CFrame(new Vector3(...hinge.frame).mul(L)));
+    barrel.CFrame = part.CFrame.mul(new CFrame(pin.mul(L))).mul(CFrame.Angles(at.open, 0, 0)).mul(new CFrame(new Vector3(...hinge.barrel).sub(pin).mul(L)));
+    if (at.fresh) fresh.CFrame = body.mul(at.fresh);
+    if (at.spent) spent.CFrame = body.mul(at.spent);
   }
 
   /** Spinning barrels smear into a disc across the muzzle. One plain part, so it costs the same on any graphics level. */

@@ -15,6 +15,7 @@ const MESH_IDS: Record<WeaponArtId, string> = {
   Bouncer: 'rbxassetid://96605619182217',
   Buzzline: 'rbxassetid://139885565853381',
   Grinder: 'rbxassetid://91845345716779',
+  FlarePistol: '', // Celeste's, not uploaded yet (art/celeste/gear.py)
   Longshot: 'rbxassetid://97454168821651',
   PatchBeam: 'rbxassetid://112157936785199',
   Pip: 'rbxassetid://105167462524010',
@@ -51,7 +52,7 @@ function fill(folderName: string, ids: Record<string, string>): void {
   }
   for (const [name, id] of pairs(ids)) {
     const old = folder.FindFirstChild(name);
-    if (!old || !old.IsA('MeshPart')) continue;
+    if (id === '' || !old || !old.IsA('MeshPart')) continue;
     const [ok, result] = pcall(() =>
       AssetService.CreateMeshPartAsync(Content.fromUri(id), {
         CollisionFidelity: Enum.CollisionFidelity.Box,

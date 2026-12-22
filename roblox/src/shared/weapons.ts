@@ -51,6 +51,7 @@ export type WeaponArtId =
   | 'Bouncer'
   | 'Buzzline'
   | 'Grinder'
+  | 'FlarePistol'
   | 'Longshot'
   | 'PatchBeam'
   | 'Pip'
@@ -106,6 +107,11 @@ export interface WeaponHold {
   muzzle: readonly [number, number, number];
   /** A crossbow: where the tail of its bolt sits. */
   nock?: [number, number, number];
+  /**
+   * A break-open pistol: its hinge pin and where a flare sits in the barrel. It opens as separate
+   * pieces (art/celeste/gear.py), whose middles are given from the whole pistol's.
+   */
+  hinge?: { pin: [number, number, number]; seat: [number, number, number]; frame: [number, number, number]; barrel: [number, number, number] };
 }
 
 export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
@@ -136,6 +142,14 @@ export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
     grip: [0, -0.18, -0.44],
     support: [0.06, -0.128, 0],
     muzzle: [0, 0.03, 0.5],
+  },
+  FlarePistol: {
+    style: 'pistol',
+    length: 0.78,
+    grip: [0, -0.07, -0.3],
+    support: [0.05, -0.12, -0.25],
+    muzzle: [0, 0.124, 0.5],
+    hinge: { pin: [0, 0.0221, -0.0147], seat: [0, 0.1297, 0.0678], frame: [0, -0.0252, -0.2328], barrel: [0, 0.1236, 0.2353] },
   },
   Longshot: {
     style: 'rifle',

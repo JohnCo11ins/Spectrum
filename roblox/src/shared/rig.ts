@@ -76,6 +76,8 @@ export interface HeldWeapon {
   length: number;
   /** A crossbow: where the tail of its bolt sits, in the weapon's own frame. It is loaded by hand, one bolt at a time. */
   nock?: Vector3;
+  /** A break-open pistol, loaded after every shot: its hinge pin, and where a flare sits in the barrel. */
+  hinge?: { pin: Vector3; seat: Vector3 };
 }
 
 interface Style {
@@ -447,6 +449,10 @@ const TUMBLE_SECONDS: Partial<Record<string, number>> = { Chicken: 1, Pig: 0.75,
 const HERO_LAND = 1.25;
 /** Celeste kneeling to call up her circle, down and up again. */
 const CAST_SECONDS = 1.15;
+/** Celeste's flare pistol: how soon after a shot she breaks it open, and how long loading takes. */
+const BREAK_AFTER = 0.2;
+const BREAK_SECONDS = 0.98;
+const BREAK_OPEN = 0.85;
 /** Celeste leaving the ground on her jetpack: a deep gather, a long stretch up and one turn on the way. */
 const RISE_SECONDS = 1.15;
 /** She only turns like that now and then, and not when she is flying off somewhere fast. */
@@ -667,6 +673,10 @@ export class AnimalRig {
   private held?: HeldWeapon;
   /** The crossbow's bolt after each step, while one is in her hand or in the groove. Its tail is at the origin, its tip along +Z. */
   bolt?: CFrame;
+  /** A break-open pistol being loaded: how far the barrel has swung down (radians), the fresh flare and the spent one. */
+  broken?: { open: number; fresh?: CFrame; spent?: CFrame };
+  /** How far the left hand is off a break-open pistol, 0 to 1 (as handOff is for the right). */
+  leftOff = 0;
   /** How far her right hand is off the grip, loading: 0 to 1. */
   handOff = 0;
   private loaded = true;
@@ -937,6 +947,8 @@ export class AnimalRig {
   private castDown = 0;
   /** How far down on her knee she is for it. */
   private castW = 0;
+  private breakIn = 0;
+  private ejected?: Vector3;
   private riseT = 0;
   private lastRise = -99;
   private twirls = false;
@@ -960,7 +972,7 @@ export class AnimalRig {
   /** Her free hand's places this frame, by weight (VIOLET_HAND). */
   private readonly free = new Map<string, number>();
   /** Where her weapon wants her left hand, and how much. */
-  private support?: { at: Vector3; w: number };
+  private support?: { at: Vector3; w: number; back: number };
   /** Extra turn of her free hand, and of her tapping foot (toes up). */
   private handTurn = I;
   private toeTap = 0;
@@ -980,6 +992,10 @@ export class AnimalRig {
 
   /** A shot: recoil scaled by the weapon's kick (about 0.5 light to 2 heavy). */
   fire(kick = 1): void {
+    if (this.held?.hinge) {
+      this.reloadT = 0;
+      this.breakIn = BREAK_AFTER;
+    }
     if (this.stowed) this.emoteId = undefined; // straight back to business
     // How each hero takes a shot's kick (combat audit 6.01 to 6.05): Eggbert flinches at every
     // egg, Big Moo is planted, Flint barely moves.
@@ -1086,6 +1102,8 @@ export class AnimalRig {
     this.held = held;
     this.inHand = undefined;
     this.bolt = undefined;
+    this.broken = undefined;
+    this.breakIn = 0;
     this.loaded = true;
     if (!held) this.weapon = undefined;
   }
@@ -1823,7 +1841,15 @@ export class AnimalRig {
       }
       add('Spine01', ry(math.max(0, -swing) * 0.15));
     }
-    if (this.reloadT > 0 && this.held?.nock) {
+    if (this.breakIn > 0 && this.held?.hinge) {
+      this.breakIn -= dt;
+      if (this.breakIn <= 0 && !input.dead) this.reload(BREAK_SECONDS);
+    }
+    if (this.reloadT > 0 && this.held?.hinge) {
+      // Broken open and loaded (breakOpen): a glance down at the barrel.
+      this.reloadT -= dt;
+      add('Head', rx(-0.2 * math.sin(math.clamp(1 - this.reloadT / this.reloadLen, 0, 1) * math.pi)));
+    } else if (this.reloadT > 0 && this.held?.nock) {
       // A crossbow is loaded by hand (loadBolt): only her eyes drop to it.
       this.reloadT -= dt;
       if (this.reloadT <= 0) this.loaded = true;
@@ -1915,8 +1941,9 @@ export class AnimalRig {
     if (this.held) this.holdPose(this.held, dt, input.dead, rec, add);
     if (strut) {
       this.placeHand();
-      this.limit(['LeftArm', 'LeftForeArm', 'LeftHand'], 13, dt);
+      this.limit(['LeftArm', 'LeftForeArm', 'LeftHand'], this.held?.hinge && this.reloadT > 0 ? 17 : 13, dt);
     }
+    if (this.held?.hinge && this.weapon) this.placeFlare(this.held, this.weapon);
     if (this.fingers.size() > 0 && (s.calm || strut)) {
       // The gun stays in the right hand at all times; the left lets go when the hold does.
       const hold = this.held && !input.dead;
@@ -2416,7 +2443,7 @@ export class AnimalRig {
       hand = hand.Lerp(turn, w);
       asked = math.max(asked, w);
     };
-    if (this.support) go(this.support.at, chest.mul(new Vector3(-R * 0.2, -1, 0.05)), rx(1.2), this.support.w);
+    if (this.support) go(this.support.at, chest.mul(new Vector3(-R * 0.2, -1, 0.05)).Lerp(chest.mul(new Vector3(-R, -0.1, 0.9)), this.support.back), rx(1.2), this.support.w);
     for (const [to, weight] of this.free) {
       const spot = VIOLET_HAND[to];
       const from = pos.get(spot.from);
@@ -2662,7 +2689,7 @@ export class AnimalRig {
     // a half turn so the barrel (+Z in the model) points forward (-Z).
     const swap = this.swapT > 0 ? math.sin((1 - this.swapT / 0.45) * math.pi) : 0;
     const load = held.nock ? this.loadBolt() : undefined;
-    const reload = this.reloadT > 0 && !load ? math.sin(math.clamp(1 - this.reloadT / this.reloadLen, 0, 1) * math.pi) : 0;
+    const reload = this.reloadT > 0 && !load && !held.hinge ? math.sin(math.clamp(1 - this.reloadT / this.reloadLen, 0, 1) * math.pi) : 0;
     // The people's handling, seen from outside (first person keeps its own): each shot drives the
     // weapon back into the shoulder and lifts the muzzle, and they reload in stages (changeMag).
     const own = human && !this.viewmodel;
@@ -2670,7 +2697,8 @@ export class AnimalRig {
     // A bonk: the weapon comes back, then shoves out butt-end across the front.
     const bonk = this.swing();
     const snap = own ? math.clamp(rec * 6, -0.35, 1.5) * (violet ? 1.15 : 1) : 0;
-    const mag = own && !held.nock ? this.changeMag() : undefined;
+    const crack = held.hinge && this.reloadT > 0 ? this.breakOpen() : undefined;
+    const mag = crack ?? (own && !held.nock ? this.changeMag() : undefined);
     const turn = chest.Rotation
       .mul(rx(this.aimPitch * 0.75 + rec * 0.02 + snap * 0.11 - swap * 0.9 + (load ? load.dip * 0.16 - load.pull * 0.05 : 0) + (mag ? mag.tilt * 0.4 : reload * 0.35)))
       .mul(
@@ -2713,20 +2741,24 @@ export class AnimalRig {
           : new Vector3(R * half * HOLD_SIDE.pistol, -reach * HOLD_DROP.pistol, ahead - reach * HOLD_OUT.pistol);
     let at = mid.add(chest.Rotation.mul(startAt)).add(chest.Rotation.mul(new Vector3(0, -swap * reach * 0.3 - (mag ? mag.tilt * reach * 0.2 + mag.knock * reach * 0.03 : 0), rec * 0.03 + snap * reach * 0.07)))
       .add(chest.Rotation.mul(new Vector3(-R * half * 0.5 * bonk, reach * 0.18 * math.abs(bonk), -reach * 0.5 * bonk)));
+    // The flare pistol comes in to her chest to be loaded.
+    if (crack) at = at.add(chest.Rotation.mul(new Vector3(0, reach * 0.06, reach * 0.3).mul(crack.tilt)));
     // Loading a bolt, the crossbow comes down off the shoulder to where she can see the groove.
     if (load && own) at = at.add(chest.Rotation.mul(new Vector3(-R * half * 0.3, -reach * 0.24, -reach * 0.1).mul(load.dip)));
     let W = new CFrame(at).mul(turn).mul(new CFrame(held.grip.mul(-1)));
     // Pull the weapon toward any shoulder that can't reach its hold.
     // Reloading, the support hand goes to the magazine (Violet), or toward the grip.
     const supportAt = held.support.Lerp(
-      human
+      crack
+        ? crack.hand
+        : human
         ? new Vector3(held.grip.X, held.grip.Y - held.length * 0.06, held.grip.Z + held.length * 0.14)
         : new Vector3(held.grip.X, held.length * 0.15, 0),
       mag ? mag.reach : reload,
     );
-    // The spare magazine comes off his belt, on the left hip.
+    // The spare magazine comes off his belt, on the left hip; Celeste's flares out of the bag on hers.
     const hips = pos.get('Hips');
-    const belt = hips ? hips.add(rot.get('Hips')!.mul(new Vector3(-R * half * 1.15, reach * 0.12, this.front * 0.75))) : undefined;
+    const belt = hips ? hips.add(rot.get('Hips')!.mul(crack ? new Vector3(-R * half * 1.75, reach * 0.02, this.front * 0.5) : new Vector3(-R * half * 1.15, reach * 0.12, this.front * 0.75))) : undefined;
     // The quiver rides on the right hip. Her right hand leaves the grip for it, while the left keeps hold of the crossbow.
     const quiver = hips ? hips.add(rot.get('Hips')!.mul(new Vector3(R * half * 1.35, reach * 0.06, this.front * 0.35))) : undefined;
     const loading = load !== undefined && quiver !== undefined && load.away > 0.001 && w > 0.5;
@@ -2819,7 +2851,8 @@ export class AnimalRig {
       const foreName = `${pre}ForeArm` as BoneName;
       if (violet && pre === 'Left') {
         // Her left arm is placed last of all, with the free hand's other places (placeHand).
-        this.support = { at: target, w: smooth(w) };
+        // At her bag, the elbow points back and out.
+        this.support = { at: target, w: smooth(w), back: crack ? crack.belt : 0 };
         continue;
       }
       // Violet's trigger hand stays on the weapon while it rests on her shoulder.
@@ -2941,6 +2974,68 @@ export class AnimalRig {
       const out = new CFrame(handPos).mul(rx(math.pi / 2));
       this.bolt = new CFrame(handPos.Lerp(seat.Position, k ** 4)).mul(out.Rotation.Lerp(seat.Rotation, k));
     }
+  }
+
+  /**
+   * Loading the flare pistol: it comes in and tips over (tilt), the barrel drops on its hinge (open)
+   * and the spent flare jumps out. Her left hand goes to her bag (belt), brings a fresh flare to the
+   * barrel (hand), slides it in (out) and pushes the barrel up until it clicks shut (knock).
+   */
+  private breakOpen(): { tilt: number; reach: number; belt: number; knock: number; open: number; hand: Vector3; out: number; p: number } {
+    const { pin, seat } = this.held!.hinge!;
+    const L = this.held!.length;
+    const p = math.clamp(1 - this.reloadT / this.reloadLen, 0, 1);
+    const on = (a: number, b: number, c: number, d: number) => smooth((p - a) / (b - a)) * (1 - smooth((p - c) / (d - c)));
+    // It falls open past its stop and settles.
+    const open = BREAK_OPEN * (on(0.05, 0.15, 0.72, 0.8) + 0.12 * math.sin(math.clamp((p - 0.13) / 0.12, 0, 1) * math.pi));
+    const out = L * 0.34 * (1 - smooth((p - 0.55) / 0.1));
+    const swung = (v: Vector3) => new CFrame(pin).mul(rx(open)).mul(v.sub(pin));
+    const behind = swung(seat.add(new Vector3(0, 0, -out - L * 0.12)));
+    const under = swung(new Vector3(this.right * -L * 0.06, pin.Y - L * 0.02, L * 0.2));
+    return {
+      tilt: on(0, 0.14, 0.78, 1),
+      reach: on(0.04, 0.18, 0.84, 1),
+      belt: on(0.1, 0.27, 0.35, 0.53),
+      knock: 1.4 * on(0.76, 0.79, 0.8, 0.88),
+      open,
+      hand: behind.Lerp(under, smooth((p - 0.65) / 0.08)),
+      out,
+      p,
+    };
+  }
+
+  /** The barrel's swing, the fresh flare from her bag to the barrel, and the spent one tumbling away. */
+  private placeFlare(held: HeldWeapon, W: CFrame): void {
+    const crack = this.reloadT > 0 ? this.breakOpen() : undefined;
+    this.leftOff = crack?.reach ?? 0;
+    if (!held.hinge || !crack) {
+      this.broken = undefined;
+      this.ejected = undefined;
+      return;
+    }
+    const { pin, seat } = held.hinge;
+    const L = held.length;
+    const p = crack.p;
+    const barrel = W.mul(new CFrame(pin)).mul(rx(crack.open)).mul(new CFrame(seat.sub(pin)));
+    let fresh: CFrame | undefined;
+    if (p > 0.3) {
+      const k = smooth((p - 0.48) / 0.07);
+      // In her fingers, a palm's length past the wrist.
+      const { rot, pos } = this.solve();
+      const along = this.restPos.get('LeftHand')!.sub(this.restPos.get('LeftForeArm')!).Unit;
+      const palm = pos.get('LeftHand')!.add(rot.get('LeftHand')!.mul(along).mul(this.mesh.Size.Y * 0.05));
+      const inPalm = new CFrame(palm).mul(barrel.Rotation).mul(new CFrame(0, 0, L * 0.06));
+      fresh = inPalm.Lerp(barrel.mul(new CFrame(0, 0, -crack.out)), k);
+    }
+    let spent: CFrame | undefined;
+    if (p < 0.13) spent = barrel;
+    else {
+      // Out of the back of the barrel, up and off to her right.
+      const s = (p - 0.13) * this.reloadLen;
+      this.ejected ??= barrel.Position;
+      if (s < 0.5) spent = new CFrame(this.ejected.add(new Vector3(this.right * 6 * s, 8 * s - 24 * s * s, -1.5 * s).mul(L * 0.5))).mul(barrel.Rotation).mul(rx(-s * 16));
+    }
+    this.broken = { open: crack.open, fresh, spent };
   }
 
   /**
