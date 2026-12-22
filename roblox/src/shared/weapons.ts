@@ -104,6 +104,8 @@ export interface WeaponHold {
   support: readonly [number, number, number];
   /** The end of the barrel, as fractions of the model's length from its centre (for the flash). */
   muzzle: readonly [number, number, number];
+  /** A crossbow: where the tail of its bolt sits. */
+  nock?: [number, number, number];
 }
 
 export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
@@ -197,6 +199,8 @@ export const HOLD_FOR: Partial<Record<WeaponId, Partial<WeaponHold>>> = {
   PumpkinLobber: { style: 'pistol', length: 0.95, support: [0.06, -0.09, -0.06] },
   BigThump: { style: 'pistol', length: 0.95, support: [0.06, -0.27, -0.33] },
   TurnipSeeker: { style: 'pistol', length: 0.9, support: [0.05, -0.18, -0.22] },
+  // Loaded by hand (rig.ts loadBolt); on the stand-in model the bolt lies along the top.
+  StarCrossbow: { nock: [0, 0.1, 0.02] },
 };
 
 /** How `id` is held: its model's hold with any change for the weapon itself. */
@@ -596,7 +600,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     role: 'Tranquilizes enemies, heals teammates',
     description: 'One bolt at a time. It makes an enemy drowsy, or heals the hurt teammate it hits. Each kind of hit makes the next of the other kind stronger.',
     damageType: 'energy',
-    fireInterval: 0.3,
+    fireInterval: 0.1,
     magazine: 1,
     reloadSeconds: 0.9,
     projectileSpeed: 300,

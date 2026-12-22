@@ -20,6 +20,9 @@ for size, at, mi in (((.2, .34, 1.0), (0, 0, -.1), 0), ((.1, .1, 1.3), (0, .06, 
     for fc in {x for w in v for x in w.link_faces}: fc.material_index = mi
 bmesh.ops.scale(bm, vec=(k, k, k), verts=bm.verts); gm = bpy.data.meshes.new('gun'); bm.to_mesh(gm); gun = bpy.data.objects.new('gun', gm); sc.collection.objects.link(gun)
 for m in (mtl('g0', (.12, .3, .5)), mtl('g1', (.05, .05, .06), .4, .8), mtl('g2', (.3, .16, .08))): gm.materials.append(m)
+bm = bmesh.new()  # a stand-in crossbow bolt, its tail at the origin
+v = bmesh.ops.create_cube(bm, size=1)['verts']; bmesh.ops.transform(bm, matrix=(C.transposed().to_4x4() @ Matrix.Translation((0, 0, .5 * k)) @ Matrix.Diagonal((.11 * k, .11 * k, 1.0 * k, 1))), verts=v)
+bom = bpy.data.meshes.new('bolt'); bm.to_mesh(bom); bolt = bpy.data.objects.new('bolt', bom); sc.collection.objects.link(bolt); bom.materials.append(mtl('b0', (.2, .8, 1)))
 # Tiled ground that slides past, so the feet can be judged against it.
 T = .6; N = 14; vs = []; fs = []; ms = []
 for a in range(-N, N):
@@ -49,6 +52,8 @@ for i, p in enumerate(frames):
     B = Matrix.Translation((0, 0, p['up'] * H)) @ Cen @ mat(p['body']) @ Cen.inverted(); arm.matrix_world = B @ base
     gun.hide_render = not p.get('weapon')
     if p.get('weapon'): gun.matrix_world = B @ Cen @ mat(p['weapon'])
+    bolt.hide_render = not p.get('bolt')
+    if p.get('bolt'): bolt.matrix_world = B @ Cen @ mat(p['bolt'])
     x, z = p['floor']; floor.location = ((x * H) % (2 * T), (-z * H) % (2 * T), lo.z - .002)
     if tc.body != p['label']: tc.body = p['label']
     for j, ang in enumerate((-32, 148)):

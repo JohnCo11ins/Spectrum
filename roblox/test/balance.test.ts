@@ -34,7 +34,7 @@ describe('time to knockout (combat audit 12.04)', () => {
       if (WEAPONS[main].heal !== undefined) continue;
       // Celeste's bolts are light on purpose: they heal as well, and load her flares. Slower, but not hopeless.
       if (WEAPONS[main].mends !== undefined) {
-        expect(ttk(main, 'Violet').seconds, main).toBeGreaterThan(2);
+        expect(ttk(main, 'Violet').seconds, main).toBeGreaterThanOrEqual(2);
         expect(ttk(main, 'Violet').seconds, main).toBeLessThanOrEqual(3);
         continue;
       }

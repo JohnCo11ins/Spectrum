@@ -19,7 +19,7 @@ for (const [n, b] of made) {
   up.kids.push(b);
 }
 const rig = new AnimalRig(hero as 'Flint', mesh as never, new CF() as never, 0);
-rig.setWeapon({ style: 'rifle', grip: new V3(0, -0.25, -0.5), support: new V3(0, -0.05, 1.0), length: 2.4 } as never);
+rig.setWeapon({ style: 'rifle', grip: new V3(0, -0.25, -0.5), support: new V3(0, -0.05, 1.0), length: 2.4, nock: hero === 'Celeste' ? new V3(0, 0.16, 0.05) : undefined } as never);
 interface Part { label: string; s: number; on?: (t: number) => Record<string, unknown>; at?: Record<number, () => void>; free?: boolean }
 const V = (x: number, y: number, z: number) => ({ velocity: new V3(x, y, z) });
 const LEN: Record<string, number> = { hip: 4.5, nails: 4, eyeroll: 3, tap: 3.4, flip: 1.8, scan: 4.5, sigh: 2.6, pocket: 5.5, scarf: 3, dust: 2.8, horizon: 5, crick: 3, stifle: 3.2 };
@@ -59,6 +59,14 @@ const combat: Part[] = [
   { label: calm ? 'knockout nod' : 'taunt', s: 2.6, at: { 0.1: () => rig.cheer() } },
   { label: 'knocked out', s: 2.2, on: (t) => ({ dead: t > 0.3 }) },
 ];
+// Celeste: fire and load by hand, standing, walking and in the air.
+const shoot = (first: number, n: number) => Object.fromEntries([...Array(n)].flatMap((_, i) => [[first + i * 1.05, () => rig.fire(1)], [first + i * 1.05 + 0.15, () => rig.reload(0.9)]]));
+const load: Part[] = [
+  { label: 'fire and load', s: 3.6, at: shoot(0.4, 3) },
+  { label: 'walking', s: 2.4, on: () => V(0, 0, -14), at: shoot(0.2, 2) },
+  { label: 'strafing', s: 2.4, on: () => V(15, 0, 0), at: shoot(0.2, 2) },
+  { label: 'jetpack hover', s: 2.4, on: () => ({ ...V(0, 2, 0), ...air }), at: shoot(0.2, 2) },
+];
 const violet: Part[] = [{ label: 'standing', s: 1 }, ...['hip', 'nails', 'eyeroll', 'tap', 'flip', 'scan', 'sigh'].map(idle), ...([['vi_eyeroll', 2.6], ['vi_nails', 3.4], ['vi_tap', 3], ['vi_flip', 2.2], ['vi_dismiss', 2.4], ['vi_scoff', 2.6]] as const).map(([a, b]) => emote(a, b))];
 const idles: Part[] = !calm ? violet : [{ label: 'standing', s: 1 }, ...['pocket', 'scarf', 'dust', 'horizon', 'crick', 'stifle'].map(idle), ...([['fl_leave', 4.2], ['fl_wait', 4], ['fl_salute', 2.4]] as const).map(([a, b]) => emote(a, b))];
 const dt = 1 / 72;
@@ -73,7 +81,7 @@ const still = { velocity: new V3(), move: Move.Walk, grounded: true, aimYaw: 0, 
 Object.assign(rig, { time: 10, nextIdle: 99 });
 for (let i = 0; i < 72; i++) rig.step({ dt, ...still } as never);
 let n = 0;
-for (const p of { idle: idles, combat, gait: gaits, dance: dances }[which as 'idle']) {
+for (const p of { idle: idles, combat, gait: gaits, dance: dances, load }[which as 'idle']) {
   const todo = Object.entries(p.at ?? {}).map(([k, fn]) => [+k, fn] as const).sort((a, b) => a[0] - b[0]);
   for (let i = 0; i < Math.round(p.s * 72); i++, n++) {
     const t = i * dt;
@@ -100,7 +108,7 @@ for (const p of { idle: idles, combat, gait: gaits, dance: dances }[which as 'id
       }
       last.set(name, R);
     }
-    if (n % 3 === 0) frames.push({ label: p.label, floor: [floor.X, floor.Z], up, body: f(rig.body as never), weapon: rig.weapon && !rig.stowed && f(rig.weapon as never), bones: Object.fromEntries([...made].map(([k, b]) => [k, b.Transform.R.map((x) => +x.toFixed(5))])) });
+    if (n % 3 === 0) frames.push({ label: p.label, floor: [floor.X, floor.Z], up, body: f(rig.body as never), weapon: rig.weapon && !rig.stowed && f(rig.weapon as never), bolt: rig.bolt && f(rig.bolt as never), bones: Object.fromEntries([...made].map(([k, b]) => [k, b.Transform.R.map((x) => +x.toFixed(5))])) });
   }
 }
 writeFileSync(`${dir}/clip_${which}.json`, JSON.stringify(frames));

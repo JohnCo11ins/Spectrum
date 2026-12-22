@@ -24,6 +24,7 @@ export class HeldProp {
   /** Turned about its own middle, radians (looking it over). */
   turn = 0;
   private disc?: Part;
+  private bolt?: [Part, Part];
   private charm?: { egg: Part; cord: Part; swing: Vector3; last?: Vector3 };
   private kept = '';
   /** Each weapon's model once made, kept out of the world while the other is in hand. */
@@ -90,6 +91,7 @@ export class HeldProp {
     }
     this.part = undefined;
     this.disc = undefined;
+    this.bolt = undefined;
     this.charm = undefined;
     this.kept = '';
     if (!id) {
@@ -126,6 +128,7 @@ export class HeldProp {
       grip: new Vector3(gx, gy, gz).mul(k),
       support: new Vector3(sx, sy, sz).mul(k),
       length: part.Size.Z,
+      nock: hold.nock ? new Vector3(...hold.nock).mul(k) : undefined,
     };
     this.rig.setWeapon(held);
   }
@@ -137,6 +140,7 @@ export class HeldProp {
     if (!this.part || !at) return;
     this.part.CFrame = this.turn === 0 ? body.mul(at) : body.mul(at).mul(CFrame.Angles(0, this.turn, 0));
     this.stepDisc();
+    this.stepBolt(body);
     this.stepCharm();
     // Put away while its owner dances.
     if (this.rig.stowed !== this.away) {
@@ -163,6 +167,26 @@ export class HeldProp {
     p.CastShadow = false;
     p.Parent = this.part;
     return p;
+  }
+
+  /** Celeste's bolt, in her hand or in the groove: a glowing shaft with a gold tip, until it has a model of its own. */
+  private stepBolt(body: CFrame): void {
+    const at = this.rig.bolt;
+    const L = this.part!.Size.Z * 0.42;
+    if (at && !this.bolt) {
+      this.bolt = [
+        this.extra(Enum.PartType.Cylinder, new Vector3(L * 0.8, L * 0.11, L * 0.11), Color3.fromRGB(150, 220, 255), Enum.Material.Neon),
+        this.extra(Enum.PartType.Cylinder, new Vector3(L * 0.2, L * 0.15, L * 0.15), Color3.fromRGB(240, 190, 80), Enum.Material.Metal),
+      ];
+    }
+    if (!this.bolt) return;
+    const [shaft, tip] = this.bolt;
+    shaft.Transparency = tip.Transparency = at && !this.away ? 0 : 1;
+    if (!at) return;
+    const w = body.mul(at);
+    const lie = CFrame.Angles(0, math.pi / 2, 0);
+    shaft.CFrame = w.mul(new CFrame(0, 0, L * 0.4)).mul(lie);
+    tip.CFrame = w.mul(new CFrame(0, 0, L * 0.9)).mul(lie);
   }
 
   /** Spinning barrels smear into a disc across the muzzle. One plain part, so it costs the same on any graphics level. */

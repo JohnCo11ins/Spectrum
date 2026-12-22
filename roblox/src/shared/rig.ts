@@ -74,6 +74,8 @@ export interface HeldWeapon {
   support: Vector3;
   /** Barrel length in studs. */
   length: number;
+  /** A crossbow: where the tail of its bolt sits, in the weapon's own frame. It is loaded by hand, one bolt at a time. */
+  nock?: Vector3;
 }
 
 interface Style {
@@ -634,6 +636,11 @@ export class AnimalRig {
   /** The held weapon's CFrame in mesh space after each step, when there is one. */
   weapon?: CFrame;
   private held?: HeldWeapon;
+  /** The crossbow's bolt after each step, while one is in her hand or in the groove. Its tail is at the origin, its tip along +Z. */
+  bolt?: CFrame;
+  /** How far her right hand is off the grip, loading: 0 to 1. */
+  handOff = 0;
+  private loaded = true;
   private wHold = 0;
   /** The weapon relative to the right hand, so it stays in the hand when the arms let go. */
   private inHand?: CFrame;
@@ -937,6 +944,7 @@ export class AnimalRig {
     // egg, Big Moo is planted, Flint barely moves.
     this.recoil.kick(6 * kick * (FIRE_REACT[this.animal] ?? 1));
     this.sinceFire = 0;
+    this.loaded = false;
     if (this.soft) this.jiggle.jolt(0.5 + kick * 0.5);
   }
 
@@ -1036,6 +1044,8 @@ export class AnimalRig {
   setWeapon(held: HeldWeapon | undefined): void {
     this.held = held;
     this.inHand = undefined;
+    this.bolt = undefined;
+    this.loaded = true;
     if (!held) this.weapon = undefined;
   }
 
@@ -1764,7 +1774,12 @@ export class AnimalRig {
       }
       add('Spine01', ry(math.max(0, -swing) * 0.15));
     }
-    if (this.reloadT > 0) {
+    if (this.reloadT > 0 && this.held?.nock) {
+      // A crossbow is loaded by hand (loadBolt): only her eyes drop to it.
+      this.reloadT -= dt;
+      if (this.reloadT <= 0) this.loaded = true;
+      add('Head', rx(-0.22 * math.sin(math.clamp(1 - this.reloadT / this.reloadLen, 0, 1) * math.pi)));
+    } else if (this.reloadT > 0) {
       this.reloadT -= dt;
       const p = 1 - this.reloadT / this.reloadLen;
       const env = math.sin(math.clamp(p, 0, 1) * math.pi);
@@ -2571,7 +2586,8 @@ export class AnimalRig {
     // The weapon's frame: the chest's turn, the rest of the aim pitch, the style's angle, then
     // a half turn so the barrel (+Z in the model) points forward (-Z).
     const swap = this.swapT > 0 ? math.sin((1 - this.swapT / 0.45) * math.pi) : 0;
-    const reload = this.reloadT > 0 ? math.sin(math.clamp(1 - this.reloadT / this.reloadLen, 0, 1) * math.pi) : 0;
+    const load = held.nock ? this.loadBolt() : undefined;
+    const reload = this.reloadT > 0 && !load ? math.sin(math.clamp(1 - this.reloadT / this.reloadLen, 0, 1) * math.pi) : 0;
     // The people's handling, seen from outside (first person keeps its own): each shot drives the
     // weapon back into the shoulder and lifts the muzzle, and they reload in stages (changeMag).
     const own = human && !this.viewmodel;
@@ -2579,9 +2595,9 @@ export class AnimalRig {
     // A bonk: the weapon comes back, then shoves out butt-end across the front.
     const bonk = this.swing();
     const snap = own ? math.clamp(rec * 6, -0.35, 1.5) * (violet ? 1.15 : 1) : 0;
-    const mag = own ? this.changeMag() : undefined;
+    const mag = own && !held.nock ? this.changeMag() : undefined;
     const turn = chest.Rotation
-      .mul(rx(this.aimPitch * 0.75 + rec * 0.02 + snap * 0.11 - swap * 0.9 + (mag ? mag.tilt * 0.4 : reload * 0.35)))
+      .mul(rx(this.aimPitch * 0.75 + rec * 0.02 + snap * 0.11 - swap * 0.9 + (load ? load.dip * 0.16 - load.pull * 0.05 : 0) + (mag ? mag.tilt * 0.4 : reload * 0.35)))
       .mul(
         this.viewmodel
           ? rifle
@@ -2595,7 +2611,7 @@ export class AnimalRig {
                 ry(R * (0.55 - 0.4 * math.clamp(1.5 - this.sinceFire, 0, 1))).mul(rx(-0.1))
               : I,
       )
-      .mul(rz(R * (mag ? mag.tilt * 0.75 : reload * 0.6)))
+      .mul(rz(R * (load ? -load.dip * 0.3 : mag ? mag.tilt * 0.75 : reload * 0.6)))
       .mul(ry(R * 0.9 * bonk).mul(rx(0.35 * bonk)))
       .mul(ry(math.pi));
     const mid = right.sh.add(left.sh).div(2);
@@ -2622,6 +2638,8 @@ export class AnimalRig {
           : new Vector3(R * half * HOLD_SIDE.pistol, -reach * HOLD_DROP.pistol, ahead - reach * HOLD_OUT.pistol);
     let at = mid.add(chest.Rotation.mul(startAt)).add(chest.Rotation.mul(new Vector3(0, -swap * reach * 0.3 - (mag ? mag.tilt * reach * 0.2 + mag.knock * reach * 0.03 : 0), rec * 0.03 + snap * reach * 0.07)))
       .add(chest.Rotation.mul(new Vector3(-R * half * 0.5 * bonk, reach * 0.18 * math.abs(bonk), -reach * 0.5 * bonk)));
+    // Loading a bolt, the crossbow comes down off the shoulder to where she can see the groove.
+    if (load && own) at = at.add(chest.Rotation.mul(new Vector3(-R * half * 0.3, -reach * 0.24, -reach * 0.1).mul(load.dip)));
     let W = new CFrame(at).mul(turn).mul(new CFrame(held.grip.mul(-1)));
     // Pull the weapon toward any shoulder that can't reach its hold.
     // Reloading, the support hand goes to the magazine (Violet), or toward the grip.
@@ -2634,6 +2652,9 @@ export class AnimalRig {
     // The spare magazine comes off his belt, on the left hip.
     const hips = pos.get('Hips');
     const belt = hips ? hips.add(rot.get('Hips')!.mul(new Vector3(-R * half * 1.15, reach * 0.12, this.front * 0.75))) : undefined;
+    // The quiver rides on the right hip. Her right hand leaves the grip for it, while the left keeps hold of the crossbow.
+    const quiver = hips ? hips.add(rot.get('Hips')!.mul(new Vector3(R * half * 1.35, reach * 0.06, this.front * 0.35))) : undefined;
+    const loading = load !== undefined && quiver !== undefined && load.away > 0.001 && w > 0.5;
     for (let k = 0; k < 6; k++) {
       let shift = Vector3.zero;
       for (const [side, point] of [[right, held.grip], [left, supportAt]] as const) {
@@ -2666,7 +2687,9 @@ export class AnimalRig {
     const fwd = new Vector3(0, 0, -1);
     for (const pre of ['Right', 'Left'] as const) {
       const side = pre === 'Right' ? 1 : -1;
-      let target = pre === 'Right' ? W.mul(held.grip) : mag && belt ? W.mul(supportAt).Lerp(belt, mag.belt) : W.mul(supportAt);
+      const gripAt = W.mul(held.grip);
+      const nocked = held.nock ? W.mul(held.nock.add(new Vector3(0, 0, -(load ? load.pull : 0) * held.length * 0.12))) : gripAt;
+      let target = pre === 'Right' ? (loading ? gripAt.Lerp(nocked, load!.nock).Lerp(quiver!, load!.hip) : gripAt) : mag && belt ? W.mul(supportAt).Lerp(belt, mag.belt) : W.mul(supportAt);
       const limb = pre === 'Right' ? right : left;
       if (own && !rifle && pre === 'Left') {
         // The target is where the palm goes: the wrist stops a palm short of it, under the grip.
@@ -2706,7 +2729,7 @@ export class AnimalRig {
       const elbow = limb.sh.add(dir.mul(x)).add(bend.mul(h));
       const hand = limb.sh.add(dir.mul(dist));
       // The weapon follows the right hand to wherever it could reach.
-      if (pre === 'Right') W = new CFrame(hand.sub(target)).mul(W);
+      if (pre === 'Right' && !loading) W = new CFrame(hand.sub(target)).mul(W);
       const u1 = elbow.sub(limb.sh).Unit;
       const l1 = hand.sub(elbow).Unit;
       const l0 = restHd.sub(restEl).Unit;
@@ -2743,14 +2766,45 @@ export class AnimalRig {
       return;
     }
     const hand = new CFrame(handPos).mul(handRot);
-    if (w > 0.99 || !this.inHand) this.inHand = hand.Inverse().mul(W);
+    this.placeBolt(held, W, handPos, load);
+    if ((w > 0.99 && !loading) || !this.inHand) this.inHand = hand.Inverse().mul(W);
     if (own && (violet || !dead)) {
       // Lowered, it's carried by the grip at the side, muzzle forward and down.
       const hang = final.rot.get('Spine')!.Rotation.mul(ry(-R * 0.12)).mul(rx(-0.95)).mul(ry(math.pi));
-      this.weapon = new CFrame(handPos).mul(hang.Lerp(W.Rotation, smooth(math.min(1, w + this.sling)))).mul(new CFrame(held.grip.mul(-1)));
+      const carried = new CFrame(handPos).mul(hang.Lerp(W.Rotation, smooth(math.min(1, w + this.sling)))).mul(new CFrame(held.grip.mul(-1)));
+      // With her right hand off it, it stays with the left.
+      this.weapon = loading ? carried.Lerp(W, smooth(load!.away)) : carried;
+      this.placeBolt(held, this.weapon, handPos, load);
       return;
     }
     this.weapon = w > 0.99 ? W : hand.mul(this.inHand);
+  }
+
+  /**
+   * Loading the crossbow: it dips (dip), her right hand leaves the grip (away), goes to the quiver on
+   * her hip (hip), brings a bolt up and lays it in the groove (nock), draws the string back with it
+   * (pull) and takes the grip again.
+   */
+  private loadBolt(): { dip: number; away: number; hip: number; nock: number; pull: number; got: boolean; laid: boolean } | undefined {
+    if (this.reloadT <= 0) return undefined;
+    const p = math.clamp(1 - this.reloadT / this.reloadLen, 0, 1);
+    const on = (a: number, b: number, c: number, d: number) => smooth((p - a) / (b - a)) * (1 - smooth((p - c) / (d - c)));
+    return { dip: on(0, 0.2, 0.8, 1), away: on(0, 0.08, 0.9, 1), hip: on(0, 0.24, 0.32, 0.56), nock: on(0.2, 0.4, 0.8, 0.98), pull: on(0.6, 0.74, 0.76, 0.84), got: p > 0.28, laid: p > 0.6 };
+  }
+
+  /** The bolt is in her hand from the quiver to the groove, and in the groove until it is fired. */
+  private placeBolt(held: HeldWeapon, W: CFrame, handPos: Vector3, load: ReturnType<AnimalRig['loadBolt']>): void {
+    this.bolt = undefined;
+    this.handOff = load?.away ?? 0;
+    if (!held.nock) return;
+    const seat = W.mul(new CFrame(held.nock));
+    if (load?.laid || (!load && this.loaded)) this.bolt = seat;
+    else if (load?.got) {
+      // Out of the quiver tail first, then turned to lie along the groove.
+      const k = smooth(load.nock) * (1 - load.hip);
+      const out = new CFrame(handPos).mul(rx(math.pi / 2));
+      this.bolt = new CFrame(handPos.Lerp(seat.Position, k ** 4)).mul(out.Rotation.Lerp(seat.Rotation, k));
+    }
   }
 
   /**
