@@ -22,7 +22,7 @@ const rig = new AnimalRig(hero as 'Flint', mesh as never, new CF() as never, 0);
 rig.setWeapon({ style: 'rifle', grip: new V3(0, -0.25, -0.5), support: new V3(0, -0.05, 1.0), length: 2.4, nock: hero === 'Celeste' ? new V3(0, 0.16, 0.05) : undefined } as never);
 interface Part { label: string; s: number; on?: (t: number) => Record<string, unknown>; at?: Record<number, () => void>; free?: boolean }
 const V = (x: number, y: number, z: number) => ({ velocity: new V3(x, y, z) });
-const LEN: Record<string, number> = { hip: 4.5, nails: 4, eyeroll: 3, tap: 3.4, flip: 1.8, scan: 4.5, sigh: 2.6, pocket: 5.5, scarf: 3, dust: 2.8, horizon: 5, crick: 3, stifle: 3.2 };
+const LEN: Record<string, number> = { listen: 4.8, stars: 5.2, grace: 3.4, skirt: 2.6, hip: 4.5, nails: 4, eyeroll: 3, tap: 3.4, flip: 1.8, scan: 4.5, sigh: 2.6, pocket: 5.5, scarf: 3, dust: 2.8, horizon: 5, crick: 3, stifle: 3.2 };
 const idle = (id: string): Part => ({ label: id, s: LEN[id] + 0.7, at: { 0: () => Object.assign(rig, { idle: id, idleT: 0, idleLen: LEN[id], wIdle: 1 }) } });
 const emote = (id: string, s: number): Part => ({ label: id.slice(3), s: s + 0.4, at: { 0: () => rig.emote(id) } });
 const shots = (from: number, n: number, gap: number, kick: number) => Object.fromEntries([...Array(n)].map((_, i) => [from + i * gap, () => rig.fire(kick)]));
@@ -68,7 +68,10 @@ const load: Part[] = [
   { label: 'jetpack hover', s: 2.4, on: () => ({ ...V(0, 2, 0), ...air }), at: shoot(0.2, 2) },
 ];
 const violet: Part[] = [{ label: 'standing', s: 1 }, ...['hip', 'nails', 'eyeroll', 'tap', 'flip', 'scan', 'sigh'].map(idle), ...([['vi_eyeroll', 2.6], ['vi_nails', 3.4], ['vi_tap', 3], ['vi_flip', 2.2], ['vi_dismiss', 2.4], ['vi_scoff', 2.6]] as const).map(([a, b]) => emote(a, b))];
-const idles: Part[] = !calm ? violet : [{ label: 'standing', s: 1 }, ...['pocket', 'scarf', 'dust', 'horizon', 'crick', 'stifle'].map(idle), ...([['fl_leave', 4.2], ['fl_wait', 4], ['fl_salute', 2.4]] as const).map(([a, b]) => emote(a, b))];
+const celeste: Part[] = [{ label: 'standing', s: 1 }, ...['listen', 'stars', 'grace', 'skirt'].map(idle),
+  { label: 'sanctuary', s: 2, at: { 0.2: () => rig.sanctuary() } },
+  { label: 'sanctuary, walking', s: 1.8, on: () => V(0, 0, -14), at: { 0.3: () => rig.sanctuary() } }];
+const idles: Part[] = hero === 'Celeste' ? celeste : !calm ? violet : [{ label: 'standing', s: 1 }, ...['pocket', 'scarf', 'dust', 'horizon', 'crick', 'stifle'].map(idle), ...([['fl_leave', 4.2], ['fl_wait', 4], ['fl_salute', 2.4]] as const).map(([a, b]) => emote(a, b))];
 const dt = 1 / 72;
 const frames: unknown[] = [];
 const f = (c: CF) => [...c.R, c.X / H, c.Y / H, c.Z / H].map((x) => +x.toFixed(5));

@@ -4,6 +4,7 @@ import { TrailFx, watchKnockouts } from './cosmetics/fx';
 import { Wear } from './cosmetics/wear';
 import { remote } from 'shared/net';
 import { AnimalRig, Move, yawOf } from 'shared/rig';
+import { ABILITY_AT } from 'shared/abilities';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
 import { pickerStatus } from './pickerStage';
@@ -188,6 +189,7 @@ class Tracked {
         else this.rig.stopReload();
       }
       else if (name === 'Melee' && !local_) this.rig.melee();
+      else if (name === ABILITY_AT && animal === 'Celeste' && v !== undefined) this.rig.sanctuary();
       else if (name === 'DevPose' && RunService.IsStudio()) this.rig.victoryPose(typeIs(v, 'string') ? v : undefined);
     });
     this.moveFx = new MoveFx(
