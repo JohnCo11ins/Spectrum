@@ -316,6 +316,30 @@ function buildMud(part: BasePart): void {
 const DAWN = Color3.fromRGB(255, 226, 150);
 const DUSK = Color3.fromRGB(255, 120, 90);
 
+/** A flat circle (its axis along X) lying on the hill at `at`, not cutting into it: tilted with the slope and lifted over the bumps. */
+function lieOn(at: Vector3, radius: number): CFrame {
+  const params = new RaycastParams();
+  params.FilterType = Enum.RaycastFilterType.Include;
+  params.FilterDescendantsInstances = [Workspace.Terrain];
+  const spots: Vector3[] = [];
+  let slope = Vector3.zero;
+  const n = 12;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * math.pi * 2;
+    const out = new Vector3(math.cos(a), 0, math.sin(a)).mul(radius * 0.85);
+    const hit = Workspace.Raycast(at.add(out).add(new Vector3(0, 12, 0)), new Vector3(0, -24, 0), params);
+    // Indoors, on a roof or over a drop: flat, where she put it.
+    if (!hit) return new CFrame(at.add(new Vector3(0, 0.12, 0))).mul(CFrame.Angles(0, 0, math.pi / 2));
+    spots.push(hit.Position);
+    slope = slope.add(out.mul((hit.Position.Y - at.Y) * (2 / (n * (radius * 0.85) ** 2))));
+  }
+  const up = new Vector3(-slope.X, 1, -slope.Z).Unit;
+  let lift = 0;
+  for (const s of spots) lift = math.max(lift, s.sub(at).Dot(up));
+  const side = up.Cross(new Vector3(0, 0, 1)).Unit;
+  return CFrame.fromMatrix(at.add(up.mul(0.12 + math.min(lift, 1.5))), up, side.mul(-1));
+}
+
 function buildCircle(part: BasePart): void {
   const foe = othersSide(part.GetAttribute('By'), part.GetAttribute('Team'), player.UserId, player.GetAttribute('Team'));
   const color = foe ? DUSK : DAWN;
@@ -360,7 +384,7 @@ function buildCircle(part: BasePart): void {
   light.Parent = disc;
   holder.Parent = Workspace;
   dawnPool.fire(new CFrame(part.Position.add(new Vector3(0, 0.5, 0))), 1, undefined, detail(part.Position, SANCTUARY_RADIUS));
-  const base = new CFrame(part.Position.add(new Vector3(0, 0.12, 0))).mul(CFrame.Angles(0, 0, math.pi / 2));
+  const base = lieOn(part.Position, SANCTUARY_RADIUS);
   const from = os.clock();
   let ended = false;
   const run = RunService.RenderStepped.Connect(() => {
