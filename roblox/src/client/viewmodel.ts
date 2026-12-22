@@ -465,6 +465,10 @@ export class ViewModel {
   /** A reload began (`seconds` long), or was called off (undefined). */
   reload(seconds: number | undefined): void {
     this.feel.reload(seconds, this.hands ? 0.25 : 1);
+    // Real hands do the loading themselves: the bolt from the quiver, the flare from the bag.
+    if (!this.hands) return;
+    if (seconds !== undefined) this.rig.reload(seconds);
+    else this.rig.stopReload();
   }
   private weaponId?: WeaponId;
   setWeapon(id: WeaponId): void {
