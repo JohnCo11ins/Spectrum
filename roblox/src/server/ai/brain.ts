@@ -10,7 +10,7 @@ import { extraAccel, GRAVITY, newJetHeat, spoolJet, updateJet } from 'shared/mov
 import { fighterFromPart, type AIPlayer, type Fighter } from 'shared/roster';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { hasShot } from 'shared/charge';
-import { healOf } from 'shared/kits';
+import { healOf, heals } from 'shared/kits';
 import { EMOTES } from 'shared/emotes';
 import { slotAttr } from 'shared/cosmetics';
 import type { Combat } from '../game/combat';
@@ -94,6 +94,9 @@ const SWEET: Partial<Record<WeaponId, [number, number]>> = {
   PumpkinLobber: [22, 62],
   BeeZapper: [0, 26],
 };
+
+/** How far behind the teammate they keep to a healer stands, studs. */
+const MATE_BEHIND = 12;
 
 /** What the round tells every AI animal. */
 export interface AIWorld {
@@ -879,6 +882,17 @@ export class Brain {
       }
     }
 
+    // A healer is worth most beside somebody: they go where a teammate goes, a few steps behind, and fight from there.
+    const mate = mode.teams > 0 && heals(this.ai.GetAttribute('Animal')) ? this.escort(me) : undefined;
+    if (mate) {
+      const back = this.target && this.lastSeen ? flat(mate.sub(this.lastSeen)) : flat(me.sub(mate));
+      const post = back.Magnitude > 1 ? mate.add(back.Unit.mul(MATE_BEHIND)) : mate;
+      if (this.safe(post.X, post.Z, 0.95)) {
+        this.setGoal(post, 7, !this.target && flat(mate.sub(me)).Magnitude > 70);
+        return;
+      }
+    }
+
     // Otherwise: after the last enemy seen, or toward the nearest one (they can be heard).
     // While looting, only after someone who started it (else one shot pulled in the whole farm).
     if (this.target && this.lastSeen && !this.healing && (!looting || this.hitRecently(now))) {
@@ -914,6 +928,30 @@ export class Brain {
       this.wanderUntil = now + 14 + math.random() * 12;
     }
     this.setGoal(this.wander, 8);
+  }
+
+  /** The teammate a healer is keeping close to. */
+  private ward?: Fighter;
+
+  /** Where that teammate is: the nearest who isn't a healer too (or two healers would only follow each other), and the same one until somebody is far nearer. */
+  private escort(me: Vector3): Vector3 | undefined {
+    let best: Fighter | undefined;
+    let at: Vector3 | undefined;
+    let score = math.huge;
+    for (const f of this.world.others()) {
+      if (f === this.ai || !aliveOf(f) || !this.world.combat.sameSide(this.ai, f) || heals(f.GetAttribute('Animal'))) continue;
+      const r = rootOf(f);
+      if (!r) continue;
+      const away = r.Position.sub(me).Magnitude;
+      const d = away * (f === this.ward ? 0.5 : 1);
+      if (away < 900 && d < score) {
+        best = f;
+        at = r.Position;
+        score = d;
+      }
+    }
+    this.ward = best;
+    return at;
   }
 
   /** Move to open ground within about 20 studs: the first spot round about with terrain under it. */
