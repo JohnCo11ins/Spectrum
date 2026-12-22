@@ -364,11 +364,11 @@ function whenWeapons(f: Frame, fill: () => void): void {
  * Point a viewport's camera at a weapon side-on, the barrel to the right, turned `turn` degrees
  * toward you and tilted `roll` degrees, fitting every corner of it into a view `aspect` wide.
  */
-function fitSideOn(vp: ViewportFrame, m: Model, aspect: number, turn: number, roll: number): void {
+function fitSideOn(vp: ViewportFrame, m: Model, aspect: number, turn: number, roll: number, above = 6): void {
   const [cf, size] = m.GetBoundingBox();
   const cam = make('Camera', { FieldOfView: 20 }, vp);
   vp.CurrentCamera = cam;
-  const dir = CFrame.Angles(0, math.rad(-90 + turn), 0).mul(CFrame.Angles(math.rad(turn === 0 ? 0 : -6), 0, 0)).LookVector.mul(-1);
+  const dir = CFrame.Angles(0, math.rad(-90 + turn), 0).mul(CFrame.Angles(math.rad(turn === 0 ? 0 : -above), 0, 0)).LookVector.mul(-1);
   // The tilt is part of the fit: measured after it, so a tilted long gun's ends stay inside.
   const look = CFrame.lookAt(dir, Vector3.zero).mul(CFrame.Angles(0, 0, math.rad(roll)));
   const tanV = math.tan(math.rad(cam.FieldOfView / 2));
@@ -421,7 +421,9 @@ export function weaponCard(id: WeaponId, width: number, height: number, parent?:
     m.Parent = vp;
     redrawWhenLoaded(m);
     const aspect = vp.AbsoluteSize.X > 0 ? vp.AbsoluteSize.X / math.max(1, vp.AbsoluteSize.Y) : (popOut ? (width - 12) / (height - 26) : nameBand ? (width - 10) / (height - 18) : (width - 6) / (height - 4));
-    fitSideOn(vp, m, aspect, 24, popOut ? -6 : -9);
+    // A crossbow side-on is only its stock, a rifle to look at: seen from above, the bow shows.
+    if (WEAPON_ART[id] === 'StarBow') fitSideOn(vp, m, aspect, 30, 0, 42);
+    else fitSideOn(vp, m, aspect, 24, popOut ? -6 : -9);
   });
   if (parent) f.Parent = parent;
   return f;

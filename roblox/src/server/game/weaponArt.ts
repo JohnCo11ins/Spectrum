@@ -15,13 +15,13 @@ const MESH_IDS: Record<WeaponArtId | 'StarBolt' | 'FlareFrame' | 'FlareBarrel' |
   Bouncer: 'rbxassetid://96605619182217',
   Buzzline: 'rbxassetid://139885565853381',
   Grinder: 'rbxassetid://91845345716779',
-  // Celeste's, not uploaded yet (art/celeste/gear.py).
+  // Celeste's (art/celeste/gear.py, upload.py).
   FlarePistol: '',
-  FlareFrame: '',
-  FlareBarrel: '',
-  FlareShell: '',
-  StarBow: '',
-  StarBolt: '',
+  FlareFrame: 'rbxassetid://126502582843173',
+  FlareBarrel: 'rbxassetid://107945397198298',
+  FlareShell: 'rbxassetid://129158173040452',
+  StarBow: 'rbxassetid://73318773690564',
+  StarBolt: 'rbxassetid://74438721579817',
   Longshot: 'rbxassetid://97454168821651',
   PatchBeam: 'rbxassetid://112157936785199',
   Pip: 'rbxassetid://105167462524010',
@@ -36,8 +36,8 @@ const MESH_IDS: Record<WeaponArtId | 'StarBolt' | 'FlareFrame' | 'FlareBarrel' |
  * animal model in Blender. They borrow the body's paint at runtime.
  */
 const ARM_IDS: Record<string, string> = {
-  // Celeste's hands and sleeves, skinned (art/celeste/arms.py), once uploaded.
-  Arms_Celeste: '',
+  // Celeste's hands and sleeves, skinned (art/celeste/arms.py).
+  Arms_Celeste: 'rbxassetid://113408352891174',
   Arm_Chicken_Left: 'rbxassetid://115949984591285',
   Arm_Chicken_Right: 'rbxassetid://126297573845269',
   Arm_Pig_Left: 'rbxassetid://122115453728524',

@@ -45,6 +45,10 @@ const COLD_METAL = Color3.fromRGB(60, 55, 52);
 const FLAP_METAL = Color3.fromRGB(118, 112, 104);
 /** Flaps per nozzle, their hinge radius and length in studs, and closed/open angles in radians. */
 const FLAPS = 5;
+/** Heroes whose pack is modelled with nozzles of its own: flaps on top would only hide them. */
+const OWN_NOZZLES = new Set<AnimalId>(CELESTE_BODY ? ['Celeste'] : []);
+/** How thick the flame is next to the others': Celeste's slim tanks sit high, and a full-size one hid her back. */
+const FLAME_SIZE: Partial<Record<AnimalId, number>> = { Celeste: CELESTE_BODY ? 0.5 : 1 };
 const FLAP_RING = 0.24;
 // Shorter and narrower: from behind, the longer flaps hung below the pack like two loose
 // boxes (playtest #25).
@@ -95,6 +99,8 @@ interface Nozzle {
 export class JetFx {
   private readonly folder: Folder;
   private readonly nozzles: Nozzle[] = [];
+  private readonly flaps: number;
+  private readonly thick: number;
   private readonly at: Vector3;
   private readonly light: PointLight;
   private readonly dust: Part;
@@ -126,6 +132,8 @@ export class JetFx {
     private readonly character: Model,
   ) {
     this.at = NOZZLE[animal];
+    this.thick = FLAME_SIZE[animal] ?? 1;
+    this.flaps = OWN_NOZZLES.has(animal) ? 0 : FLAPS;
     this.folder = new Instance('Folder');
     this.folder.Name = 'JetFx';
     // Before the rig has posed anything, the bone's bind frame and its animated frame agree.
@@ -209,8 +217,9 @@ export class JetFx {
   }
 
   private nozzle(side: number, rest: CFrame): Nozzle {
+    const n = this.thick;
     // The visible hot ring at the bottom of the tank.
-    const glow = piece(new Vector3(0.14, 0.5, 0.5), COLD_METAL, Enum.Material.Neon, this.folder);
+    const glow = piece(new Vector3(0.14, 0.5 * n, 0.5 * n), COLD_METAL, Enum.Material.Neon, this.folder);
     glow.Shape = Enum.PartType.Cylinder;
     glow.Transparency = 1;
     const glowWeld = this.weld(glow);
@@ -225,7 +234,7 @@ export class JetFx {
       Color: new ColorSequence(WHITE_HOT, CORE),
       LightEmission: 1,
       LightInfluence: 0,
-      Size: seq([0, 0.6], [0.5, 0.45], [1, 0.05]),
+      Size: seq([0, 0.6 * n], [0.5, 0.45 * n], [1, 0.05]),
       Transparency: seq([0, 0], [1, 0.7]),
       Lifetime: new NumberRange(0.08, 0.12),
       Speed: new NumberRange(22, 28),
@@ -246,7 +255,7 @@ export class JetFx {
       ]),
       LightEmission: 0.9,
       LightInfluence: 0,
-      Size: seq([0, 0.9], [0.4, 1.3], [1, 0.3]),
+      Size: seq([0, 0.9 * n], [0.4, 1.3 * n], [1, 0.3 * n]),
       Transparency: seq([0, 0], [0.6, 0.35], [1, 1]),
       Lifetime: new NumberRange(0.18, 0.3),
       Speed: new NumberRange(14, 20),
@@ -273,7 +282,7 @@ export class JetFx {
       Color: new ColorSequence(Color3.fromRGB(245, 243, 240), Color3.fromRGB(190, 188, 185)),
       // Shorter-lived than it was (2 to 3 s): with 64 jetting animals the trails piled into a
       // fog bank over the fight and columns over every hover (playtest #58, #78, #140).
-      Size: seq([0, 1], [0.3, 2.8], [1, 5]),
+      Size: seq([0, n], [0.3, 2.8 * n], [1, 5 * n]),
       Transparency: seq([0, 0.12], [0.5, 0.5], [1, 1]),
       Lifetime: new NumberRange(1.1, 1.7),
       Speed: new NumberRange(9, 13),
@@ -308,14 +317,14 @@ export class JetFx {
     plume.LightEmission = 1;
     plume.LightInfluence = 0;
     plume.FaceCamera = true;
-    plume.Width0 = 0.8;
-    plume.Width1 = 0.15;
+    plume.Width0 = 0.8 * n;
+    plume.Width1 = 0.15 * n;
     plume.Segments = 4;
     plume.Enabled = false;
     plume.Parent = glow;
     const inner = plume.Clone();
     inner.Color = new ColorSequence(WHITE_HOT, CORE);
-    inner.Width0 = 0.38;
+    inner.Width0 = 0.38 * n;
     inner.Width1 = 0.02;
     inner.Transparency = seq([0, 0], [0.5, 0.4], [1, 1]);
     inner.Parent = glow;
@@ -340,7 +349,7 @@ export class JetFx {
     trail.Parent = glow;
     const flaps: Part[] = [];
     const flapWelds: Weld[] = [];
-    for (let k = 0; k < FLAPS; k++) {
+    for (let k = 0; k < this.flaps; k++) {
       const f = piece(new Vector3(0.05, FLAP_LEN, 0.2), FLAP_METAL, Enum.Material.Metal, this.folder);
       f.Name = 'Flap';
       flaps.push(f);
@@ -433,7 +442,7 @@ export class JetFx {
         z.sparks.Rate = 18 * scale;
         // Thicker, lazier smoke while hovering; denser when moving so the trail stays unbroken.
         z.smoke.Rate = (hovering ? 16 : 30) * fire * scale;
-        z.flame.Size = seq([0, 0.9 * this.flicker * (0.5 + 0.5 * fire)], [0.4, 1.3 * this.flicker], [1, 0.3]);
+        z.flame.Size = seq([0, 0.9 * this.thick * this.flicker * (0.5 + 0.5 * fire)], [0.4, 1.3 * this.thick * this.flicker], [1, 0.3 * this.thick]);
       }
       // The solid plume grows out of the nozzle with the flame, stretches with heat and flickers.
       const len = fire * (2.2 + heat * 2.3) * this.flicker;
@@ -441,8 +450,8 @@ export class JetFx {
       z.plume.Enabled = len > 0.05;
       z.inner.Enabled = len > 0.05;
       if (len > 0.05) {
-        z.plume.Width0 = 0.8 * this.flicker * (0.35 + 0.65 * fire);
-        z.inner.Width0 = 0.38 * (0.35 + 0.65 * fire);
+        z.plume.Width0 = 0.8 * this.thick * this.flicker * (0.35 + 0.65 * fire);
+        z.inner.Width0 = 0.38 * this.thick * (0.35 + 0.65 * fire);
       }
       z.trail.Enabled = burning && speed > 8 && scale >= 0.5;
       if (jetting && !this.wasOn) {

@@ -4,5 +4,5 @@
  * To switch over: put the asset ids in server/game/characters.ts and weaponArt.ts, her templates in
  * assets/Animals.rbxm, Weapons.rbxm and Arms.rbxm, and set both to true.
  */
-export const CELESTE_BODY = false as boolean;
-export const CELESTE_WEAPONS = false as boolean;
+export const CELESTE_BODY = true as boolean;
+export const CELESTE_WEAPONS = true as boolean;
