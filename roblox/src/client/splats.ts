@@ -202,6 +202,9 @@ const YOLK = [Color3.fromRGB(250, 196, 40), Color3.fromRGB(255, 222, 90)];
 const MUD = [Color3.fromRGB(92, 66, 42), Color3.fromRGB(120, 88, 56)];
 /** Health lost per splat. */
 const PER_SPLAT = 12;
+/** How big a splat Celeste's slim body and slimmer limbs can carry. */
+const SLIM = { body: 0.42, limb: 0.26 };
+const LIMBS = ['Arm', 'ForeArm', 'Leg'];
 
 interface Spot {
   bone: Bone;
@@ -209,6 +212,8 @@ interface Spot {
   rel: CFrame;
   parts: Part[];
   used: boolean;
+  /** Its size next to the animals' own: a full-size splat is wider than a slim arm, and hung in the air. */
+  fit: number;
   fade: number;
   spin: number;
   /** Droplet offsets on the surface plane. */
@@ -257,7 +262,8 @@ export class Splats {
       // Any direction not parallel to the normal will do for the splat's spin.
       const side = math.abs(n.Y) > 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
       const frame = CFrame.fromMatrix(at, n.Cross(side).Unit, n);
-      this.spots.push({ bone, rel: bone.WorldCFrame.ToObjectSpace(mesh.CFrame.mul(frame)), parts: [], used: false, fade: 0, spin: 0, drops: [] });
+      const fit = animal !== 'Celeste' || !CELESTE_BODY ? 1 : LIMBS.some((l) => name === `Left${l}` || name === `Right${l}`) ? SLIM.limb : SLIM.body;
+      this.spots.push({ fit, bone, rel: bone.WorldCFrame.ToObjectSpace(mesh.CFrame.mul(frame)), parts: [], used: false, fade: 0, spin: 0, drops: [] });
     }
   }
 
@@ -276,7 +282,7 @@ export class Splats {
     for (const p of s.parts) p.Destroy();
     s.parts = [];
     const palette = math.random() < 0.65 ? YOLK : MUD;
-    const k = this.scale * (0.75 + math.random() * 0.5);
+    const k = this.scale * s.fit * (0.75 + math.random() * 0.5);
     // A main blob with a few droplets thrown out round it, thin along the surface normal (Y).
     s.parts.push(blob(new Vector3(0.75 * k, 0.16 * k, 0.62 * k), palette[0], this.mesh));
     for (let i = 0; i < 3; i++) s.parts.push(blob(new Vector3(0.2 * k, 0.1 * k, 0.2 * k), palette[1], this.mesh));
@@ -320,7 +326,7 @@ export class Splats {
         if (i === 0) p.CFrame = cf;
         else {
           const d = s.drops[i - 1];
-          p.CFrame = cf.mul(new CFrame(d.X, -0.02, d.Z));
+          p.CFrame = cf.mul(new CFrame(d.X, s.fit < 1 ? -0.05 * s.fit : -0.02, d.Z));
         }
       });
     }
