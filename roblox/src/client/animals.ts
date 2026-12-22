@@ -129,6 +129,8 @@ class Tracked {
   private readonly held: HeldProp;
   /** The flare pistol, while it is out to heal, and until when. */
   private flareOut?: { id: WeaponId; till: number };
+  /** The weapon we last chose ourselves. */
+  private picked?: WeaponId;
   private readonly glow?: PointLight;
   private painted?: Color3;
   private repaintAt = 0;
@@ -313,9 +315,16 @@ class Tracked {
 
     const ground = Workspace.Raycast(this.root.Position, new Vector3(0, -this.reach, 0), this.params);
     if (this.flareOut && os.clock() > this.flareOut.till) this.flareOut = undefined;
+    // Swapped to another weapon by hand: that one, at once.
+    if (this.local_ && weaponStatus.current !== this.picked) {
+      this.picked = weaponStatus.current;
+      this.putFlareAway();
+    }
     const weapon = this.flareOut?.id ?? (this.local_ ? weaponStatus.current : this.character.GetAttribute('Weapon'));
     if (this.weapon !== undefined && weapon !== this.weapon) {
       this.rig.swap();
+      // Half a crossbow reload isn't carried over to the flare pistol, nor the other way round.
+      if ((isWeapon(weapon) && WEAPONS[weapon].healBurst !== undefined) || WEAPONS[this.weapon as WeaponId]?.healBurst !== undefined) this.stopReload();
       // First person draws its own switch, timed to when the weapon can fire (combat audit 1.15).
     }
     this.weapon = weapon;
@@ -562,7 +571,8 @@ export function startAnimals(): void {
     if (!isWeapon(weapon)) return;
     // A shot called the reload off (AAA audit 2.8).
     if (reloading !== true && typeIs(left, 'number') && left < WEAPONS[weapon].magazine) trackedFor(player.UserId)?.stopReload();
-    if (reloading !== true) return;
+    // Reloading in the background, with the other weapon in hand.
+    if (reloading !== true || weapon !== weaponStatus.current) return;
     trackedFor(player.UserId)?.reload(WEAPONS[weapon].reloadSeconds);
   });
   remote('Hit').OnClientEvent.Connect((attacker: unknown, victim: unknown) => {

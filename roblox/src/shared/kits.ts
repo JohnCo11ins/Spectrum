@@ -16,7 +16,7 @@ export const HERO_KITS: Record<string, Kit> = {
   Violet: ['Haybaler', 'ChiliSizzler'],
   Flint: ['PeaRailgun', 'SunflowerPip'],
   Maple: ['PatchCan', 'TurnipSeeker'],
-  // The flare pistol has a button of its own: she draws it, fires and goes back to the crossbow.
+  // The flare pistol can be carried like any other, and has a button of its own too: drawn, fired and put away.
   Celeste: ['StarCrossbow', 'DawnFlare'],
 };
 

@@ -641,6 +641,11 @@ function tryFire(fresh = false): boolean {
   if (!hum || hum.Health <= 0) return false;
   const now = os.clock();
   if (now < nextFire) return false;
+  // The flare pistol in hand: the trigger throws a flare, the same as the heal button.
+  if (def.healBurst !== undefined) {
+    heal(fresh);
+    return true;
+  }
   const left = weaponStatus.ammo.get(id) ?? 0;
   if (weaponStatus.reloading.get(id)) {
     // Shots still in it: a press calls the reload off (2.8), here and on the server. Holding doesn't,
@@ -748,7 +753,7 @@ function worthHealing(def: WeaponDef, marks: readonly FlareMark[]): boolean {
 }
 
 /**
- * Draw the flare pistol, fire it the way we are looking, and go back to the main weapon. `fresh`: an
+ * Fire a flare the way we are looking: with the pistol in hand, or drawn for the shot and put away. `fresh`: an
  * actual press, not the button still being held. The server decides where it bursts and who it finds.
  */
 export function heal(fresh: boolean): void {
@@ -762,7 +767,8 @@ export function heal(fresh: boolean): void {
   const aim = aimRay();
   if (!aim) return;
   const marks = friendMarks(aim.origin);
-  if (left < 1 || !worthHealing(def, marks)) {
+  // A press always fires one (the server gives it back if it healed nobody); a held button waits for somebody hurt.
+  if (left < 1 || (!fresh && !worthHealing(def, marks))) {
     if (fresh) play('cant');
     return;
   }
@@ -792,11 +798,6 @@ let previous: WeaponId | undefined;
 
 function selectWeapon(id: WeaponId): void {
   if (!weaponStatus.slots.includes(id)) return;
-  // A heal with a button of its own is thrown, not taken in hand.
-  if (WEAPONS[id].healBurst !== undefined) {
-    heal(true);
-    return;
-  }
   if (id !== weaponStatus.current) {
     // The barrels keep turning and wind down by themselves (combat audit 4.14).
     stopInspect();
@@ -810,7 +811,7 @@ function selectWeapon(id: WeaponId): void {
 }
 
 function cycle(step: number): void {
-  const slots = weaponStatus.slots.filter((id) => WEAPONS[id].healBurst === undefined);
+  const slots = weaponStatus.slots;
   if (slots.size() < 2) return;
   const i = slots.indexOf(weaponStatus.current);
   selectWeapon(slots[(i + step + slots.size()) % slots.size()]);
@@ -824,7 +825,7 @@ function readArmed(): void {
   for (const part of raw.split(',')) if (isWeaponId(part)) slots.push(part);
   if (slots.size() === 0) return;
   weaponStatus.slots = slots;
-  if (!slots.includes(weaponStatus.current) || WEAPONS[weaponStatus.current].healBurst !== undefined) {
+  if (!slots.includes(weaponStatus.current)) {
     weaponStatus.current = slots[0];
     weaponStatus.spin = 0;
   }

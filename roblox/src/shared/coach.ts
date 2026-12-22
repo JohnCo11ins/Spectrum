@@ -90,7 +90,7 @@ export class StepWatch {
     if (id === 'fire') return now.fires > was.fires;
     if (now.heals !== undefined) {
       if (id === 'aim') return now.heals > (was.heals ?? now.heals);
-      // Nothing to reload and nothing to swap to.
+      // Nothing she has to reload, and her heal has a button: no need to teach the swap.
       if (id === 'reload' || id === 'switch') return true;
     }
     if (id === 'reload') return now.reloads > was.reloads;

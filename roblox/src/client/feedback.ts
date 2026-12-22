@@ -364,7 +364,9 @@ export class CombatFeedback {
       });
     }
     // A quiet word at a fifth of the magazine, a solid red one at nothing, with the player's own key.
-    const low = reloading ? undefined : reloadCue(weaponStatus.ammo.get(weapon) ?? WEAPONS[weapon].magazine, WEAPONS[weapon].magazine);
+    // Celeste's pair never needs it: the crossbow loads itself after every bolt, and flares are earned.
+    const own = WEAPONS[weapon].charge === true || WEAPONS[weapon].mends !== undefined;
+    const low = reloading || own ? undefined : reloadCue(weaponStatus.ammo.get(weapon) ?? WEAPONS[weapon].magazine, WEAPONS[weapon].magazine);
     this.cue.Visible = low !== undefined;
     if (low) {
       const key = inputKind() === 'touch' ? '' : `  ${keyLabel('reload')}`;

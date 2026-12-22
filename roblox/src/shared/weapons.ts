@@ -77,7 +77,6 @@ export const WEAPON_ART: Record<WeaponId, WeaponArtId> = {
   PatchCan: 'PatchBeam',
   // No model of its own yet: the pumpkin gun's, painted gourd green.
   Haybaler: 'Bouncer',
-  // Stand-ins until Celeste's crossbow and flare pistol are made.
   StarCrossbow: CELESTE_WEAPONS ? 'StarBow' : 'Longshot',
   DawnFlare: CELESTE_WEAPONS ? 'FlarePistol' : 'Pip',
 };

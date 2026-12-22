@@ -459,9 +459,8 @@ const BREAK_SECONDS = 0.98;
 const BREAK_OPEN = 0.85;
 /** Celeste leaving the ground on her jetpack: a deep gather, a long stretch up and one turn on the way. */
 const RISE_SECONDS = 1.15;
-/** She only turns like that now and then, and not when she is flying off somewhere fast. */
-const TWIRL_EVERY = 3;
-const TWIRL_SPEED = 26;
+/** A jump first and then the jetpack still counts as leaving the ground, this long after it. */
+const FROM_GROUND = 1.2;
 /** Violet shaking off a hard hit, annoyed, after the flinch. */
 const SHAKE_OFF = 0.7;
 /** Flint looking back at whoever hit him, after the flinch. */
@@ -568,9 +567,8 @@ const VIOLET_HAND: Record<string, { from: BoneName; at: [number, number, number]
   heart: { from: 'Spine', at: [0.015, 0.015, 0.115], elbow: [1, -0.6, 0.1], hand: rx(0.25) },
   offer: { from: 'Spine', at: [0.19, -0.09, 0.17], elbow: [0.8, -1, -0.1], hand: rz(-0.5) },
   thigh: { from: 'Hips', at: [0.12, -0.06, 0.06], elbow: [1, 0.1, -0.5], hand: rx(0.2) },
-  // Flying: straight up over her head, and held out on the air.
-  aloft: { from: 'Head', at: [0.05, 0.2, 0.03], elbow: [1, 0.3, 0.3], hand: rx(0.1) },
-  air: { from: 'Spine', at: [0.24, -0.09, 0.0], elbow: [0.5, 0.2, -1], hand: rz(-0.5) },
+  // Flying: low at her side, and trailing behind.
+  side: { from: 'Hips', at: [0.155, 0.0, -0.02], elbow: [0.8, 0.1, -0.7], hand: rz(-0.2) },
   trail: { from: 'Hips', at: [0.13, 0.02, -0.12], elbow: [1, 0.3, -0.4], hand: rx(-0.2) },
   ground: { from: 'Hips', at: [-0.02, -0.35, 0.17], elbow: [0.6, 0.2, 0.6], hand: rx(-1.1) },
 };
@@ -961,13 +959,14 @@ export class AnimalRig {
   private breakIn = 0;
   private ejected?: Vector3;
   private riseT = 0;
-  private lastRise = -99;
   private twirls = false;
   /** How far round she is in the turn, unwinding to straight ahead if a shot cuts it short. */
   private twirl = 0;
   private gather = 0;
   private stretch = 0;
   private groundedAt = -99;
+  /** She has stood on the ground since she last flew. */
+  private landed = true;
   private heroW = 0;
   /** Flint settled low behind his weapon while he's shooting, 0..1. */
   private settle = 0;
@@ -1216,7 +1215,7 @@ export class AnimalRig {
     this.airT = input.grounded ? 0 : this.airT + dt;
     if (move === Move.Walk && !input.grounded && (this.airT > 0.12 || math.abs(v.Y) > 10)) move = Move.Air;
 
-    if (this.animal === 'Celeste' && !this.viewmodel) this.takeOff(dt, move, input, speed);
+    if (this.animal === 'Celeste' && !this.viewmodel) this.takeOff(dt, move, input);
 
     // Body-level state blends.
     this.wJet = approach(this.wJet, move === Move.Jet ? 1 : 0, 9, dt);
@@ -2973,14 +2972,19 @@ export class AnimalRig {
   }
 
   /** Celeste's take-off: when it starts, how far through it she is, and what cuts it short. */
-  private takeOff(dt: number, move: Move, input: RigInput, speed: number): void {
+  private takeOff(dt: number, move: Move, input: RigInput): void {
     const now = this.time;
-    const from = now - this.groundedAt < 0.3;
-    if (input.grounded) this.groundedAt = now;
-    if (move === Move.Jet && this.wJet < 0.35 && this.riseT <= 0 && from && now - this.lastRise > 0.8 && !input.dead) {
-      this.twirls = now - this.lastRise > TWIRL_EVERY && speed < TWIRL_SPEED && this.sinceFire > 1;
-      this.riseT = RISE_SECONDS;
-      this.lastRise = now;
+    const from = this.landed && now - this.groundedAt < FROM_GROUND;
+    if (move === Move.Jet) {
+      if (from && this.riseT <= 0 && !input.dead) {
+        // Every time, unless she is in the middle of shooting.
+        this.twirls = this.sinceFire > 0.3;
+        this.riseT = RISE_SECONDS;
+      }
+      this.landed = false;
+    } else if (input.grounded) {
+      this.groundedAt = now;
+      this.landed = true;
     }
     const flying = move === Move.Jet || move === Move.Air;
     if (this.riseT > 0 && (!flying || input.dead || this.tumbleT > 0)) this.riseT = 0;
@@ -3004,7 +3008,7 @@ export class AnimalRig {
     this.twirl = approach(angleDiff(this.twirl, 0), 0, this.sinceFire < 0.3 ? 24 : 10, dt);
   }
 
-  /** How Celeste flies: tall and still, one foot drawn up to the other knee, a hand resting on the air. */
+  /** How Celeste flies: tall and still, one foot drawn up to the other knee, her free hand easy at her side. */
   private glide(w: number, speed: number, add: (name: BoneName, cf: CFrame) => void): void {
     const t = this.time;
     const R = this.right;
@@ -3024,11 +3028,10 @@ export class AnimalRig {
     add('Spine01', rx(w * (0.26 * trail + 0.1 * up)));
     add('Spine', rx(w * (0.17 * trail + 0.08 * up)).mul(rz(0.015 * float * hover)));
     add('Head', rx(w * (0.2 * trail + 0.14 * up - 0.2 * g)));
-    // Her free hand sweeps up over her head, then opens out to the side. Flying fast it trails behind.
+    // Her free hand stays low beside her. Flying fast it trails behind.
     const free = w * smooth(this.relax);
-    this.reachTo('air', free * (1 - g) * (1 - trail), rz(0.08 * float));
-    this.reachTo('trail', free * trail * (1 - up));
-    this.reachTo('aloft', free * up);
+    this.reachTo('side', free, rz(0.05 * float));
+    this.reachTo('trail', free * trail);
   }
 
   /**

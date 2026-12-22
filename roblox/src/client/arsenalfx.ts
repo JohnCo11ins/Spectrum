@@ -49,8 +49,8 @@ const LOOKS: Partial<Record<WeaponId, Look>> = {
     material: Enum.Material.Neon, trail: [Color3.fromRGB(255, 250, 225), Color3.fromRGB(255, 190, 90), 0.45, 1],
   },
   StarCrossbow: {
-    shape: Enum.PartType.Ball, size: new Vector3(0.75, 0.75, 0.75), color: Color3.fromRGB(255, 240, 185),
-    material: Enum.Material.Neon, stretch: new Vector3(0.75, 0.75, 1.5), trail: [Color3.fromRGB(255, 252, 235), Color3.fromRGB(255, 205, 110), 0.16, 1],
+    shape: Enum.PartType.Ball, size: new Vector3(0.75, 0.75, 0.75), color: Color3.fromRGB(255, 214, 84),
+    material: Enum.Material.Neon, stretch: new Vector3(0.75, 0.75, 1.5), trail: [Color3.fromRGB(255, 226, 110), Color3.fromRGB(255, 150, 20), 0.22, 1],
   },
   EggLauncher: {
     shape: Enum.PartType.Ball, size: new Vector3(1.4, 1.4, 1.4), color: Color3.fromRGB(250, 243, 226),
@@ -219,9 +219,11 @@ const FLYING: Partial<Record<WeaponId, [Spec, number][]>> = {
       spread: 180, drag: 2, accel: new Vector3(0, -10, 0), light: 1 }, 40],
   ],
   StarCrossbow: [
-    // Twinkles left hanging where it passed.
-    [{ texture: TEX.glint, color: Color3.fromRGB(255, 232, 165), size: grow(0.35, 0), transparency: fade(0.1, 1), lifetime: [0.3, 0.6], speed: [0.5, 2],
-      spread: 180, drag: 2, light: 1 }, 14],
+    // Gold twinkles left hanging where it passed, and glowing dust between them.
+    [{ texture: TEX.glint, color: Color3.fromRGB(255, 206, 80), size: grow(0.75, 0), transparency: fade(0, 1), lifetime: [0.35, 0.8], speed: [0.5, 3],
+      spread: 180, drag: 2, light: 1 }, 45],
+    [{ texture: TEX.core, color: Color3.fromRGB(255, 180, 40), size: grow(0.9, 0.1), transparency: fade(0.35, 1), lifetime: [0.15, 0.3], speed: [0, 1],
+      spread: 180, light: 1 }, 40],
   ],
   TurnipSeeker: [
     // A puffy rocket trail, with clods of earth and bits of leaf.
@@ -381,6 +383,35 @@ function buildShot(def: WeaponDef, shooter?: Player): BasePart {
     // A green stalk at the back.
     piece(p, 'Top', Enum.PartType.Block, new Vector3(0.12, 0.12, 0.32), Color3.fromRGB(80, 150, 50), Enum.Material.SmoothPlastic, new CFrame(0, 0.04, 0.48));
   }
+  if (def.id === 'StarCrossbow') {
+    // A star of a bolt: a hot core inside a gold shell, a wide halo that always faces us, and its light on whatever it passes.
+    const gold = Color3.fromRGB(255, 176, 32);
+    piece(p, 'Shell', Enum.PartType.Ball, new Vector3(1.25, 1.25, 1.25), gold, Enum.Material.Neon, new CFrame()).Transparency = 0.6;
+    const halo = new Instance('BillboardGui');
+    halo.Name = 'Halo';
+    halo.Size = UDim2.fromScale(5, 5);
+    halo.LightInfluence = 0;
+    halo.Brightness = 3;
+    halo.Adornee = p;
+    for (const [image, size, clear] of [[TEX.core, 1, 0.25], [TEX.glint, 0.9, 0]] as const) {
+      const l = new Instance('ImageLabel');
+      l.BackgroundTransparency = 1;
+      l.AnchorPoint = new Vector2(0.5, 0.5);
+      l.Position = UDim2.fromScale(0.5, 0.5);
+      l.Size = UDim2.fromScale(size, size);
+      l.Image = image;
+      l.ImageColor3 = Color3.fromRGB(255, 200, 70);
+      l.ImageTransparency = clear;
+      l.Parent = halo;
+    }
+    halo.Parent = p;
+    const light = new Instance('PointLight');
+    light.Color = gold;
+    light.Range = 11;
+    light.Brightness = 2;
+    light.Shadows = false;
+    light.Parent = p;
+  }
   for (const [spec, rate] of FLYING[def.id] ?? []) {
     const e = emitter(p, spec);
     e.SetAttribute('Rate', rate);
@@ -405,6 +436,7 @@ function buildShot(def: WeaponDef, shooter?: Player): BasePart {
   trail.Transparency = new NumberSequence([new NumberSequenceKeypoint(0, 0.2), new NumberSequenceKeypoint(1, 1)]);
   trail.WidthScale = new NumberSequence([new NumberSequenceKeypoint(0, 1), new NumberSequenceKeypoint(1, 0.1)]);
   trail.LightEmission = glow;
+  if (def.id === 'StarCrossbow') trail.Brightness = 4;
   trail.Parent = p;
   if (def.id === 'ChiliSizzler') {
     const light = new Instance('PointLight');
@@ -419,11 +451,11 @@ function buildShot(def: WeaponDef, shooter?: Player): BasePart {
   return p;
 }
 
-/** A star bolt landing: a small bright twinkle. */
+/** A star bolt landing: a bright gold twinkle. */
 const starPool = new Pool(
   (at) =>
     kit(at, [
-      [{ texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 250, 230), Color3.fromRGB(255, 215, 130)), size: grow(0.5, 1.8), transparency: fade(0.2, 1), lifetime: [0.12, 0.16], light: 1, zoff: 0.5 }, 1],
+      [{ texture: TEX.core, color: new ColorSequence(Color3.fromRGB(255, 236, 150), Color3.fromRGB(255, 180, 40)), size: grow(0.8, 2.6), transparency: fade(0.2, 1), lifetime: [0.12, 0.16], light: 1, zoff: 0.5 }, 1],
       [{ texture: TEX.glint, color: Color3.fromRGB(255, 228, 150), size: grow(0.5, 0), lifetime: [0.25, 0.5], speed: [4, 10], spread: 80, drag: 3, light: 1 }, 5],
     ]),
   10,
