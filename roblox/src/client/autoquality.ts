@@ -16,6 +16,9 @@ export function startAutoQuality(): void {
   let time = 0;
   UserInputService.WindowFocusReleased.Connect(() => (focused = false));
   UserInputService.WindowFocused.Connect(() => (focused = true));
+  // The word that focus came back can go missing (seen in Studio), which would leave this off for good.
+  // Input only reaches the window in front, so any press says the same.
+  UserInputService.InputBegan.Connect(() => (focused = true));
   RunService.Heartbeat.Connect((dt) => {
     // Only real play counts: menus, a farm being built and a window in the background run at their own pace.
     if (!focused || state.GetAttribute('phase') !== 'live' || player.GetAttribute('InLobby') === true || !autoGraphics()) {
