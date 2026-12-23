@@ -43,17 +43,13 @@ const LOOK_EVERY = 2.5;
 export const animTime = { scale: 1 };
 
 /**
- * Team readability (art style guide): your own side shows no outline, enemies a faint one in
- * their colour, and every animal a soft back light in its colour so a dark jetpack doesn't
- * vanish against dark ground.
+ * Team readability (art style guide): every animal gets a soft back light in its colour so a dark
+ * jetpack doesn't vanish against dark ground. Its outline is outlines.ts's business.
  */
 function teamLook(character: Model, mesh: MeshPart, own: boolean, color?: Color3): PointLight | undefined {
-  const mine = player.GetAttribute('Team');
-  const theirs = character.GetAttribute('Team');
-  const friendly = own || (typeIs(mine, 'number') && mine >= 0 && mine === theirs);
+  // Off until outlines.ts, which alone looks after them, gets to it (within a third of a second).
   const style = (h: Highlight) => {
-    h.Enabled = !friendly;
-    h.OutlineTransparency = 0.7;
+    h.Enabled = false;
   };
   const outline = character.FindFirstChildWhichIsA('Highlight', true);
   if (outline) style(outline);

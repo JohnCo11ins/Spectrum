@@ -755,7 +755,7 @@ export function startSettings(): void {
       slide('Match screen opacity', 'Health, ammo, score and map. Warnings stay solid.', 'hudOpacity', HUD_OPACITY_RANGE, 0.1, pct),
     ],
     Graphics: [
-      { name: 'Graphics quality', info: 'Lighting and effects. Automatic follows Roblox.', keys: ['quality'], value: () => NAMES[current.quality], step: (d) => set({ quality: cycle(QUALITIES, current.quality, d) }) },
+      { name: 'Graphics quality', info: 'Lighting and effects. Automatic lowers itself if the game runs slowly.', keys: ['quality'], value: () => NAMES[current.quality], step: (d) => set({ quality: cycle(QUALITIES, current.quality, d) }) },
       { name: 'Particles and screen effects', info: 'Fewer sparks and less smoke on screen.', keys: ['effects'], value: () => NAMES[current.effects], step: (d) => set({ effects: cycle(EFFECTS, current.effects, d) }) },
       ...motionRows,
       // So lag can be seen for what it is (UX audit C16).
