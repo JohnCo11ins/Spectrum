@@ -22,6 +22,24 @@ export function setEffectsChoice(level: number, reduced: boolean, soft = false):
 }
 let checked = 0;
 let qualityCached = 10;
+/** With no level picked by hand, the most this device has shown it can run (autoquality.ts). */
+let autoCap = 10;
+let automatic = true;
+
+export function isPhone(): boolean {
+  return UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled;
+}
+
+export function setAutoCap(level: number): void {
+  autoCap = level;
+  checked = 0;
+}
+
+/** Is the level ours to move: nothing picked in the game's settings or on Roblox's own slider? */
+export function autoGraphics(): boolean {
+  fxScale();
+  return automatic;
+}
 
 export function fxScale(): number {
   const now = os.clock();
@@ -30,8 +48,10 @@ export function fxScale(): number {
   let level = 10;
   const [ok, q] = pcall(() => UserSettings().GetService('UserGameSettings').SavedQualityLevel.Value);
   if (ok && typeIs(q, 'number') && q > 0) level = q; // 0 is "automatic"
+  automatic = override.level === 0 && !(ok && typeIs(q, 'number') && q > 0);
   if (override.level > 0) level = override.level;
-  const phone = UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled;
+  else if (automatic) level = autoCap;
+  const phone = isPhone();
   cached = math.clamp(level / 8, 0.35, 1) * (phone ? 0.5 : 1) * (override.reduced ? 0.5 : 1);
   qualityCached = phone && override.level === 0 ? math.min(level, 4) : level;
   return cached;

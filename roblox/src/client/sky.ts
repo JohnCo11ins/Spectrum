@@ -62,6 +62,13 @@ function own<T extends keyof CreatableInstances>(className: T, name: string, par
 
 let paused = false;
 let cinematic = false;
+/**
+ * The sky drifts slowly, so it is redrawn SKY_HZ times a second rather than every frame, and every
+ * frame only while something in it moves fast: lightning, a fade, your eyes adjusting to a barn, a
+ * show (performance audit 4). `redo` asks for the very next frame.
+ */
+const SKY_HZ = 10;
+let redo = true;
 let look: Look = resolveLook(13, 'clear', 'clear', 1);
 let weatherNow: Weather = 'clear';
 let clockNow = 13;
@@ -105,6 +112,7 @@ export function currentPrecip(): number {
 /** Stop lighting the scene (the animal picker lights its own stage while open). */
 export function pauseSky(on: boolean): void {
   paused = on;
+  redo = true;
 }
 
 /** The light for a show on the film set (client/showfarm.ts): its own hour, always fair, whatever the farm's sky is doing. */
@@ -125,6 +133,7 @@ export function filmSky(to: FilmLight | undefined): void {
 /** Soft focus for the kill cam and menus; off during play so distant enemies stay sharp. */
 export function setCinematic(on: boolean): void {
   cinematic = on;
+  redo = true;
 }
 
 // ---------------------------------------------------------------- smooth looks
@@ -397,6 +406,9 @@ export function startSky(): void {
   let lastWeatherAt = -1;
   let lastWinter = false;
   const FADE_SECONDS = 3;
+  /** How far the eyes still have to adjust, and whether the last sky drawn was through a scope. */
+  let exposureLeft = 0;
+  let scopedShown = false;
 
   const step = (dt: number) => {
     // A show lights its set even while the hero picker has the sky stopped.
@@ -543,6 +555,7 @@ export function startSky(): void {
     }
     const want = look.exposure + (indoor ? lerp(0.2, 0.1, nightNow) : 0);
     exposure = want + (exposure - want) * math.exp(-dt * 1.5);
+    exposureLeft = exposure - want;
 
     Lighting.ClockTime = shownClock;
     // Moonlight itself silver-blue, so lit grass and roofs shine cool against the dark.
@@ -620,18 +633,26 @@ export function startSky(): void {
       for (const [m, c] of dryColors) Workspace.Terrain.SetMaterialColor(m, c.Lerp(new Color3(0, 0, 0), look.wet * 0.3));
       for (const p of CollectionService.GetTagged('Puddle')) if (p.IsA('BasePart')) showPuddle(p);
     }
-    // Readability: enemy outlines and every animal's back light lift as it gets dark (7.15).
+    // Readability: every animal's back light lifts as it gets dark (7.15). Outlines are outlines.ts's alone.
     for (const pl of everyone()) {
       const c = pl.Character;
       if (!c) continue;
-      const h = c.FindFirstChildWhichIsA('Highlight', true);
-      if (h) h.OutlineTransparency = 0.7 - look.gloom * 0.4;
       const rim = c.FindFirstChild('RimLight', true)?.FindFirstChildWhichIsA('PointLight');
       if (rim) rim.Brightness = 0.6 + look.gloom * 0.9;
     }
   };
   light = step;
-  RunService.RenderStepped.Connect(step);
+  let waited = 0;
+  RunService.RenderStepped.Connect((dt) => {
+    waited += dt;
+    const scoped = scopeStatus.lens > 0.3;
+    const fast = flashLevel > 0 || strokes.size() > 0 || fadeT < 1 || film !== undefined || math.abs(exposureLeft) > 0.01 || scoped !== scopedShown;
+    if (!redo && !fast && waited < 1 / SKY_HZ) return;
+    redo = false;
+    scopedShown = scoped;
+    step(waited);
+    waited = 0;
+  });
   CollectionService.GetInstanceAddedSignal('Puddle').Connect((p) => {
     if (p.IsA('BasePart')) showPuddle(p);
   });
