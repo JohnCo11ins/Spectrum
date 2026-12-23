@@ -37,7 +37,7 @@ const MESH_IDS: Record<WeaponArtId | 'StarBolt' | 'FlareFrame' | 'FlareBarrel' |
  */
 const ARM_IDS: Record<string, string> = {
   // Celeste's hands and sleeves, skinned (art/celeste/arms.py).
-  Arms_Celeste: 'rbxassetid://113408352891174',
+  Arms_Celeste: 'rbxassetid://117465455901336',
   Arm_Chicken_Left: 'rbxassetid://115949984591285',
   Arm_Chicken_Right: 'rbxassetid://126297573845269',
   Arm_Pig_Left: 'rbxassetid://122115453728524',

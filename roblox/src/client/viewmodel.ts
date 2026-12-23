@@ -1,5 +1,5 @@
 import { KICK_PATTERN } from 'shared/recoil';
-import { Players, ReplicatedStorage, Workspace } from '@rbxts/services';
+import { ContentProvider, Players, ReplicatedStorage, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { AnimalRig, type RigInput } from 'shared/rig';
 import { holdOf, type WeaponId } from 'shared/weapons';
@@ -418,8 +418,12 @@ export class ViewModel {
       this.hands = true;
       // Hands with maps of their own keep them; the others are laid out like the body and follow its paint.
       const own = whole.FindFirstChildOfClass('SurfaceAppearance');
-      if (own) own.Clone().Parent = mesh;
-      else this.wear(mesh);
+      if (own) {
+        const paint = own.Clone();
+        paint.Parent = mesh;
+        // Fetched now, at the spawn, so the hands aren't plain white the first time they are seen.
+        task.spawn(() => pcall(() => ContentProvider.PreloadAsync([paint])));
+      } else this.wear(mesh);
       // The weapon again, at its size for real hands.
       this.anchor = undefined;
       this.held.set(undefined);

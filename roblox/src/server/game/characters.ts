@@ -269,7 +269,7 @@ const MESH_IDS: Record<AnimalId, string> = {
   Cow: 'rbxassetid://131304702436971',
   Violet: 'rbxassetid://76137633866185',
   Flint: 'rbxassetid://80069034824832',
-  Celeste: 'rbxassetid://104109845921878',
+  Celeste: 'rbxassetid://100458808586276',
 };
 
 /**
@@ -278,7 +278,7 @@ const MESH_IDS: Record<AnimalId, string> = {
  */
 const FACE_MESH_ID: Partial<Record<AnimalId, string>> = {
   Violet: 'rbxassetid://114596223041875',
-  Celeste: 'rbxassetid://80375488004180',
+  Celeste: 'rbxassetid://96332431997511',
 };
 
 /**
