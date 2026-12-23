@@ -24,6 +24,9 @@ const FADE_END = 140;
 const FONT = Enum.Font.FredokaOne;
 
 interface Tag {
+  who: Player;
+  /** Watches for them changing team; let go with the tag. */
+  teamConn?: RBXScriptConnection;
   character: Model;
   root: BasePart;
   gui: BillboardGui;
@@ -139,14 +142,13 @@ function add(p: Player, character: Model): void {
     }
     bar.Parent = gui;
     gui.Parent = player.WaitForChild('PlayerGui');
-    const tag: Tag = { character, root, gui, label, blocked: false, mate: sameTeam(p), own: label.TextColor3, team: false, marker, bar, fill, barUntil: 0, aimUntil: 0 };
+    const tag: Tag = { who: p, character, root, gui, label, blocked: false, mate: sameTeam(p), own: label.TextColor3, team: false, marker, bar, fill, barUntil: 0, aimUntil: 0 };
     tags.set(character, tag);
     const hum = character.FindFirstChildOfClass('Humanoid');
     hum?.HealthChanged.Connect((hp) => {
       if (hp < hum.MaxHealth && hp > 0) tag.barUntil = os.clock() + BAR_SECONDS;
     });
-    p.GetAttributeChangedSignal('Team').Connect(() => (tag.mate = sameTeam(p)));
-    player.GetAttributeChangedSignal('Team').Connect(() => (tag.mate = sameTeam(p)));
+    tag.teamConn = p.GetAttributeChangedSignal('Team').Connect(() => (tag.mate = sameTeam(p)));
   });
 }
 
@@ -233,6 +235,11 @@ function watch(p: Player): void {
 
 export function startTags(): void {
   eachFighter(watch);
+  // One listener for your own team, however many animals come and go: one per tag was never let go,
+  // and kept every old tag in memory (performance audit 3).
+  player.GetAttributeChangedSignal('Team').Connect(() => {
+    for (const [, tag] of tags) tag.mate = sameTeam(tag.who);
+  });
 
   const params = new RaycastParams();
   params.FilterType = Enum.RaycastFilterType.Exclude;
@@ -273,6 +280,7 @@ export function startTags(): void {
     for (const [character, tag] of tags) {
       if (!character.Parent || !tag.root.Parent) {
         tag.gui.Destroy();
+        tag.teamConn?.Disconnect();
         tags.delete(character);
         continue;
       }

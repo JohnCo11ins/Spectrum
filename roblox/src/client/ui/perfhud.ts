@@ -3,7 +3,6 @@ import { BUDGETS, perf, tier } from '../perf';
 import { BODY, C, corner, make, screen, stroke, title, LAYER } from './style';
 import { matchState } from 'shared/net';
 import { playerSettings } from '../settings';
-import { toast } from './kit';
 import { fxStats } from '../fxstats';
 
 /**
@@ -84,11 +83,7 @@ export function startPerfHud(): void {
   }, canvas);
   corner(lag, 6);
   let lagFor = 0;
-  // Running slow on automatic graphics: say Low may help, once (UX audit C15).
-  let slowFor = 0;
-  let suggested = false;
   let statsAt = 0;
-  let checkAt = 0;
   let since = 0;
   let fxAt = os.clock();
   let fxRate = 0;
@@ -106,14 +101,6 @@ export function startPerfHud(): void {
       const pingText = typeIs(ping, 'number') ? `${math.floor(ping + 0.5)} ms` : '…';
       corner0.Text = `${math.floor(fps + 0.5)} FPS  ·  PING ${pingText}`;
       corner0.TextColor3 = fps < 25 || (typeIs(ping, 'number') && ping > 200) ? C.warn : C.cream;
-    }
-    if (!suggested && os.clock() - checkAt > 1 && s.quality === 'auto' && tier() !== 'low' && Players.LocalPlayer.GetAttribute('InLobby') !== true && times.size() >= KEEP) {
-      checkAt = os.clock();
-      slowFor = frameStats().fps < 26 ? slowFor + 1 : 0;
-      if (slowFor > 20) {
-        suggested = true;
-        toast('RUNNING SLOWLY?', 'Low graphics quality, in Settings, makes it smoother and cooler on this device.', C.warn);
-      }
     }
     times.push(dt);
     if (times.size() > KEEP) times.shift();
