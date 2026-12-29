@@ -1,4 +1,5 @@
 import type { FarmPlan, Prop, Spot } from './mapgen';
+import { farHills } from './faroff';
 import { Rng } from './rng';
 
 /**
@@ -356,11 +357,7 @@ export function planMountain(seed: number, trailCount = 4): FarmPlan {
   plan.spawns.push(spots);
   plan.mountain!.camp = planCamp(extra, spots);
   // Far hills, so the plain doesn't end at nothing.
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * math.pi * 2 + rng.range(-0.1, 0.1);
-    const r = MOUNTAIN_HALF * rng.range(1.6, 2.3);
-    plan.backdrop.push({ kind: 'hill', x: math.cos(a) * r, z: math.sin(a) * r, yaw: rng.range(0, math.pi * 2), scale: rng.range(0.9, 1.6) });
-  }
+  for (const h of farHills(rng, MOUNTAIN_HALF, 14, 0.9, 1.6, [])) plan.backdrop.push(h);
   return plan;
 }
 

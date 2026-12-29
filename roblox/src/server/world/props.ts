@@ -410,6 +410,9 @@ const SMALL = new Set<Prop['kind']>(['tree', 'fence', 'beehive', 'clutter']);
  */
 function lowestGround(plan: FarmPlan, p: Prop): number {
   if (SMALL.has(p.kind) || (p.kind === 'haystack' && p.scale <= 2)) return surfaceY(plan, p.x, p.z) + 0.3;
+  // The big haystacks stand on a pad levelled for them: looking further out than it reached sank
+  // three in four of them over two studs into the ground (launch audit).
+  if (p.kind === 'haystack') return surfaceY(plan, p.x, p.z);
   const r =
     (p.kind === 'barn' ? 28 : p.kind === 'farmhouse' ? 16 : p.kind === 'greenhouse' ? 12 : 10) * p.scale;
   let low = surfaceY(plan, p.x, p.z);

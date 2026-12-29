@@ -8,6 +8,8 @@ import { groundSpread } from 'shared/mountain';
 import { contactShadow } from './ground';
 import { artFit, dress, hideShell, placeArt, weldArt } from './dress';
 import { terrainExtent } from './terrain';
+import { EDGE_WALL, FAR_HILL } from 'shared/faroff';
+import { propGap } from 'shared/footprint';
 
 /**
  * The living farm round the buildings (plan 5.06 to 5.13, 5.18): crop rows, trees, hedges and
@@ -690,6 +692,35 @@ function buildBridge(parent: Instance, plan: FarmPlan, p: Prop): void {
   if (placeArt(m, 'bridge', new CFrame(p.x, deck, p.z).mul(CFrame.Angles(0, p.yaw, 0)))) hideShell(shell);
 }
 
+// ---------------------------------------------------------------- the edge
+
+/**
+ * Four walls nobody can see, just past the last trees on the hills round the farm: people walked
+ * and flew on over the edge of the ground (launch audit). Shots, the camera and the crop-duster
+ * pass straight through. Tall enough for any jetpack, and well under the practice yards.
+ */
+function buildEdge(parent: Instance, plan: FarmPlan): void {
+  const m = model(parent, 'Edge');
+  m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent;
+  const THICK = 24;
+  const at = plan.half * EDGE_WALL + THICK / 2;
+  const long = plan.half * EDGE_WALL * 2 + THICK * 2;
+  for (const side of [0, 1, 2, 3]) {
+    const p = new Instance('Part');
+    p.Name = 'EdgeWall';
+    p.Size = new Vector3(long, 1600, THICK);
+    p.CFrame = CFrame.Angles(0, (side * math.pi) / 2, 0).mul(new CFrame(0, 700, at));
+    p.Anchored = true;
+    p.Transparency = 1;
+    p.CanCollide = true;
+    p.CanQuery = false;
+    p.CanTouch = false;
+    p.CastShadow = false;
+    p.CustomPhysicalProperties = new PhysicalProperties(1, 0, 0);
+    p.Parent = m;
+  }
+}
+
 // ---------------------------------------------------------------- backdrop
 
 function buildBackdrop(parent: Instance, plan: FarmPlan, season: Season): void {
@@ -727,13 +758,13 @@ function buildBackdrop(parent: Instance, plan: FarmPlan, season: Season): void {
     if (d.kind === 'hill') {
       const hillTint = { hill: groundColor.Lerp(Color3.fromRGB(80, 110, 70), 0.3), farleaves: season.snow ? Color3.fromRGB(90, 96, 90) : season.hedge };
       const big = new CFrame(d.x, level, d.z).mul(CFrame.Angles(0, d.yaw, 0));
-      const small = new CFrame(d.x + 160, level, d.z + 90).mul(CFrame.Angles(0, d.yaw + 1.3, 0));
-      if (artFit(m, 'farhill', big, new Vector3(420, 160, 420).mul(d.scale), hillTint).size() > 0) {
-        artFit(m, 'farhill', small, new Vector3(260, 120, 300).mul(d.scale), { ...hillTint, hill: groundColor });
+      const small = new CFrame(d.x + FAR_HILL.dx, level, d.z + FAR_HILL.dz).mul(CFrame.Angles(0, d.yaw + 1.3, 0));
+      if (artFit(m, 'farhill', big, new Vector3(FAR_HILL.big * 2, 160, FAR_HILL.big * 2).mul(d.scale), hillTint).size() > 0) {
+        artFit(m, 'farhill', small, new Vector3(260, 120, FAR_HILL.small * 2).mul(d.scale), { ...hillTint, hill: groundColor });
         continue;
       }
-      far(new Vector3(420, 160, 420).mul(d.scale), new CFrame(d.x, level, d.z).mul(CFrame.Angles(0, d.yaw, 0)), groundColor.Lerp(Color3.fromRGB(80, 110, 70), 0.3), groundMat, Enum.PartType.Ball);
-      far(new Vector3(260, 120, 300).mul(d.scale), new CFrame(d.x + 160, level, d.z + 90).mul(CFrame.Angles(0, d.yaw, 0)), groundColor, groundMat, Enum.PartType.Ball);
+      far(new Vector3(FAR_HILL.big * 2, 160, FAR_HILL.big * 2).mul(d.scale), new CFrame(d.x, level, d.z).mul(CFrame.Angles(0, d.yaw, 0)), groundColor.Lerp(Color3.fromRGB(80, 110, 70), 0.3), groundMat, Enum.PartType.Ball);
+      far(new Vector3(260, 120, FAR_HILL.small * 2).mul(d.scale), new CFrame(d.x + FAR_HILL.dx, level, d.z + FAR_HILL.dz).mul(CFrame.Angles(0, d.yaw, 0)), groundColor, groundMat, Enum.PartType.Ball);
     } else if (d.kind === 'farm') {
       const o = new CFrame(d.x, level + 2, d.z).mul(CFrame.Angles(0, d.yaw, 0));
       const farm = placeArt(m, 'farfarm', o);
@@ -813,6 +844,7 @@ export function buildScenery(plan: FarmPlan, folder: Folder): void {
 
   breathe();
   buildBackdrop(folder, plan, season);
+  buildEdge(folder, plan);
   breathe();
   if (plan.biome !== 'winter') buildPuddles(nature, plan);
   buildPathStones(nature, plan);
@@ -874,11 +906,9 @@ function buildFlagstones(parent: Instance, plan: FarmPlan): void {
         const z = a.z + uz * d + ux * side;
         if (wet(x, z)) continue;
         let clear = true;
-        for (const q of plan.props) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 8 * 8) clear = false;
+        if (propGap(plan.props, x, z, 3.5) < 3.5) clear = false;
         for (const q of plan.bridges) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 10 * 10) clear = false;
         for (const q of plan.flagBases) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 9 * 9) clear = false;
-        // The King of the Haystack stacks stand where tracks end.
-        for (const q of plan.hillSites) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 14 * 14) clear = false;
         if (!clear) continue;
         // Tilt to the ground: the slope across two studs either way.
         const h = heightAt(plan, x, z);
@@ -917,7 +947,7 @@ function buildPathStones(parent: Instance, plan: FarmPlan): void {
       const x = s.x + side * rng.range(2.5, 3.5);
       const z = s.z + rng.range(-2, 2);
       if (waterLevel(plan, x, z) !== undefined) return;
-      for (const q of plan.props) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 12 * 12) return;
+      if (propGap(plan.props, x, z, 3) < 3) return;
       if (placeArt(m, PEBBLES[rng.int(0, PEBBLES.size() - 1)], new CFrame(x, heightAt(plan, x, z) - 0.05, z).mul(CFrame.Angles(0, rng.range(0, 6.28), 0)), { rock: Color3.fromRGB(196, 186, 170) }, rng.range(0.6, 1))) made++;
     });
 }
@@ -940,7 +970,7 @@ function buildPuddles(parent: Instance, plan: FarmPlan): void {
     if (waterLevel(plan, x, z) !== undefined) continue;
     // Clear of buildings, cover and the egg pads.
     let clear = true;
-    for (const q of [...plan.props, ...plan.flagBases]) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 16 * 16) clear = false;
+    if (propGap(plan.props, x, z, 9) < 9) clear = false;
     if (!clear) continue;
     // Only on nearly level ground (from the plan: the terrain may still be filling in).
     const h = heightAt(plan, x, z);

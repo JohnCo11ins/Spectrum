@@ -1,5 +1,6 @@
 import { MaterialService, Workspace } from '@rbxts/services';
 import { breathe } from './breathe';
+import { GROUND_REACH } from 'shared/faroff';
 import { heightAt, slopeOf, surfaceAt, waterLevel, type Biome, type FarmPlan, type Surface } from 'shared/mapgen';
 
 /**
@@ -112,7 +113,7 @@ function paintGround(terrain: Terrain, biome: Biome): void {
 
 /** How far out the ground goes: past the play area, over the hills at the edge. */
 export function terrainExtent(plan: FarmPlan): number {
-  return math.ceil((plan.half * 1.3) / (RES * CHUNK)) * RES * CHUNK;
+  return math.ceil((plan.half * GROUND_REACH) / (RES * CHUNK)) * RES * CHUNK;
 }
 
 export function buildTerrain(plan: FarmPlan): void {
