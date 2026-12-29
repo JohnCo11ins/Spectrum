@@ -11,6 +11,8 @@ const STUDIO = RunService.IsStudio();
 
 /** Is a controller the last thing the player used? */
 export function usingPad(): boolean {
+  // Studio play-tests: the Workspace attribute DevPad reads every press as a controller's.
+  if (STUDIO && Workspace.GetAttribute('DevPad') === true) return true;
   return UserInputService.GetLastInputType().Name.find('Gamepad')[0] !== undefined;
 }
 

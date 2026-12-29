@@ -5,7 +5,8 @@ import { remote } from 'shared/net';
 import { itemIcon } from '../cosmetics/icons';
 import { TEX } from '../weaponfx';
 import { drawIcon } from './draw';
-import { C, DISPLAY, BODY, button, calmUi, corner, make, stroke, tween } from './style';
+import { padPopup } from './menus';
+import { C, DISPLAY, BODY, LAYER, button, calmUi, corner, make, stroke, tween } from './style';
 import { play } from '../sound';
 
 /** The light climbing the rarities: each a step up the chord. */
@@ -510,6 +511,11 @@ export function reveal(canvas: Frame, it: Item, opts: RevealOpts = {}): void {
       root.Destroy();
     });
   };
+  const skip = () => {
+    if (finished) return;
+    close();
+    onSkip?.();
+  };
   // If the screen goes away some other way, stop everything with it.
   conns.push(root.Destroying.Connect(() => close(true)));
   if (canSkip) {
@@ -518,12 +524,11 @@ export function reveal(canvas: Frame, it: Item, opts: RevealOpts = {}): void {
       AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -24), Size: UDim2.fromOffset(300, 24), ZIndex: Z + 40,
     }, root);
     outro.push(() => (hint.Visible = false));
-    conns.push(shade.Activated.Connect(() => {
-      if (finished) return;
-      close();
-      onSkip?.();
-    }));
+    conns.push(shade.Activated.Connect(skip));
   }
+  // A skips on a controller until the buttons are up, then presses them; B skips or closes.
+  shade.Selectable = canSkip;
+  padPopup(root, LAYER.rewards, () => (finished ? close() : canSkip && skip()), () => alive);
   if (closeWhen) conns.push(RunService.Heartbeat.Connect(() => closeWhen() && close()));
   // Particles are placed in design pixels from the middle; the UI scale turns screen pixels into those.
   const probe = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromOffset(100, 100), Visible: false }, root);
@@ -851,6 +856,8 @@ export function reveal(canvas: Frame, it: Item, opts: RevealOpts = {}): void {
       // EQUIP is the one main button; NICE! just closes, so it's the quiet one (UI audit C62).
       const equip = xp === undefined ? button(stage, { Text: 'EQUIP', Size: UDim2.fromOffset(170, 52), AnchorPoint: new Vector2(1, 0), Position: new UDim2(0.5, -8, 0.5, 278), ZIndex: Z + 22 }, C.hay) : undefined;
       const ok = button(stage, { Text: 'NICE!', Size: UDim2.fromOffset(130, 44), AnchorPoint: new Vector2(equip ? 0 : 0.5, 0), Position: new UDim2(0.5, equip ? 8 : 0, 0.5, 282), ZIndex: Z + 22 }, equip ? C.secondary : C.hay);
+      shade.Selectable = false;
+      (equip ?? ok).SetAttribute('PadFirst', true);
       for (const b of equip ? [equip, ok] : [ok]) {
         outro.push(() => (b.Visible = false));
         const to = b.Position;

@@ -22,10 +22,10 @@ import { challengeList } from './challenges';
 import { drawIcon } from './draw';
 import { showHaul, type Haul } from './haul';
 import { itemCard, rarityColor, rarityFrame, storeOpen, unlockHint, type ItemCard } from './itemcard';
-import { backdrop, badge, bar, closeButton, confirm, emptyState, scrollArea, tabBar, toast, toastHome, toggleSwitch, tooltip } from './kit';
+import { confirmStatus, backdrop, badge, bar, closeButton, confirm, emptyState, scrollArea, tabBar, toast, toastHome, toggleSwitch, tooltip } from './kit';
 import { showLevels } from './levelup';
 import { lobbyStatus } from './lobby';
-import { cornerButtons, lockerPage, lockerStatus, padTabs } from './menus';
+import { backIsForPopup, cornerButtons, lockerPage, lockerStatus, padPopup, padTabs, settingsStatus } from './menus';
 import { outfitsPage } from './outfits';
 import { reveal } from './reveal';
 import { rewardPage } from './rewardpage';
@@ -143,6 +143,7 @@ function popups(canvas: Frame): void {
     body(s, { Text: `${earned.size()} rewards earned, all yours to keep.`, Size: new UDim2(1, -40, 0, 24), Position: UDim2.fromOffset(20, 252), ZIndex: 31 });
     const ok = button(s, { Text: 'NICE!', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -16, 1, -14), Size: UDim2.fromOffset(110, 40), ZIndex: 32 }, C.reward);
     ok.Activated.Connect(() => s.Destroy());
+    padPopup(s, LAYER.rewards, () => s.Destroy());
     popIn(s);
   };
 
@@ -727,13 +728,17 @@ export function startLocker(): void {
     else build();
   };
   UserInputService.InputBegan.Connect((input, processed) => {
-    // Escape or B closes it even when Roblox has also seen the key (launch phase 4, item 155).
-    if (lockerStatus.open && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) {
+    if (backIsForPopup(input, LAYER.locker)) return;
+    // Escape or B closes it even when Roblox has also seen the key (launch phase 4, item 155), but
+    // not from under Settings or a question.
+    if (lockerStatus.open && !settingsStatus.open && !confirmStatus.open && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) {
       if (tab === 'SEASON' && roadStep !== undefined) {
         roadStep = undefined;
         return build();
       }
-      return toggle();
+      // Once every menu has heard this press, so hero select behind stays open.
+      task.defer(toggle);
+      return;
     }
     if (processed) return;
     if (isAction(input, 'locker')) toggle();

@@ -4,7 +4,8 @@ import { play } from '../sound';
 import { glyphIcon } from './icons';
 import { rarityColor, rarityFrame } from './itemcard';
 import { sackIcon } from './season';
-import { C, TYPE, body, button, calmUi, confetti, corner, make, popIn, ribbon, stroke, sunburst, title } from './style';
+import { padPopup } from './menus';
+import { C, LAYER, TYPE, body, button, calmUi, confetti, corner, make, popIn, ribbon, stroke, sunburst, title } from './style';
 
 /** Several rewards at once, all on one sign: every sack opened, or every step of the road claimed (AAA audit 9.11, 9.15). */
 
@@ -53,7 +54,7 @@ export function prizeTile(parent: Instance, size: number, what: { item?: Item; s
 export function showHaul(canvas: Frame, h: Haul, done?: () => void): void {
   const Z = 60;
   const root = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: Z }, canvas);
-  make('TextButton', { Text: '', AutoButtonColor: false, BackgroundColor3: Color3.fromRGB(12, 8, 18), BackgroundTransparency: 0.2, Size: UDim2.fromScale(4, 4), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: Z }, root);
+  make('TextButton', { Text: '', AutoButtonColor: false, Selectable: false, BackgroundColor3: Color3.fromRGB(12, 8, 18), BackgroundTransparency: 0.2, Size: UDim2.fromScale(4, 4), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: Z }, root);
   if (!calmUi()) {
     const rays = sunburst(root, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(1100, 1100), ZIndex: Z });
     // Rays only: its glowing middle would be a big disc behind the pictures.
@@ -94,8 +95,11 @@ export function showHaul(canvas: Frame, h: Haul, done?: () => void): void {
   });
   const ok = button(root, { Text: 'NICE!', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -34), Size: UDim2.fromOffset(200, 52), ZIndex: Z + 4 }, C.hay);
   ok.SetAttribute('PadFirst', true);
-  ok.Activated.Connect(() => {
+  const shut = () => {
+    if (!root.Parent) return;
     root.Destroy();
     done?.();
-  });
+  };
+  ok.Activated.Connect(shut);
+  padPopup(root, LAYER.rewards, shut);
 }

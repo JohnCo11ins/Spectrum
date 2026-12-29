@@ -5,8 +5,9 @@ import { settingsStatus } from '../settings';
 import { lobbyStatus } from './lobby';
 import { lockerStatus } from './locker';
 import { confirmStatus } from './kit';
-import { padTabs } from './menus';
-import { C, make } from './style';
+import { onScreen, padTabs, startPadBack, topPopup } from './menus';
+import { topLayer } from 'shared/padstack';
+import { C, LAYER, make } from './style';
 
 /**
  * Menus with a controller (launch phase 3, item 107). When a menu is open and a controller is
@@ -19,38 +20,44 @@ import { C, make } from './style';
  */
 const player = Players.LocalPlayer;
 
-function openMenu(gui: Instance): ScreenGui | undefined {
-  const names: [boolean, string][] = [
-    [confirmStatus.open, 'Confirm'],
-    [settingsStatus.open, 'Settings'],
-    [lockerStatus.open, 'Locker'],
-    [lobbyStatus.open, 'Lobby'],
-    [pickerStatus.open, 'CluckstormPicker'],
-  ];
-  for (const [open, name] of names) if (open) return gui.FindFirstChild(name) as ScreenGui | undefined;
-  return undefined;
+/** The full-screen menus, and how high each draws; the pop-ups add themselves (padPopup in ui/menus.ts). */
+const MENUS: { name: string; order: number; open: () => boolean }[] = [
+  { name: 'CluckstormPicker', order: LAYER.picker, open: () => pickerStatus.open },
+  // Behind hero select it is still open, but has nothing on screen.
+  { name: 'Lobby', order: LAYER.lobby, open: () => lobbyStatus.open && !lobbyStatus.loadout },
+  { name: 'Locker', order: LAYER.locker, open: () => lockerStatus.open },
+  { name: 'Settings', order: LAYER.settings, open: () => settingsStatus.open },
+  { name: 'Confirm', order: LAYER.confirm, open: () => confirmStatus.open },
+];
+/** The lobby's own buttons that live on screens of their own: the cog, LOCKER, the camera and the friends list. */
+const LOBBY_TOO = ['Settings', 'Locker', 'PhotoButton', 'Social'];
+
+/** What has the controller: the highest menu or pop-up that is up. */
+function openMenu(gui: Instance): Instance | undefined {
+  const i = topLayer(MENUS.map((m) => ({ order: m.order, open: m.open() })));
+  const pop = topPopup();
+  if (pop && (i < 0 || pop.order >= MENUS[i].order)) return pop.root;
+  return i >= 0 ? gui.FindFirstChild(MENUS[i].name) : undefined;
 }
 
-function shown(g: GuiObject): boolean {
-  let x: Instance | undefined = g;
-  while (x && x.IsA('GuiObject')) {
-    if (!x.Visible) return false;
-    x = x.Parent;
-  }
-  return x === undefined || !x.IsA('ScreenGui') || x.Enabled;
+/** May the outline be here, with `menu` on top? */
+function belongs(sel: GuiObject, menu: Instance): boolean {
+  if (!sel.Selectable || !onScreen(sel)) return false;
+  if (sel.IsDescendantOf(menu)) return true;
+  return menu.Name === 'Lobby' && LOBBY_TOO.includes(sel.FindFirstAncestorWhichIsA('ScreenGui')?.Name ?? '');
 }
 
 /**
  * The menu's main button: the one the screen names with the PadFirst attribute (UI audit E22),
  * otherwise its biggest visible one.
  */
-function firstButton(menu: ScreenGui): GuiButton | undefined {
+function firstButton(menu: Instance): GuiButton | undefined {
   let best: GuiButton | undefined;
   let area = 0;
   for (const d of menu.GetDescendants())
-    if (d.IsA('GuiButton') && d.Selectable && d.GetAttribute('PadFirst') === true && shown(d)) return d;
+    if (d.IsA('GuiButton') && d.Selectable && d.GetAttribute('PadFirst') === true && onScreen(d)) return d;
   for (const d of menu.GetDescendants()) {
-    if (!d.IsA('GuiButton') || !d.Selectable || !shown(d)) continue;
+    if (!d.IsA('GuiButton') || !d.Selectable || !onScreen(d)) continue;
     const a = d.AbsoluteSize.X * d.AbsoluteSize.Y;
     if (a > area) {
       area = a;
@@ -60,7 +67,18 @@ function firstButton(menu: ScreenGui): GuiButton | undefined {
   return best;
 }
 
+/** Is all of this button inside the screen? */
+function arrived(b: GuiObject): boolean {
+  const room = b.FindFirstAncestorWhichIsA('ScreenGui')?.AbsoluteSize;
+  if (!room) return false;
+  const at = b.AbsolutePosition;
+  const to = at.add(b.AbsoluteSize);
+  // Up and down is looser: positions are counted from under Roblox's top bar.
+  return at.X >= 0 && to.X <= room.X && to.Y > 0 && at.Y < room.Y;
+}
+
 export function startPadNav(): void {
+  startPadBack();
   const gui = player.WaitForChild('PlayerGui') as PlayerGui;
   const ring = make('Frame', { Name: 'PadSelection', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) });
   make('UIStroke', { Color: C.hay, Thickness: 4, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, ring);
@@ -126,6 +144,12 @@ export function startPadNav(): void {
     if (arrows && input.UserInputType === Enum.UserInputType.MouseMovement && input.Delta.Magnitude > 3) arrows = false;
   });
 
+  /** The menu that had the controller last time, and where the outline was in each. */
+  let current: Instance | undefined;
+  let since = 0;
+  /** It has only just come up: the outline isn't in it yet. */
+  let fresh = false;
+  const places = new Map<Instance, GuiObject>();
   let last = 0;
   RunService.RenderStepped.Connect(() => {
     const now = os.clock();
@@ -136,12 +160,36 @@ export function startPadNav(): void {
     const sel = GuiService.SelectedObject;
     if (!menu) {
       arrows = false;
+      current = undefined;
+      places.clear();
       // Our menus only: Roblox's own (its Escape menu) keeps its selection.
-      if (sel && sel.IsDescendantOf(gui) && (!pad || !shown(sel))) GuiService.SelectedObject = undefined;
+      if (sel && sel.IsDescendantOf(gui) && (!pad || !onScreen(sel))) GuiService.SelectedObject = undefined;
       return;
     }
-    if (sel && sel.IsDescendantOf(menu) && shown(sel)) return;
-    const first = firstButton(menu);
+    // Another menu came up, or the one on top closed: back to where you were in this one, not to
+    // whatever was nearest to the button that went (Roblox's own pick).
+    const moved = menu !== current;
+    if (moved) {
+      since = now;
+      fresh = true;
+    }
+    current = menu;
+    if (!fresh && sel && belongs(sel, menu)) {
+      places.set(menu, sel);
+      return;
+    }
+    for (const [m] of places) if (!m.IsDescendantOf(gui)) places.delete(m);
+    const was = fresh ? places.get(menu) : undefined;
+    const first = was && belongs(was, menu) ? was : firstButton(menu);
+    // Still sliding in: Roblox moves the outline off a button that isn't on the screen yet, on to
+    // any that is. Wait for it (not for long: it may just be further down a list).
+    if (first && now - since < 0.8 && !arrived(first)) {
+      if (sel && sel.IsDescendantOf(gui)) GuiService.SelectedObject = undefined;
+      return;
+    }
+    fresh = false;
     if (first) GuiService.SelectedObject = first;
+    // Nothing to press yet (a sack still shaking): let go, so A can't press what's behind it.
+    else if (sel && sel.IsDescendantOf(gui)) GuiService.SelectedObject = undefined;
   });
 }

@@ -15,7 +15,7 @@ import { everyone, isAIId, playerById } from 'shared/roster';
 import { openReport } from '../ops';
 import { blockedIds, inParty } from '../party';
 import { drawIcon, type DrawnIcon } from './draw';
-import { backToLobby, scoresPage } from './menus';
+import { backToLobby, padPopup, scoresPage } from './menus';
 import { metres } from 'shared/hud';
 import { latestProfile, markTip, onboard } from '../onboarding';
 import { changeSettings, playerSettings } from '../settings';
@@ -355,6 +355,7 @@ export class EndScreen {
   /** The XP bar has filled already this match. */
   private filled = false;
   private built = false;
+  private builtAt = 0;
   /** Names over the heroes on the podium and scores on their steps, kept on them each frame. */
   private floats: { frame: Frame; at: () => Vector3 | undefined }[] = [];
   private readonly canvas: Frame;
@@ -387,6 +388,8 @@ export class EndScreen {
       if (!who) return;
       toast('THUMBS UP!', `${who.DisplayName} says you played well${typeIs(xp, 'number') && xp > 0 ? `. +${xp} XP` : ''}`, C.reward, (f) => drawIcon(f, 'thumb', 34, C.hay));
     });
+    // Not until its buttons have slid in (0.7 s after the rest), so the fight's last press picks nothing.
+    padPopup(this.root, LAYER.endScreen, undefined, () => this.built && os.clock() - this.builtAt > 1.2);
     state.GetAttributeChangedSignal('votes').Connect(() => this.showVotes());
     player.GetAttributeChangedSignal('MyVote').Connect(() => this.showVotes());
   }
@@ -427,6 +430,8 @@ export class EndScreen {
     // Play again (item 148): everyone here plays the next match together; when they've all
     // pressed it, it starts sooner.
     const again = button(this.root, { Text: 'PLAY AGAIN', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20, 1, -44), Size: UDim2.fromOffset(SIDE_W - 120, 58), ZIndex: 5 }, C.hay);
+    // Where a controller starts: a stray press is a yes to playing on, not a vote or a way out.
+    again.SetAttribute('PadFirst', true);
     // Or somewhere else: the lobby menu, to change mode or take a break (UX audit E2).
     const lobby = button(this.root, { Text: 'LOBBY', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -20 - (SIDE_W - 120) - 8, 1, -44), Size: UDim2.fromOffset(112, 58), ZIndex: 5 }, C.secondary);
     tooltip(lobby, 'Back to the menu, to pick another mode or take a break');
@@ -583,6 +588,7 @@ export class EndScreen {
    */
   private build(): void {
     this.built = true;
+    this.builtAt = os.clock();
     this.root.ClearAllChildren();
     this.xpLabel = undefined;
     this.nextLabel = undefined;

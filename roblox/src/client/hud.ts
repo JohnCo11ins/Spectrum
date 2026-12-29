@@ -13,7 +13,7 @@ import { spectateStatus } from './killcam';
 import { CombatFeedback } from './feedback';
 import { playerSettings, settingsStatus } from './settings';
 import { lockerStatus } from './ui/locker';
-import { boardStatus, cornerButtons, wheelStatus } from './ui/menus';
+import { backIsForPopup, boardStatus, cornerButtons, padPopup, wheelStatus } from './ui/menus';
 import { FullMap, RoundMap } from './ui/farmmap';
 import { Sides } from './ui/sides';
 import { EndScreen, Scoreboard } from './ui/boards';
@@ -149,12 +149,14 @@ export function startHud(): void {
     pickerOpen = !pickerOpen;
   });
   news.onLoadout = () => (pickerOpen = true);
+  // The card between lives, once the replay is over: there A skips.
+  padPopup(news.respawn, LAYER.hud, undefined, () => news.waiting && !spectateStatus.film);
   let pickerShown = false;
   // Escape or B backs out of the hero and loadout picker (launch phase 4, item 155). Before a
   // match it keeps the hero you have, as if you'd pressed play.
   UserInputService.InputBegan.Connect((input) => {
     if (input.KeyCode !== Enum.KeyCode.Escape && input.KeyCode !== Enum.KeyCode.ButtonB) return;
-    if (!pickerShown || settingsStatus.open || lockerStatus.open) return;
+    if (!pickerShown || settingsStatus.open || lockerStatus.open || backIsForPopup(input, lobbyStatus.open ? LAYER.lobby : LAYER.picker)) return;
     if (picker.practising()) return picker.leavePractice();
     if (lobbyStatus.open) lobbyStatus.loadout = false;
     else {

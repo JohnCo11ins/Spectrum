@@ -256,6 +256,7 @@ export function confirm(question: string, detail: string, yes: string, onYes: ()
   });
   popIn(p);
   // A controller starts on CANCEL, the safe choice.
+  no.SetAttribute('PadFirst', true);
   if (UserInputService.GamepadEnabled || GuiService.SelectedObject !== undefined) GuiService.SelectedObject = no;
 }
 

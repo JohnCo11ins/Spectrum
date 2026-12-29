@@ -30,7 +30,7 @@ import { ABILITIES } from 'shared/abilities';
 import { HEROES, JOB_NAMES, SPOTLIGHT_XP, spotlight } from 'shared/heroes';
 import { StatBars, dayNow, jobBadge, levelWith, trimOf } from './herocard';
 import { NEWS } from 'shared/live';
-import { lockerPage, lockerStatus, settingsStatus, wheelStatus } from './menus';
+import { lockerPage, lockerStatus, padPopup, settingsStatus, wheelStatus } from './menus';
 import { inputKind, keyLabel, usingPad } from '../binds';
 import type { BindAction } from 'shared/settings';
 import type { CueName } from '../sound';
@@ -532,7 +532,7 @@ export function startLobby(): void {
   play.MouseLeave.Connect(() => tween(playScale, MOTION.POP, { Scale: 1 }));
   // Controller players see which buttons work here (UI audit C20).
   const padHints = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(380, 146), Size: UDim2.fromOffset(380, 30), Visible: false }, playBox);
-  make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6) }, padHints);
+  make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Right, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 6), SortOrder: Enum.SortOrder.LayoutOrder }, padHints);
   ([['D-PAD', 'Move'], ['A', 'Choose']] as const).forEach(([cap, word], i) => {
     keyCap(padHints, { LayoutOrder: i * 2, Size: UDim2.fromOffset(cap.size() > 1 ? 64 : 30, 26) }, cap);
     body(padHints, { Text: word, LayoutOrder: i * 2 + 1, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), TextSize: TYPE.small, TextColor3: C.light });
@@ -1045,6 +1045,7 @@ export function startLobby(): void {
       markTip('coach');
       join();
     });
+    padPopup(card, LAYER.lobby, () => card.Destroy());
     popIn(card);
   };
   play.Activated.Connect(press);
@@ -1076,6 +1077,10 @@ export function startLobby(): void {
     go.SetAttribute('PadFirst', true);
     const stay = button(card, { Text: 'STAY HERE', Position: new UDim2(1, -184, 1, -52), Size: UDim2.fromOffset(160, 40) }, C.secondary);
     popIn(card);
+    padPopup(card, LAYER.rewards, () => {
+      answered = true;
+      call.ClearAllChildren();
+    });
     let answered = false;
     const come = () => {
       if (answered || closed) return;
@@ -1120,6 +1125,9 @@ export function startLobby(): void {
       remote('Custom').FireServer('join', code);
     });
     stay.Activated.Connect(() => call.ClearAllChildren());
+    // It means leaving this server, so a controller starts on staying.
+    stay.SetAttribute('PadFirst', true);
+    padPopup(card, LAYER.rewards, () => call.ClearAllChildren());
     popIn(card);
     task.delay(30, () => card.Parent && card.Destroy());
   }));

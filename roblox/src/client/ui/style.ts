@@ -1,4 +1,5 @@
 import { GuiService, Players, TweenService } from '@rbxts/services';
+import { fitScale, menuFit } from 'shared/uifit';
 import { healthBand } from 'shared/hud';
 
 /**
@@ -661,8 +662,8 @@ export function screen(name: string, order = 0, edgeToEdge = false, minScale = 0
     // A screen that also covers Roblox's top bar scales as if it didn't, so it matches the others.
     const bar = insets === Enum.ScreenInsets.DeviceSafeInsets ? GuiService.TopbarInset.Max.Y : 0;
     const base = uiScale(new Vector2(size.X, size.Y - bar)) * (uiPrefs.tv ? TV_SCALE : 1);
-    // The player's size choice (UI audit A25), but never so big a 1100×640 layout no longer fits.
-    const roomy = math.min(size.X / 1100, (size.Y - bar) / 640);
+    // The player's size choice (UI audit A25), but never so big the widest menu no longer fits.
+    const roomy = menuFit(size.X, size.Y - bar);
     const k = math.max(uiPrefs.tv ? math.max(math.min(base, roomy), base / TV_SCALE) : base, math.min(base * uiPrefs.size, roomy), minScale);
     scale.Scale = k;
     canvas.Size = UDim2.fromOffset(size.X / k, size.Y / k);
@@ -689,13 +690,7 @@ export function isPhone(): boolean {
   return uis.TouchEnabled && !uis.KeyboardEnabled;
 }
 
-/**
- * UI scale for a screen size: 1 at 1280×720, smaller on phones, larger on 4K. On phones
- * everything is drawn about a third bigger, so buttons and text stay easy to hit and read
- * (launch phase 3, items 101 and 102), up to the size where the lobby (laid out 640 tall) still fits.
- */
+/** UI scale for a screen size (shared/uifit.ts). */
 export function uiScale(size: Vector2): number {
-  const k = math.clamp(math.min(size.X / 1280, size.Y / 720), 0.5, 3);
-  if (!isPhone()) return k;
-  return math.max(k, math.min(k * 1.35, size.Y / 640));
+  return fitScale(size.X, size.Y, isPhone());
 }

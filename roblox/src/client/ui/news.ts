@@ -116,7 +116,7 @@ export class News {
   private lock?: { shooter: number; until: number; holder: Frame; label: TextLabel; beepAt: number; seenAt: number };
 
   // Respawn.
-  private readonly respawn: Frame;
+  readonly respawn: Frame;
   private readonly respawnCount: TextLabel;
   private readonly respawnFill: Frame;
   private respawnFrom = 0;
@@ -641,6 +641,8 @@ export class News {
       this.backAs.Text = def ? `COMING BACK AS ${ANIMALS[def].displayName.upper()}` : '';
       for (const [id, icon] of this.swaps) {
         const on = id === chosen;
+        // A controller starts on the hero you already are, so a stray press changes nothing.
+        icon.Parent?.SetAttribute('PadFirst', on);
         (icon.FindFirstChildOfClass('UIStroke') as UIStroke).Color = on ? C.hay : C.dark;
         (icon.FindFirstChildOfClass('UIStroke') as UIStroke).Thickness = on ? 4 : 2;
         (icon.FindFirstChildOfClass('UIScale') ?? make('UIScale', {}, icon)).Scale = on ? 1.12 : 1;

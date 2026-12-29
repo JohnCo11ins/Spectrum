@@ -188,7 +188,7 @@ function howToPlay(parent: Instance): void {
   cards(MODE_IDS.map((id) => ({ name: MODES[id].name.upper(), line: MODES[id].tagline, picture: (f: Frame) => modeIcon(id, 56, f) })));
 }
 
-import { backToLobby, cornerButtons, lockerStatus, padTabs, settingsStatus } from './ui/menus';
+import { backIsForPopup, backToLobby, cornerButtons, lockerStatus, padPopup, padTabs, settingsStatus } from './ui/menus';
 import { replayCoach } from './onboarding';
 export { settingsStatus };
 let current: PlayerSettings = cleanSettings(undefined);
@@ -1076,6 +1076,7 @@ export function startSettings(): void {
       shut();
     };
     done.Activated.Connect(finish);
+    padPopup(card, LAYER.settings, finish);
     links.push(
       UserInputService.InputBegan.Connect((input, typing) => {
         if (!typing && input.KeyCode === Enum.KeyCode.Return) finish();
@@ -1161,8 +1162,12 @@ export function startSettings(): void {
       return;
     }
     // Escape or B closes it even when Roblox (or the note box) has also seen the key (item 155).
-    if (confirmStatus.open) return;
-    if (settingsStatus.open && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) return toggle();
+    if (confirmStatus.open || backIsForPopup(input, LAYER.settings)) return;
+    if (settingsStatus.open && (input.KeyCode === Enum.KeyCode.Escape || input.KeyCode === Enum.KeyCode.ButtonB)) {
+      // Once every menu has heard this press, so the Locker behind stays open.
+      task.defer(toggle);
+      return;
+    }
     if (processed) return;
     // The settings key, or its controller button (D-pad right unless moved: UX audit C5).
     if (input.KeyCode.Name === current.keys.settings || input.KeyCode.Name === current.keys2.settings) toggle();

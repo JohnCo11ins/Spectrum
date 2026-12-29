@@ -20,7 +20,8 @@ import { inputKind, usingPad } from './binds';
 import { playerSettings } from './settings';
 
 /** Spectating with a view that wants the mouse pointer out, for its lobby button (hud.ts reads it). */
-export const spectateStatus: { pointer: boolean; watching?: Player; arms?: WatchedArms } = { pointer: false };
+/** `film`: the kill cam's replay or close-up has the screen, and A skips it. */
+export const spectateStatus: { pointer: boolean; film: boolean; watching?: Player; arms?: WatchedArms } = { pointer: false, film: false };
 
 /**
  * Kill cam and spectating.
@@ -612,6 +613,7 @@ export function startKillCam(): void {
   RunService.Heartbeat.Connect(() => {
     // The pointer is out while spectating (for the lobby button), except in free fly, which looks with the mouse.
     spectateStatus.pointer = mode === 'spectate' && view !== 'free' && leave.Visible;
+    spectateStatus.film = mode === 'replay' || mode === 'kill';
     report.Visible = mode === 'spectate' && view !== 'free' && watching !== undefined && watching.GetAttribute('AI') !== true;
     viewButton.Visible = mode === 'spectate';
     const many = mode === 'spectate' && view !== 'free' && others().size() > 1;

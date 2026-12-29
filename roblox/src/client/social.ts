@@ -9,7 +9,7 @@ import { COMBAT_AT } from 'shared/recovery';
 import { itemIcon } from './cosmetics/icons';
 import { latestProfile } from './onboarding';
 import { heroStage } from './pickerStage';
-import { lockerStatus, settingsStatus, wheelStatus } from './ui/menus';
+import { lockerStatus, padPopup, settingsStatus, wheelStatus } from './ui/menus';
 import { addWheelPage, flipWheel, openWheel, startWheel, type WheelItem } from './ui/wheel';
 import { play } from './sound';
 import { remote } from 'shared/net';
@@ -378,6 +378,9 @@ export function startSocial(): void {
       pcall(() => TeleportService.TeleportToPlaceInstance(place, job, player));
     });
     stay.Activated.Connect(() => jumpBox.ClearAllChildren());
+    // It means leaving this server, so a controller starts on staying.
+    stay.SetAttribute('PadFirst', true);
+    padPopup(card, LAYER.social, () => jumpBox.ClearAllChildren());
     task.delay(20, () => card.Parent && card.Destroy());
   });
 
@@ -400,10 +403,13 @@ export function startSocial(): void {
       card.Destroy();
       remote('PartyInvite').FireServer('yes', id);
     });
-    no.Activated.Connect(() => {
+    const decline = () => {
       card.Destroy();
       remote('PartyInvite').FireServer('no', id);
-    });
+    };
+    no.Activated.Connect(decline);
+    yes.SetAttribute('PadFirst', true);
+    padPopup(card, LAYER.social, decline);
     play('pingAnswer');
     popIn(card);
     task.delay(INVITE_LASTS, () => card.Parent && card.Destroy());

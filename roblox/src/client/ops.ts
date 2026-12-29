@@ -2,6 +2,7 @@ import { Players, ScriptContext, StarterGui, TeleportService } from '@rbxts/serv
 import { remote } from 'shared/net';
 import { REPORT_REASONS } from 'shared/live';
 import { C, body, button, make, plate, popIn, screen, setDisabled, setSelected, title, LAYER } from './ui/style';
+import { padPopup } from './ui/menus';
 import { backdrop, closeButton, toast } from './ui/kit';
 import { drawIcon } from './ui/draw';
 
@@ -81,6 +82,7 @@ export function openReport(target: Player): void {
     add.Visible = false;
   });
   closeButton(s, { Position: new UDim2(1, -12, 0, 12) }, () => s.Destroy());
+  padPopup(s, LAYER.report, () => s.Destroy());
   popIn(s);
 }
 

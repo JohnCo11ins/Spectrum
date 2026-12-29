@@ -2,6 +2,7 @@ import { CUSTOM_AI, CUSTOM_TIMES, DEFAULT_CUSTOM, TIME_WORDS, cleanCode, type Cu
 import { MODES, MODE_IDS } from 'shared/modes';
 import { matchState, remote } from 'shared/net';
 import { closeButton } from './kit';
+import { padPopup } from './menus';
 import { BODY, C, DISPLAY, LAYER, TYPE, body, button, corner, make, plate, popIn, screen, setDisabled, setSelected, stroke, title } from './style';
 
 /**
@@ -139,5 +140,6 @@ export function openCustom(): void {
     customStatus.open = false;
     shut = undefined;
   };
+  padPopup(card, LAYER.locker, closeCustom);
   popIn(card);
 }
