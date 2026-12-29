@@ -269,8 +269,21 @@ export function addCutout(f: Frame): void {
     mask.Visible = c !== undefined;
     if (c) mask.ImageColor3 = c;
   };
-  f.AncestryChanged.Connect(fit);
-  fit();
+  // The card it sits on changes colour when it's picked: follow it, or a dark square shows round
+  // the face (launch audit).
+  let card: Instance | undefined;
+  let links: RBXScriptConnection[] = [];
+  const follow = () => {
+    fit();
+    if (f.Parent === card) return;
+    links.forEach((c) => c.Disconnect());
+    links = [];
+    card = f.Parent;
+    if (!card?.IsA('GuiObject')) return;
+    links.push(card.GetPropertyChangedSignal('BackgroundColor3').Connect(fit), card.GetPropertyChangedSignal('BackgroundTransparency').Connect(fit));
+  };
+  f.AncestryChanged.Connect(follow);
+  follow();
 }
 
 /** Give a badge the colour of what is behind it, for one that floats or sits on a gradient. */

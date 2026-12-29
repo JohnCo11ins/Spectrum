@@ -101,6 +101,12 @@ export function openCustom(): void {
     busy(true);
     note.Text = 'Finding that match…';
     remote('Custom').FireServer('join', code);
+    // No answer (pressed too quickly, say): let them try again.
+    task.delay(12, () => {
+      if (!card.Parent || note.Text !== 'Finding that match…') return;
+      busy(false);
+      note.Text = 'That took too long. Try again in a moment.';
+    });
   };
   create.Activated.Connect(() => {
     busy(true);

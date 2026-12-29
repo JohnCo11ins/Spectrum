@@ -20,9 +20,10 @@ const IDLE: Record<AnimalId, string[]> = {
   Chicken: ['em_wave', 'em_laugh', 'em_strut'],
   Pig: ['em_wave', 'em_laugh', 'em_shuffle'],
   Cow: ['em_moo', 'em_wave', 'em_flex'],
-  Violet: ['vi_eyeroll', 'vi_flip', 'vi_scoff'],
-  Flint: ['fl_scarf', 'fl_yawn', 'fl_salute'],
-  Celeste: ['ce_wave', 'ce_bow'],
+  // The people keep still: up this close their hands cover their faces, and a bow leaves the picture.
+  Violet: ['vi_eyeroll'],
+  Flint: [],
+  Celeste: [],
 };
 
 /** A three-quarter view: turned a little toward the viewer's left. */
@@ -44,6 +45,8 @@ interface Live {
   quiet: boolean;
   /** The point the camera looks at, eased so the head's bob doesn't shake the shot. */
   aim?: Vector3;
+  /** From the neck to the top of the head, as they first stood. */
+  tall?: number;
 }
 
 const live = new Set<Live>();
@@ -82,7 +85,7 @@ function step(dt: number): void {
     if (now > p.nextEmote && !p.quiet) {
       p.nextEmote = now + 6 + math.random() * 6;
       const own = IDLE[p.id];
-      p.rig.emote(own[math.random(0, own.size() - 1)]);
+      if (own.size() > 0) p.rig.emote(own[math.random(0, own.size() - 1)]);
     }
     p.rig.step({ dt, velocity: Vector3.zero, move: Move.Walk, grounded: true, aimYaw: 0, aimPitch: 0, rootYaw: 0, dead: false });
     p.mesh.CFrame = p.base.mul(CFrame.Angles(0, math.pi + TURN, 0)).mul(p.rig.body);
@@ -91,7 +94,9 @@ function step(dt: number): void {
     const h = p.height;
     const top = p.base.Position.Y + h / 2;
     const neck = p.head ? p.head.TransformedWorldCFrame.Position : p.mesh.Position.add(new Vector3(0, h * 0.15, 0));
-    const chin = neck.Y - (top - neck.Y) * 0.7;
+    // How tall the face is, from how they first stood: a duck or a bow must not shrink it to a speck.
+    p.tall ??= top - neck.Y;
+    const chin = top - p.tall * 1.7;
     const mid = new Vector3(neck.X, (top + chin) / 2, neck.Z);
     p.aim = p.aim ? p.aim.Lerp(mid, math.min(1, dt * 6)) : mid;
     const half = ((top - chin) / 2) * 1.06;
@@ -148,6 +153,7 @@ export function heroPortrait(id: AnimalId, size: number, parent: Instance, ring?
       rig: new AnimalRig(id, mesh, new CFrame(), 0), base, height, id,
       nextEmote: os.clock() + 1 + math.random() * 4, picked: false, quiet,
     };
+    p.rig.closeUp = true;
     handle.hit = (big: boolean) => p.rig.hit(undefined, big);
     handle.emote = (e: string) => p.rig.emote(e);
     handle.pick = (on: boolean) => {

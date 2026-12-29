@@ -6,7 +6,7 @@ import { Builder, C, UP, ovalBall } from './builder';
 import { breakable } from './kits';
 import { groundSpread } from 'shared/mountain';
 import { contactShadow } from './ground';
-import { artFit, dress, hideShell, placeArt, weldArt } from './dress';
+import { ROOF_SNOW, artFit, dress, hideShell, placeArt, weldArt } from './dress';
 import { terrainExtent } from './terrain';
 import { EDGE_WALL, FAR_HILL } from 'shared/faroff';
 import { propGap } from 'shared/footprint';
@@ -137,6 +137,12 @@ export function tree(b: Builder, variant: number, seed: number, season: Season):
   if (!dress(b.model, name, b.origin, b.s, { leaves: blossom ?? leaf, leafcard: leaf2, needles })) return;
   const art = b.model.FindFirstChild('Art');
   if (!art) return;
+  // The same cool white as the roofs: the picture alone came out pink beside them (launch audit).
+  if (season.snow)
+    for (const p of art.GetChildren()) {
+      const sa = p.Name === 'snow' ? p.FindFirstChildOfClass('SurfaceAppearance') : undefined;
+      if (sa) sa.Color = ROOF_SNOW;
+    }
   const ground = b.origin.Position;
   for (const p of b.model.GetDescendants()) if (p.IsA('BasePart') && p.Transparency >= 1) CollectionService.RemoveTag(p, 'Leaves');
   // Grass round the foot of the trunk (and toadstools under some oaks), so it doesn't just
@@ -535,7 +541,9 @@ function buildFlowers(parent: Instance, plan: FarmPlan, x: number, z: number, i:
     }
   }
   if (i % 9 === 4 && placeArt(parent, 'mushrooms', new CFrame(x, g - 0.05, z).mul(CFrame.Angles(0, i, 0)))) return;
-  if (season !== SEASONS.autumn && placeArt(parent, 'flowers', new CFrame(x, g - 0.1, z).mul(CFrame.Angles(0, i * 1.7, 0)), { petals: color, stem: season.hedge })) return;
+  // In autumn every other clump is a drift of fallen leaves.
+  if (season === SEASONS.autumn && i % 2 === 0 && placeArt(parent, 'leaflitter', new CFrame(x, g, z).mul(CFrame.Angles(0, i * 1.7, 0)), { leafcard: color })) return;
+  if (placeArt(parent, 'flowers', new CFrame(x, g - 0.1, z).mul(CFrame.Angles(0, i * 1.7, 0)), { petals: color, stem: season.hedge })) return;
   for (let k = 0; k < 4; k++) {
     const a = i * 1.7 + k * 1.9;
     const r = 0.8 + (k % 2) * 1.1;

@@ -358,8 +358,14 @@ function baseHeight(plan: FarmPlan, x: number, z: number): number {
   return 24 + h;
 }
 
-/** Ground height at (x, z), in studs above the base plane. */
-export function heightAt(plan: FarmPlan, x: number, z: number): number {
+/**
+ * The creek: how deep its bed is cut, how far its water lies below the land, and how far the water
+ * reaches from the middle. The bank is as high as the water just there, so no water stands above it.
+ */
+const CREEK = { cut: 5.4, drop: 2.7, wide: 7.5 };
+
+/** Ground height at (x, z), in studs above the base plane; `dry` as if the creek had never been cut. */
+export function heightAt(plan: FarmPlan, x: number, z: number, dry = false): number {
   if (plan.mountain) return mountainHeight(plan.seed, plan.mountain.ridge, x, z, plan.mountain.crags);
   let h = baseHeight(plan, x, z);
   // Slide lanes: blend the ground towards the lane's smooth downhill profile.
@@ -374,8 +380,8 @@ export function heightAt(plan: FarmPlan, x: number, z: number): number {
     h += (y - h) * w;
   }
   // The creek: a channel with sloping banks.
-  const c = near(plan.creek, x, z, 14);
-  if (c < 13) h -= 4.5 * (1 - smoothstep(2, 13, c));
+  const c = dry ? 13 : near(plan.creek, x, z, 14);
+  if (c < 13) h -= CREEK.cut * (1 - smoothstep(2, 13, c));
   // The pond: level ground round it and a bowl in the middle.
   const p = plan.pond;
   if (p) {
@@ -410,7 +416,7 @@ export function waterLevel(plan: FarmPlan, x: number, z: number): number | undef
     if (dx * dx + dz * dz < (p.r + 2) * (p.r + 2)) return p.ground - 1.5;
   }
   const c = near(plan.creek, x, z, 8);
-  if (c < 6) return baseHeight(plan, x, z) - 1.6;
+  if (c < CREEK.wide) return heightAt(plan, x, z, true) - CREEK.drop;
   return undefined;
 }
 

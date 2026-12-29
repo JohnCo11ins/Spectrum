@@ -229,7 +229,7 @@ export function startLocker(): void {
     tab = t;
     roadStep = undefined;
     build();
-  }, ph ? 4 : 6, ph ? 16 : undefined);
+  }, ph ? 4 : 6, ph ? 16 : 15);
   const storeTabButton = tabs.buttons.get('STORE');
   // LB and RB step through the tabs on a controller (UI audit E24), starting on the open one (E22).
   padTabs.set('Locker', (dir) => {

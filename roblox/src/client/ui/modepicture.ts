@@ -36,9 +36,10 @@ const rgb = Color3.fromRGB;
 const SCENES: Record<PlaylistId, Scene> = {
   teams: {
     sky: [rgb(255, 206, 130), rgb(226, 120, 78)], ground: rgb(120, 140, 66), prop: 'pen',
+    // Everyone holds what they carry in a match (shared/kits.ts).
     cast: [
-      { hero: 'Pig', gun: 'PumpkinLobber', x: -3.4, z: 0, face: 0.85 }, { hero: 'Violet', gun: 'PeaRailgun', x: -5.4, z: -2.6, face: 0.7 },
-      { hero: 'Cow', gun: 'CornPopper', x: 3.8, z: -0.4, face: -0.85 }, { hero: 'Flint', gun: 'ChiliSizzler', x: 5.8, z: -2.8, face: -0.7 },
+      { hero: 'Pig', gun: 'CornPopper', x: -3.4, z: 0, face: 0.85 }, { hero: 'Violet', gun: 'Haybaler', x: -5.4, z: -2.6, face: 0.7 },
+      { hero: 'Cow', gun: 'Thresher', x: 3.8, z: -0.4, face: -0.85 }, { hero: 'Flint', gun: 'PeaRailgun', x: 5.8, z: -2.8, face: -0.7 },
     ],
     from: new Vector3(0, 4.4, 14), at: new Vector3(0, 2.8, 0),
   },
@@ -46,22 +47,22 @@ const SCENES: Record<PlaylistId, Scene> = {
     sky: [rgb(255, 222, 150), rgb(236, 150, 70)], ground: rgb(176, 140, 84), prop: 'bales',
     cast: [
       { hero: 'Chicken', gun: 'EggLauncher', x: -0.4, y: 3.2, z: 2.4, face: 0.35, move: Move.Jet },
-      { hero: 'Flint', gun: 'CornPopper', x: 4.8, z: -3, face: -0.7 }, { hero: 'Cow', gun: 'PumpkinLobber', x: -5.2, z: -3.4, face: 0.6 },
+      { hero: 'Flint', gun: 'PeaRailgun', x: 4.8, z: -3, face: -0.7 }, { hero: 'Celeste', gun: 'StarCrossbow', x: -5.2, z: -3.4, face: 0.6 },
     ],
     from: new Vector3(0, 3, 14.5), at: new Vector3(0, 3.6, 0),
   },
   war: {
     sky: [rgb(150, 138, 176), rgb(232, 140, 92)], ground: rgb(104, 116, 64), prop: 'twister',
     cast: [
-      { hero: 'Cow', gun: 'CornPopper', x: -4.4, z: 1.6, face: 0.5 }, { hero: 'Pig', gun: 'EggLauncher', x: -1.2, z: 0.4, face: 0.3 },
-      { hero: 'Violet', gun: 'PeaRailgun', x: 1.9, z: -0.6, face: 0.15 }, { hero: 'Chicken', gun: 'CornPopper', x: 4.6, z: -1.6, face: 0 },
+      { hero: 'Cow', gun: 'Thresher', x: -4.4, z: 1.6, face: 0.5 }, { hero: 'Pig', gun: 'CornPopper', x: -1.2, z: 0.4, face: 0.3 },
+      { hero: 'Violet', gun: 'Haybaler', x: 1.9, z: -0.6, face: 0.15 }, { hero: 'Chicken', gun: 'EggLauncher', x: 4.6, z: -1.6, face: 0 },
     ],
     from: new Vector3(-1.5, 3.6, 15), at: new Vector3(0.6, 3.8, 0),
   },
   heist: {
     sky: [rgb(255, 214, 120), rgb(206, 96, 60)], ground: rgb(134, 96, 62), prop: 'egg',
     cast: [
-      { hero: 'Violet', gun: 'CornPopper', x: -4.2, z: 0.6, face: 0.75, move: Move.Slide }, { hero: 'Pig', gun: 'PumpkinLobber', x: 4.6, z: -1.4, face: -0.6 },
+      { hero: 'Violet', gun: 'Haybaler', x: -4.2, z: 0.6, face: 0.75, move: Move.Slide }, { hero: 'Pig', gun: 'PumpkinLobber', x: 4.6, z: -1.4, face: -0.6 },
     ],
     from: new Vector3(0, 3.8, 13), at: new Vector3(0, 2.6, 0),
   },
@@ -70,7 +71,7 @@ const SCENES: Record<PlaylistId, Scene> = {
     sky: [rgb(40, 52, 92), rgb(120, 70, 96)], ground: rgb(52, 66, 44), prop: 'pen',
     cast: [
       { hero: 'Cow', gun: 'Thresher', x: -3, z: -1.6, face: 1.1 }, { hero: 'Flint', gun: 'PeaRailgun', x: 0, z: -0.6, face: 0 },
-      { hero: 'Violet', gun: 'Haybaler', x: 3.2, z: -1, face: -1.1 },
+      { hero: 'Celeste', gun: 'StarCrossbow', x: 3.2, z: -1, face: -1.1 },
     ],
     from: new Vector3(0, 4, 16), at: new Vector3(0, 2.8, 0),
   },
@@ -86,7 +87,7 @@ const SCENES: Record<PlaylistId, Scene> = {
   },
   quick: {
     sky: [rgb(255, 224, 150), rgb(226, 140, 80)], ground: rgb(120, 140, 66), prop: 'pen',
-    cast: [{ hero: 'Flint', gun: 'ChiliSizzler', x: -2.4, z: 0, face: 0.6 }, { hero: 'Pig', gun: 'EggLauncher', x: 2.8, z: 0, face: -0.6 }],
+    cast: [{ hero: 'Flint', gun: 'PeaRailgun', x: -2.4, z: 0, face: 0.6 }, { hero: 'Pig', gun: 'CornPopper', x: 2.8, z: 0, face: -0.6 }],
     from: new Vector3(0, 3.8, 13), at: new Vector3(0, 2.8, 0),
   },
 };

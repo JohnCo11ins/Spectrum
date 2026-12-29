@@ -154,25 +154,29 @@ export function slider(
       at(input.Position.X);
     }
   });
+  // They go when the slider does: Settings draws new ones each time it opens (launch audit).
+  const links = [
   UserInputService.InputChanged.Connect((input) => {
     if (!dragging) return;
     const t = input.UserInputType;
     if (t === Enum.UserInputType.MouseMovement || t === Enum.UserInputType.Touch) at(input.Position.X);
-  });
+  }),
   UserInputService.InputEnded.Connect((input) => {
     const t = input.UserInputType;
     if (t === Enum.UserInputType.MouseButton1 || t === Enum.UserInputType.Touch) dragging = false;
-  });
-  // Left and right change it rather than moving on to something else.
-  track.NextSelectionLeft = track;
-  track.NextSelectionRight = track;
+  }),
   // A controller, or the arrow keys: left and right step it while it's picked.
   UserInputService.InputBegan.Connect((input) => {
     if (GuiService.SelectedObject !== track) return;
     const k = input.KeyCode;
     if (k === Enum.KeyCode.DPadLeft || k === Enum.KeyCode.Left) setTo(v - step, true);
     else if (k === Enum.KeyCode.DPadRight || k === Enum.KeyCode.Right) setTo(v + step, true);
-  });
+  }),
+  ];
+  f.Destroying.Connect(() => links.forEach((c) => c.Disconnect()));
+  // Left and right change it rather than moving on to something else.
+  track.NextSelectionLeft = track;
+  track.NextSelectionRight = track;
   return { frame: f, set: (nv) => { v = nv; draw(); } };
 }
 

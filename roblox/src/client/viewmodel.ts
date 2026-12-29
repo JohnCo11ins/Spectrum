@@ -7,6 +7,7 @@ import { moveStatus } from './controller';
 import { INSPECT_SECONDS, SWAP_SECONDS, stopInspect, weaponStatus } from './weapons';
 import { HeldProp } from './held';
 import { scopeStatus } from './scopeState';
+import { calmUi } from './ui/style';
 
 /**
  * First-person arms: in first person the real body is hidden, so this poses an invisible copy of
@@ -239,11 +240,15 @@ class ViewFeel {
     let tilt = new Vector3(0, 0, math.sin(this.phase) * 0.012 * walking * hero.bob);
     target = target.add(new Vector3(-lookYaw * 0.012, -lookPitch * 0.012, 0));
     tilt = tilt.add(new Vector3(lookPitch * 0.01, lookYaw * 0.012, lookYaw * 0.02));
+    // "Reduce motion" calms the gun in your hands too (launch audit).
+    const still = calmUi() ? 0.25 : 1;
+    target = target.mul(still);
+    tilt = tilt.mul(still);
     if (moveStatus.thrusting) {
       // Jetting: lifted a little and buzzing.
       const t = os.clock();
-      target = target.add(new Vector3(math.noise(t * 9, 1) * 0.02, 0.06 + math.noise(t * 9, 2) * 0.02, 0));
-      tilt = tilt.add(new Vector3(-0.06, 0, math.noise(t * 7, 3) * 0.02));
+      target = target.add(new Vector3(math.noise(t * 9, 1) * 0.02 * still, 0.06 + math.noise(t * 9, 2) * 0.02 * still, 0));
+      tilt = tilt.add(new Vector3(-0.06, 0, math.noise(t * 7, 3) * 0.02 * still));
     }
     if (moveStatus.sliding) {
       // Sliding: tipped over to the side and pulled in a touch.
@@ -255,7 +260,7 @@ class ViewFeel {
     if (!grounded) this.inAir = true;
     else if (!this.wasGrounded && this.inAir) {
       this.inAir = false;
-      const hard = math.clamp(this.fallSpeed / 60, 0.15, 1) * hero.land;
+      const hard = math.clamp(this.fallSpeed / 60, 0.15, 1) * hero.land * still;
       this.move.kick(new Vector3(0, -1.4 * hard, 0));
       this.turn.kick(new Vector3(-1.1 * hard, 0, 0));
     }

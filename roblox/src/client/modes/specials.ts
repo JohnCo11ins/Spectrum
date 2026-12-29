@@ -3,6 +3,7 @@ import { GAS_RADIUS, GAS_SECONDS, ROTTERS, type RotterKind } from 'shared/horde'
 import { remote } from 'shared/net';
 import { play, type CueName } from '../sound';
 import { C, DISPLAY, corner, guiOf, isPhone, make, plate, screen, stroke } from '../ui/style';
+import { TEX } from '../weaponfx';
 import { modeId, state } from './kit';
 import { eachSpecial, rotterAt } from './rotters';
 
@@ -41,9 +42,18 @@ function fx(size: Vector3, color: Color3, cf: CFrame, material: Enum.Material = 
 
 /** A ring sweeping out over the ground from `at`, `reach` studs, then gone. */
 function ring(at: Vector3, reach: number, color: Color3, seconds: number): void {
-  const r = fx(new Vector3(0.3, 4, 4), color, new CFrame(at).mul(CFrame.Angles(0, 0, math.pi / 2)), Enum.Material.Neon, Enum.PartType.Cylinder);
-  r.Transparency = 0.4;
-  TweenService.Create(r, new TweenInfo(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size: new Vector3(0.3, reach * 2, reach * 2), Transparency: 1 }).Play();
+  // The drawn ring, faint and lying flat: a solid glowing disc filled the screen (launch audit).
+  const r = fx(new Vector3(4, 0.1, 4), color, new CFrame(at), Enum.Material.SmoothPlastic, Enum.PartType.Block);
+  r.Transparency = 1;
+  const drawn = new Instance('Decal');
+  drawn.Texture = TEX.ring;
+  drawn.Color3 = color;
+  drawn.Face = Enum.NormalId.Top;
+  drawn.Transparency = 0.35;
+  drawn.Parent = r;
+  const how = new TweenInfo(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+  TweenService.Create(r, how, { Size: new Vector3(reach * 2, 0.1, reach * 2) }).Play();
+  TweenService.Create(drawn, how, { Transparency: 1 }).Play();
   Debris.AddItem(r, seconds + 0.1);
 }
 

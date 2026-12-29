@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assistFade, edgeAngle, nearestHeight } from '../src/shared/camerafeel';
-import { BIND_ACTIONS, bindKey, cleanSettings, DEFAULT_KEYS, DEFAULT_PAD, DEFAULT_SETTINGS, keyClash, motionScale, NO_KEYS, PAD_ACTIONS, PAD_BUTTONS, PAD_LAYOUTS, padLayoutOf, rebind, rebindPad } from '../src/shared/settings';
+import { BIND_ACTIONS, bindKey, cleanSettings, DEFAULT_KEYS, DEFAULT_PAD, DEFAULT_SETTINGS, keyClash, motionScale, NO_KEYS, PAD_ACTIONS, PAD_BUTTONS, PAD_LAYOUTS, padButton, padLayoutOf, rebind, rebindPad } from '../src/shared/settings';
 
 describe('player settings', () => {
   it('falls back to defaults for missing or bad data', () => {
@@ -158,5 +158,17 @@ describe('player settings', () => {
     expect(assistFade(10, 200)).toBe(1);
     expect(assistFade(150, 200)).toBeLessThan(assistFade(100, 200));
     expect(assistFade(200, 200)).toBe(0);
+  });
+});
+
+describe('flares on a controller', () => {
+  it('borrow the emote button in Last Chopper Out only, unless they have their own', () => {
+    expect(padButton(DEFAULT_PAD, 'flare', true)).toBe(DEFAULT_PAD.emote);
+    expect(padButton(DEFAULT_PAD, 'emote', true)).toBe('');
+    expect(padButton(DEFAULT_PAD, 'flare', false)).toBe('');
+    expect(padButton(DEFAULT_PAD, 'emote', false)).toBe(DEFAULT_PAD.emote);
+    const own = { ...DEFAULT_PAD, flare: 'ButtonY' };
+    expect(padButton(own, 'flare', true)).toBe('ButtonY');
+    expect(padButton(own, 'emote', true)).toBe(DEFAULT_PAD.emote);
   });
 });

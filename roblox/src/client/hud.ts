@@ -4,7 +4,7 @@ import { scopeStatus } from './scopeState';
 import { Players, RunService, StarterGui, UserInputService, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { matchState } from 'shared/net';
-import { actionDown, cursorStatus, inputGate, keyLabel, onAction } from './binds';
+import { actionDown, cursorStatus, inputGate, keyLabel, onAction, usingPad } from './binds';
 import { cinemaStatus } from './showstatus';
 import { handBack } from './cinema';
 import { Fade } from './ui/fade';
@@ -301,8 +301,9 @@ export function startHud(): void {
     UserInputService.MouseBehavior = freeMouse ? Enum.MouseBehavior.Default : Enum.MouseBehavior.LockCenter;
     UserInputService.MouseIconEnabled = freeMouse && !pointerStatus.drawn;
     // Menu buttons step aside mid-fight on a computer, and come back with the pointer (UI audit D1).
-    // Touch screens have no pointer key, so they keep them.
-    const inFight = phase === 'live' && ctx.alive && !lobbyStatus.open && !UserInputService.TouchEnabled;
+    // Touch screens have no pointer key, so they keep them; but not for a controller held with a
+    // tablet, where the outline stayed on them and A opened photo mode mid-match (launch audit).
+    const inFight = phase === 'live' && ctx.alive && !lobbyStatus.open && (!UserInputService.TouchEnabled || usingPad());
     // Not over the results either: it has its own LOBBY button (playtest #37).
     for (const b of cornerButtons) b.Visible = b.GetAttribute('Shut') !== true && (!inFight || freeMouse) && !ending && !cinemaStatus.titleCard;
   });

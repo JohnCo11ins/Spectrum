@@ -368,7 +368,8 @@ export class EndScreen {
   private thisKnockouts = 0;
 
   constructor() {
-    const canvas = screen('EndScreen', LAYER.endScreen);
+    // Bigger on a phone, where its words were 7 pixels high: the awards step aside (see voteRow).
+    const canvas = screen('EndScreen', LAYER.endScreen, undefined, undefined, undefined, { x: 940, y: 520 });
     this.canvas = canvas;
     this.root = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Visible: false }, canvas);
     remote('Reward').OnClientEvent.Connect((kind: unknown, parts: unknown, b: unknown, c: unknown, d: unknown) => {
@@ -417,7 +418,7 @@ export class EndScreen {
       const y = 40 + math.floor(i / 3) * 70;
       const quiet = value === '—';
       const v = title(t, { Text: value, Position: UDim2.fromOffset(x, y), Size: UDim2.fromOffset(cw - 6, 36), TextColor3: name === 'XP' ? C.hay : quiet ? C.muted : C.light, ZIndex: 6 });
-      body(t, { Text: name, Position: UDim2.fromOffset(x, y + 36), Size: UDim2.fromOffset(cw - 6, 16), TextColor3: C.muted, ZIndex: 6 });
+      body(t, { Text: name, Position: UDim2.fromOffset(x, y + 35), Size: UDim2.fromOffset(cw - 6, phoneMenus() ? 20 : 16), TextColor3: C.muted, ZIndex: 6 });
       if (name === 'XP') this.xpLabel = v;
     });
     task.delay(0.5, () => t.Parent && slideIn(t, 'right'));
@@ -689,7 +690,7 @@ export class EndScreen {
     let level = false;
     for (let i = 1; i < shown.size(); i++) if (goalLine(shown[i]) === goalLine(shown[i - 1])) level = true;
     if (level)
-      body(this.root, { Name: 'LevelNote', Text: 'Level scores are split by knockouts, then fewest falls', AnchorPoint: new Vector2(0.5, 1), Position: this.middle(-(VOTE_H + 34)), Size: UDim2.fromOffset(460, 16), TextColor3: C.cream, ZIndex: 5 });
+      body(this.root, { Name: 'LevelNote', Text: 'Level scores are split by knockouts, then fewest falls', AnchorPoint: new Vector2(0.5, 1), Position: this.middle(-(VOTE_H + 34)), Size: UDim2.fromOffset(460, phoneMenus() ? 19 : 16), TextColor3: C.cream, ZIndex: 5 });
   }
 
   /**

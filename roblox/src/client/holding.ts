@@ -1,5 +1,6 @@
 import { RunService, UserInputService, Workspace } from '@rbxts/services';
-import type { BindAction, PlayerSettings } from 'shared/settings';
+import { matchState } from 'shared/net';
+import { padButton, type BindAction, type PlayerSettings } from 'shared/settings';
 import { padName } from './padnames';
 
 const STUDIO = RunService.IsStudio();
@@ -48,14 +49,19 @@ export function bindName(input: InputObject): string | undefined {
   return input.KeyCode === Enum.KeyCode.Unknown ? undefined : input.KeyCode.Name;
 }
 
+/** The controller button for `action` right now: flares borrow one in Last Chopper Out. */
+export function padNow(s: PlayerSettings, action: BindAction): string {
+  return padButton(s.pad, action, matchState().GetAttribute('mode') === 'zombie_survival');
+}
+
 /**
  * A display name for the key `s` gives an action, for hints ("R to reload"): the controller
  * button instead while a controller is in use (item 108).
  */
 export function labelIn(s: PlayerSettings, action: BindAction): string {
   if (usingPad()) {
-    const b = s.pad[action];
-    if (b !== undefined && b !== '') return padName(b);
+    const b = padNow(s, action);
+    if (b !== '') return padName(b);
   }
   return keyName(s.keys[action]);
 }

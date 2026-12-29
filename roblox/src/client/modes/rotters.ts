@@ -12,7 +12,7 @@ import { qualityLevel } from '../fxbudget';
 import { modeId, num, state } from './kit';
 import { Loop, play } from '../sound';
 import { FLARES_PER_WAVE } from 'shared/nightwatch';
-import { labelIn } from '../holding';
+import { labelIn, usingPad } from '../holding';
 import { touchShown } from 'shared/settings';
 import { playerSettings } from '../settings';
 
@@ -576,12 +576,16 @@ function showPanel(p: Panel): void {
     p.gui.Enabled = false;
     return;
   }
-  p.fence.Text = `Fence ${num('fenceUp')} of 20 standing  ·  ${lives} ${lives === 1 ? 'life' : 'lives'} left`;
+  // The phone's panel is narrower: short words that fit whole (launch audit).
+  p.fence.Text = isPhone()
+    ? `Fence ${num('fenceUp')}/20  ·  ${lives} ${lives === 1 ? 'life' : 'lives'}`
+    : `Fence ${num('fenceUp')} of 20 standing  ·  ${lives} ${lives === 1 ? 'life' : 'lives'} left`;
   const held = Players.LocalPlayer.GetAttribute('Flares');
   const flares = typeIs(held, 'number') ? held : FLARES_PER_WAVE;
   const key = labelIn(playerSettings(), 'flare');
-  const flare = isPhone() ? `tap ${touchShown('flare', playerSettings().touch.flare) ? 'FLARE' : 'MORE'}` : `${key} throws one`;
-  p.flares.Text = flares > 0 ? `${flares} ${flares === 1 ? 'flare' : 'flares'} left  ·  ${flare}` : 'No flares left this wave';
+  const flare = isPhone() && !usingPad() ? `tap ${touchShown('flare', playerSettings().touch.flare) ? 'FLARE' : 'MORE'}` : `${key} throws one`;
+  const some = `${flares} ${flares === 1 ? 'flare' : 'flares'}`;
+  p.flares.Text = flares <= 0 ? 'No flares left this wave' : isPhone() ? `${some}: ${usingPad() ? key : flare}` : `${some} left  ·  ${flare}`;
   if (phase === 'setup') {
     p.head.Text = 'Get ready';
     p.line.Text = inTime('First wave', ends);

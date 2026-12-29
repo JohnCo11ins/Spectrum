@@ -1,5 +1,5 @@
 import { GuiService, Players, RunService, UserInputService } from '@rbxts/services';
-import { usingPad } from '../binds';
+import { cursorStatus, usingPad } from '../binds';
 import { pickerStatus } from '../pickerStage';
 import { settingsStatus } from '../settings';
 import { lobbyStatus } from './lobby';
@@ -163,7 +163,9 @@ export function startPadNav(): void {
       current = undefined;
       places.clear();
       // Our menus only: Roblox's own (its Escape menu) keeps its selection.
-      if (sel && sel.IsDescendantOf(gui) && (!pad || !onScreen(sel))) GuiService.SelectedObject = undefined;
+      // In a fight nothing keeps it: Roblox hops it from the lobby's buttons on to the map or the
+      // like, and A, the jump button, would press that (launch audit).
+      if (sel && sel.IsDescendantOf(gui) && (!pad || !onScreen(sel) || !cursorStatus.free)) GuiService.SelectedObject = undefined;
       return;
     }
     // Another menu came up, or the one on top closed: back to where you were in this one, not to

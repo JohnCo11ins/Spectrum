@@ -152,6 +152,15 @@ export const DEFAULT_PAD: Record<string, string> = {
   slot2: '',
   flare: '',
 };
+/**
+ * The controller button for `action`. On Chopper Hill flares borrow the emote's button, unless the
+ * player gave them one of their own: every button is taken otherwise (launch audit).
+ */
+export function padButton(pad: Record<string, string>, action: BindAction, hill: boolean): string {
+  const borrowed = hill && (pad.flare ?? '') === '';
+  return (borrowed && action === 'flare' ? pad.emote : borrowed && action === 'emote' ? '' : pad[action]) ?? '';
+}
+
 /** What can't be left without a button: you could not play on without it. */
 const NEEDED: BindAction[] = ['fire', 'jet'];
 /** Ready-made controller layouts (AAA audit 10.10). */

@@ -188,7 +188,10 @@ class Tracked {
         else this.rig.stopReload();
       }
       else if (name === 'Melee' && !local_) this.rig.melee();
-      else if (name === ABILITY_AT && animal === 'Celeste' && v !== undefined) this.rig.sanctuary();
+      else if (name === ABILITY_AT && v !== undefined) {
+        if (animal === 'Celeste') this.rig.sanctuary();
+        else this.rig.gesture();
+      }
       else if (name === 'DevPose' && RunService.IsStudio()) this.rig.victoryPose(typeIs(v, 'string') ? v : undefined);
     });
     this.moveFx = new MoveFx(

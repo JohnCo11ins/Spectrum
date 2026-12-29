@@ -27,7 +27,7 @@ function trimShadows(parts: Instance[]): void {
 /** Whether the farm being built lies under snow (props.ts): buildings then wear their snow too. */
 let winter = false;
 /** A touch of blue, so roof snow matches the snow on the ground. */
-const ROOF_SNOW = Color3.fromRGB(224, 236, 255);
+export const ROOF_SNOW = Color3.fromRGB(224, 236, 255);
 export function setWinter(on: boolean): void {
   winter = on;
 }
@@ -60,6 +60,8 @@ export function dress(model: Model, name: string, origin: CFrame, scale = 1, tin
       p.Transparency = 1;
       // Hidden glass no longer lights up at night: the model's own glass does (below).
       CollectionService.RemoveTag(p, 'Window');
+      // Nor does it break: the model's own pane would stay whole (launch audit).
+      if (p.GetAttribute('Kind') === 'glass') CollectionService.RemoveTag(p, 'Breakable');
       p.CastShadow = false;
       for (const c of p.GetChildren()) if (c.IsA('Decal') || c.IsA('SpecialMesh') || c.IsA('Light')) c.Destroy();
     } else p.Destroy();

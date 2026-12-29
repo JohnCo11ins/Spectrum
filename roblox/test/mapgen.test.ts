@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EDGE_WALL, FAR_HILL, GROUND_REACH } from '../src/shared/faroff';
 import { clash, footprint, propGap } from '../src/shared/footprint';
-import { ROCK_REACH, heightAt, planFarm, slopeAt, type FarmPlan } from '../src/shared/mapgen';
+import { ROCK_REACH, heightAt, planFarm, slopeAt, waterLevel, type FarmPlan } from '../src/shared/mapgen';
 import { planMountain } from '../src/shared/mountain';
 
 describe('farm generator', () => {
@@ -147,5 +147,28 @@ describe('farm layout (launch audit, Dec 2026)', () => {
   it('the walls round the edge stand past the last trees and before the end of the ground', () => {
     expect(EDGE_WALL).toBeLessThan(GROUND_REACH);
     for (const p of farms) for (const t of p.rimTrees) expect(Math.max(Math.abs(t.x), Math.abs(t.z)), where(p)).toBeLessThan(p.half * EDGE_WALL);
+  });
+});
+
+describe('creek and pond (launch audit, Dec 2026)', () => {
+  it('no water stands above the ground beside it', () => {
+    let edges = 0;
+    let over = 0;
+    for (let seed = 1; seed <= 25; seed++) {
+      const p = planFarm(seed);
+      const h = p.half * 0.95;
+      for (let x = -h; x < h; x += 9)
+        for (let z = -h; z < h; z += 9) {
+          const w = waterLevel(p, x, z);
+          if (w === undefined || heightAt(p, x, z) > w) continue;
+          for (const [dx, dz] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) {
+            if (waterLevel(p, x + dx, z + dz) !== undefined) continue;
+            edges++;
+            if (w - heightAt(p, x + dx, z + dz) > 0.75) over++;
+          }
+        }
+    }
+    expect(edges).toBeGreaterThan(200);
+    expect(over / edges).toBeLessThan(0.05);
   });
 });

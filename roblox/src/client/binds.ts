@@ -1,7 +1,7 @@
 import { UserInputService } from '@rbxts/services';
 import { BIND_ACTIONS, type BindAction } from 'shared/settings';
 import { playerSettings } from './settings';
-import { bindName, inputKind, keyName, labelIn, usingPad } from './holding';
+import { bindName, inputKind, keyName, labelIn, padNow, usingPad } from './holding';
 import { padName } from './padnames';
 
 export { inputKind, keyName, padName, usingPad };
@@ -31,8 +31,7 @@ function nameDown(name: string): boolean {
 
 /** The controller button for `action`, if it has one (the player can move them: item 86). */
 export function padFor(action: BindAction): Enum.KeyCode | undefined {
-  const name = playerSettings().pad[action];
-  return name !== undefined ? byName.get(name) : undefined;
+  return byName.get(padNow(playerSettings(), action));
 }
 
 /** Does this input press `action`? */
@@ -40,13 +39,13 @@ export function isAction(input: InputObject, action: BindAction): boolean {
   const name = bindName(input);
   if (name === undefined) return false;
   const s = playerSettings();
-  return name === s.keys[action] || name === s.keys2[action] || name === s.pad[action];
+  return name === s.keys[action] || name === s.keys2[action] || name === padNow(s, action);
 }
 
 /** Does this key or button belong to some action other than the jetpack's jump? */
 export function takenElsewhere(name: string): boolean {
   const s = playerSettings();
-  return BIND_ACTIONS.some((a) => a !== 'jet' && (s.keys[a] === name || s.keys2[a] === name || s.pad[a] === name));
+  return BIND_ACTIONS.some((a) => a !== 'jet' && (s.keys[a] === name || s.keys2[a] === name || padNow(s, a) === name));
 }
 
 /** Is `action` held right now (key, controller button or touch button)? */

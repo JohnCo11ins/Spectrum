@@ -451,6 +451,24 @@ const HOP_SECONDS = 0.3;
 const TUMBLE_SECONDS: Partial<Record<string, number>> = { Chicken: 1, Pig: 0.75, Cow: 0.45 };
 /** Violet's hero landing (a big drop or spawning in): down on one knee, then up. */
 const HERO_LAND = 1.25;
+/**
+ * What a hero's body does as they use their ability (launch audit): how far it leans in, turns and
+ * tips, what the head does, and how far the arms (the animals' only: people hold a gun) go forward
+ * and out. Celeste has a whole move of her own.
+ */
+const GESTURE_SECONDS = 0.55;
+const GESTURE: Partial<Record<string, { lean: number; turn: number; roll: number; head: number; push: number; out: number }>> = {
+  // Wings thrown wide, chest out.
+  Chicken: { lean: -0.2, turn: 0, roll: 0, head: 0.2, push: -0.3, out: 1 },
+  // Head down and in he goes.
+  Pig: { lean: 0.4, turn: 0, roll: 0, head: -0.3, push: 0.5, out: 0.2 },
+  // Both arms shove the door out in front of her.
+  Cow: { lean: 0.32, turn: 0, roll: 0, head: 0.15, push: 1.1, out: 0.1 },
+  // A dancer's turn into the smoke.
+  Violet: { lean: 0.12, turn: 0.65, roll: 0.14, head: 0.1, push: 0, out: 0 },
+  // Drops a shoulder and nods.
+  Flint: { lean: 0.16, turn: -0.35, roll: -0.12, head: -0.22, push: 0, out: 0 },
+};
 /** Celeste kneeling to call up her circle, down and up again. */
 const CAST_SECONDS = 1.15;
 /** Celeste's flare pistol: how soon after a shot she breaks it open, and how long loading takes. */
@@ -789,6 +807,8 @@ export class AnimalRig {
   private wIdle = 0;
   private wTumble = 0;
 
+  /** In a close-up of the face: no idles that bring a hand up in front of it (the hero portraits). */
+  closeUp = false;
   private idle?: Idle;
   private idleT = 0;
   private idleLen = 0;
@@ -953,6 +973,7 @@ export class AnimalRig {
   private tumbleLen = 0.75;
   private heroT = 0;
   private castT = 0;
+  private gestT = 0;
   private castDown = 0;
   /** How far down on her knee she is for it. */
   private castW = 0;
@@ -1084,6 +1105,8 @@ export class AnimalRig {
   /** Changed weapon: a quick holster-and-draw with the arms. */
   swap(): void {
     this.swapT = 0.45;
+    // The last weapon's reload doesn't carry over to this one (launch audit).
+    this.reloadT = 0;
   }
 
   /** A quick bonk with whatever is in hand (AAA audit 2.16): wind up, a lunge forward, and back. */
@@ -1178,6 +1201,12 @@ export class AnimalRig {
   /** Celeste calls up her circle: down on one knee, palm to the ground. On the move, a sweep of the hand. */
   sanctuary(): void {
     this.castT = CAST_SECONDS;
+    this.idle = undefined;
+  }
+
+  /** Using their ability: a short move of their own, over whatever the legs are doing. */
+  gesture(): void {
+    this.gestT = GESTURE_SECONDS;
     this.idle = undefined;
   }
 
@@ -1488,7 +1517,7 @@ export class AnimalRig {
     // Nor in a fight (5.02): not within 5 s of firing or being hit.
     const calmNow = this.sinceFire > 5 && this.sinceHit > 5;
     const still = !this.viewmodel && calmNow && move === Move.Walk && speed < 1 && input.grounded && !input.dead && shuffle === 0 && this.wMove < 0.05;
-    if (still && !this.idle) {
+    if (still && !this.idle && !(this.closeUp && s.human)) {
       this.nextIdle -= dt;
       if (this.nextIdle <= 0) {
         this.idle = s.idles[math.random(0, s.idles.size() - 1)];
@@ -1840,6 +1869,23 @@ export class AnimalRig {
       add('Spine02', rx(-b.lean * math.max(0, k)).mul(ry(this.right * b.turn * k)).mul(rz(-this.right * b.roll * math.max(0, k))));
       add('Spine01', ry(this.right * b.turn * 0.5 * k).mul(rx(-b.lean * 0.5 * math.max(0, k))));
       add('RightArm', rx(0.5 * math.max(0, k)));
+    }
+    if (this.gestT > 0) {
+      this.gestT = math.max(0, this.gestT - dt);
+      const g = GESTURE[this.animal];
+      const p = 1 - this.gestT / GESTURE_SECONDS;
+      // Out fast, back slowly.
+      const k = smooth(p / 0.25) * (1 - smooth((p - 0.4) / 0.6));
+      if (g && !input.dead) {
+        add('Spine02', rx(-g.lean * k).mul(ry(this.right * g.turn * k)).mul(rz(this.right * g.roll * k)));
+        add('Spine01', rx(-g.lean * 0.5 * k).mul(ry(this.right * g.turn * 0.4 * k)));
+        add('Head', rx(g.head * k).mul(ry(-this.right * g.turn * 0.9 * k)));
+        if (!s.human)
+          for (const side of [-1, 1]) {
+            const pre = side < 0 ? 'Left' : 'Right';
+            add(`${pre}Arm` as BoneName, rx(g.push * k).mul(rz(side * g.out * k)));
+          }
+      }
     }
     if (this.swapT > 0) {
       this.swapT -= dt;

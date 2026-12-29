@@ -278,6 +278,9 @@ interface Muzzle {
   /** The railgun scope's twinkle while its holder is scoped in (plan 3.12). */
   glint?: ParticleEmitter;
   /** Chaff and straw thrown out of the side, instead of corn husks (plan 3.10). */
+  /** How bright its flash was last drawn, and each emitter at full (see soften). */
+  see?: number;
+  full?: Map<ParticleEmitter, NumberSequence>;
   chaff?: ParticleEmitter;
 }
 
@@ -479,6 +482,22 @@ export function muzzlePoint(shooter: Player | undefined, id: WeaponId): Vector3 
 }
 
 /** The flash at the barrel when this shooter fires. */
+/** "Reduce flashes" dims the bright shapes at the muzzle, not only the light they throw (launch audit). */
+function soften(m: Muzzle): void {
+  const see = flashScale();
+  if (m.see === see) return;
+  m.see = see;
+  const all = m.bursts.map(([e]) => e);
+  for (const e of m.steps ?? []) all.push(e);
+  for (const e of all) {
+    if (e.LightEmission < 0.5) continue;
+    m.full ??= new Map();
+    const full = m.full.get(e) ?? e.Transparency;
+    m.full.set(e, full);
+    e.Transparency = new NumberSequence(full.Keypoints.map((q) => new NumberSequenceKeypoint(q.Time, 1 - (1 - q.Value) * see, q.Envelope * see)));
+  }
+}
+
 export function muzzleFlash(shooter: Player | undefined, id: WeaponId): void {
   const part = weaponPart(shooter);
   if (!part) return;
@@ -495,6 +514,7 @@ export function muzzleFlash(shooter: Player | undefined, id: WeaponId): void {
     m.steamed = false;
   }
   if (k <= 0) return;
+  soften(m);
   for (const [e, n] of m.bursts) e.Emit(share(n, k));
   m.steps?.[m.step - 1].Emit(1);
   if (m.charge) {
@@ -1045,6 +1065,20 @@ const hairPool = new Pool(
     ),
   8,
 );
+const clothPool = new Pool(
+  (at) =>
+    kit(
+      at,
+      [
+        [{ texture: TEX.chip, color: Color3.fromRGB(240, 240, 240), size: 0.24, transparency: fade(0, 0.5), lifetime: [0.7, 1.1],
+          speed: [8, 14], spread: 70, drag: 4, accel: new Vector3(0, -7, 0), spin: [-300, 300], wind: true }, 5],
+        [{ texture: TEX.smoke, color: Color3.fromRGB(240, 240, 240), size: grow(0.4, 1.3), transparency: fade(0.65),
+          lifetime: [0.3, 0.5], speed: [2, 4], spread: 80, drag: 3 }, 1],
+      ],
+      [0, 1],
+    ),
+  8,
+);
 const bodyFlashPool = new Pool(
   (at) =>
     kit(at, [
@@ -1329,6 +1363,12 @@ export function popHit(hit: RaycastResult): void {
 const PIG_HAIR = Color3.fromRGB(240, 170, 165);
 const COW_LIGHT = Color3.fromRGB(245, 243, 236);
 const COW_DARK = Color3.fromRGB(45, 40, 38);
+/** What flies off the people instead of feathers: scraps in their own clothes' colours. */
+export const CLOTH: Record<string, [Color3, Color3]> = {
+  Violet: [Color3.fromRGB(150, 92, 206), Color3.fromRGB(226, 176, 240)],
+  Flint: [Color3.fromRGB(92, 66, 52), Color3.fromRGB(236, 110, 50)],
+  Celeste: [Color3.fromRGB(246, 240, 226), Color3.fromRGB(250, 214, 120)],
+};
 
 /**
  * A shot striking an animal (plan 2.05): a hot pop, and feathers off a chicken or tufts of hair
@@ -1345,6 +1385,8 @@ export function bodyHit(at: Vector3, animal?: unknown, popcorn = false): void {
   else if (animal === 'Cow') {
     hairPool.fire(cf, 1, COW_LIGHT, k * 0.6);
     hairPool.fire(cf, 1, COW_DARK, k * 0.5);
+  } else if (typeIs(animal, 'string') && CLOTH[animal]) {
+    for (const c of CLOTH[animal]) clothPool.fire(cf, 1, c, k * 0.6);
   } else featherPool.fire(cf, 1, undefined, k);
   if (popcorn) popPool.fire(cf, 1.3, Color3.fromRGB(255, 220, 120), k);
 }

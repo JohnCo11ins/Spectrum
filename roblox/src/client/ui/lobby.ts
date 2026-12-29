@@ -494,7 +494,9 @@ export function startLobby(): void {
   (['easy', 'normal', 'hard'] as const).forEach((id, i) => {
     // The same picked-in-gold choice as every tab (UI audit B1).
     const b = button(list, { Text: id.upper(), Position: ph ? UDim2.fromOffset(32 + i * 81, skillY) : UDim2.fromOffset(96 + i * 86, skillY), Size: ph ? UDim2.fromOffset(78, 40) : UDim2.fromOffset(80, 36) }, C.secondary);
-    make('UITextSizeConstraint', { MaxTextSize: ph ? 14 : 16 }, b);
+    // One size of word along the row, however long the word.
+    b.TextScaled = false;
+    b.TextSize = 15;
     const dot = make('Frame', { Name: 'Playing', BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 1.2, 0), Size: UDim2.fromOffset(6, 6), Visible: false }, b);
     corner(dot, 3);
     tooltip(b, () => (id === 'easy' ? 'AI players that miss more and react slowly' : id === 'normal' ? 'AI players about as good as most people' : 'AI players that aim well and use cover'));
@@ -1196,8 +1198,8 @@ export function startLobby(): void {
         return;
       }
       if (autoAt < 0) return;
-      // Waits while a menu is open over the lobby.
-      if (!inFront()) {
+      // Waits while a menu is open over the lobby, or while there is only a match to watch.
+      if (!inFront() || playWord.Text === 'WATCH') {
         autoAt += dt;
         return;
       }

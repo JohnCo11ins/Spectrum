@@ -2,7 +2,7 @@ import { Debris, RunService, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { Move } from 'shared/rig';
 import { budget, fxScale } from './fxbudget';
-import { TEX, emitter, fade, grow, splashPool, sparkPool, stain, surfaceColor } from './weaponfx';
+import { CLOTH, TEX, emitter, fade, grow, splashPool, sparkPool, stain, surfaceColor } from './weaponfx';
 import { Loop, play, type CueName } from './sound';
 import { knockoutCry } from './sfx';
 import { sideOf } from './whose';
@@ -274,6 +274,15 @@ export class MoveFx {
         transparency: fade(0.15), lifetime: [0.6, 1], speed: [6, 14], spread: 180, drag: 3, spin: [-60, 60] }).Emit(budget(14, 4));
       emitter(at, { texture: TEX.glint, color: Color3.fromRGB(255, 220, 235), size: grow(1.2, 0), transparency: fade(0, 1),
         lifetime: [0.5, 0.8], speed: [8, 16], spread: 180, light: 0.6 }).Emit(budget(8, 3));
+    } else if (CLOTH[this.animal]) {
+      // The people: a whirl of scraps in their own colours, and a few glints.
+      const [a, b] = CLOTH[this.animal];
+      for (const c of [a, b])
+        emitter(at, { texture: TEX.chip, color: c, size: 0.5, transparency: fade(0, 0.4), lifetime: [1, 1.6], speed: [9, 18], spread: 180, drag: 2.5,
+          accel: new Vector3(0, -9, 0), spin: [-300, 300] }).Emit(budget(11, 4));
+      emitter(at, { texture: TEX.smoke, color: b.Lerp(new Color3(1, 1, 1), 0.5), size: grow(2, 5.5), transparency: fade(0.35), lifetime: [0.5, 0.9],
+        speed: [4, 9], spread: 180, drag: 3 }).Emit(budget(7, 2));
+      emitter(at, { texture: TEX.glint, color: b, size: grow(1.1, 0), transparency: fade(0, 1), lifetime: [0.5, 0.8], speed: [8, 16], spread: 180, light: 0.6 }).Emit(budget(7, 3));
     } else {
       // A cow bell's clang: gold rings ringing out, and a dusty thump.
       for (let i = 0; i < 3; i++)

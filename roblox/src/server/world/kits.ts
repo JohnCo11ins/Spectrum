@@ -856,8 +856,15 @@ export function greenhouse(b: Builder): void {
     for (const z of [-(d / 2 - 5), d / 2 - 5]) ghost(b.part(new Vector3(3.6, 2.75, 0.4), new CFrame(side * (w / 2 - 3), 0.5 + 2.75 / 2, z), C.darkWood, Enum.Material.Wood));
     b.shell = false;
     for (let z = -d / 2 + 5; z < d / 2 - 4; z += 3) {
-      ghost(b.part(new Vector3(1.4, 1.2, 1.4), new CFrame(side * (w / 2 - 3), 4.3, z), Color3.fromRGB(190, 100, 60), Enum.Material.Concrete));
-      ghost(b.part(new Vector3(2, 2, 2), new CFrame(side * (w / 2 - 3), 5.6, z), C.leaf2, Enum.Material.Grass, 'Ball'));
+      // A round clay pot with a rim, and a small plant from the farm's own models in it.
+      const clay = Color3.fromRGB(190, 100, 60);
+      ghost(b.part(new Vector3(1.1, 1.3, 1.3), new CFrame(side * (w / 2 - 3), 4.25, z).mul(UP), clay, Enum.Material.Concrete, 'Cylinder'));
+      ghost(b.part(new Vector3(0.3, 1.6, 1.6), new CFrame(side * (w / 2 - 3), 4.8, z).mul(UP), clay, Enum.Material.Concrete, 'Cylinder'));
+      const i = math.floor(z / 3 + 20);
+      const spot = b.origin.mul(new CFrame(new Vector3(side * (w / 2 - 3), 4.9, z).mul(b.s))).mul(CFrame.Angles(0, i * 1.9, 0));
+      const petals = [Color3.fromRGB(240, 120, 180), Color3.fromRGB(250, 230, 120), Color3.fromRGB(255, 255, 250)][i % 3];
+      if (!placeArt(b.model, 'flowers', spot, { petals, stem: C.leaf2 }, b.s * 0.42))
+        ghost(b.part(new Vector3(2, 2, 2), new CFrame(side * (w / 2 - 3), 5.6, z), C.leaf2, Enum.Material.Grass, 'Ball'));
     }
     b.shell = true;
   }

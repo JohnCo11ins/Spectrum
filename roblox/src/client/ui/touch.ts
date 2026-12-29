@@ -110,9 +110,11 @@ function roundButton(parent: Instance, spec: Spec): ImageButton {
   stroke(b, C.cream, second ? 2 : 3, second ? 0.5 : 0.2);
   // A drawn icon over a small word (UI audit E16): icons read faster under a thumb.
   const ink = spec.color === C.hay ? C.dark : C.light;
-  const icon = drawIcon(b, ICONS[spec.id], math.floor(spec.size * 0.46), ink, spec.color);
-  icon.Position = UDim2.fromScale(0.5, 0.42);
-  title(b, { Text: spec.label, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.78), Size: UDim2.fromScale(0.74, 0.17), TextColor3: ink, TextStrokeTransparency: spec.color === C.hay ? 1 : 0.5 });
+  // The small buttons need a taller word to be read at all.
+  const small = spec.size <= 60;
+  const icon = drawIcon(b, ICONS[spec.id], math.floor(spec.size * (small ? 0.4 : 0.46)), ink, spec.color);
+  icon.Position = UDim2.fromScale(0.5, small ? 0.34 : 0.42);
+  title(b, { Text: spec.label, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, small ? 0.73 : 0.78), Size: small ? UDim2.fromScale(0.86, 0.29) : UDim2.fromScale(0.74, 0.17), TextColor3: ink, TextStrokeTransparency: spec.color === C.hay ? 1 : 0.5 });
   return b;
 }
 
@@ -182,7 +184,7 @@ export function startTouch(): void {
   corner(more, 16);
   stroke(more, C.cream, 2, 0.5);
   drawIcon(more, 'more', 26, C.light, C.secondary).Position = UDim2.fromScale(0.5, 0.38);
-  title(more, { Text: 'MORE', AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.77), Size: UDim2.fromScale(0.84, 0.25), TextStrokeTransparency: 0.5 });
+  title(more, { Text: 'MORE', AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.76), Size: UDim2.fromScale(0.9, 0.31), TextStrokeTransparency: 0.5 });
   touchSpots.set('more', more);
   // On a layer of its own, over the mode's panels (Last Chopper Out's sits beside the map).
   const drawerCanvas = screen('TouchDrawer', LAYER.picker, false, 0.8);

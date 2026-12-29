@@ -15,7 +15,7 @@ import { heroPortrait, type Portrait } from './portrait';
 import { KEEPSAKE_GOLD, dressCard } from './arms';
 import { KEEPSAKE_ATTR, keepsakesOn } from 'shared/arsenal';
 import { healthBand, stepChunk } from 'shared/hud';
-import { C, DISPLAY, TYPE, corner, healthColor, make, popIn, stroke, title } from './style';
+import { C, DISPLAY, TYPE, corner, healthColor, make, popIn, stroke, title, isPhone } from './style';
 import { drawIcon } from './draw';
 import { keyCap } from './kit';
 import { inputKind, keyLabel } from '../binds';
@@ -264,7 +264,7 @@ export class Vitals {
     const frame = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 6 }, this.cardHolder);
     corner(frame, 14);
     this.cardEdge = stroke(frame, C.cream, 3, 0.05);
-    const band = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.25, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: new UDim2(1, 0, 0, 24), BorderSizePixel: 0, ZIndex: 4 }, this.cardHolder);
+    const band = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.25, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 0, 1, 0), Size: new UDim2(1, 0, 0, isPhone() ? 29 : 24), BorderSizePixel: 0, ZIndex: 4 }, this.cardHolder);
     corner(band, 14);
     // Square off the band's top corners so it reads as a strip across the card's foot.
     make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.25, Size: new UDim2(1, 0, 0, 12), BorderSizePixel: 0, ZIndex: 4 }, band);

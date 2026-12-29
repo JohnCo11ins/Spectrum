@@ -4,6 +4,7 @@ import { moveStatus } from './controller';
 import { flashScale, fxScale } from './fxbudget';
 import { alertInk } from './ui/style';
 import { pickerStatus } from './pickerStage';
+import { cinemaStatus } from './showstatus';
 import { matchState } from 'shared/net';
 import { motionScale } from 'shared/settings';
 import { playerSettings } from './settings';
@@ -57,7 +58,10 @@ interface Drip {
 export function startScreenFx(): void {
   const gui = new Instance('ScreenGui');
   gui.Name = 'CluckstormScreenFx';
+  // Out to the real edge of the glass: it stopped at the notch and showed as a box (launch audit).
   gui.IgnoreGuiInset = true;
+  gui.ScreenInsets = Enum.ScreenInsets.None;
+  gui.ClipToDeviceSafeArea = false;
   gui.ResetOnSpawn = false;
   gui.DisplayOrder = 1;
   gui.Parent = player.WaitForChild('PlayerGui');
@@ -126,7 +130,8 @@ export function startScreenFx(): void {
   let beat = 0;
   let gone = 0;
   RunService.RenderStepped.Connect((dt) => {
-    const hidden = pickerStatus.open;
+    // Nor over the results, which came up red after a close finish (launch audit).
+    const hidden = pickerStatus.open || cinemaStatus.results;
     gui.Enabled = !hidden;
     health = watched && watched.Health > 0 ? watched.Health / math.max(watched.MaxHealth, 1) : 1;
 

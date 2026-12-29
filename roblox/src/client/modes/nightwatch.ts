@@ -240,7 +240,7 @@ interface Arrow {
 }
 
 function fenceArrows(): (dt: number, on: boolean) => void {
-  const gui = make('ScreenGui', { Name: 'FenceAlerts', ResetOnSpawn: false, IgnoreGuiInset: true, DisplayOrder: 3, ZIndexBehavior: Enum.ZIndexBehavior.Sibling }, player.WaitForChild('PlayerGui'));
+  const gui = make('ScreenGui', { Name: 'FenceAlerts', ResetOnSpawn: false, IgnoreGuiInset: true, ScreenInsets: Enum.ScreenInsets.None, DisplayOrder: 3, ZIndexBehavior: Enum.ZIndexBehavior.Sibling }, player.WaitForChild('PlayerGui'));
   const size = isPhone() ? 44 : 52;
   const arrows: Arrow[] = [];
   for (let i = 0; i < 3; i++) {
