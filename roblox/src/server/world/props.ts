@@ -7,8 +7,8 @@ import { BALE, HOME_BARN, TREE, heightAt, homeBarnFloor, homeBarnPoint, type Far
 import { TEAM_COLORS } from 'shared/net';
 import { barnInterior } from './barnInterior';
 import { Builder, C, UP } from './builder';
-import { dress } from './dress';
-import { arch, bales, boardRoof, braced, cupola, framedWindow, gableFill, lamp, rakeTrim, snowRoofs, barn, type P2, beehive, clutter, combine, coop, farLod, farmhouse, farmhouseWall, fence, greenhouse, hillMound, scarecrow, scarecrowShirt, silo, SHUTTER_BLUE, K, tractor, tractorColor, truck, truckColor, windmill } from './kits';
+import { dress, setWinter } from './dress';
+import { ARROWS, arch, bales, boardRoof, braced, cupola, framedWindow, gableFill, lamp, rakeTrim, snowRoofs, barn, type P2, beehive, clutter, combine, coop, farLod, farmhouse, farmhouseWall, fence, greenhouse, hillMound, scarecrow, scarecrowShirt, silo, SHUTTER_BLUE, K, tractor, tractorColor, truck, truckColor, windmill } from './kits';
 import { buildScenery, clearBaseplate, seasonOf, tree } from './scenery';
 
 /**
@@ -142,6 +142,7 @@ export function buildProps(plan: FarmPlan): Folder {
   Workspace.FindFirstChild('Farm')?.Destroy();
   clearBaseplate();
   const season = seasonOf(plan);
+  setWinter(season.snow);
   // The weathering moss at the foot of the big buildings (map objects 8.03): green, or snowed over.
   const moss = season.snow ? Color3.fromRGB(236, 240, 244) : K.moss;
   const folder = new Instance('Folder');
@@ -244,7 +245,7 @@ export function buildProps(plan: FarmPlan): Folder {
       dress(model, 'beehive', b.origin, 1, { paint: K.cream });
     }
     else if (p.kind === 'arch') {
-      arch(new Builder(model, b.origin, 1), plan.name);
+      arch(new Builder(model, b.origin, 1), plan.name, signWords(plan, b.origin));
       dress(model, 'arch', b.origin);
     }
     else if (p.kind === 'clutter') {
@@ -317,6 +318,27 @@ function buildHomeBarn(plan: FarmPlan, p: Prop, team: number, model: Model): voi
   dress(model, 'homebarn', origin);
   model.WorldPivot = origin;
   model.SetAttribute('Team', team);
+}
+
+/** What each arrow on the gate's signpost says: the nearest thing it really points at (launch audit). */
+const SIGNS: Partial<Record<Prop['kind'], string>> = { barn: 'BARN', homeBarn: 'BARN', silo: 'SILO', windmill: 'WINDMILL', farmhouse: 'HOUSE', greenhouse: 'GREENHOUSE', coop: 'COOP', pond: 'POND' };
+function signWords(plan: FarmPlan, origin: CFrame): string[] {
+  const said = new Set<string>();
+  const post = origin.mul(new Vector3(-15, 0, -2));
+  return ARROWS.map((turn) => {
+    const way = origin.mul(CFrame.Angles(0, turn, 0)).RightVector;
+    let word: string | undefined;
+    let near = math.huge;
+    for (const p of plan.props) {
+      const w = SIGNS[p.kind];
+      const to = new Vector3(p.x - post.X, 0, p.z - post.Z);
+      if (w === undefined || said.has(w) || to.Magnitude >= near || to.Magnitude < 1 || to.Unit.Dot(way) < 0.86) continue;
+      word = w;
+      near = to.Magnitude;
+    }
+    if (word !== undefined) said.add(word);
+    return word ?? 'FIELDS';
+  });
 }
 
 /** Hollow buildings get the hillside cleared out of them, so no slope or grass shows indoors. */

@@ -24,6 +24,32 @@ function trimShadows(parts: Instance[]): void {
  *
  * The model's meshes are pure looks: nothing collides with, touches or aims at them.
  */
+/** Whether the farm being built lies under snow (props.ts): buildings then wear their snow too. */
+let winter = false;
+/** A touch of blue, so roof snow matches the snow on the ground. */
+const ROOF_SNOW = Color3.fromRGB(224, 236, 255);
+export function setWinter(on: boolean): void {
+  winter = on;
+}
+
+/**
+ * A model's own snow (art/props/snowcaps.py), draped over its roof in the same frame. It joins the
+ * model, so it comes and goes with it. Nothing in the other seasons, or if it isn't uploaded yet.
+ */
+export function snowOn(copy: Model, name: string, origin: CFrame, scale = 1): void {
+  const cap = winter ? ReplicatedStorage.FindFirstChild('Props')?.FindFirstChild(`${name}snow`) : undefined;
+  if (!cap || !cap.IsA('Model')) return;
+  const snow = cap.Clone();
+  if (scale !== 1) snow.ScaleTo(scale);
+  snow.PivotTo(origin);
+  for (const p of snow.GetChildren()) {
+    const sa = p.FindFirstChildOfClass('SurfaceAppearance');
+    if (sa) sa.Color = ROOF_SNOW;
+    p.Parent = copy;
+  }
+  snow.Destroy();
+}
+
 export function dress(model: Model, name: string, origin: CFrame, scale = 1, tints?: Record<string, Color3>): boolean {
   const lib = ReplicatedStorage.FindFirstChild('Props');
   const art = lib?.FindFirstChild(name);
@@ -50,6 +76,7 @@ export function dress(model: Model, name: string, origin: CFrame, scale = 1, tin
     }
   copy.PivotTo(origin);
   trimShadows(copy.GetChildren());
+  snowOn(copy, name, origin, scale);
   for (const p of copy.GetChildren()) if (p.IsA('MeshPart') && p.GetAttribute('Mat') === 'glass') CollectionService.AddTag(p, 'Window');
   copy.Parent = model;
   // Moving parts: ready-made pieces that join one of the kit's moving models (a windmill's
@@ -155,6 +182,7 @@ const FIT_BOX: Record<string, Vector3> = {
   boulder3: new Vector3(13, 8, 10),
   boulder4: new Vector3(13, 8, 10),
   farhill: new Vector3(420, 160, 420),
+  bale: new Vector3(4.6, 2.5, 2.9),
 };
 
 /**

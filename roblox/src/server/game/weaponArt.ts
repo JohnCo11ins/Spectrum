@@ -22,6 +22,8 @@ const MESH_IDS: Record<WeaponArtId | 'StarBolt' | 'FlareFrame' | 'FlareBarrel' |
   FlareShell: 'rbxassetid://109382605782736',
   StarBow: 'rbxassetid://106028410103741',
   StarBolt: 'rbxassetid://113501048311374',
+  // Violet's (art/haybaler/build.py).
+  Haybaler: 'rbxassetid://122073209971369',
   Longshot: 'rbxassetid://97454168821651',
   PatchBeam: 'rbxassetid://112157936785199',
   Pip: 'rbxassetid://105167462524010',

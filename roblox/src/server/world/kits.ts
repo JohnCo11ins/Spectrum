@@ -2,7 +2,7 @@ import { CollectionService, ReplicatedStorage } from '@rbxts/services';
 import { CLUTTER, FENCE } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
 import { Builder, C, UP } from './builder';
-import { placeArt, weldArt } from './dress';
+import { artFit, hideShell, placeArt, weldArt } from './dress';
 
 /**
  * Farm buildings and props as modular kits (plan phase 6). Every piece is built from parts in
@@ -450,36 +450,56 @@ export function barn(b: Builder, size: number, seed: number): void {
   cupola(b, ridge, 0, 6, C.barnRed);
 
   b.shell = false;
-  // Inside: stalls along the left wall.
+  // Inside. The plain parts are what you bump into and take cover behind (and what shows until the
+  // models are in the library); the farm's own hay, stalls, mangers and tools are drawn over them.
+  const at = (x: number, y: number, z: number, turn = 0) => b.origin.mul(new CFrame(x, y, z)).mul(CFrame.Angles(0, turn, 0));
+  const baled = (size: Vector3, x: number, y: number, z: number, color = C.hay) => {
+    const p = hay(b.part(size, new CFrame(x, y, z), color, Enum.Material.Fabric));
+    // The bale lies along the box's longer side, every other one end for end.
+    const long = size.Z > size.X;
+    const flip = math.floor(x + z) % 2 === 0 ? math.pi : 0;
+    if (artFit(b.model, 'bale', at(x, y, z, (long ? math.pi / 2 : 0) + flip), long ? new Vector3(size.Z, size.Y, size.X) : size).size() > 0) hideShell([p]);
+  };
+  // Stalls along the left wall.
   const stallW = 10;
   const n = math.floor((d - 20) / stallW);
   for (let i = 0; i <= n; i++) {
     const z = -d / 2 + 8 + i * stallW;
-    b.part(new Vector3(10, 5, 0.6), new CFrame(-hw + 6.5, y0 + 2.5, z), C.wood, Enum.Material.WoodPlanks);
+    const side = b.part(new Vector3(10, 5, 0.6), new CFrame(-hw + 6.5, y0 + 2.5, z), C.wood, Enum.Material.WoodPlanks);
+    if (placeArt(b.model, 'stallwall', at(-hw + 6.5, y0 + 0.4, z))) hideShell([side]);
     if (i < n) {
-      hay(b.part(new Vector3(6, 0.8, 7), new CFrame(-hw + 5, y0 + 0.4, z + stallW / 2), C.hay, Enum.Material.Fabric));
-      b.part(new Vector3(2.5, 1.6, 5), new CFrame(-hw + 2.6, y0 + 2.4, z + stallW / 2), C.darkWood, Enum.Material.WoodPlanks);
+      baled(new Vector3(6, 0.8, 7), -hw + 5, y0 + 0.4, z + stallW / 2);
+      const crib = b.part(new Vector3(2.5, 1.6, 5), new CFrame(-hw + 2.6, y0 + 2.4, z + stallW / 2), C.darkWood, Enum.Material.WoodPlanks);
+      if (placeArt(b.model, 'manger', at(-hw + 2.75, y0 + 0.4, z + stallW / 2))) hideShell([crib]);
     }
   }
   // Hayloft over the back third, a ladder up, bales on it.
   const loftY = 13;
   const loftD = d / 3;
+  const front = d / 2 - loftD - t;
   b.part(new Vector3(w - 2 * t, 0.8, loftD), new CFrame(0, loftY, d / 2 - loftD / 2 - t), C.wood, Enum.Material.WoodPlanks);
-  for (const x of [-10, 10]) b.part(new Vector3(1.2, loftY - y0, 1.2), new CFrame(x, y0 + (loftY - y0) / 2, d / 2 - loftD - t), C.darkWood, Enum.Material.Wood);
-  ladder(b, loftY - y0 + 0.5, new CFrame(4, y0, d / 2 - loftD - t - 1.4));
-  for (let i = 0; i < 4; i++)
-    hay(b.part(new Vector3(7, 4, 5), new CFrame(-12 + i * 7.5, loftY + 2.4, d / 2 - 5), C.hay.Lerp(C.darkWood, (i % 3) * 0.06), Enum.Material.Fabric));
-  hay(b.part(new Vector3(7, 4, 5), new CFrame(-8, loftY + 6.4, d / 2 - 5), C.hay, Enum.Material.Fabric));
+  const posts = [-10, 10].map((x) => b.part(new Vector3(1.2, loftY - y0, 1.2), new CFrame(x, y0 + (loftY - y0) / 2, front), C.darkWood, Enum.Material.Wood));
+  if (placeArt(b.model, 'loftfront', at(0, y0, front - 0.35))) {
+    hideShell(posts);
+    // Joists under the loft's boards, running back from the beam.
+    for (let i = 0; i < 12; i++) ghost(b.part(new Vector3(0.45, 0.7, loftD - 0.6), new CFrame(-16.5 + i * 3, loftY - 0.75, d / 2 - loftD / 2 - t + 0.3), C.darkWood, Enum.Material.Wood));
+  }
+  ladder(b, loftY - y0 + 0.5, new CFrame(4, y0, front - 1.4));
+  for (let i = 0; i < 4; i++) baled(new Vector3(7, 4, 5), -12 + i * 7.5, loftY + 2.4, d / 2 - 5, C.hay.Lerp(C.darkWood, (i % 3) * 0.06));
+  baled(new Vector3(7, 4, 5), -8, loftY + 6.4, d / 2 - 5);
   // Bales on the floor to fight round, by the right wall.
   for (let i = 0; i < 3; i++) {
-    hay(b.part(new Vector3(5, 3.5, 7), new CFrame(hw - 5, y0 + 1.75, -d / 2 + 10 + i * 8), C.hay, Enum.Material.Fabric));
-    if (i !== 1) hay(b.part(new Vector3(5, 3.5, 7), new CFrame(hw - 5, y0 + 5.25, -d / 2 + 10 + i * 8), C.hay.Lerp(C.darkWood, 0.08), Enum.Material.Fabric));
+    baled(new Vector3(5, 3.5, 7), hw - 5, y0 + 1.75, -d / 2 + 10 + i * 8);
+    if (i !== 1) baled(new Vector3(5, 3.5, 7), hw - 5, y0 + 5.25, -d / 2 + 10 + i * 8, C.hay.Lerp(C.darkWood, 0.08));
   }
-  // Tools hung on the right wall: a pitchfork and a shovel.
-  ghost(b.part(new Vector3(0.3, 7, 0.3), new CFrame(hw - t - 0.4, y0 + 5, 4).mul(CFrame.Angles(0, 0, 0.12)), C.wood, Enum.Material.Wood));
-  for (const dz of [-0.5, 0, 0.5]) ghost(b.part(new Vector3(0.15, 1.6, 0.15), new CFrame(hw - t - 0.2, y0 + 8.9, 4 + dz), C.metal, Enum.Material.Metal));
-  ghost(b.part(new Vector3(0.3, 6, 0.3), new CFrame(hw - t - 0.4, y0 + 4.5, 7).mul(CFrame.Angles(0, 0, -0.1)), C.wood, Enum.Material.Wood));
-  ghost(b.part(new Vector3(0.2, 1.8, 1.4), new CFrame(hw - t - 0.4, y0 + 1.3, 7.2), C.metal, Enum.Material.Metal));
+  // Under the loft: the tack wall and a pair of barrels on the right, the feed bin and its sacks on
+  // the left, clear of the back doorway. Nothing here until the models are in the library.
+  const under = d / 2 - 8;
+  if (placeArt(b.model, 'tackwall', at(hw - t - 0.3, y0 + 6.2, under, math.pi / 2)) && placeArt(b.model, 'feedbin', at(-hw + t + 1.6, y0 + 0.4, under + 0.5, -math.pi / 2))) {
+    const bin = b.part(new Vector3(2.8, 2.7, 5.2), new CFrame(-hw + t + 1.6, y0 + 1.75, under + 0.5), C.wood, Enum.Material.WoodPlanks);
+    bin.Transparency = 1;
+    bin.CastShadow = false;
+  }
   // Tie beams across under the roof, and a lantern hung from each.
   for (let i = 0; i < 3; i++) {
     const z = -d / 2 + d / 4 + (i * d) / 4;
@@ -580,21 +600,21 @@ export function coop(b: Builder, team: number): void {
   b.part(new Vector3(0.6, 26, 0.6), new CFrame(-9, 13, 2), C.metal, Enum.Material.Metal);
   b.part(new Vector3(1.2, 1.2, 1.2), new CFrame(-9, 26.4, 2), C.gold, Enum.Material.Metal, 'Ball');
   b.shell = false;
-  const flag = ghost(b.part(new Vector3(0.2, 5, 8), new CFrame(-9, 23, 6.2), col, Enum.Material.Fabric));
+  // The team's own banner, hung from an arm on the pole; clients swing it (as at the team bases).
+  const arm = new CFrame(-9, 25.2, 2).mul(CFrame.Angles(0, -math.pi / 2, 0));
+  ghost(b.part(new Vector3(4.2, 0.3, 0.3), arm.mul(new CFrame(2.1, 0, 0)), C.darkWood, Enum.Material.Metal));
+  const flag = ghost(b.part(new Vector3(3.6, 9, 0.15), arm.mul(new CFrame(2.3, -4.4, 0)), col, Enum.Material.Fabric));
   flag.Name = 'TeamFlag';
-  flag.SetAttribute('Hinge', b.origin.mul(new CFrame(new Vector3(-9, 23, 2).mul(b.s))));
+  flag.SetAttribute('Hinge', b.origin.mul(new CFrame(arm.Position.mul(b.s))).mul(arm.Rotation).mul(CFrame.Angles(0, 0, math.pi / 2)));
   CollectionService.AddTag(flag, 'Flag');
-  const emblem = ghost(b.part(new Vector3(0.25, 2, 2), new CFrame(-9.05, 23, 6.2).mul(UP), C.gold, Enum.Material.SmoothPlastic, 'Ball'));
-  weld(flag, emblem);
+  if (weldArt(flag, 'basebanner', b.s, { teamcloth: col })) flag.Transparency = 1;
   b.shell = true;
   // The golden egg's pad, at the plan's flag base (origin); the egg itself is the match's.
   b.part(new Vector3(0.8, 16, 16), new CFrame(0, 0.4, 0).mul(UP), K.stone, Enum.Material.Cobblestone, 'Cylinder');
   b.part(new Vector3(0.4, 15, 15), new CFrame(0, 0.85, 0).mul(UP), C.gold, Enum.Material.Metal, 'Cylinder');
   b.shell = false;
-  const pad = b.part(new Vector3(1.2, 13, 13), new CFrame(0, 0.6, 0).mul(UP), C.gold, Enum.Material.Neon, 'Cylinder');
-  pad.Transparency = 0.35;
-  CollectionService.AddTag(pad, 'EggBase');
-  // A nest of straw on the pad.
+  // (The golden eggs live in the home barns now, so nothing glows here: it is a scratching ring.)
+  // A nest of straw in it.
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * math.pi * 2;
     hay(ghost(b.part(new Vector3(3, 0.8, 1.4), new CFrame(math.cos(a) * 3.2, 1.3, math.sin(a) * 3.2).mul(CFrame.Angles(0, -a, 0.2)), C.hay, Enum.Material.Fabric)));
@@ -1263,7 +1283,9 @@ function sign(part: BasePart, text: string, face: Enum.NormalId, color = Color3.
 }
 
 /** The farm-name arch over the drive, with a mailbox and a signpost beside it. */
-export function arch(b: Builder, name: string): void {
+/** Which way the signpost's three arrow boards are turned (the model's own, art/props/arch.py). */
+export const ARROWS = [-0.9, 0, 0.9];
+export function arch(b: Builder, name: string, words: string[]): void {
   const span = 20;
   // All shell (dress.ts) but the lamps: the name board and arrows are hidden but keep their
   // painted words, which show over the ready-made boards.
@@ -1290,9 +1312,8 @@ export function arch(b: Builder, name: string): void {
   ghost(b.part(new Vector3(0.1, 1, 0.3), new CFrame(span / 2 + 4.85, 5.2, -1.2), K.orange, Enum.Material.Metal));
   // A signpost with arrows.
   b.part(new Vector3(0.6, 9, 0.6), new CFrame(-span / 2 - 5, 4.5, -2), C.wood, Enum.Material.Wood);
-  const words = ['BARN', 'POND', 'WINDMILL'];
   words.forEach((w, i) => {
-    const arrow = b.part(new Vector3(5, 1.1, 0.3), new CFrame(-span / 2 - 5, 7.6 - i * 1.5, -2).mul(CFrame.Angles(0, (i - 1) * 0.9, 0)).mul(new CFrame(2.6, 0, 0)), K.cream, Enum.Material.WoodPlanks);
+    const arrow = b.part(new Vector3(5, 1.1, 0.3), new CFrame(-span / 2 - 5, 7.6 - i * 1.5, -2).mul(CFrame.Angles(0, ARROWS[i], 0)).mul(new CFrame(2.6, 0, 0)), K.cream, Enum.Material.WoodPlanks);
     sign(arrow, w, Enum.NormalId.Front);
     sign(arrow, w, Enum.NormalId.Back);
   });

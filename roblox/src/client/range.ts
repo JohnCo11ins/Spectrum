@@ -12,6 +12,8 @@ import { isAction } from './binds';
 import type { HeldProp } from './held';
 import { reloadOver, reloadStarted } from './reloadsounds';
 import { play, type CueName } from './sound';
+import { matchState } from 'shared/net';
+import { art, buildSet } from './showfarm';
 
 /**
  * A shooting lane with three dummies, near, middle and far (AAA audit 6.6): fire your own two
@@ -45,6 +47,8 @@ const FIRE: Record<WeaponId, CueName> = {
 /** How far off each dummy stands, and to which side. */
 const STANDS = [[18, -7], [60, 8], [125, -6]] as const;
 const LANE = 150;
+/** The farm's scarecrow, brought to the dummies' own height. */
+const CROW = 0.66;
 /** As tough as Gravy, the one in the middle. */
 const HEALTH = 115;
 
@@ -67,6 +71,7 @@ function part(parent: Instance, size: Vector3, cf: CFrame, color: Color3, materi
 class Dummy {
   readonly model = new Instance('Model');
   private readonly parts: { part: Part; off: CFrame }[] = [];
+  private readonly crow?: Model;
   private readonly fill: Frame;
   private readonly words: TextLabel;
   private readonly gui: Frame;
@@ -77,8 +82,9 @@ class Dummy {
   private knock = 0;
   private tally = 0;
   private tallyAt = 0;
+  private leant = 0;
 
-  constructor(parent: Instance, labels: Instance, private readonly at: CFrame, private readonly far: number) {
+  constructor(parent: Instance, labels: Instance, private readonly at: CFrame, private readonly far: number, index: number) {
     this.model.Name = 'Dummy';
     const straw = Color3.fromRGB(226, 190, 96);
     const shirt = Color3.fromRGB(176, 62, 48);
@@ -99,6 +105,9 @@ class Dummy {
     add('Brim', new Vector3(0.2, 3, 3), new CFrame(0, 6.3, 0).mul(CFrame.Angles(0, 0, math.pi / 2)), straw, Enum.Material.Fabric, Enum.PartType.Cylinder);
     add('Hat', new Vector3(1.1, 1.7, 1.7), new CFrame(0, 6.9, 0).mul(CFrame.Angles(0, 0, math.pi / 2)), straw, Enum.Material.Fabric, Enum.PartType.Cylinder);
     for (const s of [-1, 1]) add('Eye', new Vector3(0.3, 0.42, 0.2), new CFrame(s * 0.4, 5.65, 0.92), Color3.fromRGB(40, 26, 18), Enum.Material.SmoothPlastic);
+    // One of the farm's own scarecrows, drawn over these parts: they stay as what shots meet.
+    this.crow = art(this.model, `scarecrow${index}`, new CFrame(), { shirt: [shirt, Color3.fromRGB(52, 110, 160), Color3.fromRGB(90, 130, 60)][index % 3], pants: Color3.fromRGB(60, 80, 130) }, CROW, 1, [], at);
+    if (this.crow) for (const p of this.parts) p.part.Transparency = 1;
     // What the shot tracing takes for a body.
     const hum = new Instance('Humanoid');
     hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None;
@@ -209,6 +218,9 @@ class Dummy {
     const lie = fell ? math.clamp((1.8 - this.down) * 6, 0, 1) * math.clamp(this.down * 5, 0, 1) : 0;
     const lean = this.at.mul(CFrame.Angles(-(lie * 1.45) - this.knock * 0.12, 0, 0));
     for (const p of this.parts) p.part.CFrame = lean.mul(p.off);
+    // Moved only while it rocks or falls: it is many pieces.
+    if (this.crow && lie + this.knock !== this.leant) this.crow.PivotTo(lean);
+    this.leant = lie + this.knock;
   }
 }
 
@@ -250,22 +262,24 @@ export class PracticeRange {
     this.labels.ScreenInsets = Enum.ScreenInsets.None;
     this.labels.Parent = Players.LocalPlayer.WaitForChild('PlayerGui');
     const at = (x: number, y: number, z: number) => new CFrame(BASE.add(new Vector3(x, y, z)));
-    const wood = Color3.fromRGB(134, 94, 60);
-    part(m, new Vector3(64, 1, LANE + 30), at(0, -0.5, -LANE / 2), Color3.fromRGB(122, 150, 74), Enum.Material.Grass);
-    part(m, new Vector3(16, 0.1, LANE + 12), at(0, 0.04, -LANE / 2 + 4), Color3.fromRGB(176, 140, 96), Enum.Material.Ground);
-    // A red barn wall to stop the long shots, and rails down both sides.
-    part(m, new Vector3(64, 30, 1), at(0, 14, -LANE - 6), Color3.fromRGB(150, 62, 44), Enum.Material.WoodPlanks);
-    part(m, new Vector3(64, 1, 1.2), at(0, 20, -LANE - 5.6), Color3.fromRGB(235, 225, 205), Enum.Material.WoodPlanks);
-    for (const s of [-1, 1]) {
-      part(m, new Vector3(1, 12, LANE + 22), at(s * 31, 5.5, -LANE / 2), Color3.fromRGB(150, 62, 44), Enum.Material.WoodPlanks);
-      for (const y of [1.2, 2.6]) part(m, new Vector3(0.3, 0.5, LANE), at(s * 15, y, -LANE / 2), wood, Enum.Material.WoodPlanks);
-      for (let z = 0; z <= LANE; z += 15) part(m, new Vector3(0.7, 3.4, 0.7), at(s * 15, 1.7, -z), wood, Enum.Material.Wood);
-    }
-    // Bales beside each dummy, so the distance can be judged.
-    for (const [far, x] of STANDS) {
-      part(m, new Vector3(4, 2.2, 2.4), at(-math.sign(x) * 11, 1.1, -far), Color3.fromRGB(226, 190, 96), Enum.Material.Fabric);
-      this.dummies.push(new Dummy(m, this.labels, at(x, 0, -far), far));
-    }
+    // A lane through the real farm, as the practice yard is (client/yard.ts): the barn at its far end
+    // stops the long shots, with the rail fence down both sides.
+    const said = matchState().GetAttribute('biome');
+    const season = typeIs(said, 'string') ? said : 'autumn';
+    const snow = season === 'winter';
+    buildSet({ season, plain: true, frame: at(0, 0, 20 - LANE + 60) }).Parent = m;
+    part(m, new Vector3(520, 1, 460), at(0, -0.5, -170), Color3.fromRGB(122, 150, 74), snow ? Enum.Material.Snow : Enum.Material.Grass);
+    part(m, new Vector3(16, 0.1, LANE + 12), at(0, 0.04, -LANE / 2 + 4), Color3.fromRGB(158, 128, 88), Enum.Material.Sand);
+    part(m, new Vector3(70, 60, 1), at(0, 29, -LANE - 16), Color3.fromRGB(150, 62, 44), Enum.Material.WoodPlanks).Transparency = 1;
+    const put = (name: string, x: number, y: number, z: number, turn = 0, scale = 1) => art(m, name, new CFrame(x, y, z).mul(CFrame.Angles(0, turn, 0)), undefined, scale, 1, [], at(0, 0, 0));
+    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) put('fencerail', s * 16, 0, -6 - i * 33.2, (s * math.pi) / 2);
+    // Hay beside each dummy, so the distance can be judged.
+    STANDS.forEach(([far, x], i) => {
+      const side = -math.sign(x) * 11;
+      for (const [dx, y, dz] of [[-2.4, 1.3, 0], [2.4, 1.3, 0.3], [0.2, 3.9, 0.1]]) put('bale', side + dx, y, -far + dz, y > 2 ? 0.1 : 0);
+      if (i > 0) put(i === 1 ? 'milkcans' : 'cratestack', -side * 1.12, 0, -far - 6, i);
+      this.dummies.push(new Dummy(m, this.labels, at(x, 0, -far), far, i));
+    });
   }
 
   open(slots: WeaponId[]): void {

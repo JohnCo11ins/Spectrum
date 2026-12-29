@@ -10,6 +10,7 @@ import { fighters, type Fighter } from 'shared/roster';
 import { splashAt, type WeaponDef } from 'shared/weapons';
 import { inCombat, type HordeTargets } from './combat';
 import { shelterShare } from './sanctuary';
+import { placeArt } from '../world/dress';
 import { buildCamp, buildStumps } from './hilltop';
 import { throwFlare } from './flares';
 import { allow } from './limits';
@@ -295,20 +296,24 @@ export class HordeMode implements HordeTargets {
     pad.Shape = Enum.PartType.Cylinder;
     pad.Name = 'Helipad';
     const yellow = Color3.fromRGB(240, 194, 74);
-    // The painted ring and the H.
-    for (let k = 0; k < 24; k++) {
-      const a = (k / 24) * math.pi * 2;
-      const r = PAD_R - 2.5;
-      const dash = part(folder, new Vector3(3.2, 0.1, 0.8), CFrame.lookAt(new Vector3(math.cos(a) * r, TOP_Y + 0.45, math.sin(a) * r), new Vector3(0, TOP_Y + 0.45, 0)).mul(CFrame.Angles(0, math.pi / 2, 0)), yellow, Enum.Material.SmoothPlastic, false);
-      dash.CanQuery = false;
-    }
-    for (const [size, x, z] of [
-      [new Vector3(1.6, 0.1, 12), -4, 0],
-      [new Vector3(1.6, 0.1, 12), 4, 0],
-      [new Vector3(8, 0.1, 1.6), 0, 0],
-    ] as [Vector3, number, number][]) {
-      const p = part(folder, size, new CFrame(x, TOP_Y + 0.45, z), yellow, Enum.Material.SmoothPlastic, false);
-      p.CanQuery = false;
+    const made = placeArt(folder, 'helipad', new CFrame(0, TOP_Y, 0), { paint: yellow }) !== undefined;
+    if (made) pad.Transparency = 1;
+    if (!made) {
+      // The painted ring and the H.
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * math.pi * 2;
+        const r = PAD_R - 2.5;
+        const dash = part(folder, new Vector3(3.2, 0.1, 0.8), CFrame.lookAt(new Vector3(math.cos(a) * r, TOP_Y + 0.45, math.sin(a) * r), new Vector3(0, TOP_Y + 0.45, 0)).mul(CFrame.Angles(0, math.pi / 2, 0)), yellow, Enum.Material.SmoothPlastic, false);
+        dash.CanQuery = false;
+      }
+      for (const [size, x, z] of [
+        [new Vector3(1.6, 0.1, 12), -4, 0],
+        [new Vector3(1.6, 0.1, 12), 4, 0],
+        [new Vector3(8, 0.1, 1.6), 0, 0],
+      ] as [Vector3, number, number][]) {
+        const p = part(folder, size, new CFrame(x, TOP_Y + 0.45, z), yellow, Enum.Material.SmoothPlastic, false);
+        p.CanQuery = false;
+      }
     }
     // Lamps round the pad's edge, red, so it can be found from anywhere on the hill.
     for (let k = 0; k < 8; k++) {
@@ -327,6 +332,7 @@ export class HordeMode implements HordeTargets {
       const pole = part(folder, new Vector3(0.7, 18, 0.7), new CFrame(base.add(new Vector3(0, 9, 0))), Color3.fromRGB(70, 66, 60), Enum.Material.Metal);
       pole.Name = 'Floodlight';
       const out = new Vector3(math.cos(a), 0, math.sin(a));
+      if (placeArt(folder, 'floodpole', CFrame.lookAt(base, base.add(out)))) pole.Transparency = 1;
       const head = base.add(new Vector3(0, 18, 0));
       const aim = head.add(out.mul(60)).sub(new Vector3(0, 24, 0));
       const lamp = part(folder, new Vector3(3, 1.6, 1.2), CFrame.lookAt(head, aim), Color3.fromRGB(255, 244, 214), Enum.Material.Neon, false);

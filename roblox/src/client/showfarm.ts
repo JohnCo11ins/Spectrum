@@ -59,6 +59,11 @@ export function art(parent: Instance, name: string, at: CFrame, tints?: Tints, s
   }
   m.PivotTo(frame.mul(at));
   m.Parent = parent;
+  // The fence model is its posts and open gate; the match hangs each rail on its own (kits.ts), so
+  // a fence that is only looked at needs them put up too.
+  if (name === 'fencerail')
+    for (const x of [-12, 4, 12])
+      for (const y of [1.8, 3.6]) art(parent, 'raillog', at.mul(new CFrame(x * scale, y * scale, 0)).mul(CFrame.Angles(0, 0, (x / 4 - y) * 0.004)), tints, scale, 1, [], frame);
   return m;
 }
 
@@ -174,6 +179,12 @@ export function buildSet(opts: SetOpts): Model {
   put(m, 'silo', at(-50, 0, -142));
   put(m, 'windmill', at(88, 0, -160, math.rad(150)));
   const sails = put(m, 'windmillsails', at(88, 0, -160, math.rad(150)));
+  if (look.snow) {
+    put(m, 'homebarnsnow', at(0, 0, barn, math.pi));
+    put(m, 'silosnow', at(-50, 0, -142));
+    put(m, 'windmillsnow', at(88, 0, -160, math.rad(150)));
+    put(m, 'tractorsnow', at(-29, 0, -62, 2.5));
+  }
   if (sails) {
     sails.Name = 'Sails';
     // Turned about their hub, not the mill's foot.

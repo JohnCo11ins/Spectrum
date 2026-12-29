@@ -57,6 +57,7 @@ export type WeaponArtId =
   | 'PatchBeam'
   | 'Pip'
   | 'Ringer'
+  | 'Haybaler'
   | 'Seeker'
   | 'Sizzler'
   | 'StarBow'
@@ -75,15 +76,13 @@ export const WEAPON_ART: Record<WeaponId, WeaponArtId> = {
   SunflowerPip: 'Pip',
   BeeZapper: 'Zapper',
   PatchCan: 'PatchBeam',
-  // No model of its own yet: the pumpkin gun's, painted gourd green.
-  Haybaler: 'Bouncer',
+  Haybaler: 'Haybaler',
   StarCrossbow: CELESTE_WEAPONS ? 'StarBow' : 'Longshot',
   DawnFlare: CELESTE_WEAPONS ? 'FlarePistol' : 'Pip',
 };
 
 /** A tint over the model's paint, for weapons that borrow another's model. */
 export const WEAPON_TINT: Partial<Record<WeaponId, readonly [number, number, number]>> = {
-  Haybaler: [175, 220, 110],
   StarCrossbow: CELESTE_WEAPONS ? undefined : [255, 224, 150],
   DawnFlare: CELESTE_WEAPONS ? undefined : [255, 224, 150],
 };
@@ -131,6 +130,14 @@ export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
     grip: [0, -0.053, -0.114],
     support: [0.04, -0.039, 0.133],
     muzzle: [0, 0.02, 0.5],
+  },
+  // Violet's baler (art/haybaler/build.py prints these points).
+  Haybaler: {
+    style: 'rifle',
+    length: 1.3,
+    grip: [0, -0.166, -0.185],
+    support: [0, -0.151, 0.126],
+    muzzle: [0, 0.009, 0.498],
   },
   Buzzline: {
     style: 'rifle',

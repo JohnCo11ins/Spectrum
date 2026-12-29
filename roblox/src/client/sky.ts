@@ -28,10 +28,13 @@ const MOON_SIZE = 26;
 const MOONLIGHT = Color3.fromRGB(150, 190, 255);
 /** How much of the moonlight's blue the zombie hill keeps. */
 const HILL_BLUE = 0.3;
-/** The hill's night mist (zombie plan 4.01): how thick, and its colour lit and in shadow. */
-const HILL_FOG_DENSITY = 0.6;
-const HILL_FOG = Color3.fromRGB(150, 170, 160);
-const HILL_FOG_DECAY = Color3.fromRGB(90, 102, 98);
+/** The hill's night mist (zombie plan 4.01): how thick, and its colour lit and in shadow.
+ * The night air adds a strong blue of its own, so these are warm: together they read as grey-green
+ * mist round the treeline under a dark sky (launch audit: a paler, cooler mist came out bright blue). */
+const HILL_FOG_DENSITY = 0.47;
+const HILL_FOG_HAZE = 2;
+const HILL_FOG = Color3.fromRGB(150, 110, 80);
+const HILL_FOG_DECAY = Color3.fromRGB(80, 62, 48);
 
 /** `c` moved most of the way to a neutral grey as bright, by night: the blue cast goes, the light level stays. */
 function lessBlue(c: Color3, night: number): Color3 {
@@ -582,7 +585,7 @@ export function startSky(): void {
       // hilltop and the kill zone stay sharp. A little more moon, to pick out the treeline.
       atmo.Density = lerp(look.density, HILL_FOG_DENSITY, nightNow);
       atmo.Offset = 0;
-      atmo.Haze = lerp(look.haze, 2.4, nightNow);
+      atmo.Haze = lerp(look.haze, HILL_FOG_HAZE, nightNow);
       atmo.Glare = lerp(look.glare, 0, nightNow);
       atmo.Color = color(look.atmosphere).Lerp(HILL_FOG, nightNow);
       atmo.Decay = color(look.decay).Lerp(HILL_FOG_DECAY, nightNow);

@@ -51,7 +51,7 @@ def mesh(name, P, UV):
     bm.to_mesh(me); bm.free()
     # Smooth across bevels, sharp at real corners.
     me.shade_smooth()
-    try: me.set_sharpness_by_angle(angle=0.75)
+    try: me.set_sharp_from_angle(angle=0.75)
     except Exception: pass
     ob = bpy.data.objects.new(name, me); sc.collection.objects.link(ob)
     return ob

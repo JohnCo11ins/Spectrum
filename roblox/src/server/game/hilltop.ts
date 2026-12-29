@@ -1,13 +1,14 @@
 import { heightAt, CLUTTER, type FarmPlan } from 'shared/mapgen';
 import { TOP_Y, type CampPiece, type Stump } from 'shared/mountain';
 import { Builder, C, UP } from '../world/builder';
+import { dress } from '../world/dress';
 import { clutter } from '../world/kits';
 
 /**
  * Dressing for Chopper Hill (remediation phase 3): the camp on the hilltop (3.05) and the stumps
  * and felled logs in the kill zone (3.03). Laid out by planMountain (shared/mountain.ts), so every
- * server builds the same hill from the seed. Made of parts for now; each piece is a model, so the
- * art pass can dress it later the way the farm props are (dress.ts).
+ * server builds the same hill from the seed. The parts are what you bump into and climb; the finished
+ * models (art/props/hilltop.py) are drawn over them, as with the farm's props (dress.ts).
  */
 
 const BARK = Color3.fromRGB(78, 60, 44);
@@ -26,6 +27,7 @@ function holder(parent: Instance, name: string): Model {
 /** A lookout tower: four legs, cross braces, a railed platform with a roof, a ladder up the back. */
 function tower(b: Builder): void {
   const H = 20;
+  b.shell = true;
   for (const x of [-4, 4])
     for (const z of [-4, 4]) b.part(new Vector3(1, H + 8, 1), new CFrame(x, (H + 8) / 2, z), C.darkWood, Enum.Material.Wood);
   // X braces on each side, at two heights.
@@ -59,6 +61,7 @@ function tower(b: Builder): void {
   truss.Material = Enum.Material.Wood;
   truss.Parent = b.model;
   // A searchlight on the front rail, aimed out and down over the fence.
+  b.shell = false;
   const lamp = b.part(new Vector3(1.6, 1.2, 1.4), new CFrame(0, H + 4.4, -4.2).mul(CFrame.Angles(math.rad(-22), 0, 0)), Color3.fromRGB(255, 246, 220), Enum.Material.Neon);
   lamp.CanCollide = false;
   lamp.CanQuery = false;
@@ -70,16 +73,27 @@ function tower(b: Builder): void {
   beam.Color = Color3.fromRGB(255, 244, 220);
   beam.Shadows = false;
   beam.Parent = lamp;
+  b.shell = true;
   b.part(new Vector3(1.4, 1.6, 1.6), new CFrame(0, H + 4.4, -3.4).mul(UP), STEEL, Enum.Material.Metal, 'Cylinder');
+  b.shell = false;
+  if (!dress(b.model, 'lookout', b.origin)) return;
+  // The model has its own ladder and lamp housing: the climbable truss is hidden, and only a round glass glows.
+  truss.Transparency = 1;
+  lamp.Transparency = 1;
+  const glass = b.part(new Vector3(0.12, 1.96, 1.96), new CFrame(0, H + 4.4, -4.2).mul(CFrame.Angles(math.rad(-22), 0, 0)).mul(new CFrame(0, 0, -0.55)).mul(CFrame.Angles(0, math.pi / 2, 0)), Color3.fromRGB(255, 246, 220), Enum.Material.Neon, 'Cylinder');
+  glass.CanCollide = false;
+  glass.CanQuery = false;
 }
 
 /** A diesel generator on a skid, with fuel cans and a smoking exhaust. */
 function generator(b: Builder): void {
+  b.shell = true;
   b.part(new Vector3(6.4, 0.6, 3.6), new CFrame(0, 0.3, 0), STEEL, Enum.Material.DiamondPlate);
   b.part(new Vector3(5.4, 3.2, 3), new CFrame(0, 2.2, 0), OLIVE, Enum.Material.Metal);
   for (const x of [-1.6, -0.6, 0.4, 1.4]) b.part(new Vector3(0.5, 0.15, 2.4), new CFrame(x, 3.85, 0), STEEL, Enum.Material.Metal);
   // Control panel facing the pad, with a green running light.
   b.part(new Vector3(1.8, 1.4, 0.3), new CFrame(-1.4, 2.4, -1.6), STEEL, Enum.Material.Metal);
+  b.shell = false;
   const run = b.part(new Vector3(0.3, 0.3, 0.2), new CFrame(-1.8, 2.8, -1.8), Color3.fromRGB(90, 255, 110), Enum.Material.Neon);
   run.CanCollide = false;
   const glow = new Instance('PointLight');
@@ -88,6 +102,7 @@ function generator(b: Builder): void {
   glow.Color = Color3.fromRGB(90, 255, 110);
   glow.Parent = run;
   // The exhaust, puffing.
+  b.shell = true;
   const pipe = b.part(new Vector3(4, 0.5, 0.5), new CFrame(2.3, 5.5, 1.1).mul(UP), Color3.fromRGB(96, 70, 52), Enum.Material.CorrodedMetal, 'Cylinder');
   const smoke = new Instance('ParticleEmitter');
   smoke.Texture = 'rbxassetid://95699298649893'; // painted puff, as the farmhouse chimney (kits.ts)
@@ -108,6 +123,8 @@ function generator(b: Builder): void {
     const c = b.part(new Vector3(0.2, 0.2, 2.6), new CFrame(-3.4 - k * 0.3, 0.1, 1.6 + k * 2.4).mul(CFrame.Angles(0, 0.15 * (k % 2 === 0 ? 1 : -1), 0)), Color3.fromRGB(20, 20, 20), Enum.Material.Rubber);
     c.CanCollide = false;
   }
+  b.shell = false;
+  dress(b.model, 'generator', b.origin, 1, { body: Color3.fromRGB(124, 136, 88), hub: Color3.fromRGB(190, 44, 34), paint: Color3.fromRGB(236, 178, 48) });
 }
 
 /** A curved wall of sandbags, three rows high, facing out (-Z). */

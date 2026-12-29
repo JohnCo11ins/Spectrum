@@ -399,6 +399,10 @@ interface Chopper {
 /** Within this many studs of the chopper (across the ground), it turns see-through. */
 const CHOPPER_SEE_THROUGH = 24;
 let chopperFade = 0;
+/** What its blades turn about, from between its skids. */
+const ROTOR_HUB = new CFrame(0, 8.6, 0);
+const TAIL_HUB = new CFrame(0.45, 7.4, 20);
+const CHOPPER_PAINT: Record<string, Color3> = { body: Color3.fromRGB(236, 236, 230), hub: Color3.fromRGB(200, 44, 36), paint: C.hay };
 
 function newChopper(folder: Instance): Chopper {
   const model = new Instance('Model');
@@ -412,29 +416,61 @@ function newChopper(folder: Instance): Chopper {
     rest.push(at);
     return parts.size() - 1;
   };
+  const library = ReplicatedStorage.FindFirstChild('Props');
+  const art = library?.FindFirstChild('chopper');
+  const made = art !== undefined && art.IsA('Model');
+  // The sculpted chopper (art/props/hilltop.py), its blades their own models so they can turn.
+  const sculpted = (name: string, at: CFrame, turning?: number[]) => {
+    const src = library?.FindFirstChild(name);
+    if (!src || !src.IsA('Model')) return;
+    const zero = src.GetPivot();
+    for (const c of src.GetChildren()) {
+      if (!c.IsA('BasePart')) continue;
+      const p = c.Clone();
+      p.Anchored = true;
+      p.CanCollide = false;
+      p.CanQuery = false;
+      p.CanTouch = false;
+      const sa = p.FindFirstChildOfClass('SurfaceAppearance');
+      const tint = CHOPPER_PAINT[p.Name];
+      if (sa && tint) sa.Color = tint;
+      p.Parent = model;
+      const i = add(p, at.mul(zero.ToObjectSpace(c.CFrame)));
+      if (turning) turning.push(i);
+    }
+  };
   // A rescue chopper: white with a red band, so it reads at night (playtest: olive was a black shape).
   const olive = Color3.fromRGB(232, 232, 226);
   const steel = Color3.fromRGB(120, 124, 128);
   // Forward is -Z; the skids' bottom at 0.
-  add(piece(model, new Vector3(6.4, 5.6, 13), olive), new CFrame(0, 4.6, 0));
-  add(piece(model, new Vector3(6, 4, 4), Color3.fromRGB(40, 54, 62), Enum.Material.Glass), new CFrame(0, 5.2, -7.4));
-  add(piece(model, new Vector3(1.6, 1.8, 14), olive), new CFrame(0, 5.8, 13));
-  add(piece(model, new Vector3(0.5, 4, 2.4), Color3.fromRGB(200, 44, 36)), new CFrame(0, 7.4, 19.6));
-  add(piece(model, new Vector3(6.5, 1.2, 13.1), Color3.fromRGB(200, 44, 36)), new CFrame(0, 3.4, 0));
-  add(piece(model, new Vector3(1.2, 1.2, 1.2), steel, Enum.Material.Metal), new CFrame(0, 7.9, 0));
-  for (const side of [-1, 1]) {
-    add(piece(model, new Vector3(0.4, 0.4, 14), steel, Enum.Material.Metal), new CFrame(side * 3.2, 0.2, -0.5));
-    add(piece(model, new Vector3(0.3, 2, 0.3), steel, Enum.Material.Metal), new CFrame(side * 3.2, 1.2, -3.5));
-    add(piece(model, new Vector3(0.3, 2, 0.3), steel, Enum.Material.Metal), new CFrame(side * 3.2, 1.2, 3));
+  // The first part carries the sound and the cabin's light.
+  const cab = piece(model, new Vector3(6.4, 5.6, 13), olive);
+  add(cab, new CFrame(0, 4.6, 0));
+  if (made) {
+    cab.Transparency = 1;
+    sculpted('chopper', new CFrame());
+    sculpted('chopperrotor', ROTOR_HUB, rotor);
+    sculpted('choppertail', TAIL_HUB, tail);
+  } else {
+    add(piece(model, new Vector3(6, 4, 4), Color3.fromRGB(40, 54, 62), Enum.Material.Glass), new CFrame(0, 5.2, -7.4));
+    add(piece(model, new Vector3(1.6, 1.8, 14), olive), new CFrame(0, 5.8, 13));
+    add(piece(model, new Vector3(0.5, 4, 2.4), Color3.fromRGB(200, 44, 36)), new CFrame(0, 7.4, 19.6));
+    add(piece(model, new Vector3(6.5, 1.2, 13.1), Color3.fromRGB(200, 44, 36)), new CFrame(0, 3.4, 0));
+    add(piece(model, new Vector3(1.2, 1.2, 1.2), steel, Enum.Material.Metal), new CFrame(0, 7.9, 0));
+    for (const side of [-1, 1]) {
+      add(piece(model, new Vector3(0.4, 0.4, 14), steel, Enum.Material.Metal), new CFrame(side * 3.2, 0.2, -0.5));
+      add(piece(model, new Vector3(0.3, 2, 0.3), steel, Enum.Material.Metal), new CFrame(side * 3.2, 1.2, -3.5));
+      add(piece(model, new Vector3(0.3, 2, 0.3), steel, Enum.Material.Metal), new CFrame(side * 3.2, 1.2, 3));
+    }
+    for (const side of [-1, 1]) add(piece(model, new Vector3(0.1, 2.2, 3.4), C.hay), new CFrame(side * 3.25, 5.4, 1));
+    for (const angle of [0, math.pi / 2]) rotor.push(add(piece(model, new Vector3(1, 0.2, 34), steel, Enum.Material.Metal), ROTOR_HUB.mul(CFrame.Angles(0, angle, 0))));
+    for (const angle of [0, math.pi / 2]) tail.push(add(piece(model, new Vector3(0.2, 5, 0.6), steel, Enum.Material.Metal), TAIL_HUB.mul(CFrame.Angles(angle, 0, 0))));
   }
-  // A hay-yellow panel on each side, and green and red running lights.
-  for (const side of [-1, 1]) add(piece(model, new Vector3(0.1, 2.2, 3.4), C.hay), new CFrame(side * 3.25, 5.4, 1));
+  // Green and red running lights.
   add(piece(model, new Vector3(0.5, 0.5, 0.5), Color3.fromRGB(80, 255, 110), Enum.Material.Neon, Enum.PartType.Ball), new CFrame(3.3, 3.2, -5.6));
   add(piece(model, new Vector3(0.5, 0.5, 0.5), Color3.fromRGB(255, 70, 60), Enum.Material.Neon, Enum.PartType.Ball), new CFrame(-3.3, 3.2, -5.6));
-  for (const angle of [0, math.pi / 2]) rotor.push(add(piece(model, new Vector3(1, 0.2, 34), steel, Enum.Material.Metal), new CFrame(0, 8.6, 0).mul(CFrame.Angles(0, angle, 0))));
-  for (const angle of [0, math.pi / 2]) tail.push(add(piece(model, new Vector3(0.2, 5, 0.6), steel, Enum.Material.Metal), new CFrame(0.45, 7.4, 20).mul(CFrame.Angles(angle, 0, 0))));
   const blink = piece(model, new Vector3(0.6, 0.6, 0.6), Color3.fromRGB(255, 60, 40), Enum.Material.Neon, Enum.PartType.Ball);
-  add(blink, new CFrame(0, 9.6, 20.4));
+  add(blink, made ? new CFrame(0, 10.8, 21.1) : new CFrame(0, 9.6, 20.4));
   const lamp = piece(model, new Vector3(1.2, 0.6, 1.2), Color3.fromRGB(255, 248, 220), Enum.Material.Neon);
   add(lamp, new CFrame(0, 1.6, -5));
   const search = new Instance('SpotLight');
@@ -836,8 +872,8 @@ export function startRotters(): void {
       const out: CFrame[] = [];
       chopper.parts.forEach((_, i) => {
         let at = base.mul(chopper!.rest[i]);
-        if (chopper!.rotor.includes(i)) at = base.mul(new CFrame(0, 8.6, 0)).mul(CFrame.Angles(0, spin + (i === chopper!.rotor[0] ? 0 : math.pi / 2), 0));
-        if (chopper!.tail.includes(i)) at = base.mul(new CFrame(0.45, 7.4, 20)).mul(CFrame.Angles(spin * 1.6 + (i === chopper!.tail[0] ? 0 : math.pi / 2), 0, 0));
+        if (chopper!.rotor.includes(i)) at = base.mul(ROTOR_HUB).mul(CFrame.Angles(0, spin, 0)).mul(ROTOR_HUB.ToObjectSpace(chopper!.rest[i]));
+        if (chopper!.tail.includes(i)) at = base.mul(TAIL_HUB).mul(CFrame.Angles(spin * 1.6, 0, 0)).mul(TAIL_HUB.ToObjectSpace(chopper!.rest[i]));
         out.push(at);
       });
       Workspace.BulkMoveTo(chopper.parts, out, Enum.BulkMoveMode.FireCFrameChanged);
