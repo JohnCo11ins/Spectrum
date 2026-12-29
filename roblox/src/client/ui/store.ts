@@ -1,7 +1,7 @@
 import { MarketplaceService, Players, RunService, Workspace } from '@rbxts/services';
 import { PREMIUM_ROAD, item, type ProfileView, type Rarity } from 'shared/cosmetics';
 import { PACKS, PASSES } from 'shared/store';
-import { C, TYPE, body, button, corner, make, plate, setSelected, stroke, title } from './style';
+import { C, TYPE, body, button, corner, make, plate, setSelected, stroke, title, phoneMenus } from './style';
 import { drawIcon } from './draw';
 import { rarityColor } from './itemcard';
 import type { Showroom } from './showroom';
@@ -67,23 +67,25 @@ function buyButton(parent: Instance, id: number, kind: Enum.InfoType, owned: boo
  * see it all on your hero first (AAA audit 9.20). `room` is the window your hero stands in.
  */
 export function storeTab(parent: Frame, v: ProfileView, room: Showroom): void {
-  const x0 = room.w + 16;
+  const ph = phoneMenus();
+  const x0 = room.w + (ph ? 12 : 16);
   const all = RunService.IsStudio() && Workspace.GetAttribute('DevStore') === true;
-  title(parent, { Text: 'FARM STORE', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(400, 30), Position: UDim2.fromOffset(x0, 0), TextColor3: C.hay });
+  // On a phone the promise takes the heading's place: the tab already says STORE.
+  if (!ph) title(parent, { Text: 'FARM STORE', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(400, 30), Position: UDim2.fromOffset(x0, 0), TextColor3: C.hay });
   // The packs' shared promise said once, under your hero (UI audit C56).
   body(parent, {
     Text: 'Looks only: nothing here makes you stronger. A pack holds exactly what it lists, never a random draw. Feed sacks are never sold.',
     TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextWrapped: true, TextScaled: false, TextSize: TYPE.small,
-    Size: UDim2.fromOffset(room.w, 80), Position: UDim2.fromOffset(2, room.h + 10), TextColor3: C.cream,
+    Size: ph ? new UDim2(1, -x0, 0, 36) : UDim2.fromOffset(room.w, 80), Position: ph ? UDim2.fromOffset(x0, 0) : UDim2.fromOffset(2, room.h + 10), TextColor3: C.cream,
   });
   room.caption({ name: 'YOUR LOOK', line: 'Press TRY ON to see a pack on your hero.' });
   const list = make('ScrollingFrame', {
-    BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(x0, 38), Size: new UDim2(1, -x0, 1, -38),
+    BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(x0, ph ? 36 : 38), Size: new UDim2(1, -x0, 1, ph ? -36 : -38),
     CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y,
   }, parent);
   scrollArea(list, undefined, true);
   make('UIPadding', { PaddingTop: new UDim(0, 4), PaddingLeft: new UDim(0, 4), PaddingBottom: new UDim(0, 8) }, list);
-  make('UIGridLayout', { CellSize: UDim2.fromOffset(364, 282), CellPadding: UDim2.fromOffset(14, 14), SortOrder: Enum.SortOrder.LayoutOrder }, list);
+  make('UIGridLayout', { CellSize: ph ? UDim2.fromOffset(464, 232) : UDim2.fromOffset(364, 282), CellPadding: UDim2.fromOffset(14, 14), SortOrder: Enum.SortOrder.LayoutOrder }, list);
   const have = new Set(v.profile.owned);
   let order = 0;
   const tryButtons: TextButton[] = [];
@@ -93,12 +95,12 @@ export function storeTab(parent: Frame, v: ProfileView, room: Showroom): void {
     let top = 0;
     for (const i of ids) top = math.max(top, item(i)?.rarity ?? 0);
     const tone = ids.size() > 0 ? rarityColor(top as Rarity) : C.hay;
-    const band = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Position: UDim2.fromOffset(8, 8), Size: new UDim2(1, -16, 0, 112), ZIndex: 2 }, t);
+    const band = make('Frame', { BackgroundColor3: new Color3(1, 1, 1), BorderSizePixel: 0, Position: UDim2.fromOffset(8, 8), Size: new UDim2(1, -16, 0, ph ? 80 : 112), ZIndex: 2 }, t);
     corner(band, 10);
     make('UIGradient', { Color: new ColorSequence(tone.Lerp(new Color3(1, 1, 1), 0.35), tone.Lerp(new Color3(0, 0, 0), 0.4)), Rotation: 90 }, band);
     const rows = ids.size() > 5 ? 2 : 1;
     const per = math.ceil(ids.size() / rows);
-    const size = rows === 2 ? 48 : math.min(84, math.floor((332 - (per - 1) * 6) / math.max(1, per)));
+    const size = rows === 2 ? (ph ? 34 : 48) : math.min(ph ? 68 : 84, math.floor((332 - (per - 1) * 6) / math.max(1, per)));
     const wide = per * size + (per - 1) * 6;
     ids.forEach((iid, i) => {
       const it = item(iid);
@@ -117,10 +119,10 @@ export function storeTab(parent: Frame, v: ProfileView, room: Showroom): void {
       }
       tooltip(pic, () => (have.has(iid) ? `${it.name} (you have it)` : it.name));
     });
-    if (ids.size() === 0) drawIcon(band, 'star', 76, C.hay);
-    title(t, { Text: name, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay, TextStrokeTransparency: 1, Size: new UDim2(1, -28, 0, 26), Position: UDim2.fromOffset(14, 126) });
-    body(t, { Text: contents, TextWrapped: true, TextScaled: false, TextSize: TYPE.small, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.light, Size: new UDim2(1, -28, 0, 50), Position: UDim2.fromOffset(14, 154) });
-    body(t, { Text: blurb, TextScaled: false, TextSize: TYPE.small, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted, Size: new UDim2(1, -28, 0, 18), Position: UDim2.fromOffset(14, 206) });
+    if (ids.size() === 0) drawIcon(band, 'star', ph ? 56 : 76, C.hay);
+    title(t, { Text: name, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay, TextStrokeTransparency: 1, Size: new UDim2(1, -28, 0, 26), Position: UDim2.fromOffset(14, ph ? 92 : 126) });
+    body(t, { Text: contents, TextWrapped: true, TextScaled: false, TextSize: TYPE.small, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.light, Size: new UDim2(1, -28, 0, ph ? 36 : 50), Position: UDim2.fromOffset(14, ph ? 119 : 154) });
+    body(t, { Text: blurb, TextScaled: false, TextSize: TYPE.small, TextTruncate: Enum.TextTruncate.AtEnd, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted, Size: new UDim2(1, -28, 0, 18), Position: UDim2.fromOffset(14, ph ? 156 : 206) });
     buyButton(t, id, kind, owned, new UDim2(1, -12, 1, -50));
     if (ids.size() === 0) return;
     const on = button(t, { Text: 'TRY ON', AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 12, 1, -10), Size: UDim2.fromOffset(140, 40), TextSize: 18 }, C.secondary);

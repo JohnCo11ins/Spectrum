@@ -2,7 +2,7 @@ import { Players, RunService } from '@rbxts/services';
 import { PREMIUM_ROAD, RARITY_NAMES, RARITY_RGB, SEASON, SEASON_ENDS, SEASON_NAME, SEASON_TIERS, item, tierAt, type Item, type ProfileView } from 'shared/cosmetics';
 import { itemIcon } from '../cosmetics/icons';
 import { BONUS_EVERY, ROAD_LEVELS, nextBonus } from 'shared/wardrobe';
-import { C, DISPLAY, TYPE, body, button, calmUi, corner, make, stroke, title, tween } from './style';
+import { C, DISPLAY, TYPE, body, button, calmUi, corner, make, stroke, title, tween, phoneMenus } from './style';
 import { drawIcon } from './draw';
 import { tooltip } from './kit';
 import { PASSES } from 'shared/store';
@@ -325,17 +325,17 @@ export interface RoadActions {
   claim: (tier: number | 'all') => void;
 }
 
-function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean, live: Live, waiting: boolean, act: RoadActions): void {
+function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean, live: Live, waiting: boolean, act: RoadActions, at?: { x: number; y: number }): void {
   const r = SEASON[tier - 1];
-  const x = nodeX(tier);
-  const y = roadY(x);
+  const x = at ? at.x : nodeX(tier);
+  const y = at ? at.y : roadY(x);
   const grand = tier === SEASON_TIERS;
   const sack = r.sacks !== undefined && !grand;
   const it = r.item !== undefined ? item(r.item) : undefined;
   const cw = grand ? 150 : 120;
   // Room for a name on two lines (AAA audit 9.10).
   const ch = grand ? 202 : 170;
-  const lift = grand ? 62 : 50 + (tier % 2) * 18; // alternate heights so the row has rhythm
+  const lift = at ? 26 : grand ? 62 : 50 + (tier % 2) * 18; // alternate heights so the row has rhythm
   const bottom = y - lift;
   const col = grand ? rgb(255, 200, 60) : sack ? rgb(214, 170, 80) : it ? rarityCol(it) : C.hay;
 
@@ -378,7 +378,7 @@ function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean
   glowAt(inner, (cw - 16) / 2, (ch - 58) / 2 + 4, cw * 1.1, WHITE, 0.35, 8);
   // Rarity strip at the top.
   const label = grand ? 'GRAND PRIZE' : sack ? 'FEED SACK' : it ? RARITY_NAMES[it.rarity].upper() : '';
-  const strip = box(inner, 0, 0, cw - 16, 18, col.Lerp(BLACK, 0.45), { BackgroundTransparency: 0.25, ZIndex: 9 });
+  const strip = box(inner, 0, 0, cw - 16, at ? 22 : 18, col.Lerp(BLACK, 0.45), { BackgroundTransparency: 0.25, ZIndex: 9 });
   body(strip, { Text: label, Size: new UDim2(1, -8, 1, -4), AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), ZIndex: 10, TextColor3: C.cream });
   // The picture.
   const ps = grand ? 104 : 84;
@@ -438,9 +438,63 @@ function rewardCard(layer: Instance, tier: number, got: boolean, nextUp: boolean
 
 // ---------------------------------------------------------------- the road
 
+/**
+ * The road on a phone (launch audit): the same reward cards at full size on one row to slide along,
+ * without the painted farm, which would have to shrink until its words couldn't be read.
+ */
+function phoneRoad(parent: Frame, v: ProfileView, act: RoadActions, tier: number): void {
+  const LEFT = Enum.TextXAlignment.Left;
+  const left = math.max(0, math.ceil((SEASON_ENDS - os.time()) / 86400));
+  const after = math.max(0, v.level - ROAD_LEVELS);
+  const waiting = v.profile.waiting;
+  title(parent, { Text: SEASON_NAME.upper(), TextXAlignment: LEFT, Size: UDim2.fromOffset(330, 26), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
+  title(parent, { Text: after > 0 ? `BONUS LEVEL ${after}` : `STEP ${tier} / ${SEASON_TIERS}`, TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(160, 24), AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -4, 0, 0), TextColor3: C.hay });
+  const toGo = math.max(1, math.ceil((v.need - v.into) / 300));
+  body(parent, {
+    Text: `${v.level >= ROAD_LEVELS ? `Road finished! Next bonus sack at level ${nextBonus(v.level)}` : `Next step in about ${toGo} match${toGo === 1 ? '' : 'es'}`}  ·  ${left > 0 ? `Ends in ${left} day${left === 1 ? '' : 's'}` : 'Season over'}`,
+    TextXAlignment: LEFT, TextScaled: false, TextSize: TYPE.body, Size: UDim2.fromOffset(500, 20), Position: UDim2.fromOffset(4, 28), TextColor3: C.cream,
+  });
+  const gap = 134;
+  const x0 = 78;
+  const wide = x0 * 2 + (SEASON_TIERS - 1) * gap + 30;
+  const view = make('Frame', { BackgroundColor3: WHITE, BorderSizePixel: 0, ClipsDescendants: true, Position: UDim2.fromOffset(0, 54), Size: new UDim2(1, 0, 1, -54) }, parent);
+  corner(view, 12);
+  make('UIGradient', { Color: new ColorSequence([new ColorSequenceKeypoint(0, rgb(52, 46, 108)), new ColorSequenceKeypoint(0.7, rgb(196, 118, 130)), new ColorSequenceKeypoint(1, rgb(244, 176, 116))]), Rotation: 90 }, view);
+  const scroll = make('ScrollingFrame', {
+    BackgroundTransparency: 1, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), CanvasSize: UDim2.fromOffset(wide, 0), ScrollingDirection: Enum.ScrollingDirection.X,
+    ScrollBarThickness: 5, ScrollBarImageColor3: C.hay, ElasticBehavior: Enum.ElasticBehavior.Never, ZIndex: 6,
+  }, view);
+  // The road the cards stand on, gold as far as you have come.
+  const floor = 248;
+  const live: Live = { shimmer: [], ready: [] };
+  box(scroll, 0, floor - 14, wide, 24, rgb(150, 108, 70), { ZIndex: 6 });
+  if (tier > 0) box(scroll, 0, floor - 14, x0 + (tier - 1) * gap + 20, 24, rgb(255, 206, 70), { ZIndex: 6 });
+  for (let t = 1; t <= SEASON_TIERS; t++) rewardCard(scroll, t, t <= tier, t === tier + 1, live, waiting.includes(`t${t}`), act, { x: x0 + (t - 1) * gap + (t === SEASON_TIERS ? 15 : 0), y: floor });
+  const home = () => {
+    const k = scroll.AbsoluteCanvasSize.X / wide;
+    if (k > 0) scroll.CanvasPosition = new Vector2(math.max(0, (x0 + (math.max(tier, 1) - 1) * gap - 200) * k), 0);
+  };
+  home();
+  // The real size only arrives after layout.
+  task.delay(0.1, () => scroll.Parent && home());
+  if (waiting.size() > 0) {
+    const all = button(parent, { Text: waiting.size() > 1 ? `CLAIM ALL ${waiting.size()}` : 'OPEN REWARD', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -170, 0, 2), Size: UDim2.fromOffset(160, 42) }, C.reward);
+    all.Activated.Connect(() => act.claim('all'));
+  }
+  let t = 0;
+  const conn = RunService.RenderStepped.Connect((dt) => {
+    if (!scroll.Parent) return conn.Disconnect();
+    if (calmUi()) return;
+    t += math.min(dt, 0.1);
+    for (const r of live.ready) r.card.Position = UDim2.fromOffset(r.card.Position.X.Offset, r.base - (math.sin(t * 3 + r.p) * 0.5 + 0.5) * 5);
+    for (const g of live.shimmer) g.Rotation = (t * 120) % 360;
+  });
+}
+
 export function seasonRoad(parent: Frame, v: ProfileView, act: RoadActions): void {
   const dev = RunService.IsStudio() ? Players.LocalPlayer.GetAttribute('DevTier') : undefined;
   const tier = typeIs(dev, 'number') ? dev : tierAt(v.level);
+  if (phoneMenus()) return phoneRoad(parent, v, act, tier);
   title(parent, { Text: SEASON_NAME.upper(), TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(600, 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
   // When it ends, and the Golden Road (launch phase 8, items 26 and 168).
   const left = math.max(0, math.ceil((SEASON_ENDS - os.time()) / 86400));

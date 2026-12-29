@@ -10,6 +10,9 @@ export const lockerStatus = { open: false };
 /** `comfort`: the one-time comfort card is up over the lobby, so nothing may start behind it. */
 export const settingsStatus = { open: false, comfort: false };
 
+/** The custom match card is up over the lobby. */
+export const customStatus = { open: false };
+
 /** The scoreboard is up: the mouse wheel, arrow keys and right stick scroll it. */
 export const boardStatus = { open: false };
 

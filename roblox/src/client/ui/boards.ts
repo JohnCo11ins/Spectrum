@@ -9,7 +9,7 @@ import { cardFrame } from '../cosmetics/cards';
 import type { HudContext } from './context';
 import { animalIcon, glyphIcon, setSurround, type GlyphId } from './icons';
 import { jobBadge, trimOf } from './herocard';
-import { setDisabled, C, body, button, confetti, corner, isPhone, make, plate, popIn, ribbon, calmUi, TYPE, screen, sideColor, sign, slideIn, stroke, sunburst, matchColor, title, tween, LAYER } from './style';
+import { setDisabled, C, body, button, confetti, corner, isPhone, phoneMenus, make, plate, popIn, ribbon, calmUi, TYPE, screen, sideColor, sign, slideIn, stroke, sunburst, matchColor, title, tween, LAYER } from './style';
 import { bar, scrollArea, toast, tooltip } from './kit';
 import { everyone, isAIId, playerById } from 'shared/roster';
 import { openReport } from '../ops';
@@ -614,10 +614,12 @@ export class EndScreen {
     }, wash);
 
     const head = how === 'draw' ? 'DRAW' : how === 'won' ? 'VICTORY!' : teamGame ? 'DEFEAT' : 'MATCH OVER';
-    title(this.root, { Text: head, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 12), Size: UDim2.fromOffset(300, 26), TextColor3: tint, ZIndex: 5 });
-    const banner = ribbon(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 40), Size: UDim2.fromOffset(560, 70), ZIndex: 5 }, lost ? 'GOOD FIGHT' : winner, lost);
+    // On a phone's short screen a line under the banner covers the winner's name: it joins the one above.
+    const short = phoneMenus();
+    title(this.root, { Text: short && lost ? `${head}  ·  ${winner}` : head, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, short ? 4 : 12), Size: UDim2.fromOffset(short ? 460 : 300, 26), TextColor3: tint, ZIndex: 5 });
+    const banner = ribbon(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, short ? 32 : 40), Size: short ? UDim2.fromOffset(440, 54) : UDim2.fromOffset(560, 70), ZIndex: 5 }, lost ? 'GOOD FIGHT' : winner, lost);
     popIn(banner);
-    if (lost) title(this.root, { Text: winner, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 114), Size: UDim2.fromOffset(560, 22), TextColor3: C.light, ZIndex: 5 });
+    if (lost && !short) title(this.root, { Text: winner, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 114), Size: UDim2.fromOffset(560, 22), TextColor3: C.light, ZIndex: 5 });
     // A first match finished, or a first win (UX audit O15), and where to go next (O20, O21).
     this.milestone(how === 'won');
     // Rays and confetti for the winners alone (AAA audit 8.16).

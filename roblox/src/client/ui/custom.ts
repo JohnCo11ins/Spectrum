@@ -2,14 +2,14 @@ import { CUSTOM_AI, CUSTOM_TIMES, DEFAULT_CUSTOM, TIME_WORDS, cleanCode, type Cu
 import { MODES, MODE_IDS } from 'shared/modes';
 import { matchState, remote } from 'shared/net';
 import { closeButton } from './kit';
-import { padPopup } from './menus';
+import { customStatus, padPopup } from './menus';
 import { BODY, C, DISPLAY, LAYER, TYPE, body, button, corner, make, plate, popIn, screen, setDisabled, setSelected, stroke, title } from './style';
 
 /**
  * Custom matches (AAA audit 7.20): make one for your friends, or join one with its code. The
  * server does the work (server/game/custom.ts); this is the card for it, opened from the lobby.
  */
-export const customStatus = { open: false };
+export { customStatus };
 
 const want: CustomMatch = { ...DEFAULT_CUSTOM };
 let shut: (() => void) | undefined;
@@ -53,13 +53,13 @@ let canvas: Frame | undefined;
 export function openCustom(): void {
   if (customStatus.open) return;
   customStatus.open = true;
-  canvas ??= make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, screen('Custom', LAYER.locker));
+  canvas ??= make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, screen('Custom', LAYER.locker, false, 0, undefined, { x: 600, y: 464 }));
   const root = canvas;
   root.ClearAllChildren();
   make('Frame', { BackgroundColor3: new Color3(0, 0, 0), BackgroundTransparency: 0.45, Active: true, Position: UDim2.fromScale(-1, -1), Size: UDim2.fromScale(3, 3) }, root);
   const card = plate(root, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(580, 452), ZIndex: 2 }, undefined);
   title(card, { Text: 'CUSTOM MATCH', Position: UDim2.fromOffset(24, 14), Size: UDim2.fromOffset(400, 32), TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
-  body(card, { Text: 'A match of your own, for friends with the code. It pays half XP, and wins and challenges don’t count.', Position: UDim2.fromOffset(24, 50), Size: UDim2.fromOffset(530, 20), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+  body(card, { Text: 'For friends with the code. Half XP, and wins and challenges don’t count.', Position: UDim2.fromOffset(24, 50), Size: UDim2.fromOffset(530, 20), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
 
   // The mode, one at a time.
   title(card, { Text: 'MODE', Position: UDim2.fromOffset(24, 95), Size: UDim2.fromOffset(110, 20), TextScaled: false, TextSize: TYPE.small + 2, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });

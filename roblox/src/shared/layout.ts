@@ -12,3 +12,9 @@ export function heroRows(count: number): [number, number] {
   const pitch = math.min(100, math.floor(room / math.max(1, count)));
   return [pitch, pitch - 8];
 }
+
+/** The same on a phone's menu (shared/uifit.ts), where the heroes have the whole height under the title. */
+export function phoneHeroRows(count: number, tall = 420): [number, number] {
+  const pitch = math.min(72, math.floor((tall - 72) / math.max(1, count)));
+  return [pitch, pitch - 6];
+}

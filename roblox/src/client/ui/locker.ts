@@ -1,3 +1,4 @@
+import { PHONE_ROOM } from 'shared/uifit';
 import { isOpen, newlyOpen, type Opening } from 'shared/firstmatches';
 import { Players, RunService, UserInputService } from '@rbxts/services';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
@@ -33,7 +34,7 @@ import { seasonRoad } from './season';
 import { Showroom } from './showroom';
 import { statsTab } from './stats';
 import { storeTab } from './store';
-import { C, LAYER, TYPE, body, button, corner, make, plate, popIn, screen, setDisabled, setSelected, sign, stroke, title } from './style';
+import { C, LAYER, TYPE, body, button, corner, make, plate, popIn, screen, setDisabled, setSelected, sign, stroke, title, phoneMenus } from './style';
 export { lockerStatus };
 
 /**
@@ -195,7 +196,13 @@ function fullBarn(v: ProfileView): boolean {
 }
 
 export function startLocker(): void {
-  const canvas = screen('Locker', LAYER.locker);
+  const canvas = screen('Locker', LAYER.locker, false, 0, undefined, PHONE_ROOM);
+  // A phone gets a layout of its own (launch audit): one row of kinds to slide along, fewer buttons, larger cards.
+  const ph = phoneMenus();
+  /** The window onto your hero, and where the pages start. */
+  const WIN_W = ph ? 212 : 300;
+  const WIN_H = ph ? 306 : 420;
+  const TOP = ph ? 60 : 86;
   // Pop-ups and the unboxing draw on their own layer, above every menu and the news board (UI audit C58).
   const rewards = screen('Rewards', LAYER.rewards);
   popups(rewards);
@@ -207,22 +214,22 @@ export function startLocker(): void {
   cornerButtons.push(open);
   tooltip(open, () => (view ? `Level ${view.level}: your cosmetics, season road and challenges` : ''));
 
-  const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(1120, 640), Visible: false }, 7);
+  const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: ph ? UDim2.fromOffset(748, 408) : UDim2.fromOffset(1120, 640), Visible: false }, 7);
   backdrop(panel);
   closeButton(panel, { Position: new UDim2(1, -12, 0, 12) }, () => toggle());
 
   // Header: tabs, level and XP, feed sacks.
   let tab: Tab = 'LOCKER';
   // Five tabs to the left of the level: widths to fit each word.
-  const tabs = tabBar<Tab>(panel, UDim2.fromOffset(20, 14), [
-    { key: 'LOCKER', label: 'LOCKER', width: 84 }, { key: 'SEASON', label: 'SEASON', width: 84 },
-    { key: 'CHALLENGES', label: 'CHALLENGES', width: 108 }, { key: 'STATS', label: 'STATS', width: 74 },
-    { key: 'STORE', label: 'STORE', width: 74 },
-  ], 40, (t) => {
+  const tabs = tabBar<Tab>(panel, ph ? UDim2.fromOffset(12, 8) : UDim2.fromOffset(20, 14), [
+    { key: 'LOCKER', label: 'LOCKER', width: 84 }, { key: 'SEASON', label: 'SEASON', width: ph ? 80 : 84 },
+    { key: 'CHALLENGES', label: 'CHALLENGES', width: ph ? 116 : 108 }, { key: 'STATS', label: 'STATS', width: ph ? 70 : 74 },
+    { key: 'STORE', label: 'STORE', width: ph ? 70 : 74 },
+  ], ph ? 42 : 40, (t) => {
     tab = t;
     roadStep = undefined;
     build();
-  });
+  }, ph ? 4 : 6, ph ? 16 : undefined);
   const storeTabButton = tabs.buttons.get('STORE');
   // LB and RB step through the tabs on a controller (UI audit E24), starting on the open one (E22).
   padTabs.set('Locker', (dir) => {
@@ -234,19 +241,19 @@ export function startLocker(): void {
     build();
   });
   // Level and feed sacks each on a small plate of their own (UI audit C39).
-  const levelPlate = plate(panel, { Position: UDim2.fromOffset(474, 10), Size: UDim2.fromOffset(226, 52) }, undefined);
+  const levelPlate = plate(panel, { Position: UDim2.fromOffset(474, 10), Size: UDim2.fromOffset(226, 52), Visible: !ph }, undefined);
   const lvl = title(levelPlate, { Text: 'LEVEL 1', TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(92, 24), Position: UDim2.fromOffset(14, 4), TextColor3: C.hay });
   const xpBar = bar(levelPlate, { Size: UDim2.fromOffset(198, 10), Position: UDim2.fromOffset(14, 34) });
   const xpText = body(levelPlate, { Text: '', TextXAlignment: Enum.TextXAlignment.Right, Size: UDim2.fromOffset(104, 18), Position: UDim2.fromOffset(108, 8), TextSize: TYPE.small, TextColor3: C.light });
-  const sackPlate = plate(panel, { Position: UDim2.fromOffset(710, 10), Size: UDim2.fromOffset(350, 52) }, undefined);
-  const sacks = title(sackPlate, { Text: '🌾 × 0', Size: UDim2.fromOffset(84, 34), Position: UDim2.fromOffset(12, 9), TextColor3: C.light });
+  const sackPlate = plate(panel, { AnchorPoint: new Vector2(ph ? 1 : 0, 0), Position: ph ? new UDim2(1, -62, 0, 6) : UDim2.fromOffset(710, 10), Size: ph ? UDim2.fromOffset(222, 48) : UDim2.fromOffset(350, 52) }, undefined);
+  const sacks = title(sackPlate, { Text: '🌾 × 0', Size: UDim2.fromOffset(ph ? 50 : 84, ph ? 28 : 34), Position: UDim2.fromOffset(ph ? 8 : 12, ph ? 10 : 9), TextColor3: C.light });
   // The main action on this plate, in the main-button gold (UI audit C41).
-  const openSack = button(sackPlate, { Text: 'OPEN SACK', AnchorPoint: new Vector2(1, 0.5), Size: UDim2.fromOffset(130, 40), Position: new UDim2(1, -110, 0.5, 0) }, C.hay);
+  const openSack = button(sackPlate, { Text: ph ? 'OPEN' : 'OPEN SACK', AnchorPoint: new Vector2(1, 0.5), Size: UDim2.fromOffset(ph ? 74 : 130, 40), Position: new UDim2(1, ph ? -87 : -110, 0.5, 0) }, C.hay);
   openSack.Activated.Connect(() => {
     if (view && view.profile.sacks > 0) remote('OpenSack').FireServer();
   });
   // All at once, for anyone with a pile of them (AAA audit 9.15).
-  const openAll = button(sackPlate, { Text: 'OPEN ALL', AnchorPoint: new Vector2(1, 0.5), Size: UDim2.fromOffset(98, 40), Position: new UDim2(1, -6, 0.5, 0), TextScaled: false, TextSize: 15 }, C.secondary);
+  const openAll = button(sackPlate, { Text: 'OPEN ALL', AnchorPoint: new Vector2(1, 0.5), Size: UDim2.fromOffset(ph ? 78 : 98, 40), Position: new UDim2(1, ph ? -5 : -6, 0.5, 0), TextScaled: false, TextSize: 15 }, C.secondary);
   tooltip(openAll, 'Open every sack and see it all together');
   openAll.Activated.Connect(() => {
     if (view && view.profile.sacks > 1) remote('OpenSack').FireServer(true);
@@ -256,10 +263,10 @@ export function startLocker(): void {
   // are still printed. What's left to find too, and that a sack never repeats (UX audit P3, P5).
   const odds = body(panel, {
     Text: '',
-    Size: UDim2.fromOffset(700, 18), Position: UDim2.fromOffset(356, 64), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Right,
+    Size: ph ? new UDim2(1, -28, 0, 18) : UDim2.fromOffset(700, 18), AnchorPoint: new Vector2(0, ph ? 1 : 0), Position: ph ? new UDim2(0, 14, 1, -10) : UDim2.fromOffset(356, 64), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: ph ? Enum.TextXAlignment.Left : Enum.TextXAlignment.Right,
   });
   tooltip(odds, `A sack only holds items you don't have yet. Once you have them all, a sack gives ${SACK_XP} XP instead.`);
-  const content = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(20, 86), Size: new UDim2(1, -40, 1, -104) }, panel);
+  const content = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(ph ? 14 : 20, TOP), Size: new UDim2(1, ph ? -28 : -40, 1, ph ? -TOP - 34 : -104) }, panel);
 
   // The window onto the stage (client/ui/showroom.ts): the sign's own boards hide (its rim and nails
   // stay), and boards are laid round the window instead, so the stage shows through it.
@@ -285,10 +292,10 @@ export function startLocker(): void {
       boards = [];
       boardKey = key;
       // Header across the top, the slots and items to the right, and a sill under the window.
-      const header = sign(panel, { Name: 'Board', Size: new UDim2(1, 0, 0, 72), ZIndex: 0 }, 1);
-      const right = sign(panel, { Name: 'Board', Position: UDim2.fromOffset(w + 28, 64), Size: new UDim2(1, -w - 28, 1, -64), ZIndex: 0 }, 3);
-      const sill = sign(panel, { Name: 'Board', Position: UDim2.fromOffset(0, h + 78), Size: new UDim2(0, w + 40, 1, -h - 78), ZIndex: 0 }, 1);
-      const left = sign(panel, { Name: 'Board', Position: UDim2.fromOffset(0, 64), Size: UDim2.fromOffset(20, h + 20), ZIndex: 0 }, 1);
+      const header = sign(panel, { Name: 'Board', Size: new UDim2(1, 0, 0, TOP - (ph ? 4 : 14)), ZIndex: 0 }, 1);
+      const right = sign(panel, { Name: 'Board', Position: UDim2.fromOffset(w + (ph ? 20 : 28), TOP - (ph ? 12 : 22)), Size: new UDim2(1, -w - (ph ? 20 : 28), 1, -TOP + (ph ? 12 : 22)), ZIndex: 0 }, 3);
+      const sill = sign(panel, { Name: 'Board', Position: UDim2.fromOffset(0, h + TOP - 8), Size: new UDim2(0, w + (ph ? 28 : 40), 1, -h - TOP + 8), ZIndex: 0 }, 1);
+      const left = sign(panel, { Name: 'Board', Position: UDim2.fromOffset(0, TOP - (ph ? 12 : 22)), Size: UDim2.fromOffset(ph ? 14 : 20, h + 20), ZIndex: 0 }, 1);
       for (const b of [header, right, sill, left]) {
         for (const d of b.GetDescendants()) if (d.IsA('UIStroke')) d.Enabled = false;
         for (const d of b.GetChildren()) if (d.Name === 'Nail') d.Destroy();
@@ -318,7 +325,7 @@ export function startLocker(): void {
     const have = new Set(view.profile.owned);
     const left = ITEMS.filter((i) => !i.starter && !have.has(i.id)).size();
     odds.Text = left > 0
-      ? `${left} items left to find, never a repeat  ·  Odds: ${RARITY_NAMES.map((n, i) => `${n} ${RARITY_ODDS[i]}%`).join(' · ')}`
+      ? `${left} items left to find${ph ? '' : ', never a repeat'}  ·  ${ph ? 'Sack odds' : 'Odds'}: ${RARITY_NAMES.map((n, i) => `${n} ${RARITY_ODDS[i]}%`).join(' · ')}`
       : `FULL BARN: you have every item! Each sack now gives ${SACK_XP} XP`;
     odds.TextColor3 = left > 0 ? C.muted : C.hay;
     // No sacks: the button is there but plainly off (UI audit A14).
@@ -368,24 +375,24 @@ export function startLocker(): void {
   const buildLocker = () => {
     if (!view) return;
     if (!filterRead) {
-      // As you left it last time (9.7).
+      // As you left it last time (9.7), unless this screen has no button to change it back.
       filterRead = true;
       const [w, r] = view.profile.filter.split(':') as [string, string | undefined];
       if (w === 'owned' || w === 'new' || w === 'fav') which = w;
-      rarity = math.clamp(tonumber(r ?? '') ?? -1, -1, 3);
+      rarity = ph ? -1 : math.clamp(tonumber(r ?? '') ?? -1, -1, 3);
     }
     enterSlot(slot);
-    const look = new Showroom(content, 300, 420, cut);
+    const look = new Showroom(content, WIN_W, WIN_H, cut);
     room = look;
     look.focus(outfits ? undefined : slot);
 
     // Along the foot of the window: your look in action (UX audit P18), and the same for every hero.
     ([['FLY', Move.Jet], ['SLIDE', Move.Slide]] as const).forEach(([word, move], i) => {
-      const b = button(look.foot, { Text: word, Size: UDim2.fromOffset(62, 30), Position: UDim2.fromOffset(10 + i * 68, 66), TextScaled: false, TextSize: 14, ZIndex: 8 }, C.secondary);
+      const b = button(look.foot, { Text: word, Size: ph ? UDim2.fromOffset(56, 34) : UDim2.fromOffset(62, 30), Position: ph ? UDim2.fromOffset(6 + i * 60, 65) : UDim2.fromOffset(10 + i * 68, 66), TextScaled: false, TextSize: 14, ZIndex: 8 }, C.secondary);
       tooltip(b, `Show your look ${word === 'FLY' ? 'flying' : 'sliding'}`);
       b.Activated.Connect(() => look.pose(move));
     });
-    const forAll = button(look.foot, { Text: 'USE FOR ALL', Size: UDim2.fromOffset(140, 30), Position: UDim2.fromOffset(150, 66), TextScaled: false, TextSize: 14, ZIndex: 8 }, C.secondary);
+    const forAll = button(look.foot, { Text: ph ? 'FOR ALL' : 'USE FOR ALL', Size: ph ? UDim2.fromOffset(80, 34) : UDim2.fromOffset(140, 30), Position: ph ? UDim2.fromOffset(126, 65) : UDim2.fromOffset(150, 66), TextScaled: false, TextSize: 14, ZIndex: 8 }, C.secondary);
     tooltip(forAll, 'Each hero has an outfit of their own. This puts this one on them all.');
     forAll.Activated.Connect(() => confirm('Dress every hero like this?', `All ${ANIMAL_IDS.size()} heroes will wear what ${ANIMALS[myHero()].displayName} has on. Their own outfits are replaced.`, 'USE FOR ALL', () => {
       remote('Wardrobe').FireServer('forAll');
@@ -393,7 +400,7 @@ export function startLocker(): void {
     }));
 
     // Your player card, labelled so it doesn't read as an error box (UI audit C38).
-    const cardLabel = body(content, { Text: 'YOUR CARD', Position: UDim2.fromOffset(2, 424), Size: UDim2.fromOffset(296, 18), TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+    const cardLabel = body(content, { Text: 'YOUR CARD', Position: UDim2.fromOffset(2, 424), Size: UDim2.fromOffset(296, 18), Visible: !ph, TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
     if (fullBarn(view)) {
       cardLabel.Text = 'YOUR CARD  ·  FULL BARN';
       cardLabel.TextColor3 = C.hay;
@@ -402,7 +409,8 @@ export function startLocker(): void {
     let cardBox: Frame | undefined;
     const showCard = () => {
       const id = worn('card');
-      if (!view || shownCard === `${id}${view.level}`) return;
+      // Your card is on the lobby: no room for it here on a phone.
+      if (ph || !view || shownCard === `${id}${view.level}`) return;
       shownCard = `${id}${view.level}`;
       cardBox?.Destroy();
       const card = cardFrame(content, id, { Size: UDim2.fromOffset(300, 70), Position: UDim2.fromOffset(0, 444) });
@@ -421,9 +429,21 @@ export function startLocker(): void {
     };
 
     // The slots as two rows of tabs over the items (UI audit C34), leaving the grid the width.
+    // On a phone they are one row to slide along: the last one showing is cut, so it is plain there are more.
+    const RX = ph ? WIN_W + 12 : 316;
     const slotButtons = new Map<Slot, TextButton>();
+    const slotRow = ph
+      ? make('ScrollingFrame', {
+        BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(RX, 0), Size: new UDim2(1, -RX, 0, 48), CanvasSize: UDim2.fromOffset(0, 0),
+        AutomaticCanvasSize: Enum.AutomaticSize.X, ScrollingDirection: Enum.ScrollingDirection.X, ScrollBarThickness: 3, ScrollBarImageColor3: C.hay,
+      }, content)
+      : undefined;
+    let along = 3;
     SLOTS.forEach((s, i) => {
-      const b = button(content, { Text: SLOT_NAMES[s].upper(), Size: UDim2.fromOffset(121, 34), Position: UDim2.fromOffset(316 + (i % 6) * 127, math.floor(i / 6) * 40) }, C.secondary);
+      const word = SLOT_NAMES[s].upper();
+      const wide = ph ? word.size() * 9 + 36 : 121;
+      const b = button(slotRow ?? content, { Text: word, Size: UDim2.fromOffset(wide, ph ? 40 : 34), Position: ph ? UDim2.fromOffset(along, 2) : UDim2.fromOffset(316 + (i % 6) * 127, math.floor(i / 6) * 40) }, C.secondary);
+      along += wide + 6;
       // One size for every slot name, not each scaled to fit (long ones would shrink).
       b.TextScaled = false;
       b.TextSize = 15;
@@ -452,15 +472,15 @@ export function startLocker(): void {
 
     // Which items to show (9.7), a random look (9.8) and the saved outfits (9.6).
     const remember = () => remote('Wardrobe').FireServer('filter', `${which}:${rarity}`);
-    const filter = tabBar<Which>(content, UDim2.fromOffset(316, 82), [
-      { key: 'all', label: 'ALL', width: 52 }, { key: 'owned', label: 'OWNED', width: 72 }, { key: 'new', label: 'NEW', width: 54 }, { key: 'fav', label: 'FAVOURITES', width: 104 },
-    ], 30, (k) => {
+    const filter = tabBar<Which>(content, UDim2.fromOffset(RX, ph ? 54 : 82), [
+      { key: 'all', label: 'ALL', width: 52 }, { key: 'owned', label: 'OWNED', width: 72 }, { key: 'new', label: 'NEW', width: 54 }, { key: 'fav', label: ph ? 'FAVES' : 'FAVOURITES', width: ph ? 70 : 104 },
+    ], ph ? 38 : 30, (k) => {
       which = k;
       outfits = false;
       remember();
       refresh();
-    }, 5, 14);
-    const rar = button(content, { Text: '', Size: UDim2.fromOffset(116, 30), Position: UDim2.fromOffset(619, 82), TextScaled: false, TextSize: 14 }, C.secondary);
+    }, 5, ph ? 16 : 14);
+    const rar = button(content, { Text: '', Size: UDim2.fromOffset(116, 30), Position: UDim2.fromOffset(619, 82), Visible: !ph, TextScaled: false, TextSize: 14 }, C.secondary);
     tooltip(rar, 'Press to show one rarity at a time');
     rar.Activated.Connect(() => {
       rarity = rarity >= 3 ? -1 : rarity + 1;
@@ -468,7 +488,7 @@ export function startLocker(): void {
       remember();
       refresh();
     });
-    const surprise = button(content, { Text: 'SURPRISE ME', Size: UDim2.fromOffset(112, 30), Position: UDim2.fromOffset(740, 82), TextScaled: false, TextSize: 14 }, C.secondary);
+    const surprise = button(content, { Text: ph ? 'SURPRISE' : 'SURPRISE ME', Size: UDim2.fromOffset(ph ? 98 : 112, ph ? 38 : 30), Position: ph ? new UDim2(1, -190, 0, 54) : UDim2.fromOffset(740, 82), TextScaled: false, TextSize: ph ? 16 : 14 }, C.secondary);
     tooltip(surprise, 'A random outfit from everything you own');
     surprise.Activated.Connect(() => {
       trying.clear();
@@ -477,7 +497,7 @@ export function startLocker(): void {
       look.focus(undefined);
       play('equip');
     });
-    const saved = button(content, { Text: 'OUTFITS', Size: UDim2.fromOffset(88, 30), Position: UDim2.fromOffset(857, 82), TextScaled: false, TextSize: 14 }, C.secondary);
+    const saved = button(content, { Text: 'OUTFITS', Size: UDim2.fromOffset(88, ph ? 38 : 30), Position: ph ? new UDim2(1, -88, 0, 54) : UDim2.fromOffset(857, 82), TextScaled: false, TextSize: ph ? 16 : 14 }, C.secondary);
     tooltip(saved, 'Ten saved outfits: wear one, or save what you have on');
     saved.Activated.Connect(() => {
       outfits = !outfits;
@@ -487,9 +507,9 @@ export function startLocker(): void {
       look.show();
       refresh();
     });
-    const count = body(content, { Text: '', Position: UDim2.fromOffset(950, 84), Size: UDim2.fromOffset(130, 26), TextScaled: false, TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Right });
+    const count = body(content, { Text: '', Position: UDim2.fromOffset(950, 84), Size: UDim2.fromOffset(130, 26), Visible: !ph, TextScaled: false, TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Right });
 
-    const area = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(316, 118), Size: new UDim2(1, -316, 1, -118) }, content);
+    const area = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(RX, ph ? 100 : 118), Size: new UDim2(1, -RX, 1, ph ? -100 : -118) }, content);
 
     /** The name under your hero, and what can be done with it. */
     const caption = () => {
@@ -550,6 +570,8 @@ export function startLocker(): void {
       for (const c of cards) c.mark({ owned: have.has(c.item.id), on: c.item.id === on && trying.get(slot) === undefined, fresh: newHere.has(c.item.id), favourite: fav.has(c.item.id), trying: trying.get(slot) === c.item.id });
     };
 
+    const CARD_W = ph ? 106 : 110;
+    const CARD_H = ph ? 142 : 148;
     const fill = (shown: Item[], have: Set<string>) => {
       area.ClearAllChildren();
       cards = [];
@@ -570,16 +592,16 @@ export function startLocker(): void {
       corner(list, 10);
       scrollArea(list, C.pill);
       make('UIPadding', { PaddingTop: new UDim(0, 12), PaddingLeft: new UDim(0, 12), PaddingRight: new UDim(0, 12), PaddingBottom: new UDim(0, 12) }, list);
-      make('UIGridLayout', { CellSize: UDim2.fromOffset(110, 148), CellPadding: UDim2.fromOffset(12, 12), SortOrder: Enum.SortOrder.LayoutOrder }, list);
+      make('UIGridLayout', { CellSize: UDim2.fromOffset(CARD_W, CARD_H), CellPadding: UDim2.fromOffset(ph ? 9 : 12, 12), SortOrder: Enum.SortOrder.LayoutOrder }, list);
       // Nothing to show: say why, and where to get some (UI audit C36).
       if (shown.size() === 0) {
         const [head, line] = which === 'fav' ? [`NO FAVOURITE ${SLOT_NAMES[slot].upper()}`, 'Put something on, then press the star under your hero.']
           : which === 'new' ? ['NOTHING NEW HERE', 'What you earn next shows up here.']
           : [`NO ${SLOT_NAMES[slot].upper()} HERE`, 'Earn them on the season road or in feed sacks.'];
-        emptyState(area, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 130), Size: UDim2.fromOffset(520, 90), ZIndex: list.ZIndex + 2 }, head, line);
+        emptyState(area, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, ph ? 60 : 130), Size: UDim2.fromOffset(ph ? 460 : 520, 90), ZIndex: list.ZIndex + 2 }, head, line);
       }
       shown.forEach((it, i) => {
-        const c = itemCard(list, it, 110, 148);
+        const c = itemCard(list, it, CARD_W, CARD_H);
         tooltip(c.button, () => {
           const mine = view?.profile.owned.includes(it.id);
           return mine ? (worn(it.slot) === it.id ? `${it.name}: wearing it` : `${it.name}: press to wear`) : `${it.name}: press to try it on. ${unlockHint(it.id)}`;
@@ -676,7 +698,7 @@ export function startLocker(): void {
           roadStep = t;
           build();
         } });
-      room = new Showroom(content, 520, 520, cut);
+      room = new Showroom(content, ph ? WIN_W : 520, ph ? WIN_H : 520, cut);
       return rewardPage(content, view, roadStep, room, (t) => {
         roadStep = t;
         build();
@@ -685,7 +707,7 @@ export function startLocker(): void {
     if (tab === 'CHALLENGES') return challengeList(content, view);
     if (tab === 'STATS') return statsTab(content, view);
     if (tab === 'STORE') {
-      room = new Showroom(content, 300, 420, cut);
+      room = new Showroom(content, WIN_W, WIN_H, cut);
       return storeTab(content, view, room);
     }
     buildLocker();

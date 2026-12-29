@@ -1,4 +1,5 @@
-import { cornerButtons } from './menus';
+import { PHONE_ROOM } from 'shared/uifit';
+import { cornerButtons, customStatus, lockerStatus, settingsStatus } from './menus';
 import { CaptureService, ContextActionService, Players, RunService, StarterGui, UserInputService, Workspace } from '@rbxts/services';
 import { inputGate, keyLabel, onAction } from '../binds';
 import { animTime } from '../animals';
@@ -288,11 +289,14 @@ export function startPhoto(): void {
   doneBtn.Activated.Connect(leave);
 
   // A camera button by the locker, to get into photo mode without a keyboard.
-  const outside = screen('PhotoButton', LAYER.photoButton);
+  const outside = screen('PhotoButton', LAYER.photoButton, false, 0, undefined, PHONE_ROOM);
   // A drawn camera (UI audit E29): an emoji camera looked different on every device.
-  const open = button(outside, { Text: '', Size: UDim2.fromOffset(44, 40), Position: UDim2.fromOffset(180, 10) }, C.wood);
+  const home = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, outside);
+  const open = button(home, { Text: '', Size: UDim2.fromOffset(44, 40), Position: UDim2.fromOffset(180, 10) }, C.wood);
   drawIcon(open, 'camera', 24, C.light, C.wood);
   cornerButtons.push(open);
+  // Never over the Locker's own tabs, or Settings.
+  RunService.Heartbeat.Connect(() => (home.Visible = !lockerStatus.open && !settingsStatus.open && !customStatus.open));
   tooltip(open, () => `Photo mode (${keyLabel('photo')})`);
   open.Activated.Connect(enter);
 }

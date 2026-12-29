@@ -10,7 +10,7 @@ import { play } from '../sound';
 import { drawIcon } from './draw';
 import { HERO_BACKDROP } from './icons';
 import { confirm, toast, tooltip } from './kit';
-import { C, TYPE, body, button, corner, make, stroke, title } from './style';
+import { C, TYPE, body, button, corner, make, stroke, title, phoneMenus } from './style';
 
 /** Ten saved outfits, each with a picture of the hero in it and a name to pick (AAA audit 9.6). */
 
@@ -43,12 +43,18 @@ function picture(parent: Frame, hero: AnimalId, o: Outfit): void {
   vp.Destroying.Connect(() => wear.destroy());
 }
 
-export function outfitsPage(parent: Frame, v: ProfileView, hero: AnimalId): void {
+export function outfitsPage(page: Frame, v: ProfileView, hero: AnimalId): void {
   const w = 143;
+  // Three to a row on a phone, sliding up and down.
+  const ph = phoneMenus();
+  const row = ph ? 3 : 5;
+  const parent = ph
+    ? make('ScrollingFrame', { BackgroundTransparency: 1, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), CanvasSize: UDim2.fromOffset(0, math.ceil(OUTFITS / row) * 214), ScrollBarThickness: 6, ScrollBarImageColor3: C.hay }, page)
+    : page;
   const h = 200;
   for (let i = 0; i < OUTFITS; i++) {
     const o = readOutfit(v.profile.outfits[i], i);
-    const card = make('Frame', { BackgroundColor3: o ? new Color3(1, 1, 1) : C.pill, BackgroundTransparency: o ? 0 : 0.35, BorderSizePixel: 0, Position: UDim2.fromOffset((i % 5) * (w + 10), math.floor(i / 5) * (h + 14)), Size: UDim2.fromOffset(w, h), ClipsDescendants: true }, parent);
+    const card = make('Frame', { BackgroundColor3: o ? new Color3(1, 1, 1) : C.pill, BackgroundTransparency: o ? 0 : 0.35, BorderSizePixel: 0, Position: UDim2.fromOffset(2 + (i % row) * (w + 10), 2 + math.floor(i / row) * (h + 14)), Size: UDim2.fromOffset(w, h), ClipsDescendants: true }, parent);
     corner(card, 12);
     stroke(card, C.hay, 2, o ? 0.2 : 0.7);
     if (!o) {

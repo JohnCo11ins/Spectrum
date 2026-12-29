@@ -1,8 +1,9 @@
-import { padTabs } from './menus';
+import { lockerStatus, padTabs } from './menus';
 import { Players } from '@rbxts/services';
 import { heroPortrait } from './portrait';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
-import { HEROES_FOOT, HEROES_TOP, heroRows } from 'shared/layout';
+import { HEROES_FOOT, HEROES_TOP, heroRows, phoneHeroRows } from 'shared/layout';
+import { PHONE_ROOM } from 'shared/uifit';
 import { remote } from 'shared/net';
 import { WEAPONS, isWeaponId, type WeaponId } from 'shared/weapons';
 import { FALLBACK_KIT, slotName, kitOf } from 'shared/kits';
@@ -12,7 +13,7 @@ import { inputKind, keyLabel } from '../binds';
 import { heroStage } from '../pickerStage';
 import { animalIcon, weaponCard } from './icons';
 import { drawIcon } from './draw';
-import { C, TYPE, body, button, calmUi, corner, glass, make, popIn, screen, setSelected, sign, slideIn, stroke, teamColor, title, tween, LAYER } from './style';
+import { C, TYPE, body, button, calmUi, corner, glass, make, popIn, screen, setSelected, sign, slideIn, stroke, teamColor, title, tween, LAYER, phoneMenus } from './style';
 import { bar, canvasScale, closeButton, tooltip, type Bar } from './kit';
 import { lobbyStatus } from './lobby';
 import { ABILITIES } from 'shared/abilities';
@@ -31,9 +32,15 @@ import { StatBars, TRIM_COLORS, dayNow, jobBadge, trimOf } from './herocard';
 const player = Players.LocalPlayer;
 
 /** Width of the hero's panel. */
-const INFO_W = 360;
+/** A phone gets a layout of its own (launch audit): narrower columns, three short pages and no team row. */
+const ph = phoneMenus();
+const INFO_W = ph ? 300 : 360;
+const INFO_H = ph ? 276 : 374;
+const TOP = ph ? 64 : HEROES_TOP;
+const EDGE = ph ? 14 : 30;
+const HERO_W = ph ? 188 : 250;
 /** The strip along the bottom with the hero's two weapons. */
-const STRIP_W = 380;
+const STRIP_W = ph ? 264 : 380;
 
 export class Picker {
   readonly root: Frame;
@@ -102,41 +109,43 @@ export class Picker {
 
 
   constructor() {
-    const canvas = screen('CluckstormPicker', LAYER.picker);
+    const canvas = screen('CluckstormPicker', LAYER.picker, false, 0, undefined, PHONE_ROOM);
     this.gui = canvas.Parent as ScreenGui;
     this.root = make('Frame', { Size: UDim2.fromScale(1, 1), BackgroundTransparency: 1, Visible: false }, canvas);
 
     // The title on a plate of its own, so it reads on any stage (UI audit C32), with a way out (C31).
-    const head = sign(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 12), Size: UDim2.fromOffset(420, 56) }, 2);
+    const head = sign(this.root, { AnchorPoint: new Vector2(0.5, 0), Position: ph ? new UDim2(0.5, -56, 0, 8) : new UDim2(0.5, 0, 0, 12), Size: ph ? UDim2.fromOffset(230, 44) : UDim2.fromOffset(420, 56) }, 2);
     title(head, { Text: 'HERO SELECT', Position: UDim2.fromOffset(16, 6), Size: new UDim2(1, -32, 1, -12), TextColor3: C.hay });
-    closeButton(this.root, { Position: new UDim2(1, -30, 0, 18), Size: UDim2.fromOffset(48, 48) }, () => this.close());
+    closeButton(this.root, { Position: new UDim2(1, -EDGE, 0, ph ? 8 : 18), Size: UDim2.fromOffset(48, 48) }, () => this.close());
 
     // Animals: seed packets down the left.
     // They share the height between the top of the screen and the loadout strip, however many there are.
-    const column = make('Frame', { Name: 'Heroes', BackgroundTransparency: 1, Position: UDim2.fromOffset(30, HEROES_TOP), Size: new UDim2(0, 250, 1, -HEROES_TOP - HEROES_FOOT) }, this.root);
-    const [pitch, tall] = heroRows(ANIMAL_IDS.size());
+    const column = make('Frame', { Name: 'Heroes', BackgroundTransparency: 1, Position: UDim2.fromOffset(EDGE, TOP), Size: new UDim2(0, HERO_W, 1, ph ? -TOP - 8 : -HEROES_TOP - HEROES_FOOT) }, this.root);
+    const [pitch, tall] = ph ? phoneHeroRows(ANIMAL_IDS.size()) : heroRows(ANIMAL_IDS.size());
+    const face = tall - (ph ? 8 : 16);
+    const textX = ph ? face + 18 : 100;
     ANIMAL_IDS.forEach((id, i) => {
-      const p = glass('TextButton', column, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 0, 0.5, (i - (ANIMAL_IDS.size() - 1) / 2) * pitch), Size: UDim2.fromOffset(250, tall) });
-      const icon = heroPortrait(id, tall - 16, p, C.dark);
-      icon.frame.Position = UDim2.fromOffset(12, 8);
+      const p = glass('TextButton', column, { AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 0, 0.5, (i - (ANIMAL_IDS.size() - 1) / 2) * pitch), Size: UDim2.fromOffset(HERO_W, tall) });
+      const icon = heroPortrait(id, face, p, C.dark);
+      icon.frame.Position = ph ? UDim2.fromOffset(8, 4) : UDim2.fromOffset(12, 8);
       this.portraits.set(id, icon);
-      title(p, { Text: ANIMALS[id].displayName.upper(), AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 100, 0.5, 6), Size: UDim2.fromOffset(140, math.min(28, tall / 2 - 4)), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
+      title(p, { Text: ANIMALS[id].displayName.upper(), AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, textX, 0.5, ph ? 1 : 6), Size: UDim2.fromOffset(HERO_W - textX - 10, math.min(28, tall / 2 - 4)), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
       // Their job, as the same picture everywhere, and the trim you have earned with them round the portrait.
-      const job = jobBadge(id, 22, p);
-      job.Position = new UDim2(0, 100, 0.5, 8);
-      body(p, { Text: JOB_NAMES[HEROES[id].job].upper(), Position: new UDim2(0, 128, 0.5, 11), Size: UDim2.fromOffset(112, 16), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
+      const job = jobBadge(id, ph ? 18 : 22, p);
+      job.Position = new UDim2(0, textX, 0.5, ph ? 3 : 8);
+      body(p, { Text: JOB_NAMES[HEROES[id].job].upper(), Position: new UDim2(0, textX + (ph ? 23 : 28), 0.5, ph ? 4 : 11), Size: UDim2.fromOffset(ph ? 90 : 112, 16), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
       if (spotlight(dayNow()) === id) {
-        const tag = title(p, { Text: `TODAY +${SPOTLIGHT_XP} XP`, AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, 12, 0, 0), Size: UDim2.fromOffset(112, 22), TextScaled: false, TextSize: TYPE.min + 1, BackgroundColor3: C.reward, BackgroundTransparency: 0, TextColor3: C.dark, TextStrokeTransparency: 1, ZIndex: 6 });
+        const tag = title(p, { Text: ph ? `+${SPOTLIGHT_XP} XP` : `TODAY +${SPOTLIGHT_XP} XP`, AnchorPoint: new Vector2(0, 0.5), Position: new UDim2(0, ph ? 4 : 12, 0, ph ? -5 : 0), Size: UDim2.fromOffset(ph ? 66 : 112, ph ? 18 : 22), TextScaled: false, TextSize: TYPE.min + 1, BackgroundColor3: C.reward, BackgroundTransparency: 0, TextColor3: C.dark, TextStrokeTransparency: 1, ZIndex: 6 });
         corner(tag, 11);
         tooltip(tag, `Hero of the day: ${SPOTLIGHT_XP} bonus XP for your first match finished as ${ANIMALS[id].displayName}`);
       }
       // Which hero you're playing now: a gold tag on the packet's top edge (UI audit C23).
-      const star = make('Frame', { Name: 'Star', BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, -12, 0, 0), Size: UDim2.fromOffset(112, 26), Visible: false, ZIndex: 5 }, p);
+      const star = make('Frame', { Name: 'Star', BackgroundColor3: C.hay, BorderSizePixel: 0, AnchorPoint: new Vector2(1, 0.5), Position: new UDim2(1, ph ? -4 : -12, 0, ph ? -5 : 0), Size: ph ? UDim2.fromOffset(84, 20) : UDim2.fromOffset(112, 26), Visible: false, ZIndex: 5 }, p);
       corner(star, 999);
-      title(star, { Text: 'PLAYING', Position: UDim2.fromOffset(30, 0), Size: new UDim2(1, -38, 1, 0), TextColor3: C.dark, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
-      const mark = drawIcon(star, 'star', 18, C.dark);
+      title(star, { Text: 'PLAYING', Position: UDim2.fromOffset(ph ? 22 : 30, 0), Size: new UDim2(1, ph ? -28 : -38, 1, 0), TextColor3: C.dark, TextStrokeTransparency: 1, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: 6 });
+      const mark = drawIcon(star, 'star', ph ? 14 : 18, C.dark);
       mark.AnchorPoint = new Vector2(0, 0.5);
-      mark.Position = new UDim2(0, 8, 0.5, 0);
+      mark.Position = new UDim2(0, ph ? 5 : 8, 0.5, 0);
       p.Activated.Connect(() => {
         this.viewing = id;
         this.stage.show(id);
@@ -146,34 +155,36 @@ export class Picker {
     });
 
     // The hero's panel on the right: who they are, what they can do, and how they compare.
-    const info = glass('Frame', this.root, { Name: 'Info', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -30, 0, HEROES_TOP), Size: UDim2.fromOffset(INFO_W, 374) });
+    const info = glass('Frame', this.root, { Name: 'Info', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -EDGE, 0, TOP), Size: UDim2.fromOffset(INFO_W, INFO_H) });
     this.info = info;
-    this.heroName = title(info, { Position: UDim2.fromOffset(62, 10), Size: UDim2.fromOffset(INFO_W - 80, 32), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
-    this.heroRole = title(info, { Position: UDim2.fromOffset(62, 42), Size: UDim2.fromOffset(INFO_W - 80, 18), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
-    this.jobSpot = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 14), Size: UDim2.fromOffset(40, 40) }, info);
-    (['ABILITY', 'ABOUT'] as const).forEach((name, i) => {
-      const b = button(info, { Text: name, Position: UDim2.fromOffset(16 + i * 110, 68), Size: UDim2.fromOffset(102, 28) }, C.secondary);
-      make('UITextSizeConstraint', { MaxTextSize: 14 }, b);
+    this.heroName = title(info, { Position: UDim2.fromOffset(62, ph ? 8 : 10), Size: UDim2.fromOffset(INFO_W - 80, ph ? 26 : 32), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
+    this.heroRole = title(info, { Position: UDim2.fromOffset(62, ph ? 34 : 42), Size: UDim2.fromOffset(INFO_W - 80, 18), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+    this.jobSpot = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(16, ph ? 10 : 14), Size: UDim2.fromOffset(40, 40) }, info);
+    (ph ? ['ABILITY', 'STATS', 'ABOUT'] : ['ABILITY', 'ABOUT']).forEach((name, i) => {
+      const b = button(info, { Text: name, Position: ph ? UDim2.fromOffset(12 + i * 94, 58) : UDim2.fromOffset(16 + i * 110, 68), Size: ph ? UDim2.fromOffset(88, 38) : UDim2.fromOffset(102, 28) }, C.secondary);
+      make('UITextSizeConstraint', { MaxTextSize: ph ? 16 : 14 }, b);
       b.Activated.Connect(() => (this.tab = i));
       this.tabs.push(b);
     });
-    const page = (name: string) => make('Frame', { Name: name, BackgroundTransparency: 1, Position: UDim2.fromOffset(16, 104), Size: new UDim2(1, -32, 1, -112) }, info);
-    const w = INFO_W - 32;
+    const page = (name: string) => make('Frame', { Name: name, BackgroundTransparency: 1, Position: UDim2.fromOffset(ph ? 12 : 16, 104), Size: new UDim2(1, ph ? -24 : -32, 1, -112) }, info);
+    const w = INFO_W - (ph ? 24 : 32);
     // The ability first, with a button to see it done on the stage.
     const what = page('Ability');
-    const box = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.15, BorderSizePixel: 0, Size: UDim2.fromOffset(w, 78) }, what);
+    const box = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.15, BorderSizePixel: 0, Size: UDim2.fromOffset(w, ph ? 84 : 78) }, what);
     corner(box, 10);
     this.abilitySpot = make('Frame', { BackgroundColor3: C.secondary, BorderSizePixel: 0, Position: UDim2.fromOffset(10, 10), Size: UDim2.fromOffset(44, 44) }, box);
     corner(this.abilitySpot, 22);
     this.abilityWait = body(box, { Position: UDim2.fromOffset(4, 56), Size: UDim2.fromOffset(56, 16), TextScaled: false, TextSize: TYPE.min, TextColor3: C.muted });
-    this.abilityName = title(box, { Position: UDim2.fromOffset(64, 7), Size: UDim2.fromOffset(w - 148, 18), TextScaled: false, TextSize: TYPE.small + 3, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
-    this.abilityLine = body(box, { Position: UDim2.fromOffset(64, 29), Size: UDim2.fromOffset(w - 70, 47), TextScaled: false, TextSize: TYPE.small, TextWrapped: true, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top });
-    const see = button(box, { Text: 'SEE IT', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -6, 0, 4), Size: UDim2.fromOffset(70, 20) }, C.cream);
+    this.abilityName = title(box, { Position: UDim2.fromOffset(64, 7), Size: UDim2.fromOffset(w - 148, 18), TextScaled: false, TextSize: ph ? 16 : TYPE.small + 3, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+    this.abilityLine = body(box, { Position: UDim2.fromOffset(64, ph ? 34 : 29), Size: UDim2.fromOffset(w - 70, 47), TextScaled: false, TextSize: TYPE.small, TextWrapped: true, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top });
+    const see = button(box, { Text: 'SEE IT', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -6, 0, 4), Size: ph ? UDim2.fromOffset(76, 30) : UDim2.fromOffset(70, 20) }, C.cream);
     make('UITextSizeConstraint', { MaxTextSize: 13 }, see);
     see.Activated.Connect(() => this.stage.demoAbility());
-    this.bars = new StatBars(what, 0, 88, w, 22, 'Chicken');
+    // How they compare: under the ability, or on a page of its own on a phone.
+    const stats = ph ? page('Stats') : what;
+    this.bars = new StatBars(stats, 0, ph ? 0 : 88, w, ph ? 20 : 22, 'Chicken');
     for (let i = 0; i < 4; i++) {
-      const y = 180 + i * 20;
+      const y = (ph ? 90 : 180) + i * (ph ? 19 : 20);
       const sign = drawIcon(what, i < 2 ? 'star' : 'cross', 12, i < 2 ? C.good : C.bad);
       sign.AnchorPoint = new Vector2(0, 0);
       sign.Position = UDim2.fromOffset(2, y + 3);
@@ -181,28 +192,28 @@ export class Picker {
     }
     // Who they are, and how far you have come with them.
     const about = page('About');
-    this.story = body(about, { Size: UDim2.fromOffset(w, 104), TextScaled: false, TextSize: TYPE.small + 2, TextWrapped: true, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top });
-    this.likes = body(about, { Position: UDim2.fromOffset(0, 110), Size: UDim2.fromOffset(w, 18), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
-    this.rival = body(about, { Position: UDim2.fromOffset(0, 130), Size: UDim2.fromOffset(w, 18), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
-    const mine = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.15, BorderSizePixel: 0, Position: UDim2.fromOffset(0, 160), Size: UDim2.fromOffset(w, 98) }, about);
+    this.story = body(about, { Size: UDim2.fromOffset(w, ph ? 122 : 104), TextScaled: false, TextSize: ph ? TYPE.small : TYPE.small + 2, TextWrapped: true, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top });
+    this.likes = body(about, { Position: UDim2.fromOffset(0, ph ? 126 : 110), Size: UDim2.fromOffset(w, 18), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd });
+    this.rival = body(about, { Position: UDim2.fromOffset(0, ph ? 146 : 130), Size: UDim2.fromOffset(w, 18), TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
+    const mine = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.15, BorderSizePixel: 0, Position: UDim2.fromOffset(0, ph ? 84 : 160), Size: UDim2.fromOffset(w, ph ? 80 : 98) }, ph ? stats : about);
     corner(mine, 10);
     this.mineEdge = stroke(mine, C.cream, 2, 0.4);
-    this.mineHead = title(mine, { Position: UDim2.fromOffset(12, 8), Size: UDim2.fromOffset(w - 24, 18), TextScaled: false, TextSize: TYPE.small + 2, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
-    this.mineBar = bar(mine, { Position: UDim2.fromOffset(12, 32), Size: UDim2.fromOffset(w - 24, 10) }, C.hay, 0);
-    this.mineLine = body(mine, { Position: UDim2.fromOffset(12, 48), Size: UDim2.fromOffset(w - 24, 18), TextScaled: false, TextSize: TYPE.small, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left });
-    this.mineNext = body(mine, { Position: UDim2.fromOffset(12, 70), Size: UDim2.fromOffset(w - 24, 18), TextScaled: false, TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
-    this.pages = [what, about];
+    this.mineHead = title(mine, { Position: UDim2.fromOffset(12, ph ? 5 : 8), Size: UDim2.fromOffset(w - 24, 18), TextScaled: false, TextSize: TYPE.small + 2, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
+    this.mineBar = bar(mine, { Position: UDim2.fromOffset(12, ph ? 26 : 32), Size: UDim2.fromOffset(w - 24, ph ? 8 : 10) }, C.hay, 0);
+    this.mineLine = body(mine, { Position: UDim2.fromOffset(12, ph ? 38 : 48), Size: UDim2.fromOffset(w - 24, 18), TextScaled: false, TextSize: TYPE.small, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Left });
+    this.mineNext = body(mine, { Position: UDim2.fromOffset(12, ph ? 57 : 70), Size: UDim2.fromOffset(w - 24, 18), TextScaled: false, TextSize: TYPE.small, TextColor3: C.muted, TextXAlignment: Enum.TextXAlignment.Left });
+    this.pages = ph ? [what, stats, about] : [what, about];
 
     // Your team along the top: who is playing what, and one gentle hint (AAA audit 5.14).
-    this.team = make('Frame', { Name: 'Team', BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, -35, 0, HEROES_TOP), Size: UDim2.fromOffset(500, 84), Visible: false }, this.root);
-    this.teamRow = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, 0, 0, 56) }, this.team);
+    this.team = make('Frame', { Name: 'Team', BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, ph ? -56 : -35, 0, TOP), Size: UDim2.fromOffset(500, 84), Visible: false }, this.root);
+    this.teamRow = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, 0, 0, 56), Visible: !ph }, this.team);
     make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: Enum.HorizontalAlignment.Center, Padding: new UDim(0, 6), SortOrder: Enum.SortOrder.LayoutOrder }, this.teamRow);
-    this.teamHintLabel = title(this.team, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 60), Size: UDim2.fromOffset(0, 22), AutomaticSize: Enum.AutomaticSize.X, TextScaled: false, TextSize: TYPE.small + 1, TextColor3: C.hay, BackgroundColor3: C.pill, BackgroundTransparency: 0.15, TextStrokeTransparency: 1 });
+    this.teamHintLabel = title(this.team, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, ph ? 0 : 60), Size: UDim2.fromOffset(0, 22), AutomaticSize: Enum.AutomaticSize.X, TextScaled: false, TextSize: ph ? TYPE.small : TYPE.small + 1, TextColor3: C.hay, BackgroundColor3: C.pill, BackgroundTransparency: 0.15, TextStrokeTransparency: 1 });
     corner(this.teamHintLabel, 11);
     make('UIPadding', { PaddingLeft: new UDim(0, 14), PaddingRight: new UDim(0, 14) }, this.teamHintLabel);
 
-    this.play = button(this.root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -30, 0, HEROES_TOP + 382), Size: UDim2.fromOffset(INFO_W - 112, 62) });
-    const tryThem = button(this.root, { Text: 'TRY THEM', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -30 - INFO_W + 104, 0, HEROES_TOP + 382), Size: UDim2.fromOffset(104, 62) }, C.secondary);
+    this.play = button(this.root, { AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -EDGE, 0, TOP + INFO_H + 8), Size: UDim2.fromOffset(INFO_W - (ph ? 100 : 112), 62) });
+    const tryThem = button(this.root, { Text: 'TRY THEM', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -EDGE - INFO_W + (ph ? 92 : 104), 0, TOP + INFO_H + 8), Size: UDim2.fromOffset(ph ? 92 : 104, 62) }, C.secondary);
     make('UITextSizeConstraint', { MaxTextSize: 18 }, tryThem);
     tooltip(tryThem, "Shoot at three dummies with this hero's two weapons");
     tryThem.Activated.Connect(() => this.startPractice());
@@ -224,18 +235,20 @@ export class Picker {
     });
 
     // The hero's own two weapons along the bottom (hero kits, Dec 2026): a main weapon and a pistol.
-    const strip = glass('Frame', this.root, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -10), Size: UDim2.fromOffset(STRIP_W, 170) });
+    const strip = glass('Frame', this.root, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, ph ? -56 : 0, 1, -10), Size: UDim2.fromOffset(STRIP_W, ph ? 92 : 170) });
     this.stripScale = make('UIScale', {}, strip);
     for (let i = 0; i < 2; i++) {
       // A dark slot holding the weapon's own card (UI audit C24), its number in the corner.
-      const b = make('TextButton', { BackgroundColor3: C.pill, AutoButtonColor: false, Text: '', Position: UDim2.fromOffset(14, 12 + i * 76), Size: UDim2.fromOffset(STRIP_W - 28, 70) }, strip);
+      const b = make('TextButton', { BackgroundColor3: C.pill, AutoButtonColor: false, Text: '', Position: ph ? UDim2.fromOffset(8 + i * 126, 8) : UDim2.fromOffset(14, 12 + i * 76), Size: ph ? UDim2.fromOffset(122, 76) : UDim2.fromOffset(STRIP_W - 28, 70) }, strip);
       corner(b, 10);
       make('UIStroke', { Name: 'Edge', Thickness: 2, Color: C.cream, Transparency: 0.75, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, b);
       const num = title(b, { Text: `${i + 1}`, Position: UDim2.fromOffset(7, 6), Size: UDim2.fromOffset(16, 18), TextColor3: C.light, TextStrokeTransparency: 1, ZIndex: 9 });
       make('UIStroke', { Thickness: 2, Color: C.dark, ApplyStrokeMode: Enum.ApplyStrokeMode.Contextual }, num);
-      title(b, { Name: 'Slot', Text: slotName(FALLBACK_KIT, i), Position: UDim2.fromOffset(112, 8), Size: new UDim2(1, -118, 0, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left });
-      const name = title(b, { Position: UDim2.fromOffset(112, 26), Size: new UDim2(1, -118, 0, 36), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextWrapped: true, TextScaled: true });
-      make('UITextSizeConstraint', { MaxTextSize: 18 }, name);
+      title(b, { Name: 'Slot', Text: slotName(FALLBACK_KIT, i), Position: UDim2.fromOffset(112, 8), Size: new UDim2(1, -118, 0, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.hay, TextXAlignment: Enum.TextXAlignment.Left, Visible: !ph });
+      const name = ph
+        ? title(b, { AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 4, 1, -4), Size: new UDim2(1, -8, 0, 18), TextColor3: C.light, TextScaled: true })
+        : title(b, { Position: UDim2.fromOffset(112, 26), Size: new UDim2(1, -118, 0, 36), TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left, TextWrapped: true, TextScaled: true });
+      make('UITextSizeConstraint', { MaxTextSize: ph ? 15 : 18 }, name);
       // Hover, controller focus or a touch all show its card (UI audit C27).
       b.MouseEnter.Connect(() => (this.hovered = this.chosen[i]));
       b.MouseLeave.Connect(() => (this.hovered = undefined));
@@ -252,7 +265,7 @@ export class Picker {
 
     // The weapon under the pointer, over the stage: its numbers against the one it would replace
     // (6.1), where it works best (6.5) and what beats it (6.20).
-    const card = glass('Frame', this.root, { Name: 'WeaponDetail', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, -54, 1, -188), Size: UDim2.fromOffset(590, 144), Visible: false, ZIndex: 14 });
+    const card = glass('Frame', this.root, { Name: 'WeaponDetail', AnchorPoint: new Vector2(0.5, 1), Position: ph ? new UDim2(0.5, 0, 1, -108) : new UDim2(0.5, -54, 1, -188), Size: UDim2.fromOffset(590, 144), BackgroundTransparency: ph ? 0.04 : 0.25, Visible: false, ZIndex: 14 });
     this.detail = card;
     this.detailScale = make('UIScale', {}, card);
     this.detailJob = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(14, 10), Size: UDim2.fromOffset(28, 28), ZIndex: 15 }, card);
@@ -269,7 +282,7 @@ export class Picker {
     // Next door to shoot at dummies (6.6).
     const lane = make('Frame', { Name: 'Practice', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), Visible: false }, canvas);
     this.lane = lane;
-    const sign2 = sign(lane, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 12), Size: UDim2.fromOffset(460, 78) }, 2);
+    const sign2 = sign(lane, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, ph ? 6 : 0, 0, 12), Size: UDim2.fromOffset(ph ? 390 : 460, 78) }, 2);
     title(sign2, { Text: 'TRY THEM OUT', Position: UDim2.fromOffset(16, 6), Size: new UDim2(1, -32, 0, 36), TextColor3: C.hay });
     this.laneHint = body(sign2, { Position: UDim2.fromOffset(16, 46), Size: new UDim2(1, -32, 0, 22), TextScaled: false, TextSize: TYPE.body });
     const back = button(lane, { Text: 'BACK', AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 30, 1, -24), Size: UDim2.fromOffset(150, 56) }, C.hay);
@@ -314,6 +327,8 @@ export class Picker {
     this.lane.Visible = on;
     this.aimLayer.Enabled = on;
     if (!on) return;
+    // The Locker's window shows your hero on the stage, not the lane: opening it ends the practice.
+    if (lockerStatus.open) return this.leavePractice();
     const st = this.stage.range.status;
     this.aimMark.Position = UDim2.fromOffset(st.aim.X, st.aim.Y);
     const kind = inputKind();
@@ -342,7 +357,7 @@ export class Picker {
     this.detail.Visible = id !== undefined;
     if (!id) return;
     // Narrow screens: it shrinks to fit between the heroes and the panel.
-    const room = this.root.AbsoluteSize.X / math.max(0.1, canvasScale(this.root.Parent as Frame)) - 290 - INFO_W - 40;
+    const room = this.root.AbsoluteSize.X / math.max(0.1, canvasScale(this.root.Parent as Frame)) - (ph ? 20 : 290 + INFO_W + 40);
     this.detailScale.Scale = math.clamp(room / 590, 0.6, 1);
     const key = id;
     if (this.shownStats === key) return;
@@ -472,7 +487,8 @@ export class Picker {
       open = false;
     }
     // Locked in, the menu is already gone and only the name is up.
-    this.root.Visible = open && !this.slam.Visible && !this.practising() && !lobbyStatus.practice;
+    // Out of the way of the Locker: its window looks through to the stage.
+    this.root.Visible = open && !lockerStatus.open && !this.slam.Visible && !this.practising() && !lobbyStatus.practice;
     this.gui.Enabled = open;
     if (!open) this.slam.Visible = false;
     if (!open) this.aimLayer.Enabled = false;
@@ -530,8 +546,8 @@ export class Picker {
       if (s.shown !== id) {
         s.shown = id;
         s.icon?.Destroy();
-        s.icon = weaponCard(id, 96, 54, s.button, false, false);
-        s.icon.Position = UDim2.fromOffset(6, 8);
+        s.icon = ph ? weaponCard(id, 86, 48, s.button, false, false) : weaponCard(id, 96, 54, s.button, false, false);
+        s.icon.Position = ph ? UDim2.fromOffset(18, 4) : UDim2.fromOffset(6, 8);
         dressCard(s.icon, id);
       }
       s.name.Text = WEAPONS[id].displayName.upper();

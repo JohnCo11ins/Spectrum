@@ -67,7 +67,8 @@ import { bindName, inputKind, keyName, labelIn, usingPad } from './holding';
 import { RECOVER_DELAY } from 'shared/recovery';
 
 const pct = (v: number) => `${math.floor(v * 100 + 0.5)}%`;
-import { BODY, C, body, button, corner, isPhone, make, plate, popIn, screen, setSelected, setUiPrefs, setOwnColors, hurtColor, OWN_INK, stroke, sideColor, teamColor, setColorblind, title, LAYER } from './ui/style';
+import { PHONE_ROOM } from 'shared/uifit';
+import { BODY, C, body, button, corner, isPhone, make, phoneMenus, plate, popIn, screen, setSelected, setUiPrefs, setOwnColors, hurtColor, OWN_INK, stroke, sideColor, teamColor, setColorblind, title, LAYER } from './ui/style';
 import { crossPreview } from './ui/crosspreview';
 import { captionLine } from './ui/captionline';
 import { drawPad, PAD_PICTURE_H } from './ui/padpicture';
@@ -108,6 +109,8 @@ function howToPlay(parent: Instance): void {
   scrollArea(scroll, undefined, true);
   make('UIListLayout', { Padding: new UDim(0, 10), SortOrder: Enum.SortOrder.LayoutOrder }, scroll);
   let order = 0;
+  // Two cards to a row on every screen.
+  const wide = phoneMenus() ? 262 : 290;
   // In the words, keys and buttons of whatever the player is holding.
   const kind = inputKind();
   const k = {} as Record<BindAction, string>;
@@ -117,15 +120,15 @@ function howToPlay(parent: Instance): void {
   /** A grid of cards: a picture on the left, a name and one or two lines beside it. */
   const cards = (list: { name: string; line: string; picture: (f: Frame) => void }[]) => {
     const grid = make('Frame', { BackgroundTransparency: 1, LayoutOrder: order++, Size: new UDim2(1, -12, 0, 0), AutomaticSize: Enum.AutomaticSize.Y }, scroll);
-    make('UIGridLayout', { CellSize: UDim2.fromOffset(290, 82), CellPadding: UDim2.fromOffset(10, 10), SortOrder: Enum.SortOrder.LayoutOrder }, grid);
+    make('UIGridLayout', { CellSize: UDim2.fromOffset(wide, phoneMenus() ? 98 : 82), CellPadding: UDim2.fromOffset(10, 10), SortOrder: Enum.SortOrder.LayoutOrder }, grid);
     list.forEach((c, i) => {
       const card = make('Frame', { BackgroundColor3: C.pill, BackgroundTransparency: 0.15, BorderSizePixel: 0, LayoutOrder: i }, grid);
       corner(card, 10);
       stroke(card, C.hay, 1, 0.75);
       const pic = make('Frame', { BackgroundTransparency: 1, Position: UDim2.fromOffset(10, 11), Size: UDim2.fromOffset(60, 60) }, card);
       c.picture(pic);
-      title(card, { Text: c.name, Position: UDim2.fromOffset(80, 8), Size: UDim2.fromOffset(200, 22), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd, TextColor3: C.hay });
-      body(card, { Text: c.line, Position: UDim2.fromOffset(80, 32), Size: UDim2.fromOffset(200, 44), TextScaled: false, TextSize: 14, TextWrapped: true, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.light });
+      title(card, { Text: c.name, Position: UDim2.fromOffset(80, 8), Size: UDim2.fromOffset(wide - 90, 22), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left, TextTruncate: Enum.TextTruncate.AtEnd, TextColor3: C.hay });
+      body(card, { Text: c.line, Position: UDim2.fromOffset(80, 32), Size: UDim2.fromOffset(wide - 90, phoneMenus() ? 60 : 44), TextScaled: false, TextSize: 14, TextWrapped: true, TextXAlignment: Enum.TextXAlignment.Left, TextYAlignment: Enum.TextYAlignment.Top, TextColor3: C.light });
     });
   };
   const cap = (label: string) => (f: Frame) => {
@@ -188,7 +191,7 @@ function howToPlay(parent: Instance): void {
   cards(MODE_IDS.map((id) => ({ name: MODES[id].name.upper(), line: MODES[id].tagline, picture: (f: Frame) => modeIcon(id, 56, f) })));
 }
 
-import { backIsForPopup, backToLobby, cornerButtons, lockerStatus, padPopup, padTabs, settingsStatus } from './ui/menus';
+import { backIsForPopup, backToLobby, cornerButtons, customStatus, lockerStatus, padPopup, padTabs, settingsStatus } from './ui/menus';
 import { replayCoach } from './onboarding';
 export { settingsStatus };
 let current: PlayerSettings = cleanSettings(undefined);
@@ -414,15 +417,24 @@ export function startSettings(): void {
   remote('Feedback').OnClientEvent.Connect((ok: unknown, message: unknown) => feedbackReply?.(ok === true, typeIs(message, 'string') ? message : ''));
   apply(current, false);
 
-  const canvas = screen('Settings', LAYER.settings);
+  const canvas = screen('Settings', LAYER.settings, false, 0, undefined, PHONE_ROOM);
+  // A phone gets a layout of its own (launch audit): the tabs down a narrow side, taller rows, and only
+  // what a phone can use.
+  const ph = phoneMenus();
+  /** How wide a page is, and how tall one setting is. */
+  const PAGE_W = ph ? 536 : 598;
+  const ROW_H = ph ? 68 : 60;
   // The same wood as LOCKER and the camera beside it (UI audit C13), and it says what it is (C15).
-  const cog = button(canvas, { Text: '', Size: UDim2.fromOffset(40, 40), Position: UDim2.fromOffset(10, 10) }, C.wood);
+  const cogHome = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, canvas);
+  // It would sit half over the Locker's edge on a small phone.
+  if (ph) RunService.Heartbeat.Connect(() => (cogHome.Visible = !lockerStatus.open && !customStatus.open));
+  const cog = button(cogHome, { Text: '', Size: UDim2.fromOffset(40, 40), Position: UDim2.fromOffset(10, 10) }, C.wood);
   drawIcon(cog, 'gear', 22, C.light, C.wood);
   cornerButtons.push(cog);
   tooltip(cog, () => `Settings (${keyName(current.keys.settings)})`);
   // A dark plate like the other menus, with the tabs down the left (UI audit E1).
-  const panel = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(880, 600), Visible: false }, C.hay);
-  title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(28, 14), Size: UDim2.fromOffset(300, 36), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
+  const panel = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: ph ? UDim2.fromOffset(748, 408) : UDim2.fromOffset(880, 600), Visible: false }, C.hay);
+  title(panel, { Text: 'SETTINGS', Position: UDim2.fromOffset(ph ? 20 : 28, ph ? 12 : 14), Size: UDim2.fromOffset(ph ? 160 : 300, ph ? 32 : 36), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
   // The game doesn't stop behind the menu: say so mid-match (UI audit E10).
   // And that you can still be knocked out while it's open (UX audit C17).
   const still = make('Frame', { BackgroundColor3: C.bad, BorderSizePixel: 0, AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 30, 0, 18), Size: UDim2.fromOffset(380, 30), Visible: false }, panel);
@@ -431,7 +443,7 @@ export function startSettings(): void {
   backdrop(panel);
   closeButton(panel, { Position: new UDim2(1, -12, 0, 12) }, () => toggle());
   // A way out of the match, back to the lobby menu (UX audit K1). Only shown while you're in one.
-  const leave = button(panel, { Text: 'BACK TO LOBBY', AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 24, 1, -18), Size: UDim2.fromOffset(184, 40), Visible: false }, C.secondary);
+  const leave = button(panel, { Text: 'BACK TO LOBBY', AnchorPoint: ph ? new Vector2(1, 0) : new Vector2(0, 1), Position: ph ? new UDim2(1, -64, 0, 8) : new UDim2(0, 24, 1, -18), Size: UDim2.fromOffset(ph ? 168 : 184, 40), Visible: false }, C.secondary);
   tooltip(leave, 'Leave this match for the menu. You keep the XP you have earned in it.');
   leave.Activated.Connect(() =>
     confirm('LEAVE THIS MATCH?', 'You go back to the menu and keep the XP you have earned so far. Your team plays on without you.', 'LEAVE', () => {
@@ -440,7 +452,7 @@ export function startSettings(): void {
     }),
   );
   // The first-match coach again, for anyone who skipped it or wants a refresher (UX audit O11, O12).
-  const replay = button(panel, { Text: 'REPLAY TUTORIAL', AnchorPoint: new Vector2(1, 1), Position: new UDim2(1, -24, 1, -8), Size: UDim2.fromOffset(190, 30) }, C.secondary);
+  const replay = button(panel, { Text: 'REPLAY TUTORIAL', AnchorPoint: new Vector2(1, ph ? 0 : 1), Position: ph ? new UDim2(1, -242, 0, 8) : new UDim2(1, -24, 1, -8), Size: ph ? UDim2.fromOffset(180, 40) : UDim2.fromOffset(190, 30) }, C.secondary);
   new Instance('UITextSizeConstraint', replay).MaxTextSize = 15;
   tooltip(replay, 'Learn the moves again, step by step');
   replay.Activated.Connect(() => {
@@ -458,14 +470,21 @@ export function startSettings(): void {
   const body0 = make('ScrollingFrame', {
     // The controls in it are picked, not the list itself.
     Selectable: false,
-    BackgroundTransparency: 1, BorderSizePixel: 0, Position: UDim2.fromOffset(232, 66), Size: new UDim2(1, -248, 1, -110),
+    BackgroundTransparency: 1, BorderSizePixel: 0, Position: ph ? UDim2.fromOffset(190, 56) : UDim2.fromOffset(232, 66), Size: ph ? new UDim2(1, -198, 1, -88) : new UDim2(1, -248, 1, -110),
     CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y,
   }, panel);
   scrollArea(body0);
   // Says "Saved" when a change is saved, and warns when something can't be done (UI audit E9).
   const HINT = 'Changes save to your account as you make them.';
-  const hint = body(panel, { Text: HINT, AnchorPoint: new Vector2(0, 1), Position: new UDim2(0, 232, 1, -12), Size: new UDim2(1, -260, 0, 22), TextScaled: false, TextSize: 15, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted });
+  const GOES_ON = 'The match goes on: you can still be hit.';
+  /** What the line at the foot says when nothing has just happened. */
+  const resting = () => (ph && still.Visible ? GOES_ON : HINT);
+  const hint = body(panel, { Text: HINT, AnchorPoint: new Vector2(0, 1), Position: ph ? new UDim2(0, 190, 1, -6) : new UDim2(0, 232, 1, -12), Size: new UDim2(1, ph ? -210 : -260, 0, 22), TextScaled: false, TextSize: 15, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted });
   let hintAt = 0;
+  const rest = () => {
+    hint.Text = resting();
+    hint.TextColor3 = hint.Text === GOES_ON ? C.warn : C.muted;
+  };
   const say = (text: string, color: Color3) => {
     // A short "no" when something can't be done (UI audit A35).
     if (color === C.warn || color === C.bad) play('cant');
@@ -474,8 +493,7 @@ export function startSettings(): void {
     const at = ++hintAt;
     task.delay(3, () => {
       if (at !== hintAt) return;
-      hint.Text = HINT;
-      hint.TextColor3 = C.muted;
+      rest();
     });
   };
 
@@ -488,13 +506,15 @@ export function startSettings(): void {
     Controls: 'crosshair', Controller: 'pad', Gameplay: 'hero', Graphics: 'eye', Sound: 'sound', Accessibility: 'access', 'How to play': 'book',
   };
   const TABS: Tab[] = ['Controls', 'Controller', 'Gameplay', 'Graphics', 'Sound', 'Accessibility', 'How to play'];
+  // Seven fit down a phone's side; there is no room, or keyboard, for the search under them.
+  const tabH = ph ? 44 : 43;
   const tabMap = new Map<Tab, TextButton>();
   TABS.forEach((t, i) => {
-    const b = button(panel, { Text: '', Position: UDim2.fromOffset(20, 66 + i * 49), Size: UDim2.fromOffset(196, 43) }, C.secondary);
+    const b = button(panel, { Text: '', Position: ph ? UDim2.fromOffset(12, 56 + i * 49) : UDim2.fromOffset(20, 66 + i * 49), Size: UDim2.fromOffset(ph ? 166 : 196, tabH) }, C.secondary);
     const ic = drawIcon(b, TAB_ICONS[t], 24, C.light, C.secondary);
     ic.AnchorPoint = new Vector2(0, 0.5);
-    ic.Position = new UDim2(0, 12, 0.5, 0);
-    title(b, { Text: t.upper(), Position: UDim2.fromOffset(46, 0), Size: new UDim2(1, -52, 1, 0), TextScaled: false, TextSize: 17, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: b.ZIndex + 1 });
+    ic.Position = new UDim2(0, ph ? 2 : 12, 0.5, 0);
+    title(b, { Text: t.upper(), Position: UDim2.fromOffset(ph ? 34 : 46, 0), Size: new UDim2(1, ph ? -34 : -52, 1, 0), TextScaled: false, TextSize: ph ? 15 : 17, TextXAlignment: Enum.TextXAlignment.Left, ZIndex: b.ZIndex + 1 });
     b.Activated.Connect(() => pickTab(t));
     b.SetAttribute('Sound', 'tab');
     tabMap.set(t, b);
@@ -523,12 +543,12 @@ export function startSettings(): void {
   let onlyChanged = false;
   const find = make('TextBox', {
     BackgroundColor3: C.pill, BorderSizePixel: 0, ClearTextOnFocus: false, TextXAlignment: Enum.TextXAlignment.Left, Font: BODY, TextSize: 16, TextColor3: C.light,
-    PlaceholderColor3: Color3.fromRGB(190, 170, 140), PlaceholderText: 'Find a setting', Text: '', Position: UDim2.fromOffset(20, 416), Size: UDim2.fromOffset(196, 36),
+    PlaceholderColor3: Color3.fromRGB(190, 170, 140), PlaceholderText: 'Find a setting', Text: '', Position: UDim2.fromOffset(20, 416), Size: UDim2.fromOffset(196, 36), Visible: !ph,
   }, panel);
   corner(find, 8);
   stroke(find, C.hay, 1.5, 0.55).ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
   make('UIPadding', { PaddingLeft: new UDim(0, 12), PaddingRight: new UDim(0, 8) }, find);
-  const changedOnly = button(panel, { Text: 'CHANGED', Position: UDim2.fromOffset(20, 460), Size: UDim2.fromOffset(196, 36) }, C.secondary);
+  const changedOnly = button(panel, { Text: 'CHANGED', Position: UDim2.fromOffset(20, 460), Size: UDim2.fromOffset(196, 36), Visible: !ph }, C.secondary);
   tooltip(changedOnly, 'Only what you have changed from how the game came');
   const searching = () => find.Text !== '' || onlyChanged;
   find.GetPropertyChangedSignal('Text').Connect(() => settingsStatus.open && build());
@@ -608,7 +628,7 @@ export function startSettings(): void {
     draw: (p, y) => {
       const list: [string, () => Color3][] = [['YOUR TEAM', () => sideColor(true)], ['ENEMIES', () => sideColor(false)], ['ALERTS', () => hurtColor()]];
       list.forEach(([text, color], i) => {
-        const sw = make('Frame', { BackgroundColor3: color(), BorderSizePixel: 0, Position: UDim2.fromOffset(i * 200, y), Size: UDim2.fromOffset(188, 30) }, p);
+        const sw = make('Frame', { BackgroundColor3: color(), BorderSizePixel: 0, Position: UDim2.fromOffset(i * (PAGE_W + 2) / 3, y), Size: UDim2.fromOffset(PAGE_W / 3 - 11, 30) }, p);
         corner(sw, 8);
         stroke(sw, C.dark, 1.5);
         title(sw, { Text: text, Size: UDim2.fromScale(1, 1), TextScaled: false, TextSize: 15, TextColor3: C.light });
@@ -619,7 +639,7 @@ export function startSettings(): void {
   };
   const captionShown: Extra = {
     draw: (p, y) => {
-      const spot = make('Frame', { BackgroundColor3: Color3.fromRGB(150, 138, 66), BorderSizePixel: 0, Position: UDim2.fromOffset(0, y), Size: UDim2.fromOffset(598, 56) }, p);
+      const spot = make('Frame', { BackgroundColor3: Color3.fromRGB(150, 138, 66), BorderSizePixel: 0, Position: UDim2.fromOffset(0, y), Size: UDim2.fromOffset(PAGE_W, 56) }, p);
       corner(spot, 10);
       const draw = () => {
         spot.FindFirstChild('Sample')?.Destroy();
@@ -635,7 +655,7 @@ export function startSettings(): void {
   };
   const crossShown: Extra = {
     draw: (p, y) => {
-      const show = crossPreview(p, 0, y, 598, 150);
+      const show = crossPreview(p, 0, y, PAGE_W, 150);
       show(current);
       refreshers.push(() => show(current));
       return 166;
@@ -644,10 +664,10 @@ export function startSettings(): void {
   // Ready-made layouts (AAA audit 10.10), and the pad drawn with what each button does (10.8).
   const layouts: Extra = {
     draw: (p, y) => {
-      const line = body(p, { Text: '', TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: 14, Size: UDim2.fromOffset(598, 20), Position: UDim2.fromOffset(0, y + 48), TextColor3: C.muted });
+      const line = body(p, { Text: '', TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: 14, Size: UDim2.fromOffset(PAGE_W, 20), Position: UDim2.fromOffset(0, y + 48), TextColor3: C.muted });
       const show: (() => void)[] = [];
       PAD_LAYOUTS.forEach((l, i) => {
-        const b = button(p, { Text: l.name.upper(), TextScaled: false, TextSize: 17, Size: UDim2.fromOffset(190, 40), Position: UDim2.fromOffset(i * 204, y) }, C.secondary);
+        const b = button(p, { Text: l.name.upper(), TextScaled: false, TextSize: 17, Size: UDim2.fromOffset(PAGE_W / 3 - 9, 40), Position: UDim2.fromOffset(i * (PAGE_W + 14) / 3, y) }, C.secondary);
         b.Activated.Connect(() => {
           const use = () => set({ pad: { ...l.pad } });
           // A layout of their own would be lost.
@@ -667,7 +687,10 @@ export function startSettings(): void {
   };
   const padShown: Extra = {
     draw: (p, y) => {
-      const holder = make('Frame', { Name: 'PadPicture', BackgroundTransparency: 1, Position: UDim2.fromOffset(0, y), Size: UDim2.fromOffset(598, PAD_PICTURE_H) }, p);
+      const spot = make('Frame', { Name: 'PadPicture', BackgroundTransparency: 1, Position: UDim2.fromOffset(0, y), Size: UDim2.fromOffset(598, PAD_PICTURE_H) }, p);
+      if (ph) make('UIScale', { Scale: (PAGE_W - 12) / 598 }, spot);
+      // Its own holder: the drawing clears everything beside it, and the size must stay.
+      const holder = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, spot);
       let drawn = current.pad;
       drawPad(holder, drawn);
       refreshers.push(() => {
@@ -699,7 +722,7 @@ export function startSettings(): void {
       slide('Aiming field of view', 'Lower zooms in more. The scope keeps its own.', 'aimFov', AIM_FOV_RANGE, 1, (v) => `${v}°`),
       flag('Swap shoulder by itself', 'Beside a wall the camera looks round the open side.', 'autoShoulder'),
       head('HOLD OR PRESS'),
-      { name: 'Jetpack key', info: 'On the jump key, or on a key of its own.', keys: [], value: () => (current.keys.jet === DEFAULT_KEYS.jet ? 'Same as jump' : `Its own: ${keyName(current.keys.jet)}`), step: () => set({ keys: splitJet(current.keys, current.keys.jet === DEFAULT_KEYS.jet) }) },
+      ...(ph ? [] : [{ name: 'Jetpack key', info: 'On the jump key, or on a key of its own.', keys: [], value: () => (current.keys.jet === DEFAULT_KEYS.jet ? 'Same as jump' : `Its own: ${keyName(current.keys.jet)}`), step: () => set({ keys: splitJet(current.keys, current.keys.jet === DEFAULT_KEYS.jet) }) } as Row]),
       { name: 'Jetpack', info: 'Hold to fly, or tap once to start and stop.', keys: ['jetToggle'], value: () => (current.jetToggle ? 'Press to toggle' : 'Hold'), step: () => set({ jetToggle: !current.jetToggle }) },
       // Toggles for every held action, for players who can't hold a button (UX audit C6).
       { name: 'Aim', info: 'Hold to aim, or press once to start and stop.', keys: ['aimToggle'], value: () => (current.aimToggle ? 'Press to toggle' : 'Hold'), step: () => set({ aimToggle: !current.aimToggle }) },
@@ -792,9 +815,10 @@ export function startSettings(): void {
       ownColor('Enemies', 'Names, outlines, scores and markers.', 'foeColor'),
       ownColor('Alerts', 'Low health, and where you are hit from.', 'alertColor'),
       head('SEEING'),
-      { name: 'Menu and HUD size', info: 'Draws text, buttons and the HUD bigger.', keys: ['uiSize'], value: () => NAMES[current.uiSize], step: (d) => set({ uiSize: cycle(UI_SIZES, current.uiSize, d) }) },
-      { name: 'TV size', info: 'Bigger, with wider margins, for a sofa and controller.', keys: ['tvSize'], value: () => (current.tvSize === 'auto' ? 'Automatic' : current.tvSize === 'on' ? 'On' : 'Off'), step: (d) => set({ tvSize: cycle([...TV_SIZES], current.tvSize, d) }) },
-      { name: 'Mouse pointer', info: 'The farm\'s own in three sizes, or the usual one.', keys: ['pointer'], value: () => NAMES[current.pointer], step: (d) => set({ pointer: cycle([...POINTERS], current.pointer, d) }) },
+      // On touch everything is already drawn as big as fits, so this would do nothing (launch audit).
+      ...(isPhone() ? [] : [{ name: 'Menu and HUD size', info: 'Draws text, buttons and the HUD bigger.', keys: ['uiSize'], value: () => NAMES[current.uiSize], step: (d: number) => set({ uiSize: cycle(UI_SIZES, current.uiSize, d) }) } as Row,
+      { name: 'TV size', info: 'Bigger, with wider margins, for a sofa and controller.', keys: ['tvSize'], value: () => (current.tvSize === 'auto' ? 'Automatic' : current.tvSize === 'on' ? 'On' : 'Off'), step: (d: number) => set({ tvSize: cycle([...TV_SIZES], current.tvSize, d) }) } as Row,
+      { name: 'Mouse pointer', info: 'The farm\'s own in three sizes, or the usual one.', keys: ['pointer'], value: () => NAMES[current.pointer], step: (d: number) => set({ pointer: cycle([...POINTERS], current.pointer, d) }) } as Row]),
       head('HEARING'),
       flag('Sound captions', 'Warnings you would hear also show as words.', 'captions'),
       { name: 'Caption size', info: 'How big the words are.', keys: ['captionSize'], value: () => NAMES[current.captionSize], step: (d) => set({ captionSize: cycle(UI_SIZES, current.captionSize, d) }) },
@@ -812,20 +836,21 @@ export function startSettings(): void {
   const refreshers: (() => void)[] = [];
   const keyButtons = new Map<BindAction, TextButton>();
   let shownTab: string | undefined;
-  const X = 330;
+  const X = ph ? 280 : 330;
+  const CTRL_W = ph ? 256 : 268;
   /** One setting: its name and what it changes on the left, its control on the right. Returns its height. */
   const drawRow = (r: Row, y: number): number => {
     // The name, and under it one line on what it changes (UI audit E5).
-    title(body0, { Text: r.name, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: 18, Size: UDim2.fromOffset(292, 22), Position: UDim2.fromOffset(0, y + 2), TextColor3: C.light, TextTruncate: Enum.TextTruncate.AtEnd });
+    title(body0, { Text: r.name, TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: ph ? 17 : 18, Size: UDim2.fromOffset(X - 38, 22), Position: UDim2.fromOffset(0, y + 2), TextColor3: C.light, TextTruncate: Enum.TextTruncate.AtEnd });
     if (r.info !== undefined) {
       const info = r.info;
       const say = () => (typeIs(info, 'string') ? info : info());
-      const line = body(body0, { Text: say(), TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: 14, TextWrapped: true, Size: UDim2.fromOffset(326, 20), Position: UDim2.fromOffset(0, y + 26), TextColor3: C.muted });
+      const line = body(body0, { Text: say(), TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: 14, TextWrapped: true, Size: UDim2.fromOffset(ph ? X - 18 : X - 4, ph ? 34 : 20), TextYAlignment: Enum.TextYAlignment.Top, Position: UDim2.fromOffset(0, y + 26), TextColor3: C.muted });
       refreshers.push(() => (line.Text = say()));
     }
     // Changed from how the game came: an arrow puts just this one back (AAA audit 10.18).
     if (r.keys.size() > 0) {
-      const back = button(body0, { Text: '', Size: UDim2.fromOffset(28, 26), Position: UDim2.fromOffset(X - 34, y), Visible: changed(current, r.keys) }, C.secondary);
+      const back = button(body0, { Text: '', Size: ph ? UDim2.fromOffset(32, 32) : UDim2.fromOffset(28, 26), Position: UDim2.fromOffset(X - (ph ? 38 : 34), ph ? y - 4 : y), Visible: changed(current, r.keys) }, C.secondary);
       drawIcon(back, 'reload', 15, C.hay, C.secondary);
       tooltip(back, 'Put this one back');
       back.Activated.Connect(() => {
@@ -840,19 +865,19 @@ export function startSettings(): void {
       refreshers.push(() => sw.set(r.on!()));
     } else if (r.range) {
       const g = r.range;
-      const sl = slider(body0, { Position: UDim2.fromOffset(X, y + 8), Size: UDim2.fromOffset(268, 32) }, g.min, g.max, g.step, g.get(), () => r.value(), g.set);
+      const sl = slider(body0, { Position: UDim2.fromOffset(X, y + 8), Size: UDim2.fromOffset(CTRL_W, 32) }, g.min, g.max, g.step, g.get(), () => r.value(), g.set);
       refreshers.push(() => sl.set(g.get()));
     } else {
-      const minus = button(body0, { Text: '', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(X, y + 5) }, C.cream);
+      const minus = button(body0, { Text: '', Size: UDim2.fromOffset(ph ? 46 : 40, ph ? 44 : 38), Position: UDim2.fromOffset(X, y + 5) }, C.cream);
       drawIcon(minus, 'left', 18, C.light);
-      const shown = title(body0, { Text: r.value(), TextScaled: false, TextSize: 18, Size: UDim2.fromOffset(180, 26), Position: UDim2.fromOffset(X + 44, y + 11) });
-      const plus = button(body0, { Text: '', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(X + 228, y + 5) }, C.cream);
+      const shown = title(body0, { Text: r.value(), TextScaled: false, TextSize: 18, Size: UDim2.fromOffset(ph ? 160 : 180, 26), Position: UDim2.fromOffset(X + (ph ? 48 : 44), y + (ph ? 14 : 11)) });
+      const plus = button(body0, { Text: '', Size: UDim2.fromOffset(ph ? 46 : 40, ph ? 44 : 38), Position: UDim2.fromOffset(X + CTRL_W - (ph ? 46 : 40), y + 5) }, C.cream);
       drawIcon(plus, 'right', 18, C.light);
       minus.Activated.Connect(() => r.step(-1));
       plus.Activated.Connect(() => r.step(1));
       refreshers.push(() => (shown.Text = r.value()));
     }
-    return 60;
+    return ROW_H;
   };
 
   // Waiting for a key: covers the menu, so the click being bound can't also press something behind it.
@@ -875,17 +900,17 @@ export function startSettings(): void {
   const keyRow = (a: BindAction, y: number, pad: boolean): number => {
     body(body0, { Text: BIND_NAMES[a], TextXAlignment: Enum.TextXAlignment.Left, TextScaled: false, TextSize: 16, Size: UDim2.fromOffset(250, 22), Position: UDim2.fromOffset(0, y + 5), TextColor3: C.cream });
     const cell = (x: number, w: number, label: () => string, how: 'first' | 'second' | 'pad') => {
-      const b = button(body0, { Text: label(), Size: UDim2.fromOffset(w, 32), Position: UDim2.fromOffset(x, y) }, C.cream);
+      const b = button(body0, { Text: label(), Size: UDim2.fromOffset(w, ph ? 40 : 32), Position: UDim2.fromOffset(x, y) }, C.cream);
       b.Activated.Connect(() => listen(a, how));
       refreshers.push(() => (b.Text = label()));
       return b;
     };
-    if (pad) keyButtons.set(a, cell(X, 268, () => padName(current.pad[a]), 'pad'));
+    if (pad) keyButtons.set(a, cell(X, CTRL_W, () => padName(current.pad[a]), 'pad'));
     else {
       keyButtons.set(a, cell(262, 164, () => keyName(current.keys[a]), 'first'));
       cell(434, 164, () => (current.keys2[a] === '' ? '+' : keyName(current.keys2[a])), 'second');
     }
-    return 37;
+    return ph ? 46 : 37;
   };
   const keysHead = (y: number, pad: boolean): number => {
     // A short header, and the how-to as plain text under it (UI audit E6).
@@ -945,7 +970,7 @@ export function startSettings(): void {
     let y = 0;
     for (const l of rows[tab]) y += isRow(l) ? drawRow(l, y) : l.draw(body0, y);
     // Put this page back as the game came (UX audit C9). Keys have their own reset.
-    const resetPage = button(body0, { Text: 'RESET THIS PAGE', Size: UDim2.fromOffset(200, 32), Position: UDim2.fromOffset(X + 68, y + 6) }, C.cream);
+    const resetPage = button(body0, { Text: 'RESET THIS PAGE', Size: UDim2.fromOffset(200, ph ? 40 : 32), Position: UDim2.fromOffset(X + CTRL_W - 200, y + 6) }, C.cream);
     resetPage.Activated.Connect(() =>
       confirm(`RESET ${tab.upper()}?`, 'Everything on this page goes back to how the game came. Other pages stay as they are.', 'RESET', () => {
         const patch: Record<string, unknown> = {};
@@ -956,25 +981,26 @@ export function startSettings(): void {
     );
     // Try the look speed out without the menu in the way (UX audit C18).
     if (tab === 'Controls' || tab === 'Controller') {
-      const tryIt = button(body0, { Text: 'TRY IT OUT', Size: UDim2.fromOffset(160, 32), Position: UDim2.fromOffset(0, y + 6) }, C.hay);
+      const tryIt = button(body0, { Text: 'TRY IT OUT', Size: UDim2.fromOffset(160, ph ? 40 : 32), Position: UDim2.fromOffset(0, y + 6) }, C.hay);
       tooltip(tryIt, 'Closes this for 6 seconds so you can look around, then opens it again here');
       tryIt.Activated.Connect(() => trial());
     }
-    y += 52;
+    y += ph ? 58 : 52;
     if (tab === 'Gameplay') feedbackBox(body0, y + 10);
     if (tab === 'Controls' && (UserInputService.TouchEnabled || isPhone())) {
-      const move = button(body0, { Text: 'MOVE TOUCH BUTTONS', Size: UDim2.fromOffset(260, 40), Position: UDim2.fromOffset(0, y) }, C.hay);
+      const move = button(body0, { Text: 'MOVE TOUCH BUTTONS', Size: UDim2.fromOffset(260, ph ? 44 : 40), Position: UDim2.fromOffset(0, y) }, C.hay);
       move.Activated.Connect(() => {
         toggle();
         touchEditor.open();
       });
       y += 52;
     }
-    if (tab === 'Controls' || tab === 'Controller') {
+    // A phone has no keys to change.
+    if ((tab === 'Controls' && !ph) || tab === 'Controller') {
       const pad = tab === 'Controller';
       y += keysHead(y, pad);
       for (const a of pad ? PAD_ACTIONS : BIND_ACTIONS) y += keyRow(a, y, pad);
-      const reset = button(body0, { Text: pad ? 'RESET BUTTONS' : 'RESET KEYS', Size: UDim2.fromOffset(200, 32), Position: UDim2.fromOffset(X + 68, y + 6) }, C.cream);
+      const reset = button(body0, { Text: pad ? 'RESET BUTTONS' : 'RESET KEYS', Size: UDim2.fromOffset(200, ph ? 40 : 32), Position: UDim2.fromOffset(X + CTRL_W - 200, y + 6) }, C.cream);
       // Can't be undone, so ask first (UI audit B9).
       reset.Activated.Connect(() =>
         confirm(pad ? 'RESET EVERY BUTTON?' : 'RESET EVERY KEY?', `Every ${pad ? 'controller button' : 'key and mouse button'} goes back to how the game came. Your other settings stay.`, 'RESET', () =>
@@ -1021,9 +1047,16 @@ export function startSettings(): void {
       find.Text = '';
       const hum = player.Character?.FindFirstChildOfClass('Humanoid');
       still.Visible = matchState().GetAttribute('phase') === 'live' && hum !== undefined && hum.Health > 0;
+      if (ph) {
+        // The red pill has no room up here: the line at the foot says it instead.
+        still.Size = UDim2.fromOffset(0, 0);
+        still.ClipsDescendants = true;
+        rest();
+      }
       leave.Visible = player.GetAttribute('InLobby') !== true;
       replay.Text = player.GetAttribute('InLobby') === true ? 'PRACTICE YARD' : 'REPLAY TUTORIAL';
       replay.Visible = !inYard();
+      if (ph) replay.Position = new UDim2(1, leave.Visible ? -242 : -64, 0, 8);
       build();
       popIn(panel);
     }
@@ -1038,11 +1071,11 @@ export function startSettings(): void {
     while (player.GetAttribute('InLobby') !== true || inYard() || settingsStatus.open) task.wait(1);
     task.wait(1.5);
     if (current.comfortDone) return;
-    const card = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(560, 382) }, C.hay);
+    const card = plate(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(560, isPhone() ? 330 : 382) }, C.hay);
     backdrop(card);
     settingsStatus.comfort = true;
     title(card, { Text: 'COMFORT CHECK', Position: UDim2.fromOffset(28, 16), Size: UDim2.fromOffset(400, 34), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.hay });
-    body(card, { Text: 'Four quick choices. You can change them any time in Settings.', Position: UDim2.fromOffset(28, 52), Size: UDim2.fromOffset(500, 20), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream });
+    body(card, { Text: `${isPhone() ? 'Three' : 'Four'} quick choices. You can change them any time in Settings.`, Position: UDim2.fromOffset(28, 52), Size: UDim2.fromOffset(500, 20), TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.cream });
     const choice = (y: number, name: string, value: () => string, step: (d: number) => void) => {
       title(card, { Text: name, Position: UDim2.fromOffset(28, y + 8), Size: UDim2.fromOffset(230, 24), TextScaled: false, TextSize: 18, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light });
       const minus = button(card, { Text: '', Size: UDim2.fromOffset(40, 38), Position: UDim2.fromOffset(262, y) }, C.cream);
@@ -1058,9 +1091,10 @@ export function startSettings(): void {
       const m = cycle(MOTIONS, current.shake, d);
       set({ shake: m, tilt: m, speedFx: m });
     });
-    choice(244, 'Reduce flashes', () => (current.reduceFlashes ? 'On' : 'Off'), () => set({ reduceFlashes: !current.reduceFlashes }));
+    choice(isPhone() ? 192 : 244, 'Reduce flashes', () => (current.reduceFlashes ? 'On' : 'Off'), () => set({ reduceFlashes: !current.reduceFlashes }));
     choice(140, 'Colour-blind colours', () => NAMES[current.colorblind], (d) => set({ colorblind: cycle(BLINDS, current.colorblind, d) }));
-    choice(192, 'Text and button size', () => NAMES[current.uiSize], (d) => set({ uiSize: cycle(UI_SIZES, current.uiSize, d) }));
+    // Touch screens already draw everything as big as fits.
+    if (!isPhone()) choice(192, 'Text and button size', () => NAMES[current.uiSize], (d) => set({ uiSize: cycle(UI_SIZES, current.uiSize, d) }));
     const done = button(card, { Text: 'DONE', AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -18), Size: UDim2.fromOffset(200, 46) }, C.hay);
     done.SetAttribute('PadFirst', true);
     popIn(card);

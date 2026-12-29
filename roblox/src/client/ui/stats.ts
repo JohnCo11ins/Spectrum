@@ -6,7 +6,7 @@ import { heroLevel, heroPoints, newHeroRecord, trimAt } from 'shared/heroes';
 import { nextKeepsake } from 'shared/arsenal';
 import { readMatch } from 'shared/wardrobe';
 import { TRIM_COLORS } from './herocard';
-import { C, TYPE, body, corner, make, stroke, title } from './style';
+import { C, TYPE, body, corner, make, stroke, title, phoneMenus } from './style';
 import { emptyState, tooltip } from './kit';
 import { animalIcon, glyphIcon, weaponCard, type GlyphId } from './icons';
 import { KEEPSAKE_WORD, dressCard } from './arms';
@@ -18,7 +18,13 @@ const LEFT = Enum.TextXAlignment.Left;
 const RIGHT = Enum.TextXAlignment.Right;
 
 /** Your record in the Locker (launch item 25): totals, your best, each hero, each weapon and the last ten matches (AAA audit 9.21). */
-export function statsTab(parent: Frame, v: ProfileView): void {
+export function statsTab(page: Frame, v: ProfileView): void {
+  // Three tiles to a row on a phone, and everything slides up and down.
+  const ph = phoneMenus();
+  const across = ph ? 3 : 5;
+  const parent = ph
+    ? make('ScrollingFrame', { BackgroundTransparency: 1, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y, ScrollBarThickness: 6, ScrollBarImageColor3: C.hay }, page)
+    : page;
   const s = v.profile.stats;
   title(parent, { Text: 'YOUR FARM RECORD', TextXAlignment: LEFT, Size: UDim2.fromOffset(600, 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
   const weapon = favourite(s.weapons);
@@ -37,8 +43,8 @@ export function statsTab(parent: Frame, v: ProfileView): void {
   ];
   tiles.forEach(([name, value, glyph, tip], i) => {
     const f = make('Frame', {
-      BackgroundColor3: C.woodDark, BackgroundTransparency: 0.2, Size: UDim2.fromOffset(206, 78),
-      Position: UDim2.fromOffset(4 + (i % 5) * 216, 38 + math.floor(i / 5) * 86),
+      BackgroundColor3: C.woodDark, BackgroundTransparency: 0.2, Size: UDim2.fromOffset(ph ? 222 : 206, 78),
+      Position: UDim2.fromOffset(4 + (i % across) * (ph ? 232 : 216), 38 + math.floor(i / across) * 86),
     }, parent);
     corner(f, 12);
     if (tip !== undefined) tooltip(f, tip);
@@ -54,12 +60,15 @@ export function statsTab(parent: Frame, v: ProfileView): void {
     });
   });
   if (s.matches === 0) {
-    emptyState(parent, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 300), Size: UDim2.fromOffset(520, 90) }, 'YOUR RECORD STARTS HERE', 'Finish a match and your numbers fill in.');
+    emptyState(parent, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, ph ? 390 : 300), Size: UDim2.fromOffset(520, 90) }, 'YOUR RECORD STARTS HERE', 'Finish a match and your numbers fill in.');
     return;
   }
 
-  const y0 = 214;
-  const head = (text: string, x: number, w: number) => title(parent, { Text: text, TextXAlignment: LEFT, Size: UDim2.fromOffset(w, 22), Position: UDim2.fromOffset(x, y0), TextColor3: C.hay });
+  const y0 = ph ? 386 : 214;
+  // The last ten matches go under the other two lists on a phone.
+  const rx = ph ? 4 : 668;
+  const ry = ph ? y0 + 30 + ANIMAL_IDS.size() * 58 + 12 : y0;
+  const head = (text: string, x: number, w: number, y = y0) => title(parent, { Text: text, TextXAlignment: LEFT, Size: UDim2.fromOffset(w, 22), Position: UDim2.fromOffset(x, y), TextColor3: C.hay });
   // How you do with each hero.
   head('RESULTS BY HERO', 4, 300);
   ANIMAL_IDS.forEach((id, i) => {
@@ -94,13 +103,13 @@ export function statsTab(parent: Frame, v: ProfileView): void {
   }
 
   // The last ten matches, newest first: green for a win, red for a loss, and the word as well.
-  head('LAST TEN MATCHES', 668, 300);
+  head('LAST TEN MATCHES', rx, 300, ry);
   if (v.profile.recent.size() === 0)
-    body(parent, { Text: 'Your next matches will be listed here.', TextXAlignment: LEFT, TextScaled: false, TextSize: TYPE.body, Size: UDim2.fromOffset(400, 24), Position: UDim2.fromOffset(668, y0 + 34), TextColor3: C.muted });
+    body(parent, { Text: 'Your next matches will be listed here.', TextXAlignment: LEFT, TextScaled: false, TextSize: TYPE.body, Size: UDim2.fromOffset(400, 24), Position: UDim2.fromOffset(rx, ry + 34), TextColor3: C.muted });
   v.profile.recent.forEach((raw, i) => {
     const m = readMatch(raw);
     if (!m) return;
-    const row = make('Frame', { BackgroundColor3: C.woodDark, BackgroundTransparency: i % 2 === 0 ? 0.2 : 0.45, BorderSizePixel: 0, Size: UDim2.fromOffset(408, 27), Position: UDim2.fromOffset(668, y0 + 30 + i * 29) }, parent);
+    const row = make('Frame', { BackgroundColor3: C.woodDark, BackgroundTransparency: i % 2 === 0 ? 0.2 : 0.45, BorderSizePixel: 0, Size: UDim2.fromOffset(408, 27), Position: UDim2.fromOffset(rx, ry + 30 + i * 29) }, parent);
     corner(row, 8);
     const tone = m.won ? C.good : C.bad;
     corner(make('Frame', { BackgroundColor3: tone, BorderSizePixel: 0, Size: UDim2.fromOffset(4, 19), Position: UDim2.fromOffset(4, 4) }, row), 2);

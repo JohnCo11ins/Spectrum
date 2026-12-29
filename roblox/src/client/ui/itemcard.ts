@@ -4,7 +4,7 @@ import { GROUP_ID, PACKS, PASSES } from 'shared/store';
 import { itemIcon } from '../cosmetics/icons';
 import { latestProfile } from '../onboarding';
 import { drawIcon } from './draw';
-import { C, TYPE, body, calmUi, corner, make, onScreen, stroke, title } from './style';
+import { C, TYPE, body, calmUi, corner, make, onScreen, stroke, title, phoneMenus } from './style';
 
 /** Cosmetic items as cards, and how each one is got: shared by the Locker, the store and the rewards. */
 
@@ -117,7 +117,7 @@ export function itemCard(parent: Instance, it: Item, w: number, h: number): Item
   corner(band, 12);
   make('Frame', { BackgroundColor3: band.BackgroundColor3, BackgroundTransparency: band.BackgroundTransparency, BorderSizePixel: 0, Size: new UDim2(1, 0, 0, 12), ZIndex: 4 }, band);
   // Every name the same size, cut short with "..." when long (UI audit B11).
-  body(band, { Text: it.name, Size: new UDim2(1, -10, 1, -6), Position: UDim2.fromOffset(5, 3), TextScaled: false, TextSize: 18, TextTruncate: Enum.TextTruncate.AtEnd, TextWrapped: false, TextColor3: C.light, ZIndex: 5 });
+  body(band, { Text: it.name, Size: new UDim2(1, -10, 1, -6), Position: UDim2.fromOffset(5, 3), TextScaled: false, TextSize: phoneMenus() ? 14 : 18, TextTruncate: Enum.TextTruncate.AtEnd, TextWrapped: false, TextColor3: C.light, ZIndex: 5 });
   // What can change while you look at it is drawn apart, so equipping touches only the old and the
   // new tile (AAA audit 9.4).
   let marks: Frame | undefined;

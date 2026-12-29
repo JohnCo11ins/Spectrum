@@ -1,4 +1,5 @@
 import { GuiService, UserInputService } from '@rbxts/services';
+import { PHONE_ROOM } from 'shared/uifit';
 import { play } from '../sound';
 import {
   C, DISPLAY, LAYER, MOTION, RADIUS, TYPE, body, button, corner, make, plate, popIn, screen, setDisabled, setSelected,
@@ -208,13 +209,30 @@ export function bar(parent: Instance, props: Partial<WritableInstanceProperties<
 
 /**
  * Dim everything around a menu panel and stop clicks reaching the screens behind it (UI audit
- * B8). The dimming hugs the panel's rounded edge, so a see-through panel (the Locker's try-on
+ * B8). The dimming stops at the panel's edge, so a see-through panel (the Locker's try-on
  * window) stays bright inside. Shown and hidden with the panel.
  */
 export function backdrop(panel: GuiObject): void {
+  // Four sheets round the panel. One very thick outline did this before, but phones cut it short and
+  // left a hard edge across the menu behind (launch audit).
   const ring = make('Frame', { Name: 'Backdrop', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 0 }, panel);
-  corner(ring, RADIUS.large);
-  make('UIStroke', { Color: new Color3(0, 0, 0), Thickness: 2400, Transparency: 0.5, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, ring);
+  const sheet = (x: UDim, y: UDim, w: UDim, h: UDim) =>
+    make('Frame', { BackgroundColor3: new Color3(0, 0, 0), BackgroundTransparency: 0.5, BorderSizePixel: 0, Position: new UDim2(x, y), Size: new UDim2(w, h), ZIndex: 0 }, ring);
+  const far = new UDim(0, 3000);
+  const back = new UDim(0, -3000);
+  const none = new UDim(0, 0);
+  const all = new UDim(1, 6000);
+  const own = new UDim(1, 0);
+  sheet(back, back, all, far);
+  sheet(back, own, all, far);
+  sheet(back, none, far, own);
+  sheet(own, none, far, own);
+  // The rounded corners, which the sheets leave bare: a thin outline reads as the panel's own shadow.
+  const edge = make('Frame', { BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 0 }, ring);
+  corner(edge, RADIUS.large);
+  make('UIStroke', { Color: new Color3(0, 0, 0), Thickness: 7, Transparency: 0.5, ApplyStrokeMode: Enum.ApplyStrokeMode.Border }, edge);
+  // Solid, so the words of the menu behind don't show through it.
+  panel.BackgroundTransparency = math.min(panel.BackgroundTransparency, 0.02);
   // Catches clicks outside the panel (and under it), so the lobby behind can't be pressed.
   make('Frame', { Name: 'Blocker', BackgroundTransparency: 1, Active: true, Position: UDim2.fromScale(-3, -3), Size: UDim2.fromScale(7, 7), ZIndex: 0 }, panel);
 }
@@ -231,7 +249,7 @@ export const confirmStatus = { open: false };
  */
 export function confirm(question: string, detail: string, yes: string, onYes: () => void): void {
   // A holder inside the canvas, so clearing it keeps the canvas's own scale.
-  confirmCanvas ??= make('Frame', { Name: 'Ask', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, screen('Confirm', LAYER.confirm));
+  confirmCanvas ??= make('Frame', { Name: 'Ask', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, screen('Confirm', LAYER.confirm, false, 0, undefined, PHONE_ROOM));
   const canvas = confirmCanvas;
   canvas.ClearAllChildren();
   confirmStatus.open = true;
@@ -282,7 +300,7 @@ export function tooltip(target: GuiObject, text: string | (() => string)): void 
     const say = typeIs(text, 'string') ? text : text();
     if (say === '') return;
     if (!tipCanvas) {
-      tipCanvas = screen('Tooltip', LAYER.tooltip);
+      tipCanvas = screen('Tooltip', LAYER.tooltip, false, 0, undefined, PHONE_ROOM);
       tipFrame = plate(tipCanvas, { AnchorPoint: new Vector2(0.5, 1), Size: UDim2.fromOffset(0, 0), AutomaticSize: Enum.AutomaticSize.XY, Visible: false }, undefined);
       make('UIPadding', { PaddingLeft: new UDim(0, 12), PaddingRight: new UDim(0, 12), PaddingTop: new UDim(0, 8), PaddingBottom: new UDim(0, 8) }, tipFrame);
       tipLabel = body(tipFrame, { Text: '', TextScaled: false, TextSize: TYPE.body, AutomaticSize: Enum.AutomaticSize.XY, Size: UDim2.fromOffset(0, 0), TextWrapped: false, ZIndex: 3 });

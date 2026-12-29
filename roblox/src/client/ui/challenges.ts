@@ -3,7 +3,7 @@ import { remote } from 'shared/net';
 import { drawIcon } from './draw';
 import { glyphIcon, type GlyphId } from './icons';
 import { bar, tooltip } from './kit';
-import { C, TYPE, body, button, corner, make, plate, stroke, title } from './style';
+import { C, TYPE, body, button, corner, make, plate, stroke, title, phoneMenus } from './style';
 
 /** Today's and this week's challenges, in the Locker. */
 
@@ -21,7 +21,12 @@ function localTime(t: number, withDay: boolean): string {
   return withDay ? d.FormatLocalTime('dddd LT', 'en-us') : d.FormatLocalTime('LT', 'en-us');
 }
 
-export function challengeList(parent: Frame, v: ProfileView): void {
+export function challengeList(page: Frame, v: ProfileView): void {
+  // They slide up and down on a phone, where only three fit at once.
+  const ph = phoneMenus();
+  const parent = ph
+    ? make('ScrollingFrame', { BackgroundTransparency: 1, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), CanvasSize: UDim2.fromOffset(0, 0), AutomaticCanvasSize: Enum.AutomaticSize.Y, ScrollBarThickness: 6, ScrollBarImageColor3: C.hay }, page)
+    : page;
   const resets = resetTimes(os.time());
   // Each section's reset time on a clock chip beside its heading (UI audit C50).
   const clockChip = (text: string, x: number, y: number) => {
@@ -31,10 +36,10 @@ export function challengeList(parent: Frame, v: ProfileView): void {
     make('UIPadding', { PaddingLeft: new UDim(0, 30), PaddingRight: new UDim(0, 12) }, chip);
     const ic = drawIcon(chip, 'clock', 16, C.hay);
     ic.Position = new UDim2(0, -15, 0.5, 0);
-    body(chip, { Text: text, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), TextSize: TYPE.small, TextColor3: C.light });
+    body(chip, { Text: text, AutomaticSize: Enum.AutomaticSize.X, Size: UDim2.fromOffset(0, 26), TextScaled: !ph, TextSize: TYPE.small + (ph ? 1 : 0), TextColor3: C.light });
   };
-  title(parent, { Text: "TODAY'S CHALLENGES", TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(330, 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
-  clockChip(`New ones at ${localTime(resets.daily, false)} (${timeTo(resets.daily)})`, 340, 2);
+  title(parent, { Text: "TODAY'S CHALLENGES", TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(ph ? 250 : 330, ph ? 26 : 30), Position: UDim2.fromOffset(4, 0), TextColor3: C.hay });
+  clockChip(`New ones at ${localTime(resets.daily, false)} (${timeTo(resets.daily)})`, ph ? 270 : 340, 2);
   // Close to the reset with some unfinished: say so (UX audit P11).
   const hoursLeft = (resets.daily - os.time()) / 3600;
   const unfinished = v.challenges.filter((c) => !c.done).size();
@@ -43,7 +48,7 @@ export function challengeList(parent: Frame, v: ProfileView): void {
     Text: hoursLeft <= 3 && unfinished > 0
       ? `Under ${math.ceil(hoursLeft)}h left: finish ${unfinished === 1 ? 'the last one' : `these ${unfinished}`} before new ones arrive!`
       : `Each gives XP towards your level and the season road.${swapped ? '' : ' Not keen on one? SWAP it, once a day.'}`,
-    TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(900, 20), Position: UDim2.fromOffset(4, 34), TextColor3: hoursLeft <= 3 && unfinished > 0 ? C.hay : C.muted,
+    TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(ph ? 690 : 900, 20), Position: UDim2.fromOffset(4, 34), TextColor3: hoursLeft <= 3 && unfinished > 0 ? C.hay : C.muted,
   });
   // A picture for each kind of challenge, so the rows aren't all the same (UI audit C49).
   const glyphFor = (text: string): GlyphId => {
@@ -68,15 +73,15 @@ export function challengeList(parent: Frame, v: ProfileView): void {
       drawIcon(tick, 'check', 14, C.light, C.good);
     }
     ic.Position = UDim2.fromOffset(22, 11);
-    title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light, TextStrokeTransparency: 1, Size: new UDim2(1, -440, 0, c.where !== undefined ? 22 : 28), Position: UDim2.fromOffset(84, c.where !== undefined ? 4 : 6) });
+    title(t, { Text: c.text, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.light, TextStrokeTransparency: 1, Size: new UDim2(1, ph ? -278 : -440, 0, c.where !== undefined ? 22 : 28), Position: UDim2.fromOffset(84, c.where !== undefined ? 4 : 6) });
     // Where it can be done, when that's not everywhere (UX audit P10).
     if (c.where !== undefined) {
-      body(t, { Text: c.where, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted, TextSize: 14, TextScaled: false, TextTruncate: Enum.TextTruncate.AtEnd, Size: new UDim2(1, -440, 0, 16), Position: UDim2.fromOffset(84, 26) });
+      body(t, { Text: c.where, TextXAlignment: Enum.TextXAlignment.Left, TextColor3: C.muted, TextSize: 14, TextScaled: false, TextTruncate: Enum.TextTruncate.AtEnd, Size: new UDim2(1, ph ? -278 : -440, 0, 16), Position: UDim2.fromOffset(84, 26) });
       tooltip(t, c.where);
     }
     // One swap a day for a challenge you don't fancy (UX audit P9).
     if (daily && !c.done && !swapped) {
-      const swap = button(t, { Text: 'SWAP', AnchorPoint: new Vector2(1, 0), Position: new UDim2(1, -232, 0, 8), Size: UDim2.fromOffset(84, 28), TextScaled: false, TextSize: 15 }, C.secondary);
+      const swap = button(t, { Text: 'SWAP', AnchorPoint: new Vector2(1, 0), Position: ph ? new UDim2(1, -102, 0, 3) : new UDim2(1, -232, 0, 8), Size: UDim2.fromOffset(84, ph ? 36 : 28), TextScaled: false, TextSize: 15 }, C.secondary);
       tooltip(swap, 'Trade this one for a different challenge. You get one swap a day.');
       swap.Activated.Connect(() => remote('Reroll').FireServer(c.id));
     }
@@ -95,8 +100,8 @@ export function challengeList(parent: Frame, v: ProfileView): void {
   v.challenges.forEach((c, i) => row(c, 64 + i * 78, true));
   // This week's (item 23): bigger goals for anyone who can't play every day.
   const wy = 64 + v.challenges.size() * 78 + 6;
-  title(parent, { Text: "THIS WEEK'S CHALLENGES", TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(330, 28), Position: UDim2.fromOffset(4, wy), TextColor3: C.hay });
-  clockChip(`New ones ${localTime(resets.weekly, true)} (${timeTo(resets.weekly)})`, 340, wy + 1);
+  title(parent, { Text: "THIS WEEK'S CHALLENGES", TextXAlignment: Enum.TextXAlignment.Left, Size: UDim2.fromOffset(ph ? 270 : 330, 28), Position: UDim2.fromOffset(4, wy), TextColor3: C.hay });
+  clockChip(`New ones ${localTime(resets.weekly, true)} (${timeTo(resets.weekly)})`, ph ? 290 : 340, wy + 1);
   (v.weekly ?? []).forEach((c, i) => row(c, wy + 36 + i * 78));
 }
 

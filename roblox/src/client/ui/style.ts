@@ -1,5 +1,5 @@
 import { GuiService, Players, TweenService } from '@rbxts/services';
-import { fitScale, menuFit } from 'shared/uifit';
+import { fitScale, menuFit, phoneFit, phoneSized } from 'shared/uifit';
 import { healthBand } from 'shared/hud';
 
 /**
@@ -641,11 +641,15 @@ export function slideIn(inst: GuiObject, from: 'left' | 'right' | 'top' | 'botto
  * safe area (notches, rounded corners, the Roblox buttons) unless `edgeToEdge` (plan 9.15).
  * Returns the canvas to build on: positions and sizes in it are design pixels, and scale
  * anchors (0.5, 1 and so on) still mean the middle and edges of the safe screen.
+ * `phoneRoom`: this menu has a layout of its own for phones, needing that much room (launch audit).
  */
-export function screen(name: string, order = 0, edgeToEdge = false, minScale = 0, insets?: Enum.ScreenInsets): Frame {
+export function screen(name: string, order = 0, edgeToEdge = false, minScale = 0, insets?: Enum.ScreenInsets, phoneRoom?: { x: number; y: number }): Frame {
   const player = Players.LocalPlayer;
   const gui = make('ScreenGui', {
-    Name: name, ResetOnSpawn: false, IgnoreGuiInset: true, DisplayOrder: order,
+    // Not IgnoreGuiInset too: it sets ScreenInsets itself, and which of the two came last was luck.
+    Name: name, ResetOnSpawn: false, DisplayOrder: order,
+    // A pop-up's shade runs past the safe area to the real edge of the glass.
+    ClipToDeviceSafeArea: false,
     ZIndexBehavior: Enum.ZIndexBehavior.Sibling,
     ScreenInsets: insets ?? (edgeToEdge ? Enum.ScreenInsets.None : Enum.ScreenInsets.CoreUISafeInsets),
   }, player.WaitForChild('PlayerGui'));
@@ -653,6 +657,8 @@ export function screen(name: string, order = 0, edgeToEdge = false, minScale = 0
     Name: 'Canvas', BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5),
   }, gui);
   const scale = make('UIScale', { Name: 'Fit' }, canvas);
+  const phone = phoneRoom !== undefined && phoneMenus() ? phoneRoom : undefined;
+  if (phone) canvas.DescendantAdded.Connect(readable);
   const fit = () => {
     const whole = gui.AbsoluteSize;
     if (whole.X < 1 || whole.Y < 1) return;
@@ -664,7 +670,7 @@ export function screen(name: string, order = 0, edgeToEdge = false, minScale = 0
     const base = uiScale(new Vector2(size.X, size.Y - bar)) * (uiPrefs.tv ? TV_SCALE : 1);
     // The player's size choice (UI audit A25), but never so big the widest menu no longer fits.
     const roomy = menuFit(size.X, size.Y - bar);
-    const k = math.max(uiPrefs.tv ? math.max(math.min(base, roomy), base / TV_SCALE) : base, math.min(base * uiPrefs.size, roomy), minScale);
+    const k = math.max(uiPrefs.tv ? math.max(math.min(base, roomy), base / TV_SCALE) : base, math.min(base * uiPrefs.size, roomy), minScale, phone ? phoneFit(size.X, size.Y, phone) : 0);
     scale.Scale = k;
     canvas.Size = UDim2.fromOffset(size.X / k, size.Y / k);
   };
@@ -688,6 +694,27 @@ export function isPhone(): boolean {
   if (game.GetService('RunService').IsStudio() && game.Workspace.GetAttribute('DevPhone') === true) return true;
   const uis = game.GetService('UserInputService');
   return uis.TouchEnabled && !uis.KeyboardEnabled;
+}
+
+let phoneSize: boolean | undefined;
+/** A phone rather than a tablet: menus use their phone layouts. Settled once, when the first one is built. */
+export function phoneMenus(): boolean {
+  if (phoneSize === undefined) {
+    const size = () => game.Workspace.CurrentCamera?.ViewportSize ?? Vector2.zero;
+    // The very first frames can report a screen of nothing.
+    for (let i = 0; i < 60 && size().Y < 10; i++) task.wait();
+    phoneSize = phoneSized(size().X, size().Y, isPhone());
+  }
+  return phoneSize;
+}
+
+/** The smallest words on a phone menu, in design pixels: 11 or more on the real screen. */
+const PHONE_MIN = 14;
+/** Nothing on a phone menu is written smaller than that. */
+function readable(d: Instance): void {
+  if (d.IsA('TextLabel') || d.IsA('TextButton') || d.IsA('TextBox')) {
+    if (!d.TextScaled && d.TextSize < PHONE_MIN) d.TextSize = PHONE_MIN;
+  } else if (d.IsA('UITextSizeConstraint') && d.MaxTextSize < PHONE_MIN) d.MaxTextSize = PHONE_MIN;
 }
 
 /** UI scale for a screen size (shared/uifit.ts). */
