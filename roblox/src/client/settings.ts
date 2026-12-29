@@ -145,7 +145,7 @@ function howToPlay(parent: Instance): void {
       { name: 'SWITCH WEAPON', line: 'Tap MORE, then SWAP.', picture: icon('swap') },
       { name: 'RELOAD', line: 'It happens by itself when empty. To do it early: MORE, then RELOAD.', picture: icon('reload') },
       { name: 'BONK', line: 'Tap MORE, then BONK, to hit someone right in front of you.', picture: icon('star') },
-      { name: 'YOUR HERO', line: 'Tap MORE, then HERO, to change hero or weapons.', picture: icon('hero') },
+      { name: 'YOUR HERO', line: 'Tap MORE, then HERO, to change your hero.', picture: icon('hero') },
       { name: 'PING', line: 'Tap MORE, then PING, to mark a spot for your team.', picture: icon('eye') },
       { name: 'YOUR OWN LAYOUT', line: 'Want a button on the screen? MOVE TOUCH BUTTONS, under Controls.', picture: icon('more') },
     ]);
@@ -163,7 +163,7 @@ function howToPlay(parent: Instance): void {
       { name: 'HEAD HITS', line: 'The railgun, chili and sunflower do half as much again on the head.', picture: icon('crosshair') },
       { name: 'MAP', line: `${k.map} shows the whole farm, Tab the scores.`, picture: cap(k.map) },
       pad
-        ? { name: 'YOUR HERO', line: `${k.hero} changes hero or weapons.`, picture: icon('hero') }
+        ? { name: 'YOUR HERO', line: `${k.hero} changes your hero.`, picture: icon('hero') }
         : { name: 'MOUSE POINTER', line: `Hold ${k.cursor} to use the menus mid-match.`, picture: cap(k.cursor) },
       { name: 'PING', line: `${k.ping} marks a spot for your team.`, picture: cap(k.ping) },
     ]);
@@ -755,7 +755,7 @@ export function startSettings(): void {
       slide('Match screen opacity', 'Health, ammo, score and map. Warnings stay solid.', 'hudOpacity', HUD_OPACITY_RANGE, 0.1, pct),
     ],
     Graphics: [
-      { name: 'Graphics quality', info: 'Lighting and effects. Automatic lowers itself if the game runs slowly.', keys: ['quality'], value: () => NAMES[current.quality], step: (d) => set({ quality: cycle(QUALITIES, current.quality, d) }) },
+      { name: 'Graphics quality', info: 'Automatic lowers itself if the game runs slowly.', keys: ['quality'], value: () => NAMES[current.quality], step: (d) => set({ quality: cycle(QUALITIES, current.quality, d) }) },
       { name: 'Particles and screen effects', info: 'Fewer sparks and less smoke on screen.', keys: ['effects'], value: () => NAMES[current.effects], step: (d) => set({ effects: cycle(EFFECTS, current.effects, d) }) },
       ...motionRows,
       // So lag can be seen for what it is (UX audit C16).

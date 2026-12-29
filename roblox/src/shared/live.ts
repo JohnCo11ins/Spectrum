@@ -21,8 +21,9 @@ export const NEWS: { version: string; date: string; lines: string[] }[] = [
     version: '1.0',
     date: 'Launch',
     lines: [
-      'Welcome to Cluckstorm! Five heroes, twelve farm weapons and a jetpack each.',
-      'Weekly challenges, a Stats tab and a farm store in the Locker.',
+      'Welcome to Cluckstorm! Six heroes, twelve farm weapons and a jetpack each.',
+      'Last Chopper Out: hold the hill against the Rotters until help lands.',
+      'Weekly challenges, a season road and your stats, all in the Locker.',
       'Play with friends: invite teammates after a match, or make a custom match with a code.',
     ],
   },

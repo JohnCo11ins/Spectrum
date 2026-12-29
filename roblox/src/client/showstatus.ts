@@ -9,6 +9,8 @@ export const cinemaStatus = {
   titleCard: false,
   /** The winners are on the podium: the results can come up (AAA audit 8.13). */
   podium: false,
+  /** The results are on screen, with buttons to press: the pointer comes out for them (hud.ts). */
+  results: false,
   /** The film set is in view (client/showstage.ts): the podium. */
   stage: false,
 };

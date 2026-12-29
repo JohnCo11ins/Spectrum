@@ -8,6 +8,7 @@ import { ABILITY_AT } from 'shared/abilities';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { moveStatus } from './controller';
 import { pickerStatus } from './pickerStage';
+import { cinemaStatus } from './showstatus';
 import { ViewModel } from './viewmodel';
 import { Gear, hayPuff } from './gear';
 import { JetFx } from './jetfx';
@@ -368,7 +369,9 @@ class Tracked {
     // Ears, comb and bell only swing on animals near enough to see them.
     this.rig.soft = detailed;
     this.rig.step(input);
-    this.view?.step(input, moveStatus.firstPerson && this.humanoid.Health > 0 && !pickerStatus.open);
+    // Not over the replays, the podium or the results: the camera there isn't your own eyes (launch audit 3).
+    const show = cinemaStatus.titleCard || cinemaStatus.podium || cinemaStatus.results;
+    this.view?.step(input, moveStatus.firstPerson && this.humanoid.Health > 0 && !pickerStatus.open && !show);
     this.weld.C0 = this.rig.body;
     if (this.local_) {
       this.held.spin = weaponStatus.spin;

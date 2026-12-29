@@ -292,8 +292,9 @@ export function startHud(): void {
 
     // Menus need the mouse free, and holding the free-mouse key (Alt) lets it out mid-match, so
     // the Locker and other buttons can be clicked with a mouse.
-    // While waiting to respawn the pointer is out too, for the loadout, Locker and animal buttons.
-    const freeMouse = pickerUp || wheelStatus.open || settingsStatus.open || lobbyStatus.open || lockerStatus.open || news.waiting || spectateStatus.pointer || actionDown('cursor');
+    // While waiting to respawn the pointer is out too, for the loadout, Locker and animal buttons,
+    // and over the results, for PLAY AGAIN, LOBBY and the vote (launch audit 1).
+    const freeMouse = pickerUp || wheelStatus.open || settingsStatus.open || lobbyStatus.open || lockerStatus.open || news.waiting || spectateStatus.pointer || cinemaStatus.results || actionDown('cursor');
     cursorStatus.free = freeMouse;
     UserInputService.MouseBehavior = freeMouse ? Enum.MouseBehavior.Default : Enum.MouseBehavior.LockCenter;
     UserInputService.MouseIconEnabled = freeMouse && !pointerStatus.drawn;

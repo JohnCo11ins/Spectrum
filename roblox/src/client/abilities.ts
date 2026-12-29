@@ -121,11 +121,12 @@ function show(c: Model, def: AbilityDef): void {
   } else if (def.id === 'barnDoor') play('barnDoor', sound);
   else if (def.id === 'sanctuary') play('sanctuary', sound); // the light itself comes from the circle the server lays
   else if (def.id === 'vanish') {
-    smokePool.fire(new CFrame(at), 1, undefined, detail(at, 10));
+    // In your own eyes the cloud would blind you: a small puff at your feet, and purple at the
+    // edges of the view while it lasts (screenfx.ts). Everyone else sees the whole cloud.
+    if (own && moveStatus.firstPerson) smokePool.fire(new CFrame(at.sub(new Vector3(0, 2.6, 0))), 0.25, undefined, detail(at, 10) * 0.4);
+    else smokePool.fire(new CFrame(at), 1, undefined, detail(at, 10));
     play('vanish', sound);
-    // In your own eyes the cloud alone would blind you: a thinner one, and the veil at the edges.
     if (own) vanishHum(root, def.seconds);
-    if (own && moveStatus.firstPerson) vanishVeil.until = os.clock() + def.seconds;
   } else {
     const hand = c.FindFirstChild('HeldWeapon', true);
     const p = hand && hand.IsA('BasePart') && !(own && moveStatus.firstPerson) ? hand.Position : at.add(root.CFrame.LookVector.mul(2));
@@ -150,9 +151,6 @@ function vanishHum(root: BasePart, seconds: number): void {
     task.delay(0.35, () => hum.Destroy());
   });
 }
-
-/** Read by the screen effects: purple at the edges while you are vanished in first person. */
-export const vanishVeil = { until: 0 };
 
 // ---- Vanish: fading a body out and back ----------------------------------------------------------
 

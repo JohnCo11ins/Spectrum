@@ -8,7 +8,7 @@ import { C, corner, make, stroke, title } from './style';
  */
 const SHORT: Record<BindAction, string> = {
   fire: 'Shoot', aim: 'Aim', slot1: 'First weapon', slot2: 'Second weapon', jet: 'Jump, jetpack', slide: 'Slide', ability: 'Hero ability', reload: 'Reload',
-  cycle: 'Swap weapon', melee: 'Bonk', view: 'First or third person', shoulder: 'Swap shoulder', hero: 'Hero and loadout', emote: 'Emote', settings: 'Settings',
+  cycle: 'Swap weapon', melee: 'Bonk', view: 'First or third person', shoulder: 'Swap shoulder', hero: 'Change hero', emote: 'Emote', settings: 'Settings',
   photo: 'Photo mode', locker: 'Locker', cursor: 'Mouse pointer', ping: 'Ping', chat: 'Quick chat', map: 'Farm map', inspect: 'Look over weapon',
   flare: 'Throw flare',
 };

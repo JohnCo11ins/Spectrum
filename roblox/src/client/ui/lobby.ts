@@ -23,7 +23,7 @@ import { AWAY_AFTER, NUDGE_EVERY, titleFor, type Doing, type Tone } from 'shared
 import { cardFrame } from '../cosmetics/cards';
 import { itemIcon } from '../cosmetics/icons';
 import { tipsFor } from 'first/tips';
-import { BODY, C, DISPLAY, MOTION, TYPE, body, button, calmUi, corner, make, plate, popIn, screen, setDisabled, setSelected, slideIn, stroke, title, tween, LAYER } from './style';
+import { BODY, C, DISPLAY, MOTION, TYPE, body, button, calmUi, corner, guiOf, make, plate, popIn, screen, setDisabled, setSelected, slideIn, stroke, title, tween, LAYER } from './style';
 import { DARKEN, darken } from './fade';
 import { backdrop, bar, canvasScale, keyCap, toast, tooltip } from './kit';
 import { ABILITIES } from 'shared/abilities';
@@ -342,10 +342,12 @@ export function startLobby(): void {
     shownGuns = key;
     guns.ClearAllChildren();
     roles.Text = `${WEAPONS[a].role}  ·  ${WEAPONS[b].role}`;
-    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center }, guns);
-    // The same weapon cards as the picker and the match (UI audit B17, C8).
-    for (const w of [a, b]) {
+    make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, Padding: new UDim(0, 6), VerticalAlignment: Enum.VerticalAlignment.Center, SortOrder: Enum.SortOrder.LayoutOrder }, guns);
+    // The same weapon cards as the picker and the match (UI audit B17, C8), main weapon first like
+    // the words over them: without an order the row sorts by name (launch audit).
+    for (const [i, w] of ipairs([a, b])) {
       const card = weaponCard(w, 70, 44, guns, false, false);
+      card.LayoutOrder = i;
       card.Name = WEAPONS[w].displayName;
       // What it does, not just its name (UX audit O18).
       tooltip(card, `${WEAPONS[w].displayName}: ${WEAPONS[w].description}`);
@@ -571,7 +573,7 @@ export function startLobby(): void {
   const showPartyLine = () => {
     const others = partyNow.filter((p) => p !== player);
     partyLine.Text = others.size() === 0
-      ? 'Invite a friend: when they play a match, you get a feed sack'
+      ? 'Invite a friend and earn a feed sack'
       : others.map((p) => `${p.DisplayName}: ${stateOf(p).word.lower()}`).join('  ·  ');
   };
   const pictures = new Map<number, string>();
@@ -992,6 +994,8 @@ export function startLobby(): void {
     closed = true;
     conn.Disconnect();
     for (const l of links) l.Disconnect();
+    // An invite still up goes with the lobby, or it would sit over the whole match (launch audit).
+    guiOf(callScreen).Destroy();
     // The filled-in pick counts as a vote once you play.
     const pick = player.GetAttribute('MyVote');
     if (!voted && isPickable(pick)) remote('Vote').FireServer(pick);
@@ -1057,7 +1061,8 @@ export function startLobby(): void {
   // A friend in this server pressed PLAY: come along with them in a few seconds, or stay. The
   // match is in this same server, so joining is just leaving the lobby menu with their pick.
   // A holder inside the canvas, so clearing it keeps the canvas's own scale.
-  const call = make('Frame', { Name: 'Call', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, screen('PartyCall', LAYER.rewards));
+  const callScreen = screen('PartyCall', LAYER.rewards);
+  const call = make('Frame', { Name: 'Call', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1) }, callScreen);
   // In its own thread: finding the message must never hold up the lobby.
   task.spawn(() => links.push(remote('PartyGo').OnClientEvent.Connect((leaderId: unknown, playlist: unknown) => {
     if (closed || !typeIs(leaderId, 'number')) return;

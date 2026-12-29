@@ -7,6 +7,7 @@ import { pickerStatus } from './pickerStage';
 import { matchState } from 'shared/net';
 import { motionScale } from 'shared/settings';
 import { playerSettings } from './settings';
+import { isVanished } from './vanish';
 
 /**
  * Effects drawn on the screen itself (plan 4.07, 4.21, 4.22):
@@ -15,13 +16,17 @@ import { playerSettings } from './settings';
  *   flat red flash),
  * - a red heartbeat pulse at the edges when health is low,
  * - a slow storm-purple throb at the edges while outside the twister's circle (launch phase 7,
- *   item 131), so nobody misses that they're taking damage out there.
+ *   item 131), so nobody misses that they're taking damage out there,
+ * - a still violet at the edges while you are vanished in first person, where you can't see your own body fade.
  */
 const player = Players.LocalPlayer;
 const STREAKS = 18;
 const HURT = Color3.fromRGB(255, 120, 40);
 const PULSE = Color3.fromRGB(220, 30, 30);
 const STORM = Color3.fromRGB(190, 50, 170);
+const GONE = Color3.fromRGB(140, 90, 235);
+/** How strong the vanished edges are: well under the storm's, and they never throb. */
+const GONE_EDGE = 0.32;
 
 function edge(parent: Instance, side: 'top' | 'bottom' | 'left' | 'right'): Frame {
   const f = new Instance('Frame');
@@ -119,6 +124,7 @@ export function startScreenFx(): void {
   player.CharacterAdded.Connect((c) => watch(c));
 
   let beat = 0;
+  let gone = 0;
   RunService.RenderStepped.Connect((dt) => {
     const hidden = pickerStatus.open;
     gui.Enabled = !hidden;
@@ -160,11 +166,16 @@ export function startScreenFx(): void {
       const zz = (state.GetAttribute('zoneZ') as number | undefined) ?? 0;
       if (new Vector2(root.Position.X - zx, root.Position.Z - zz).Magnitude > zr) storm = 0.4 + (flashScale() < 1 ? 0.12 : (math.sin(os.clock() * 3) + 1) * 0.12);
     }
-    const strength = math.clamp(math.max(h, pulse, storm), 0, 0.6);
+    // In quickly, out gently; anything that hurts is shown over it.
+    const unseen = moveStatus.firstPerson && isVanished(player.Character);
+    gone = math.clamp(gone + (unseen ? dt / 0.15 : -dt / 0.4), 0, 1);
+    const calm = gone * GONE_EDGE;
+    const strength = math.clamp(math.max(h, pulse, storm, calm), 0, 0.6);
     // Blend the colours by their share instead of flipping between them.
     const own = alertInk();
     let color = own ?? (h + pulse > 0 ? PULSE.Lerp(HURT, h / (h + pulse)) : HURT);
     if (storm > math.max(h, pulse)) color = STORM;
+    if (calm > math.max(h, pulse, storm)) color = GONE;
     for (const e of edges) {
       e.Visible = strength > 0.005;
       e.BackgroundColor3 = color;

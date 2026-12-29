@@ -50,7 +50,7 @@ function respawnTip(): string {
   const extra = [
     'Low on fuel? Land for a moment and the jetpack refills.',
     'Mud is slick when sliding but slow on foot.',
-    'Teammates with a Patch Can can water you back to health.',
+    'Hurt? Stay near Celeste: she can heal whoever is in front of her.',
     'Fences and haybales break: cover is never safe for long.',
   ];
   const kind = inputKind();

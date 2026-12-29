@@ -359,7 +359,8 @@ export class ScoreBar {
     // Tied at time (item 51): the next point wins.
     if (ctx.phase === 'live' && state.GetAttribute('overtime') === true) {
       urgent = true;
-      obj = `SUDDEN DEATH! The next ${mode.objective === 'flag' ? 'capture' : mode.objective === 'hill' ? 'point' : 'knockout'} wins`;
+      // Short, so "wins" isn't cut off on a phone. The big banner has said SUDDEN DEATH!
+      obj = `TIED! Next ${mode.objective === 'flag' ? 'capture' : mode.objective === 'hill' ? 'point' : 'knockout'} wins`;
       this.time.TextColor3 = C.bad;
     }
     // The goal is in the middle of the screen with the countdown (hud.ts): not twice.

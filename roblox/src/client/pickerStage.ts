@@ -785,7 +785,7 @@ export class PickerStage {
       return { off: Vector3.zero, face: 0 };
     }
     if (kind === 'vanish') {
-      if (first) smokePool.fire(new CFrame(a.base.Position), 0.8);
+      if (first) smokePool.fire(new CFrame(a.base.Position), 0.4, undefined, 0.7);
       const back = 2.4;
       if (t >= back && act.puffs === 0) {
         act.puffs = 1;

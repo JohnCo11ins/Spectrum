@@ -293,6 +293,8 @@ export class Scoreboard {
 /** The results' side panels, and the cards of the vote, in design pixels. */
 const SIDE_W = 300;
 const VOTE_W = 138;
+/** As narrow as a vote card goes before the row moves over to the left instead. */
+const VOTE_MIN = 112;
 const VOTE_H = 96;
 /** Results come up without the podium if the shows before it have not finished by this much time left. */
 const LATEST = 12;
@@ -637,8 +639,8 @@ export class EndScreen {
     const details = this.details(top, teamGame ? myTeam : -1);
     const tab = button(this.root, { Text: 'DETAILS', Position: UDim2.fromOffset(20, 20), Size: UDim2.fromOffset(150, 40), ZIndex: 8 }, C.secondary);
     make('UITextSizeConstraint', { MaxTextSize: 18 }, tab);
-    // Narrow screens (phones): the awards would cover the podium, so they step aside.
-    const wide = () => this.canvas.Size.X.Offset >= 1180;
+    // Narrow screens (phones): the awards would cover the podium and the vote, so they step aside.
+    const wide = () => !this.voteRow()[2];
     const show = () => {
       tab.Text = details.Visible ? 'PODIUM' : 'DETAILS';
       awards.Visible = !details.Visible && wide();
@@ -682,27 +684,35 @@ export class EndScreen {
       body(this.root, { Name: 'LevelNote', Text: 'Level scores are split by knockouts, then fewest falls', AnchorPoint: new Vector2(0.5, 1), Position: this.middle(-(VOTE_H + 34)), Size: UDim2.fromOffset(460, 16), TextColor3: C.cream, ZIndex: 5 });
   }
 
-  /** The vote cards' width, and whether they start at the left: on a squarer screen the middle would run under LOBBY. */
-  private voteRow(): [number, boolean] {
+  /**
+   * The width of the vote's row and of one card, and whether they start at the left. The cards narrow
+   * to fit between the awards and your match however many modes there are (launch audit 2); on a
+   * squarer screen still, the middle would run under LOBBY, so they take the awards' place.
+   */
+  private voteRow(): [number, number, boolean] {
     const n = PICKABLE.size();
-    const w = n * VOTE_W + (n - 1) * 8;
-    return [w, this.canvas.Size.X.Offset < w + 2 * (SIDE_W + 32)];
+    const gaps = (n - 1) * 8;
+    const side = SIDE_W + 32;
+    const room = (sides: number) => math.floor((this.canvas.Size.X.Offset - sides - gaps) / n);
+    const tight = room(2 * side) < VOTE_MIN;
+    const each = math.min(VOTE_W, room(tight ? side + 12 : 2 * side));
+    return [n * each + gaps, each, tight];
   }
 
   /** Over the middle of the vote cards, `y` from the foot. */
   private middle(y: number): UDim2 {
-    const [w, tight] = this.voteRow();
+    const [w, , tight] = this.voteRow();
     return tight ? new UDim2(0, 12 + w / 2, 1, y) : new UDim2(0.5, 0, 1, y);
   }
 
   /** The vote for what's next, as pictures with their votes and the time left (AAA audit 8.19). */
   private voteCards(): void {
     this.cards.clear();
-    const [w, tight] = this.voteRow();
+    const [w, each, tight] = this.voteRow();
     const row = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(tight ? 0 : 0.5, 1), Position: new UDim2(tight ? 0 : 0.5, tight ? 12 : 0, 1, -12), Size: UDim2.fromOffset(w, VOTE_H + 20), ZIndex: 5 }, this.root);
     this.voteTimer = title(row, { Text: 'VOTE FOR THE NEXT MODE', Size: new UDim2(1, 0, 0, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.hay, ZIndex: 6 });
     PICKABLE.forEach((list, i) => {
-      const b = make('TextButton', { Name: `Vote_${list.id}`, Text: '', AutoButtonColor: false, BackgroundColor3: C.pill, BorderSizePixel: 0, Position: UDim2.fromOffset(i * (VOTE_W + 8), 20), Size: UDim2.fromOffset(VOTE_W, VOTE_H), ZIndex: 5 }, row);
+      const b = make('TextButton', { Name: `Vote_${list.id}`, Text: '', AutoButtonColor: false, BackgroundColor3: C.pill, BorderSizePixel: 0, Position: UDim2.fromOffset(i * (each + 8), 20), Size: UDim2.fromOffset(each, VOTE_H), ZIndex: 5 }, row);
       corner(b, 10);
       const rim = stroke(b, C.hay, 2, 0.5);
       rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
@@ -934,6 +944,7 @@ export class EndScreen {
       }
     }
     this.shown = on;
+    cinemaStatus.results = on && this.built;
     this.root.Visible = on;
     return on;
   }

@@ -204,7 +204,7 @@ export function startLocker(): void {
   // padding shifts children in, hence the offsets.
   const lvlText = badge(open, '1');
   cornerButtons.push(open);
-  tooltip(open, () => (view ? `Level ${view.level}: your cosmetics, season road, challenges and store` : ''));
+  tooltip(open, () => (view ? `Level ${view.level}: your cosmetics, season road and challenges` : ''));
 
   const panel = sign(canvas, { AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(1120, 640), Visible: false }, 7);
   backdrop(panel);
