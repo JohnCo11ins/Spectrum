@@ -1955,12 +1955,12 @@ export class AnimalRig {
       this.limit(['LeftArm', 'LeftForeArm', 'LeftHand'], this.held?.hinge && this.reloadT > 0 ? 17 : 13, dt);
     }
     if (this.held?.hinge && this.weapon) this.placeFlare(this.held, this.weapon);
-    if (this.animal === 'Celeste') {
+    if (this.animal === 'Celeste' || (this.viewmodel && this.fingers.size() > 0)) {
       // Closed on the grip and the stock; half open round a bolt or a flare, and at rest.
       const hold = this.held && !input.dead && !this.stowed ? this.wHold : 0;
       this.grasp.right = approach(this.grasp.right, lerp(0.15, lerp(1, 0.5, this.handOff), hold), 14, dt);
       this.grasp.left = approach(this.grasp.left, lerp(0.15, lerp(0.75, 0.5, this.leftOff), hold), 14, dt);
-    } else if (this.fingers.size() > 0 && !this.viewmodel && (s.calm || strut)) {
+    } else if (this.fingers.size() > 0 && (s.calm || strut)) {
       // The gun stays in the right hand at all times; the left lets go when the hold does.
       const hold = this.held && !input.dead;
       const ease = strut ? 14 : 1000;
@@ -2836,8 +2836,8 @@ export class AnimalRig {
       // it goes round the outside of the stock, not under it.
       const tall = this.mesh.Size.Y;
       const pinch = held.slack ? W.Rotation.mul(new Vector3(-R * 0.03, 0.05, -0.05).mul(tall)) : Vector3.zero;
-      // Up close, her palm is on the grip and under the stock, so the wrist stops short of them.
-      const near = this.viewmodel && this.animal === 'Celeste';
+      // Up close, the palm is on the grip and under the stock, so the wrist stops short of them.
+      const near = this.viewmodel && human;
       const [ahd, top, lft] = [W.Rotation.mul(new Vector3(0, 0, 1)), W.Rotation.mul(Y), W.Rotation.mul(new Vector3(R, 0, 0))];
       const under = pre === 'Left' && rifle;
       const points = under ? ahd.mul(0.55).sub(lft.mul(0.83)) : ahd;

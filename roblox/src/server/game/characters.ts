@@ -264,9 +264,9 @@ function cow(m: Model, torso: BasePart, head: BasePart, team: Color3): void {
 const BODY_FROM: Partial<Record<AnimalId, AnimalId>> = {};
 
 const MESH_IDS: Record<AnimalId, string> = {
-  Chicken: 'rbxassetid://123145905486031',
-  Pig: 'rbxassetid://90218245673215',
-  Cow: 'rbxassetid://131304702436971',
+  Chicken: 'rbxassetid://82899276445763',
+  Pig: 'rbxassetid://94957635329677',
+  Cow: 'rbxassetid://85734519152386',
   Violet: 'rbxassetid://76137633866185',
   Flint: 'rbxassetid://80069034824832',
   Celeste: 'rbxassetid://100458808586276',
@@ -391,7 +391,7 @@ function loadMesh(animal: AnimalId, id = MESH_IDS[animal]): MeshPart | undefined
 
 /**
  * Soft parts with their own bones (comb, ears, bell), added in Blender after the template was
- * made. Each is a child of Head: position in template studs, then XYZ Euler angles.
+ * made. Each is placed from Head: position in template studs, then XYZ Euler angles.
  * The client swings them on springs (shared/jiggle.ts).
  */
 const SOFT_BONES: Record<AnimalId, Record<string, number[]>> = {
@@ -414,11 +414,19 @@ function addSoftBones(animal: AnimalId, mesh: MeshPart): void {
   const head = mesh.FindFirstChild('Head', true);
   if (!head || !head.IsA('Bone')) return;
   for (const [name, [x, y, z, rx, ry, rz]] of pairs(SOFT_BONES[animal])) {
-    if (head.FindFirstChild(name)) continue;
+    if (mesh.FindFirstChild(name, true)) continue;
     const bone = new Instance('Bone');
     bone.Name = name;
-    bone.CFrame = new CFrame(x, y, z).mul(CFrame.fromEulerAnglesXYZ(rx, ry, rz));
-    bone.Parent = head;
+    let at = new CFrame(x, y, z).mul(CFrame.fromEulerAnglesXYZ(rx, ry, rz));
+    let up: Instance | undefined = head;
+    // The bell hangs on the chest strap: the same place, but it doesn't swing round with the head.
+    if (name === 'Bell')
+      while (up && up.IsA('Bone') && up.Name !== 'Spine') {
+        at = up.CFrame.mul(at);
+        up = up.Parent;
+      }
+    bone.CFrame = at;
+    bone.Parent = up ?? head;
   }
 }
 
