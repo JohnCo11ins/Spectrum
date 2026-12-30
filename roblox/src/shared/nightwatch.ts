@@ -106,7 +106,7 @@ export type RadioMoment = 'setup' | 'waveHeld' | 'fenceDown' | 'idle' | 'boar' |
 
 /** What the pilot says, in turn, for each moment. Short, so the text-to-speech is quick to fetch. */
 export const RADIO: Record<RadioMoment, readonly string[]> = {
-  setup: ['Hilltop, this is Rescue One. Off to refuel. Keep that beacon lit, we will be back.', 'Rescue One, fuelling up. Stay off the slopes after dark.'],
+  setup: ['Rescue One, off to refuel. Keep that beacon lit!', 'Rescue One, fuelling up. Stay off those slopes.'],
   waveHeld: ['Nice work, Hilltop. Catch your breath.', 'That wave is broken. Your beacon is coming back up.'],
   fenceDown: ['You have a hole in the fence, Hilltop!', 'Fence is down on one side. Plug that gap!'],
   idle: ['Rescue One, still on schedule.', 'Keep those floodlights burning, Hilltop.', 'Weather is clear. We will see your lights from the valley.'],

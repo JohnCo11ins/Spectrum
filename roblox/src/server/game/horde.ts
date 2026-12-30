@@ -642,6 +642,7 @@ export class HordeMode implements HordeTargets {
       const t0 = os.clock();
       run.players = this.playing();
       const boss = this.bossId !== 0 ? h.rotters.get(this.bossId) : undefined;
+      if (this.anyoneDown()) run.trouble();
       const orders = run.step(dt, h.size(), boss && boss.hp / boss.maxHp);
       // The last waves' crowds climb over at about 9 to a section (and on through the rescue).
       h.pileLevels = run.wave > 0 && WAVES[math.min(run.wave, WAVES.size()) - 1].overTop ? 1 : PILE_LEVELS;
@@ -672,7 +673,10 @@ export class HordeMode implements HordeTargets {
         const share = h.mending.get(id);
         f.SetAttribute('Mending', share !== undefined ? math.floor(share * 20) / 20 : undefined);
       }
-      if (h.beaconShare() < beaconWas) this.beaconHitAt = os.clock();
+      if (h.beaconShare() < beaconWas) {
+        this.beaconHitAt = os.clock();
+        run.trouble();
+      }
       for (const e of moves) {
         if (e.kind === 'bite') {
           const f = byId.get(e.target);
@@ -690,14 +694,17 @@ export class HordeMode implements HordeTargets {
         else if (e.kind === 'call') {
           this.act.FireAllClients('honk', e.by, new Vector3(e.x, e.y + 3, e.z), true);
           const w = WAVES[run.wave - 1];
-          for (let k = 0; k < callSize(run.players); k++) h.spawn(e.trail, k % 3 === 2 ? 'runner' : 'shambler', w.hp, w.speed);
+          for (let k = 0; k < callSize(run.players) && !run.held(); k++) h.spawn(e.trail, k % 3 === 2 ? 'runner' : 'shambler', w.hp, w.speed);
         } else if (e.kind === 'charge') this.act.FireAllClients('charge', e.by);
         else if (e.kind === 'beacon') {
           if (e.band === 3) this.darkAt = os.clock();
           this.hooks.say(e.band === 1 ? 'The beacon is half gone! Get the Rotters off it.' : e.band === 2 ? 'The beacon is failing! Lose it and the hill is lost.' : 'The beacon has gone dark!');
         }
         else if (e.kind === 'spit') this.spit(e.by, new Vector3(e.x, e.y, e.z), new Vector3(e.tx, e.ty + 2.5, e.tz), e.target, byId);
-        else if (e.kind === 'fenceDown') this.hooks.say(h.standing() > 0 ? `The fence is down on one side! ${h.standing()} of ${FENCE_SECTIONS} sections left.` : 'The whole fence is down!');
+        else if (e.kind === 'fenceDown') {
+          run.trouble();
+          this.hooks.say(h.standing() > 0 ? `The fence is down on one side! ${h.standing()} of ${FENCE_SECTIONS} sections left.` : 'The whole fence is down!');
+        }
       }
       this.showFence();
       // Dark: a moment for the lights to die, then the round is lost.
@@ -755,7 +762,14 @@ export class HordeMode implements HordeTargets {
     return math.max(1, n);
   }
 
-  /** The round's state for the HUD and the chopper, as attributes. */
+  /** Is anyone who's playing knocked out just now? */
+  private anyoneDown(): boolean {
+    return fighters().some((f) => {
+      if (f.GetAttribute('Spectating') === true || f.GetAttribute('InLobby') === true) return false;
+      return f.Character?.FindFirstChildOfClass('Humanoid')?.Health === 0;
+    });
+  }
+
   /** Tell everyone where the next wave comes from, for its signs (client/modes/nightwatch.ts). */
   private showSides(run: HordeRun): void {
     const plan = this.plan;
@@ -799,7 +813,7 @@ export class HordeMode implements HordeTargets {
       if (was === 'wave' && run.phase === 'break' && run.heldClean) h.mendBeacon(BEACON_MEND);
       if (run.phase === 'wave') this.hooks.say(run.wave === WAVES.size() ? `Last wave! They're coming up every trail.` : `Wave ${run.wave} of ${WAVES.size()}: Rotters on the trails!`);
       else if (run.phase === 'break' && was === 'wave')
-        this.hooks.say(run.heldClean ? `Wave ${run.wave} held. Catch your breath.` : `Wave ${run.wave} is over, but a few are still climbing.`);
+        this.hooks.say(run.coasting() ? `Wave ${run.wave} held without a scratch! The next one is coming early.` : run.heldClean ? `Wave ${run.wave} held. Catch your breath.` : `Wave ${run.wave} is over, but a few are still climbing.`);
       else if (run.phase === 'inbound') {
         this.state.SetAttribute('chopperLand', now + run.timeLeft);
         this.hooks.say(run.heldClean ? 'The Old Boar is hurt! The chopper is on its way: hold on!' : 'The chopper is on its way: hold on!');
@@ -816,8 +830,10 @@ export class HordeMode implements HordeTargets {
       this.state.SetAttribute('hordeEnds', ends);
     }
     const lives = this.hooks.lives();
-    if (this.lastLives >= 0 && lives < this.lastLives)
+    if (this.lastLives >= 0 && lives < this.lastLives) {
+      run.setBack();
       this.hooks.say(lives > 0 ? `Everyone's down! Back up in a moment: ${lives + 1} chances left.` : 'Everyone is down! Last chance: once more and the hill is lost.');
+    }
     this.lastLives = lives;
     this.state.SetAttribute('lives', lives);
     this.state.SetAttribute('hordeLeft', h.size() + (run.phase === 'wave' ? run.left : 0));

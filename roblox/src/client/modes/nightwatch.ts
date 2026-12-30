@@ -1,6 +1,6 @@
 import { CollectionService, Debris, Players, RunService, Workspace } from '@rbxts/services';
 import { FENCE_SECTIONS, FOOT_R, FENCE_R, KILL_ZONE_R, TOP_Y, fenceSection } from 'shared/mountain';
-import { beaconBand } from 'shared/horde';
+import { beaconBand, COAST_BREAK_SECONDS } from 'shared/horde';
 import { remote } from 'shared/net';
 import { FLARE_GAP, FLARES_PER_WAVE, RADIO, RADIO_IDLE, fenceAlerts, groanGap, radioLine, sideCall, type FenceAlert, type RadioMoment } from 'shared/nightwatch';
 import { onAction } from '../binds';
@@ -503,9 +503,11 @@ function radio(): (dt: number, on: boolean) => void {
     if (p !== lastPhase) {
       const was = lastPhase;
       lastPhase = p;
-      if (p === 'setup') call('setup', 1.5);
-      // Straight away, to be done before the pilot names the next side.
-      else if (p === 'break' && was === 'wave' && state.GetAttribute('hordeHeld') !== false) call('waveHeld', 0.2);
+      if (p === 'setup') call('setup', 0.3);
+      // Straight away, to be done before the pilot names the next side (no time for it before an early wave).
+      else if (p === 'break' && was === 'wave' && state.GetAttribute('hordeHeld') !== false) {
+        if (num('hordeEnds') - Workspace.GetServerTimeNow() > COAST_BREAK_SECONDS + 0.5) call('waveHeld', 0.2);
+      }
       else if (p === 'inbound') call('inbound', 0.8);
       else if (p === 'landed') call('landed', 0.5);
     }

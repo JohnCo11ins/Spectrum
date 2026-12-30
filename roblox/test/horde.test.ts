@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { heightAt, surfaceAt } from '../src/shared/mapgen';
 import { cragWeight, FENCE_R, FENCE_SECTIONS, FOOT_R, fenceSection, GATHER_R, KILL_ZONE_R, PLATEAU_R, TOP_Y, planMountain, sectionAt } from '../src/shared/mountain';
-import { BEACON_DISTRACT, BEACON_HP, FENCE_HP, beaconBand, Horde, HordeRun, MAX_ALIVE, MORE_BOSS, PILE_STEP, START_CLEAR, START_RUN, WAVES, WAVE_GRACE_SECONDS, WAVE_STRAGGLERS, WAVE_LINGERERS, LINGER_SECONDS, teamScale, waveFor, type Target, CHOPPER_FLIGHT, CHOPPER_HOLD, PAD_RESPAWN, WAVE_MAX_SECONDS } from '../src/shared/horde';
+import { BEACON_DISTRACT, BEACON_HP, FENCE_HP, beaconBand, Horde, HordeRun, MAX_ALIVE, MORE_BOSS, PILE_STEP, START_CLEAR, START_RUN, WAVES, WAVE_GRACE_SECONDS, WAVE_STRAGGLERS, WAVE_LINGERERS, LINGER_SECONDS, teamScale, waveFor, type Target, CHOPPER_FLIGHT, CHOPPER_HOLD, PAD_RESPAWN, WAVE_MAX_SECONDS, BREAK_SECONDS, COAST_BREAK_SECONDS, SETBACK_SECONDS, SETUP_SECONDS, smallTeam } from '../src/shared/horde';
+import { HUSH_AT } from '../src/shared/nightwatch';
 
 /** A repeatable 0..1 stream for the tests. */
 function stream(seed: number): () => number {
@@ -227,12 +228,72 @@ describe('the waves and the rescue', () => {
     expect(run.phase).toBe('gone');
     expect(run.wave).toBe(WAVES.length);
     for (const p of ['setup', 'wave', 'break', 'inbound', 'landed']) expect(seen.has(p)).toBe(true);
-    expect(sent).toBeGreaterThanOrEqual(WAVES.reduce((n, w) => n + w.count, 0));
+    expect(sent).toBeGreaterThanOrEqual(WAVES.reduce((n, w) => n + waveFor(w, 1).count, 0));
+  });
+
+  /** Runs to the end of wave 1 with every Rotter downed at once. */
+  const heldOne = (trouble = false) => {
+    const run = new HordeRun(4, stream(3));
+    while (run.phase !== 'break') {
+      run.step(0.1, 0);
+      if (trouble && run.phase === 'wave') run.trouble();
+    }
+    return run;
+  };
+
+  it('sends the next wave early to a team that is coasting, signs and all', () => {
+    const easy = heldOne();
+    expect(easy.timeLeft).toBe(COAST_BREAK_SECONDS);
+    expect(COAST_BREAK_SECONDS).toBeGreaterThanOrEqual(HUSH_AT);
+    const hard = heldOne(true);
+    expect(hard.timeLeft).toBe(BREAK_SECONDS);
+    // ...and its Rotters come closer together while the hill is nearly empty, until something goes wrong.
+    const secondsToSend = (run: HordeRun, alive: number, trouble = false) => {
+      while (run.phase === 'break') run.step(0.1, 0);
+      if (trouble) run.trouble();
+      let t = 0;
+      for (; run.left > 0; t += 0.1) run.step(0.1, alive);
+      return t;
+    };
+    const usual = secondsToSend(hard, 0);
+    expect(secondsToSend(easy, 0)).toBeLessThan(usual * 0.75);
+    expect(secondsToSend(heldOne(), 30)).toBeCloseTo(usual, 0);
+    expect(secondsToSend(heldOne(), 0, true)).toBeCloseTo(usual, 0);
+  });
+
+  it('holds new Rotters back for a while after a lost chance', () => {
+    const run = heldOne();
+    while (run.phase === 'break') run.step(0.1, 0);
+    const clock = run.timeLeft;
+    run.setBack();
+    let sent = 0;
+    for (let t = 0; t < SETBACK_SECONDS - 0.05; t += 0.1) sent += run.step(0.1, 10).length;
+    expect(sent).toBe(0);
+    expect(run.timeLeft).toBeCloseTo(clock, 1);
+    for (let t = 0; t < 5; t += 0.1) sent += run.step(0.1, 10).length;
+    expect(sent).toBeGreaterThan(1);
+    // In a break, it starts over.
+    const rest = heldOne();
+    for (let t = 0; t < 4; t += 0.1) rest.step(0.1, 0);
+    rest.setBack();
+    expect(rest.timeLeft).toBe(SETBACK_SECONDS);
+  });
+
+  it('never keeps the chopper waiting for a lost chance', () => {
+    const run = new HordeRun(4, stream(5));
+    run.skipTo(WAVES.length);
+    while (run.phase !== 'inbound') run.step(0.1, 10, run.phase === 'wave' ? 0.4 : undefined);
+    const left = run.timeLeft;
+    run.setBack();
+    let sent = 0;
+    for (let k = 0; k < 70; k++) sent += run.step(0.1, 10).length;
+    expect(sent).toBe(0);
+    expect(run.timeLeft).toBeCloseTo(left - 7, 1);
   });
 
   it('moves on from a wave nobody clears', () => {
     const run = new HordeRun(4, stream(4));
-    for (let t = 0; t < 11; t += 1) run.step(1, 0);
+    for (let t = 0; t < SETUP_SECONDS + 1; t += 1) run.step(1, 0);
     expect(run.phase).toBe('wave');
     // Past the time limit it still waits for Rotters on their way up (playtest: "held" with 16 climbing)...
     for (let t = 0; t < 125; t += 1) run.step(1, 10);
@@ -350,7 +411,10 @@ describe('the waves and the rescue', () => {
     expect(teamScale(1)).toBe(1);
     expect(teamScale(6)).toBeCloseTo(2.75);
     for (const w of WAVES) {
-      expect(waveFor(w, 1)).toBe(w);
+      // One player: the wave as written, but the last two are smaller; three or more get no easing.
+      if (w.late) expect(waveFor(w, 1).count).toBeLessThan(w.count * 0.7);
+      else expect(waveFor(w, 1)).toBe(w);
+      expect(waveFor(w, 3).count).toBe(Math.floor(w.count * teamScale(3) + 0.5));
       const six = waveFor(w, 6);
       expect(six.count).toBe(Math.round(w.count * 2.75));
       expect(six.count * six.every).toBeCloseTo(w.count * w.every, 0);
