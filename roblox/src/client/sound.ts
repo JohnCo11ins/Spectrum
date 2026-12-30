@@ -336,6 +336,8 @@ export const CUES = C({
   rotterDie: { ids: [9125475729, 9125475724, 9125476000], vol: 0.55, pitch: [0.8, 1.1], range: 200, voices: 4, gap: 0.09, slice: [0, 0, 1.3], tail: 0.3 },
   rotterBite: { ids: [9125467298, 9125466464, 9125466770, 9125467220, 9125466705, 9125467228], vol: 0.7, pitch: [0.9, 1.1], bus: 'ui', voices: 3, gap: 0.12, with: ['hurt'] },
   fenceClaw: { ids: [9125434858, 9125434836, 9125434606, 9125434829], vol: 0.55, pitch: [0.9, 1.1], range: 260, voices: 4, gap: 0.12 },
+  // Wire being pulled tight again: the same rattle, light and quick.
+  fenceMend: { ids: [9125434858, 9125434836, 9125434606, 9125434829], vol: 0.4, pitch: [1.45, 1.6], bus: 'ui', gap: 0.3 },
   fenceTear: { ids: [9113755181, 9113755449], vol: 0.9, pitch: [0.85, 0.95], range: 360, voices: 2, gap: 0.2 },
   fenceFall: { ids: [9116546593, 9116546594, 9116546968], vol: 1, pitch: [0.92, 1], range: 500, voices: 2, gap: 0.3 },
   waveSiren: { ids: [9113073742], vol: 0.35, pitch: [1, 1], bus: 'sfx', slice: [1, 1, 7], tail: 3 },

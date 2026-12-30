@@ -65,6 +65,8 @@ function tower(b: Builder): void {
   const lamp = b.part(new Vector3(1.6, 1.2, 1.4), new CFrame(0, H + 4.4, -4.2).mul(CFrame.Angles(math.rad(-22), 0, 0)), Color3.fromRGB(255, 246, 220), Enum.Material.Neon);
   lamp.CanCollide = false;
   lamp.CanQuery = false;
+  // Goes out with the floodlights in a power cut (client/modes/laststand.ts).
+  lamp.Name = 'TowerLamp';
   const beam = new Instance('SpotLight');
   beam.Face = Enum.NormalId.Front;
   beam.Angle = 40;
@@ -81,6 +83,7 @@ function tower(b: Builder): void {
   truss.Transparency = 1;
   lamp.Transparency = 1;
   const glass = b.part(new Vector3(0.12, 1.96, 1.96), new CFrame(0, H + 4.4, -4.2).mul(CFrame.Angles(math.rad(-22), 0, 0)).mul(new CFrame(0, 0, -0.55)).mul(CFrame.Angles(0, math.pi / 2, 0)), Color3.fromRGB(255, 246, 220), Enum.Material.Neon, 'Cylinder');
+  glass.Name = 'TowerLamp';
   glass.CanCollide = false;
   glass.CanQuery = false;
 }

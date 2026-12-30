@@ -1,4 +1,5 @@
 import { SIDE_AT, sideList, signAt, type Sign } from 'shared/nightwatch';
+import { NIGHT_KINDS, type NightKind } from 'shared/hordeEvents';
 import { Workspace } from '@rbxts/services';
 import { modeId, num, state } from './kit';
 
@@ -75,6 +76,36 @@ export function sideShown(): boolean {
 export function sideWords(): string {
   const list = sides();
   return list.size() >= 4 ? 'FROM EVERY SIDE' : `FROM THE ${sideList(list).upper()}`;
+}
+
+// ---------------------------------------------------------------- events (pacing plan phase 4)
+
+export interface Night {
+  kind: NightKind;
+  /** Still only a warning. */
+  warning: boolean;
+  /** The side of the hill it's on ('' for the whole hilltop). */
+  side: string;
+  /** Where, unless finding it is the job. */
+  at?: Vector3;
+}
+
+/** The event under way, if any. */
+export function nightNow(): Night | undefined {
+  if (phase() === undefined) return undefined;
+  const name = state.GetAttribute('night');
+  const kind = NIGHT_KINDS.find((k) => k === name);
+  if (kind === undefined) return undefined;
+  const at = state.GetAttribute('nightAt');
+  return { kind, warning: state.GetAttribute('nightOn') !== true, side: tostring(state.GetAttribute('nightSide') ?? ''), at: typeIs(at, 'Vector3') ? at : undefined };
+}
+
+/** Where the Honker in the trees last screamed, and when (client/modes/specials.ts). */
+export const honkerHeard: { at?: Vector3; time: number } = { time: -99 };
+/** Seconds its place shows after each scream, for playing with the sound off. */
+const HEARD_SHOWN = 1.8;
+export function honkerShown(): Vector3 | undefined {
+  return nightNow()?.kind === 'honker' && os.clock() - honkerHeard.time < HEARD_SHOWN ? honkerHeard.at : undefined;
 }
 
 export { SIDE_AT };

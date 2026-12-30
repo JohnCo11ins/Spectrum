@@ -124,6 +124,7 @@ export class Rounds {
     },
     lives: () => this.match?.lives ?? 0,
     say: (text) => this.broadcast(text),
+    drop: (land, up, tier, taken) => this.loot.dropAt(land, up, tier, taken),
     tally: (by, weaponId, dealt, ko) => tallyRotter(this.combat.balance.tally, weaponId, isAI(by), dealt, ko),
   });
   private stateClock = 0;
@@ -1182,6 +1183,7 @@ export class Rounds {
     if (this.match.phase !== 'live') return;
     this.sky.step(dt, this.zone !== undefined && this.zone.stage >= this.zoneStages.size() - 2);
     this.horde.step(dt, this.match.phase === 'live');
+    if (this.horde.active()) this.loot.settle(dt);
     if (this.zone) {
       const stageWas = this.zone.stage;
       this.zone = stepZone(this.zone, this.zoneStages, dt, this.plan.half);

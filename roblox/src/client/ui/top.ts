@@ -1,5 +1,5 @@
 import { inYard, yardStatus } from '../yardStatus';
-import { eyeSpots, sideShown, sides } from '../modes/mood';
+import { eyeSpots, honkerShown, nightNow, sideShown, sides } from '../modes/mood';
 import { onPad } from '../modes/rotters';
 import { Players, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
@@ -11,6 +11,7 @@ import { isVanished } from '../vanish';
 import { everyone, playerById } from 'shared/roster';
 import { LAST_NOUN } from 'shared/results';
 import { goalNow } from 'shared/goal';
+import { nightGoal } from 'shared/hordeEvents';
 import { beaconBand } from 'shared/horde';
 import { TOP_Y as PAD_Y } from 'shared/mountain';
 import { distanceText, markFade } from 'shared/hud';
@@ -197,6 +198,7 @@ export class ScoreBar {
     const carrier = playerById(state.GetAttribute(`egg${them}Carrier`));
     const p = ctx.root?.Position;
     const out = p ? new Vector2(p.X - num('zoneX'), p.Z - num('zoneZ')).Magnitude > num('zoneR', 1e6) : false;
+    const night = mode.objective === 'extract' ? nightNow() : undefined;
     const [text, urgent] = goalNow({
       objective: mode.objective, teams: mode.teams, overtime: state.GetAttribute('overtime') === true, myTeam: ctx.myTeam, mine, limit: mode.scoreLimit,
       holder: num('hillHolder', -1), moveIn: num('hillMoveIn', 99),
@@ -207,6 +209,10 @@ export class ScoreBar {
       onPad: mode.objective === 'extract' && onPad(),
       beacon: state.GetAttribute('beaconHp') as number | undefined,
       beaconHit: state.GetAttribute('beaconHit') === true,
+      // (While the lights are only failing, the warning says enough.)
+      night: night && !(night.kind === 'power' && night.warning) ? nightGoal(night.kind, night.side) : undefined,
+      mending: player.GetAttribute('Mending') as number | undefined,
+      damaged: mode.objective === 'extract' && tostring(state.GetAttribute('fenceLooks') ?? '').find('[12]')[0] !== undefined,
     });
     if (text !== this.goalText) {
       this.goalText = text;
@@ -430,7 +436,7 @@ interface Mark {
 export interface Target {
   key: string;
   at: Vector3;
-  glyph: 'haystack' | 'egg' | 'twister' | 'here';
+  glyph: 'haystack' | 'egg' | 'twister' | 'here' | 'crate';
   color: Color3;
   /** Markers only (the compass shows teammates too). */
   marker: boolean;
@@ -466,6 +472,12 @@ export function targets(ctx: HudContext): Target[] {
     const from = sides();
     if (from.size() < 4 && sideShown())
       eyeSpots().forEach((s, i) => out.push({ key: `side${i}`, at: s[0].add(new Vector3(0, 18, 0)), glyph: 'here', color: C.warn, marker: true, label: (from[i] ?? '').upper() }));
+    // An event's place: the section the Brutes are after, or the supplies.
+    const night = nightNow();
+    if (night?.at && night.kind === 'weak') out.push({ key: 'weak', at: night.at.add(new Vector3(0, 12, 0)), glyph: 'here', color: C.bad, marker: true, label: 'BRUTES' });
+    if (night?.at && night.kind === 'drop') out.push({ key: 'drop', at: night.at.add(new Vector3(0, 9, 0)), glyph: 'crate', color: C.hay, marker: true, label: 'SUPPLIES' });
+    const heard = honkerShown();
+    if (heard) out.push({ key: 'honker', at: heard.add(new Vector3(0, 14, 0)), glyph: 'here', color: C.bad, marker: true, label: 'HONKER' });
     // The pad once the chopper is down, for whoever isn't on it; the beacon while Rotters are at it.
     const at = state.GetAttribute('beaconAt');
     if (state.GetAttribute('hordePhase') === 'landed') {

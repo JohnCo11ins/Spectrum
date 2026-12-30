@@ -5,6 +5,7 @@ import { play, type CueName } from '../sound';
 import { C, DISPLAY, corner, guiOf, isPhone, make, plate, screen, stroke } from '../ui/style';
 import { TEX } from '../weaponfx';
 import { modeId, state } from './kit';
+import { honkerHeard } from './mood';
 import { eachSpecial, rotterAt } from './rotters';
 
 /**
@@ -181,8 +182,14 @@ function newBossBar(): BossBar {
 export function startSpecials(): void {
   remote('HordeAct').OnClientEvent.Connect((what: unknown, id: unknown, a: unknown, b: unknown, c: unknown) => {
     if (what === 'bite') play('rotterBite');
-    else if (what === 'honk' && typeIs(a, 'Vector3')) honk(a);
-    else if (what === 'spit' && typeIs(a, 'Vector3') && typeIs(b, 'Vector3') && typeIs(c, 'number')) spit(a, b, c);
+    else if (what === 'honk' && typeIs(a, 'Vector3')) {
+      honk(a);
+      // The one up in the trees (an event): its place shows for a moment.
+      if (b === true) {
+        honkerHeard.at = a;
+        honkerHeard.time = os.clock();
+      }
+    } else if (what === 'spit' && typeIs(a, 'Vector3') && typeIs(b, 'Vector3') && typeIs(c, 'number')) spit(a, b, c);
     else if (what === 'pop' && typeIs(a, 'Vector3')) pop(a);
     else if (what === 'charge' && typeIs(id, 'number')) {
       const at = rotterAt(id);

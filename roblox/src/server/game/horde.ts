@@ -14,6 +14,9 @@ import { placeArt } from '../world/dress';
 import { buildCamp, buildStumps } from './hilltop';
 import { throwFlare } from './flares';
 import { allow } from './limits';
+import { DROP_BEACON, DROP_FROM, NIGHT_CALM, NIGHT_KINDS, NightRun, WEAK_SPEED, callSize, dropSpot, honkerSpot, nightEase, planNight, sectionSpot, weakBrutes, weakHealth, weakSection, type NightKind } from 'shared/hordeEvents';
+import { KIT_BOOST_ATTR, boostShare } from 'shared/kits';
+import type { Tier } from 'shared/loot';
 import { FLARE_GAP, FlareBag, sideOf, signSpots, trailMouth } from 'shared/nightwatch';
 
 /**
@@ -53,6 +56,8 @@ export interface HordeHooks {
   lives: () => number;
   /** Say something to everyone (the feed and the announcer line). */
   say: (text: string) => void;
+  /** Float a crate of `tier` down to `land` from `up` studs above. `taken` hears who fetched it; call what comes back to take it away. */
+  drop: (land: Vector3, up: number, tier: Tier, taken: (by: Fighter) => void) => () => void;
   /** For the balance log: `by`'s weapon did `dealt` to a Rotter, and downed it if `ko`. */
   tally: (by: Fighter, weaponId: string, dealt: number, ko: boolean) => void;
 }
@@ -128,6 +133,16 @@ export class HordeMode implements HordeTargets {
   /** The specials' moves for every client to show (plan phase 5): honk, spit, pop, charge. */
   private readonly act = remote('HordeAct');
 
+  /** The round's events (pacing plan phase 4), and what the one under way is about. */
+  private night?: NightRun;
+  private nightRand = new Random();
+  /** The next event's place, picked as its wave starts so the pilot's line can be fetched in time. */
+  private spot?: { side: string; at?: Vector3; section?: number; trail?: number };
+  /** The Brutes, or the Honker, it sent. */
+  private nightIds: number[] = [];
+  private takeCrate?: () => void;
+  private livesAtWave = 0;
+
   /** Flares left this wave (plan 4.06), and the folder they burn in. */
   private readonly flares = new FlareBag();
 
@@ -194,6 +209,10 @@ export class HordeMode implements HordeTargets {
       this.horde.beacon = { x: gen.x, z: gen.z, hp: BEACON_HP, safe: false };
       this.state.SetAttribute('beaconAt', new Vector3(gen.x, TOP_Y, gen.z));
     }
+    // Its own dice, so events don't change which way the waves come.
+    this.nightRand = new Random(plan.seed + 7);
+    const only = RunService.IsStudio() ? Workspace.GetAttribute('HordeEvent') : undefined;
+    this.night = this.testing > 0 ? undefined : new NightRun(planNight(() => this.nightRand.NextNumber(), NIGHT_KINDS.find((k) => k === only)));
     this.state.SetAttribute('hordeWaves', WAVES.size());
     this.state.SetAttribute('hordeWave', 0);
     this.publish(true);
@@ -206,6 +225,12 @@ export class HordeMode implements HordeTargets {
     this.folder?.Destroy();
     this.folder = undefined;
     this.sections = [];
+    this.night = undefined;
+    this.spot = undefined;
+    this.nightIds = [];
+    this.takeCrate?.();
+    this.takeCrate = undefined;
+    for (const f of fighters()) f.SetAttribute('Mending', undefined);
     this.lastPhase = '';
     this.leftAt = -1;
     this.aboard = false;
@@ -219,7 +244,7 @@ export class HordeMode implements HordeTargets {
     for (const p of Players.GetPlayers()) p.SetAttribute('Flares', undefined);
     this.bossId = 0;
     for (const f of fighters()) f.SetAttribute('Gassed', undefined);
-    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeHeld', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks', 'bossHp', 'bossName', 'beaconHp', 'beaconAt', 'beaconHit', 'hordeFrom', 'hordeEyes'])
+    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeHeld', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks', 'bossHp', 'bossName', 'beaconHp', 'beaconAt', 'beaconHit', 'hordeFrom', 'hordeEyes', 'night', 'nightOn', 'nightSide', 'nightAt', 'nightSoon'])
       this.state.SetAttribute(k, undefined);
     // Empty snapshot: clients drop every Rotter they are drawing.
     this.snap.FireAllClients(buffer.create(2));
@@ -413,6 +438,7 @@ export class HordeMode implements HordeTargets {
     // A warm wash over the pad.
     const over = part(folder, new Vector3(1, 1, 1), new CFrame(0, TOP_Y + 26, 0), Color3.fromRGB(0, 0, 0), Enum.Material.SmoothPlastic, false);
     over.Transparency = 1;
+    over.Name = 'FloodWash';
     over.CanQuery = false;
     const wash = new Instance('PointLight');
     wash.Range = 60;
@@ -484,6 +510,108 @@ export class HordeMode implements HordeTargets {
     }
   }
 
+  // ---------------------------------------------------------------- events (pacing plan phase 4)
+
+  /** Where `kind` would happen in the wave now starting. */
+  private pickSpot(kind: NightKind): HordeMode['spot'] {
+    const h = this.horde;
+    const run = this.run;
+    const plan = this.plan;
+    if (!h || !run || !plan) return undefined;
+    const rand = () => this.nightRand.NextNumber();
+    if (kind === 'weak') {
+      const trail = run.open[math.floor(rand() * run.open.size())];
+      const section = weakSection(plan, trail, h.fence);
+      if (section < 0) return undefined;
+      const s = sectionSpot(section);
+      return { side: sideOf(s.x, s.z), at: new Vector3(s.x, TOP_Y + 6, s.z), section, trail };
+    }
+    if (kind === 'drop') {
+      const s = dropSpot(plan, run.open, rand);
+      return { side: sideOf(s.x, s.z), at: new Vector3(s.x, s.y, s.z) };
+    }
+    if (kind === 'honker') {
+      const s = honkerSpot(plan, run.open, rand);
+      return s && { side: sideOf(s.x, s.z), at: new Vector3(s.x, s.y, s.z), trail: s.trail };
+    }
+    return { side: '' };
+  }
+
+  private stepNight(dt: number, h: Horde, run: HordeRun, anyoneUp: boolean): void {
+    const night = this.night;
+    if (!night) return;
+    const busy = !anyoneUp || h.beaconShare() < NIGHT_CALM || this.hooks.lives() < this.livesAtWave || this.darkAt >= 0;
+    let move = night.step(dt, run.phase, run.wave, busy);
+    const kind = night.now;
+    if (move === undefined && kind !== undefined && !night.warning) {
+      // Done early?
+      const left = this.nightIds.filter((id) => h.rotters.has(id)).size();
+      if (kind === 'weak' && left === 0) {
+        move = night.finish();
+        this.hooks.say('The Brutes are down! The fence held.');
+      } else if (kind === 'weak' && h.fence[this.spot?.section ?? 0] <= 0) move = night.finish();
+      else if (kind === 'honker' && left === 0) {
+        move = night.finish();
+        this.hooks.say('The Honker is down! No more are coming from there.');
+      }
+    }
+    if (move === 'warn' && kind !== undefined) this.startNight(kind, h, run);
+    else if (move === 'start') {
+      this.state.SetAttribute('nightOn', true);
+      if (kind === 'honker' && this.spot?.at && this.spot.trail !== undefined) {
+        const r = h.spawnPerched(this.spot.trail, this.spot.at.X, this.spot.at.Y, this.spot.at.Z);
+        if (r) this.nightIds = [r.id];
+      }
+    } else if (move === 'end') this.endNight(h);
+  }
+
+  private startNight(kind: NightKind, h: Horde, run: HordeRun): void {
+    // The place was picked as the wave began: the section may have fallen since.
+    if (!this.spot || (this.spot.section !== undefined && h.fence[this.spot.section] <= 0)) this.spot = this.pickSpot(kind);
+    const spot = this.spot;
+    if (!spot) {
+      this.night?.finish();
+      return;
+    }
+    this.nightIds = [];
+    run.ease(nightEase(kind, run.players));
+    this.state.SetAttribute('nightSide', spot.side);
+    // (Not where the Honker is: finding it is the job.)
+    this.state.SetAttribute('nightAt', kind === 'honker' ? undefined : spot.at);
+    this.state.SetAttribute('nightOn', false);
+    this.state.SetAttribute('night', kind);
+    if (kind === 'power') this.refillFlares();
+    else if (kind === 'weak' && spot.trail !== undefined) {
+      // They set off now, to be at the fence halfway through.
+      for (let k = 0; k < weakBrutes(run.players); k++) {
+        const r = h.spawn(spot.trail, 'brute', weakHealth(run.players), WEAK_SPEED, TEST_MAX);
+        if (!r) continue;
+        r.goal = spot.section ?? -1;
+        this.nightIds.push(r.id);
+      }
+    } else if (kind === 'drop' && spot.at)
+      this.takeCrate = this.hooks.drop(spot.at, DROP_FROM, 2, (by) => {
+        this.takeCrate = undefined;
+        h.mendBeacon(DROP_BEACON);
+        this.refillFlares();
+        this.hooks.say(`${by.DisplayName} got the supplies! Flares for everyone, and the beacon is stronger.`);
+        if (this.night?.now === 'drop') {
+          this.night.finish();
+          this.endNight(h);
+        }
+      });
+  }
+
+  private endNight(h: Horde): void {
+    // A Honker nobody found goes quiet and slips away.
+    if (this.state.GetAttribute('night') === 'honker') for (const id of this.nightIds) h.rotters.delete(id);
+    this.nightIds = [];
+    this.takeCrate?.();
+    this.takeCrate = undefined;
+    this.spot = undefined;
+    for (const k of ['night', 'nightOn', 'nightSide', 'nightAt', 'nightSoon']) this.state.SetAttribute(k, undefined);
+  }
+
   // ---------------------------------------------------------------- every frame
 
   step(dt: number, live: boolean): void {
@@ -516,7 +644,12 @@ export class HordeMode implements HordeTargets {
       h.team = this.playing();
       if (h.beacon) h.beacon.safe = run.phase === 'landed' || run.phase === 'gone';
       const beaconWas = h.beaconShare();
+      this.stepNight(dt, h, run, targets.size() > 0);
       const moves = h.step(dt, targets);
+      for (const [id, f] of byId) {
+        const share = h.mending.get(id);
+        f.SetAttribute('Mending', share !== undefined ? math.floor(share * 20) / 20 : undefined);
+      }
       if (h.beaconShare() < beaconWas) this.beaconHitAt = os.clock();
       for (const e of moves) {
         if (e.kind === 'bite') {
@@ -532,7 +665,11 @@ export class HordeMode implements HordeTargets {
           if (hum.Health <= 0) f.SetAttribute('FellHow', 'rotters');
         } else if (e.kind === 'pop') this.gas(new Vector3(e.x, e.y, e.z), byId, e.by);
         else if (e.kind === 'honk') this.act.FireAllClients('honk', e.by, new Vector3(e.x, e.y + 3, e.z));
-        else if (e.kind === 'charge') this.act.FireAllClients('charge', e.by);
+        else if (e.kind === 'call') {
+          this.act.FireAllClients('honk', e.by, new Vector3(e.x, e.y + 3, e.z), true);
+          const w = WAVES[run.wave - 1];
+          for (let k = 0; k < callSize(run.players); k++) h.spawn(e.trail, k % 3 === 2 ? 'runner' : 'shambler', w.hp, w.speed);
+        } else if (e.kind === 'charge') this.act.FireAllClients('charge', e.by);
         else if (e.kind === 'beacon') {
           if (e.band === 3) this.darkAt = os.clock();
           this.hooks.say(e.band === 1 ? 'The beacon is half gone! Get the Rotters off it.' : e.band === 2 ? 'The beacon is failing! Lose it and the hill is lost.' : 'The beacon has gone dark!');
@@ -628,6 +765,14 @@ export class HordeMode implements HordeTargets {
       this.state.SetAttribute('hordeEnds', now + math.max(0, run.timeLeft));
       if (run.phase === 'setup' || run.phase === 'break') this.showSides(run);
       if (run.phase === 'wave' || run.phase === 'setup') this.refillFlares();
+      const due = run.phase === 'wave' ? this.night?.planned(run.wave) : undefined;
+      if (due !== undefined) {
+        this.livesAtWave = this.hooks.lives();
+        // A crate still out there from the last one is finished with first.
+        if (this.night?.finish()) this.endNight(h);
+        this.spot = this.pickSpot(due);
+        this.state.SetAttribute('nightSoon', `${due}:${this.spot?.side ?? ''}`);
+      }
       // Holding a wave gives some of the beacon back.
       if (was === 'wave' && run.heldClean) h.mendBeacon(BEACON_MEND);
       if (run.phase === 'wave') this.hooks.say(run.wave === WAVES.size() ? `Last wave! They're coming up every trail.` : `Wave ${run.wave} of ${WAVES.size()}: Rotters on the trails!`);
@@ -676,7 +821,7 @@ export class HordeMode implements HordeTargets {
     const b = buffer.create(2 + n * BYTES);
     buffer.writeu16(b, 0, n);
     let o = 2;
-    const STATES = { climb: 0, fence: 1, inside: 2, chase: 3, return: 4, fly: 5 };
+    const STATES = { climb: 0, fence: 1, inside: 2, chase: 3, return: 4, fly: 5, perch: 6 };
     for (const [, r] of h.rotters) {
       buffer.writeu16(b, o, r.id);
       buffer.writei16(b, o + 2, math.clamp(math.floor(r.x * 4 + 0.5), -32768, 32767));
@@ -685,7 +830,7 @@ export class HordeMode implements HordeTargets {
       const turn = math.pi * 2;
       buffer.writeu8(b, o + 8, math.floor((((r.yaw % turn) + turn) % turn) / turn * 256) % 256);
       // +16: on the pile at the fence, or leaping it (the client plays the clamber); +32 flinching from a hit.
-      buffer.writeu8(b, o + 9, (r.attacking ? 1 : 0) + STATES[r.state] * 2 + (r.lift > 0 ? 16 : 0) + (r.flinch > 0 || r.stagger > 0 ? 32 : 0));
+      buffer.writeu8(b, o + 9, (r.attacking ? 1 : 0) + STATES[r.state] * 2 + (r.lift > 0 && r.state !== 'perch' ? 16 : 0) + (r.flinch > 0 || r.stagger > 0 ? 32 : 0));
       buffer.writeu8(b, o + 10, math.clamp(math.floor((r.hp / r.maxHp) * 255), 0, 255));
       buffer.writeu8(b, o + 11, math.max(0, ROTTER_KINDS.indexOf(r.kind)));
       o += BYTES;
@@ -737,10 +882,12 @@ export class HordeMode implements HordeTargets {
     const h = this.horde;
     const r = h?.rotters.get(id);
     if (!h || !r || amount <= 0) return false;
-    const dealt = math.min(amount, r.hp);
+    // The supplies' upgrade counts against Rotters too.
+    const full = amount * boostShare(by.GetAttribute(KIT_BOOST_ATTR));
+    const dealt = math.min(full, r.hp);
     const pos = new Vector3(r.x, r.y + 2.5, r.z);
     const kind = r.kind;
-    const ko = h.damage(id, amount);
+    const ko = h.damage(id, full);
     mark(ko, dealt);
     this.hooks.tally(by, def.id, dealt, ko);
     if (ko) this.kills++;

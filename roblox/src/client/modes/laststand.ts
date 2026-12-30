@@ -3,7 +3,8 @@ import { beaconBand } from 'shared/horde';
 import { play } from '../sound';
 import { C, calmUi, guiOf, isPhone, screen, title, tween } from '../ui/style';
 import { modeId, num, state } from './kit';
-import { sideShown, sideWords, signNow } from './mood';
+import { nightWords } from 'shared/hordeEvents';
+import { nightNow, sideShown, sideWords, signNow } from './mood';
 import { onPad } from './rotters';
 
 /**
@@ -13,6 +14,8 @@ import { onPad } from './rotters';
  *   and die with it, and the lamp on its mast changes with them;
  * - everyone down: "2 CHANCES LEFT", then "LAST CHANCE" in large red letters;
  * - the chopper leaving: a large countdown for anyone not on the pad (the arrow is in ui/top.ts).
+ *
+ * An event's warning (phase 4) shows here in words too, and a power cut puts the lights out.
  *
  * The rules and the numbers are the server's (server/game/horde.ts).
  */
@@ -92,6 +95,14 @@ function words(): (on: boolean) => void {
       count.Position = higher;
       count.Text = sideWords();
       count.TextColor3 = C.warn;
+    } else if (!big.Visible) {
+      const night = nightNow();
+      if (night?.warning) {
+        count.Visible = true;
+        count.Position = higher;
+        count.Text = nightWords(night.kind, night.side);
+        count.TextColor3 = night.kind === 'drop' ? C.hay : C.warn;
+      }
     }
   };
 }
@@ -107,6 +118,18 @@ interface Glow {
   lamp: BasePart;
   color: Color3;
   lights: [Light, number, Color3][];
+  /** One of the floodlights, which the beacon's health shows in. The rest only go out in a power cut. */
+  flood: boolean;
+}
+
+const OUT = ['FloodLamp', 'TowerLamp', 'FloodWash'];
+
+/** How much power reaches the lights: failing in slow dips as a power cut is coming (never a strobe), then none. */
+function powerNow(): number {
+  const night = nightNow();
+  if (night?.kind !== 'power') return 1;
+  if (!night.warning) return 0;
+  return calmUi() ? 0.45 : 0.3 + 0.5 * math.abs(math.sin(os.clock() * 4));
 }
 
 function lights(): (dt: number, on: boolean) => void {
@@ -114,6 +137,7 @@ function lights(): (dt: number, on: boolean) => void {
   let mast: BasePart | undefined;
   let hill: Instance | undefined;
   let shown = 0;
+  let fed = 1;
   let lookIn = 0;
   let alarmIn = 0;
   let hitIn = 0;
@@ -132,19 +156,23 @@ function lights(): (dt: number, on: boolean) => void {
     for (const d of top.GetDescendants()) {
       if (!d.IsA('BasePart')) continue;
       if (d.Name === 'BeaconLamp') mast = d;
-      if (d.Name !== 'FloodLamp' || had.has(d)) continue;
-      glows.push({ lamp: d, color: d.Color, lights: d.GetChildren().filter((c): c is Light => c.IsA('Light')).map((l) => [l, l.Brightness, l.Color]) });
+      if (!OUT.includes(d.Name) || had.has(d)) continue;
+      glows.push({ lamp: d, color: d.Color, lights: d.GetChildren().filter((c): c is Light => c.IsA('Light')).map((l) => [l, l.Brightness, l.Color]), flood: d.Name === 'FloodLamp' });
     }
   };
-  const show = (band: number) => {
+  const show = (beacon: number, power: number) => {
     for (const g of glows) {
-      g.lamp.Color = band === 3 ? LAMP[3] : band === 2 ? RED : g.color.Lerp(new Color3(), 1 - BRIGHT[band]);
+      const band = g.flood || beacon === 3 ? beacon : 0;
+      const lit = band === 3 ? LAMP[3] : band === 2 ? RED : g.color.Lerp(new Color3(), 1 - BRIGHT[band]);
+      g.lamp.Color = LAMP[3].Lerp(lit, power);
       for (const [l, bright, color] of g.lights) {
-        l.Brightness = bright * BRIGHT[band];
+        l.Brightness = bright * BRIGHT[band] * power;
         l.Color = band === 2 ? RED : color;
       }
     }
     if (!mast) return;
+    // The beacon itself runs on, or there'd be nothing to guard.
+    const band = beacon;
     mast.Color = LAMP[band];
     const shine = mast.FindFirstChildOfClass('PointLight');
     if (shine) {
@@ -155,6 +183,7 @@ function lights(): (dt: number, on: boolean) => void {
   return (dt, on) => {
     if (!on || state.GetAttribute('beaconHp') === undefined) {
       shown = 0;
+      fed = 1;
       lookIn = 0;
       return;
     }
@@ -163,11 +192,18 @@ function lights(): (dt: number, on: boolean) => void {
     const spot = typeIs(at, 'Vector3') ? at.add(new Vector3(0, 4, 0)) : undefined;
     if (band > shown) play('floodPop', { at: spot });
     lookIn -= dt;
-    if (band !== shown || lookIn <= 0) {
+    const power = powerNow();
+    if (power <= 0 && fed > 0) play('floodPop', { at: spot });
+    if (power >= 1 && fed < 1) play('floodFlicker', { at: spot });
+    const looked = band !== shown || lookIn <= 0;
+    if (looked) {
       lookIn = 2;
       shown = band;
       find();
-      show(band);
+    }
+    if (looked || math.abs(power - fed) > 0.02) {
+      fed = power;
+      show(band, power);
     }
     alarmIn -= dt;
     // Not once the chopper is down: the beacon has done its job.

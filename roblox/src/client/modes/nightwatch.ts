@@ -13,8 +13,9 @@ import { drawIcon } from '../ui/draw';
 import { C, BODY, corner, isPhone, make, stroke } from '../ui/style';
 import { burstFromTrees } from '../worldfx';
 import { modeId, num, state } from './kit';
-import { eyeSpots, moodNow, sideShown, sides, signNow, waveStatus } from './mood';
-import { AT_FENCE, CLIMBING, eachRotter, rotterAt } from './rotters';
+import { NIGHT_KINDS, nightCall } from 'shared/hordeEvents';
+import { eyeSpots, moodNow, nightNow, sideShown, sides, signNow, waveStatus } from './mood';
+import { AT_FENCE, CLIMBING, PERCHED, eachRotter, rotterAt } from './rotters';
 import { EYES_AT } from './rotterlooks';
 
 /**
@@ -32,6 +33,8 @@ import { EYES_AT } from './rotterlooks';
  * - 4.09 the floodlights by a fence section stutter and spark as it falls;
  * - before each wave (pacing plan phase 3), one sign at a time: the woods fall silent, birds burst
  *   out on the side the wave comes from, then eyes light up there and the pilot names it.
+ *
+ * - events (phase 4): the pilot's call and a sound as each is coming; and mending the fence.
  *
  * The mist and moonlight (4.01) are in client/sky.ts.
  */
@@ -114,7 +117,7 @@ function eyes(): (dt: number, cam: Vector3, on: boolean) => void {
       const fresh: number[] = [];
       const keep = new Set<number>();
       eachRotter((id, pos, yaw, doing) => {
-        if (doing !== CLIMBING && doing !== 4) return;
+        if (doing !== CLIMBING && doing !== 4 && doing !== PERCHED) return;
         if (flat(pos) < FENCE_R + 14) return;
         const to = cam.sub(pos);
         const d = to.Magnitude;
@@ -444,6 +447,9 @@ function radio(): (dt: number, on: boolean) => void {
   /** The side last fetched, and the one last called. */
   let fetched = '';
   let named = '';
+  /** The event last fetched, and whether the one under way has been called. */
+  let soon = '';
+  let called = false;
   const call = (moment: RadioMoment, after = 0) => {
     const n = used.get(moment) ?? 0;
     used.set(moment, n + 1);
@@ -476,6 +482,8 @@ function radio(): (dt: number, on: boolean) => void {
       band = 0;
       fetched = '';
       named = '';
+      soon = '';
+      called = false;
       return;
     }
     if (!warmed) {
@@ -517,9 +525,29 @@ function radio(): (dt: number, on: boolean) => void {
         tell(line);
       }
     }
+    // An event: its line fetched as the wave starts, said as the warning comes, with a sound of its own.
+    const due = tostring(state.GetAttribute('nightSoon') ?? '');
+    if (due !== soon) {
+      soon = due;
+      const [name, side] = due.split(':');
+      const kind = NIGHT_KINDS.find((k) => k === name);
+      if (kind !== undefined) {
+        const line = nightCall(kind, side ?? '');
+        task.spawn(() => warm(() => (wanting('pilot', line) ? ['pilot', line] : undefined)));
+      }
+    }
+    const night = nightNow();
+    if (night && !called) {
+      const at = night.at;
+      if (night.kind === 'power') play('floodFlicker', { at: new Vector3(0, TOP_Y + 18, 0) });
+      else if (night.kind === 'weak') play('bruteCry', { at });
+      else if (night.kind === 'honker') play('rotterGroanFar', { at: new Vector3(0, TOP_Y, 0) });
+      tell(nightCall(night.kind, night.side), 0.4);
+    }
+    called = night !== undefined;
     const up = num('fenceUp', -1);
     // Not over the pilot naming a side.
-    if (lastUp >= 0 && up < lastUp && os.clock() - downAt > 25 && !sideShown()) {
+    if (lastUp >= 0 && up < lastUp && os.clock() - downAt > 25 && !sideShown() && !night?.warning) {
       downAt = os.clock();
       call('fenceDown', 1.5);
     }
@@ -783,6 +811,28 @@ function angleBetween(a: number, b: number): number {
   return math.min(d, turn - d);
 }
 
+// ---------------------------------------------------------------- mending the fence (pacing plan phase 4)
+
+/** Wire rattling tight while you mend a section, and a chime once it's whole. The words are the goal line's. */
+function mending(): (dt: number, on: boolean) => void {
+  let rattle = 0;
+  let share = 0;
+  return (dt, on) => {
+    const now = on ? player.GetAttribute('Mending') : undefined;
+    if (!typeIs(now, 'number')) {
+      if (on && share >= 0.9) play('heal');
+      share = 0;
+      rattle = 0;
+      return;
+    }
+    share = now;
+    rattle -= dt;
+    if (rattle > 0) return;
+    rattle = 0.75;
+    play('fenceMend');
+  };
+}
+
 // ---------------------------------------------------------------- start
 
 export function startNightWatch(): void {
@@ -795,6 +845,7 @@ export function startNightWatch(): void {
   const stepLights = floodlights();
   const stepSigns = signs();
   const stepWaiting = waitingEyes();
+  const stepMending = mending();
   RunService.RenderStepped.Connect((dt) => {
     const on = live();
     const cam = Workspace.CurrentCamera?.CFrame.Position ?? Vector3.zero;
@@ -811,5 +862,6 @@ export function startNightWatch(): void {
     stepForest(dt, cam, on);
     stepRadio(dt, on);
     stepLights(on);
+    stepMending(dt, on);
   });
 }

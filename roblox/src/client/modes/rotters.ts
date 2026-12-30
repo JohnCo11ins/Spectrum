@@ -632,7 +632,8 @@ export function rotterSpots(): Vector3[] {
   return out;
 }
 
-/** What a Rotter is doing, as the server last said: see Drawn.doing. */
+/** What a Rotter is doing, as the server last said: see Drawn.doing. Up in a tree, calling: */
+export const PERCHED = 6;
 export const CLIMBING = 0;
 export const AT_FENCE = 1;
 

@@ -14,6 +14,7 @@ import {
   rollDrop,
   rollLoot,
   type LootRoll,
+  type Tier,
 } from 'shared/loot';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
 import { remote } from 'shared/net';
@@ -39,6 +40,8 @@ interface Item {
   /** Supply drops: where it lands, and whether it has. */
   land?: Vector3;
   landed: boolean;
+  /** Told who took it (Last Chopper Out's supplies). */
+  onTaken?: (by: Fighter) => void;
 }
 
 function piece(model: Model, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, shape?: Enum.PartType): Part {
@@ -159,13 +162,30 @@ export class Loot {
   /** Fill the farm's loot spots (battle royale only). */
   setup(plan: FarmPlan, rng: Rng): void {
     this.clear();
-    this.folder = new Instance('Folder');
-    this.folder.Name = 'Loot';
-    this.folder.Parent = Workspace;
+    this.makeFolder();
     for (const spot of plan.loot) {
       const at = onTop(new Vector3(spot.x, heightAt(plan, spot.x, spot.z), spot.z));
       this.place(rollLoot(rng), at);
     }
+  }
+
+  private makeFolder(): void {
+    this.folder = new Instance('Folder');
+    this.folder.Name = 'Loot';
+    this.folder.Parent = Workspace;
+  }
+
+  /** One crate of `tier` floating down to `land` from `up` studs over it (Last Chopper Out). Returns how to take it away. */
+  dropAt(land: Vector3, up: number, tier: Tier, onTaken: (by: Fighter) => void): () => void {
+    if (!this.folder) this.makeFolder();
+    const item = this.place({ kind: 'drop', tier }, land.add(new Vector3(0, up, 0)), land);
+    item.onTaken = onTaken;
+    return () => {
+      const i = this.items.indexOf(item);
+      if (i < 0) return;
+      this.items.remove(i);
+      item.model.Destroy();
+    };
   }
 
   private place(roll: LootRoll, at: Vector3, land?: Vector3): Item {
@@ -215,6 +235,11 @@ export class Loot {
       this.place(rollDrop(rng), land.add(new Vector3(0, 220, 0)), land);
       this.onDrop(land);
     }
+    this.settle(dt);
+  }
+
+  /** Bring drops down, and hand things to whoever walks over them. */
+  settle(dt: number): void {
     for (const item of this.items) {
       if (item.landed || !item.land) continue;
       const pivot = item.model.GetPivot();
@@ -267,6 +292,7 @@ export class Loot {
             : `${TIER_NAMES[r.tier]} upgrade! Your weapons hit ${pct}% harder, and full ammo`,
         );
     }
+    item.onTaken?.(p);
     // Leave the spot with a puff (the client sees the model go and bursts it).
     item.model.SetAttribute('Taken', true);
     item.model.Destroy();

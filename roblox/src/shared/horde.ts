@@ -170,7 +170,17 @@ const RUSH_SECONDS = 6;
 /** Climbing Rotters this close to a fresh gap join the rush. */
 const RUSH_REACH = 80;
 
-export type RotterState = 'climb' | 'fence' | 'inside' | 'chase' | 'return' | 'fly';
+/**
+ * Standing beside a damaged section mends it (pacing plan phase 4): about this long from nearly
+ * gone to whole, once nothing has clawed at it for MEND_QUIET. One that has fallen stays down.
+ */
+export const MEND_SECONDS = 6;
+export const MEND_QUIET = 1.5;
+/** How near the fence line you stand to mend it. */
+export const MEND_REACH = 8;
+
+/** 'perch': up in a tree, calling (a Honker event). */
+export type RotterState = 'climb' | 'fence' | 'inside' | 'chase' | 'return' | 'fly' | 'perch';
 
 export interface Rotter {
   id: number;
@@ -190,6 +200,8 @@ export interface Rotter {
   state: RotterState;
   /** The fence section it is heading for or hitting (-1 for none). */
   section: number;
+  /** The section it was sent for (-1: whichever its trail leads to). */
+  goal: number;
   /** Where along its section it stands, radians from the section's middle. */
   spot: number;
   /** Seconds until it can bite again. */
@@ -233,6 +245,8 @@ export type HordeEvent =
   | { kind: 'spit'; by: number; target: number; x: number; y: number; z: number; tx: number; ty: number; tz: number }
   /** The boar lowered its head and charged. */
   | { kind: 'charge'; by: number }
+  /** A perched Honker screamed: more Rotters are to come up its trail. */
+  | { kind: 'call'; by: number; trail: number; x: number; y: number; z: number }
   /** The beacon got worse: 1 half gone, 2 nearly gone, 3 dark (beaconBand). */
   | { kind: 'beacon'; band: number };
 
@@ -273,6 +287,12 @@ export class Horde {
   private players: Target[] = [];
   /** Rotters that took themselves out this step (a Bloater bursting). */
   private readonly gone = new Set<number>();
+  /** Seconds since each section was last clawed at. */
+  private readonly rested: number[] = [];
+  /** Who is mending the fence now, and how whole their section is (0 to 1). */
+  readonly mending = new Map<number, number>();
+  /** Seconds between a perched Honker's screams. */
+  callEvery = 6;
   /** Studs from each trail's start to each of its points. */
   private readonly lengths: number[][] = [];
 
@@ -281,7 +301,10 @@ export class Horde {
     private readonly height: (x: number, z: number) => number,
     private readonly rand: () => number,
   ) {
-    for (let i = 0; i < FENCE_SECTIONS; i++) this.fence.push(FENCE_HP);
+    for (let i = 0; i < FENCE_SECTIONS; i++) {
+      this.fence.push(FENCE_HP);
+      this.rested.push(99);
+    }
     for (const t of trails) {
       const run = [0];
       for (let i = 1; i < t.size(); i++) run.push(run[i - 1] + flatDistance(t[i - 1].x, t[i - 1].z, t[i].x, t[i].z));
@@ -352,6 +375,7 @@ export class Horde {
       speed: def.speed * speedScale * (0.85 + this.rand() * 0.3),
       state: 'climb',
       section: -1,
+      goal: -1,
       spot: 0,
       cool: 0,
       target: 0,
@@ -373,6 +397,20 @@ export class Horde {
     // Ids wrap well before the 16 bits the snapshots carry.
     if (this.nextId > 60000) this.nextId = 1;
     this.rotters.set(r.id, r);
+    return r;
+  }
+
+  /** A Honker up in a tree at (x, y, z), calling Rotters up `trail` until it's shot (or taken away). */
+  spawnPerched(trail: number, x: number, y: number, z: number): Rotter | undefined {
+    const r = this.spawn(trail, 'honker', 1, 1, math.huge);
+    if (!r) return undefined;
+    r.state = 'perch';
+    r.x = x;
+    r.z = z;
+    r.lift = y - this.height(x, z);
+    r.y = y;
+    r.yaw = math.atan2(-z, -x);
+    r.act = 0.6;
     return r;
   }
 
@@ -410,6 +448,7 @@ export class Horde {
     this.players = targets;
     const wasBand = beaconBand(this.beaconShare());
     const wasUp = this.fence.map((h) => h > 0);
+    for (let i = 0; i < FENCE_SECTIONS; i++) this.rested[i] += dt;
     for (const [, r] of this.rotters) this.move(r, dt, targets, events);
     if (this.beacon) this.beacon.hp = math.max(0, this.beacon.hp - math.min(this.beaconHurt, beaconMaxDps(this.team) * dt));
     this.beaconHurt = 0;
@@ -424,8 +463,23 @@ export class Horde {
         events.push({ kind: 'fenceDown', section: i });
         this.breach(i);
       }
+    this.mend(dt, targets);
     for (const [, r] of this.rotters) if (r.state !== 'fly') r.y = this.height(r.x, r.z) + r.lift;
     return events;
+  }
+
+  /** Everyone standing by a damaged section nothing is at mends it (two at one are no quicker). */
+  private mend(dt: number, targets: Target[]): void {
+    this.mending.clear();
+    const done = new Set<number>();
+    for (const t of targets) {
+      if (math.abs(math.sqrt(t.x * t.x + t.z * t.z) - FENCE_R) > MEND_REACH || t.y - this.height(t.x, t.z) > 5) continue;
+      const i = sectionAt(math.atan2(t.z, t.x));
+      if (this.fence[i] <= 0 || this.fence[i] >= FENCE_HP || this.rested[i] < MEND_QUIET) continue;
+      if (!done.has(i)) this.fence[i] = math.min(FENCE_HP, this.fence[i] + (FENCE_HP / MEND_SECONDS) * dt);
+      done.add(i);
+      this.mending.set(t.id, this.fence[i] / FENCE_HP);
+    }
   }
 
   /** How much of the beacon is left, 0 to 1 (1 with no beacon). */
@@ -464,7 +518,7 @@ export class Horde {
     for (const [, r] of this.rotters) {
       // Climbers go over by themselves, crows fly.
       const def = ROTTERS[r.kind];
-      if (def.leap || def.fly) continue;
+      if (def.leap || def.fly || r.state === 'perch') continue;
       // At the section: clawing at it, up on the pile, or in the crush just behind.
       const near = math.sqrt(r.x * r.x + r.z * r.z) - FENCE_R < AT_FENCE + 8;
       const on = r.state === 'fence' && this.fence[r.section] > 0 && (r.attacking || r.lift > 0 || near);
@@ -602,6 +656,15 @@ export class Horde {
       return;
     }
     if (r.state === 'fly') return this.fly(r, dt, targets, events);
+    if (r.state === 'perch') {
+      const [t] = this.nearest(r, targets);
+      if (t) r.yaw = math.atan2(t.z - r.z, t.x - r.x);
+      if (r.act <= 0) {
+        r.act = this.callEvery;
+        events.push({ kind: 'call', by: r.id, trail: r.trail, x: r.x, y: r.y, z: r.z });
+      }
+      return;
+    }
     const pace = r.speed;
     if (r.rush > 0) {
       r.rush -= dt;
@@ -612,7 +675,8 @@ export class Horde {
       r.speed = pace * CHARGE_SPEED;
     }
     this.moveAt(r, dt, targets, events);
-    r.speed = pace;
+    // One sent in a hurry (goal) takes its own pace once it's at the fence.
+    r.speed = r.goal >= 0 && r.state !== 'climb' ? math.min(pace, ROTTERS[r.kind].speed) : pace;
     this.trick(r, targets, events);
   }
 
@@ -632,7 +696,7 @@ export class Horde {
       for (const [, o] of this.rotters) {
         if (o === r || o.state === 'fly' || flatDistance(o.x, o.z, r.x, r.z) > HONK_REACH) continue;
         o.rush = RUSH_SECONDS;
-        if (outside && (o.state === 'climb' || o.state === 'return')) {
+        if (outside && o.goal < 0 && (o.state === 'climb' || o.state === 'return')) {
           o.state = 'chase';
           o.target = t.id;
         }
@@ -748,6 +812,7 @@ export class Horde {
             break;
           }
         }
+        if (r.goal >= 0 && this.fence[r.goal] > 0) pick = r.goal;
         this.toFence(r, pick);
       }
     } else if (r.state === 'fence') {
@@ -778,6 +843,7 @@ export class Horde {
           r.attacking = true;
           r.yaw = a + math.pi;
           this.fence[r.section] = math.max(0, this.fence[r.section] - def.fenceDps * dt);
+          this.rested[r.section] = 0;
         }
       } else {
         // Through the gap.
@@ -1021,6 +1087,19 @@ export class HordeRun {
     private readonly rand: () => number,
   ) {
     this.pickTrails(1);
+  }
+
+  /** Send `n` fewer Shamblers in what's left of this wave (an event is taking their place). */
+  ease(n: number): void {
+    for (let k = 0; k < n; k++) {
+      let at = -1;
+      this.order.forEach((kind, i) => {
+        if (kind === 'shambler') at = i;
+      });
+      if (at < 0) return;
+      this.order.remove(at);
+      this.left--;
+    }
   }
 
   /** The test switch: keep `n` Rotters of `kind` on the hill at all times, from every trail, and no waves. */
