@@ -15,7 +15,7 @@ import { HILL_CONTESTED, HILL_RADIUS, hillRate, startHill, stepHill, type HillSt
 import { HOME_BARN, type Biome, heightAt, homeBarnFloor, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
 import { planMountain } from 'shared/mountain';
 import { HordeMode } from './horde';
-import { COUNTDOWN_SECONDS, EXTRACT_LIVES, Match, NO_TEAM, SHIELD_ATTR, SPAWN_SHIELD_SECONDS, type MatchEvent } from 'shared/match';
+import { COUNTDOWN_SECONDS, Match, NO_TEAM, SHIELD_ATTR, SPAWN_SHIELD_SECONDS, type MatchEvent } from 'shared/match';
 import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS } from 'shared/net';
 import { TEAM_NAMES } from 'shared/sides';
@@ -102,6 +102,8 @@ export class Rounds {
   private readonly combat: Combat;
   /** Zombie survival: the chopper left with nobody on the pad. */
   private leftBehind = false;
+  /** Zombie survival: lost because the radio beacon went dark. */
+  private beaconDark = false;
   /** Last Chopper Out (zombie survival): the Rotters, fence and rescue on Chopper Hill. */
   private readonly horde = new HordeMode(this.state, {
     killed: (by) => {
@@ -113,6 +115,12 @@ export class Rounds {
     rescued: (saved) => {
       this.leftBehind = !saved;
       this.handleMatchEvents(this.match.endRescue(saved));
+    },
+    beaconLost: () => {
+      // Already over (everyone went down in the last moments): that was the reason, not this.
+      if (this.match?.phase !== 'live') return;
+      this.beaconDark = true;
+      this.handleMatchEvents(this.match.endRescue(false));
     },
     lives: () => this.match?.lives ?? 0,
     say: (text) => this.broadcast(text),
@@ -981,6 +989,7 @@ export class Rounds {
   private clearObjectives(): void {
     this.horde.clear();
     this.leftBehind = false;
+    this.beaconDark = false;
     this.loot.clear();
     clearBases();
     this.planeLine = undefined;
@@ -1478,10 +1487,11 @@ export class Rounds {
             waves: r.wave,
             rescued: this.match.rescued ? 1 : 0,
             leftBehind: this.leftBehind ? 1 : 0,
-            overrun: !this.match.rescued && !this.leftBehind ? 1 : 0,
+            overrun: !this.match.rescued && !this.leftBehind && !this.beaconDark ? 1 : 0,
             rotterKills: r.kills,
             fenceLost: r.fenceLost,
-            livesUsed: EXTRACT_LIVES - this.match.lives,
+            livesUsed: this.match.startLives - this.match.lives,
+            beaconDark: this.beaconDark ? 1 : 0,
           };
         }
         this.combat.balance.finish(this.mode.id);
@@ -1523,7 +1533,9 @@ export class Rounds {
               : 'Rescued! The chopper made it off the hill.'
             : this.leftBehind
               ? 'Left behind! Nobody made it to the pad.'
-              : 'Overrun! The Rotters took the hill.';
+              : this.beaconDark
+                ? 'The beacon went dark! The chopper never found the hill.'
+                : 'Overrun! Everyone was down at once.';
         }
         if (this.match.mercy) {
           text = `${TEAM_NAMES[e.winnerTeam] ?? 'A team'} wins early: too far ahead to catch!`;

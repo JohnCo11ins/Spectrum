@@ -1,6 +1,6 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import {
-  Horde, HordeRun, ROTTERS, ROTTER_KINDS, WAVES, FENCE_HP, MAX_ALIVE, PILE_LEVELS, GAS_DAMAGE, GAS_RADIUS, GAS_SECONDS, SPIT_DAMAGE, SPIT_HIT, SPIT_SPEED,
+  Horde, HordeRun, ROTTERS, ROTTER_KINDS, WAVES, FENCE_HP, MAX_ALIVE, PILE_LEVELS, BEACON_HP, BEACON_MEND, GAS_DAMAGE, GAS_RADIUS, GAS_SECONDS, SPIT_DAMAGE, SPIT_HIT, SPIT_SPEED,
   type Target,
 } from 'shared/horde';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
@@ -28,7 +28,8 @@ import { FLARE_GAP, FlareBag } from 'shared/nightwatch';
  * hordeWaves, hordeLeft (Rotters on the hill plus still to come this wave), hordeEnds (server time
  * the phase ends), hordeHeld (the last wave was beaten, though a few may still be about),
  * fenceUp (sections standing), chopperLand (server time it touches down),
- * chopperLift (server time it lifts off).
+ * chopperLift (server time it lifts off), beaconHp (the radio beacon's share left, 0 to 1), beaconAt
+ * (where it stands), beaconHit (Rotters are at it now).
  *
  * Studio: the Workspace attribute HordeKind (a kind's name, such as "brute") makes the test switch's
  * Rotters all that kind. The Workspace attribute HordeTest = N keeps N Rotters on the hill with no waves (the
@@ -45,6 +46,8 @@ export interface HordeHooks {
   killed: (by: Fighter) => void;
   /** The chopper lifted off: `saved` if anyone was on the pad and went with it. */
   rescued: (saved: boolean) => void;
+  /** The beacon has gone dark: the hill is lost. */
+  beaconLost: () => void;
   /** Times the team can still all go down together and carry on. */
   lives: () => number;
   /** Say something to everyone (the feed and the announcer line). */
@@ -114,6 +117,9 @@ export class HordeMode implements HordeTargets {
   /** When the chopper lifted off (os.clock), and whether anyone was aboard. */
   private leftAt = -1;
   private aboard = false;
+  /** When the beacon went dark, and when it was last hit (os.clock). */
+  private darkAt = -1;
+  private beaconHitAt = -99;
   private lastEnds = 0;
   private lastLives = -1;
   private readonly snap = remote('Horde');
@@ -181,6 +187,12 @@ export class HordeMode implements HordeTargets {
       this.run.test(this.testing, ROTTER_KINDS.find((k) => k === kind) ?? 'shambler');
       print(`[horde] test switch: keeping ${this.testing} Rotters on the hill, no waves`);
     }
+    // The camp's generator powers the beacon (not in the frame-rate test, which has no end).
+    const gen = m.camp.find((c) => c.kind === 'generator');
+    if (gen && this.testing <= 0) {
+      this.horde.beacon = { x: gen.x, z: gen.z, hp: BEACON_HP, safe: false };
+      this.state.SetAttribute('beaconAt', new Vector3(gen.x, TOP_Y, gen.z));
+    }
     this.state.SetAttribute('hordeWaves', WAVES.size());
     this.state.SetAttribute('hordeWave', 0);
     this.publish(true);
@@ -196,6 +208,8 @@ export class HordeMode implements HordeTargets {
     this.lastPhase = '';
     this.leftAt = -1;
     this.aboard = false;
+    this.darkAt = -1;
+    this.beaconHitAt = -99;
     this.lastLives = -1;
     this.fenceDirty = true;
     this.kills = 0;
@@ -204,7 +218,7 @@ export class HordeMode implements HordeTargets {
     for (const p of Players.GetPlayers()) p.SetAttribute('Flares', undefined);
     this.bossId = 0;
     for (const f of fighters()) f.SetAttribute('Gassed', undefined);
-    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeHeld', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks', 'bossHp', 'bossName'])
+    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeHeld', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks', 'bossHp', 'bossName', 'beaconHp', 'beaconAt', 'beaconHit'])
       this.state.SetAttribute(k, undefined);
     // Empty snapshot: clients drop every Rotter they are drawing.
     this.snap.FireAllClients(buffer.create(2));
@@ -497,7 +511,13 @@ export class HordeMode implements HordeTargets {
         targets.push({ id: f.UserId, x: root.Position.X, y: root.Position.Y - 2.5, z: root.Position.Z });
         byId.set(f.UserId, f);
       }
-      for (const e of h.step(dt, targets)) {
+      // The chopper has found the hill once it's down: the beacon has done its job.
+      h.team = this.playing();
+      if (h.beacon) h.beacon.safe = run.phase === 'landed' || run.phase === 'gone';
+      const beaconWas = h.beaconShare();
+      const moves = h.step(dt, targets);
+      if (h.beaconShare() < beaconWas) this.beaconHitAt = os.clock();
+      for (const e of moves) {
         if (e.kind === 'bite') {
           const f = byId.get(e.target);
           const hum = f?.Character?.FindFirstChildOfClass('Humanoid');
@@ -512,11 +532,21 @@ export class HordeMode implements HordeTargets {
         } else if (e.kind === 'pop') this.gas(new Vector3(e.x, e.y, e.z), byId, e.by);
         else if (e.kind === 'honk') this.act.FireAllClients('honk', e.by, new Vector3(e.x, e.y + 3, e.z));
         else if (e.kind === 'charge') this.act.FireAllClients('charge', e.by);
+        else if (e.kind === 'beacon') {
+          if (e.band === 3) this.darkAt = os.clock();
+          this.hooks.say(e.band === 1 ? 'The beacon is half gone! Get the Rotters off it.' : e.band === 2 ? 'The beacon is failing! Lose it and the hill is lost.' : 'The beacon has gone dark!');
+        }
         else if (e.kind === 'spit') this.spit(e.by, new Vector3(e.x, e.y, e.z), new Vector3(e.tx, e.ty + 2.5, e.tz), e.target, byId);
         else if (e.kind === 'fenceDown') this.hooks.say(h.standing() > 0 ? `The fence is down on one side! ${h.standing()} of ${FENCE_SECTIONS} sections left.` : 'The whole fence is down!');
       }
       this.showFence();
-      if (run.phase === 'gone') {
+      // Dark: a moment for the lights to die, then the round is lost.
+      if (this.darkAt >= 0) {
+        if (os.clock() - this.darkAt > 3) {
+          this.hooks.beaconLost();
+          return;
+        }
+      } else if (run.phase === 'gone') {
         // Lift-off: whoever is on the pad goes with it. The round ends a few seconds later, so
         // everyone sees it fly away (playtest: it ended the moment it left).
         if (this.leftAt < 0) {
@@ -579,6 +609,8 @@ export class HordeMode implements HordeTargets {
       this.state.SetAttribute('hordeHeld', run.heldClean);
       this.state.SetAttribute('hordeEnds', now + math.max(0, run.timeLeft));
       if (run.phase === 'wave' || run.phase === 'setup') this.refillFlares();
+      // Holding a wave gives some of the beacon back.
+      if (was === 'wave' && run.heldClean) h.mendBeacon(BEACON_MEND);
       if (run.phase === 'wave') this.hooks.say(run.wave === WAVES.size() ? `Last wave! They're coming up every trail.` : `Wave ${run.wave} of ${WAVES.size()}: Rotters on the trails!`);
       else if (run.phase === 'break' && was === 'wave')
         this.hooks.say(run.heldClean ? `Wave ${run.wave} held. Catch your breath.` : `Wave ${run.wave} is over, but a few are still climbing.`);
@@ -598,11 +630,13 @@ export class HordeMode implements HordeTargets {
     }
     const lives = this.hooks.lives();
     if (this.lastLives >= 0 && lives < this.lastLives)
-      this.hooks.say(lives > 0 ? `Everyone's down! Back up in a moment: ${lives} ${lives === 1 ? 'life' : 'lives'} left.` : 'Everyone is down! Last life: one more and the hill is lost.');
+      this.hooks.say(lives > 0 ? `Everyone's down! Back up in a moment: ${lives + 1} chances left.` : 'Everyone is down! Last chance: once more and the hill is lost.');
     this.lastLives = lives;
     this.state.SetAttribute('lives', lives);
     this.state.SetAttribute('hordeLeft', h.size() + (run.phase === 'wave' ? run.left : 0));
     this.state.SetAttribute('fenceUp', h.standing());
+    this.state.SetAttribute('beaconHp', h.beacon ? math.ceil(h.beaconShare() * 200) / 200 : undefined);
+    this.state.SetAttribute('beaconHit', h.beacon !== undefined && os.clock() - this.beaconHitAt < 1);
     // The boss's health bar (5.09): its share left while it's on the hill.
     const boss = this.bossId !== 0 ? h.rotters.get(this.bossId) : undefined;
     if (!boss) this.bossId = 0;

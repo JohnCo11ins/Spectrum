@@ -30,6 +30,8 @@ export interface HordeTally {
   rotterKills: number;
   fenceLost: number;
   livesUsed: number;
+  /** Lost because the beacon went dark. */
+  beaconDark: number;
 }
 
 export interface BalanceTally {
@@ -127,8 +129,8 @@ export function mergeTally(a: BalanceTally, b: BalanceTally): BalanceTally {
     }
     const h = src.horde;
     if (h) {
-      const o = (out.horde ??= { rounds: 0, waves: 0, rescued: 0, leftBehind: 0, overrun: 0, rotterKills: 0, fenceLost: 0, livesUsed: 0 });
-      for (const k of ['rounds', 'waves', 'rescued', 'leftBehind', 'overrun', 'rotterKills', 'fenceLost', 'livesUsed'] as const) o[k] += h[k] ?? 0;
+      const o = (out.horde ??= { rounds: 0, waves: 0, rescued: 0, leftBehind: 0, overrun: 0, rotterKills: 0, fenceLost: 0, livesUsed: 0, beaconDark: 0 });
+      for (const k of ['rounds', 'waves', 'rescued', 'leftBehind', 'overrun', 'rotterKills', 'fenceLost', 'livesUsed', 'beaconDark'] as const) o[k] = (o[k] ?? 0) + (h[k] ?? 0);
     }
   }
   return out;

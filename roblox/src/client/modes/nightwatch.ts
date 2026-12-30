@@ -1,5 +1,6 @@
 import { CollectionService, Debris, Players, RunService, Workspace } from '@rbxts/services';
 import { FENCE_SECTIONS, FOOT_R, FENCE_R, KILL_ZONE_R, TOP_Y, fenceSection } from 'shared/mountain';
+import { beaconBand } from 'shared/horde';
 import { remote } from 'shared/net';
 import { FLARE_GAP, FLARES_PER_WAVE, RADIO, RADIO_IDLE, fenceAlerts, groanGap, radioLine, type FenceAlert, type RadioMoment } from 'shared/nightwatch';
 import { onAction } from '../binds';
@@ -268,8 +269,11 @@ function fenceArrows(): (dt: number, on: boolean) => void {
       sortIn = 0.25;
       const at: [number, number][] = [];
       eachRotter((_, pos, __, doing, attacking) => {
-        if (doing === AT_FENCE || attacking) at.push([pos.X, pos.Z]);
+        // Not those clawing at the beacon or a player well inside.
+        if (doing === AT_FENCE || (attacking && flat(pos) > FENCE_R - 14)) at.push([pos.X, pos.Z]);
       });
+      // With the chopper down only the pad matters (and its marker needs the room).
+      if (state.GetAttribute('hordePhase') === 'landed') at.clear();
       alerts = fenceAlerts(at, tostring(state.GetAttribute('fenceLooks') ?? ''));
     }
     const cam = Workspace.CurrentCamera;
@@ -421,6 +425,7 @@ function radio(): (dt: number, on: boolean) => void {
   let lastUp = -1;
   let downAt = -99;
   let close = false;
+  let band = 0;
   let warmed = false;
   const call = (moment: RadioMoment, after = 0) => {
     const n = used.get(moment) ?? 0;
@@ -449,6 +454,7 @@ function radio(): (dt: number, on: boolean) => void {
       lastPhase = '';
       lastUp = -1;
       close = false;
+      band = 0;
       return;
     }
     if (!warmed) {
@@ -482,6 +488,9 @@ function radio(): (dt: number, on: boolean) => void {
       call('fenceDown', 1.5);
     }
     lastUp = up;
+    const now = beaconBand(num('beaconHp', 1));
+    if (now > band) call(now === 3 ? 'beaconDark' : now === 2 ? 'beaconLow' : 'beaconHalf', now === 3 ? 0.4 : 1);
+    band = now;
     if (p === 'wave' && quiet > RADIO_IDLE) call('idle');
   };
 }

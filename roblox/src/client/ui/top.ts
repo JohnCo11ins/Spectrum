@@ -10,6 +10,8 @@ import { isVanished } from '../vanish';
 import { everyone, playerById } from 'shared/roster';
 import { LAST_NOUN } from 'shared/results';
 import { goalNow } from 'shared/goal';
+import { beaconBand } from 'shared/horde';
+import { TOP_Y as PAD_Y } from 'shared/mountain';
 import { distanceText, markFade } from 'shared/hud';
 import { livePings } from '../pings';
 import { RollNumber } from './roll';
@@ -88,6 +90,9 @@ export class ScoreBar {
   private readonly eggs: Frame;
   private readonly eggIcons: Frame[] = [];
   private readonly eggText: TextLabel[] = [];
+  /** Zombie survival: the radio beacon's health, in place of the clock (pacing plan phase 2). */
+  private readonly beacon: Frame;
+  private readonly beaconFill: Frame;
   private readonly left: Frame;
   private readonly leftText: TextLabel;
   private readonly place: TextLabel;
@@ -122,6 +127,11 @@ export class ScoreBar {
       make('UIListLayout', { FillDirection: Enum.FillDirection.Horizontal, HorizontalAlignment: i === 0 ? Enum.HorizontalAlignment.Right : Enum.HorizontalAlignment.Left, VerticalAlignment: Enum.VerticalAlignment.Center, Padding: new UDim(0, 4) }, row);
       this.pipRows.push(row);
     }
+    this.beacon = make('Frame', { BackgroundColor3: C.dark, BackgroundTransparency: 0.2, BorderSizePixel: 0, Position: UDim2.fromOffset(18, 56), Size: new UDim2(1, -36, 0, 16), Visible: false }, this.board);
+    corner(this.beacon, 8);
+    stroke(this.beacon, C.dark, 1.5, 0.3);
+    this.beaconFill = make('Frame', { BackgroundColor3: C.good, BorderSizePixel: 0, Size: UDim2.fromScale(1, 1), ZIndex: 2 }, this.beacon);
+    corner(this.beaconFill, 8);
     this.left = make('Frame', { BackgroundTransparency: 1, Size: new UDim2(1, 0, 0, 30), Position: UDim2.fromOffset(0, 52), Visible: false }, this.board);
     const crack = glyphIcon('crackedEgg', 28, this.left, C.dark);
     crack.AnchorPoint = new Vector2(1, 0);
@@ -194,6 +204,8 @@ export class ScoreBar {
       outside: out, closing: state.GetAttribute('zoneClosing') === true,
       rescue: state.GetAttribute('hordePhase') as string | undefined,
       onPad: mode.objective === 'extract' && onPad(),
+      beacon: state.GetAttribute('beaconHp') as number | undefined,
+      beaconHit: state.GetAttribute('beaconHit') === true,
     });
     if (text !== this.goalText) {
       this.goalText = text;
@@ -225,6 +237,8 @@ export class ScoreBar {
       modeIcon(mode.id, 42, this.icon, C.cream);
     }
     this.modeName.Text = mode.name;
+    // Last Chopper Out ends with the chopper: its clock is only a backstop, and read as a 20-minute wait.
+    this.time.Visible = mode.objective !== 'extract';
     this.time.Text = clockText(ctx.timeLeft);
     this.time.TextColor3 = ctx.phase === 'live' && ctx.timeLeft < 30 ? C.bad : C.light;
     // The last minute, seen as well as heard (UX audit M21): the clock flashes gold and swells for 3 s.
@@ -247,6 +261,8 @@ export class ScoreBar {
     this.eggs.Visible = mode.objective === 'flag';
     this.left.Visible = mode.objective === 'survival' && mode.teams === 0;
     this.place.Visible = false;
+    const beacon = mode.objective === 'extract' && ctx.phase === 'live' ? state.GetAttribute('beaconHp') : undefined;
+    this.beacon.Visible = typeIs(beacon, 'number');
     const own = mode.teams > 0 ? (scores[first] ?? 0) : ((player.GetAttribute('Score') as number | undefined) ?? 0);
     this.showGoal(ctx, own);
     // Which end of the race is your team (playtest #47).
@@ -255,7 +271,16 @@ export class ScoreBar {
     let obj = '';
     // Something to act on now: the line turns gold.
     let urgent = false;
-    if (mode.objective === 'knockouts' && mode.teams > 0) {
+    if (typeIs(beacon, 'number')) {
+      const band = beaconBand(beacon);
+      const hit = state.GetAttribute('beaconHit') === true;
+      this.beaconFill.Size = UDim2.fromScale(math.clamp(beacon, 0, 1), 1);
+      const colour = band === 0 ? C.good : band === 1 ? C.warn : C.bad;
+      // Brightens while it's being hit, slowly enough not to strobe.
+      this.beaconFill.BackgroundColor3 = hit && !calmUi() ? colour.Lerp(C.light, (math.sin(os.clock() * 5) + 1) * 0.2) : colour;
+      obj = beacon <= 0 ? 'Radio beacon: gone dark' : `Radio beacon: ${math.ceil(beacon * 100)}%${hit ? ', under attack!' : ''}`;
+      urgent = hit || band >= 2;
+    } else if (mode.objective === 'knockouts' && mode.teams > 0) {
       const limit = math.max(1, mode.scoreLimit);
       this.showRace(ctx, scores[first] ?? 0, scores[second] ?? 0, limit, ours, theirs);
       // Your place on your team, without opening the scoreboard (UX audit M15).
@@ -434,6 +459,13 @@ export function targets(ctx: HudContext): Target[] {
     const mate = i === ctx.myTeam;
     if (typeIs(pos, 'Vector3'))
       out.push({ key: `egg${i}`, at: pos.add(new Vector3(0, 6, 0)), glyph: 'egg', color: matchColor(i, ctx.myTeam), marker: true, label: ctx.myTeam >= 0 ? (mate ? 'OURS' : 'THEIRS') : undefined });
+  }
+  if (ctx.mode.objective === 'extract') {
+    // The pad once the chopper is down, for whoever isn't on it; the beacon while Rotters are at it.
+    const at = state.GetAttribute('beaconAt');
+    if (state.GetAttribute('hordePhase') === 'landed') {
+      if (!onPad()) out.push({ key: 'pad', at: new Vector3(0, PAD_Y + 5, 0), glyph: 'here', color: C.hay, marker: true, label: 'CHOPPER' });
+    } else if (typeIs(at, 'Vector3') && state.GetAttribute('beaconHit') === true) out.push({ key: 'beacon', at: at.add(new Vector3(0, 9, 0)), glyph: 'here', color: C.bad, marker: true, label: 'BEACON' });
   }
   if (ctx.mode.objective === 'survival')
     out.push({ key: 'zone', at: new Vector3(num('zoneX'), 0, num('zoneZ')), glyph: 'twister', color: C.sky, marker: false });

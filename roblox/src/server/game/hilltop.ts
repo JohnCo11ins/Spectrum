@@ -125,6 +125,24 @@ function generator(b: Builder): void {
   }
   b.shell = false;
   dress(b.model, 'generator', b.origin, 1, { body: Color3.fromRGB(124, 136, 88), hub: Color3.fromRGB(190, 44, 34), paint: Color3.fromRGB(236, 178, 48) });
+  // The radio beacon it powers: a mast behind it with a lamp on top, seen from anywhere on the hilltop.
+  // Each client colours the lamp by how the beacon is doing (client/modes/laststand.ts).
+  const mast = (size: Vector3, at: CFrame) => {
+    const p = b.part(size, at, STEEL, Enum.Material.Metal);
+    p.CanCollide = false;
+    p.CanQuery = false;
+  };
+  mast(new Vector3(0.45, 15, 0.45), new CFrame(-1.2, 7.5, 2));
+  for (const [y, w] of [[9.5, 3.4], [11.5, 2.6], [13.2, 1.8]] as const) mast(new Vector3(w, 0.18, 0.18), new CFrame(-1.2, y, 2));
+  const lamp = b.part(new Vector3(1.5, 1.5, 1.5), new CFrame(-1.2, 15.6, 2), Color3.fromRGB(90, 255, 110), Enum.Material.Neon, 'Ball');
+  lamp.Name = 'BeaconLamp';
+  lamp.CanCollide = false;
+  lamp.CanQuery = false;
+  const shine = new Instance('PointLight');
+  shine.Range = 26;
+  shine.Brightness = 1.6;
+  shine.Color = lamp.Color;
+  shine.Parent = lamp;
 }
 
 /** A curved wall of sandbags, three rows high, facing out (-Z). */

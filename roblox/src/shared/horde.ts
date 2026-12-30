@@ -19,6 +19,8 @@ export interface RotterDef {
   speed: number;
   /** Fence damage a second while at a standing section. */
   fenceDps: number;
+  /** Damage a second to the radio beacon (0: never goes for it). */
+  beaconDps: number;
   /** Damage per bite, and seconds between bites. */
   bite: number;
   biteEvery: number;
@@ -41,23 +43,23 @@ export interface RotterDef {
 
 export const ROTTERS: Record<RotterKind, RotterDef> = {
   // The everyday Rotter: slow, takes a few hits (about 9 Corn Popper kernels, or one egg).
-  shambler: { name: 'Shambler', hp: 60, speed: 8.5, fenceDps: 9, bite: 12, biteEvery: 1.2, reach: 4.6, radius: 1.8, height: 5.4 },
+  shambler: { name: 'Shambler', hp: 60, speed: 8.5, fenceDps: 9, beaconDps: 5, bite: 12, biteEvery: 1.2, reach: 4.6, radius: 1.8, height: 5.4 },
   // A rotten chicken: small and quick, but one good shot drops it (5.02).
-  runner: { name: 'Runner', hp: 16, speed: 17, fenceDps: 4, bite: 7, biteEvery: 0.7, reach: 3.6, radius: 1.1, height: 3.2 },
+  runner: { name: 'Runner', hp: 16, speed: 17, fenceDps: 4, beaconDps: 3, bite: 7, biteEvery: 0.7, reach: 3.6, radius: 1.1, height: 3.2 },
   // A rotten cow: shoulders to the wire and flattens a section in seconds, so everyone has to focus it (5.03).
-  brute: { name: 'Brute', hp: 480, speed: 6.5, fenceDps: 85, bite: 30, biteEvery: 1.8, reach: 6.2, radius: 2.8, height: 7.6, ram: true },
+  brute: { name: 'Brute', hp: 480, speed: 6.5, fenceDps: 85, beaconDps: 20, bite: 30, biteEvery: 1.8, reach: 6.2, radius: 2.8, height: 7.6, ram: true },
   // A scarecrow: leaps the fence instead of breaking it (5.04).
-  climber: { name: 'Climber', hp: 40, speed: 10, fenceDps: 0, bite: 10, biteEvery: 1, reach: 4.4, radius: 1.5, height: 6, leap: true },
+  climber: { name: 'Climber', hp: 40, speed: 10, fenceDps: 0, beaconDps: 5, bite: 10, biteEvery: 1, reach: 4.4, radius: 1.5, height: 6, leap: true },
   // Crows fly in at jetpack height and go for anyone up in the air or on the tower (5.05).
-  crow: { name: 'Crow', hp: 12, speed: 30, fenceDps: 0, bite: 6, biteEvery: 1, reach: 4, radius: 1.3, height: 1.6, fly: true },
+  crow: { name: 'Crow', hp: 12, speed: 30, fenceDps: 0, beaconDps: 0, bite: 6, biteEvery: 1, reach: 4, radius: 1.3, height: 1.6, fly: true },
   // A swollen pig: bursts into a stinking cloud that blinds and slows (5.06). Shoot it far off.
-  bloater: { name: 'Bloater', hp: 70, speed: 6, fenceDps: 6, bite: 0, biteEvery: 1, reach: 5, radius: 2.3, height: 5.6, pops: true },
+  bloater: { name: 'Bloater', hp: 70, speed: 6, fenceDps: 6, beaconDps: 0, bite: 0, biteEvery: 1, reach: 5, radius: 2.3, height: 5.6, pops: true },
   // A goose: screams to call the horde onto you, so it has to die first (5.07).
-  honker: { name: 'Honker', hp: 34, speed: 12, fenceDps: 3, bite: 8, biteEvery: 1, reach: 3.8, radius: 1.3, height: 4.2, honks: true },
+  honker: { name: 'Honker', hp: 34, speed: 12, fenceDps: 3, beaconDps: 3, bite: 8, biteEvery: 1, reach: 3.8, radius: 1.3, height: 4.2, honks: true },
   // A rotten hen: stops at the treeline and spits at you from there (5.08).
-  spitter: { name: 'Spitter', hp: 30, speed: 9, fenceDps: 3, bite: 8, biteEvery: 1, reach: 3.8, radius: 1.3, height: 3.8, spits: true },
+  spitter: { name: 'Spitter', hp: 30, speed: 9, fenceDps: 3, beaconDps: 3, bite: 8, biteEvery: 1, reach: 3.8, radius: 1.3, height: 3.8, spits: true },
   // The final wave's boss: a barn-sized boar that takes the whole team (5.09).
-  boar: { name: 'The Old Boar', hp: 3200, speed: 7, fenceDps: 220, bite: 45, biteEvery: 1.6, reach: 8.5, radius: 4.5, height: 11, ram: true, boss: true },
+  boar: { name: 'The Old Boar', hp: 3200, speed: 7, fenceDps: 220, beaconDps: 0, bite: 45, biteEvery: 1.6, reach: 8.5, radius: 4.5, height: 11, ram: true, boss: true },
 };
 
 /** A Honker calls everything this near onto whoever it saw... */
@@ -102,6 +104,33 @@ export const FLINCH_SECONDS = 0.25;
  * Dec 2026: at 600 the first wave's dozen broke straight through and overran a solo player).
  */
 export const FENCE_HP = 1200;
+/**
+ * The radio beacon by the pad (the camp's generator), which the chopper finds the hill by (pacing plan
+ * phase 2). If it goes dark the hill is lost. Slow to break: see beaconMaxDps.
+ */
+export const BEACON_HP = 1000;
+/** The lights and the alarm warn at these shares of it. */
+export const BEACON_HALF = 0.5;
+export const BEACON_LOW = 0.25;
+/** A wave held cleanly gives this share back. */
+export const BEACON_MEND = 0.25;
+/** How near its middle a Rotter stands to hit it, besides its own width. */
+const BEACON_R = 4.4;
+/**
+ * However big the crowd, it loses no more than this a second. Someone alone can't hold the fence and
+ * watch it too, so they get 83 seconds from full to get back to it; a team of six, 45.
+ */
+export function beaconMaxDps(players: number): number {
+  return 12 + 2 * (math.clamp(players, 1, 6) - 1);
+}
+/** A Rotter bound for the beacon turns on a player this close instead. */
+export const BEACON_DISTRACT = 16;
+
+/** How bad the beacon is at this share of its health: 0 fine, 1 half, 2 nearly gone, 3 dark. */
+export function beaconBand(share: number): number {
+  return share <= 0 ? 3 : share <= BEACON_LOW ? 2 : share <= BEACON_HALF ? 1 : 0;
+}
+
 /**
  * At most this many Rotters at once, whatever the wave asks (the test switch can go higher). The
  * rest wait their turn (HordeRun.step). 150 until waves grew with the team: phones are untested.
@@ -203,7 +232,9 @@ export type HordeEvent =
   /** A Spitter spat at `target`, aiming where they stood. */
   | { kind: 'spit'; by: number; target: number; x: number; y: number; z: number; tx: number; ty: number; tz: number }
   /** The boar lowered its head and charged. */
-  | { kind: 'charge'; by: number };
+  | { kind: 'charge'; by: number }
+  /** The beacon got worse: 1 half gone, 2 nearly gone, 3 dark (beaconBand). */
+  | { kind: 'beacon'; band: number };
 
 /** Sort by id, oldest first (insertion sort: the lists are short, and it reads the same in Luau and the tests). */
 function byId(list: Rotter[]): void {
@@ -232,6 +263,12 @@ export class Horde {
    */
   pileLevels = PILE_LEVELS;
   private nextId = 1;
+  /** The radio beacon, while there is one to lose. Safe once the chopper is down. */
+  beacon?: { x: number; z: number; hp: number; safe: boolean };
+  /** How many are playing, down or not. */
+  team = 1;
+  /** Damage due to it this step. */
+  private beaconHurt = 0;
   /** Where the living players were last step, to start new Rotters clear of them. */
   private players: Target[] = [];
   /** Rotters that took themselves out this step (a Bloater bursting). */
@@ -371,8 +408,13 @@ export class Horde {
   step(dt: number, targets: Target[]): HordeEvent[] {
     const events: HordeEvent[] = [];
     this.players = targets;
+    const wasBand = beaconBand(this.beaconShare());
     const wasUp = this.fence.map((h) => h > 0);
     for (const [, r] of this.rotters) this.move(r, dt, targets, events);
+    if (this.beacon) this.beacon.hp = math.max(0, this.beacon.hp - math.min(this.beaconHurt, beaconMaxDps(this.team) * dt));
+    this.beaconHurt = 0;
+    const band = beaconBand(this.beaconShare());
+    if (band > wasBand) events.push({ kind: 'beacon', band });
     for (const id of this.gone) this.rotters.delete(id);
     this.gone.clear();
     this.pile(dt);
@@ -384,6 +426,36 @@ export class Horde {
       }
     for (const [, r] of this.rotters) if (r.state !== 'fly') r.y = this.height(r.x, r.z) + r.lift;
     return events;
+  }
+
+  /** How much of the beacon is left, 0 to 1 (1 with no beacon). */
+  beaconShare(): number {
+    return this.beacon ? this.beacon.hp / BEACON_HP : 1;
+  }
+
+  /** Give the beacon back `share` of its health, unless it has already gone dark. */
+  mendBeacon(share: number): void {
+    const b = this.beacon;
+    if (b && b.hp > 0) b.hp = math.min(BEACON_HP, b.hp + BEACON_HP * share);
+  }
+
+  /**
+   * Every other Rotter that gets inside goes for the beacon, unless a player is close enough to
+   * turn on. Returns whether it did.
+   */
+  private atBeacon(r: Rotter, td: number, dt: number): boolean {
+    const b = this.beacon;
+    const def = ROTTERS[r.kind];
+    if (!b || b.safe || b.hp <= 0 || def.beaconDps <= 0 || r.id % 2 !== 0 || td < BEACON_DISTRACT) return false;
+    const reach = BEACON_R + def.radius;
+    // A little slack once it's there, so the crowd's jostling doesn't stop the blows.
+    if (flatDistance(r.x, r.z, b.x, b.z) > reach) this.walk(r, b.x, b.z, dt);
+    if (flatDistance(r.x, r.z, b.x, b.z) <= reach + 2.5) {
+      r.attacking = true;
+      r.yaw = math.atan2(b.z - r.z, b.x - r.x);
+      this.beaconHurt += def.beaconDps * dt;
+    }
+    return true;
   }
 
   /** Stack the crowd at each standing section: ground row, then levels, then over the top. */
@@ -713,7 +785,9 @@ export class Horde {
         if (left < 1) r.state = 'inside';
       }
     } else if (r.state === 'inside') {
-      if (t) {
+      if (this.atBeacon(r, td, dt)) {
+        // Busy with it.
+      } else if (t) {
         // Up to arm's length, not into the player.
         if (td > def.reach * 0.7) this.walk(r, t.x, t.z, dt);
         this.bite(r, t, flatDistance(r.x, r.z, t.x, t.z), events);

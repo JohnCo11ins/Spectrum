@@ -101,18 +101,21 @@ export function groanGap(n: number): number {
 }
 
 /** Moments the pilot calls in on (4.08). */
-export type RadioMoment = 'setup' | 'wave' | 'waveHeld' | 'fenceDown' | 'idle' | 'inbound' | 'close' | 'landed' | 'lastWave';
+export type RadioMoment = 'setup' | 'wave' | 'waveHeld' | 'fenceDown' | 'idle' | 'inbound' | 'close' | 'landed' | 'lastWave' | 'beaconHalf' | 'beaconLow' | 'beaconDark';
 
 /** What the pilot says, in turn, for each moment. Short, so the text-to-speech is quick to fetch. */
 export const RADIO: Record<RadioMoment, readonly string[]> = {
   setup: ['Hilltop, this is Rescue One. We read you. Hold that fence.', 'Rescue One, fuelling up. Stay off the slopes after dark.'],
   wave: ['Movement on the trails. Here they come.', 'Thermal shows a crowd heading up the hill.', 'They are climbing again, Hilltop. Eyes out.'],
-  waveHeld: ['Nice work, Hilltop. Catch your breath.', 'That wave is broken. Patch what you can.'],
+  waveHeld: ['Nice work, Hilltop. Catch your breath.', 'That wave is broken. Your beacon is coming back up.'],
   fenceDown: ['You have a hole in the fence, Hilltop!', 'Fence is down on one side. Plug that gap!'],
   idle: ['Rescue One, still on schedule.', 'Keep those floodlights burning, Hilltop.', 'Weather is clear. We will see your lights from the valley.'],
   lastWave: ['This is the big one, Hilltop. Every trail is moving.'],
   inbound: ['Rescue One is in the air. Hold the pad!', 'Less than a minute out. Clear the helipad.'],
   close: ['I see your lights. Coming in hot.'],
+  beaconHalf: ['Your beacon is getting weak, Hilltop. Keep them off it.'],
+  beaconLow: ['We are losing your signal! Protect that beacon!'],
+  beaconDark: ['Hilltop? Hilltop, come in. We have lost your light.'],
   landed: ['Wheels down! Get aboard, get aboard!', 'We cannot wait long. Move!'],
 };
 

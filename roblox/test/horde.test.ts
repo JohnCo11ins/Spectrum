@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { heightAt, surfaceAt } from '../src/shared/mapgen';
 import { cragWeight, FENCE_R, FENCE_SECTIONS, FOOT_R, fenceSection, GATHER_R, KILL_ZONE_R, PLATEAU_R, TOP_Y, planMountain, sectionAt } from '../src/shared/mountain';
-import { FENCE_HP, Horde, HordeRun, MAX_ALIVE, MORE_BOSS, PILE_STEP, START_CLEAR, START_RUN, WAVES, WAVE_GRACE_SECONDS, WAVE_STRAGGLERS, teamScale, waveFor, type Target } from '../src/shared/horde';
+import { BEACON_DISTRACT, BEACON_HP, FENCE_HP, beaconBand, Horde, HordeRun, MAX_ALIVE, MORE_BOSS, PILE_STEP, START_CLEAR, START_RUN, WAVES, WAVE_GRACE_SECONDS, WAVE_STRAGGLERS, teamScale, waveFor, type Target } from '../src/shared/horde';
 
 /** A repeatable 0..1 stream for the tests. */
 function stream(seed: number): () => number {
@@ -336,7 +336,8 @@ describe('the match, zombie survival', () => {
     lost.join(2);
     for (let t = 0; t < 20; t += 1) lost.tick(1);
     // Everyone down costs a life while there are any; then the hill is lost.
-    for (let life = 0; life < 2; life++) {
+    expect(lost.lives).toBe(1);
+    for (let life = 0; life < 1; life++) {
       lost.knockout(-1, 1);
       lost.knockout(-1, 2);
       expect(lost.phase).toBe('live');
@@ -347,6 +348,88 @@ describe('the match, zombie survival', () => {
     expect(lost.phase).toBe('live');
     const out = lost.knockout(-1, 2).find((e) => e.kind === 'end');
     expect(out).toMatchObject({ winnerTeam: -1 });
+  });
+});
+
+describe('chances', () => {
+  it('gives someone on their own two spare, a team one', async () => {
+    const { extractLives } = await import('../src/shared/match');
+    expect([1, 2, 6].map(extractLives)).toEqual([2, 1, 1]);
+  });
+});
+
+describe('the radio beacon', () => {
+  const trails = planMountain(3).mountain!.trails;
+  const hill = (n: number) => {
+    const h = new Horde(trails, () => TOP_Y, stream(4));
+    h.beacon = { x: 25, z: 0, hp: BEACON_HP, safe: false };
+    for (let i = 0; i < n; i++) {
+      const r = h.spawn(0)!;
+      r.state = 'inside';
+      r.x = 40 + (i % 5) * 4;
+      r.z = math.floor(i / 5) * 4;
+    }
+    return h;
+  };
+  const far = [{ id: 1, x: -60, y: TOP_Y, z: 0 }];
+  const run = (h: Horde, seconds: number, who = far) => {
+    const out: number[] = [];
+    let bites = 0;
+    for (let t = 0; t < seconds; t += 0.1)
+      for (const e of h.step(0.1, who)) {
+        if (e.kind === 'beacon') out.push(e.band);
+        if (e.kind === 'bite') bites++;
+      }
+    return { bands: out, bites };
+  };
+
+  it('has bands at half, a quarter and nothing', () => {
+    expect([1, 0.51, 0.5, 0.26, 0.25, 0.01, 0].map(beaconBand)).toEqual([0, 0, 1, 1, 2, 2, 3]);
+  });
+
+  it('is worn down by every other Rotter inside, slowly, with each warning once', () => {
+    const h = hill(1);
+    // One alone may be after the player instead; two always share the jobs.
+    const two = hill(2);
+    const one = run(two, 60);
+    expect(two.beaconShare()).toBeLessThan(1);
+    expect(two.beaconShare()).toBeGreaterThan(0.6);
+    expect(one.bites).toBeGreaterThan(0);
+    expect(h.beaconShare()).toBe(1);
+    const crowd = hill(12);
+    expect(run(crowd, 120).bands).toEqual([1, 2, 3]);
+    expect(crowd.beaconShare()).toBe(0);
+    // However many there are, there's time to get back to it.
+    const mob = hill(60);
+    run(mob, 75);
+    expect(mob.beaconShare()).toBeGreaterThan(0);
+    const six = hill(60);
+    six.team = 6;
+    run(six, 40);
+    expect(six.beaconShare()).toBeGreaterThan(0);
+    expect(six.beaconShare()).toBeLessThan(0.4);
+  });
+
+  it('is left alone while a player stands by it, and once the chopper is down', () => {
+    const h = hill(4);
+    run(h, 30, [{ id: 1, x: 25 + BEACON_DISTRACT / 3, y: TOP_Y, z: 0 }]);
+    expect(h.beaconShare()).toBeGreaterThan(0.97);
+    const safe = hill(12);
+    safe.beacon!.safe = true;
+    run(safe, 60);
+    expect(safe.beaconShare()).toBe(1);
+  });
+
+  it('mends by a share, never past full, and not once dark', () => {
+    const h = hill(0);
+    h.beacon!.hp = 400;
+    h.mendBeacon(0.25);
+    expect(h.beaconShare()).toBeCloseTo(0.65);
+    h.mendBeacon(0.5);
+    expect(h.beaconShare()).toBe(1);
+    h.beacon!.hp = 0;
+    h.mendBeacon(0.25);
+    expect(h.beaconShare()).toBe(0);
   });
 });
 

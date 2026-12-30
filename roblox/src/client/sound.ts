@@ -339,6 +339,9 @@ export const CUES = C({
   fenceTear: { ids: [9113755181, 9113755449], vol: 0.9, pitch: [0.85, 0.95], range: 360, voices: 2, gap: 0.2 },
   fenceFall: { ids: [9116546593, 9116546594, 9116546968], vol: 1, pitch: [0.92, 1], range: 500, voices: 2, gap: 0.3 },
   waveSiren: { ids: [9113073742], vol: 0.35, pitch: [1, 1], bus: 'sfx', slice: [1, 1, 7], tail: 3 },
+  // The radio beacon: the same siren cut short and higher as it fails, and claws on its casing.
+  beaconAlarm: { ids: [9113073742], vol: 0.45, pitch: [1.3, 1.3], range: 420, slice: [1, 1, 2.2], tail: 0.5, gap: 1 },
+  beaconHit: { ids: [9125434858, 9125434836, 9125434606, 9125434829], vol: 0.8, pitch: [0.55, 0.65], range: 320, voices: 3, gap: 0.2 },
   waveHeld: { ids: [1841324058], vol: 0.6, pitch: [1, 1], bus: 'ui' },
   bossArrives: { ids: [1841714843], vol: 0.5, pitch: [1, 1], bus: 'ui' },
   chopperFly: { ids: [9113417082], vol: 0.9, range: 1300, loop: [2, 17] },
@@ -807,6 +810,8 @@ export const CAPTIONS: Partial<Record<string, string>> = {
   fenceFall: 'Fence down',
   waveSiren: 'Siren: a wave is coming',
   chopperLift: 'Chopper lifting off',
+  beaconAlarm: 'Alarm: the beacon is failing',
+  beaconHit: 'Rotters clawing at the beacon',
   floodFlicker: 'Floodlight failing',
   wingsFar: 'Birds scattering from the trees',
   honk: 'Honker calling the horde',

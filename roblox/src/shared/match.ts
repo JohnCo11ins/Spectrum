@@ -25,8 +25,13 @@ export const SPAWN_SHIELD_SECONDS = 2.5;
 export const MERCY_LEAD = 0.5;
 export const MERCY_SHARE = 0.6;
 export const SHIELD_ATTR = 'ShieldUntil';
-/** Zombie survival: how many times the whole team can be knocked out together and carry on. */
-export const EXTRACT_LIVES = 2;
+/**
+ * Zombie survival: how many times everyone can be knocked out together and carry on. A team rarely all
+ * goes down at once, so it gets one; someone on their own, two (pacing plan phase 2).
+ */
+export function extractLives(players: number): number {
+  return players > 1 ? 1 : 2;
+}
 
 /** Team index for every-animal-for-itself modes. */
 export const NO_TEAM = -1;
@@ -76,6 +81,8 @@ export class Match {
    * stand-in for revives). Out of them, the next time everyone is down the hill is lost.
    */
   lives = 0;
+  /** ...and how many the round began with. */
+  startLives = 0;
 
   constructor(readonly mode: ModeDef) {
     for (let t = 0; t < mode.teams; t++) this.teamScores.push(0);
@@ -300,7 +307,9 @@ export class Match {
   }
 
   private goLive(): void {
+    let playing = 0;
     for (const [, p] of this.players) {
+      playing++;
       p.alive = true;
       p.respawnIn = 0;
       p.score = 0;
@@ -312,7 +321,8 @@ export class Match {
     this.overtime = false;
     this.mercy = false;
     this.rescued = false;
-    this.lives = this.mode.objective === 'extract' ? EXTRACT_LIVES : 0;
+    this.lives = this.mode.objective === 'extract' ? extractLives(playing) : 0;
+    this.startLives = this.lives;
     this.setPhase('live', this.mode.timeLimit);
   }
 

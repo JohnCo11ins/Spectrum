@@ -387,6 +387,7 @@ export class News {
       if (how === 'self') return 'Your own blast got you. Splash weapons hurt you too up close.';
       if (how === 'fall') return 'You fell off the farm. Jet back up before the tank runs dry.';
       if (how === 'storm') return 'The twister got you. Stay inside the circle.';
+      if (how === 'rotters') return 'The Rotters got you. Back away as you shoot, and never let them ring you in.';
       return undefined;
     }
     const who = fighterById(attacker);

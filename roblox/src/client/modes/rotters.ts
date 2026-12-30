@@ -577,9 +577,10 @@ function showPanel(p: Panel): void {
     return;
   }
   // The phone's panel is narrower: short words that fit whole (launch audit).
-  p.fence.Text = isPhone()
-    ? `Fence ${num('fenceUp')}/20  ·  ${lives} ${lives === 1 ? 'life' : 'lives'}`
-    : `Fence ${num('fenceUp')} of 20 standing  ·  ${lives} ${lives === 1 ? 'life' : 'lives'} left`;
+  // Chances count this one: with none spare it's the last.
+  const chances = lives <= 0 ? 'last chance' : isPhone() ? `${lives + 1} chances` : `${lives + 1} chances left`;
+  p.fence.Text = isPhone() ? `Fence ${num('fenceUp')}/20  ·  ${chances}` : `Fence ${num('fenceUp')} of 20 standing  ·  ${chances}`;
+  p.fence.TextColor3 = lives <= 0 ? C.bad.Lerp(C.light, 0.35) : C.muted;
   const held = Players.LocalPlayer.GetAttribute('Flares');
   const flares = typeIs(held, 'number') ? held : FLARES_PER_WAVE;
   const key = labelIn(playerSettings(), 'flare');

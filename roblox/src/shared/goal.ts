@@ -24,6 +24,9 @@ export interface GoalFacts {
   rescue?: string;
   /** Zombie survival: you're standing on the helipad. */
   onPad?: boolean;
+  /** Zombie survival: the beacon's share left (nothing: no beacon), and whether Rotters are at it now. */
+  beacon?: number;
+  beaconHit?: boolean;
 }
 
 /** One short thing to do now (AAA audit 4.16), and whether it can't wait. */
@@ -50,8 +53,11 @@ export function goalNow(f: GoalFacts): [string, boolean] {
     if (f.rescue === 'landed') return ['Get on the helipad!', true];
     // After lift-off (playtest: the hint went back to "Hold the fence").
     if (f.rescue === 'gone') return ['The chopper has left', true];
+    if (f.beacon !== undefined && f.beacon <= 0) return ['The beacon has gone dark', true];
+    if (f.beaconHit) return ['Get the Rotters off the beacon!', true];
+    if (f.beacon !== undefined && f.beacon <= 0.25) return ['Guard the beacon: it is failing', true];
     if (f.rescue === 'inbound') return ['Hold on: the chopper is coming', true];
-    return ['Hold the fence until the chopper comes', false];
+    return [f.beacon !== undefined ? 'Guard the beacon until the chopper comes' : 'Hold the fence until the chopper comes', false];
   }
   if (f.objective === 'survival') {
     if (f.outside) return ['Get inside the circle', true];
