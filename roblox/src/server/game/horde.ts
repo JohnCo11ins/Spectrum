@@ -26,7 +26,8 @@ import { FLARE_GAP, FlareBag } from 'shared/nightwatch';
  *
  * MatchState keys: hordePhase (setup, wave, break, inbound, landed, gone, test), hordeWave,
  * hordeWaves, hordeLeft (Rotters on the hill plus still to come this wave), hordeEnds (server time
- * the phase ends), fenceUp (sections standing), chopperLand (server time it touches down),
+ * the phase ends), hordeHeld (the last wave was beaten, though a few may still be about),
+ * fenceUp (sections standing), chopperLand (server time it touches down),
  * chopperLift (server time it lifts off).
  *
  * Studio: the Workspace attribute HordeKind (a kind's name, such as "brute") makes the test switch's
@@ -203,7 +204,7 @@ export class HordeMode implements HordeTargets {
     for (const p of Players.GetPlayers()) p.SetAttribute('Flares', undefined);
     this.bossId = 0;
     for (const f of fighters()) f.SetAttribute('Gassed', undefined);
-    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks', 'bossHp', 'bossName'])
+    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeHeld', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks', 'bossHp', 'bossName'])
       this.state.SetAttribute(k, undefined);
     // Empty snapshot: clients drop every Rotter they are drawing.
     this.snap.FireAllClients(buffer.create(2));
@@ -476,7 +477,8 @@ export class HordeMode implements HordeTargets {
     if (!h || !run) return;
     if (live) {
       const t0 = os.clock();
-      const orders = run.step(dt, h.size());
+      run.players = this.playing();
+      const orders = run.step(dt, h.size(), this.bossId !== 0 && h.rotters.has(this.bossId));
       // The last waves' crowds climb over at about 9 to a section (and on through the rescue).
       h.pileLevels = run.wave > 0 && WAVES[math.min(run.wave, WAVES.size()) - 1].overTop ? 1 : PILE_LEVELS;
       for (const o of orders) {
@@ -556,6 +558,13 @@ export class HordeMode implements HordeTargets {
     }
   }
 
+  /** How many are playing, up or waiting to come back: waves grow with them. */
+  private playing(): number {
+    let n = 0;
+    for (const f of fighters()) if (f.GetAttribute('Spectating') !== true && f.GetAttribute('InLobby') !== true) n++;
+    return math.max(1, n);
+  }
+
   /** The round's state for the HUD and the chopper, as attributes. */
   private publish(force: boolean): void {
     const run = this.run;
@@ -567,6 +576,7 @@ export class HordeMode implements HordeTargets {
       this.lastPhase = run.phase;
       this.state.SetAttribute('hordePhase', run.phase);
       this.state.SetAttribute('hordeWave', run.wave);
+      this.state.SetAttribute('hordeHeld', run.heldClean);
       this.state.SetAttribute('hordeEnds', now + math.max(0, run.timeLeft));
       if (run.phase === 'wave' || run.phase === 'setup') this.refillFlares();
       if (run.phase === 'wave') this.hooks.say(run.wave === WAVES.size() ? `Last wave! They're coming up every trail.` : `Wave ${run.wave} of ${WAVES.size()}: Rotters on the trails!`);

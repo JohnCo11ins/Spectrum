@@ -168,7 +168,7 @@ export const MODES: Record<ModeId, ModeDef> = {
     maxPlayers: 6,
     objective: 'extract',
     scoreLimit: 0,
-    // The chopper ends it (about 10 minutes); the clock is only a backstop.
+    // The chopper ends it (about 8 minutes); the clock is only a backstop.
     timeLimit: 1200,
     respawnSeconds: 8,
   },

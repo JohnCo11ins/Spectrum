@@ -111,7 +111,7 @@ export const RADIO: Record<RadioMoment, readonly string[]> = {
   fenceDown: ['You have a hole in the fence, Hilltop!', 'Fence is down on one side. Plug that gap!'],
   idle: ['Rescue One, still on schedule.', 'Keep those floodlights burning, Hilltop.', 'Weather is clear. We will see your lights from the valley.'],
   lastWave: ['This is the big one, Hilltop. Every trail is moving.'],
-  inbound: ['Rescue One is in the air. Hold the pad!', 'Two minutes out. Clear the helipad.'],
+  inbound: ['Rescue One is in the air. Hold the pad!', 'Less than a minute out. Clear the helipad.'],
   close: ['I see your lights. Coming in hot.'],
   landed: ['Wheels down! Get aboard, get aboard!', 'We cannot wait long. Move!'],
 };

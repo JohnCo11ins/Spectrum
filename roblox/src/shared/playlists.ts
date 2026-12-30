@@ -103,7 +103,7 @@ export function playlistFacts(p: Playlist): { size: string; time: string } {
   // Everyone on one side against the Rotters: a co-op group, not two teams.
   if (p.modes.every((id) => MODES[id].objective === 'extract')) {
     const m = MODES[p.modes[0]];
-    return { size: `CO-OP, ${m.minPlayers}-${m.maxPlayers}`, time: `ABOUT 10 MIN` };
+    return { size: `CO-OP, ${m.minPlayers}-${m.maxPlayers}`, time: `ABOUT 8 MIN` };
   }
   for (const id of p.modes) {
     const m = MODES[id];

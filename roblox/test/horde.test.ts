@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { heightAt, surfaceAt } from '../src/shared/mapgen';
 import { cragWeight, FENCE_R, FENCE_SECTIONS, FOOT_R, fenceSection, GATHER_R, KILL_ZONE_R, PLATEAU_R, TOP_Y, planMountain, sectionAt } from '../src/shared/mountain';
-import { FENCE_HP, Horde, HordeRun, PILE_STEP, WAVES, WAVE_GRACE_SECONDS, type Target } from '../src/shared/horde';
+import { FENCE_HP, Horde, HordeRun, MAX_ALIVE, MORE_BOSS, PILE_STEP, START_CLEAR, START_RUN, WAVES, WAVE_GRACE_SECONDS, WAVE_STRAGGLERS, teamScale, waveFor, type Target } from '../src/shared/horde';
 
 /** A repeatable 0..1 stream for the tests. */
 function stream(seed: number): () => number {
@@ -97,6 +97,23 @@ describe('the Rotters', () => {
     expect(down).toBe(true);
     expect(bitten).toBeGreaterThan(0);
     expect(h.standing()).toBeLessThan(FENCE_SECTIONS);
+  });
+
+  it('start in the trees near the top, out of the way of a player on the slope', () => {
+    const h = new Horde(plan.mountain!.trails, ground, stream(21));
+    for (let trail = 0; trail < 4; trail++) {
+      const r = h.spawn(trail)!;
+      expect(h.trailLength(trail) - r.s).toBeGreaterThanOrEqual(START_RUN - 0.01);
+      expect(Math.hypot(r.x, r.z)).toBeGreaterThan(KILL_ZONE_R + 40);
+    }
+    const [x, z] = h.trailPoint(0, h.trailLength(0) - START_RUN, 0);
+    h.clear();
+    h.step(0.1, [{ id: 1, x, y: ground(x, z), z }]);
+    for (let i = 0; i < 20; i++) {
+      const r = h.spawn(0)!;
+      // Off its lane by up to 6 studs either side.
+      expect(Math.hypot(r.x - x, r.z - z)).toBeGreaterThan(START_CLEAR - 7);
+    }
   });
 
   it('stay outside while the fence holds', () => {
@@ -215,7 +232,7 @@ describe('the waves and the rescue', () => {
 
   it('moves on from a wave nobody clears', () => {
     const run = new HordeRun(4, stream(4));
-    for (let t = 0; t < 31; t += 1) run.step(1, 0);
+    for (let t = 0; t < 11; t += 1) run.step(1, 0);
     expect(run.phase).toBe('wave');
     // Past the time limit it still waits for Rotters on their way up (playtest: "held" with 16 climbing)...
     for (let t = 0; t < 125; t += 1) run.step(1, 10);
@@ -240,6 +257,58 @@ describe('the waves and the rescue', () => {
     expect(most).toBeLessThanOrEqual(1);
     // A long hitch doesn't bring a crowd either.
     expect(run.step(20, alive).length).toBeLessThanOrEqual(1);
+  });
+
+  it('lets a few stragglers go, but never the boss', () => {
+    const run = new HordeRun(4, stream(8));
+    const toWave = (n: number) => {
+      while (!(run.phase === 'wave' && run.wave === n)) run.step(0.5, 0);
+      while (run.left > 0) run.step(0.5, 10);
+    };
+    toWave(1);
+    run.step(0.1, WAVE_STRAGGLERS + 1);
+    expect(run.phase).toBe('wave');
+    run.step(0.1, WAVE_STRAGGLERS);
+    expect(run.phase).toBe('break');
+    expect(run.heldClean).toBe(true);
+    toWave(WAVES.length);
+    run.step(0.1, 1, true);
+    expect(run.phase).toBe('wave');
+    run.step(0.1, 1, false);
+    expect(run.phase).toBe('inbound');
+  });
+
+  it('makes waves and the boss bigger for a team, and sends every one of them', () => {
+    expect(teamScale(1)).toBe(1);
+    expect(teamScale(6)).toBeCloseTo(2.75);
+    for (const w of WAVES) {
+      expect(waveFor(w, 1)).toBe(w);
+      const six = waveFor(w, 6);
+      expect(six.count).toBe(Math.round(w.count * 2.75));
+      expect(six.count * six.every).toBeCloseTo(w.count * w.every, 0);
+      expect(Object.values(six.specials).reduce((n, k) => n + k, 0)).toBeLessThan(six.count - 3);
+    }
+    const run = new HordeRun(4, stream(9));
+    run.players = 6;
+    let boar = 0;
+    let sent = 0;
+    for (let t = 0; t < 900 && run.phase !== 'inbound'; t += 0.5)
+      for (const o of run.step(0.5, 0)) {
+        sent++;
+        if (o.kind === 'boar') boar = o.hp;
+      }
+    expect(boar).toBeCloseTo(1 + MORE_BOSS * 5);
+    expect(sent).toBe(WAVES.reduce((n, w) => n + waveFor(w, 6).count, 0) + 1);
+  });
+
+  it('holds Rotters back while the hill is full, and loses none of them', () => {
+    const run = new HordeRun(4, stream(14));
+    while (run.phase !== 'wave') run.step(0.5, 0);
+    const waiting = run.left;
+    for (let t = 0; t < 20; t += 0.5) expect(run.step(0.5, MAX_ALIVE).length).toBe(0);
+    expect(run.left).toBe(waiting);
+    // Room again: no flood, just the next one.
+    expect(run.step(0.1, MAX_ALIVE - 1).length).toBe(1);
   });
 
   it('keeps the test switch topped up', () => {

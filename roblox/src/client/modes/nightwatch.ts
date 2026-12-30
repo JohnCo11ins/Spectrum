@@ -177,7 +177,7 @@ function stirrings(): (dt: number, cam: Vector3, on: boolean) => void {
       }
     }
     // A wave seen off.
-    if (p !== 'wave' && lastPhase === 'wave' && num('hordeLeft') === 0) play('waveHeld');
+    if (p !== 'wave' && lastPhase === 'wave' && state.GetAttribute('hordeHeld') !== false) play('waveHeld');
     lastPhase = p;
 
     woodsIn -= dt;
@@ -466,9 +466,9 @@ function radio(): (dt: number, on: boolean) => void {
     if (p !== lastPhase) {
       const was = lastPhase;
       lastPhase = p;
-      if (p === 'setup') call('setup', 5);
+      if (p === 'setup') call('setup', 1.5);
       else if (p === 'wave') call(num('hordeWave') >= num('hordeWaves', 99) ? 'lastWave' : 'wave', 3);
-      else if (p === 'break' && was === 'wave' && num('hordeLeft') === 0) call('waveHeld', 2);
+      else if (p === 'break' && was === 'wave' && state.GetAttribute('hordeHeld') !== false) call('waveHeld', 2);
       else if (p === 'inbound') call('inbound', 4);
       else if (p === 'landed') call('landed', 0.5);
     }

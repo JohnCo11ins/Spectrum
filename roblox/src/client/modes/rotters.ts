@@ -593,8 +593,8 @@ function showPanel(p: Panel): void {
     p.head.Text = `Wave ${wave} of ${waves}`;
     p.line.Text = `${left} Rotters left`;
   } else if (phase === 'break') {
-    // Only "held" when they're all down (playtest: "held" with 16 still climbing).
-    p.head.Text = left > 0 ? `Wave ${wave} over` : `Wave ${wave} held`;
+    // Only "held" when it was beaten (playtest: "held" with 16 still climbing).
+    p.head.Text = state.GetAttribute('hordeHeld') === false ? `Wave ${wave} over` : `Wave ${wave} held`;
     p.line.Text = inTime('Next wave', ends);
   } else if (phase === 'inbound') {
     p.head.Text = 'Chopper inbound';

@@ -102,8 +102,20 @@ export const FLINCH_SECONDS = 0.25;
  * Dec 2026: at 600 the first wave's dozen broke straight through and overran a solo player).
  */
 export const FENCE_HP = 1200;
-/** At most this many Rotters at once, whatever the wave asks (the test switch can go higher). */
-export const MAX_ALIVE = 150;
+/**
+ * At most this many Rotters at once, whatever the wave asks (the test switch can go higher). The
+ * rest wait their turn (HordeRun.step). 150 until waves grew with the team: phones are untested.
+ */
+export const MAX_ALIVE = 80;
+/**
+ * Rotters join a trail this far (studs along it) from its top, in the trees below the hilltop's rim,
+ * strung out over START_SPREAD more. From the foot (about 650) every wave began with a minute of
+ * nothing but walking (pacing plan phase 1, Dec 2026).
+ */
+export const START_RUN = 250;
+const START_SPREAD = 40;
+/** Never this near a player out on the slope: they start further down instead. */
+export const START_CLEAR = 90;
 /** A Rotter on the slope turns on a player this close who is outside the fence... */
 export const NOTICE = 32;
 /** ...and gives up past this. */
@@ -220,6 +232,8 @@ export class Horde {
    */
   pileLevels = PILE_LEVELS;
   private nextId = 1;
+  /** Where the living players were last step, to start new Rotters clear of them. */
+  private players: Target[] = [];
   /** Rotters that took themselves out this step (a Bloater bursting). */
   private readonly gone = new Set<number>();
   /** Studs from each trail's start to each of its points. */
@@ -266,12 +280,23 @@ export class Horde {
     return [a.x + (b.x - a.x) * k - dz * lane, a.z + (b.z - a.z) * k + dx * lane, math.atan2(dz, dx)];
   }
 
-  /** A new Rotter at the foot of `trail`. Undefined when the crowd is full. */
+  /** Studs along `trail` where a new Rotter starts: in the trees near the top, or further down if a player is there. */
+  private startS(trail: number): number {
+    let s = math.max(0, this.trailLength(trail) - START_RUN - this.rand() * START_SPREAD);
+    while (s > 0) {
+      const [x, z] = this.trailPoint(trail, s, 0);
+      if (!this.players.some((p) => flatDistance(p.x, p.z, x, z) < START_CLEAR)) break;
+      s = math.max(0, s - 20);
+    }
+    return s;
+  }
+
+  /** A new Rotter part of the way up `trail`. Undefined when the crowd is full. */
   spawn(trail: number, kind: RotterKind = 'shambler', hpScale = 1, speedScale = 1, cap = MAX_ALIVE): Rotter | undefined {
     if (this.size() >= cap) return undefined;
     const def = ROTTERS[kind];
     const lane = (this.rand() * 2 - 1) * LANE;
-    const s = this.rand() * 12;
+    const s = this.startS(trail);
     const [x, z, yaw] = this.trailPoint(trail, s, lane);
     const hp = def.hp * hpScale;
     const r: Rotter = {
@@ -345,6 +370,7 @@ export class Horde {
   /** Move every Rotter on by `dt`. `targets`: the living players. */
   step(dt: number, targets: Target[]): HordeEvent[] {
     const events: HordeEvent[] = [];
+    this.players = targets;
     const wasUp = this.fence.map((h) => h > 0);
     for (const [, r] of this.rotters) this.move(r, dt, targets, events);
     for (const id of this.gone) this.rotters.delete(id);
@@ -799,8 +825,31 @@ export interface WaveDef {
   boss?: RotterKind;
 }
 
+/** Each player past the first brings this share more Rotters: six face 2.75 times as many as one. */
+export const MORE_ROTTERS = 0.35;
+/** ...and gives the boss this share more health. */
+export const MORE_BOSS = 0.6;
+
+/** How many times bigger a wave is for `players` people. */
+export function teamScale(players: number): number {
+  return 1 + MORE_ROTTERS * (math.max(1, players) - 1);
+}
+
+/** `w` for a team of `players`: more Rotters of every kind, coming quicker, so it lasts about as long. */
+export function waveFor(w: WaveDef, players: number): WaveDef {
+  const k = teamScale(players);
+  if (k === 1) return w;
+  const specials: Partial<Record<RotterKind, number>> = {};
+  for (const kind of ROTTER_KINDS) {
+    const n = w.specials[kind];
+    if (n !== undefined) specials[kind] = math.floor(n * k + 0.5);
+  }
+  return { ...w, count: math.floor(w.count * k + 0.5), every: w.every / k, specials };
+}
+
 /**
- * Five waves: about 9 minutes with the breaks, then the chopper. Retuned after the second
+ * Five waves for one player (waveFor makes them bigger for a team): about 6 minutes with the
+ * breaks, then the chopper. Retuned after the second
  * playtest: waves 1 to 4 cost nothing solo and wave 5 cost a life, so the start is busier and
  * the last wave a smaller step up.
  */
@@ -844,19 +893,19 @@ export function waveOrder(w: WaveDef, rand: () => number): RotterKind[] {
   }
   return out;
 }
-/** Seconds to look round before the first wave. */
-export const SETUP_SECONDS = 30;
-/** Seconds between waves. */
-export const BREAK_SECONDS = 15;
+/** Seconds to look round before the first wave (30 until the pacing plan, Dec 2026). */
+export const SETUP_SECONDS = 10;
+/** Seconds between waves (the next one then needs about 10 more to come out of the trees). */
+export const BREAK_SECONDS = 8;
 /** A wave that drags on (Rotters stuck, or left alone) moves on after this. */
 export const WAVE_MAX_SECONDS = 120;
 /**
- * Once a wave has sent everyone, it waits for the stragglers to climb (about 70 s from the foot)
+ * Once a wave has sent everyone, it waits for the stragglers to climb
  * this long at most past WAVE_MAX_SECONDS, so it isn't called held with Rotters still on the slope.
  */
-export const WAVE_GRACE_SECONDS = 90;
-/** A wave also counts as held once every Rotter is sent and this few are left (stuck or lost ones). */
-export const WAVE_STRAGGLERS = 0;
+export const WAVE_GRACE_SECONDS = 30;
+/** A wave counts as held once every Rotter is sent and this few are left, the boss not among them: nobody hunts for the last ones. */
+export const WAVE_STRAGGLERS = 3;
 /** From the radio call to the chopper on the pad. */
 export const CHOPPER_FLIGHT = 40;
 /** Seconds it waits on the pad before lifting off with everyone. */
@@ -884,7 +933,9 @@ export class HordeRun {
   left = 0;
   private clock = 0;
   private open: number[] = [];
-  /** Whether the last wave ended with every Rotter down (false: it ran out of time). */
+  /** People playing: set by the server each step, read as each wave starts and through the rescue. */
+  players = 1;
+  /** Whether the last wave was beaten (false: it ran out of time). */
   heldClean = true;
 
   constructor(
@@ -901,9 +952,11 @@ export class HordeRun {
   private testKind: RotterKind = 'shambler';
   /** This wave's Rotters still to send, in order. */
   private order: RotterKind[] = [];
+  /** Seconds between this wave's Rotters, for the team that started it. */
+  private every = 1;
 
-  /** Advance by `dt` with `alive` Rotters on the hill. Returns who to send now. */
-  step(dt: number, alive: number): SpawnOrder[] {
+  /** Advance by `dt` with `alive` Rotters on the hill, the boss among them if `bossUp`. Returns who to send now. */
+  step(dt: number, alive: number, bossUp = false): SpawnOrder[] {
     const out: SpawnOrder[] = [];
     if (this.phase === 'gone') return out;
     if (this.phase === 'test') {
@@ -916,17 +969,25 @@ export class HordeRun {
       if (this.timeLeft <= 0) this.startWave(this.wave + 1);
     } else if (this.phase === 'wave') {
       const w = WAVES[this.wave - 1];
+      let sentBoss = false;
       // The spawn clock only runs while there are Rotters to send, so it can't build up a backlog.
       if (this.left > 0) this.clock -= dt;
       while (this.clock <= 0 && this.left > 0) {
+        // A full hill: the rest wait their turn (the boss never does).
+        if (alive + out.size() >= MAX_ALIVE && !(this.order.size() > 0 && ROTTERS[this.order[0]].boss)) {
+          this.clock = 0;
+          break;
+        }
         const kind = this.order.shift() ?? 'shambler';
         // The boss comes up the middle of the wave's trails, not tucked away.
         const trail = this.open[math.floor(this.rand() * this.open.size())];
-        out.push({ kind, trail, hp: ROTTERS[kind].boss ? 1 : w.hp, speed: ROTTERS[kind].boss ? 1 : w.speed });
+        const boss = ROTTERS[kind].boss === true;
+        if (boss) sentBoss = true;
+        out.push({ kind, trail, hp: boss ? 1 + MORE_BOSS * (math.max(1, this.players) - 1) : w.hp, speed: boss ? 1 : w.speed });
         this.left--;
-        this.clock += w.every;
+        this.clock += this.every;
       }
-      const cleared = this.left === 0 && alive + out.size() <= WAVE_STRAGGLERS;
+      const cleared = this.left === 0 && !bossUp && !sentBoss && alive + out.size() <= WAVE_STRAGGLERS;
       // Past the time limit, a wave still waits (up to the grace) for Rotters that are on their way.
       const timedOut = this.timeLeft <= 0 && (alive + out.size() === 0 || this.timeLeft <= -WAVE_GRACE_SECONDS);
       if (cleared || timedOut) {
@@ -944,10 +1005,10 @@ export class HordeRun {
       const last = WAVES[WAVES.size() - 1];
       this.clock -= dt;
       // At most one a tick: even after a long hitch, the trickle stays a trickle.
-      if (this.clock <= 0) {
+      if (this.clock <= 0 && alive < MAX_ALIVE) {
         // Mostly Shamblers, a Runner now and then.
         out.push({ kind: this.rand() < 0.2 ? 'runner' : 'shambler', trail: math.floor(this.rand() * this.trailCount), hp: last.hp, speed: last.speed });
-        this.clock = math.max(this.clock + TRICKLE_EVERY, 0.1);
+        this.clock = math.max(this.clock + TRICKLE_EVERY / teamScale(this.players), 0.1);
       }
       if (this.timeLeft <= 0) {
         if (this.phase === 'inbound') {
@@ -960,8 +1021,9 @@ export class HordeRun {
   }
 
   private startWave(n: number): void {
-    const w = WAVES[n - 1];
+    const w = waveFor(WAVES[n - 1], this.players);
     this.wave = n;
+    this.every = w.every;
     this.phase = 'wave';
     this.timeLeft = WAVE_MAX_SECONDS;
     this.order = waveOrder(w, this.rand);
