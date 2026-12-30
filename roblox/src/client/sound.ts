@@ -349,6 +349,8 @@ export const CUES = C({
   waveMoan: { ids: [9113987655, 9113987787], vol: 0.5, pitch: [0.55, 0.62], bus: 'ui', gap: 5 },
   waveHeld: { ids: [1841324058], vol: 0.6, pitch: [1, 1], bus: 'ui' },
   bossArrives: { ids: [1841714843], vol: 0.5, pitch: [1, 1], bus: 'ui' },
+  // The Old Boar's tread: the same thump, deep and out on the hill where it is.
+  boarStep: { ids: [9117876706, 9117876774, 9117876319], vol: 1, pitch: [0.36, 0.42], range: 460, voices: 2, gap: 0.3 },
   chopperFly: { ids: [9113417082], vol: 0.9, range: 1300, loop: [2, 17] },
   chopperLift: { ids: [9113417759, 9113417552], vol: 0.8, pitch: [1, 1], range: 900 },
   // Something heavy pushing through the trees: twigs snapping, needles shaking, a trunk creaking.
@@ -828,6 +830,7 @@ export const CAPTIONS: Partial<Record<string, string>> = {
   wingsFar: 'Birds scattering from the trees',
   honk: 'Honker calling the horde',
   boarCry: 'The Old Boar roaring',
+  boarStep: 'The ground shakes',
   gasPop: 'Bloater burst',
   spitLaunch: 'Spitter spitting',
 };

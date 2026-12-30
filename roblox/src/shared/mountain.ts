@@ -63,6 +63,12 @@ export const TOP_Y = 224;
 export const PLATEAU_R = 128;
 /** The helipad. */
 export const PAD_R = 20;
+/** How far over the pad still counts as being on it: a jetpack hop clear of the Rotters does. */
+export const PAD_UP = 40;
+/** Whether someone at (x, y, z) goes with the chopper. */
+export function onHelipad(x: number, y: number, z: number): boolean {
+  return x * x + z * z < (PAD_R + 4) ** 2 && y > TOP_Y - 14 && y < TOP_Y + PAD_UP;
+}
 /** The fence ring. */
 export const FENCE_R = 104;
 /** How many fence sections make the ring. */

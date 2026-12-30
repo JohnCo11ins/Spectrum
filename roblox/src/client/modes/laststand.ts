@@ -4,7 +4,8 @@ import { play } from '../sound';
 import { C, calmUi, guiOf, isPhone, screen, title, tween } from '../ui/style';
 import { modeId, num, state } from './kit';
 import { nightWords } from 'shared/hordeEvents';
-import { nightNow, sideShown, sideWords, signNow } from './mood';
+import { boarComing, chopperCalled, nightNow, sideShown, sideWords, signNow } from './mood';
+import { sideOf } from 'shared/nightwatch';
 import { onPad } from './rotters';
 
 /**
@@ -95,6 +96,17 @@ function words(): (on: boolean) => void {
       count.Position = higher;
       count.Text = sideWords();
       count.TextColor3 = C.warn;
+    } else if (chopperCalled() && !big.Visible) {
+      count.Visible = true;
+      count.Position = higher;
+      count.Text = 'CHOPPER INBOUND';
+      count.TextColor3 = C.hay;
+    } else if (boarComing() && !big.Visible) {
+      const from = boarComing()!;
+      count.Visible = true;
+      count.Position = higher;
+      count.Text = `OLD BOAR: ${sideOf(from.X, from.Z).upper()} SIDE`;
+      count.TextColor3 = C.bad;
     } else if (!big.Visible) {
       const night = nightNow();
       if (night?.warning) {

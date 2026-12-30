@@ -1,10 +1,10 @@
 import { Players, RunService, Workspace } from '@rbxts/services';
 import {
-  Horde, HordeRun, ROTTERS, ROTTER_KINDS, WAVES, FENCE_HP, MAX_ALIVE, PILE_LEVELS, BEACON_HP, BEACON_MEND, GAS_DAMAGE, GAS_RADIUS, GAS_SECONDS, SPIT_DAMAGE, SPIT_HIT, SPIT_SPEED,
+  Horde, HordeRun, ROTTERS, ROTTER_KINDS, WAVES, FENCE_HP, MAX_ALIVE, PILE_LEVELS, BEACON_HP, BEACON_MEND, PAD_RESPAWN, GAS_DAMAGE, GAS_RADIUS, GAS_SECONDS, SPIT_DAMAGE, SPIT_HIT, SPIT_SPEED,
   type Target,
 } from 'shared/horde';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
-import { FENCE_R, FENCE_SECTIONS, PAD_R, TOP_Y, fenceSection } from 'shared/mountain';
+import { FENCE_R, FENCE_SECTIONS, PAD_R, TOP_Y, fenceSection, onHelipad } from 'shared/mountain';
 import { remote } from 'shared/net';
 import { fighters, type Fighter } from 'shared/roster';
 import { splashAt, type WeaponDef } from 'shared/weapons';
@@ -17,6 +17,7 @@ import { allow } from './limits';
 import { DROP_BEACON, DROP_FROM, NIGHT_CALM, NIGHT_KINDS, NightRun, WEAK_SPEED, callSize, dropSpot, honkerSpot, nightEase, planNight, sectionSpot, weakBrutes, weakHealth, weakSection, type NightKind } from 'shared/hordeEvents';
 import { KIT_BOOST_ATTR, boostShare } from 'shared/kits';
 import type { Tier } from 'shared/loot';
+import { SHIELD_ATTR } from 'shared/match';
 import { FLARE_GAP, FlareBag, sideOf, signSpots, trailMouth } from 'shared/nightwatch';
 
 /**
@@ -35,7 +36,9 @@ import { FLARE_GAP, FlareBag, sideOf, signSpots, trailMouth } from 'shared/night
  * (where it stands), beaconHit (Rotters are at it now), hordeFrom (the sides the
  * next or current wave uses: 'north,east'), hordeEyes (where eyes light up on each, for its signs).
  *
- * Studio: the Workspace attribute HordeKind (a kind's name, such as "brute") makes the test switch's
+ * bossFrom is where the Old Boar set off from (for its arrival on every screen).
+ *
+ * Studio: the Workspace attribute HordeWave = N opens the round on wave N. The Workspace attribute HordeKind (a kind's name, such as "brute") makes the test switch's
  * Rotters all that kind. The Workspace attribute HordeTest = N keeps N Rotters on the hill with no waves (the
  * frame-rate test), and prints how many there are and what they cost the server every 5 seconds.
  */
@@ -54,12 +57,20 @@ export interface HordeHooks {
   beaconLost: () => void;
   /** Times the team can still all go down together and carry on. */
   lives: () => number;
+  /** From now on, anyone knocked out is back in this many seconds. */
+  hurryBack: (seconds: number) => void;
   /** Say something to everyone (the feed and the announcer line). */
   say: (text: string) => void;
   /** Float a crate of `tier` down to `land` from `up` studs above. `taken` hears who fetched it; call what comes back to take it away. */
   drop: (land: Vector3, up: number, tier: Tier, taken: (by: Fighter) => void) => () => void;
   /** For the balance log: `by`'s weapon did `dealt` to a Rotter, and downed it if `ko`. */
   tally: (by: Fighter, weaponId: string, dealt: number, ko: boolean) => void;
+}
+
+/** How much of a Rotter's harm reaches `f`: none while the glow they came back with lasts, as with any other hit. */
+function harmShare(f: Fighter): number {
+  const shield = f.Character?.GetAttribute(SHIELD_ATTR);
+  return typeIs(shield, 'number') && shield > Workspace.GetServerTimeNow() ? 0 : shelterShare(f);
 }
 
 function part(parent: Instance, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, collide = true): Part {
@@ -213,6 +224,8 @@ export class HordeMode implements HordeTargets {
     this.nightRand = new Random(plan.seed + 7);
     const only = RunService.IsStudio() ? Workspace.GetAttribute('HordeEvent') : undefined;
     this.night = this.testing > 0 ? undefined : new NightRun(planNight(() => this.nightRand.NextNumber(), NIGHT_KINDS.find((k) => k === only)));
+    const first = RunService.IsStudio() ? Workspace.GetAttribute('HordeWave') : undefined;
+    if (typeIs(first, 'number')) this.run.skipTo(first);
     this.state.SetAttribute('hordeWaves', WAVES.size());
     this.state.SetAttribute('hordeWave', 0);
     this.publish(true);
@@ -244,7 +257,7 @@ export class HordeMode implements HordeTargets {
     for (const p of Players.GetPlayers()) p.SetAttribute('Flares', undefined);
     this.bossId = 0;
     for (const f of fighters()) f.SetAttribute('Gassed', undefined);
-    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeHeld', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks', 'bossHp', 'bossName', 'beaconHp', 'beaconAt', 'beaconHit', 'hordeFrom', 'hordeEyes', 'night', 'nightOn', 'nightSide', 'nightAt', 'nightSoon'])
+    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeHeld', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks', 'bossHp', 'bossName', 'bossFrom', 'beaconHp', 'beaconAt', 'beaconHit', 'hordeFrom', 'hordeEyes', 'night', 'nightOn', 'nightSide', 'nightAt', 'nightSoon'])
       this.state.SetAttribute(k, undefined);
     // Empty snapshot: clients drop every Rotter they are drawing.
     this.snap.FireAllClients(buffer.create(2));
@@ -621,13 +634,15 @@ export class HordeMode implements HordeTargets {
     if (live) {
       const t0 = os.clock();
       run.players = this.playing();
-      const orders = run.step(dt, h.size(), this.bossId !== 0 && h.rotters.has(this.bossId));
+      const boss = this.bossId !== 0 ? h.rotters.get(this.bossId) : undefined;
+      const orders = run.step(dt, h.size(), boss && boss.hp / boss.maxHp);
       // The last waves' crowds climb over at about 9 to a section (and on through the rescue).
       h.pileLevels = run.wave > 0 && WAVES[math.min(run.wave, WAVES.size()) - 1].overTop ? 1 : PILE_LEVELS;
       for (const o of orders) {
         const r = h.spawn(o.trail, o.kind, o.hp, o.speed, this.testing > 0 || ROTTERS[o.kind].boss ? TEST_MAX : MAX_ALIVE);
         if (r && ROTTERS[o.kind].boss) {
           this.bossId = r.id;
+          this.state.SetAttribute('bossFrom', new Vector3(r.x, r.y, r.z));
           this.hooks.say(`${ROTTERS[o.kind].name} is coming up the hill! Everyone on it!`);
         }
       }
@@ -656,7 +671,7 @@ export class HordeMode implements HordeTargets {
           const f = byId.get(e.target);
           const hum = f?.Character?.FindFirstChildOfClass('Humanoid');
           if (!f || !hum || hum.Health <= 0) continue;
-          hum.Health = math.max(0, hum.Health - e.damage * shelterShare(f));
+          hum.Health = math.max(0, hum.Health - e.damage * harmShare(f));
           inCombat(f);
           // So the bitten player hears it.
           const bitten = Players.GetPlayerByUserId(e.target);
@@ -694,7 +709,7 @@ export class HordeMode implements HordeTargets {
           for (const f of fighters()) {
             if (f.GetAttribute('Spectating') === true || f.GetAttribute('InLobby') === true) continue;
             const t = targets.find((x) => x.id === f.UserId);
-            const on = t !== undefined && t.x * t.x + t.z * t.z < (PAD_R + 4) ** 2 && math.abs(t.y - TOP_Y) < 14;
+            const on = t !== undefined && onHelipad(t.x, t.y, t.z);
             f.SetAttribute('Rescued', on);
             if (on) saved++;
           }
@@ -774,15 +789,16 @@ export class HordeMode implements HordeTargets {
         this.state.SetAttribute('nightSoon', `${due}:${this.spot?.side ?? ''}`);
       }
       // Holding a wave gives some of the beacon back.
-      if (was === 'wave' && run.heldClean) h.mendBeacon(BEACON_MEND);
+      if (was === 'wave' && run.phase === 'break' && run.heldClean) h.mendBeacon(BEACON_MEND);
       if (run.phase === 'wave') this.hooks.say(run.wave === WAVES.size() ? `Last wave! They're coming up every trail.` : `Wave ${run.wave} of ${WAVES.size()}: Rotters on the trails!`);
       else if (run.phase === 'break' && was === 'wave')
         this.hooks.say(run.heldClean ? `Wave ${run.wave} held. Catch your breath.` : `Wave ${run.wave} is over, but a few are still climbing.`);
       else if (run.phase === 'inbound') {
         this.state.SetAttribute('chopperLand', now + run.timeLeft);
-        this.hooks.say('Radio: "Chopper inbound! Hold the pad!"');
+        this.hooks.say(run.heldClean ? 'The Old Boar is hurt! The chopper is on its way: hold on!' : 'The chopper is on its way: hold on!');
       } else if (run.phase === 'landed') {
         this.state.SetAttribute('chopperLift', now + run.timeLeft);
+        this.hooks.hurryBack(PAD_RESPAWN);
         this.hooks.say('The chopper is down! Get to the pad!');
       }
     }
@@ -836,6 +852,13 @@ export class HordeMode implements HordeTargets {
       o += BYTES;
     }
     this.snap.FireAllClients(b);
+  }
+
+  /** How far the nearest Rotter is from (x, z), for picking where to come back. */
+  nearest(x: number, z: number): number {
+    let best = math.huge;
+    if (this.horde) for (const [, r] of this.horde.rotters) best = math.min(best, math.sqrt((r.x - x) ** 2 + (r.z - z) ** 2));
+    return best;
   }
 
   // ---------------------------------------------------------------- shots (combat.ts asks)
@@ -894,6 +917,12 @@ export class HordeMode implements HordeTargets {
     if (ko) {
       this.die.FireAllClients(id, pos, def.id, kind);
       this.hooks.killed(by);
+      if (ROTTERS[kind].boss) {
+        // Worth finishing off, though the chopper is already coming.
+        const waiting = this.run?.phase === 'wave' || this.run?.phase === 'inbound';
+        if (waiting) h.mendBeacon(BEACON_MEND);
+        this.hooks.say(`${ROTTERS[kind].name} is down!${waiting ? ' The beacon burns brighter.' : ''}`);
+      }
       // Shot, a Bloater still bursts: better far off than at your feet.
       if (ROTTERS[kind].pops) this.gas(pos, undefined, id);
     }
@@ -917,7 +946,7 @@ export class HordeMode implements HordeTargets {
       const hum = f.Character?.FindFirstChildOfClass('Humanoid');
       if (!root || !hum || hum.Health <= 0 || root.Position.sub(at).Magnitude > GAS_RADIUS) continue;
       f.SetAttribute('Gassed', clears);
-      hum.Health = math.max(0, hum.Health - GAS_DAMAGE * shelterShare(f));
+      hum.Health = math.max(0, hum.Health - GAS_DAMAGE * harmShare(f));
       inCombat(f);
       if (hum.Health <= 0) f.SetAttribute('FellHow', 'rotters');
     }
@@ -936,7 +965,7 @@ export class HordeMode implements HordeTargets {
       const root = f?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
       const hum = f?.Character?.FindFirstChildOfClass('Humanoid');
       if (!f || !root || !hum || hum.Health <= 0 || root.Position.sub(to).Magnitude > SPIT_HIT) return;
-      hum.Health = math.max(0, hum.Health - SPIT_DAMAGE * shelterShare(f));
+      hum.Health = math.max(0, hum.Health - SPIT_DAMAGE * harmShare(f));
       inCombat(f);
       if (hum.Health <= 0) f.SetAttribute('FellHow', 'rotters');
     });

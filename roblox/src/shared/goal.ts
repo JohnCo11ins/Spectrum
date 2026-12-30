@@ -30,6 +30,8 @@ export interface GoalFacts {
   /** Zombie survival: the job an event sets (hordeEvents.ts), how whole the fence you're mending is, and whether any needs it. */
   night?: string;
   mending?: number;
+  /** Zombie survival: the Old Boar is on the hill. */
+  boss?: boolean;
   damaged?: boolean;
 }
 
@@ -62,6 +64,7 @@ export function goalNow(f: GoalFacts): [string, boolean] {
     if (f.beacon !== undefined && f.beacon <= 0.25) return ['Guard the beacon: it is failing', true];
     if (f.night !== undefined) return [f.night, true];
     if (f.mending !== undefined) return [`Mending the fence: ${math.floor(f.mending * 20) * 5}%`, true];
+    if (f.rescue === 'wave' && f.boss) return ['Bring down the Old Boar', true];
     if (f.rescue === 'break' && f.damaged) return ['Stand by a damaged fence to mend it', true];
     if (f.rescue === 'inbound') return ['Hold on: the chopper is coming', true];
     return [f.beacon !== undefined ? 'Guard the beacon until the chopper comes' : 'Hold the fence until the chopper comes', false];

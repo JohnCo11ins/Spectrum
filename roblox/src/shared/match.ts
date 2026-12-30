@@ -81,6 +81,8 @@ export class Match {
    * stand-in for revives). Out of them, the next time everyone is down the hill is lost.
    */
   lives = 0;
+  /** Seconds until a knocked-out player is back, if not the mode's own (zombie survival: quicker while the chopper waits). */
+  backIn?: number;
   /** ...and how many the round began with. */
   startLives = 0;
 
@@ -221,7 +223,7 @@ export class Match {
       }
     }
     if (this.mode.respawnSeconds >= 0) {
-      v.respawnIn = this.mode.respawnSeconds;
+      v.respawnIn = this.comeback();
       // Zombie survival: everyone down at once costs a life, and with none left the hill is lost.
       if (this.mode.objective === 'extract' && this.aliveCount() === 0) {
         if (this.lives > 0) this.lives--;
@@ -233,6 +235,23 @@ export class Match {
       this.checkLastStanding();
     }
     return this.drain();
+  }
+
+  /** Seconds a knockout costs right now. */
+  comeback(): number {
+    return this.backIn ?? this.mode.respawnSeconds;
+  }
+
+  /** Everyone back within `seconds` from now on, those already down too. Returns who that hurried. */
+  hurryBack(seconds: number): number[] {
+    this.backIn = seconds;
+    const out: number[] = [];
+    for (const [, p] of this.players)
+      if (!p.alive && p.respawnIn > seconds) {
+        p.respawnIn = seconds;
+        out.push(p.id);
+      }
+    return out;
   }
 
   /**
@@ -321,6 +340,7 @@ export class Match {
     this.overtime = false;
     this.mercy = false;
     this.rescued = false;
+    this.backIn = undefined;
     this.lives = this.mode.objective === 'extract' ? extractLives(playing) : 0;
     this.startLives = this.lives;
     this.setPhase('live', this.mode.timeLimit);

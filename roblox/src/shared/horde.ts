@@ -59,7 +59,7 @@ export const ROTTERS: Record<RotterKind, RotterDef> = {
   // A rotten hen: stops at the treeline and spits at you from there (5.08).
   spitter: { name: 'Spitter', hp: 30, speed: 9, fenceDps: 3, beaconDps: 3, bite: 8, biteEvery: 1, reach: 3.8, radius: 1.3, height: 3.8, spits: true },
   // The final wave's boss: a barn-sized boar that takes the whole team (5.09).
-  boar: { name: 'The Old Boar', hp: 3200, speed: 7, fenceDps: 220, beaconDps: 0, bite: 45, biteEvery: 1.6, reach: 8.5, radius: 4.5, height: 11, ram: true, boss: true },
+  boar: { name: 'The Old Boar', hp: 2400, speed: 7, fenceDps: 220, beaconDps: 0, bite: 45, biteEvery: 1.6, reach: 8.5, radius: 4.5, height: 11, ram: true, boss: true },
 };
 
 /** A Honker calls everything this near onto whoever it saw... */
@@ -1049,10 +1049,14 @@ export const WAVE_STRAGGLERS = 3;
 /** A handful more, if they hang back this long: four Spitters out of reach held a round up for a minute (playtest). */
 export const WAVE_LINGERERS = 6;
 export const LINGER_SECONDS = 15;
+/** The chopper is called once the boss is down to this share of its health, so the last fight and the rescue overlap (pacing plan phase 5). */
+export const CALL_SHARE = 0.5;
 /** From the radio call to the chopper on the pad. */
-export const CHOPPER_FLIGHT = 40;
+export const CHOPPER_FLIGHT = 45;
 /** Seconds it waits on the pad before lifting off with everyone. */
-export const CHOPPER_HOLD = 15;
+export const CHOPPER_HOLD = 20;
+/** Seconds until you're back up if you're knocked out while it waits. */
+export const PAD_RESPAWN = 4;
 /** While the chopper comes and waits, Rotters keep coming this often. */
 export const TRICKLE_EVERY = 0.9;
 
@@ -1115,9 +1119,17 @@ export class HordeRun {
   private every = 1;
   /** Seconds this wave has been down to its last handful. */
   private lingering = 0;
+  /** Whether this wave's boss has been sent. */
+  private bossSent = false;
 
-  /** Advance by `dt` with `alive` Rotters on the hill, the boss among them if `bossUp`. Returns who to send now. */
-  step(dt: number, alive: number, bossUp = false): SpawnOrder[] {
+  /** Studio: open on wave `n`. */
+  skipTo(n: number): void {
+    this.wave = math.clamp(n, 1, WAVES.size()) - 1;
+    this.pickTrails(this.wave + 1);
+  }
+
+  /** Advance by `dt` with `alive` Rotters on the hill, `boss` the share of its health left if there's one up. Returns who to send now. */
+  step(dt: number, alive: number, boss?: number): SpawnOrder[] {
     const out: SpawnOrder[] = [];
     if (this.phase === 'gone') return out;
     if (this.phase === 'test') {
@@ -1130,25 +1142,20 @@ export class HordeRun {
       if (this.timeLeft <= 0) this.startWave(this.wave + 1);
     } else if (this.phase === 'wave') {
       const w = WAVES[this.wave - 1];
-      let sentBoss = false;
-      // The spawn clock only runs while there are Rotters to send, so it can't build up a backlog.
-      if (this.left > 0) this.clock -= dt;
-      while (this.clock <= 0 && this.left > 0) {
-        // A full hill: the rest wait their turn (the boss never does).
-        if (alive + out.size() >= MAX_ALIVE && !(this.order.size() > 0 && ROTTERS[this.order[0]].boss)) {
-          this.clock = 0;
-          break;
+      const facing = this.bossSent;
+      this.sendWave(dt, alive, w, out);
+      // The last fight and the rescue overlap: the call goes out with the boss half beaten, or the
+      // time up, and what's left of the wave keeps coming.
+      if (w.boss !== undefined) {
+        const beaten = facing && (boss ?? 0) <= CALL_SHARE;
+        if (beaten || this.timeLeft <= 0) {
+          this.heldClean = beaten;
+          this.phase = 'inbound';
+          this.timeLeft = CHOPPER_FLIGHT;
         }
-        const kind = this.order.shift() ?? 'shambler';
-        // The boss comes up the middle of the wave's trails, not tucked away.
-        const trail = this.open[math.floor(this.rand() * this.open.size())];
-        const boss = ROTTERS[kind].boss === true;
-        if (boss) sentBoss = true;
-        out.push({ kind, trail, hp: boss ? 1 + MORE_BOSS * (math.max(1, this.players) - 1) : w.hp, speed: boss ? 1 : w.speed });
-        this.left--;
-        this.clock += this.every;
+        return out;
       }
-      const allOut = this.left === 0 && !bossUp && !sentBoss;
+      const allOut = this.left === 0;
       const about = alive + out.size();
       this.lingering = allOut && about <= WAVE_LINGERERS ? this.lingering + dt : 0;
       const cleared = allOut && (about <= WAVE_STRAGGLERS || this.lingering >= LINGER_SECONDS);
@@ -1156,21 +1163,16 @@ export class HordeRun {
       const timedOut = this.timeLeft <= 0 && (alive + out.size() === 0 || this.timeLeft <= -WAVE_GRACE_SECONDS);
       if (cleared || timedOut) {
         this.heldClean = cleared;
-        if (this.wave >= WAVES.size()) {
-          this.phase = 'inbound';
-          this.timeLeft = CHOPPER_FLIGHT;
-          this.clock = TRICKLE_EVERY;
-        } else {
-          this.phase = 'break';
-          this.timeLeft = BREAK_SECONDS;
-          this.pickTrails(this.wave + 1);
-        }
+        this.phase = 'break';
+        this.timeLeft = BREAK_SECONDS;
+        this.pickTrails(this.wave + 1);
       }
     } else if (this.phase === 'inbound' || this.phase === 'landed') {
       const last = WAVES[WAVES.size() - 1];
-      this.clock -= dt;
+      if (this.left > 0) this.sendWave(dt, alive, last, out);
+      else this.clock -= dt;
       // At most one a tick: even after a long hitch, the trickle stays a trickle.
-      if (this.clock <= 0 && alive < MAX_ALIVE) {
+      if (this.left === 0 && out.size() === 0 && this.clock <= 0 && alive < MAX_ALIVE) {
         // Mostly Shamblers, a Runner now and then.
         out.push({ kind: this.rand() < 0.2 ? 'runner' : 'shambler', trail: math.floor(this.rand() * this.trailCount), hp: last.hp, speed: last.speed });
         this.clock = math.max(this.clock + TRICKLE_EVERY / teamScale(this.players), 0.1);
@@ -1185,6 +1187,27 @@ export class HordeRun {
     return out;
   }
 
+  /** Send what's due of the wave under way. */
+  private sendWave(dt: number, alive: number, w: WaveDef, out: SpawnOrder[]): void {
+    // The spawn clock only runs while there are Rotters to send, so it can't build up a backlog.
+    if (this.left > 0) this.clock -= dt;
+    while (this.clock <= 0 && this.left > 0) {
+      // A full hill: the rest wait their turn (the boss never does).
+      if (alive + out.size() >= MAX_ALIVE && !(this.order.size() > 0 && ROTTERS[this.order[0]].boss)) {
+        this.clock = 0;
+        break;
+      }
+      const kind = this.order.shift() ?? 'shambler';
+      // The boss comes up the middle of the wave's trails, not tucked away.
+      const trail = this.open[math.floor(this.rand() * this.open.size())];
+      const boss = ROTTERS[kind].boss === true;
+      if (boss) this.bossSent = true;
+      out.push({ kind, trail, hp: boss ? 1 + MORE_BOSS * (math.max(1, this.players) - 1) : w.hp, speed: boss ? 1 : w.speed });
+      this.left--;
+      this.clock += this.every;
+    }
+  }
+
   private startWave(n: number): void {
     const w = waveFor(WAVES[n - 1], this.players);
     this.wave = n;
@@ -1195,6 +1218,7 @@ export class HordeRun {
     this.left = this.order.size();
     this.clock = 0;
     this.lingering = 0;
+    this.bossSent = false;
   }
 
   /** Which trails wave `n` uses: a different few each time. */

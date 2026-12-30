@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { heightAt, surfaceAt } from '../src/shared/mapgen';
 import { cragWeight, FENCE_R, FENCE_SECTIONS, FOOT_R, fenceSection, GATHER_R, KILL_ZONE_R, PLATEAU_R, TOP_Y, planMountain, sectionAt } from '../src/shared/mountain';
-import { BEACON_DISTRACT, BEACON_HP, FENCE_HP, beaconBand, Horde, HordeRun, MAX_ALIVE, MORE_BOSS, PILE_STEP, START_CLEAR, START_RUN, WAVES, WAVE_GRACE_SECONDS, WAVE_STRAGGLERS, WAVE_LINGERERS, LINGER_SECONDS, teamScale, waveFor, type Target } from '../src/shared/horde';
+import { BEACON_DISTRACT, BEACON_HP, FENCE_HP, beaconBand, Horde, HordeRun, MAX_ALIVE, MORE_BOSS, PILE_STEP, START_CLEAR, START_RUN, WAVES, WAVE_GRACE_SECONDS, WAVE_STRAGGLERS, WAVE_LINGERERS, LINGER_SECONDS, teamScale, waveFor, type Target, CHOPPER_FLIGHT, CHOPPER_HOLD, PAD_RESPAWN, WAVE_MAX_SECONDS } from '../src/shared/horde';
 
 /** A repeatable 0..1 stream for the tests. */
 function stream(seed: number): () => number {
@@ -259,6 +259,48 @@ describe('the waves and the rescue', () => {
     expect(run.step(20, alive).length).toBeLessThanOrEqual(1);
   });
 
+  it('calls the chopper with the boss half beaten, and what is left of the wave keeps coming', () => {
+    const run = new HordeRun(4, stream(12));
+    run.skipTo(WAVES.length);
+    let boss = false;
+    while (!boss) for (const o of run.step(0.1, 10, undefined)) boss = boss || o.kind === 'boar';
+    expect(run.wave).toBe(WAVES.length);
+    const left = run.left;
+    expect(left).toBeGreaterThan(10);
+    run.step(0.1, 10, 0.51);
+    expect(run.phase).toBe('wave');
+    run.step(0.1, 10, 0.5);
+    expect(run.phase).toBe('inbound');
+    expect(run.heldClean).toBe(true);
+    // The rest come at the wave's own pace, then the trickle; the boss still up holds nothing back.
+    let t = 0;
+    let sent = 0;
+    while (run.phase === 'inbound') {
+      sent += run.step(0.1, 10, 0.4).length;
+      t += 0.1;
+    }
+    expect(t).toBeCloseTo(CHOPPER_FLIGHT, 0);
+    expect(run.left).toBe(0);
+    expect(sent).toBeGreaterThan(left);
+    t = 0;
+    while (run.phase === 'landed') {
+      run.step(0.1, 10, 0.4);
+      t += 0.1;
+    }
+    expect(t).toBeCloseTo(CHOPPER_HOLD, 0);
+    expect(run.phase).toBe('gone');
+  });
+
+  it('calls the chopper anyway when the boss is too much for them', () => {
+    const run = new HordeRun(4, stream(13));
+    run.skipTo(WAVES.length);
+    let t = 0;
+    for (; t < 400 && run.phase !== 'inbound'; t += 0.5) run.step(0.5, 10, run.left < 37 ? 0.9 : undefined);
+    expect(run.phase).toBe('inbound');
+    expect(run.heldClean).toBe(false);
+    expect(t).toBeLessThan(WAVE_MAX_SECONDS + 15);
+  });
+
   it("doesn't wait long for a last handful hanging back, but does for a crowd", () => {
     const run = new HordeRun(4, stream(9));
     while (run.phase !== 'wave') run.step(0.5, 0);
@@ -289,7 +331,7 @@ describe('the waves and the rescue', () => {
     const run = new HordeRun(4, stream(8));
     const toWave = (n: number) => {
       while (!(run.phase === 'wave' && run.wave === n)) run.step(0.5, 0);
-      while (run.left > 0) run.step(0.5, 10);
+      while (run.left > 0) run.step(0.5, 10, 1);
     };
     toWave(1);
     run.step(0.1, WAVE_STRAGGLERS + 1);
@@ -298,9 +340,9 @@ describe('the waves and the rescue', () => {
     expect(run.phase).toBe('break');
     expect(run.heldClean).toBe(true);
     toWave(WAVES.length);
-    run.step(0.1, 1, true);
+    run.step(0.1, 1, 0.8);
     expect(run.phase).toBe('wave');
-    run.step(0.1, 1, false);
+    run.step(0.1, 1, 0.5);
     expect(run.phase).toBe('inbound');
   });
 
@@ -319,7 +361,7 @@ describe('the waves and the rescue', () => {
     let boar = 0;
     let sent = 0;
     for (let t = 0; t < 900 && run.phase !== 'inbound'; t += 0.5)
-      for (const o of run.step(0.5, 0)) {
+      for (const o of run.step(0.5, 0, run.left > 0 ? 1 : undefined)) {
         sent++;
         if (o.kind === 'boar') boar = o.hp;
       }
@@ -346,6 +388,23 @@ describe('the waves and the rescue', () => {
 });
 
 describe('the match, zombie survival', () => {
+  it('has everyone back quicker once the chopper waits, those already down too, until the next match', async () => {
+    const { Match } = await import('../src/shared/match');
+    const { MODES } = await import('../src/shared/modes');
+    const m = new Match(MODES.zombie_survival);
+    m.join(1);
+    m.join(2);
+    for (let t = 0; t < 20; t += 1) m.tick(1);
+    m.knockout(-1, 1);
+    expect(m.comeback()).toBe(8);
+    expect(m.hurryBack(PAD_RESPAWN)).toEqual([1]);
+    for (let t = 0; t < PAD_RESPAWN; t += 1) m.tick(1);
+    expect(m.player(1)!.alive).toBe(true);
+    m.knockout(-1, 2);
+    expect(m.player(2)!.respawnIn).toBe(PAD_RESPAWN);
+    expect(m.hurryBack(PAD_RESPAWN)).toEqual([]);
+  });
+
   it('is won together when the chopper leaves, and lost when everyone is down with no lives left', async () => {
     const { Match } = await import('../src/shared/match');
     const { MODES } = await import('../src/shared/modes');

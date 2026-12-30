@@ -124,6 +124,9 @@ export class Rounds {
     },
     lives: () => this.match?.lives ?? 0,
     say: (text) => this.broadcast(text),
+    hurryBack: (seconds) => {
+      for (const id of this.match.hurryBack(seconds)) fighterById(id)?.SetAttribute('RespawnAt', serverNow() + seconds);
+    },
     drop: (land, up, tier, taken) => this.loot.dropAt(land, up, tier, taken),
     tally: (by, weaponId, dealt, ko) => tallyRotter(this.combat.balance.tally, weaponId, isAI(by), dealt, ko),
   });
@@ -769,6 +772,8 @@ export class Rounds {
           if (team >= 0 && this.teamOf(other) === team) mate = math.min(mate, d);
           else nearest = math.min(nearest, d);
         }
+        // Not beside a Rotter (they aren't fighters, so nothing above saw them).
+        if (this.horde.active()) nearest = math.min(nearest, this.horde.nearest(s.x, s.z) * 2);
         for (const c of claims) crowd = math.min(crowd, new Vector2(c.X - s.x, c.Z - s.z).Magnitude);
         let score = nearTeam ? math.min(nearest, 90) - (mate === math.huge ? 0 : mate * 0.5) : math.min(nearest, 400);
         if (crowd < SPAWN_GAP) score -= 10000 - crowd * 100;
@@ -979,7 +984,7 @@ export class Rounds {
       player.SetAttribute('KnockedOutHealth', killerHum ? math.ceil(killerHum.Health) : undefined);
       this.news.knockout(attacker, player, credited ? player.GetAttribute('LastWeapon') : undefined, assists);
       // For the respawn screen's countdown.
-      if (this.mode.respawnSeconds >= 0) player.SetAttribute('RespawnAt', serverNow() + this.mode.respawnSeconds);
+      if (this.mode.respawnSeconds >= 0) player.SetAttribute('RespawnAt', serverNow() + this.match.comeback());
       this.handleMatchEvents(this.match.knockout(attacker, player.UserId));
     }
     else task.delay(2, () => serial === this.roundSerial && this.spawn(player));

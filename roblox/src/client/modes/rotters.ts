@@ -1,17 +1,17 @@
 import { Players, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
 import { remote } from 'shared/net';
-import { ROTTER_KINDS, ROTTERS, WAVES, type RotterKind } from 'shared/horde';
+import { CHOPPER_FLIGHT, ROTTER_KINDS, ROTTERS, WAVES, type RotterKind } from 'shared/horde';
 import { EYE, MESH_LOOKS, builtBody, emptyBody, piece, placeFlyer, type Body, type Joints, type MeshLook, type Role } from './rotterlooks';
 import {
   ARM_L, ARM_L_OUT, ARM_R, ARM_R_OUT, ATTACK, BOB, CLAMBER, DEATH, HEAD_PITCH, HEAD_ROLL, JAW, LEAN, LEG_L, LEG_R, ROLL, WALK,
   blendInto, newPose, sample, type Pose,
 } from 'shared/rotterclips';
-import { PAD_R, TOP_Y } from 'shared/mountain';
+import { TOP_Y, onHelipad } from 'shared/mountain';
 import { C, DISPLAY, BODY, guiOf, isPhone, make, plate, screen } from '../ui/style';
 import { qualityLevel } from '../fxbudget';
 import { modeId, num, state } from './kit';
 import { Loop, play } from '../sound';
-import { FLARES_PER_WAVE } from 'shared/nightwatch';
+import { FLARES_PER_WAVE, searchSpot } from 'shared/nightwatch';
 import { labelIn, usingPad } from '../holding';
 import { touchShown } from 'shared/settings';
 import { playerSettings } from '../settings';
@@ -510,10 +510,109 @@ function chopperPlace(now: number, land: number, lift: number | undefined, from:
     return [up.add(toPad.mul(away * away * 4)).add(new Vector3(0, away * 6, 0)), toPad];
   }
   const left = land - now;
-  if (left > 40) return undefined;
-  if (left > 8) return [far.Lerp(hover, smooth(1 - (left - 8) / 32)), toPad];
+  if (left > CHOPPER_FLIGHT) return undefined;
+  if (left > 8) return [far.Lerp(hover, smooth(1 - (left - 8) / (CHOPPER_FLIGHT - 8))), toPad];
   if (left > 0) return [hover.Lerp(pad, smooth(1 - left / 8)), toPad];
   return [pad, toPad];
+}
+
+/** Seconds it takes to fly off as the round opens (pacing plan phase 5). */
+const FLY_OFF = 9;
+/**
+ * As the round counts down, the chopper that will come back for you leaves: from behind you, low
+ * overhead and away the way you're looking. Each screen flies its own, and the camera is left alone.
+ */
+function flyOff(): () => [Vector3, Vector3] | undefined {
+  let t0: number | undefined;
+  let from = Vector3.zero;
+  let way = Vector3.zero;
+  let gone = false;
+  return () => {
+    const phase = state.GetAttribute('phase');
+    if (modeId() !== 'zombie_survival' || state.GetAttribute('hordePhase') !== 'setup' || (phase !== 'countdown' && phase !== 'live') || Players.LocalPlayer.GetAttribute('InLobby') === true) {
+      t0 = undefined;
+      gone = false;
+      return undefined;
+    }
+    if (gone) return undefined;
+    if (t0 === undefined) {
+      // Not for someone who joins once it's over.
+      if (phase !== 'countdown') return undefined;
+      const me = Players.LocalPlayer.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
+      const look = Workspace.CurrentCamera?.CFrame.LookVector;
+      if (!me || !look || math.abs(look.Y) > 0.95) return undefined;
+      t0 = os.clock();
+      way = new Vector3(look.X, 0, look.Z).Unit;
+      from = new Vector3(me.Position.X, TOP_Y + 36, me.Position.Z).sub(way.mul(70));
+    }
+    const t = os.clock() - t0;
+    if (t > FLY_OFF) {
+      gone = true;
+      return undefined;
+    }
+    return [from.add(way.mul(t * 30 + t * t * 6)).add(new Vector3(0, t * t * 1.3, 0)), way];
+  };
+}
+
+/** The chopper's searchlight as it comes in: a pale shaft, and the pool it throws on the hilltop. */
+function searchlight(folder: Instance): (from: Vector3 | undefined, left: number) => void {
+  const spot = (name: string) => {
+    const a = new Instance('Attachment');
+    a.Name = name;
+    a.Parent = Workspace.Terrain;
+    return a;
+  };
+  let shaft: Beam | undefined;
+  let a0: Attachment | undefined;
+  let a1: Attachment | undefined;
+  let pool: BasePart | undefined;
+  return (from, left) => {
+    if (!from) {
+      // (The shaft hangs from its near end.)
+      for (const x of [a0, a1, pool?.Parent]) x?.Destroy();
+      shaft = undefined;
+      return;
+    }
+    if (!shaft) {
+      a0 = spot('SearchFrom');
+      a1 = spot('SearchTo');
+      // One inside another, so its edges fall away softly.
+      for (const [wide, clear] of [[1, 0.84], [0.68, 0.88], [0.36, 0.9]]) {
+        const b = new Instance('Beam');
+        b.Attachment0 = a0;
+        b.Attachment1 = a1;
+        b.FaceCamera = true;
+        b.Segments = 1;
+        b.Width0 = 2.4 * wide;
+        b.Width1 = 34 * wide;
+        b.LightInfluence = 0;
+        b.LightEmission = 1;
+        b.Color = new ColorSequence(Color3.fromRGB(255, 246, 220));
+        b.Transparency = new NumberSequence(clear, 0.97);
+        b.Parent = a0;
+        shaft = b;
+      }
+      // Its light can't reach from up there, so the pool has a lamp of its own over it.
+      const rig = new Instance('Model');
+      rig.Name = 'Searchlight';
+      rig.Parent = folder;
+      const over = piece(rig, new Vector3(1, 1, 1), Color3.fromRGB(255, 246, 220));
+      over.Transparency = 1;
+      pool = over;
+      const lamp = new Instance('SpotLight');
+      lamp.Face = Enum.NormalId.Bottom;
+      lamp.Angle = 44;
+      lamp.Range = 60;
+      lamp.Brightness = 7;
+      lamp.Shadows = false;
+      lamp.Color = Color3.fromRGB(255, 246, 220);
+      lamp.Parent = over;
+    }
+    const at = searchSpot(left);
+    a0!.WorldPosition = from;
+    a1!.WorldPosition = new Vector3(at.x, TOP_Y, at.z);
+    pool!.CFrame = new CFrame(at.x, TOP_Y + 42, at.z);
+  };
 }
 
 // ---------------------------------------------------------------- the wave panel
@@ -617,7 +716,7 @@ function showPanel(p: Panel): void {
 /** Whether you're standing on the helipad, where the chopper takes you. */
 export function onPad(): boolean {
   const at = (Players.LocalPlayer.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined)?.Position;
-  return at !== undefined && at.X * at.X + at.Z * at.Z < (PAD_R + 4) ** 2 && math.abs(at.Y - TOP_Y) < 14;
+  return at !== undefined && onHelipad(at.X, at.Y, at.Z);
 }
 
 // ---------------------------------------------------------------- start
@@ -680,6 +779,8 @@ export function startRotters(): void {
   };
   let panel: Panel | undefined;
   let chopper: Chopper | undefined;
+  const leaving = flyOff();
+  const shine = searchlight(folder);
   let blades: Loop | undefined;
   let lifted = false;
   let frame = 0;
@@ -859,7 +960,9 @@ export function startRotters(): void {
     // The chopper, from the rescue times.
     const land = state.GetAttribute('chopperLand');
     const lift = state.GetAttribute('chopperLift');
-    const place = typeIs(land, 'number') ? chopperPlace(Workspace.GetServerTimeNow(), land, typeIs(lift, 'number') ? lift : undefined, approach()) : undefined;
+    const place = typeIs(land, 'number') ? chopperPlace(Workspace.GetServerTimeNow(), land, typeIs(lift, 'number') ? lift : undefined, approach()) : leaving();
+    const comingIn = typeIs(land, 'number') ? land - Workspace.GetServerTimeNow() : -1;
+    shine(place && comingIn > 0 ? place[0].add(new Vector3(0, 1.5, 0)) : undefined, comingIn);
     if (place) {
       chopper = chopper ?? newChopper(folder);
       const [pos, facing] = place;

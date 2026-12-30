@@ -14,7 +14,7 @@ import { C, BODY, corner, isPhone, make, stroke } from '../ui/style';
 import { burstFromTrees } from '../worldfx';
 import { modeId, num, state } from './kit';
 import { NIGHT_KINDS, nightCall } from 'shared/hordeEvents';
-import { eyeSpots, moodNow, nightNow, sideShown, sides, signNow, waveStatus } from './mood';
+import { boarComing, eyeSpots, moodNow, nightNow, sideShown, sides, signNow, waveStatus } from './mood';
 import { AT_FENCE, CLIMBING, PERCHED, eachRotter, rotterAt } from './rotters';
 import { EYES_AT } from './rotterlooks';
 
@@ -442,6 +442,7 @@ function radio(): (dt: number, on: boolean) => void {
   let lastUp = -1;
   let downAt = -99;
   let close = false;
+  let boar = false;
   let band = 0;
   let warmed = false;
   /** The side last fetched, and the one last called. */
@@ -479,6 +480,7 @@ function radio(): (dt: number, on: boolean) => void {
       lastPhase = '';
       lastUp = -1;
       close = false;
+      boar = false;
       band = 0;
       fetched = '';
       named = '';
@@ -504,13 +506,16 @@ function radio(): (dt: number, on: boolean) => void {
       if (p === 'setup') call('setup', 1.5);
       // Straight away, to be done before the pilot names the next side.
       else if (p === 'break' && was === 'wave' && state.GetAttribute('hordeHeld') !== false) call('waveHeld', 0.2);
-      else if (p === 'inbound') call('inbound', 4);
+      else if (p === 'inbound') call('inbound', 0.8);
       else if (p === 'landed') call('landed', 0.5);
     }
     if (p === 'inbound' && !close && num('chopperLand') - Workspace.GetServerTimeNow() < 12) {
       close = true;
       call('close');
     }
+    const huge = boarComing() !== undefined;
+    if (huge && !boar) call('boar', 0.8);
+    boar = huge;
     // Which side is next: fetched as soon as the server has picked, said as the eyes light up.
     const from = sides();
     if (from.size() > 0) {

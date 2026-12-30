@@ -1,8 +1,9 @@
+import { FENCE_R } from '../src/shared/mountain';
 import { describe, expect, it } from 'vitest';
 import { FENCE_SECTIONS, fenceSection } from '../src/shared/mountain';
 import { TOP_Y, planMountain } from '../src/shared/mountain';
 import { heightAt } from '../src/shared/mapgen';
-import { sideCall, sideList, sideOf, signAt, signSpots, trailMouth } from '../src/shared/nightwatch';
+import { sideCall, sideList, sideOf, signAt, signSpots, trailMouth, searchSpot } from '../src/shared/nightwatch';
 import { FLARES_PER_WAVE, FLARE_SPEED, FlareBag, fenceAlerts, flareVelocity, groanGap, radioLine, RADIO } from '../src/shared/nightwatch';
 
 const whole = '3'.repeat(FENCE_SECTIONS);
@@ -95,5 +96,21 @@ describe('signs of the next wave', () => {
         }
       });
     }
+  });
+});
+
+describe("the chopper's searchlight", () => {
+  it('sweeps the hilltop slowly, then rests on the pad as it lands', () => {
+    let far = 0;
+    for (let left = 45; left > 0; left -= 0.1) {
+      const a = searchSpot(left);
+      const b = searchSpot(left - 0.1);
+      far = Math.max(far, Math.hypot(a.x, a.z));
+      expect(Math.hypot(a.x, a.z)).toBeLessThan(FENCE_R + 25);
+      // Never quick enough to flicker.
+      expect(Math.hypot(a.x - b.x, a.z - b.z) / 0.1).toBeLessThan(45);
+    }
+    expect(far).toBeGreaterThan(60);
+    expect(Math.hypot(searchSpot(2).x, searchSpot(2).z)).toBe(0);
   });
 });

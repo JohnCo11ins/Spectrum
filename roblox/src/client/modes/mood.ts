@@ -1,5 +1,6 @@
 import { SIDE_AT, sideList, signAt, type Sign } from 'shared/nightwatch';
 import { NIGHT_KINDS, type NightKind } from 'shared/hordeEvents';
+import { CHOPPER_FLIGHT } from 'shared/horde';
 import { Workspace } from '@rbxts/services';
 import { modeId, num, state } from './kit';
 
@@ -106,6 +107,29 @@ export const honkerHeard: { at?: Vector3; time: number } = { time: -99 };
 const HEARD_SHOWN = 1.8;
 export function honkerShown(): Vector3 | undefined {
   return nightNow()?.kind === 'honker' && os.clock() - honkerHeard.time < HEARD_SHOWN ? honkerHeard.at : undefined;
+}
+
+// ---------------------------------------------------------------- the finale (pacing plan phase 5)
+
+/** Seconds the Old Boar's arrival is called out. */
+export const BOAR_CALLED = 4;
+let boarAt: Vector3 | undefined;
+let boarSince = -99;
+/** Where the Old Boar is setting off from, while it's news. */
+export function boarComing(): Vector3 | undefined {
+  const from = phase() !== undefined ? state.GetAttribute('bossFrom') : undefined;
+  if (!typeIs(from, 'Vector3')) boarAt = undefined;
+  else if (boarAt !== from) {
+    boarAt = from;
+    boarSince = os.clock();
+  }
+  return boarAt && os.clock() - boarSince < BOAR_CALLED ? boarAt : undefined;
+}
+
+/** Whether the chopper has only just been called. */
+export function chopperCalled(): boolean {
+  const land = state.GetAttribute('chopperLand');
+  return phase() === 'inbound' && typeIs(land, 'number') && land - Workspace.GetServerTimeNow() > CHOPPER_FLIGHT - 4;
 }
 
 export { SIDE_AT };

@@ -5,7 +5,10 @@ import { play, type CueName } from '../sound';
 import { C, DISPLAY, corner, guiOf, isPhone, make, plate, screen, stroke } from '../ui/style';
 import { TEX } from '../weaponfx';
 import { modeId, state } from './kit';
-import { honkerHeard } from './mood';
+import { KILL_ZONE_R, TOP_Y } from 'shared/mountain';
+import { shakeLeaves } from '../foliage';
+import { qualityLevel } from '../fxbudget';
+import { boarComing, honkerHeard } from './mood';
 import { eachSpecial, rotterAt } from './rotters';
 
 /**
@@ -19,6 +22,7 @@ const player = Players.LocalPlayer;
 const SMOKE = 'rbxassetid://95699298649893'; // painted puff
 const GLOB = Color3.fromRGB(150, 230, 60);
 const GAS = Color3.fromRGB(150, 190, 80);
+const DUST = Color3.fromRGB(150, 128, 100);
 
 const CRIES: Partial<Record<RotterKind, CueName>> = {
   runner: 'runnerCry', brute: 'bruteCry', climber: 'climberCry', crow: 'crowCry', bloater: 'bloaterCry',
@@ -118,6 +122,74 @@ function pop(at: Vector3): void {
   Debris.AddItem(cloud, GAS_SECONDS + 0.5);
 }
 
+/** Something enormous puts a foot down at `at`: dust, and the trees and grass about it shaken. */
+function tread(at: Vector3, power: number): void {
+  play('boarStep', { at, vol: power });
+  shakeLeaves(at.add(new Vector3(0, 10, 0)), 24, 1.6 * power);
+  const foot = fx(new Vector3(8, 1, 8), DUST, new CFrame(at), Enum.Material.SmoothPlastic, Enum.PartType.Block);
+  foot.Transparency = 1;
+  const puffs = new Instance('ParticleEmitter');
+  puffs.Texture = SMOKE;
+  puffs.Color = new ColorSequence(DUST);
+  puffs.Size = new NumberSequence(3, 9);
+  puffs.Transparency = new NumberSequence(0.45, 1);
+  puffs.Lifetime = new NumberRange(0.9, 1.6);
+  puffs.Speed = new NumberRange(3, 9);
+  puffs.SpreadAngle = new Vector2(70, 70);
+  puffs.Enabled = false;
+  puffs.Parent = foot;
+  puffs.Emit(qualityLevel() >= 3 ? 10 : 5);
+  Debris.AddItem(foot, 2);
+}
+
+/** Seconds of the Old Boar's arrival: something ploughs through the trees toward you before you can see what. */
+const PLOUGH = 3;
+/** Seconds between its footfalls once it's here. */
+const FOOTFALL = 0.75;
+
+/** The Old Boar's arrival and its tread (pacing plan phase 5). The camera is left alone. */
+function boar(): (dt: number) => void {
+  let known: Vector3 | undefined;
+  let since = 0;
+  let stepIn = 0;
+  let last: Vector3 | undefined;
+  return (dt) => {
+    const from = boarComing();
+    if (from && from !== known) {
+      since = 0;
+      stepIn = 0;
+      last = undefined;
+      play('boarCry', { at: from.add(new Vector3(0, 6, 0)), vol: 1.2 });
+      play('forestCreak', { at: from });
+    }
+    if (from) known = from;
+    if (!known) return;
+    since += dt;
+    stepIn -= dt;
+    if (stepIn > 0) return;
+    if (since < PLOUGH) {
+      // From where it set off toward the top of the slope, a line of shaking trees.
+      stepIn = 0.4;
+      const rim = new Vector3(known.X, 0, known.Z).Unit.mul(KILL_ZONE_R + 6);
+      const at = known.Lerp(new Vector3(rim.X, TOP_Y - 12, rim.Z), since / PLOUGH);
+      tread(at, 1);
+      play('twigSnap', { at });
+      return;
+    }
+    stepIn = FOOTFALL;
+    let here: Vector3 | undefined;
+    eachSpecial((_, pos, kind) => {
+      if (kind === 'boar') here = pos;
+    });
+    if (!here) {
+      known = undefined;
+      return;
+    }
+    if (last && last.sub(here).Magnitude > 2) tread(here, 0.7);
+    last = here;
+  };
+}
+
 /** Your own view while you're in a cloud: green, blurred, then clearing. */
 function haze(): (dt: number) => void {
   const blur = new Instance('BlurEffect');
@@ -197,6 +269,7 @@ export function startSpecials(): void {
     }
   });
   const stepHaze = haze();
+  const stepBoar = boar();
   let bar: BossBar | undefined;
   let lagShare = 1;
   let cryIn = 2;
@@ -222,6 +295,7 @@ export function startSpecials(): void {
     }
     // Now and then, one of the specials near you calls out.
     if (!on) return;
+    stepBoar(dt);
     cryIn -= dt;
     if (cryIn > 0) return;
     cryIn = 1.6 + math.random() * 2.4;

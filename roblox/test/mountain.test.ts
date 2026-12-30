@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { heightAt } from '../src/shared/mapgen';
-import { BOULDER_SPREAD, CAMP_ROOM, FENCE_R, KILL_ZONE_R, PAD_R, cragWeight, groundSpread, planMountain } from '../src/shared/mountain';
+import { BOULDER_SPREAD, CAMP_ROOM, FENCE_R, KILL_ZONE_R, PAD_R, cragWeight, groundSpread, planMountain, onHelipad, TOP_Y, PAD_UP } from '../src/shared/mountain';
 
 const SEEDS = [1, 7, 42, 1234, 99999];
 
@@ -67,5 +67,14 @@ describe('Chopper Hill dressing (remediation phase 3)', () => {
   it('a denser forest than before', () => {
     const trees = planMountain(42).props.filter((p) => p.kind === 'tree');
     expect(trees.length).toBeGreaterThan(450);
+  });
+});
+
+describe('getting aboard', () => {
+  it('counts whoever is on the pad or hopping over it, and nobody beside it', () => {
+    expect(onHelipad(0, TOP_Y, 0)).toBe(true);
+    expect(onHelipad(PAD_R, TOP_Y + PAD_UP - 5, 0)).toBe(true);
+    expect(onHelipad(PAD_R + 5, TOP_Y, 0)).toBe(false);
+    expect(onHelipad(0, TOP_Y + PAD_UP + 5, 0)).toBe(false);
   });
 });

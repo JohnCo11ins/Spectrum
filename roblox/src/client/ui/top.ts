@@ -1,5 +1,5 @@
 import { inYard, yardStatus } from '../yardStatus';
-import { eyeSpots, honkerShown, nightNow, sideShown, sides } from '../modes/mood';
+import { boarComing, eyeSpots, honkerShown, nightNow, sideShown, sides } from '../modes/mood';
 import { onPad } from '../modes/rotters';
 import { Players, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
@@ -212,6 +212,7 @@ export class ScoreBar {
       // (While the lights are only failing, the warning says enough.)
       night: night && !(night.kind === 'power' && night.warning) ? nightGoal(night.kind, night.side) : undefined,
       mending: player.GetAttribute('Mending') as number | undefined,
+      boss: typeIs(state.GetAttribute('bossHp'), 'number'),
       damaged: mode.objective === 'extract' && tostring(state.GetAttribute('fenceLooks') ?? '').find('[12]')[0] !== undefined,
     });
     if (text !== this.goalText) {
@@ -478,6 +479,8 @@ export function targets(ctx: HudContext): Target[] {
     if (night?.at && night.kind === 'drop') out.push({ key: 'drop', at: night.at.add(new Vector3(0, 9, 0)), glyph: 'crate', color: C.hay, marker: true, label: 'SUPPLIES' });
     const heard = honkerShown();
     if (heard) out.push({ key: 'honker', at: heard.add(new Vector3(0, 14, 0)), glyph: 'here', color: C.bad, marker: true, label: 'HONKER' });
+    const boar = boarComing();
+    if (boar) out.push({ key: 'boar', at: boar.add(new Vector3(0, 26, 0)), glyph: 'here', color: C.bad, marker: true, label: 'OLD BOAR' });
     // The pad once the chopper is down, for whoever isn't on it; the beacon while Rotters are at it.
     const at = state.GetAttribute('beaconAt');
     if (state.GetAttribute('hordePhase') === 'landed') {
