@@ -7,6 +7,7 @@ import { JET_COOL_SHARE } from 'shared/movement';
 import { SHIELD_ATTR } from 'shared/match';
 import { COMBAT_AT, RECOVER_DELAY } from 'shared/recovery';
 import { moveStatus } from '../controller';
+import { modeId } from '../modes/kit';
 import { play } from '../sound';
 import { weaponStatus } from '../weapons';
 import type { HudContext } from './context';
@@ -399,7 +400,7 @@ export class Vitals {
     const shield = ctx.character?.GetAttribute(SHIELD_ATTR);
     const shieldLeft = typeIs(shield, 'number') ? shield - Workspace.GetServerTimeNow() : 0;
     this.shieldMark.Visible = shieldLeft > 0 && hp > 0;
-    if (this.shieldMark.Visible) this.shieldMark.Text = `SHIELD ${string.format('%.1f', shieldLeft)}s  ·  FIRING ENDS IT`;
+    if (this.shieldMark.Visible) this.shieldMark.Text = `SHIELD ${string.format('%.1f', shieldLeft)}s${modeId() === 'zombie_survival' ? '' : '  ·  FIRING ENDS IT'}`;
     this.healMark.Visible = (healing || soon) && !this.shieldMark.Visible;
     (this.healMark.FindFirstChild('Words') as TextLabel).Text = healing ? 'HEALING' : `HEALING IN ${math.ceil(RECOVER_DELAY - idle)}`;
     this.healMark.BackgroundColor3 = healing ? C.good : C.good.Lerp(C.dark, 0.45);

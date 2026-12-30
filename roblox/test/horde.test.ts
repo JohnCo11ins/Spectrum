@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { heightAt, surfaceAt } from '../src/shared/mapgen';
 import { cragWeight, FENCE_R, FENCE_SECTIONS, FOOT_R, fenceSection, GATHER_R, KILL_ZONE_R, PLATEAU_R, TOP_Y, planMountain, sectionAt } from '../src/shared/mountain';
-import { BEACON_DISTRACT, BEACON_HP, FENCE_HP, beaconBand, Horde, HordeRun, MAX_ALIVE, MORE_BOSS, PILE_STEP, START_CLEAR, START_RUN, WAVES, WAVE_GRACE_SECONDS, WAVE_STRAGGLERS, WAVE_LINGERERS, LINGER_SECONDS, teamScale, waveFor, type Target, CHOPPER_FLIGHT, CHOPPER_HOLD, PAD_RESPAWN, WAVE_MAX_SECONDS, BREAK_SECONDS, COAST_BREAK_SECONDS, SETBACK_SECONDS, SETUP_SECONDS, smallTeam } from '../src/shared/horde';
+import { BEACON_DISTRACT, BEACON_HP, FENCE_HP, beaconBand, Horde, HordeRun, MAX_ALIVE, MORE_BOSS, PILE_STEP, START_CLEAR, START_RUN, WAVES, WAVE_GRACE_SECONDS, WAVE_STRAGGLERS, WAVE_LINGERERS, LINGER_SECONDS, teamScale, waveFor, type Target, CHOPPER_FLIGHT, CHOPPER_HOLD, PAD_RESPAWN, WAVE_MAX_SECONDS, BREAK_SECONDS, COAST_BREAK_SECONDS, SETBACK_SECONDS, SETUP_SECONDS, HILL_SHIELD_SECONDS, STARTLE_SECONDS } from '../src/shared/horde';
 import { HUSH_AT } from '../src/shared/nightwatch';
 
 /** A repeatable 0..1 stream for the tests. */
@@ -277,6 +277,34 @@ describe('the waves and the rescue', () => {
     for (let t = 0; t < 4; t += 0.1) rest.step(0.1, 0);
     rest.setBack();
     expect(rest.timeLeft).toBe(SETBACK_SECONDS);
+  });
+
+  it('makes the Rotters round someone coming back reel for a moment', () => {
+    const plan = planMountain(1234);
+    const h = new Horde(plan.mountain!.trails, (x, z) => heightAt(plan, x, z), stream(8));
+    const put = (kind: 'shambler' | 'boar', x: number) => {
+      const r = h.spawn(0, kind)!;
+      r.state = 'inside';
+      r.x = x;
+      r.z = 0;
+      return r;
+    };
+    const near = put('shambler', 6);
+    const boss = put('boar', -28);
+    const far = put('shambler', 70);
+    expect(h.startle(0, 0)).toBe(2);
+    const me: Target = { id: 1, x: 0, y: TOP_Y, z: 0 };
+    let bites = 0;
+    for (let t = 0; t < STARTLE_SECONDS - 0.15; t += 0.1) bites += h.step(0.1, [me]).filter((e) => e.kind === 'bite' && e.by === near.id).length;
+    expect(near.x).toBeCloseTo(6);
+    expect(bites).toBe(0);
+    expect(far.x).toBeLessThan(70);
+    expect(boss.x).toBeGreaterThan(-28);
+    // Then it comes on again.
+    for (let t = 0; t < 3; t += 0.1) bites += h.step(0.1, [me]).filter((e) => e.kind === 'bite' && e.by === near.id).length;
+    expect(bites).toBeGreaterThan(0);
+    // Safe for longer than they reel, so there's time to get clear.
+    expect(HILL_SHIELD_SECONDS).toBeGreaterThan(STARTLE_SECONDS + 2);
   });
 
   it('never keeps the chopper waiting for a lost chance', () => {

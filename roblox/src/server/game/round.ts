@@ -14,6 +14,7 @@ import {
 import { HILL_CONTESTED, HILL_RADIUS, hillRate, startHill, stepHill, type HillState } from 'shared/hill';
 import { HOME_BARN, type Biome, heightAt, homeBarnFloor, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
 import { planMountain } from 'shared/mountain';
+import { HILL_SHIELD_SECONDS } from 'shared/horde';
 import { HordeMode } from './horde';
 import { COUNTDOWN_SECONDS, Match, NO_TEAM, SHIELD_ATTR, SPAWN_SHIELD_SECONDS, type MatchEvent } from 'shared/match';
 import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
@@ -720,8 +721,12 @@ export class Rounds {
     f.SetAttribute('SpawnedAt', os.clock());
     // No damage for a moment, shown with a glow; firing ends it. Not in the battle royales, where
     // everyone drops in at once from the crop-duster.
-    if (this.match.phase === 'live' && this.mode.respawnSeconds >= 0)
-      body.SetAttribute(SHIELD_ATTR, Workspace.GetServerTimeNow() + SPAWN_SHIELD_SECONDS);
+    if (this.match.phase === 'live' && this.mode.respawnSeconds >= 0) {
+      const hill = this.horde.active();
+      body.SetAttribute(SHIELD_ATTR, Workspace.GetServerTimeNow() + (hill ? HILL_SHIELD_SECONDS : SPAWN_SHIELD_SECONDS));
+      const at = body.GetPivot().Position;
+      if (hill) this.horde.startle(at.X, at.Z);
+    }
   }
 
   private spawnSpot(player: Fighter): Vector3 {

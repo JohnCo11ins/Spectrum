@@ -395,8 +395,9 @@ export class Combat {
     player.Character?.SetAttribute('Reload', `none:${n}`);
   }
 
-  /** Anything that hurts ends the attacker's own spawn protection (item 60). */
+  /** Anything that hurts ends the attacker's own spawn protection (item 60): not against Rotters, who can't complain. */
   private dropShield(player: Fighter): void {
+    if (this.rules.horde?.()) return;
     if (player.Character?.GetAttribute(SHIELD_ATTR) !== undefined) player.Character.SetAttribute(SHIELD_ATTR, undefined);
   }
 

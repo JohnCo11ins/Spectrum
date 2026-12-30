@@ -884,6 +884,11 @@ export class HordeMode implements HordeTargets {
     return best;
   }
 
+  /** Someone is back on their feet at (x, z): give them room. */
+  startle(x: number, z: number): void {
+    this.horde?.startle(x, z);
+  }
+
   // ---------------------------------------------------------------- shots (combat.ts asks)
 
   line(from: Vector3, dir: Vector3, reach: number, radius: number): { id: number; at: Vector3; dist: number; head: boolean }[] {

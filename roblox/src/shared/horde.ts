@@ -96,6 +96,14 @@ const LEAP_HEIGHT = 10;
 /** A hit of this share of its health staggers a Rotter for this long (5.10); the boss only a tenth as long, from a tenth. */
 export const STAGGER_SHARE = 0.25;
 export const STAGGER_SECONDS = 0.35;
+/**
+ * Coming back on the hill (pacing plan, after phase 6): nothing hurts you for this long, whether you
+ * fire or not, and the Rotters this near reel for a moment, so you never get up straight into a
+ * ring of teeth (playtest: all three chances gone in 25 seconds). The boss reels for a third as long.
+ */
+export const HILL_SHIELD_SECONDS = 5;
+export const STARTLE_REACH = 30;
+export const STARTLE_SECONDS = 1.8;
 /** Any hit makes it flinch for this long (drawn). */
 export const FLINCH_SECONDS = 0.25;
 
@@ -428,6 +436,17 @@ export class Horde {
     }
     this.rotters.delete(id);
     return true;
+  }
+
+  /** Someone is back on their feet at (x, z): the Rotters round them reel. Returns how many. */
+  startle(x: number, z: number): number {
+    let n = 0;
+    for (const [, r] of this.rotters) {
+      if (r.state !== 'inside' || (r.x - x) ** 2 + (r.z - z) ** 2 > STARTLE_REACH ** 2) continue;
+      r.stagger = math.max(r.stagger, ROTTERS[r.kind].boss ? STARTLE_SECONDS / 3 : STARTLE_SECONDS);
+      n++;
+    }
+    return n;
   }
 
   clear(): void {
