@@ -38,6 +38,24 @@ const HANDS_VIEW = {
   rifle: { at: new Vector3(0.44, -0.44, -1.1), scale: 1, wingDrop: 0 },
 };
 
+/**
+ * The animals' closed hands (Grip_<animal>_<side>, art/grips/build.py), modelled round the thing they
+ * hold and set straight on the weapon: the origin is the grip, +Z the barrel, one unit a hand. The
+ * middles are where each piece's own centre lies from there, as build.py prints them.
+ */
+const GRIP_MIDDLE: Partial<Record<AnimalId, { Right: Vector3; Left: Vector3 }>> = {
+  Chicken: { Right: new Vector3(-0.5929, -0.9338, -1.697), Left: new Vector3(0.9873, -1.0737, -1.2414) },
+  Pig: { Right: new Vector3(-0.5794, -0.9296, -1.6472), Left: new Vector3(0.914, -1.0703, -1.2407) },
+  Cow: { Right: new Vector3(-0.6191, -0.9569, -1.7103), Left: new Vector3(0.9798, -1.0986, -1.2675) },
+};
+/** With them, the weapon sits a little nearer the middle and smaller, so the hands holding it show. */
+const GRIP_VIEW = {
+  pistol: { at: new Vector3(0.55, -0.38, -1.6), scale: 1.12, wingDrop: 0 },
+  rifle: { at: new Vector3(0.68, -0.56, -1.75), scale: 1.35, wingDrop: 0 },
+};
+/** A hand's size, in arm-lengths at the weapon's scale. */
+const GRIP_SIZE = 0.3;
+
 /** Where the railgun is held when it's brought up to the scope: centred, high and close. */
 const SCOPE_AT = new Vector3(0, -0.42, -1.25);
 
@@ -350,6 +368,7 @@ export class ViewModel {
   private readonly mesh: MeshPart;
   private readonly held: HeldProp;
   private readonly arms: { part: MeshPart; bone: Bone; rest: CFrame }[] = [];
+  private readonly grips: { part: MeshPart; side: 'Left' | 'Right'; size: Vector3; middle: Vector3 }[] = [];
   private armsAdded = false;
   private readonly source: MeshPart;
   private readonly animal: AnimalId;
@@ -435,6 +454,26 @@ export class ViewModel {
       this.setView();
       return;
     }
+    // The animals' closed hands, once uploaded.
+    const middle = GRIP_MIDDLE[animal];
+    const closed = (['Right', 'Left'] as const).map((side) => ({ side, part: folder.FindFirstChild(`Grip_${animal}_${side}`) }));
+    if (middle && closed.every((g) => g.part !== undefined && g.part.IsA('MeshPart') && g.part.MeshId !== '')) {
+      for (const g of closed) {
+        const part = (g.part as MeshPart).Clone();
+        part.Anchored = true;
+        part.CanCollide = false;
+        part.CanQuery = false;
+        part.CanTouch = false;
+        part.CastShadow = false;
+        this.wear(part);
+        part.Parent = model;
+        this.grips.push({ part, side: g.side, size: part.Size, middle: middle[g.side] });
+      }
+      this.anchor = undefined;
+      this.held.set(undefined);
+      this.setView();
+      return;
+    }
     for (const side of ['Left', 'Right']) {
       const template = folder?.FindFirstChild(`Arm_${animal}_${side}`);
       const bone = mesh.FindFirstChild(`${side}ForeArm`, true);
@@ -477,11 +516,16 @@ export class ViewModel {
   /** A reload began (`seconds` long), or was called off (undefined). */
   reload(seconds: number | undefined): void {
     this.feel.reload(seconds, this.hands ? 0.25 : 1);
+    this.reloadFrom = os.clock();
+    this.reloadUntil = seconds !== undefined ? this.reloadFrom + math.max(seconds, 0.3) : undefined;
     // Real hands do the loading themselves: the bolt from the quiver, the flare from the bag.
     if (!this.hands) return;
     if (seconds !== undefined) this.rig.reload(seconds);
     else this.rig.stopReload();
   }
+  /** The reload in hand: from when to when. */
+  private reloadFrom = 0;
+  private reloadUntil?: number;
   private weaponId?: WeaponId;
   setWeapon(id: WeaponId): void {
     if (this.weaponId !== undefined && id !== this.weaponId) {
@@ -497,7 +541,7 @@ export class ViewModel {
   private setView(): void {
     const id = this.weaponId;
     if (id === undefined) return;
-    const views = this.hands ? HANDS_VIEW : VIEW;
+    const views = this.hands ? HANDS_VIEW : this.grips.size() > 0 ? GRIP_VIEW : VIEW;
     this.view = holdOf(id)?.style === 'rifle' ? views.rifle : views.pistol;
     this.rig.propScale = this.view.scale;
     this.held.set(id);
@@ -557,6 +601,20 @@ export class ViewModel {
     this.mesh.CFrame = cam.CFrame.mul(new CFrame(at.mul(reach))).mul(look).mul(new CFrame().Lerp(shake, 1 - up * 0.7)).mul(new CFrame().Lerp(sway, 1 - up)).mul(new CFrame(this.anchor.mul(-1)));
     this.held.spin = weaponStatus.spin;
     this.held.step(this.mesh.CFrame);
+    // Closed hands ride on the weapon itself. Reloading, the left one goes down for more and comes back.
+    const held = this.held.where();
+    const points = this.held.points;
+    if (held && points) {
+      const unit = reach * this.rig.propScale * GRIP_SIZE;
+      const away = this.reloadUntil !== undefined ? math.sin(math.clamp((os.clock() - this.reloadFrom) / (this.reloadUntil - this.reloadFrom), 0, 1) * math.pi) : 0;
+      for (const { part, side, size, middle } of this.grips) {
+        part.Size = size.mul(unit);
+        // The left cups the right round a pistol, and comes up snug under a long gun.
+        const on = side === 'Right' ? points.grip : this.view === GRIP_VIEW.pistol ? points.grip.add(new Vector3(0.3, -0.24, 0.1).mul(unit)) : points.support.add(new Vector3(0, 0.14 * unit, 0));
+        const shift = side === 'Left' ? new Vector3(0.5, -1.6, -0.6).mul(unit * away) : Vector3.zero;
+        part.CFrame = held.mul(new CFrame(on.add(shift).add(middle.mul(unit))));
+      }
+    }
     // Each forearm piece turns with its bone, about the body's frame.
     // Dropped below the weapon (in view): the Corn Popper hides its wings off the bottom edge.
     const drop = cam.CFrame.UpVector.mul(-this.view.wingDrop * reach);

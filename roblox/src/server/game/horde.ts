@@ -81,6 +81,8 @@ interface Section {
   look: number;
   /** How many of `mesh` (from the start) are chain-link segments, which a hole can tear out. */
   links: number;
+  /** The modelled fence (art/props/hillfence.py), one per look (3, 2, 1). */
+  art?: { looks: Model[] };
   /** Where on the panel (across, up) it gets dented and then torn: the same spot each round. */
   dent: Vector2;
 }
@@ -287,8 +289,40 @@ export class HordeMode implements HordeTargets {
         posts.push(post);
       }
       model.Parent = folder;
-      this.sections.push({ model, panel, mesh, rel, posts, upright, look: 3, links, dent });
+      const art = this.fenceArt(model, upright, posts, y);
+      if (art) {
+        // The model shows it all: the plain wires go, and the posts only stand there to be bumped into.
+        for (const w of mesh) w.Destroy();
+        mesh.clear();
+        rel.clear();
+        for (const p of posts) {
+          p.Transparency = 1;
+          p.CastShadow = false;
+        }
+      }
+      this.sections.push({ model, panel, mesh, rel, posts, upright, look: 3, links: art ? 0 : links, dent, art });
     }
+  }
+
+  /** One section's models, the whole one showing. Undefined (and the plain wires stay) until they are uploaded. */
+  private fenceArt(model: Model, upright: CFrame, posts: Part[], y: number): Section['art'] {
+    const looks = [3, 2, 1].mapFiltered((k) => placeArt(model, `fencewire${k}`, upright));
+    const ends = posts.mapFiltered((p) => placeArt(model, 'fenceend', CFrame.lookAt(new Vector3(p.Position.X, y, p.Position.Z), new Vector3(0, y, 0))));
+    const all = [...looks, ...ends];
+    if (looks.size() < 3 || ends.size() < posts.size()) {
+      for (const m of all) m.Destroy();
+      return undefined;
+    }
+    for (const m of all)
+      for (const d of m.GetDescendants())
+        if (d.IsA('BasePart')) {
+          d.CanCollide = false;
+          d.CanQuery = false;
+          d.CanTouch = false;
+        }
+    looks[1].Parent = undefined;
+    looks[2].Parent = undefined;
+    return { looks };
   }
 
   private buildPad(folder: Folder): void {
@@ -399,7 +433,8 @@ export class HordeMode implements HordeTargets {
         // Down: flat on the ground, fallen inward, and nothing stops anyone any more.
         at = sec.upright.mul(new CFrame(0, -4.2, -4.2)).mul(CFrame.Angles(math.rad(-86), 0, 0));
         sec.panel.CanCollide = false;
-        sec.posts.forEach((p, k) => (p.CFrame = p.CFrame.mul(CFrame.Angles(0, 0, math.rad(k === 0 ? 18 : -14)))));
+        // (The modelled posts are shared with the sections either side, so they stay standing.)
+        if (!sec.art) sec.posts.forEach((p, k) => (p.CFrame = p.CFrame.mul(CFrame.Angles(0, 0, math.rad(k === 0 ? 18 : -14)))));
       } else {
         // Pushed in a little more each time, pivoting on its foot.
         const lean = (3 - look) * 8;
@@ -407,6 +442,15 @@ export class HordeMode implements HordeTargets {
       }
       sec.panel.CFrame = at;
       this.fenceDirty = true;
+      if (sec.art) {
+        // The version that suits: whole, dented, or torn (which is also the one that falls).
+        sec.art.looks.forEach((m, k) => {
+          const on = k === 3 - math.max(look, 1);
+          if (on) m.PivotTo(at);
+          m.Parent = on ? sec.model : undefined;
+        });
+        continue;
+      }
       const tint = look === 3 ? Color3.fromRGB(176, 182, 186) : look === 2 ? Color3.fromRGB(150, 150, 146) : Color3.fromRGB(122, 112, 100);
       // Dented in where the crowd pushes (plan 3.04), then torn open there: the wire round the
       // hole curls in further and the middle of it is gone.

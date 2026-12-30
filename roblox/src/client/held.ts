@@ -28,6 +28,12 @@ export class HeldProp {
   private realBolt?: MeshPart;
   private string?: [Part, Part];
   private pieces?: { frame: MeshPart; barrel: MeshPart; fresh: MeshPart; spent: MeshPart };
+  /** Where the hands go, in the drawn weapon's own space (the first-person hands sit on these). */
+  points?: { grip: Vector3; support: Vector3 };
+  /** The weapon as it is drawn now. */
+  where(): CFrame | undefined {
+    return this.part?.CFrame;
+  }
   private charm?: { egg: Part; cord: Part; swing: Vector3; last?: Vector3 };
   private kept = '';
   /** Each weapon's model once made, kept out of the world while the other is in hand. */
@@ -138,6 +144,7 @@ export class HeldProp {
       slack: hold.string ? new Vector3(...hold.string.slack).mul(k) : undefined,
       hinge: hold.hinge ? { pin: new Vector3(...hold.hinge.pin).mul(k), seat: new Vector3(...hold.hinge.seat).mul(k) } : undefined,
     };
+    this.points = { grip: held.grip, support: held.support };
     this.rig.setWeapon(held);
   }
 

@@ -279,6 +279,8 @@ const MESH_IDS: Record<AnimalId, string> = {
 const FACE_MESH_ID: Partial<Record<AnimalId, string>> = {
   Violet: 'rbxassetid://114596223041875',
   Celeste: 'rbxassetid://96332431997511',
+  // Flint only blinks (art/rival/face.py).
+  Flint: 'rbxassetid://89144044243479',
 };
 
 /**

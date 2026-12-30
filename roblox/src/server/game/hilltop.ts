@@ -129,6 +129,8 @@ function generator(b: Builder): void {
 
 /** A curved wall of sandbags, three rows high, facing out (-Z). */
 function sandbags(b: Builder, seed: number): void {
+  // The modelled wall (art/props/hillfence.py) lies on these same bags, which then only stop shots and feet.
+  b.shell = true;
   const R = 11;
   const rows: [number, number][] = [[8, 0], [7, 0.5], [5, 1.5]];
   let k = seed;
@@ -152,6 +154,8 @@ function sandbags(b: Builder, seed: number): void {
       round.Parent = bag;
     }
   });
+  b.shell = false;
+  dress(b.model, 'sandbags', b.origin);
 }
 
 export function buildCamp(folder: Instance, plan: FarmPlan): void {

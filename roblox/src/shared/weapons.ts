@@ -50,6 +50,8 @@ export function isWeaponId(x: unknown): x is WeaponId {
 export type WeaponArtId =
   | 'BigThump'
   | 'Bouncer'
+  | 'ChurnPistol'
+  | 'PumpkinPistol'
   | 'Buzzline'
   | 'Grinder'
   | 'FlarePistol'
@@ -70,8 +72,8 @@ export const WEAPON_ART: Record<WeaponId, WeaponArtId> = {
   Thresher: 'Grinder',
   PeaRailgun: 'Longshot',
   TurnipSeeker: 'Seeker',
-  PumpkinLobber: 'Bouncer',
-  BigThump: 'BigThump',
+  PumpkinLobber: 'PumpkinPistol',
+  BigThump: 'ChurnPistol',
   ChiliSizzler: 'Sizzler',
   SunflowerPip: 'Pip',
   BeeZapper: 'Zapper',
@@ -130,6 +132,21 @@ export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
     grip: [0, -0.053, -0.114],
     support: [0.04, -0.039, 0.133],
     muzzle: [0, 0.02, 0.5],
+  },
+  // The two farm pistols (art/pistols/build.py prints these points).
+  ChurnPistol: {
+    style: 'pistol',
+    length: 0.95,
+    grip: [0, -0.3165, -0.2373],
+    support: [0.041, -0.3575, -0.1861],
+    muzzle: [0, 0.1545, 0.502],
+  },
+  PumpkinPistol: {
+    style: 'pistol',
+    length: 0.95,
+    grip: [0, -0.2984, -0.3597],
+    support: [0.0401, -0.3385, -0.3096],
+    muzzle: [0, 0.1625, 0.5],
   },
   // Violet's baler (art/haybaler/build.py prints these points).
   Haybaler: {
@@ -229,8 +246,6 @@ export const WEAPON_HOLD: Record<WeaponArtId, WeaponHold | undefined> = {
  */
 export const HOLD_FOR: Partial<Record<WeaponId, Partial<WeaponHold>>> = {
   EggLauncher: { style: 'rifle', length: 1.35, support: [0.05, -0.15, 0.12] },
-  PumpkinLobber: { style: 'pistol', length: 0.95, support: [0.06, -0.09, -0.06] },
-  BigThump: { style: 'pistol', length: 0.95, support: [0.06, -0.27, -0.33] },
   TurnipSeeker: { style: 'pistol', length: 0.9, support: [0.05, -0.18, -0.22] },
   // Loaded by hand (rig.ts loadBolt); on the stand-in model the bolt lies along the top.
   StarCrossbow: CELESTE_WEAPONS ? undefined : { nock: [0, 0.1, 0.02] },

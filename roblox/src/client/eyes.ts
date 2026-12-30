@@ -68,7 +68,7 @@ const FACES: Record<AnimalId, Face> = {
     blink: 0.12,
     every: [2, 5],
   },
-  // Flint's are painted on too, and he has the one expression.
+  // Flint's are painted on too. He has the one expression, and a blink (Face_blink).
   Flint: {
     eyes: [],
     w: 0.02,
@@ -114,10 +114,15 @@ export class EyeLids {
   private nextBlink = 1 + math.random() * 3;
   private blinkT = -1;
   private doubleBlink = false;
+  /** Looks again for late face masks, twice a second for the first few seconds. */
+  private faceClock = 0;
+  private faceTries = 10;
   private startle = 0;
   private readonly face: Face;
 
   private readonly meshPart: BasePart;
+  /** The closed lids of a hero whose eyes are painted on (Face_blink), shown for the blink itself. */
+  private lidded?: FaceMask;
   /** Violet: her face masks, and how long each trigger keeps its expression up. */
   private readonly faces = new Map<Expression, FaceMask>();
   private laughFor = 0;
@@ -165,10 +170,17 @@ export class EyeLids {
       part.Parent = mesh;
       this.lids.push({ part, mesh: m, top: rel });
     }
+    this.addFaces();
+  }
+
+  /** Takes up whichever Face_ parts have arrived: on a client they can come a moment after the body. */
+  private addFaces(): void {
     // Face masks ride on the Head bone like the lids: local anchored copies of the body's own
     // (invisible, welded) Face_ parts, one shown at a time.
+    const mesh = this.meshPart;
     const body = mesh.Parent;
-    for (const name of EXPRESSIONS) {
+    for (const name of [...EXPRESSIONS, 'blink'] as (Expression | 'blink')[]) {
+      if (name === 'blink' ? this.lidded : this.faces.has(name)) continue;
       const src = body?.FindFirstChild(`Face_${name}`);
       if (!src || !src.IsA('BasePart')) continue;
       const part = src.Clone();
@@ -182,7 +194,11 @@ export class EyeLids {
       part.Transparency = 1;
       part.Name = `Expression_${name}`;
       part.Parent = mesh;
-      this.faces.set(name, { part, rel: head.WorldCFrame.ToObjectSpace(src.CFrame) });
+      const rel = this.head.WorldCFrame.ToObjectSpace(src.CFrame);
+      if (name !== 'blink') this.faces.set(name, { part, rel });
+      // A hair in front of the other faces, so it covers a smirk's eyes too. Forward is the body's: Flint's
+      // lids arrived facing the other way, so their own part is turned round.
+      else this.lidded = { part, rel: this.head.WorldCFrame.ToObjectSpace(src.CFrame.add(mesh.CFrame.LookVector.mul(0.004 * mesh.Size.Y))) };
     }
   }
 
@@ -205,6 +221,7 @@ export class EyeLids {
   hide(): void {
     for (const lid of this.lids) lid.part.Transparency = 1;
     for (const [, f] of this.faces) f.part.Transparency = 1;
+    if (this.lidded) this.lidded.part.Transparency = 1;
     this.shown = undefined;
   }
 
@@ -214,6 +231,14 @@ export class EyeLids {
   }
 
   step(dt: number, hurt: number, dead: boolean, straining: boolean): void {
+    if (this.faceTries > 0 && this.face.eyes.size() === 0) {
+      this.faceClock += dt;
+      if (this.faceClock > 0.5) {
+        this.faceClock = 0;
+        this.faceTries--;
+        this.addFaces();
+      }
+    }
     // Blink timer.
     this.nextBlink -= dt;
     if (this.blinkT < 0 && this.nextBlink <= 0) {
@@ -255,6 +280,12 @@ export class EyeLids {
     const k = this.closed;
     const headCf = this.head.TransformedWorldCFrame;
     if (this.faces.size() > 0) this.stepFaces(dt, dead, headCf);
+    if (this.lidded) {
+      // Shut for the middle of a blink. A laugh has its eyes shut already, and a startled face keeps them wide.
+      const shut = typeIs(held, 'number') ? held > 0.5 : (dead || blink > 0.45) && this.shown !== 'laugh' && this.shown !== 'surprised';
+      this.lidded.part.Transparency = shut ? 0 : 1;
+      if (shut) this.lidded.part.CFrame = headCf.mul(this.lidded.rel);
+    }
     for (const lid of this.lids) {
       if (k < 0.02) {
         lid.part.Transparency = 1;
@@ -295,5 +326,6 @@ export class EyeLids {
   destroy(): void {
     for (const lid of this.lids) lid.part.Destroy();
     for (const [, f] of this.faces) f.part.Destroy();
+    this.lidded?.part.Destroy();
   }
 }
