@@ -9,10 +9,10 @@ import { KIT_BOOST_ATTR, boostShare, kitOf } from 'shared/kits';
 import { DOSE_ATTR, HEAL_BANK, SELF_HEAL, afterHit, creep, dosed, flareStop, hasShot, healRoom, mostHurt, passesFriend } from 'shared/charge';
 import { FightLog } from 'shared/fights';
 import { COMBAT_AT, recoverAmount } from 'shared/recovery';
-import { Players, Workspace } from '@rbxts/services';
+import { CollectionService, Players, Workspace } from '@rbxts/services';
 import { Move } from 'shared/rig';
 import { ANIMALS } from 'shared/animals';
-import { bounceOff, flyStep, isSeed, shotDice, spreadDir, traceLine, type Flight } from 'shared/ballistics';
+import { WIRE_TAG, bounceOff, bouncesFrom, flyStep, isSeed, shotDice, spreadDir, traceLine, wireFor, type Flight } from 'shared/ballistics';
 import { fallStyle, headBox, lineMeets, rangeShare } from 'shared/hits';
 import { remote } from 'shared/net';
 import {
@@ -26,6 +26,7 @@ import {
   spreadFor,
   type WeaponDef,
   type WeaponId,
+  throughWire,
 } from 'shared/weapons';
 import { Breakables } from './breakables';
 import { NECK_ATTR, animalOf } from './characters';
@@ -479,12 +480,12 @@ export class Combat {
     // Something between the body and where the shot says it left (a wall hugged on the shooting
     // side, a low beam): the shot leaves from the body's own eye line instead of being thrown away.
     // Swallowing it silently looked exactly like a miss with the crosshair dead on (John, Dec 21).
-    if (origin.sub(root.Position).Magnitude > 1 && this.walled(root.Position, origin)) {
+    if (origin.sub(root.Position).Magnitude > 1 && this.walled(root.Position, origin, WEAPONS[id].splashRadius > 0)) {
       from = root.Position.add(new Vector3(0, 1.4, 0));
       // Still at what the player aimed at: the point their shoulder line reaches, from the eye.
       const params = new RaycastParams();
       params.FilterType = Enum.RaycastFilterType.Exclude;
-      params.FilterDescendantsInstances = player.Character ? [player.Character] : [];
+      params.FilterDescendantsInstances = [...(player.Character ? [player.Character] : []), ...wireFor(WEAPONS[id])];
       const far = Workspace.Raycast(origin, direction.Unit.mul(1500), params);
       const aimed = far ? far.Position : origin.add(direction.Unit.mul(1500));
       if (aimed.sub(from).Magnitude > 1) redirect = aimed.sub(from).Unit;
@@ -581,6 +582,7 @@ export class Combat {
     const friends = def.heal === undefined ? this.friendsOf(player) : [];
     for (const f of friends) if (f.Character) skip.push(f.Character);
     for (const d of this.doors.openTo(player)) skip.push(d);
+    for (const w of wireFor(def)) skip.push(w);
     // A player's shot meets other animals where that player saw them (lagcomp.ts), so the real
     // bodies are left out of the line and the rewound copies are tested instead.
     const human = asPlayer(player);
@@ -789,7 +791,7 @@ export class Combat {
       });
     const params = new RaycastParams();
     params.FilterType = Enum.RaycastFilterType.Exclude;
-    params.FilterDescendantsInstances = bodies();
+    params.FilterDescendantsInstances = [...bodies(), ...wireFor(def)];
     params.RespectCanCollide = true;
     const wall = Workspace.Raycast(from, dir.mul(def.range!), params);
     const far = flareStop(def, marks, dir.X, dir.Y, dir.Z, wall?.Distance);
@@ -909,7 +911,7 @@ export class Combat {
     // stream of shots all share it.
     const filters = new Map<string, { params: RaycastParams; friends: Fighter[] }>();
     for (const s of this.shots) {
-      const key = `${s.shooter.UserId}:${s.lag !== undefined}`;
+      const key = `${s.shooter.UserId}:${s.lag !== undefined}:${throughWire(s.def)}`;
       let filter = filters.get(key);
       if (!filter) {
         const params = new RaycastParams();
@@ -918,6 +920,7 @@ export class Combat {
         const friends = this.friendsOf(s.shooter);
         for (const f of friends) if (f.Character) skip.push(f.Character);
         for (const d of this.doors.openTo(s.shooter)) skip.push(d);
+        for (const w of wireFor(s.def)) skip.push(w);
         // A player's shot meets other animals where that player saw them (lagcomp.ts).
         if (s.lag !== undefined) for (const b of aiBodies) skip.push(b);
         params.FilterDescendantsInstances = skip;
@@ -983,7 +986,7 @@ export class Combat {
       }
       if (hit || victim) {
         const where = at ?? s.pos;
-        if (!victim && hit && s.def.bounce !== undefined && s.t < s.def.lifetime) {
+        if (!victim && hit && bouncesFrom(s, hit, s.def)) {
           bounceOff(s, hit, s.def);
           keep.push(s);
           continue;
@@ -1071,11 +1074,11 @@ export class Combat {
     return landed;
   }
 
-  /** Is there solid ground or wall between a blast at `from` and a body at `to`? */
-  private walled(from: Vector3, to: Vector3): boolean {
+  /** Is there solid ground or wall between a blast at `from` and a body at `to`? Chain-link only counts if `wire`. */
+  private walled(from: Vector3, to: Vector3, wire = false): boolean {
     const params = new RaycastParams();
     params.FilterType = Enum.RaycastFilterType.Exclude;
-    params.FilterDescendantsInstances = bodies();
+    params.FilterDescendantsInstances = wire ? bodies() : [...bodies(), ...CollectionService.GetTagged(WIRE_TAG)];
     params.RespectCanCollide = true;
     const way = to.sub(from);
     // Start a touch off the surface the shot burst on, so that surface doesn't count.

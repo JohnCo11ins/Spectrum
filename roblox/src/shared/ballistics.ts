@@ -1,6 +1,6 @@
-import { Workspace } from '@rbxts/services';
+import { CollectionService, Workspace } from '@rbxts/services';
 import { GRAVITY } from './movement';
-import type { WeaponDef } from './weapons';
+import { throughWire, type WeaponDef } from './weapons';
 
 /**
  * Shot paths shared by the server (which decides hits) and the clients (which draw them), so a
@@ -19,6 +19,26 @@ export function spreadDir(dir: Vector3, spreadDeg: number, rng?: Random): Vector
   const r = math.sqrt(roll()) * 0.5 * s;
   const a = roll() * math.pi * 2;
   return CFrame.lookAt(Vector3.zero, dir).mul(CFrame.Angles(math.sin(a) * r, math.cos(a) * r, 0)).LookVector;
+}
+
+/**
+ * Chain-link fence (Chopper Hill's), by tag. Anything solid stops a ray whatever its CanQuery says,
+ * so shots that should slip through have to leave it out of their filter.
+ */
+export const WIRE_TAG = 'Wire';
+
+/** The fence to leave out of a shot's filter: all of it, or none for one that bursts on it. */
+export function wireFor(def: WeaponDef): Instance[] {
+  return throughWire(def) ? CollectionService.GetTagged(WIRE_TAG) : [];
+}
+
+export function isWire(part: Instance): boolean {
+  return CollectionService.GetTagged(WIRE_TAG).some((w) => part.IsDescendantOf(w));
+}
+
+/** Whether a flight that struck `hit` bounces on: never off an animal, nor off a fence, where it bursts. */
+export function bouncesFrom(f: Flight, hit: RaycastResult, def: WeaponDef): boolean {
+  return def.bounce !== undefined && f.t < def.lifetime && !characterOf(hit.Instance) && !isWire(hit.Instance);
 }
 
 /** The largest shot seed: one a Random takes, and one that survives the trip as a number. */

@@ -2,7 +2,7 @@ import { KICK_PATTERN } from 'shared/recoil';
 import { Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { GRAVITY } from 'shared/movement';
 import { rotterSpots } from './modes/rotters';
-import { SEED_MAX, bounceOff, characterOf, flyStep, shotDice, spreadDir, traceLine, type Flight } from 'shared/ballistics';
+import { SEED_MAX, bounceOff, bouncesFrom, characterOf, flyStep, shotDice, spreadDir, traceLine, wireFor, type Flight } from 'shared/ballistics';
 import { moveStatus } from './controller';
 import { nextShotAt } from 'shared/firing';
 import { remote } from 'shared/net';
@@ -264,7 +264,7 @@ function warnIfComing(v: Visual): void {
   while (f.t < v.def.lifetime) {
     const hit = flyStep(f, v.def, 1 / 20, v.params);
     if (!hit) continue;
-    if (v.def.bounce !== undefined && !characterOf(hit.Instance) && f.t < v.def.lifetime) bounceOff(f, hit, v.def);
+    if (bouncesFrom(f, hit, v.def)) bounceOff(f, hit, v.def);
     else {
       land = hit;
       break;
@@ -277,8 +277,8 @@ function warnIfComing(v: Visual): void {
   if (ground) v.unwarn = warnLanding(ground, v.def.splashRadius, f.t - v.t);
 }
 
-/** A collision filter that skips the shooter's own body and the camera. */
-function flightParams(ignore?: Instance): RaycastParams {
+/** A collision filter for one of `def`'s shots: skips the shooter's own body, the camera, and any fence it goes through. */
+function flightParams(def: WeaponDef, ignore?: Instance): RaycastParams {
   const params = new RaycastParams();
   params.FilterType = Enum.RaycastFilterType.Exclude;
   const cam = Workspace.CurrentCamera;
@@ -286,6 +286,7 @@ function flightParams(ignore?: Instance): RaycastParams {
   if (ignore) skip.push(ignore);
   if (cam) skip.push(cam);
   for (const d of openDoors(ignore)) skip.push(d);
+  for (const w of wireFor(def)) skip.push(w);
   params.FilterDescendantsInstances = skip;
   return params;
 }
@@ -417,7 +418,7 @@ function launch(id: WeaponId, origin: Vector3, dir: Vector3, shooter?: Player, t
     spin: math.random() * 6,
     shooterId: shooter?.UserId ?? shooterId,
     from: origin,
-    params: flightParams(shooter?.Character),
+    params: flightParams(def, shooter?.Character),
   };
   visuals.push(v);
   if (ahead > 0) catchUp(v, ahead);
@@ -557,7 +558,7 @@ export function replayShot(s: ShotNote, barrel: Vector3 | undefined, skip: Insta
   }
   const part = shotPart(def, playerById(s.shooter));
   tintShot(part, def, enemyColor(s.shooter));
-  const params = flightParams();
+  const params = flightParams(def);
   params.AddToFilter(skip);
   visuals.push({
     part, def, pos: s.origin, vel: s.dir.mul(def.projectileSpeed), t: 0, offset: from.sub(s.origin).Magnitude < 14 ? from.sub(s.origin) : Vector3.zero,
@@ -575,7 +576,7 @@ export function aimRay(): { origin: Vector3; dir: Vector3 } | undefined {
   const params = new RaycastParams();
   const friends: Instance[] = [];
   for (const p of Players.GetPlayers()) if (p.Character && p !== player && !hostile(p.UserId)) friends.push(p.Character);
-  params.FilterDescendantsInstances = [character, ...openDoors(character), ...friends];
+  params.FilterDescendantsInstances = [character, ...openDoors(character), ...friends, ...wireFor(WEAPONS[weaponStatus.current])];
   params.FilterType = Enum.RaycastFilterType.Exclude;
   const camRay = Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(2000), params);
   const target = camRay
@@ -613,6 +614,7 @@ function shootLocal(def: WeaponDef, dir: Vector3, dice: Random, spread: number):
     }
   } else {
     const skip: Instance[] = player.Character ? [player.Character, ...openDoors(player.Character)] : [];
+    for (const w of wireFor(def)) skip.push(w);
     const stops: Vector3[] = [];
     for (let i = 0; i < (def.pellets ?? 1); i++) {
       const tr = traceLine(aim.origin, spreadDir(aim.dir, spread, dice), def, skip);
@@ -780,7 +782,7 @@ export function heal(fresh: boolean): void {
   fireRemote.FireServer(id, aim.origin, aim.dir, 0, 0);
   weaponStatus.onHeal?.(id);
   const d = aim.dir;
-  const wall = Workspace.Raycast(aim.origin, d.mul(def.range!), flightParams(player.Character));
+  const wall = Workspace.Raycast(aim.origin, d.mul(def.range!), flightParams(def, player.Character));
   const burstAt = aim.origin.add(d.mul(flareStop(def, marks, d.X, d.Y, d.Z, wall?.Distance)));
   task.delay(DRAW_FLARE, () => {
     muzzleFlash(player, id);
@@ -842,7 +844,7 @@ function flight(v: Visual, dt: number): boolean {
   const hit = flyStep(v, v.def, dt, v.params, chase?.Position);
   let stop = v.t >= v.def.lifetime;
   if (hit) {
-    if (v.def.bounce !== undefined && !characterOf(hit.Instance) && v.t < v.def.lifetime) {
+    if (bouncesFrom(v, hit, v.def)) {
       bounceOff(v, hit, v.def);
       play('bounceLob', { at: v.pos, vol: math.clamp(v.vel.Magnitude / 60, 0.2, 1) });
       bounced(v.def.id, hit);
@@ -918,7 +920,7 @@ export function startWeapons(): void {
         tintShot(part, def);
         const v: Visual = { part, def, pos: origin, vel: dir.mul(def.projectileSpeed), t: 0,
           ignore: player.Character, target: chasing, offset: Vector3.zero, spin: 0,
-          shooterId: player.UserId, from: origin, params: flightParams(player.Character) };
+          shooterId: player.UserId, from: origin, params: flightParams(def, player.Character) };
         visuals.push(v);
         // Brackets on the animal our turnip is chasing (plan 3.17).
         const chased = chasing?.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;

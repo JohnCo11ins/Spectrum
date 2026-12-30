@@ -1,3 +1,5 @@
+import { wireFor } from 'shared/ballistics';
+import { WEAPONS } from 'shared/weapons';
 import { remote } from 'shared/net';
 import { Players, RunService, Workspace } from '@rbxts/services';
 import { C, DISPLAY, LAYER, make } from './ui/style';
@@ -386,7 +388,7 @@ export function startScope(): void {
     if (reticle.Visible && aimRay()) {
       const params = new RaycastParams();
       params.FilterType = Enum.RaycastFilterType.Exclude;
-      params.FilterDescendantsInstances = player.Character ? [player.Character, cam] : [cam];
+      params.FilterDescendantsInstances = [cam, ...(player.Character ? [player.Character] : []), ...wireFor(WEAPONS[weaponStatus.current])];
       const hit = Workspace.Raycast(cam.CFrame.Position, cam.CFrame.LookVector.mul(1500), params);
       range.Text = hit ? tostring(math.floor(hit.Distance + 0.5)) : '---';
       // Only an enemy: not ourselves, and not a teammate in a team mode.

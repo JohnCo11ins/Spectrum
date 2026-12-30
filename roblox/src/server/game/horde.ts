@@ -1,4 +1,4 @@
-import { Players, RunService, Workspace } from '@rbxts/services';
+import { CollectionService, Players, RunService, Workspace } from '@rbxts/services';
 import {
   Horde, HordeRun, ROTTERS, ROTTER_KINDS, WAVES, FENCE_HP, MAX_ALIVE, PILE_LEVELS, BEACON_HP, BEACON_MEND, PAD_RESPAWN, GAS_DAMAGE, GAS_RADIUS, GAS_SECONDS, SPIT_DAMAGE, SPIT_HIT, SPIT_SPEED,
   type Target,
@@ -18,6 +18,7 @@ import { DROP_BEACON, DROP_FROM, NIGHT_CALM, NIGHT_KINDS, NightRun, WEAK_SPEED, 
 import { KIT_BOOST_ATTR, boostShare } from 'shared/kits';
 import type { Tier } from 'shared/loot';
 import { SHIELD_ATTR } from 'shared/match';
+import { WIRE_TAG } from 'shared/ballistics';
 import { FLARE_GAP, FlareBag, sideOf, signSpots, trailMouth } from 'shared/nightwatch';
 
 /**
@@ -89,7 +90,7 @@ function part(parent: Instance, size: Vector3, cf: CFrame, color: Color3, materi
 
 interface Section {
   model: Model;
-  /** The invisible sheet that stops animals (shots pass through it). */
+  /** The invisible sheet that stops animals and explosives (other shots pass: WIRE_TAG). */
   panel: Part;
   /** The chain-link wires and the rails, which lean and fall with the panel. */
   mesh: BasePart[];
@@ -265,7 +266,12 @@ export class HordeMode implements HordeTargets {
 
   // ---------------------------------------------------------------- the hilltop
 
-  private buildFence(folder: Folder): void {
+  private buildFence(hill: Folder): void {
+    // Tagged as a whole: bullets go through it, explosives burst on it (shared/ballistics.ts).
+    const folder = new Instance('Folder');
+    folder.Name = 'Fence';
+    folder.Parent = hill;
+    CollectionService.AddTag(folder, WIRE_TAG);
     const steel = Color3.fromRGB(176, 182, 186);
     const half = math.pi / FENCE_SECTIONS;
     const chord = 2 * FENCE_R * math.sin(half);
@@ -279,10 +285,11 @@ export class HordeMode implements HordeTargets {
       const f = hash - math.floor(hash);
       const dent = new Vector2((f - 0.5) * chord * 0.6, -1 + ((f * 7.13) % 1) * 2.5);
       const y = TOP_Y;
-      // Faces the middle; the sheet stops animals but not shots, and isn't drawn.
+      // Faces the middle; the sheet stops animals (and explosives), and isn't drawn.
       const upright = CFrame.lookAt(new Vector3(s.x, y + tall / 2 + 0.5, s.z), new Vector3(0, y + tall / 2 + 0.5, 0));
       const panel = part(model, new Vector3(chord, tall, 0.25), upright, steel, Enum.Material.SmoothPlastic);
       panel.Transparency = 1;
+      // (Only counts once it is down and no longer solid.)
       panel.CanQuery = false;
       panel.CastShadow = false;
       panel.Name = 'Panel';

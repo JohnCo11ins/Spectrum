@@ -3,6 +3,7 @@ import { perf } from './perf';
 import { fxScale, flashScale } from './fxbudget';
 import { counted, track } from './fxstats';
 import { GRAVITY } from 'shared/movement';
+import { WIRE_TAG } from 'shared/ballistics';
 import { WEAPONS, WEAPON_ART, WEAPON_HOLD, holdOf, type WeaponId } from 'shared/weapons';
 import { everyone } from 'shared/roster';
 
@@ -164,6 +165,8 @@ export function fxParams(): RaycastParams {
   for (const p of everyone()) if (p.Character) skip.push(p.Character);
   const cam = Workspace.CurrentCamera;
   if (cam) skip.push(cam);
+  // No scorch hanging in the air on a fence's wire.
+  for (const w of CollectionService.GetTagged(WIRE_TAG)) skip.push(w);
   skipParams.FilterDescendantsInstances = skip;
   return skipParams;
 }

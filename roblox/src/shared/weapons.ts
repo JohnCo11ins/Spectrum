@@ -42,6 +42,11 @@ export const WEAPON_IDS: readonly WeaponId[] = [
 export const LOADOUT_SIZE = 2;
 export const DEFAULT_LOADOUT: readonly WeaponId[] = ['EggLauncher', 'BeeZapper'];
 
+/** Whether `def`'s shots slip through chain-link fence. Exploding ones don't: they burst on it. */
+export function throughWire(def: { splashRadius: number }): boolean {
+  return def.splashRadius <= 0;
+}
+
 export function isWeaponId(x: unknown): x is WeaponId {
   return typeIs(x, 'string') && WEAPON_IDS.includes(x as WeaponId);
 }

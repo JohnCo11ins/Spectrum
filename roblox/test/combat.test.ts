@@ -13,7 +13,7 @@ import {
   simulateSlope,
   updateJet,
 } from '../src/shared/movement';
-import { WEAPONS, WEAPON_IDS, damageTo, knockbackAt, projectileAt, splashAt, weaponStats, weaponStatsLine } from '../src/shared/weapons';
+import { WEAPONS, WEAPON_IDS, damageTo, knockbackAt, projectileAt, splashAt, weaponStats, weaponStatsLine, throughWire } from '../src/shared/weapons';
 import { Rng } from '../src/shared/rng';
 
 describe('animals and movement', () => {
@@ -216,5 +216,12 @@ describe('balance log', () => {
     expect(day.matches).toBe(2);
     expect(day.weapons['TurnipSeeker'].damage).toBe(80);
     expect(day.animals['Chicken.ai'].knockedOut).toBe(2);
+  });
+});
+
+describe('chain-link fence', () => {
+  it('lets every shot through but the exploding ones, which burst on it', () => {
+    const stopped = WEAPON_IDS.filter((id) => !throughWire(WEAPONS[id]));
+    expect(stopped).toEqual(['EggLauncher', 'TurnipSeeker', 'PumpkinLobber', 'BigThump']);
   });
 });
