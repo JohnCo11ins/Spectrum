@@ -2,17 +2,18 @@ import { CollectionService, Debris, Players, RunService, Workspace } from '@rbxt
 import { FENCE_SECTIONS, FOOT_R, FENCE_R, KILL_ZONE_R, TOP_Y, fenceSection } from 'shared/mountain';
 import { beaconBand } from 'shared/horde';
 import { remote } from 'shared/net';
-import { FLARE_GAP, FLARES_PER_WAVE, RADIO, RADIO_IDLE, fenceAlerts, groanGap, radioLine, type FenceAlert, type RadioMoment } from 'shared/nightwatch';
+import { FLARE_GAP, FLARES_PER_WAVE, RADIO, RADIO_IDLE, fenceAlerts, groanGap, radioLine, sideCall, type FenceAlert, type RadioMoment } from 'shared/nightwatch';
 import { onAction } from '../binds';
 import { shakeLeaves } from '../foliage';
 import { qualityLevel } from '../fxbudget';
 import { currentGust, currentNight } from '../sky';
-import { Loop, captionHook, duck, play } from '../sound';
+import { Loop, captionHook, duck, play, setStill } from '../sound';
 import { say, warm, wanting } from '../speech';
 import { drawIcon } from '../ui/draw';
 import { C, BODY, corner, isPhone, make, stroke } from '../ui/style';
 import { burstFromTrees } from '../worldfx';
 import { modeId, num, state } from './kit';
+import { eyeSpots, moodNow, sideShown, sides, signNow, waveStatus } from './mood';
 import { AT_FENCE, CLIMBING, eachRotter, rotterAt } from './rotters';
 import { EYES_AT } from './rotterlooks';
 
@@ -28,7 +29,9 @@ import { EYES_AT } from './rotterlooks';
  * - 4.06 flares (Y by default): thrown on the server (server/game/flares.ts), flickering and hissing here;
  * - 4.07 wind gusting through the pines, rustles and creaks in the forest round the hill;
  * - 4.08 the rescue pilot on the radio between the big moments;
- * - 4.09 the floodlights by a fence section stutter and spark as it falls.
+ * - 4.09 the floodlights by a fence section stutter and spark as it falls;
+ * - before each wave (pacing plan phase 3), one sign at a time: the woods fall silent, birds burst
+ *   out on the side the wave comes from, then eyes light up there and the pilot names it.
  *
  * The mist and moonlight (4.01) are in client/sky.ts.
  */
@@ -168,12 +171,14 @@ function stirrings(): (dt: number, cam: Vector3, on: boolean) => void {
       return;
     }
     const p = phase();
-    // A wave starting: long moans from all round the foot of the hill.
+    // A wave starting: long moans from down the slope.
     if (p === 'wave' && lastPhase !== 'wave' && lastPhase !== '') {
-      const turn = math.random() * math.pi * 2;
+      const from = eyeSpots();
       play('waveSiren');
       for (let k = 0; k < 4; k++) {
-        const a = turn + (k / 4) * math.pi * 2 + math.random() * 0.6;
+        // From the sides they're really coming up.
+        const s = from.size() > 0 ? from[k % from.size()][0] : undefined;
+        const a = (s ? math.atan2(s.Z, s.X) : (k / 4) * math.pi * 2) + (math.random() - 0.5) * 0.4;
         task.delay(0.3 + k * 0.7 + math.random() * 0.5, () => play('rotterGroanFar', { at: new Vector3(math.cos(a) * 420, TOP_Y - 110, math.sin(a) * 420) }));
       }
     }
@@ -184,6 +189,11 @@ function stirrings(): (dt: number, cam: Vector3, on: boolean) => void {
     woodsIn -= dt;
     groanIn -= dt;
     clawIn -= dt;
+    // The hush: nothing stirs but whoever is already at the wire.
+    if (signNow() !== 'none') {
+      woodsIn = math.max(woodsIn, 0.5);
+      groanIn = math.max(groanIn, 0.5);
+    }
     if (woodsIn > 0 && groanIn > 0 && clawIn > 0) return;
     let n = 0;
     const climbing: Vector3[] = [];
@@ -405,6 +415,10 @@ function forest(): (dt: number, cam: Vector3, on: boolean) => void {
       const r = KILL_ZONE_R + 15 + math.random() * 70;
       return new Vector3(math.cos(a) * r, TOP_Y - 18, math.sin(a) * r);
     };
+    if (signNow() !== 'none') {
+      rustleIn = math.max(rustleIn, 1);
+      creakIn = math.max(creakIn, 2);
+    }
     if (rustleIn <= 0) {
       rustleIn = 1.5 + math.random() * 2.5;
       play('leafRustle', { at: around(), vol: math.clamp(gust, 0.4, 1.3) * 0.8 });
@@ -427,10 +441,15 @@ function radio(): (dt: number, on: boolean) => void {
   let close = false;
   let band = 0;
   let warmed = false;
+  /** The side last fetched, and the one last called. */
+  let fetched = '';
+  let named = '';
   const call = (moment: RadioMoment, after = 0) => {
     const n = used.get(moment) ?? 0;
     used.set(moment, n + 1);
-    const line = radioLine(moment, n);
+    tell(radioLine(moment, n), after);
+  };
+  const tell = (line: string, after = 0) => {
     quiet = 0;
     task.delay(after, () => {
       if (!live()) return;
@@ -455,6 +474,8 @@ function radio(): (dt: number, on: boolean) => void {
       lastUp = -1;
       close = false;
       band = 0;
+      fetched = '';
+      named = '';
       return;
     }
     if (!warmed) {
@@ -473,8 +494,8 @@ function radio(): (dt: number, on: boolean) => void {
       const was = lastPhase;
       lastPhase = p;
       if (p === 'setup') call('setup', 1.5);
-      else if (p === 'wave') call(num('hordeWave') >= num('hordeWaves', 99) ? 'lastWave' : 'wave', 3);
-      else if (p === 'break' && was === 'wave' && state.GetAttribute('hordeHeld') !== false) call('waveHeld', 2);
+      // Straight away, to be done before the pilot names the next side.
+      else if (p === 'break' && was === 'wave' && state.GetAttribute('hordeHeld') !== false) call('waveHeld', 0.2);
       else if (p === 'inbound') call('inbound', 4);
       else if (p === 'landed') call('landed', 0.5);
     }
@@ -482,8 +503,23 @@ function radio(): (dt: number, on: boolean) => void {
       close = true;
       call('close');
     }
+    // Which side is next: fetched as soon as the server has picked, said as the eyes light up.
+    const from = sides();
+    if (from.size() > 0) {
+      const line = sideCall(from);
+      const key = `${num('hordeWave')} ${line}`;
+      if ((p === 'setup' || p === 'break') && fetched !== key) {
+        fetched = key;
+        task.spawn(() => warm(() => (wanting('pilot', line) ? ['pilot', line] : undefined)));
+      }
+      if (named !== key && signNow() === 'side') {
+        named = key;
+        tell(line);
+      }
+    }
     const up = num('fenceUp', -1);
-    if (lastUp >= 0 && up < lastUp && os.clock() - downAt > 25) {
+    // Not over the pilot naming a side.
+    if (lastUp >= 0 && up < lastUp && os.clock() - downAt > 25 && !sideShown()) {
       downAt = os.clock();
       call('fenceDown', 1.5);
     }
@@ -492,6 +528,177 @@ function radio(): (dt: number, on: boolean) => void {
     if (now > band) call(now === 3 ? 'beaconDark' : now === 2 ? 'beaconLow' : 'beaconHalf', now === 3 ? 0.4 : 1);
     band = now;
     if (p === 'wave' && quiet > RADIO_IDLE) call('idle');
+  };
+}
+
+// ---------------------------------------------------------------- signs of the next wave (pacing plan phase 3)
+
+/** Past here a Rotter is out of the trees. */
+const TREELINE = KILL_ZONE_R + 6;
+/** The rush starts by now even if none has been seen (they can be held up on the trail). */
+const BREAKS_BY = 32;
+
+const FLY = 5.5;
+
+/**
+ * Birds bursting out of the trees at `at` and over the hill along `dir`. The farm's own brown birds
+ * can't be made out against a night sky (playtest), so these are pale with moonlight and larger.
+ */
+function moonFlock(at: Vector3, dir: Vector3, n: number): void {
+  const bits = new Instance('Folder');
+  bits.Name = 'MoonFlock';
+  bits.Parent = Workspace;
+  const part = (cls: 'Part' | 'WedgePart', size: Vector3) => {
+    const p = new Instance(cls);
+    p.Size = size;
+    p.Color = Color3.fromRGB(104, 116, 136);
+    p.Material = Enum.Material.Neon;
+    p.Anchored = true;
+    p.CanCollide = false;
+    p.CanQuery = false;
+    p.CanTouch = false;
+    p.CastShadow = false;
+    p.Transparency = 1;
+    p.Parent = bits;
+    return p;
+  };
+  const side = new Vector3(-dir.Z, 0, dir.X);
+  const birds: { body: BasePart; wings: BasePart[]; pos: Vector3; way: Vector3; wait: number; beat: number }[] = [];
+  for (let i = 0; i < n; i++)
+    birds.push({
+      body: part('Part', new Vector3(0.45, 0.45, 1.5)),
+      // Wedges lie flat as swept, pointed wings.
+      wings: [part('WedgePart', new Vector3(0.12, 1.1, 2.3)), part('WedgePart', new Vector3(0.12, 1.1, 2.3))],
+      pos: at.add(side.mul((math.random() - 0.5) * 22)).add(new Vector3(0, (math.random() - 0.5) * 8, 0)),
+      way: dir.add(side.mul((math.random() - 0.5) * 0.9)).Unit,
+      wait: math.random() * 0.6,
+      beat: math.random(),
+    });
+  let t = 0;
+  const conn = RunService.RenderStepped.Connect((dt) => {
+    t += dt;
+    if (t > FLY + 0.6) {
+      conn.Disconnect();
+      bits.Destroy();
+      return;
+    }
+    for (const b of birds) {
+      const k = t - b.wait;
+      if (k < 0) continue;
+      const vel = b.way.mul(math.min(34, 14 + k * 12)).add(new Vector3(0, k < 1 ? 9 : 3, 0));
+      b.pos = b.pos.add(vel.mul(dt));
+      // Hard flapping to get away, easing as they go.
+      b.beat += dt * (k < 1.6 ? 7 : 5);
+      const cf = CFrame.lookAt(b.pos, b.pos.add(vel));
+      const lift = 0.15 + math.sin(b.beat * math.pi * 2) * 0.8;
+      b.body.CFrame = cf;
+      b.wings.forEach((w, i) => {
+        const out = i === 0 ? 1 : -1;
+        const root = cf.mul(new CFrame(0.15 * out, 0.1, 0)).mul(CFrame.Angles(0, 0, lift * out));
+        w.CFrame = root.mul(CFrame.fromMatrix(new Vector3(1.15 * out, 0, 0), new Vector3(0, out, 0), new Vector3(0, 0, -1), new Vector3(-out, 0, 0)));
+      });
+      const clear = 1 - math.min(1, k / 0.25) * math.clamp((FLY - k) / 1, 0, 1);
+      b.body.Transparency = clear;
+      for (const w of b.wings) w.Transparency = clear;
+    }
+  });
+}
+
+function signs(): (dt: number, on: boolean) => void {
+  let lastPhase = '';
+  let waveAt = 0;
+  let flown = '';
+  let lookIn = 0;
+  /** Rotters left over from the wave before. */
+  const old = new Set<number>();
+  return (dt, on) => {
+    const sign = on ? signNow() : 'none';
+    // The night and the wind drop away, and come back with the wave.
+    setStill(on && moodNow() !== 'none' && sign !== 'none' ? (sign === 'side' ? 0.15 : 0.05) : 1);
+    if (!on) {
+      lastPhase = '';
+      flown = '';
+      waveStatus.broke = false;
+      return;
+    }
+    const p = phase();
+    if (p !== lastPhase) {
+      lastPhase = p;
+      if (p === 'wave') {
+        waveAt = os.clock();
+        waveStatus.broke = false;
+        old.clear();
+        eachRotter((id) => old.add(id));
+      }
+    }
+    // Ready before the next wave: the music looked first and hit for an instant as it started (playtest).
+    if (p !== 'wave') waveStatus.broke = false;
+    const key = `${num('hordeWave')}`;
+    if (sign === 'birds' && flown !== key) {
+      flown = key;
+      eyeSpots().forEach((side, i) =>
+        task.delay(i * 0.35, () => {
+          shakeLeaves(side[0], 18, 1.4);
+          // Scared up by what's climbing behind them: over the hilltop and through the floodlights.
+          const at = side[0].add(new Vector3(0, 8, 0));
+          moonFlock(at, new Vector3(-at.X, 0, -at.Z).Unit, qualityLevel() >= 3 ? 14 : 8);
+          play('wingsFar', { at });
+          play('twigSnap', { at });
+        }),
+      );
+    }
+    if (p === 'wave' && !waveStatus.broke) {
+      lookIn -= dt;
+      if (lookIn > 0) return;
+      lookIn = 0.15;
+      let out = os.clock() - waveAt > BREAKS_BY;
+      eachRotter((id, pos) => {
+        if (!old.has(id) && flat(pos) < TREELINE) out = true;
+      });
+      if (out) {
+        waveStatus.broke = true;
+        play('waveBreaks');
+      }
+    }
+  };
+}
+
+/** Eyes that light up in the trees on the next wave's sides, before there's anyone to own them. */
+function waitingEyes(): (dt: number, on: boolean) => void {
+  const slots: EyeSlot[] = [];
+  let shown = '';
+  return (dt, on) => {
+    const lit = on && sideShown() && num('hordeWave') < num('hordeWaves', 99) + 1;
+    const where = on ? tostring(state.GetAttribute('hordeEyes') ?? '') : '';
+    if (lit && where !== shown) {
+      shown = where;
+      const all: Vector3[] = [];
+      for (const side of eyeSpots()) for (const p of side) all.push(p);
+      while (slots.size() < all.size()) {
+        const s = newEyes();
+        // Bigger than a real pair: they have to be spotted in three seconds.
+        (s.glow.Parent as BillboardGui).Size = new UDim2(2.4, 6, 0.9, 3);
+        slots.push(s);
+      }
+      slots.forEach((s, i) => {
+        s.alpha = i < all.size() ? -math.random() * 0.8 : 0;
+        s.id = i < all.size() ? i : undefined;
+        if (all[i]) s.spot.WorldPosition = all[i];
+      });
+    }
+    if (!lit) shown = '';
+    const now = os.clock();
+    for (const s of slots) {
+      // One pair after another (each starts a little below nothing), and out together.
+      s.alpha = lit && s.id !== undefined ? math.min(1, s.alpha + dt * 1.6) : math.max(0, s.alpha - dt * 1.5);
+      if (now > s.blinkAt) {
+        s.blinkUntil = now + 0.13;
+        s.blinkAt = now + 1 + math.random() * 3;
+      }
+      const a = math.max(0, s.alpha) * (now < s.blinkUntil ? 0 : 1);
+      for (const d of s.dots) d.BackgroundTransparency = 1 - a;
+      s.glow.BackgroundTransparency = 1 - a * 0.3;
+    }
   };
 }
 
@@ -586,16 +793,20 @@ export function startNightWatch(): void {
   const stepForest = forest();
   const stepRadio = radio();
   const stepLights = floodlights();
+  const stepSigns = signs();
+  const stepWaiting = waitingEyes();
   RunService.RenderStepped.Connect((dt) => {
     const on = live();
     const cam = Workspace.CurrentCamera?.CFrame.Position ?? Vector3.zero;
     stepEyes(dt, cam, on);
+    stepWaiting(dt, on);
     stepArrows(dt, on && phase() !== 'setup' && phase() !== 'gone');
     stepFlares(dt);
   });
   RunService.Heartbeat.Connect((dt) => {
     const on = live();
     const cam = Workspace.CurrentCamera?.CFrame.Position ?? Vector3.zero;
+    stepSigns(dt, on);
     stepStir(dt, cam, on);
     stepForest(dt, cam, on);
     stepRadio(dt, on);

@@ -14,7 +14,7 @@ import { placeArt } from '../world/dress';
 import { buildCamp, buildStumps } from './hilltop';
 import { throwFlare } from './flares';
 import { allow } from './limits';
-import { FLARE_GAP, FlareBag } from 'shared/nightwatch';
+import { FLARE_GAP, FlareBag, sideOf, signSpots, trailMouth } from 'shared/nightwatch';
 
 /**
  * Last Chopper Out on the server (phase 1): the fence, the floodlights and the helipad on top of
@@ -29,7 +29,8 @@ import { FLARE_GAP, FlareBag } from 'shared/nightwatch';
  * the phase ends), hordeHeld (the last wave was beaten, though a few may still be about),
  * fenceUp (sections standing), chopperLand (server time it touches down),
  * chopperLift (server time it lifts off), beaconHp (the radio beacon's share left, 0 to 1), beaconAt
- * (where it stands), beaconHit (Rotters are at it now).
+ * (where it stands), beaconHit (Rotters are at it now), hordeFrom (the sides the
+ * next or current wave uses: 'north,east'), hordeEyes (where eyes light up on each, for its signs).
  *
  * Studio: the Workspace attribute HordeKind (a kind's name, such as "brute") makes the test switch's
  * Rotters all that kind. The Workspace attribute HordeTest = N keeps N Rotters on the hill with no waves (the
@@ -218,7 +219,7 @@ export class HordeMode implements HordeTargets {
     for (const p of Players.GetPlayers()) p.SetAttribute('Flares', undefined);
     this.bossId = 0;
     for (const f of fighters()) f.SetAttribute('Gassed', undefined);
-    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeHeld', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks', 'bossHp', 'bossName', 'beaconHp', 'beaconAt', 'beaconHit'])
+    for (const k of ['hordePhase', 'hordeWave', 'hordeWaves', 'hordeLeft', 'hordeHeld', 'hordeEnds', 'fenceUp', 'chopperLand', 'chopperLift', 'lives', 'fenceLooks', 'bossHp', 'bossName', 'beaconHp', 'beaconAt', 'beaconHit', 'hordeFrom', 'hordeEyes'])
       this.state.SetAttribute(k, undefined);
     // Empty snapshot: clients drop every Rotter they are drawing.
     this.snap.FireAllClients(buffer.create(2));
@@ -596,6 +597,23 @@ export class HordeMode implements HordeTargets {
   }
 
   /** The round's state for the HUD and the chopper, as attributes. */
+  /** Tell everyone where the next wave comes from, for its signs (client/modes/nightwatch.ts). */
+  private showSides(run: HordeRun): void {
+    const plan = this.plan;
+    if (!plan || this.testing > 0) return;
+    const sides: string[] = [];
+    const eyes: string[] = [];
+    for (const t of run.open) {
+      const spots = signSpots(plan, t);
+      const mouth = trailMouth(plan, t);
+      if (!mouth) continue;
+      sides.push(sideOf(mouth.x, mouth.z));
+      eyes.push(spots.map((p) => `${math.round(p.x)},${math.round(p.y)},${math.round(p.z)}`).join(';'));
+    }
+    this.state.SetAttribute('hordeEyes', eyes.join('/'));
+    this.state.SetAttribute('hordeFrom', sides.join(','));
+  }
+
   private publish(force: boolean): void {
     const run = this.run;
     const h = this.horde;
@@ -608,6 +626,7 @@ export class HordeMode implements HordeTargets {
       this.state.SetAttribute('hordeWave', run.wave);
       this.state.SetAttribute('hordeHeld', run.heldClean);
       this.state.SetAttribute('hordeEnds', now + math.max(0, run.timeLeft));
+      if (run.phase === 'setup' || run.phase === 'break') this.showSides(run);
       if (run.phase === 'wave' || run.phase === 'setup') this.refillFlares();
       // Holding a wave gives some of the beacon back.
       if (was === 'wave' && run.heldClean) h.mendBeacon(BEACON_MEND);

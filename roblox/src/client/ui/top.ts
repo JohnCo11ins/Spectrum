@@ -1,4 +1,5 @@
 import { inYard, yardStatus } from '../yardStatus';
+import { eyeSpots, sideShown, sides } from '../modes/mood';
 import { onPad } from '../modes/rotters';
 import { Players, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
@@ -461,6 +462,10 @@ export function targets(ctx: HudContext): Target[] {
       out.push({ key: `egg${i}`, at: pos.add(new Vector3(0, 6, 0)), glyph: 'egg', color: matchColor(i, ctx.myTeam), marker: true, label: ctx.myTeam >= 0 ? (mate ? 'OURS' : 'THEIRS') : undefined });
   }
   if (ctx.mode.objective === 'extract') {
+    // Which way the next wave comes from. With every side coming, words say it better than four arrows.
+    const from = sides();
+    if (from.size() < 4 && sideShown())
+      eyeSpots().forEach((s, i) => out.push({ key: `side${i}`, at: s[0].add(new Vector3(0, 18, 0)), glyph: 'here', color: C.warn, marker: true, label: (from[i] ?? '').upper() }));
     // The pad once the chopper is down, for whoever isn't on it; the beacon while Rotters are at it.
     const at = state.GetAttribute('beaconAt');
     if (state.GetAttribute('hordePhase') === 'landed') {

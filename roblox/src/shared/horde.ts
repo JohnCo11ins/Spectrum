@@ -930,10 +930,10 @@ export function waveFor(w: WaveDef, players: number): WaveDef {
 export const WAVES: WaveDef[] = [
   // Shamblers, and the first quick Runners.
   { count: 14, every: 1.6, trails: 1, hp: 1, speed: 1, specials: { runner: 3 } },
-  // More Runners, and the first Bloaters: shoot them before they reach you.
-  { count: 24, every: 1.2, trails: 2, hp: 1.05, speed: 1, specials: { runner: 5, bloater: 2 } },
-  // Brutes that flatten the fence, Climbers that leap it, and a Honker calling them on.
-  { count: 34, every: 0.95, trails: 2, hp: 1.1, speed: 1.05, specials: { brute: 2, climber: 5, honker: 1 } },
+  // The first Climbers, which leap the fence: watch behind you (pacing plan phase 3).
+  { count: 24, every: 1.2, trails: 2, hp: 1.05, speed: 1, specials: { runner: 4, climber: 3 } },
+  // Brutes that flatten the fence, Bloaters to shoot while they're far off, and a Honker calling them on.
+  { count: 34, every: 0.95, trails: 2, hp: 1.1, speed: 1.05, specials: { brute: 2, climber: 2, bloater: 3, honker: 1 } },
   // From the air and from the treeline: Crows for anyone flying, Spitters for anyone standing still.
   { count: 44, every: 0.8, trails: 3, hp: 1.15, speed: 1.08, overTop: true, specials: { crow: 6, spitter: 4, runner: 5 } },
   // Everything at once, and the Old Boar.
@@ -980,6 +980,9 @@ export const WAVE_MAX_SECONDS = 120;
 export const WAVE_GRACE_SECONDS = 30;
 /** A wave counts as held once every Rotter is sent and this few are left, the boss not among them: nobody hunts for the last ones. */
 export const WAVE_STRAGGLERS = 3;
+/** A handful more, if they hang back this long: four Spitters out of reach held a round up for a minute (playtest). */
+export const WAVE_LINGERERS = 6;
+export const LINGER_SECONDS = 15;
 /** From the radio call to the chopper on the pad. */
 export const CHOPPER_FLIGHT = 40;
 /** Seconds it waits on the pad before lifting off with everyone. */
@@ -1006,7 +1009,8 @@ export class HordeRun {
   /** Rotters this wave still to send. */
   left = 0;
   private clock = 0;
-  private open: number[] = [];
+  /** The trails this wave uses; between waves, those the next one will (so its signs can point the right way). */
+  open: number[] = [];
   /** People playing: set by the server each step, read as each wave starts and through the rescue. */
   players = 1;
   /** Whether the last wave was beaten (false: it ran out of time). */
@@ -1015,7 +1019,9 @@ export class HordeRun {
   constructor(
     private readonly trailCount: number,
     private readonly rand: () => number,
-  ) {}
+  ) {
+    this.pickTrails(1);
+  }
 
   /** The test switch: keep `n` Rotters of `kind` on the hill at all times, from every trail, and no waves. */
   test(n: number, kind: RotterKind = 'shambler'): void {
@@ -1028,6 +1034,8 @@ export class HordeRun {
   private order: RotterKind[] = [];
   /** Seconds between this wave's Rotters, for the team that started it. */
   private every = 1;
+  /** Seconds this wave has been down to its last handful. */
+  private lingering = 0;
 
   /** Advance by `dt` with `alive` Rotters on the hill, the boss among them if `bossUp`. Returns who to send now. */
   step(dt: number, alive: number, bossUp = false): SpawnOrder[] {
@@ -1061,7 +1069,10 @@ export class HordeRun {
         this.left--;
         this.clock += this.every;
       }
-      const cleared = this.left === 0 && !bossUp && !sentBoss && alive + out.size() <= WAVE_STRAGGLERS;
+      const allOut = this.left === 0 && !bossUp && !sentBoss;
+      const about = alive + out.size();
+      this.lingering = allOut && about <= WAVE_LINGERERS ? this.lingering + dt : 0;
+      const cleared = allOut && (about <= WAVE_STRAGGLERS || this.lingering >= LINGER_SECONDS);
       // Past the time limit, a wave still waits (up to the grace) for Rotters that are on their way.
       const timedOut = this.timeLeft <= 0 && (alive + out.size() === 0 || this.timeLeft <= -WAVE_GRACE_SECONDS);
       if (cleared || timedOut) {
@@ -1073,6 +1084,7 @@ export class HordeRun {
         } else {
           this.phase = 'break';
           this.timeLeft = BREAK_SECONDS;
+          this.pickTrails(this.wave + 1);
         }
       }
     } else if (this.phase === 'inbound' || this.phase === 'landed') {
@@ -1103,11 +1115,15 @@ export class HordeRun {
     this.order = waveOrder(w, this.rand);
     this.left = this.order.size();
     this.clock = 0;
-    // Which trails this wave uses: a different few each time.
+    this.lingering = 0;
+  }
+
+  /** Which trails wave `n` uses: a different few each time. */
+  private pickTrails(n: number): void {
     const all: number[] = [];
     for (let i = 0; i < this.trailCount; i++) all.push(i);
     this.open = [];
-    while (this.open.size() < math.min(w.trails, this.trailCount)) {
+    while (this.open.size() < math.min(WAVES[n - 1].trails, this.trailCount)) {
       const k = math.floor(this.rand() * all.size());
       this.open.push(all[k]);
       all.remove(k);

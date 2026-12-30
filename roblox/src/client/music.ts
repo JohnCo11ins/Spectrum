@@ -6,6 +6,7 @@ import { LOBBY_SONG, LOBBY_SONG_LEVEL, LOBBY_SONG_NAME } from 'first/song';
 import { matchState } from 'shared/net';
 import { moveStatus } from './controller';
 import { fightHeat, group, play } from './sound';
+import { moodNow } from './modes/mood';
 import { playerSettings } from './settings';
 import { toNextBar, type Beat } from 'shared/mix';
 
@@ -31,7 +32,7 @@ const LOBBY = LOBBY_SONG; // "Banjo Beat", 106 s
  * the most pressing first. `beat` is each track's tempo and first bar, measured from its waveform;
  * the two without one have no clear beat, so they simply fade.
  */
-type Moment = 'final' | 'storm' | 'tight' | 'down' | 'opening' | 'fight';
+type Moment = 'final' | 'storm' | 'tight' | 'down' | 'opening' | 'fight' | 'build' | 'rush';
 const MOMENTS: Record<Moment, { id: number; level: number; alert?: boolean; beat?: Beat }> = {
   /** The last minute, sudden death and the twister's last circle. */
   final: { id: 9040214529, level: 0.5, alert: true }, // "Pulsing Pursuit (a 60)", 60 s
@@ -45,11 +46,17 @@ const MOMENTS: Record<Moment, { id: number; level: number; alert?: boolean; beat
   opening: { id: 9040211223, level: 0.3 }, // "Pulsing Pursuit (b)", 111 s
   /** A fight close by and nothing more pressing: barely there, and louder the hotter it gets (AAA audit 11.12). */
   fight: { id: 135420350721657, level: 0.16, beat: { bpm: 128, first: 0.045 } },
+  /** Last Chopper Out: something is climbing the hill. Swells slowly until they break from the trees... */
+  build: { id: 135420350721657, level: 0.32, beat: { bpm: 128, first: 0.045 } },
+  /** ...and this hits, until the wave is nearly done. */
+  rush: { id: 137942516335104, level: 0.36, beat: { bpm: 179.75, first: 0.28 } },
 };
 /** How hot a fight has to be for its music to come in, and how far it has to cool to go. */
 const HOT = 0.35;
 const COOL = 0.08;
 const OPENING_SECONDS = 40;
+/** Seconds the build takes to swell. */
+const SWELL = 13;
 const LEVEL = { lobby: LOBBY_SONG_LEVEL };
 
 function track(id: number, name: string): Sound {
@@ -94,6 +101,11 @@ export function startMusic(): void {
     if (state.GetAttribute('zoneClosing') === true) return 'storm';
     const hum = player.Character?.FindFirstChildOfClass('Humanoid');
     if (!hum || hum.Health <= 0 || player.GetAttribute('Spectating') === true) return 'down';
+    if (state.GetAttribute('mode') === 'zombie_survival') {
+      // Quiet between waves, so the quiet means something.
+      const mood = moodNow();
+      return mood === 'build' || mood === 'rush' ? mood : 'none';
+    }
     if (tight()) return 'tight';
     if (os.clock() - liveSince < OPENING_SECONDS) return 'opening';
     if (playerSettings().fightMusic && fightHeat() > (want === 'fight' ? COOL : HOT)) return 'fight';
@@ -174,11 +186,20 @@ export function startMusic(): void {
     const beatWas = was !== 'lobby' && was !== 'none' ? MOMENTS[was].beat : undefined;
     const coming = want !== 'lobby' && want !== 'none' ? moments.get(want) : undefined;
     const beatNext = want !== 'lobby' && want !== 'none' ? MOMENTS[want].beat : undefined;
-    const bars = old !== undefined && old.IsPlaying && beatWas !== undefined && coming !== undefined && beatNext !== undefined;
+    // The rush doesn't wait for a bar: it lands with the first of them out of the trees.
+    const hit = was === 'build' && want === 'rush';
+    const bars = !hit && old !== undefined && old.IsPlaying && beatWas !== undefined && coming !== undefined && beatNext !== undefined;
     fade(lobby, want === 'lobby' ? LEVEL.lobby : 0);
     for (const [name, s] of moments) {
       if (bars && (s === old || s === coming)) continue;
-      fade(s, want === name ? MOMENTS[name].level * (name === 'fight' ? 0.5 : 1) : 0);
+      if (want !== name) fade(s, 0, hit ? 0.4 : undefined);
+      else if (name === 'rush') {
+        if (!s.IsPlaying) {
+          s.Play();
+          s.TimePosition = MOMENTS.rush.beat!.first;
+        }
+        fade(s, MOMENTS.rush.level, hit ? 0.1 : undefined);
+      } else fade(s, MOMENTS[name].level * (name === 'fight' ? 0.5 : 1), name === 'build' ? SWELL : undefined);
     }
     if (bars && old && coming && beatWas && beatNext) onTheBar(old, beatWas, coming, beatNext, MOMENTS[want as Moment].level);
   });

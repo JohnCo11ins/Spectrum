@@ -1,4 +1,5 @@
-import { FENCE_SECTIONS, sectionAt } from './mountain';
+import { heightAt, type FarmPlan } from './mapgen';
+import { FENCE_SECTIONS, KILL_ZONE_R, TOP_Y, sectionAt } from './mountain';
 
 /**
  * Last Chopper Out, plan phase 4 (night, sound and readability): the rules the client and server
@@ -101,12 +102,11 @@ export function groanGap(n: number): number {
 }
 
 /** Moments the pilot calls in on (4.08). */
-export type RadioMoment = 'setup' | 'wave' | 'waveHeld' | 'fenceDown' | 'idle' | 'inbound' | 'close' | 'landed' | 'lastWave' | 'beaconHalf' | 'beaconLow' | 'beaconDark';
+export type RadioMoment = 'setup' | 'waveHeld' | 'fenceDown' | 'idle' | 'inbound' | 'close' | 'landed' | 'lastWave' | 'beaconHalf' | 'beaconLow' | 'beaconDark';
 
 /** What the pilot says, in turn, for each moment. Short, so the text-to-speech is quick to fetch. */
 export const RADIO: Record<RadioMoment, readonly string[]> = {
   setup: ['Hilltop, this is Rescue One. We read you. Hold that fence.', 'Rescue One, fuelling up. Stay off the slopes after dark.'],
-  wave: ['Movement on the trails. Here they come.', 'Thermal shows a crowd heading up the hill.', 'They are climbing again, Hilltop. Eyes out.'],
   waveHeld: ['Nice work, Hilltop. Catch your breath.', 'That wave is broken. Your beacon is coming back up.'],
   fenceDown: ['You have a hole in the fence, Hilltop!', 'Fence is down on one side. Plug that gap!'],
   idle: ['Rescue One, still on schedule.', 'Keep those floodlights burning, Hilltop.', 'Weather is clear. We will see your lights from the valley.'],
@@ -127,3 +127,104 @@ export function radioLine(moment: RadioMoment, n: number): string {
 
 /** Seconds of quiet between the pilot's idle check-ins during a wave. */
 export const RADIO_IDLE = 75;
+
+// ---------------------------------------------------------------- signs of the next wave (pacing plan phase 3)
+
+/**
+ * The last seconds before a wave, one sign at a time: the woods go quiet, birds burst out where the
+ * Rotters are coming from, then eyes light up there and the pilot names the side.
+ */
+export type Sign = 'none' | 'hush' | 'birds' | 'side';
+export const HUSH_AT = 6;
+export const BIRDS_AT = 4.4;
+export const SIDE_AT = 3;
+
+/** Which sign belongs `left` seconds before a wave. */
+export function signAt(left: number): Sign {
+  return left > HUSH_AT ? 'none' : left > BIRDS_AT ? 'hush' : left > SIDE_AT ? 'birds' : 'side';
+}
+
+const SIDES = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+
+/** The compass side a point on the hill lies to (north is -Z, as on the compass strip). */
+export function sideOf(x: number, z: number): string {
+  const turn = math.floor((math.deg(math.atan2(x, -z)) + 360 + 22.5) / 45);
+  return SIDES[turn % 8];
+}
+
+/** The sides, each named once: "north", "north and east", "north, east and south". */
+export function sideList(sides: readonly string[]): string {
+  const list: string[] = [];
+  for (const s of sides) if (!list.includes(s)) list.push(s);
+  let out = list[0] ?? '';
+  for (let i = 1; i < list.size(); i++) out += (i === list.size() - 1 ? ' and ' : ', ') + list[i];
+  return out;
+}
+
+/** What the pilot says as the eyes light up. */
+export function sideCall(sides: readonly string[]): string {
+  if (sides.size() >= 4) return RADIO.lastWave[0];
+  return sides.size() > 1 ? `Watch the ${sideList(sides)}! Here they come.` : `Movement to the ${sideList(sides)}. Here they come.`;
+}
+
+export interface SignSpot {
+  x: number;
+  y: number;
+  z: number;
+}
+/** Pairs of eyes a side. */
+const EYES_A_SIDE = 4;
+/** A full-size pine's height, and how high up the hilltop's grass and sandbags let you see into the woods. */
+const PINE = 40;
+const EYES_UP = 11;
+
+/** Where `trail` comes out of the woods. */
+export function trailMouth(plan: FarmPlan, trail: number): { x: number; z: number } | undefined {
+  let best: { x: number; z: number } | undefined;
+  let off = math.huge;
+  for (const q of plan.mountain?.trails[trail] ?? []) {
+    const d = math.abs(math.sqrt(q.x * q.x + q.z * q.z) - (KILL_ZONE_R + 8));
+    if (d < off) {
+      off = d;
+      best = q;
+    }
+  }
+  return best;
+}
+
+/**
+ * Where eyes light up for `trail`: up in the trees nearest where it leaves the woods, high enough
+ * to show over the grass, the sandbags and the brow of the hill. The birds leave from the first.
+ */
+export function signSpots(plan: FarmPlan, trail: number): SignSpot[] {
+  const mouth = trailMouth(plan, trail);
+  if (!mouth) return [];
+  const near: { x: number; z: number; r: number; d: number }[] = [];
+  for (const p of plan.props) {
+    if (p.kind !== 'tree') continue;
+    const d = math.sqrt((p.x - mouth.x) ** 2 + (p.z - mouth.z) ** 2);
+    if (d > 85) continue;
+    // Tall enough to have branches up there.
+    if (heightAt(plan, p.x, p.z) + PINE * p.scale * 0.7 < TOP_Y + EYES_UP) continue;
+    near.push({ x: p.x, z: p.z, r: math.sqrt(p.x * p.x + p.z * p.z), d });
+  }
+  const out: SignSpot[] = [];
+  // Differing heights, so they don't sit in a row.
+  const up = () => TOP_Y + EYES_UP + ((out.size() * 5) % 8);
+  while (out.size() < EYES_A_SIDE && near.size() > 0) {
+    let k = 0;
+    for (let i = 1; i < near.size(); i++) if (near[i].d < near[k].d) k = i;
+    const t = near[k];
+    near.remove(k);
+    // In front of the branches, on the side facing the hill.
+    const pull = (t.r - 7) / t.r;
+    out.push({ x: t.x * pull, y: up(), z: t.z * pull });
+  }
+  // Too few trees there: in the dark either side of the trail.
+  while (out.size() < 3) {
+    const r = math.sqrt(mouth.x * mouth.x + mouth.z * mouth.z);
+    const off = [10, -10, 22][out.size()] / r;
+    out.push({ x: mouth.x - mouth.z * off, y: up(), z: mouth.z + mouth.x * off });
+  }
+  return out;
+}

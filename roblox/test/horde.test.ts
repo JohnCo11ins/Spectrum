@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { heightAt, surfaceAt } from '../src/shared/mapgen';
 import { cragWeight, FENCE_R, FENCE_SECTIONS, FOOT_R, fenceSection, GATHER_R, KILL_ZONE_R, PLATEAU_R, TOP_Y, planMountain, sectionAt } from '../src/shared/mountain';
-import { BEACON_DISTRACT, BEACON_HP, FENCE_HP, beaconBand, Horde, HordeRun, MAX_ALIVE, MORE_BOSS, PILE_STEP, START_CLEAR, START_RUN, WAVES, WAVE_GRACE_SECONDS, WAVE_STRAGGLERS, teamScale, waveFor, type Target } from '../src/shared/horde';
+import { BEACON_DISTRACT, BEACON_HP, FENCE_HP, beaconBand, Horde, HordeRun, MAX_ALIVE, MORE_BOSS, PILE_STEP, START_CLEAR, START_RUN, WAVES, WAVE_GRACE_SECONDS, WAVE_STRAGGLERS, WAVE_LINGERERS, LINGER_SECONDS, teamScale, waveFor, type Target } from '../src/shared/horde';
 
 /** A repeatable 0..1 stream for the tests. */
 function stream(seed: number): () => number {
@@ -257,6 +257,32 @@ describe('the waves and the rescue', () => {
     expect(most).toBeLessThanOrEqual(1);
     // A long hitch doesn't bring a crowd either.
     expect(run.step(20, alive).length).toBeLessThanOrEqual(1);
+  });
+
+  it("doesn't wait long for a last handful hanging back, but does for a crowd", () => {
+    const run = new HordeRun(4, stream(9));
+    while (run.phase !== 'wave') run.step(0.5, 0);
+    while (run.left > 0) run.step(0.5, 10);
+    for (let t = 0; t < 30; t++) run.step(1, WAVE_LINGERERS + 1);
+    expect(run.phase).toBe('wave');
+    for (let t = 0; t < LINGER_SECONDS - 1; t++) run.step(1, WAVE_LINGERERS);
+    expect(run.phase).toBe('wave');
+    run.step(1, WAVE_LINGERERS);
+    expect(run.phase).toBe('break');
+    expect(run.heldClean).toBe(true);
+  });
+
+  it('knows the next wave\'s trails while it is still quiet', () => {
+    const run = new HordeRun(4, stream(5));
+    for (let n = 1; n <= WAVES.length; n++) {
+      const told = [...run.open];
+      expect(told.length).toBe(WAVES[n - 1].trails);
+      while (!(run.phase === 'wave' && run.wave === n)) run.step(0.5, 0);
+      expect(run.open).toEqual(told);
+      const used = new Set<number>();
+      while (run.phase === 'wave') for (const o of run.step(0.5, 0)) used.add(o.trail);
+      for (const t of used) expect(told).toContain(t);
+    }
   });
 
   it('lets a few stragglers go, but never the boss', () => {

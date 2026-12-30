@@ -3,6 +3,7 @@ import { beaconBand } from 'shared/horde';
 import { play } from '../sound';
 import { C, calmUi, guiOf, isPhone, screen, title, tween } from '../ui/style';
 import { modeId, num, state } from './kit';
+import { sideShown, sideWords, signNow } from './mood';
 import { onPad } from './rotters';
 
 /**
@@ -36,6 +37,9 @@ function words(): (on: boolean) => void {
   const scale = new Instance('UIScale');
   scale.Parent = big;
   const count = line(phone ? 0.42 : 0.3, phone ? 40 : 56, phone ? 440 : 700);
+  const usual = count.Position;
+  // Higher, clear of the marker over the trees it's talking about (playtest).
+  const higher = usual.sub(UDim2.fromScale(0, phone ? 0.11 : 0.08));
   let lives = -1;
   let ends = 0;
   let second = -1;
@@ -76,11 +80,18 @@ function words(): (on: boolean) => void {
     const wait = typeIs(lift, 'number') ? lift - Workspace.GetServerTimeNow() : -1;
     count.Visible = state.GetAttribute('hordePhase') === 'landed' && wait > 0 && !onPad() && !big.Visible;
     if (count.Visible) {
+      count.Position = usual;
       const s = math.ceil(wait);
       count.Text = `CHOPPER LEAVES IN ${s}`;
       count.TextColor3 = s <= 5 ? C.bad : C.hay;
       if (s !== second && s <= 5) play('clockTick');
       second = s;
+    } else if (signNow() === 'side' && sideShown() && !big.Visible) {
+      // The pilot's call in words, for playing with the sound off.
+      count.Visible = true;
+      count.Position = higher;
+      count.Text = sideWords();
+      count.TextColor3 = C.warn;
     }
   };
 }

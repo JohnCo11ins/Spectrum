@@ -342,6 +342,9 @@ export const CUES = C({
   // The radio beacon: the same siren cut short and higher as it fails, and claws on its casing.
   beaconAlarm: { ids: [9113073742], vol: 0.45, pitch: [1.3, 1.3], range: 420, slice: [1, 1, 2.2], tail: 0.5, gap: 1 },
   beaconHit: { ids: [9125434858, 9125434836, 9125434606, 9125434829], vol: 0.8, pitch: [0.55, 0.65], range: 320, voices: 3, gap: 0.2 },
+  // The wave breaking from the trees: a heavy thump with the crowd's moan under it.
+  waveBreaks: { ids: [9117876706, 9117876774, 9117876319], vol: 0.55, pitch: [0.5, 0.55], bus: 'ui', gap: 5, with: ['waveMoan'] },
+  waveMoan: { ids: [9113987655, 9113987787], vol: 0.5, pitch: [0.55, 0.62], bus: 'ui', gap: 5 },
   waveHeld: { ids: [1841324058], vol: 0.6, pitch: [1, 1], bus: 'ui' },
   bossArrives: { ids: [1841714843], vol: 0.5, pitch: [1, 1], bus: 'ui' },
   chopperFly: { ids: [9113417082], vol: 0.9, range: 1300, loop: [2, 17] },
@@ -569,6 +572,11 @@ export function duck(what: 'rest' | 'music', to: number, seconds: number): void 
 
 /** Nearly out of health: far sounds soften (11.11). 0 not at all, 1 fully. */
 let faint = 0;
+/** How quiet the farm's own sounds are held: 1 as usual, 0 silent (Last Chopper Out's hush). */
+const still = { to: 1, now: 1 };
+export function setStill(to: number): void {
+  still.to = to;
+}
 export function setFaint(k: number): void {
   faint = k;
 }
@@ -625,10 +633,11 @@ export function startLevels(): void {
       d.now = ease(d.now, want, want < d.now ? 20 : 3, dt);
     }
     faintNow = ease(faintNow, faint, 2.5, dt);
+    still.now = ease(still.now, still.to, still.to < still.now ? 3 : 0.8, dt);
     const soft = 1 - 0.3 * faintNow;
     part('rest').Volume = dip.rest.now * soft;
     for (const [bus, g] of groups) {
-      const by = bus === 'amb' ? (0.5 + 0.5 * dip.rest.now) * soft * dip.music.now : bus === 'music' ? dip.music.now * (0.6 + 0.4 * dip.rest.now) : 1;
+      const by = bus === 'amb' ? (0.5 + 0.5 * dip.rest.now) * soft * dip.music.now * still.now : bus === 'music' ? dip.music.now * (0.6 + 0.4 * dip.rest.now) : 1;
       g.Volume = level[bus] * by;
     }
     for (const eq of [restEq, ambEq]) {
@@ -809,6 +818,7 @@ export const CAPTIONS: Partial<Record<string, string>> = {
   fenceTear: 'Fence giving way',
   fenceFall: 'Fence down',
   waveSiren: 'Siren: a wave is coming',
+  waveBreaks: 'The wave breaks from the trees',
   chopperLift: 'Chopper lifting off',
   beaconAlarm: 'Alarm: the beacon is failing',
   beaconHit: 'Rotters clawing at the beacon',

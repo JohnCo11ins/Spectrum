@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FENCE_SECTIONS, fenceSection } from '../src/shared/mountain';
+import { TOP_Y, planMountain } from '../src/shared/mountain';
+import { heightAt } from '../src/shared/mapgen';
+import { sideCall, sideList, sideOf, signAt, signSpots, trailMouth } from '../src/shared/nightwatch';
 import { FLARES_PER_WAVE, FLARE_SPEED, FlareBag, fenceAlerts, flareVelocity, groanGap, radioLine, RADIO } from '../src/shared/nightwatch';
 
 const whole = '3'.repeat(FENCE_SECTIONS);
@@ -58,7 +61,39 @@ describe('groans and radio', () => {
   });
 
   it('takes turns through the lines', () => {
-    expect(radioLine('wave', 0)).not.toBe(radioLine('wave', 1));
-    expect(radioLine('wave', RADIO.wave.length)).toBe(radioLine('wave', 0));
+    expect(radioLine('waveHeld', 0)).not.toBe(radioLine('waveHeld', 1));
+    expect(radioLine('waveHeld', RADIO.waveHeld.length)).toBe(radioLine('waveHeld', 0));
+  });
+});
+
+describe('signs of the next wave', () => {
+  it('come one at a time, in order', () => {
+    expect([8, 5.9, 4.3, 2.9, 0].map(signAt)).toEqual(['none', 'hush', 'birds', 'side', 'side']);
+  });
+
+  it('name sides as the compass does, each once', () => {
+    expect([sideOf(0, -9), sideOf(9, 0), sideOf(0, 9), sideOf(-9, 0), sideOf(-9, -9), sideOf(-1, -9)]).toEqual(['north', 'east', 'south', 'west', 'north-west', 'north']);
+    expect(sideList(['north', 'east', 'south'])).toBe('north, east and south');
+    expect(sideList(['north', 'north'])).toBe('north');
+    expect(sideCall(['north'])).toContain('to the north');
+    expect(sideCall(['north', 'east', 'south', 'west'])).toBe(RADIO.lastWave[0]);
+  });
+
+  it('light eyes on every trail, on its own side, up where they show', () => {
+    for (const seed of [1, 3, 42, 77, 501, 1234]) {
+      const plan = planMountain(seed);
+      plan.mountain!.trails.forEach((path, i) => {
+        const spots = signSpots(plan, i);
+        expect(spots.length, `seed ${seed} trail ${i}`).toBeGreaterThan(2);
+        const mouth = trailMouth(plan, i)!;
+        expect(Math.min(...path.map((q) => Math.hypot(q.x - mouth.x, q.z - mouth.z)))).toBe(0);
+        for (const s of spots) {
+          // Over the hilltop's grass and sandbags, and within an eighth of a turn or so of the side named.
+          expect(s.y).toBeGreaterThan(TOP_Y + 8);
+          expect(s.y).toBeGreaterThan(heightAt(plan, s.x, s.z) + 3);
+          expect(Math.hypot(mouth.x - s.x, mouth.z - s.z)).toBeLessThan(95);
+        }
+      });
+    }
   });
 });
