@@ -70,6 +70,8 @@ export class Announcer {
 
   /** Each frame while live: measure slides and jet heights. */
   step(plan: FarmPlan): void {
+    // No slides or jets in the city.
+    if (plan.city) return;
     for (const p of fighters()) {
       const c = p.Character;
       const root = c?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;

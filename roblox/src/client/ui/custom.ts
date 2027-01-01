@@ -1,4 +1,6 @@
+import { Players } from '@rbxts/services';
 import { CUSTOM_AI, CUSTOM_TIMES, DEFAULT_CUSTOM, TIME_WORDS, cleanCode, type CustomMatch } from 'shared/custom';
+import { CITY_TESTER, mayChoose } from 'shared/citygate';
 import { MODES, MODE_IDS } from 'shared/modes';
 import { matchState, remote } from 'shared/net';
 import { closeButton } from './kit';
@@ -65,7 +67,8 @@ export function openCustom(): void {
   title(card, { Text: 'MODE', Position: UDim2.fromOffset(24, 95), Size: UDim2.fromOffset(110, 20), TextScaled: false, TextSize: TYPE.small + 2, TextColor3: C.light, TextXAlignment: Enum.TextXAlignment.Left });
   const modeName = title(card, { Text: '', Position: UDim2.fromOffset(190, 86), Size: UDim2.fromOffset(312, 38), TextScaled: false, TextSize: 20, TextColor3: C.hay });
   const step = (by: number) => {
-    want.mode = MODE_IDS[(MODE_IDS.indexOf(want.mode) + by + MODE_IDS.size()) % MODE_IDS.size()];
+    const open = MODE_IDS.filter((m) => mayChoose(m, Players.LocalPlayer.GetAttribute(CITY_TESTER) === true));
+    want.mode = open[(math.max(0, open.indexOf(want.mode)) + by + open.size()) % open.size()];
     modeName.Text = MODES[want.mode].name.upper();
   };
   button(card, { Text: '<', Position: UDim2.fromOffset(140, 86), Size: UDim2.fromOffset(44, 38) }, C.secondary).Activated.Connect(() => step(-1));

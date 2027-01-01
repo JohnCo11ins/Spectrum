@@ -13,6 +13,29 @@ export const PHRASES = [
   'Group up!',
 ] as const;
 
+/** In the streets (Bad Egg) the wheel has these instead: they also tell the AI on your team where to go. */
+export const STREET_PHRASES = [
+  'Going A!',
+  'Going B!',
+  'Help at A!',
+  'Help at B!',
+  'Egg is here!',
+  'Group up!',
+  'Nice shot!',
+  'Thanks!',
+] as const;
+
+/** A phrase by its number on the wire: the usual ones, then the streets'. */
+export function phraseAt(i: number): string | undefined {
+  return i < PHRASES.size() ? PHRASES[i] : STREET_PHRASES[i - PHRASES.size()];
+}
+
+/** Where a street phrase sends people: a site, or where the speaker stands. */
+export function phraseSpot(i: number): 'A' | 'B' | 'here' | undefined {
+  const s = STREET_PHRASES[i - PHRASES.size()];
+  return s === 'Going A!' || s === 'Help at A!' ? 'A' : s === 'Going B!' || s === 'Help at B!' ? 'B' : s === 'Egg is here!' || s === 'Group up!' ? 'here' : undefined;
+}
+
 /** Seconds a ping marker stays up, and how far away a ping can be placed. */
 export const PING_SECONDS = 6;
 export const PING_RANGE = 600;

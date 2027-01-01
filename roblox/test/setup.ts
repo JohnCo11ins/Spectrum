@@ -56,6 +56,8 @@ const luauMath = {
   clamp: (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x)),
 };
 (globalThis as unknown as { math: typeof luauMath }).math = luauMath;
+// What shared/citygate.ts asks: tests run as the published game does, not as Studio.
+(globalThis as unknown as { game: unknown }).game = { GetService: () => ({ IsStudio: () => false }) };
 // roblox-ts's typeIs, for the Luau types the shared rules check.
 (globalThis as unknown as { typeIs: (v: unknown, t: string) => boolean }).typeIs = (v, t) =>
   t === 'table' ? typeof v === 'object' && v !== null : typeof v === t;

@@ -27,6 +27,8 @@ export interface FarmMap {
   places: MapPlace[];
   /** Last Chopper Out's hill: its trails, each a line of x, z, x, z… */
   hill?: number[][];
+  /** New Yolk City: its streets, each x, z, width, depth; and its two sites. */
+  city?: { streets: number[][]; names: [string, number, number][]; sites: [string, number, number, number, number][] };
 }
 
 /** What the map shows of each building: its name and size. Most worth a name first. */
@@ -82,6 +84,11 @@ export function mapOf(plan: FarmPlan): FarmMap {
     creek: flat(plan.creek),
     fields: plan.fields.map((f) => [round(f.x), round(f.z), turn(f.yaw), round(f.w), round(f.d)]),
     places,
+    city: plan.city && {
+      streets: plan.city.streets.map((s) => s.map(round)),
+      names: plan.city.places.map((p): [string, number, number] => [p.name, round(p.x), round(p.z)]),
+      sites: plan.city.sites.map((s): [string, number, number, number, number] => [s.id, round((s.x0 + s.x1) / 2), round((s.z0 + s.z1) / 2), round(s.x1 - s.x0), round(s.z1 - s.z0)]),
+    },
     hill: plan.mountain?.trails.map((t) => flat(t.filter((_, i) => i % 3 === 0 || i === t.size() - 1))),
   };
 }

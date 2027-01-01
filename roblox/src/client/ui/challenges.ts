@@ -54,6 +54,7 @@ export function challengeList(page: Frame, v: ProfileView): void {
   const glyphFor = (text: string): GlyphId => {
     const t = text.lower();
     if (t.find('knock')[0] !== undefined) return 'crackedEgg';
+    if (t.find('stink')[0] !== undefined) return 'egg';
     if (t.find('win')[0] !== undefined) return 'crown';
     if (t.find('fly')[0] !== undefined || t.find('jet')[0] !== undefined) return 'jetpack';
     if (t.find('assist')[0] !== undefined || t.find('heal')[0] !== undefined) return 'heart';

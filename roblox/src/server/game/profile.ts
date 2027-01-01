@@ -648,6 +648,7 @@ export function startProfiles(): void {
       count(p, 'rounds', 1);
       count(p, 'knockouts', knockouts);
       count(p, 'objective', score);
+      if (state.GetAttribute('mode') === 'bad_egg') count(p, 'eggs', (p.GetAttribute('EggPlays') as number | undefined) ?? 0);
       if (won) count(p, 'wins', 1);
       funnelStep(p, 'finished');
       // The sack promised in the lobby (AAA audit 12.18).

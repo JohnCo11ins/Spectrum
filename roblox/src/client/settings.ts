@@ -77,6 +77,7 @@ import { animalIcon, glyphIcon, modeIcon } from './ui/icons';
 import { play } from './sound';
 import { ANIMALS, ANIMAL_IDS } from 'shared/animals';
 import { ABILITIES } from 'shared/abilities';
+import { CITY_TESTER, mayChoose } from 'shared/citygate';
 import { MODES, MODE_IDS } from 'shared/modes';
 import { drawIcon } from './ui/draw';
 
@@ -188,7 +189,7 @@ function howToPlay(parent: Instance): void {
   head('HEROES');
   cards(ANIMAL_IDS.map((id) => ({ name: ANIMALS[id].displayName.upper(), line: `${ABILITIES[id].name}: ${ABILITIES[id].line}`, picture: (f: Frame) => animalIcon(id, 56, f, C.dark) })));
   head('GAME MODES');
-  cards(MODE_IDS.map((id) => ({ name: MODES[id].name.upper(), line: MODES[id].tagline, picture: (f: Frame) => modeIcon(id, 56, f) })));
+  cards(MODE_IDS.filter((id) => mayChoose(id, Players.LocalPlayer.GetAttribute(CITY_TESTER) === true)).map((id) => ({ name: MODES[id].name.upper(), line: MODES[id].tagline, picture: (f: Frame) => modeIcon(id, 56, f) })));
 }
 
 import { backIsForPopup, backToLobby, cornerButtons, customStatus, lockerStatus, padPopup, padTabs, settingsStatus } from './ui/menus';

@@ -5,6 +5,7 @@ import {
 } from 'shared/abilities';
 import { ANIMALS } from 'shared/animals';
 import { CARRYING_ATTR } from 'shared/flag';
+import { STREET_RUSH, WEARS_EGG } from 'shared/roll';
 import { remote } from 'shared/net';
 import { asFighter, bodies, fighters, type Fighter } from 'shared/roster';
 import { isWeaponId, type WeaponId } from 'shared/weapons';
@@ -57,6 +58,8 @@ export class Abilities {
     const at = body.GetAttribute(ABILITY_READY);
     if (!abilityReady(now, typeIs(at, 'number') ? at : undefined, ABILITY_SLACK)) return false;
     const def = ABILITIES[animalOf(who)];
+    // Nobody carries the stink egg in unseen (Bad Egg).
+    if (def.id === 'vanish' && body.GetAttribute(WEARS_EGG) === true) return false;
     if (def.id === 'quickDraw') {
       if (!weapon || !this.combat.quickDraw(who, weapon, def.seconds)) return false;
     } else if (def.id === 'barnDoor') this.combat.doors.raise(who, root, def.seconds);
@@ -65,7 +68,7 @@ export class Abilities {
       if (!layCircle(who, root, def.seconds, (f) => this.combat.sameSide(who, f))) return false;
     } else if (def.id === 'mudRush') {
       const share = who.GetAttribute(CARRYING_ATTR) === true ? CARRY_SHARE : 1;
-      this.rushes.push({ who, body, ends: os.clock() + def.seconds * share, struck: new Set() });
+      this.rushes.push({ who, body, ends: os.clock() + def.seconds * share * (this.combat.onFoot() ? STREET_RUSH : 1), struck: new Set() });
     }
     body.SetAttribute(ABILITY_UNTIL, now + def.seconds);
     body.SetAttribute(ABILITY_READY, now + def.cooldown);

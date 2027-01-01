@@ -2,6 +2,7 @@ import { Players, RunService, Workspace } from '@rbxts/services';
 import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
 import { itemsIn, slotAttr, type Slot } from 'shared/cosmetics';
 import type { Egg } from 'shared/flag';
+import type { BadEgg } from 'shared/badegg';
 import type { FarmPlan } from 'shared/mapgen';
 import type { Match } from 'shared/match';
 import type { ModeDef } from 'shared/modes';
@@ -34,6 +35,8 @@ export interface AIHooks {
   state: Instance;
   teamOf: (f: Fighter) => number;
   eggs: () => Egg[];
+  /** Bad Egg's round, in that mode. */
+  badEgg: () => BadEgg | undefined;
   hillTop: () => Vector3 | undefined;
   zone: () => ZoneCircle | undefined;
   zoneNext: () => ZoneStage | undefined;
@@ -120,6 +123,7 @@ export class AIDirector {
       },
       others: () => this.roster,
       eggs: () => this.hooks.eggs(),
+      badEgg: () => this.hooks.badEgg(),
       hillTop: () => this.hooks.hillTop(),
       zone: () => this.hooks.zone(),
       zoneNext: () => this.hooks.zoneNext(),
@@ -268,7 +272,7 @@ export class AIDirector {
     if (!m || !this.hooks.plan()) return;
     const mode = this.hooks.mode();
     const want = this.wanted();
-    const closed = mode.respawnSeconds < 0 && m.phase === 'live';
+    const closed = mode.respawnSeconds < 0 && m.phase === 'live' && !m.between;
     // AI animals from the last round rejoin first.
     for (const ai of aiPlayers()) {
       if (m.player(ai.UserId)) continue;
@@ -288,8 +292,8 @@ export class AIDirector {
     }
   }
 
-  /** Send one AI animal away to free a place: from the bigger team, one already knocked out if possible. */
-  makeRoom(): boolean {
+  /** Send one AI animal away to free a place: from `team` or the bigger one, one already knocked out if possible. */
+  makeRoom(team?: number): boolean {
     const m = this.hooks.match();
     const mode = this.hooks.mode();
     let pick: AIPlayer | undefined;
@@ -299,6 +303,7 @@ export class AIDirector {
       let score = math.random();
       if (mp) {
         if (mode.teams > 0) score += m.teamCount(mp.team) * 10;
+        if (team !== undefined && mp.team === team) score += 9;
         if (!mp.alive) score += 5;
       } else score += 1000;
       if (score > pickScore) {

@@ -1,4 +1,5 @@
 import { RunService, Workspace } from '@rbxts/services';
+import { STREET_SPEED, cityAllowed } from 'shared/city';
 import { plausibleMove } from 'shared/movement';
 import { remote } from 'shared/net';
 
@@ -33,7 +34,8 @@ export class MoveGuard {
     this.strikes.delete(player);
   }
 
-  check(player: Player, root: BasePart): void {
+  /** `streets`: in the city, where nobody flies and nobody may be inside a building. */
+  check(player: Player, root: BasePart, streets = false): void {
     // Studio camera tours (Workspace attribute DevFly) move animals about freely.
     if (RunService.IsStudio() && Workspace.GetAttribute('DevFly') === true) return;
     const now = os.clock();
@@ -53,7 +55,7 @@ export class MoveGuard {
     const to = { x: pos.X, y: pos.Y, z: pos.Z };
     // Falling is gravity's business: only judge the sideways part of a downward move.
     const judged = pos.Y < e.pos.Y ? { x: to.x, y: from.y, z: to.z } : to;
-    if (plausibleMove(from, judged, elapsed)) {
+    if (plausibleMove(from, judged, elapsed, 0, streets ? STREET_SPEED : undefined) && (!streets || cityAllowed(pos.X, pos.Y, pos.Z) || !cityAllowed(e.pos.X, e.pos.Y, e.pos.Z))) {
       e.pos = pos;
       e.at = now;
       return;

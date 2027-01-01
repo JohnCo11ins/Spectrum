@@ -1,5 +1,6 @@
 import { Players, ReplicatedStorage, RunService, Workspace } from '@rbxts/services';
 import { matchState } from 'shared/net';
+import { cityHeight } from 'shared/city';
 import { budget, fxScale } from './fxbudget';
 import { FX } from './fxstyle';
 import { scareCritters } from './propfx';
@@ -49,15 +50,21 @@ const worldParams = new RaycastParams();
 worldParams.FilterType = Enum.RaycastFilterType.Exclude;
 let worldFor: Instance | undefined;
 let worldCam: Instance | undefined;
+/** The city's lid (server/world/city.ts): nobody sees it, and it is no roof. */
+let lid: Instance | undefined;
+let worldLid: Instance | undefined;
+const cityLid = (): Instance | undefined => Workspace.FindFirstChild('Farm')?.FindFirstChild('Names')?.FindFirstChild('Lid');
 function world(): RaycastParams {
   const c = Players.LocalPlayer.Character;
   const cam = camera();
-  if (c !== worldFor || cam !== worldCam) {
+  if (c !== worldFor || cam !== worldCam || lid !== worldLid) {
+    worldLid = lid;
     worldFor = c;
     worldCam = cam;
     const skip: Instance[] = [];
     if (c) skip.push(c);
     if (cam) skip.push(cam);
+    if (lid) skip.push(lid);
     worldParams.FilterDescendantsInstances = skip;
   }
   return worldParams;
@@ -166,12 +173,15 @@ interface Flock {
   /** Seconds since the flock took off, or -1 while it's on the ground or coming in. */
   away: number;
   heading: number;
+  /** One of the city's own (client/modes/citylife.ts): it stays at its spot by day and night, and goes straight up between the walls. */
+  kept?: boolean;
 }
 const flocks: Flock[] = [];
 const spareBirds: Bird[] = [];
 const HOP_TIME = 0.26;
+const PIGEON = Color3.fromRGB(150, 160, 178);
 
-function takeBird(at: Vector3): Bird {
+function takeBird(at: Vector3, grey = false): Bird {
   let b = spareBirds.pop();
   if (!b) {
     // Brown-grey rather than near-black: on snow and at dusk the dark ones read as holes in the
@@ -202,6 +212,12 @@ function takeBird(at: Vector3): Bird {
     };
   } else {
     for (const p of b.parts) p.Parent = holder();
+  }
+  // Town pigeons are blue-grey.
+  if (grey) for (const p of b.parts) {
+    p.Color = PIGEON;
+    const sa = p.FindFirstChildOfClass('SurfaceAppearance');
+    if (sa) sa.Color = PIGEON;
   }
   b.mode = GROUND;
   b.home = at;
@@ -278,6 +294,47 @@ export function burstFromTrees(at: Vector3, from: Vector3, n: number): void {
   flush(f, from, true);
 }
 
+/** A flock at one spot in the city's streets, already there or coming down to it. */
+export interface KeptFlock {
+  /** Has it gone, and been put away? */
+  gone: () => boolean;
+  flying: () => boolean;
+  scare: (from: Vector3) => void;
+  clear: () => void;
+}
+export function keepFlock(spots: Vector3[], center: Vector3, landing: boolean): KeptFlock {
+  const birds = spots.map((s, i) => {
+    const land = s.add(new Vector3(0, 0.22, 0));
+    const b = takeBird(land, true);
+    if (!landing) return b;
+    b.mode = ARRIVE;
+    b.p2 = land;
+    // Down between the walls.
+    b.p0 = land.add(new Vector3(math.random(-10, 10), 75 + math.random() * 10, math.random(-10, 10)));
+    b.p1 = land.add(new Vector3(math.random(-4, 4), 24, math.random(-4, 4)));
+    b.len = b.p0.sub(b.p1).Magnitude + b.p1.sub(b.p2).Magnitude;
+    b.u = 0;
+    b.delay = i * 0.2 + math.random() * 0.3;
+    b.pos = b.p0;
+    b.alpha = 0;
+    show(b.parts, 0);
+    return b;
+  });
+  const f: Flock = { birds, center, away: -1, heading: 0, kept: true };
+  flocks.push(f);
+  return {
+    gone: () => !flocks.includes(f),
+    flying: () => f.away >= 0,
+    scare: (from) => flush(f, from),
+    clear: () => {
+      const i = flocks.indexOf(f);
+      if (i < 0) return;
+      for (const b of f.birds) dropBird(b);
+      flocks.remove(i);
+    },
+  };
+}
+
 /** A flock that glides in from afar and lands on open ground 40 to 110 studs from `near`. */
 function placeFlock(near: Vector3): Flock | undefined {
   const a = math.random() * math.pi * 2;
@@ -336,7 +393,7 @@ function wingUp(b: Bird, dt: number, wantAmp: number, hz: number): number {
   return 0.15 + b.amp * 0.85 * math.sin(b.flap * math.pi * 2) + (1 - b.amp) * 0.05;
 }
 
-function stepGroundBird(b: Bird, dt: number): void {
+function stepGroundBird(b: Bird, dt: number, paved = false): void {
   b.peck -= dt;
   if (b.hop > 0) {
     b.hop = math.max(0, b.hop - dt);
@@ -350,10 +407,10 @@ function stepGroundBird(b: Bird, dt: number): void {
       const flat = new Vector3(toHome.X, 0, toHome.Z);
       b.yawTarget = flat.Magnitude > 3 ? yawOf(flat) : b.yaw + (math.random() - 0.5) * 2.6;
       const to = b.pos.add(forward(b.yawTarget).mul(0.5 + math.random() * 0.7));
-      const g = Workspace.Raycast(to.add(new Vector3(0, 3, 0)), new Vector3(0, -8, 0), terrainOnly);
-      if (g && g.Material !== Enum.Material.Water) {
+      const g = paved ? undefined : Workspace.Raycast(to.add(new Vector3(0, 3, 0)), new Vector3(0, -8, 0), terrainOnly);
+      if (paved || (g && g.Material !== Enum.Material.Water)) {
         b.hopFrom = b.pos;
-        b.hopTo = g.Position.add(new Vector3(0, 0.22, 0));
+        b.hopTo = g ? g.Position.add(new Vector3(0, 0.22, 0)) : new Vector3(to.X, b.home.Y, to.Z);
         b.hop = HOP_TIME;
       }
       b.peck = 0.35 + math.random() * 0.9;
@@ -374,13 +431,13 @@ function stepGroundBird(b: Bird, dt: number): void {
 function stepFleeBird(b: Bird, f: Flock, dt: number): void {
   if (b.delay > 0) {
     b.delay -= dt;
-    stepGroundBird(b, dt);
+    stepGroundBird(b, dt, f.kept);
     return;
   }
   b.t += dt;
   // Climb hard off the ground, then level out and cruise away, weaving a little.
-  const climb = b.t < 1.2 ? 14 : b.t < 3 ? 7 : 2.5;
-  const speed = math.min(36, 14 + b.t * 10);
+  const climb = f.kept ? (b.t < 3.2 ? 24 : 4) : b.t < 1.2 ? 14 : b.t < 3 ? 7 : 2.5;
+  const speed = f.kept && b.t < 3 ? 7 : math.min(36, 14 + b.t * 10);
   const head = f.heading + math.noise(b.seed, b.t * 0.45) * 1.4;
   const turn = angleTo(b.yaw, head);
   const before = b.yaw;
@@ -443,7 +500,7 @@ function stepBirds(dt: number, cam: Vector3, night: number): void {
   for (let i = flocks.size() - 1; i >= 0; i--) {
     const f = flocks[i];
     // Off to roost at nightfall, and the extras leave when the budget drops.
-    if (f.away < 0 && (i >= want || night > 0.6) && math.random() < dt * 0.4)
+    if (!f.kept && f.away < 0 && (i >= want || night > 0.6) && math.random() < dt * 0.4)
       flush(f, f.center.add(new Vector3(math.random(-10, 10), 0, math.random(-10, 10))));
     const far = f.center.sub(cam).Magnitude > 230;
     let gone = false;
@@ -453,7 +510,7 @@ function stepBirds(dt: number, cam: Vector3, night: number): void {
       const alpha = 1 - math.clamp((f.away - 6) / 1.5, 0, 1);
       if (alpha <= 0) gone = true;
       else if (alpha < 1) for (const b of f.birds) show(b.parts, alpha);
-    } else if (far) gone = true;
+    } else if (far && !f.kept) gone = true;
     if (gone) {
       for (const b of f.birds) dropBird(b);
       flocks.remove(i);
@@ -462,7 +519,7 @@ function stepBirds(dt: number, cam: Vector3, night: number): void {
     for (const b of f.birds) {
       if (b.mode === FLEE) stepFleeBird(b, f, dt);
       else if (b.mode === ARRIVE) stepArriveBird(b, dt);
-      else stepGroundBird(b, dt);
+      else stepGroundBird(b, dt, f.kept);
     }
   }
   // New flocks fly in now and then, by day.
@@ -805,6 +862,8 @@ export function startWorldFx(): void {
     cells.push({ box, e, gx: math.huge, gz: math.huge, roofs: 0, middleRoof: false, fresh: false, floor: 0, on: 0, life: 0 });
   }
 
+  /** In New Yolk City the streets are narrower than a cell, and walls are solid: only a cell that is all roof goes dry. */
+  let streets = false;
   /** Look down at a cell's landing patch: roofs, and how far down the ground is. */
   const survey = (c: Cell, fromY: number) => {
     const cx = (c.gx + 0.5) * CELL;
@@ -820,7 +879,12 @@ export function startWorldFx(): void {
       let y = fromY - 200;
       if (hit) {
         y = hit.Position.Y;
-        if (hit.Instance !== Workspace.Terrain) {
+        if (streets) {
+          // No terrain here: the drawing knows how high the street is.
+          const gy = cityHeight(origin.X, origin.Z);
+          if (y - gy > 6) roof = true;
+          else y = gy;
+        } else if (hit.Instance !== Workspace.Terrain) {
           // Something over the ground: a roof or canopy if there's real headroom under it.
           const t = Workspace.Raycast(origin, DOWN, terrainOnly);
           const gy = t ? t.Position.Y : y - 100;
@@ -888,6 +952,7 @@ export function startWorldFx(): void {
     const night = currentNight();
     const precip = currentPrecip();
     const winter = state.GetAttribute('biome') === 'winter';
+    streets = state.GetAttribute('cityMood') !== undefined;
     const wantMode: Mode = winter ? 'snow' : 'rain';
     if (wantMode !== mode) {
       mode = wantMode;
@@ -903,6 +968,7 @@ export function startWorldFx(): void {
     shelterCheck -= dt;
     if (shelterCheck <= 0) {
       shelterCheck = 0.3;
+      lid = streets ? cityLid() : undefined;
       sheltered = Workspace.Raycast(pos, new Vector3(0, 80, 0), world()) !== undefined;
     }
     shelter = damp(shelter, sheltered ? 1 : 0, 4, dt);
@@ -913,7 +979,7 @@ export function startWorldFx(): void {
     const snowing = mode === 'snow';
     const fall = snowing ? SNOW_FALL : RAIN_FALL;
     const hv = new Vector3(wind.X, 0, wind.Z).mul(snowing ? 0.75 : 0.9);
-    const rate = (snowing ? 260 * amount : 900 * amount ** 1.6) * scale / (GRID * GRID);
+    const rate = (snowing ? 260 * amount : 900 * amount ** 1.6 * (streets ? 2 : 1)) * scale / (GRID * GRID);
     const top = pos.Y + (snowing ? 24 : 34);
     // Rain slants with the wind: tilt the boxes so they shoot straight along the fall.
     const dir = new Vector3(hv.X, -fall, hv.Z);
@@ -942,7 +1008,7 @@ export function startWorldFx(): void {
           survey(c, pos.Y + 150);
           surveys++;
         }
-        const covered = !c.fresh || (sheltered ? c.roofs > 0 || c.middleRoof : c.middleRoof || c.roofs >= 3);
+        const covered = !c.fresh || (sheltered ? c.roofs > 0 || c.middleRoof : streets ? c.middleRoof && c.roofs >= 4 : c.middleRoof || c.roofs >= 3);
         c.on = damp(c.on, amount > 0.01 && !covered ? 1 : 0, 4, dt);
         const r = rate * c.on;
         if (r < 0.05) {

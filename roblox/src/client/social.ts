@@ -1,3 +1,4 @@
+import { onFootNow } from './foot';
 import { ON_MY_WAY, PING_SAID } from 'shared/lines';
 import { heroPhrase } from './herovoice';
 import { captionHook } from './sound';
@@ -17,7 +18,7 @@ import { fighterFromPart, playerById } from 'shared/roster';
 import { toast } from './ui/kit';
 import { addPing, answerPing, livePings } from './pings';
 import { distanceText, markFade } from 'shared/hud';
-import { CHAT_SECONDS, PHRASES, PING_RANGE, PING_TONE, PING_WORDS, WHEEL_HOLD, aimedAt, isPingKind, wheelEmotes, type PingKind } from 'shared/social';
+import { CHAT_SECONDS, PHRASES, STREET_PHRASES, phraseAt, PING_RANGE, PING_TONE, PING_WORDS, WHEEL_HOLD, aimedAt, isPingKind, wheelEmotes, type PingKind } from 'shared/social';
 import { lobbyStatus } from './ui/lobby';
 import { cinemaStatus } from './showstatus';
 import { blockedIds } from './party';
@@ -99,7 +100,11 @@ export function startSocial(): void {
   startWheel();
   addWheelPage({
     name: 'QUICK CHAT', action: 'chat',
-    items: () => PHRASES.map((label, i): WheelItem => ({ label, go: () => remote('QuickChat').FireServer(i) })),
+    items: () => {
+      const street = onFootNow();
+      const base = street ? PHRASES.size() : 0;
+      return (street ? STREET_PHRASES : PHRASES).map((label, i): WheelItem => ({ label, go: () => remote('QuickChat').FireServer(base + i) }));
+    },
   });
   addWheelPage({ name: 'EMOTES', action: 'emote', items: emoteItems });
   onAction('chat', () => {
@@ -122,7 +127,8 @@ export function startSocial(): void {
   remote('QuickChat').OnClientEvent.Connect((id: unknown, i: unknown) => {
     const who = playerById(id);
     const root = rootOf(who);
-    if (!who || !root || !typeIs(i, 'number') || PHRASES[i] === undefined) return;
+    const words = typeIs(i, 'number') ? phraseAt(i) : undefined;
+    if (!who || !root || words === undefined) return;
     const b = new Instance('BillboardGui');
     b.Adornee = root;
     b.AlwaysOnTop = true;
@@ -132,10 +138,10 @@ export function startSocial(): void {
     const f = make('Frame', { BackgroundColor3: C.cream, Size: UDim2.fromScale(1, 1) }, b);
     corner(f, 12);
     stroke(f, colorOf(who), 3, 0);
-    make('TextLabel', { BackgroundTransparency: 1, Font: DISPLAY, TextSize: 20, TextColor3: C.dark, Text: PHRASES[i], Size: UDim2.fromScale(1, 1) }, f);
+    make('TextLabel', { BackgroundTransparency: 1, Font: DISPLAY, TextSize: 20, TextColor3: C.dark, Text: words, Size: UDim2.fromScale(1, 1) }, f);
     b.Parent = gui;
     // The speaker says it, or clucks it, from where they stand (AAA audit 11.9).
-    voiceOf(who, PHRASES[i]);
+    voiceOf(who, words);
     task.delay(CHAT_SECONDS, () => b.Destroy());
   });
 
@@ -272,11 +278,11 @@ export function startSocial(): void {
     sizeList();
   });
   /** What each of those servers says about itself (server/game/servers.ts), by its JobId. */
-  const cards = new Map<string, { mode: string; n: number; max: number; locked: boolean; hero: string }>();
+  const cards = new Map<string, { mode: string; n: number; max: number; locked: boolean; city: boolean; hero: string }>();
   const factLines = new Map<string, () => void>();
   task.spawn(() => remote('FriendServers').OnClientEvent.Connect((got: unknown) => {
     if (!typeIs(got, 'table')) return;
-    for (const [job, c] of pairs(got as Record<string, { mode: string; n: number; max: number; locked: boolean; hero: string }>)) {
+    for (const [job, c] of pairs(got as Record<string, { mode: string; n: number; max: number; locked: boolean; city: boolean; hero: string }>)) {
       cards.set(job as string, c);
       factLines.get(job as string)?.();
     }
@@ -327,6 +333,11 @@ export function startSocial(): void {
             return;
           }
           note.Text = 'Joining…';
+          // One of the city's servers of ten: only the server can let you in there (cityrooms.ts).
+          if (cards.get(f.GameId!)?.city === true) {
+            remote('City').FireServer('friend', f.GameId!);
+            return;
+          }
           // Your party here is asked along, so it doesn't split (UX audit S5).
           remote('FriendJump').FireServer(f.PlaceId!, f.GameId!, f.DisplayName ?? f.UserName ?? '');
           const [sent] = pcall(() => TeleportService.TeleportToPlaceInstance(f.PlaceId!, f.GameId!, player));

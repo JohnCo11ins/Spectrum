@@ -27,7 +27,7 @@ interface Scene {
   sky: [Color3, Color3];
   ground: Color3;
   cast: Player3D[];
-  prop?: 'egg' | 'twister' | 'pen' | 'bales';
+  prop?: 'egg' | 'twister' | 'pen' | 'bales' | 'city';
   from: Vector3;
   at: Vector3;
 }
@@ -75,6 +75,15 @@ const SCENES: Record<PlaylistId, Scene> = {
     ],
     from: new Vector3(0, 4, 16), at: new Vector3(0, 2.8, 0),
   },
+  city: {
+    // Fountain Plaza, with the stink egg on its way to Site A.
+    sky: [rgb(96, 190, 232), rgb(214, 236, 240)], ground: rgb(150, 150, 152), prop: 'city',
+    cast: [
+      { hero: 'Violet', gun: 'Haybaler', x: -3.6, z: 0.8, face: 0.45 }, { hero: 'Chicken', gun: 'EggLauncher', x: 0.2, z: -1.2, face: 0.1 },
+      { hero: 'Flint', gun: 'PeaRailgun', x: 4, z: 0.2, face: -0.5 },
+    ],
+    from: new Vector3(0, 3, 12), at: new Vector3(0, 3.5, 0),
+  },
   everything: {
     sky: [rgb(255, 214, 140), rgb(230, 130, 74)], ground: rgb(120, 140, 66), prop: 'bales',
     cast: [{ hero: 'Pig', x: -3, z: 0, face: 0.4 }, { hero: 'Chicken', x: 0, z: 1.5, face: 0 }, { hero: 'Cow', x: 3.6, z: 0, face: -0.4 }],
@@ -102,6 +111,14 @@ const at = (x: number, y: number, z: number, turn = 0) => new CFrame(x, y, z).mu
 /** The farm's own models behind the heroes (John, Dec 18: no placeholder shapes). */
 function dress(world: Instance, kind: Scene['prop'], leaf: Color3): void {
   const put = (name: string, cf: CFrame, scale = 1, tints?: Tints) => art(world, name, cf, tints, scale, 1, ['snow'], HOME);
+  if (kind === 'city') {
+    // The real thing, sent by the server (server/world/city.ts), and the egg at their feet.
+    const card = ReplicatedStorage.WaitForChild('CityCard', 60)?.Clone();
+    if (card) card.Parent = world;
+    const egg = block(world, new Vector3(2, 2.6, 2), at(-0.9, 1.3, 3.4), rgb(122, 168, 62), Enum.Material.SmoothPlastic);
+    make('SpecialMesh', { MeshType: Enum.MeshType.Sphere }, egg);
+    return;
+  }
   const tree = { leaves: leaf, leafcard: leaf.Lerp(rgb(60, 60, 30), 0.25) };
   const cloth = (c: Color3) => ({ teamcloth: c });
   const red = rgb(200, 60, 48);
@@ -161,7 +178,7 @@ export function modePicture(id: PlaylistId, parent: Instance, props: Partial<Wri
   const cam = make('Camera', { FieldOfView: 38, CFrame: CFrame.lookAt(scene.from, scene.at) }, vp);
   vp.CurrentCamera = cam;
   const world = make('WorldModel', {}, vp);
-  block(world, new Vector3(300, 1, 220), new CFrame(0, -0.5, -90), scene.ground, Enum.Material.Grass);
+  if (scene.prop !== 'city') block(world, new Vector3(300, 1, 220), new CFrame(0, -0.5, -90), scene.ground, Enum.Material.Grass);
   task.spawn(() => {
     // The farm's models come with the game, not before it.
     ReplicatedStorage.WaitForChild('Props', 30);

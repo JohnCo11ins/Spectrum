@@ -7,7 +7,7 @@ import type { Objective } from './modes';
  */
 export type AwardId =
   | 'Knockouts' | 'HillTime' | 'Captures' | 'Damage' | 'Healed' | 'Saves' | 'Assists' | 'LongestShot'
-  | 'BestStreak' | 'Accuracy' | 'HeadHits' | 'Splats' | 'LongestSlide' | 'HighestJet';
+  | 'EggPlays' | 'BestStreak' | 'Accuracy' | 'HeadHits' | 'Splats' | 'LongestSlide' | 'HighestJet';
 
 export interface AwardDef {
   id: AwardId;
@@ -23,6 +23,7 @@ export const AWARDS: readonly AwardDef[] = [
   { id: 'Knockouts', name: 'MOST KNOCKOUTS', unit: ['knockout', 'knockouts'], good: 8 },
   { id: 'HillTime', name: 'MOST TIME ON THE HAY', unit: ['second', 'seconds'], good: 45 },
   { id: 'Captures', name: 'MOST EGGS CAPTURED', unit: ['egg', 'eggs'], good: 1 },
+  { id: 'EggPlays', name: 'GOOD EGG', unit: ['egg play', 'egg plays'], good: 2 },
   { id: 'Damage', name: 'MOST DAMAGE', unit: ['damage', 'damage'], good: 900 },
   { id: 'Healed', name: 'MOST HEALING', unit: ['health given', 'health given'], good: 150 },
   { id: 'Saves', name: 'GUARDIAN', unit: ['teammate saved', 'teammates saved'], good: 2 },

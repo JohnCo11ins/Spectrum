@@ -9,6 +9,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Fire(weapon: WeaponId, origin: Vector3, direction: Vector3)
  *   Reload()
  *   Pose(aimPitch: number, move: number, weapon: WeaponId)    (about 10 times a second)
+ *   Roll()    (Bad Egg: rolling aside; the server keeps the wait between rolls)
  *   Loadout(first: WeaponId, second: WeaponId)
  *   Pair(action: 'save' | 'name', hero: AnimalId, spot: 1 to 3, first?: WeaponId, second?: WeaponId)  (a saved pair)
  * Server to client:
@@ -56,6 +57,7 @@ import { ReplicatedStorage, RunService } from '@rbxts/services';
  *   Feedback(kind, note, device) (from a client: a bug report or idea); Feedback(ok, message) back
  */
 export const REMOTES = [
+  'Roll',
   'ChooseAnimal',
   'Fire',
   'Reload',
@@ -120,6 +122,9 @@ export const REMOTES = [
   'HordeAct',
   // A flare thrown on the hill (plan 4.06): Flare(look) from a client.
   'Flare',
+  // Bad Egg's servers of ten (server/game/cityrooms.ts): City('go' | 'farm' | 'back' | 'friend', job)
+  // from the lobby, and City('here' | 'going' | 'fail', why) back.
+  'City',
 ] as const;
 export type RemoteName = (typeof REMOTES)[number];
 

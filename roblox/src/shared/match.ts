@@ -74,6 +74,8 @@ export class Match {
   overtime = false;
   /** Ended early on the mercy rule (UX audit G3). */
   mercy = false;
+  /** Bad Egg: between two rounds, when people can join and everyone is up again. */
+  between = false;
   /** Zombie survival: the chopper got everyone off the hill. */
   rescued = false;
   /**
@@ -141,7 +143,7 @@ export class Match {
       this.players.set(id, back);
       return back;
     }
-    const lateToSurvival = this.mode.respawnSeconds < 0 && this.phase === 'live';
+    const lateToSurvival = this.mode.respawnSeconds < 0 && this.phase === 'live' && !this.between;
     if (lateToSurvival) return undefined;
     let team = NO_TEAM;
     if (this.mode.teams > 0) {
@@ -156,8 +158,8 @@ export class Match {
       score: 0,
       knockouts: 0,
       deaths: 0,
-      alive: this.phase !== 'live',
-      respawnIn: this.phase === 'live' ? 1 : 0,
+      alive: this.phase !== 'live' || this.between,
+      respawnIn: this.phase === 'live' && !this.between ? 1 : 0,
       place: 0,
     };
     this.players.set(id, p);
@@ -229,12 +231,20 @@ export class Match {
         if (this.lives > 0) this.lives--;
         else this.finish();
       }
-    } else {
+    } else if (this.mode.objective !== 'bomb') {
+      // (In Bad Egg the round decides what a knockout means: badegg.ts.)
       v.place = this.aliveCount() + 1;
       this.events.push({ kind: 'eliminated', player: v.id, place: v.place });
       this.checkLastStanding();
     }
     return this.drain();
+  }
+
+  /** Bad Egg: a new round. Everyone `playing` is up again, and people can join until it starts. */
+  nextRound(playing: (id: number) => boolean): void {
+    if (this.phase !== 'live') return;
+    this.between = true;
+    for (const [, p] of this.players) p.alive = playing(p.id);
   }
 
   /** Seconds a knockout costs right now. */
@@ -282,7 +292,8 @@ export class Match {
     if (this.phase !== 'live' || team < 0 || team >= this.mode.teams) return;
     this.teamScores[team] += points;
     const p = this.players.get(by);
-    if (p) p.score += points;
+    // (A round of Bad Egg is the team's; planting and defusing earn their own points.)
+    if (p && this.mode.objective !== 'bomb') p.score += points;
     this.events.push({ kind: 'score', team, player: by, total: this.teamScores[team] });
     if (this.mode.scoreLimit > 0 && this.teamScores[team] >= this.mode.scoreLimit) this.finish();
     else if (this.mercyLead()) {
@@ -339,6 +350,7 @@ export class Match {
     for (let t = 0; t < this.teamScores.size(); t++) this.teamScores[t] = 0;
     this.overtime = false;
     this.mercy = false;
+    this.between = false;
     this.rescued = false;
     this.backIn = undefined;
     this.lives = this.mode.objective === 'extract' ? extractLives(playing) : 0;

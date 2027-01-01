@@ -1,6 +1,8 @@
 import { boxGap, clash, cornersOf, footprint, outOf, propGap, type Box } from './footprint';
 import { farHills, farOff } from './faroff';
 import { Rng } from './rng';
+import { cityHeight, type CityPlan } from './city';
+import type { CityMood } from './citylife';
 import { mountainHeight, mountainSurface, type Mountain } from './mountain';
 
 /**
@@ -223,6 +225,10 @@ export interface FarmPlan {
   pads: Pad[];
   /** Chopper Hill (zombie survival): the ground is the mountain's, not the farm's (mountain.ts). */
   mountain?: Mountain;
+  /** New Yolk City (Bad Egg): streets and blocks in place of ground (city.ts). */
+  city?: CityPlan;
+  /** The city's weather and hour, which hold all match. */
+  mood?: CityMood;
 }
 
 export interface Wave {
@@ -366,6 +372,7 @@ const CREEK = { cut: 5.4, drop: 2.7, wide: 7.5 };
 
 /** Ground height at (x, z), in studs above the base plane; `dry` as if the creek had never been cut. */
 export function heightAt(plan: FarmPlan, x: number, z: number, dry = false): number {
+  if (plan.city) return cityHeight(x, z);
   if (plan.mountain) return mountainHeight(plan.seed, plan.mountain.ridge, x, z, plan.mountain.crags);
   let h = baseHeight(plan, x, z);
   // Slide lanes: blend the ground towards the lane's smooth downhill profile.

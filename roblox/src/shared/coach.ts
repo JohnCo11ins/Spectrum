@@ -9,6 +9,8 @@ export type StepId = 'move' | 'jump' | 'jet' | 'aim' | 'fire' | 'reload' | 'swit
 
 /** In a match: the moves a first fight needs (UX audit O7 to O9, C1). */
 export const MATCH_STEPS: readonly StepId[] = ['move', 'jump', 'jet', 'aim', 'fire', 'reload', 'switch', 'ability', 'slide'];
+/** On foot in the city (Bad Egg): no jetpack, and the roll has a hint of its own. */
+export const STREET_STEPS: readonly StepId[] = ['move', 'jump', 'aim', 'fire', 'reload', 'switch', 'ability'];
 /** Through the practice yard, in the order the yard is laid out. */
 export const YARD_STEPS: readonly StepId[] = ['move', 'slide', 'jump', 'jet', 'aim', 'fire', 'reload', 'switch', 'more', 'ability', 'barn'];
 

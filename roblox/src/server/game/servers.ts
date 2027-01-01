@@ -1,6 +1,8 @@
 import { MemoryStoreService, Players, RunService } from '@rbxts/services';
 import { MODES, type ModeId } from 'shared/modes';
 import { matchState, remote } from 'shared/net';
+import { ROOM_SIZE } from 'shared/cityrooms';
+import { cityRoom } from './cityrooms';
 import { allow } from './limits';
 
 /**
@@ -14,6 +16,8 @@ interface Card {
   n: number;
   max: number;
   locked: boolean;
+  /** One of Bad Egg's servers of ten: friends can follow, through cityrooms.ts. */
+  city?: boolean;
   heroes: Record<string, string>;
 }
 
@@ -35,7 +39,7 @@ export function startServers(): void {
     }
     const card: Card = {
       mode: typeIs(mode, 'string') && MODES[mode as ModeId] !== undefined ? mode : '',
-      n: Players.GetPlayers().size(), max: Players.MaxPlayers, locked: game.PrivateServerId !== '', heroes,
+      n: Players.GetPlayers().size(), max: cityRoom.on ? ROOM_SIZE : Players.MaxPlayers, locked: game.PrivateServerId !== '' && !cityRoom.on, city: cityRoom.on, heroes,
     };
     pcall(() => map.SetAsync(game.JobId, card, EVERY * 3));
   };
@@ -50,7 +54,7 @@ export function startServers(): void {
 
   net.OnServerEvent.Connect((p, list) => {
     if (!typeIs(list, 'table') || !allow(p, 'FriendServers', 0.15, 3)) return;
-    const out: Record<string, { mode: string; n: number; max: number; locked: boolean; hero: string }> = {};
+    const out: Record<string, { mode: string; n: number; max: number; locked: boolean; city: boolean; hero: string }> = {};
     let asked = 0;
     for (const [job, friend] of pairs(list as object) as unknown as IterableFunction<LuaTuple<[unknown, unknown]>>) {
       if (asked >= 5) break;
@@ -60,7 +64,7 @@ export function startServers(): void {
       if (!got || !typeIs(raw, 'table')) continue;
       const c = raw as Card;
       // Only the friend asked about: who else is there is not passed on.
-      out[job] = { mode: c.mode, n: c.n, max: c.max, locked: c.locked, hero: c.heroes[`${friend}`] ?? '' };
+      out[job] = { mode: c.mode, n: c.n, max: c.max, locked: c.locked, city: c.city === true, hero: c.heroes[`${friend}`] ?? '' };
     }
     if (p.Parent) net.FireClient(p, out);
   });

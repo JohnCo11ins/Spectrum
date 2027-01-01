@@ -657,6 +657,8 @@ function tryFire(fresh = false): boolean {
     reloadOver(id, false);
   }
   if (def.spinUp !== undefined && weaponStatus.spin < 1) return false;
+  // Rolling: the server wouldn't take it either (Bad Egg).
+  if (moveStatus.rolling) return false;
   if (def.charge && left < 1) {
     // Nothing to reload: her healing fills it (shared/charge.ts).
     if (fresh) play('dryFire', { tune: handPitch(def) });
@@ -763,7 +765,7 @@ export function heal(fresh: boolean): void {
   const hum = player.Character?.FindFirstChildOfClass('Humanoid');
   const now = os.clock();
   if (fresh) weaponStatus.heals++;
-  if (id === undefined || !hum || hum.Health <= 0 || now < nextHeal || pickerStatus.open || cursorStatus.free) return;
+  if (id === undefined || !hum || hum.Health <= 0 || now < nextHeal || moveStatus.rolling || pickerStatus.open || cursorStatus.free) return;
   const def = WEAPONS[id];
   const left = weaponStatus.ammo.get(id) ?? 0;
   const aim = aimRay();

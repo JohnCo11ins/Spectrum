@@ -33,6 +33,7 @@ import { FadeLayer } from './ui/fadelayer';
 import { pointerStatus } from './ui/pointer';
 import { weaponStatus } from './weapons';
 import { moveStatus } from './controller';
+import { onFootNow } from './foot';
 import { onboard } from './onboarding';
 
 /**
@@ -102,6 +103,7 @@ export function startHud(): void {
   // Saw this match's countdown (and its rules); someone who didn't joined late.
   let sawStart = false;
   let goalShown = false;
+  let badRound: unknown;
   let wasAlive = false;
   const hint = title(canvas, { AnchorPoint: new Vector2(0.5, 1), Position: new UDim2(0.5, 0, 1, -150), Size: UDim2.fromOffset(720, 24), Visible: false, TextColor3: C.cream });
 
@@ -118,6 +120,8 @@ export function startHud(): void {
   const grounded = (root: BasePart | undefined): boolean => {
     if (os.clock() - builtAt > 4) return true;
     if (!root) return false;
+    // The city is blocks, not ground.
+    if (onFootNow()) return Workspace.FindFirstChild('Farm')?.FindFirstChild('Streets')?.IsA('Folder') === true;
     return Workspace.Raycast(root.Position.add(new Vector3(0, 4, 0)), new Vector3(0, -300, 0), groundRay) !== undefined;
   };
 
@@ -125,7 +129,7 @@ export function startHud(): void {
   const aheadThere = (root: BasePart | undefined): boolean => {
     const look = Workspace.CurrentCamera?.CFrame.LookVector;
     const flat = look && new Vector3(look.X, 0, look.Z);
-    if (!root || !flat || flat.Magnitude < 0.1) return true;
+    if (!root || !flat || flat.Magnitude < 0.1 || onFootNow()) return true;
     const half = (state.GetAttribute('farmHalf') as number | undefined) ?? 400;
     const turn = CFrame.lookAt(Vector3.zero, flat);
     for (const way of [-0.6, 0, 0.6]) {
@@ -142,7 +146,7 @@ export function startHud(): void {
   let heroNoteUntil = 0;
   onAction('hero', () => {
     const alive = (player.Character?.FindFirstChildOfClass('Humanoid')?.Health ?? 0) > 0;
-    if (!pickerOpen && state.GetAttribute('phase') === 'live' && alive && !lobbyStatus.open) {
+    if (!pickerOpen && state.GetAttribute('phase') === 'live' && alive && !lobbyStatus.open && state.GetAttribute('badStage') !== 'ready') {
       heroNoteUntil = os.clock() + 3;
       return;
     }
@@ -192,11 +196,17 @@ export function startHud(): void {
     // the knockout to the new spawn (playtest #23).
     if (ctx.alive && !wasAlive && phase === 'live' && sawStart) veil.BackgroundTransparency = 0.2;
     wasAlive = ctx.alive;
+    // The same soft dip as a new round of Bad Egg puts everyone in place: no camera move.
+    const round = state.GetAttribute('badRound');
+    if (round !== badRound) {
+      if (typeIs(round, 'number') && round > 1) veil.BackgroundTransparency = 0.05;
+      badRound = round;
+    }
     // A hero chosen once is kept from round to round (UX audit E5): the picker only opens by
     // itself for someone who hasn't chosen yet.
     const forced = !barnStart && !lobbyStatus.chose && (phase === 'waiting' || phase === 'countdown');
     const wantPicker = lobbyStatus.open ? lobbyStatus.loadout : phase !== 'ended' && (pickerOpen || forced);
-    const stillOpen = picker.step(wantPicker, player.Character?.GetAttribute('Animal') as AnimalId | undefined, ctx.myTeam, ctx.alive && phase === 'live', lobbyStatus.open);
+    const stillOpen = picker.step(wantPicker, player.Character?.GetAttribute('Animal') as AnimalId | undefined, ctx.myTeam, ctx.alive && phase === 'live' && state.GetAttribute('badStage') !== 'ready', lobbyStatus.open);
     if (wantPicker && !stillOpen) {
       pickerOpen = false;
       lobbyStatus.loadout = false;
@@ -270,7 +280,8 @@ export function startHud(): void {
       // AI players fill the empty places (UX audit R1), so nobody really waits for people.
       msg = state.GetAttribute('customAI') === 'none' && need > 0 ? `Waiting for ${need} more player${need === 1 ? '' : 's'}: this match has no AI players` : have >= 1 ? 'Starting soon. AI players fill the empty places' : `Waiting for ${need} more player${need === 1 ? '' : 's'} to join`;
     }
-    else if (phase === 'countdown') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
+    // (Bad Egg says which side you are on instead: client/modes/badegg.ts.)
+    else if (phase === 'countdown' && ctx.mode?.objective !== 'bomb') msg = `${ctx.mode?.name ?? ''} in ${math.ceil(ctx.timeLeft)}`;
     // The dark over a farm going up has its own words if it takes long (ui/fade.ts).
     if (loading) msg = yard ? 'To the practice yard...' : '';
     const going = phase === 'live' && !yard && os.clock() < goUntil;
@@ -279,7 +290,7 @@ export function startHud(): void {
     big.TextColor3 = going ? C.hay : C.light;
     bigScale.Scale = going ? 1.6 - math.max(0, goUntil - os.clock() - 1.5) : 1;
     const goal = phase === 'live' && !yard && os.clock() < goalUntil && ctx.mode !== undefined;
-    rules.Text = phase === 'countdown' && ctx.mode ? ctx.mode.tagline : goal && ctx.mode ? `${ctx.mode.name.upper()}: ${ctx.mode.tagline}` : '';
+    rules.Text = ctx.mode?.objective === 'bomb' ? '' : phase === 'countdown' && ctx.mode ? ctx.mode.tagline : goal && ctx.mode ? `${ctx.mode.name.upper()}: ${ctx.mode.tagline}` : '';
     edge.Visible = false;
     // Past the tree line the ground soon runs out (UX audit M18): say so before anyone flies off it.
     const half = state.GetAttribute('farmHalf');

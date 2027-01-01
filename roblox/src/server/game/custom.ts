@@ -1,5 +1,6 @@
 import { MemoryStoreService, Players, RunService, TeleportService } from '@rbxts/services';
 import { CODE_LASTS, cleanCode, cleanCustom, newCode, type CustomMatch } from 'shared/custom';
+import { CITY_TESTER, mayChoose } from 'shared/citygate';
 import { matchState, remote } from 'shared/net';
 import { allow } from './limits';
 import { friendsHere } from './social';
@@ -76,6 +77,7 @@ export function startCustom(): void {
 
   const make = (p: Player, raw: unknown) => {
     const want = cleanCustom(raw);
+    if (!mayChoose(want.mode, p.GetAttribute(CITY_TESTER) === true)) return net.FireClient(p, 'fail', 'That mode isn’t open yet.');
     const code = newCode((n) => roll.NextInteger(1, n));
     const room: Room = { mode: want.mode, ai: want.ai, time: want.time, code, host: p.DisplayName };
     if (studio) {

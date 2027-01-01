@@ -193,10 +193,10 @@ export function simulateSlope(def: AnimalDef, degrees: number, seconds: number, 
  * The server's check on one movement report: the distance covered in `dt` can't beat the speed
  * limit (plus a margin for network jitter and knockback the server itself applied).
  */
-export function plausibleMove(from: Vec3, to: Vec3, dt: number, allowance = 0): boolean {
+export function plausibleMove(from: Vec3, to: Vec3, dt: number, allowance = 0, limit = MAX_SPEED): boolean {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const dz = to.z - from.z;
   const dist = math.sqrt(dx * dx + dy * dy + dz * dz);
-  return dist <= MAX_SPEED * math.max(dt, 1 / 30) * 1.25 + 8 + allowance;
+  return dist <= limit * math.max(dt, 1 / 30) * 1.25 + 8 + allowance;
 }

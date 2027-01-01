@@ -14,10 +14,15 @@ import {
 import { HILL_CONTESTED, HILL_RADIUS, hillRate, startHill, stepHill, type HillState } from 'shared/hill';
 import { HOME_BARN, type Biome, heightAt, homeBarnFloor, planFarm, type FarmPlan, type Spot } from 'shared/mapgen';
 import { planMountain } from 'shared/mountain';
+import { planCity } from 'shared/city';
+import { MOODS, type CityMood } from 'shared/citylife';
+import { BadEggMode } from './badegg';
+import { BLAST_REACH } from 'shared/badegg';
+import { listenForRolls } from './roll';
 import { HILL_SHIELD_SECONDS } from 'shared/horde';
 import { HordeMode } from './horde';
 import { COUNTDOWN_SECONDS, Match, NO_TEAM, SHIELD_ATTR, SPAWN_SHIELD_SECONDS, type MatchEvent } from 'shared/match';
-import { MODES, MODE_IDS, type ModeDef, type ModeId } from 'shared/modes';
+import { MODES, MODE_IDS, onFoot, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState, remote, TEAM_COLORS } from 'shared/net';
 import { TEAM_NAMES } from 'shared/sides';
 import { weldArt } from '../world/dress';
@@ -48,7 +53,9 @@ import { Loot } from './loot';
 import { clearBases, dressBases } from '../world/bases';
 import { allow } from './limits';
 import { custom } from './custom';
-import { customHour } from 'shared/custom';
+import { customHour, customMood } from 'shared/custom';
+import { canStartHere } from 'shared/cityrooms';
+import { cityRoom, noteRound, startCityRooms, toFarm } from './cityrooms';
 import { BIG_MODES, avoidBigModes } from 'shared/onboarding';
 import { funnelStep } from './funnel';
 import { friendTeam, friendsHere } from './social';
@@ -56,7 +63,7 @@ import { captured, leavingMatch } from './events';
 import { MomentLog, momentWords, type MomentKind } from 'shared/moments';
 import { LAST_NOUN, rankResults, type ResultRow } from 'shared/results';
 import { YARD, YARD_ATTR, YARD_TURN, freePlot, plotAt } from 'shared/yard';
-import { PLAYLISTS, isPickable, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
+import { PLAYLISTS, holds, isPickable, shortened, tally, winningPlaylist, type PlaylistId } from 'shared/playlists';
 
 /**
  * One round after another: pick a mode, grow a new farm from a fresh seed, run the match with
@@ -131,6 +138,29 @@ export class Rounds {
     drop: (land, up, tier, taken) => this.loot.dropAt(land, up, tier, taken),
     tally: (by, weaponId, dealt, ko) => tallyRotter(this.combat.balance.tally, weaponId, isAI(by), dealt, ko),
   });
+  /** Bad Egg: the rounds inside the match, the egg, and planting and defusing (server/game/badegg.ts). */
+  private readonly bad = new BadEggMode(this.state, {
+    broadcast: (text) => this.broadcast(text),
+    fired: (f) => this.combat.firedAt(f),
+    moment: (f, kind) => this.noteMoment(f, kind),
+    won: (team, by, how, attackers) => {
+      if (this.match.phase === 'live') noteRound(team === attackers ? 'attack' : 'defend', how);
+      this.handleMatchEvents(this.winRound(team, by));
+    },
+    points: (f, n) => {
+      const mp = this.match.player(f.UserId);
+      if (mp) mp.score += n;
+    },
+    next: () => this.nextBadEggRound(),
+    go: () => this.startBadEggRound(),
+    boom: (at) => this.combat.wreck(at, BLAST_REACH),
+  });
+  /** People who pressed PLAY mid-round (Bad Egg), watching until the next one. */
+  private readonly seats = new Set<Player>();
+  /** The team each person was last on, so somebody who drops out comes back to it. */
+  private readonly teamWas = new Map<number, number>();
+  /** Everyone is about to be put in place together: no bodies made one by one. */
+  private seating = false;
   private stateClock = 0;
   private zoneTick = 0;
   private endTimer = 0;
@@ -174,6 +204,7 @@ export class Rounds {
   private milestones = new Set<string>();
 
   constructor() {
+    listenForRolls(() => this.bad.fighting() && onFoot(this.mode));
     this.combat = new Combat({
       splat: (p) => this.news.splat(p),
       felled: (a, _v, head, saved) => {
@@ -185,6 +216,8 @@ export class Rounds {
         if (!this.match || this.match.phase !== 'live') return false;
         // Nobody is hurt in the practice yard.
         if (a.GetAttribute(YARD_ATTR) !== undefined || v.GetAttribute(YARD_ATTR) !== undefined) return false;
+        // Between rounds nothing hurts: the point is already won.
+        if (this.bad.active() && !this.bad.fighting()) return false;
         if (a === v) return true;
         if (this.mode.teams === 0) return true;
         return this.teamOf(a) !== this.teamOf(v);
@@ -197,6 +230,7 @@ export class Rounds {
       },
       pushAI: (ai, v) => this.ai.push(ai, v),
       horde: () => (this.horde.active() ? this.horde : undefined),
+      onFoot: () => onFoot(this.mode),
     });
     this.loot = new Loot(this.combat, (land) => {
       this.flyPlane(this.plotPlane(land), 0);
@@ -211,6 +245,7 @@ export class Rounds {
       state: this.state,
       teamOf: (f) => this.teamOf(f),
       eggs: () => this.eggs,
+      badEgg: () => this.bad.rules,
       hillTop: () => (this.hill ? this.hillTop() : undefined),
       zone: () => this.zone,
       zoneNext: () => (this.zone ? this.zoneStages[math.min(this.zone.stage, this.zoneStages.size() - 1)] : undefined),
@@ -230,20 +265,18 @@ export class Rounds {
     // Back to the lobby menu from a match, spectating or the end screen (UX audit K1, K2, E2).
     remote('ToLobby').OnServerEvent.Connect((player) => {
       if (!allow(player, 'ToLobby', 1, 2) || player.GetAttribute('InLobby') === true || !this.match) return;
-      leavingMatch(player);
-      this.again.delete(player.UserId);
-      this.leaveMatch(asFighter(player));
-      player.SetAttribute('InLobby', true);
-      player.SetAttribute('Spectating', false);
-      player.SetAttribute('RespawnAt', undefined);
-      const body = player.Character;
-      if (body) {
-        player.Character = undefined;
-        body.Destroy();
-      }
-      // Back on the list for this match (or the next), to spawn when they press PLAY again.
-      if (!this.building) this.admit(asFighter(player));
-      if (this.match.phase === 'ended') this.countAgain();
+      this.toLobby(player);
+    });
+    startCityRooms({
+      hosting: () => this.mode?.objective === 'bomb' && this.match !== undefined && this.match.phase !== 'ended',
+      stays: (p) => {
+        if (this.mode?.objective !== 'bomb' || !this.match) return false;
+        if (friendsHere(p.UserId).some((f) => f.GetAttribute('InLobby') !== true)) return true;
+        const playing = Players.GetPlayers().filter((o) => o !== p && o.GetAttribute('InLobby') !== true).size();
+        return this.match.phase !== 'ended' && playing > 0 && playing < this.mode.maxPlayers;
+      },
+      canStart: (p) =>
+        canStartHere({ people: Players.GetPlayers().size(), busy: this.building || !this.match || this.match.phase !== 'waiting' || this.someoneReady(p), wins: winningPlaylist(this.votes()) === 'city' }),
     });
     remote('Train').OnServerEvent.Connect((player, what) => {
       if (!allow(player, 'Train', 2, 4)) return;
@@ -305,6 +338,7 @@ export class Rounds {
     if (RunService.IsStudio() && typeIs(forced, 'string') && MODES[forced as ModeId] !== undefined)
       return forced as ModeId;
     if (custom.match) return custom.match.mode;
+    if (cityRoom.on) return 'bad_egg';
     // The playlist the players voted for (lobby menu), then rotate through its modes, skipping
     // ones the server is too full for.
     const chosen = winningPlaylist(this.votes());
@@ -348,7 +382,9 @@ export class Rounds {
     const out: PlaylistId[] = [];
     for (const p of Players.GetPlayers()) {
       const v = p.GetAttribute('Playlist');
-      if (isPickable(v)) out.push(v);
+      // A vote for a mode this many people can't play would only end in some other one. (Bad Egg still
+      // starts for them: PLAY takes them to a server of its own, cityrooms.ts.)
+      if (isPickable(v) && holds(v, Players.GetPlayers().size())) out.push(v);
     }
     return out;
   }
@@ -360,6 +396,12 @@ export class Rounds {
   }
 
   private newRound(): void {
+    // On one of the city's own servers, whoever picked something else for next goes to the farm for it.
+    if (cityRoom.on) {
+      const off = Players.GetPlayers().filter((p) => p.GetAttribute('InLobby') !== true && isPickable(p.GetAttribute('Playlist')) && p.GetAttribute('Playlist') !== 'city');
+      for (const p of off) this.toLobby(p);
+      toFarm(off);
+    }
     this.roundSerial++;
     this.again.clear();
     this.state.SetAttribute('again', undefined);
@@ -377,7 +419,7 @@ export class Rounds {
     // Studio play-tests can pin the farm with a DevSeed attribute (same layout every round, for comparisons).
     const seed = typeIs(fixed, 'number') && fixed > 0 ? fixed : this.rng.int(1, 2147483646);
     const teams = this.mode.teams > 0 ? 2 : 1;
-    this.plan = this.mode.objective === 'extract' ? planMountain(seed) : planFarm(seed, {
+    this.plan = this.mode.objective === 'extract' ? planMountain(seed) : this.mode.objective === 'bomb' ? planCity(seed, (RunService.IsStudio() ? devMood() : undefined) ?? (custom.match ? customMood(custom.match.time) : undefined)) : planFarm(seed, {
       teams,
       // A heist barn has room for 16 spots a side, so a team never stacks up in it (playtest #179).
       spawnsPerTeam: this.mode.objective === 'flag' ? 16 : teams === 2 ? 8 : 24,
@@ -406,9 +448,16 @@ export class Rounds {
     freshBreath();
     buildTerrain(this.plan);
     buildProps(this.plan);
-    const flicker = fixFlicker(Workspace.WaitForChild('Farm'));
+    // (The city's blocks meet edge to edge, and its streets have to stay level.)
+    const flicker = this.plan.city ? 0 : fixFlicker(Workspace.WaitForChild('Farm'));
     if (RunService.IsStudio()) print(`[round] ${flicker} flickering parts moved apart`);
-    for (const r of held) if (r.Parent) r.Anchored = false;
+    for (const r of held) {
+      if (!r.Parent?.Parent) continue;
+      r.Anchored = false;
+      // Whoever's body it is moves it again, also if it was caught before it had an owner.
+      const who = fighters().find((p) => p.Character === r.Parent);
+      if (who) r.SetNetworkOwner(asPlayer(who));
+    }
     this.building = false;
     this.state.SetAttribute('building', undefined);
     if (RunService.IsStudio()) print(`[round] farm built in ${math.floor((os.clock() - started) * 100) / 100} s`);
@@ -422,7 +471,8 @@ export class Rounds {
     this.state.SetAttribute('modeName', this.mode.name);
     this.state.SetAttribute('tagline', this.mode.tagline);
     this.state.SetAttribute('seed', seed);
-    this.sky.start(this.plan, this.mode.id, this.mode.timeLimit, custom.match ? customHour(custom.match.time) : undefined);
+    this.sky.start(this.plan, this.mode.id, this.mode.timeLimit, custom.match && !this.plan.city ? customHour(custom.match.time) : undefined);
+    this.state.SetAttribute('cityMood', this.plan.mood);
     this.state.SetAttribute('biome', this.plan.biome);
     this.state.SetAttribute('farm', this.plan.name);
     this.state.SetAttribute('farmHalf', this.plan.half);
@@ -436,6 +486,7 @@ export class Rounds {
     this.state.SetAttribute('lastBlow', undefined);
     this.publishVotes();
     this.ai.newRound();
+    this.seats.clear();
     for (const p of Players.GetPlayers()) this.admit(asFighter(p));
     this.ai.fill();
     this.settleUntil = os.clock() + SETTLE_SECONDS;
@@ -458,7 +509,8 @@ export class Rounds {
     // Joining while a farm is going up: the new round lets everyone in once it's built.
     if (this.match && !this.building) {
       // A full match: an AI animal steps aside for a real one.
-      if (this.match.playerCount() >= this.mode.maxPlayers) this.ai.makeRoom();
+      // (Not in Bad Egg: a place is theirs once they press PLAY, and no teammate vanishes mid-round.)
+      if (this.match.playerCount() >= this.mode.maxPlayers && this.mode.objective !== 'bomb') this.ai.makeRoom();
       this.admit(asFighter(player));
     }
   }
@@ -471,6 +523,24 @@ export class Rounds {
   private playAgain(player: Player): void {
     this.again.add(player.UserId);
     this.countAgain();
+  }
+
+  /** Out of the match and into the lobby menu. */
+  private toLobby(player: Player): void {
+    leavingMatch(player);
+    this.again.delete(player.UserId);
+    this.leaveMatch(asFighter(player));
+    player.SetAttribute('InLobby', true);
+    player.SetAttribute('Spectating', false);
+    player.SetAttribute('RespawnAt', undefined);
+    const body = player.Character;
+    if (body) {
+      player.Character = undefined;
+      body.Destroy();
+    }
+    // Back on the list for this match (or the next), to spawn when they press PLAY again.
+    if (!this.building) this.admit(asFighter(player));
+    if (this.match.phase === 'ended') this.countAgain();
   }
 
   /** How many of the players still in the match have pressed PLAY AGAIN; all of them starts it sooner. */
@@ -496,7 +566,7 @@ export class Rounds {
    * the playlist the players picked, build the round again for their pick first.
    */
   private fitsVote(): boolean {
-    if (custom.match) return true;
+    if (custom.match || cityRoom.on) return true;
     const forced = Workspace.GetAttribute('DevMode');
     if (RunService.IsStudio() && typeIs(forced, 'string')) return true;
     const pick = PLAYLISTS.find((p) => p.id === winningPlaylist(this.votes()));
@@ -558,6 +628,7 @@ export class Rounds {
     }
     if (!this.someoneReady()) this.settleUntil = os.clock() + SETTLE_SECONDS;
     player.SetAttribute('InLobby', false);
+    if (this.mode.objective === 'bomb') this.seat(player);
     funnelStep(player, 'play');
     // Friends still in the lobby menu are asked to come along: a party goes in together.
     for (const f of friendsHere(player.UserId))
@@ -567,7 +638,24 @@ export class Rounds {
     if (mp && (this.match.phase !== 'live' || mp.alive) && (!hum || hum.Health <= 0)) this.spawn(asFighter(player));
   }
 
+  /** Bad Egg: a place in the match for someone who has pressed PLAY, now or at the next round. */
+  private seat(player: Player): void {
+    if (this.match.player(player.UserId)) return;
+    if (this.match.phase === 'live' && !this.match.between) {
+      this.seats.add(player);
+      player.SetAttribute('Team', NO_TEAM);
+      player.SetAttribute('Spectating', true);
+      remote('Notice').FireClient(player, "A round is under way. You're in from the next one: watch until then.");
+      return;
+    }
+    this.seats.delete(player);
+    if (this.match.playerCount() >= this.mode.maxPlayers) this.ai.makeRoom(this.teamWas.get(player.UserId));
+    this.admit(asFighter(player));
+  }
+
   private admit(player: Fighter): void {
+    // Somebody in the lobby menu would hold a place on a team of five, doing nothing.
+    if (this.mode.objective === 'bomb' && player.GetAttribute('InLobby') === true) return;
     // Friends together (launch phase 8, item 158).
     const prefer = friendTeam(
       player.UserId,
@@ -590,7 +678,8 @@ export class Rounds {
         }
       }
     }
-    const mp = this.match.join(player.UserId, prefer);
+    const mp = this.match.join(player.UserId, prefer ?? this.teamWas.get(player.UserId));
+    if (mp && !isAI(player) && this.mode.objective === 'bomb') this.teamWas.set(player.UserId, mp.team);
     if (!mp) {
       player.SetAttribute('Team', NO_TEAM);
       player.SetAttribute('Spectating', true);
@@ -626,10 +715,11 @@ export class Rounds {
     player.SetAttribute('Place', 0);
     player.SetAttribute('Streak', 0);
     if (returned && !isAI(player)) remote('Notice').FireClient(player as Player, 'Welcome back: your team and score are as you left them.');
-    if (this.match.phase !== 'live' || mp.alive) this.spawn(player);
+    if (!this.seating && (this.match.phase !== 'live' || mp.alive)) this.spawn(player);
   }
 
   private onLeave(player: Player): void {
+    this.seats.delete(player);
     this.leaveMatch(asFighter(player));
     this.spawning.delete(asFighter(player));
     this.guard.forget(player);
@@ -665,22 +755,28 @@ export class Rounds {
    * whose shut barn doors do the same job, nor while a custom match still waits for more people.
    */
   private holding(): boolean {
+    if (this.bad.active() && this.match.phase === 'live') return this.bad.ready();
     if (this.match.phase === 'live' || this.match.phase === 'ended' || this.mode.objective === 'flag') return false;
     return custom.match?.ai !== 'none' || this.match.phase === 'countdown' || this.match.playerCount() >= this.mode.minPlayers;
+  }
+
+  /** Before GO, of the match or (Bad Egg) of a round. */
+  private beforeStart(): boolean {
+    return this.match.phase === 'live' ? this.bad.ready() : this.match.phase !== 'ended';
   }
 
   /** A hero changed before the start: the new one takes the old one's place. */
   private swapBody(player: Player): void {
     const stale = () => {
       const body = player.Character;
-      return this.match && !this.building && this.match.phase !== 'ended' && player.GetAttribute('InLobby') !== true && this.alive(player) && body?.GetAttribute('Animal') !== player.GetAttribute('Animal');
+      return this.match && !this.building && this.beforeStart() && player.GetAttribute('InLobby') !== true && this.alive(player) && body?.GetAttribute('Animal') !== player.GetAttribute('Animal');
     };
-    if (this.swapping.has(player) || !stale() || this.match.phase === 'live') return;
+    if (this.swapping.has(player) || !stale()) return;
     this.swapping.add(player);
     // Once they settle on one: the picker sends each hero as it's looked at.
     task.delay(0.5, () => {
       this.swapping.delete(player);
-      if (stale() && this.match.phase !== 'live' && !this.spawning.has(asFighter(player))) this.spawn(asFighter(player), player.Character!.GetPivot());
+      if (stale() && !this.spawning.has(asFighter(player))) this.spawn(asFighter(player), player.Character!.GetPivot());
     });
   }
 
@@ -755,7 +851,8 @@ export class Rounds {
       // The spawn farthest from any living enemy, of a few tried: in team modes too, so a team
       // pushed up to the other's base can't camp the spot their foes come back at (launch
       // phase 5, item 59). Every other animal counts as an enemy in free-for-all.
-      const list = this.plan.spawns[team >= 0 ? team : 0];
+      // In the city the ends belong to the sides, which swap: attackers' first, defenders' second.
+      const list = this.plan.spawns[this.bad.active() ? this.bad.end(team) : team >= 0 ? team : 0];
       // Near my team (UX audit K9): close to a living teammate, still clear of enemies.
       const nearTeam = team >= 0 && player.GetAttribute('SpawnPick') === 'team';
       // Every spot is weighed (a few dozen at most): far from enemies, and never on top of another
@@ -925,7 +1022,7 @@ export class Rounds {
       if (!character || serial !== this.roundSerial) return;
       // GO may have come while the body was being made: then there's nothing to wait for.
       const root = character.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-      if (root && hold && this.match.phase !== 'live') {
+      if (root && hold && this.beforeStart()) {
         root.Anchored = true;
         if (this.mode.objective !== 'survival') this.standOnGround(character, root);
       }
@@ -992,13 +1089,14 @@ export class Rounds {
       if (this.mode.respawnSeconds >= 0) player.SetAttribute('RespawnAt', serverNow() + this.match.comeback());
       this.handleMatchEvents(this.match.knockout(attacker, player.UserId));
     }
-    else task.delay(2, () => serial === this.roundSerial && this.spawn(player));
+    else task.delay(2, () => serial === this.roundSerial && this.match.phase !== 'live' && this.spawn(player));
   }
 
   // ---- objectives ----------------------------------------------------------
 
   private clearObjectives(): void {
     this.horde.clear();
+    this.bad.clear();
     this.leftBehind = false;
     this.beaconDark = false;
     this.loot.clear();
@@ -1050,7 +1148,8 @@ export class Rounds {
   }
 
   private setupObjectives(): void {
-    if (this.mode.teams > 0) {
+    if (this.mode.objective === 'bomb') this.bad.setup(this.plan, this.rng);
+    else if (this.mode.teams > 0) {
       dressBases(this.plan, this.mode.objective === 'flag');
       this.plan.flagBases.forEach((b, t) => {
         this.state.SetAttribute(`base${t}X`, b.x);
@@ -1191,7 +1290,9 @@ export class Rounds {
 
   private stepObjectives(dt: number): void {
     if (this.match.phase !== 'live') return;
-    this.sky.step(dt, this.zone !== undefined && this.zone.stage >= this.zoneStages.size() - 2);
+    this.bad.step(dt, (f) => this.match.player(f.UserId));
+    if (this.match.phase !== 'live') return;
+    if (!this.bad.active()) this.sky.step(dt, this.zone !== undefined && this.zone.stage >= this.zoneStages.size() - 2);
     this.horde.step(dt, this.match.phase === 'live');
     if (this.horde.active()) this.loot.settle(dt);
     if (this.zone) {
@@ -1395,7 +1496,7 @@ export class Rounds {
     for (const p of Players.GetPlayers()) {
       if (p.GetAttribute(YARD_ATTR) !== undefined) continue;
       const root = p.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
-      if (root) this.guard.check(p, root);
+      if (root) this.guard.check(p, root, this.plan.city !== undefined);
     }
     this.rescueClock += dt;
     if (this.rescueClock >= 0.25) {
@@ -1410,28 +1511,65 @@ export class Rounds {
     }
   }
 
+  /** GO: let everyone go where they stand. */
+  private releaseAll(): void {
+    const serial = this.roundSerial;
+    const order = fighters().sort((a, b) => (isAI(a) ? 1 : 0) < (isAI(b) ? 1 : 0));
+    task.spawn(() => {
+      let n = 0;
+      for (const p of order) {
+        if (serial !== this.roundSerial || this.match.phase !== 'live') return;
+        if (!this.match.player(p.UserId) || this.spawning.has(p)) continue;
+        if (!this.alive(p)) this.spawn(p);
+        // A hero picked in the last moment: the new one, on the same spot.
+        else if (p.Character!.GetAttribute('Animal') !== p.GetAttribute('Animal')) this.spawn(p, p.Character!.GetPivot());
+        else this.release(p);
+        if (isAI(p) && ++n % RELEASES_PER_FRAME === 0) RunService.Heartbeat.Wait();
+      }
+    });
+  }
+
+  // ---- Bad Egg: a match of rounds --------------------------------------------
+
+  private winRound(team: number, by: number): MatchEvent[] {
+    this.match.addTeamScore(team, 1, by);
+    return this.match.drain();
+  }
+
+  /**
+   * The next round: people who were waiting take an AI animal's place, AI animals fill any other
+   * gaps, and everyone gets a fresh body at their side's new end, held until GO.
+   */
+  private nextBadEggRound(): void {
+    if (this.match.phase !== 'live') return;
+    this.bad.begin();
+    this.match.nextRound((id) => fighterById(id)?.GetAttribute('InLobby') !== true);
+    this.seating = true;
+    for (const p of [...this.seats]) if (p.Parent && p.GetAttribute('InLobby') !== true) this.seat(p);
+    this.seats.clear();
+    this.ai.fill();
+    this.seating = false;
+    this.combat.clear();
+    for (const f of fighters()) if (this.match.player(f.UserId)?.alive) this.spawn(f);
+  }
+
+  private startBadEggRound(): void {
+    this.match.between = false;
+    this.broadcast('Go!');
+    this.bad.go((f) => this.match.player(f.UserId));
+    this.releaseAll();
+  }
+
   private handleMatchEvents(events: MatchEvent[]): void {
     for (const e of events) {
       if (e.kind === 'phase') {
         if (e.phase === 'live') {
-          this.broadcast(this.mode.objective === 'flag' ? 'The doors are open. Go get their egg!' : 'Go!');
+          if (!this.bad.active()) this.broadcast(this.mode.objective === 'flag' ? 'The doors are open. Go get their egg!' : 'Go!');
           this.swingDoors(true);
           // Everyone is already in place: let them go there, people first. Anyone without a body
           // (knocked out while waiting) gets one.
-          const serial = this.roundSerial;
-          const order = fighters().sort((a, b) => (isAI(a) ? 1 : 0) < (isAI(b) ? 1 : 0));
-          task.spawn(() => {
-            let n = 0;
-            for (const p of order) {
-              if (serial !== this.roundSerial || this.match.phase !== 'live') return;
-              if (!this.match.player(p.UserId) || this.spawning.has(p)) continue;
-              if (!this.alive(p)) this.spawn(p);
-              // A hero picked in the last moment: the new one, on the same spot.
-              else if (p.Character!.GetAttribute('Animal') !== p.GetAttribute('Animal')) this.spawn(p, p.Character!.GetPivot());
-              else this.release(p);
-              if (isAI(p) && ++n % RELEASES_PER_FRAME === 0) RunService.Heartbeat.Wait();
-            }
-          });
+          if (this.bad.active()) this.startBadEggRound();
+          else this.releaseAll();
         } else if (e.phase === 'countdown') {
           const secs = this.mode.countdown ?? COUNTDOWN_SECONDS;
           this.swingDoors(false);
@@ -1573,7 +1711,7 @@ export class Rounds {
   private publish(): void {
     const m = this.match;
     this.state.SetAttribute('phase', m.phase);
-    this.state.SetAttribute('timeLeft', m.phase === 'ended' ? this.endTimer : m.timeLeft);
+    this.state.SetAttribute('timeLeft', m.phase === 'ended' ? this.endTimer : m.phase === 'live' && this.bad.active() ? this.bad.clock() : m.timeLeft);
     this.state.SetAttribute('scores', m.teamScores.join(','));
     // Team milestones (plan 10.13): a banner and fireworks over the leading base.
     // Only in the bigger team modes (UX audit G15): in a 4v4 they went off every few minutes.
@@ -1645,6 +1783,12 @@ export class Rounds {
   private broadcast(text: string): void {
     this.feed.FireAllClients(text);
   }
+}
+
+/** Studio only: try one of the city's weathers. */
+function devMood(): CityMood | undefined {
+  const m = Workspace.GetAttribute('DevMood');
+  return typeIs(m, 'string') && m in MOODS ? (m as CityMood) : undefined;
 }
 
 function devBiome(): Biome | undefined {

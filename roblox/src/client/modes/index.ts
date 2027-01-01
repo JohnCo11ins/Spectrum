@@ -1,4 +1,6 @@
 import { startBrawl } from './brawl';
+import { startBadEgg } from './badegg';
+import { startCityLife } from './citylife';
 import { startHaystack } from './haystack';
 import { startHeist } from './heist';
 import { state } from './kit';
@@ -24,6 +26,8 @@ export function startModeFx(): void {
   startNightWatch();
   startSpecials();
   startLastStand();
+  startBadEgg();
+  startCityLife();
   // The shared ending (10.18): the winning moment in slow motion; client/cinema.ts has the rest.
   let phase = state.GetAttribute('phase');
   state.GetAttributeChangedSignal('phase').Connect(() => {

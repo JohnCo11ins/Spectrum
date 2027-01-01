@@ -1,3 +1,5 @@
+import { cityHeight } from 'shared/city';
+import { onMap } from 'shared/citylife';
 import { isAnimalId } from './animalid';
 import { CollectionService, ContentProvider, Players, RunService, UserInputService, Workspace } from '@rbxts/services';
 import { remote, matchState } from 'shared/net';
@@ -219,7 +221,9 @@ function props(): void {
     else if (what === 'crack') play('crackGlass', { at });
     else if (what === 'break') {
       if (kind === 'glass') play('breakGlass', { at });
-      else if (kind === 'pumpkin') play('smashPumpkin', { at });
+      else if (kind === 'pumpkin' || kind === 'fruit') play('smashPumpkin', { at, pitch: kind === 'fruit' ? 1.35 : undefined, vol: kind === 'fruit' ? 0.6 : undefined });
+      else if (kind === 'metal' || kind === 'hydrant') play('breakMetal', { at });
+      else if (kind === 'cloth') play('hayHit', { at });
       else play('breakWood', { at });
     }
   });
@@ -266,6 +270,7 @@ function ambience(): void {
   const winter = new Loop('ambWinter', undefined, 0.6);
   const rain = new Loop('ambRain', undefined, 0.8);
   const speed = new Loop('speedWind', undefined, 4);
+  const town = new Loop('ambCity', undefined, 0.6);
   // Water (the pond and the creek under each bridge) and the hen coops: found again each time a
   // new farm is built.
   let water: [Attachment, Loop][] = [];
@@ -296,6 +301,10 @@ function ambience(): void {
   task.delay(5, scan);
   let henIn = 3;
   let owlIn = 12;
+  let sirenIn = 20;
+  let dripIn = 4;
+  const [mx, mz] = onMap(296, 188);
+  const metro = new Vector3(mx, cityHeight(mx, mz) + 10, mz);
   RunService.Heartbeat.Connect((dt) => {
     const clock = (state.GetAttribute('clock') as number | undefined) ?? 13;
     // 0 by day, 1 by night, easing through dawn and dusk.
@@ -303,13 +312,17 @@ function ambience(): void {
     const weather = state.GetAttribute('weather');
     const wet = weather === 'storm' ? 1 : weather === 'drizzle' ? 0.45 : weather === 'overcast' ? 0.05 : 0;
     const cold = state.GetAttribute('biome') === 'winter';
-    const on = Workspace.FindFirstChild('Farm') ? 1 : 0;
+    const built = Workspace.FindFirstChild('Farm') ? 1 : 0;
+    // New Yolk City has its own: no crickets, birdsong or owls.
+    const city = state.GetAttribute('cityMood') !== undefined;
+    const on = city ? 0 : built;
+    town.set(city ? built * (1 - wet * 0.4) : 0, dt);
     day.set(on * (1 - dark) * (1 - wet * 0.7), dt);
     birds.set(on * (1 - dark) * (1 - wet) * (cold ? 0.3 : 1), dt);
     night.set(on * dark * (1 - wet * 0.6) * (cold ? 0 : 1), dt);
-    wind.set(on * (cold ? 0.3 : 0.6 + wet * 0.6), dt);
+    wind.set(city ? built * 0.25 : on * (cold ? 0.3 : 0.6 + wet * 0.6), dt);
     winter.set(on * (cold ? 1 : 0) + on * wet * 0.4, dt);
-    rain.set(on * (cold ? 0 : wet), dt);
+    rain.set(city ? built * wet * 0.8 : on * (cold ? 0 : wet), dt);
 
     // Wind past your ears as you go fast: jets, slides and long falls.
     const root = player.Character?.FindFirstChild('HumanoidRootPart') as BasePart | undefined;
@@ -323,6 +336,20 @@ function ambience(): void {
     for (const [a, l] of water) {
       const near = cam !== undefined && a.WorldPosition.sub(cam).Magnitude < 120;
       l.set(near ? on * (cold ? 0.25 : 1) : 0, dt);
+    }
+
+    if (city && built > 0 && cam) {
+      // A siren far off now and then, and water dripping down in the metro. Both quiet: footsteps come first.
+      sirenIn -= dt;
+      if (sirenIn <= 0) {
+        sirenIn = 55 + math.random() * 60;
+        play('farSiren');
+      }
+      dripIn -= dt;
+      if (dripIn <= 0) {
+        dripIn = 5 + math.random() * 6;
+        if (metro.sub(cam).Magnitude < 70) play('drip', { at: metro.add(new Vector3(math.random(-12, 12), 0, math.random(-12, 12))) });
+      }
     }
 
     // An owl somewhere off in the dark, now and then.

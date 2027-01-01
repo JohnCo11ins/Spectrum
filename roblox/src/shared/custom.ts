@@ -1,3 +1,4 @@
+import type { CityMood } from './citylife';
 import { MODE_IDS, type ModeId } from './modes';
 
 /**
@@ -36,6 +37,11 @@ export function cleanCustom(raw: unknown): CustomMatch {
 
 export function customHour(time: CustomTime): number | undefined {
   return HOURS[time];
+}
+
+/** The city's own weathers, for each time of day; any of them for a surprise. */
+export function customMood(time: CustomTime): CityMood | undefined {
+  return time === 'morning' ? 'morning' : time === 'golden' ? 'afternoon' : time === 'night' ? 'evening' : undefined;
 }
 
 /** No letters or digits that look alike, and no vowels, so a code never spells a word. */

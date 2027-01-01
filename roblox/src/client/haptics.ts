@@ -18,7 +18,7 @@ const player = Players.LocalPlayer;
 const made = new Map<Buzz, HapticEffect>();
 let playing: { rank: number; until: number } = { rank: 0, until: 0 };
 
-function buzz(id: Buzz, force = 1): void {
+export function buzz(id: Buzz, force = 1): void {
   const s = playerSettings();
   if (!s.vibration) return;
   if (!usingPad() && !(UserInputService.TouchEnabled && !UserInputService.KeyboardEnabled)) return;

@@ -9,10 +9,9 @@ import { inputKind } from '../holding';
 import { livePings } from '../pings';
 import { playerSettings } from '../settings';
 import type { HudContext } from './context';
-import { glyphIcon } from './icons';
 import { boardStatus } from './menus';
 import { C, LAYER, TYPE, body, corner, isPhone, make, matchColor, plate, popIn, screen, sideColor, stroke, title } from './style';
-import { targets } from './top';
+import { markIcon, targets } from './top';
 import { FENCE_R, FOOT_R, KILL_ZONE_R, PAD_R, PLATEAU_R, fenceSection } from 'shared/mountain';
 import { rotterSpots } from '../modes/rotters';
 
@@ -41,6 +40,11 @@ const WATER = Color3.fromRGB(88, 150, 190);
 const PATH = Color3.fromRGB(206, 178, 130);
 /** Rotters on the round map: their glowing-eye green. */
 const ROTTER = Color3.fromRGB(150, 230, 70);
+/** New Yolk City from above. */
+const BLOCKS = Color3.fromRGB(62, 66, 74);
+const STREET = Color3.fromRGB(150, 154, 160);
+const SITE_A = Color3.fromRGB(214, 130, 30);
+const SITE_B = Color3.fromRGB(50, 146, 166);
 const FIELD = Color3.fromRGB(214, 178, 84);
 const ROOF: Record<MapPlace['kind'], Color3> = {
   home: C.barn, barn: C.barn, house: Color3.fromRGB(236, 222, 196), windmill: C.woodDark,
@@ -90,6 +94,25 @@ function drawFarm(parent: Instance, map: FarmMap, k: number, names: boolean, min
     }
   };
   if (map.hill) drawHill(land, map.hill, k);
+  if (map.city) {
+    land.BackgroundColor3 = BLOCKS;
+    for (const [x, z, w, d] of map.city.streets) rect(x, z, w, d, 0, STREET, 1);
+    for (const [id, x, z, w, d] of map.city.sites) {
+      const f = rect(x, z, w, d, 0, id === 'A' ? SITE_A : SITE_B, 2);
+      title(f, { Text: id, Size: UDim2.fromScale(1, 1), TextColor3: C.light, ZIndex: 4 });
+    }
+    const put: Vector2[] = [];
+    if (names)
+      for (const [name, x, z] of map.city.names) {
+        const at = new Vector2(x * k, z * k);
+        if (put.some((o) => math.abs(o.X - at.X) < 84 && math.abs(o.Y - at.Y) < 14)) continue;
+        put.push(at);
+        title(land, {
+          Text: name, AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, at.X, 0.5, at.Y), Size: UDim2.fromOffset(0, 14),
+          AutomaticSize: Enum.AutomaticSize.X, TextScaled: false, TextSize: 12, TextColor3: C.light, TextStrokeTransparency: 0.2, ZIndex: 4,
+        });
+      }
+  }
   for (const [x, z, yaw, w, d] of map.fields) corner(rect(x, z, w, d, yaw, FIELD, 1), 2);
   ribbon(map.creek, 10, WATER, 2);
   for (const p of map.paths) ribbon(p, 9, PATH, 2);
@@ -167,11 +190,11 @@ class Pins {
   constructor(private readonly parent: Frame) {}
 
   /** At (x, y) from the middle. A `glyph` gets its picture, anything else a dot. */
-  put(key: string, x: number, y: number, color: Color3, size: number, glyph?: 'haystack' | 'egg' | 'twister' | 'here' | 'crate', fade = 0): void {
+  put(key: string, x: number, y: number, color: Color3, size: number, glyph?: 'haystack' | 'egg' | 'twister' | 'here' | 'crate', fade = 0, letter?: string): void {
     this.seen.add(key);
     let f = this.pins.get(key);
     if (!f) {
-      if (glyph) f = glyphIcon(glyph, size, this.parent, color);
+      if (glyph) f = markIcon({ glyph, letter, color }, size, this.parent);
       else {
         f = make('Frame', { BorderSizePixel: 0, Size: UDim2.fromOffset(size, size) }, this.parent);
         corner(f, 999);
@@ -309,15 +332,15 @@ export class RoundMap {
     this.land!.Position = new UDim2(0.5, -here.X * this.k, 0.5, -here.Z * this.k);
     this.circles!.step(ctx, this.k);
     const rim = this.size / 2 - 9;
-    const put = (id: string, at: Vector3, color: Color3, size: number, glyph?: 'haystack' | 'egg' | 'twister' | 'here' | 'crate', fade?: number, keep = false) => {
+    const put = (id: string, at: Vector3, color: Color3, size: number, glyph?: 'haystack' | 'egg' | 'twister' | 'here' | 'crate', fade?: number, keep = false, letter?: string) => {
       const [x, y] = aroundYou((at.X - here.X) * this.k, (at.Z - here.Z) * this.k, heading);
       const far = math.sqrt(x * x + y * y) / rim;
       // Goals and pings wait at the rim; a teammate out of range just isn't on it.
       if (far > 1 && !keep) return;
       const s = far > 1 ? 1 / far : 1;
-      this.pins.put(id, x * s, y * s, color, size, glyph, fade);
+      this.pins.put(id, x * s, y * s, color, size, glyph, fade, letter);
     };
-    for (const t of targets(ctx)) if (t.marker) put(t.key, t.at, t.color, t.dim ? 16 : 20, t.glyph, undefined, true);
+    for (const t of targets(ctx)) if (t.marker) put(t.key, t.at, t.color, t.dim ? 16 : 20, t.glyph, undefined, true, t.letter);
     const ally = sideColor(true).Lerp(C.light, 0.3);
     for (const [p, at] of mates(ctx)) put(`p${p.UserId}`, at, ally, 8);
     for (const p of livePings()) put(p.key, p.at, p.color, 11, undefined, 1 - markFade(p.until - os.clock()), true);

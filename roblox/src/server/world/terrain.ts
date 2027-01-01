@@ -119,6 +119,8 @@ export function terrainExtent(plan: FarmPlan): number {
 export function buildTerrain(plan: FarmPlan): void {
   const terrain = Workspace.Terrain;
   terrain.Clear();
+  // The city is all blocks (world/city.ts).
+  if (plan.city) return;
   // A deeper blue-green with a little more wave, so streams and ponds read as water rather
   // than a flat grey strip in overcast light (playtest #142, #195).
   terrain.WaterColor = Color3.fromRGB(45, 110, 120);

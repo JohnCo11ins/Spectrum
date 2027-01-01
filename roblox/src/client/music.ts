@@ -97,6 +97,11 @@ export function startMusic(): void {
   /** What the match is going through right now, most pressing first. */
   const moment = (): Moment | 'none' => {
     const left = (state.GetAttribute('timeLeft') as number | undefined) ?? 999;
+    // Bad Egg is a game of listening: music only while getting ready and for the last of the fuse.
+    if (state.GetAttribute('mode') === 'bad_egg') {
+      const stage = state.GetAttribute('badStage');
+      return stage === 'ready' ? 'opening' : stage === 'planted' && left <= 10 ? 'final' : 'none';
+    }
     if (state.GetAttribute('zoneFinal') === true || state.GetAttribute('overtime') === true || left <= 60) return 'final';
     if (state.GetAttribute('zoneClosing') === true) return 'storm';
     const hum = player.Character?.FindFirstChildOfClass('Humanoid');

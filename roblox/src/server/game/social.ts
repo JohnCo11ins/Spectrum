@@ -3,7 +3,8 @@ import { GROUP_ITEM } from 'shared/cosmetics';
 import { NO_TEAM } from 'shared/match';
 import { matchState, remote } from 'shared/net';
 import { InviteBook, NUDGE_EVERY, isDoing, leaderOf } from 'shared/party';
-import { PHRASES, PING_ANSWERED, PING_SECONDS, isPingKind, validPing } from 'shared/social';
+import { ask, askPhrase } from './asks';
+import { phraseAt, PING_ANSWERED, PING_SECONDS, isPingKind, validPing } from 'shared/social';
 import { GROUP_ID } from 'shared/store';
 import type { ProfileApi } from './events';
 import { allow } from './limits';
@@ -156,7 +157,8 @@ export function startSocial(api: ProfileApi): void {
   };
   const chat = remote('QuickChat');
   chat.OnServerEvent.Connect((p, i) => {
-    if (!typeIs(i, 'number') || i !== math.floor(i) || i < 0 || i >= PHRASES.size() || !allow(p, 'QuickChat', 0.5, 3)) return;
+    if (!typeIs(i, 'number') || i !== math.floor(i) || i < 0 || phraseAt(i) === undefined || !allow(p, 'QuickChat', 0.5, 3)) return;
+    askPhrase(p, i);
     for (const o of audience(p)) chat.FireClient(o, p.UserId, i);
   });
   const ping = remote('Ping');
@@ -172,6 +174,7 @@ export function startSocial(api: ProfileApi): void {
     const now = os.clock();
     for (const [id, s] of standing) if (s.until < now) standing.delete(id);
     serial++;
+    ask(p, at.X, at.Z);
     standing.set(serial, { by: p, until: now + PING_SECONDS, answered: new Set() });
     for (const o of audience(p)) ping.FireClient(o, p.UserId, at, k, serial);
   });

@@ -1,9 +1,9 @@
 import { CollectionService, Debris, Players, ReplicatedStorage, RunService, TweenService, Workspace } from '@rbxts/services';
-import { remote } from 'shared/net';
+import { matchState, remote } from 'shared/net';
 import { fxScale } from './fxbudget';
 import { perf } from './perf';
 import { currentLook } from './sky';
-import { Pool, TEX, fade, grow, kit } from './weaponfx';
+import { Pool, TEX, emitter, fade, grow, kit } from './weaponfx';
 import { play } from './sound';
 import { everyone } from 'shared/roster';
 
@@ -37,7 +37,29 @@ const dust = new Pool(
 // Light enough that a chunk landing on your animal can't shove it.
 const CHUNK_PHYSICS = new PhysicalProperties(0.05, 0.6, 0.35);
 
+/** A hydrant knocked open: water up in the air for a few seconds, thin enough to see through. */
+const SPRAY_SECONDS = 6;
+function spray(at: Vector3): void {
+  const a = new Instance('Attachment');
+  a.WorldPosition = at;
+  a.Parent = Workspace.Terrain;
+  const water = new Color3(0.8, 0.9, 1);
+  const jet = emitter(a, { texture: TEX.drop, color: water, size: grow(0.5, 0.25), transparency: fade(0.25, 1), lifetime: [0.9, 1.3], speed: [24, 30], spread: 9, accel: new Vector3(0, -50, 0) });
+  const mist = emitter(a, { texture: TEX.smoke, color: water, size: grow(0.8, 3), transparency: fade(0.8, 1), lifetime: [0.6, 1], speed: [8, 14], spread: 14, accel: new Vector3(0, -14, 0) });
+  jet.Rate = 60 * fxScale();
+  mist.Rate = 9 * fxScale();
+  play('hydrant', { at });
+  task.delay(SPRAY_SECONDS, () => {
+    jet.Rate = 0;
+    mist.Rate = 0;
+  });
+  Debris.AddItem(a, SPRAY_SECONDS + 1.5);
+}
+
+const SOFT = new Set(['fruit', 'cloth', 'metal', 'hydrant']);
+
 function chunks(at: Vector3, size: Vector3, color: Color3, kind: string): void {
+  if (kind === 'hydrant') spray(at);
   const glass = kind === 'glass';
   const pumpkin = kind === 'pumpkin';
   const n = math.floor((glass ? 10 : 7) * math.max(0.4, fxScale()));
@@ -49,8 +71,12 @@ function chunks(at: Vector3, size: Vector3, color: Color3, kind: string): void {
     p.CFrame = new CFrame(at.add(new Vector3(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).mul(reach * 0.5))).mul(
       CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
     );
+    if (kind === 'fruit') {
+      p.Shape = Enum.PartType.Ball;
+      p.Size = Vector3.one.mul(0.45 + math.random() * 0.25);
+    } else if (kind === 'cloth') p.Size = new Vector3(0.9 + math.random(), 0.08, 1.2 + math.random());
     p.Color = pumpkin && i % 3 === 0 ? Color3.fromRGB(250, 220, 120) : color;
-    p.Material = glass ? Enum.Material.Glass : pumpkin ? Enum.Material.SmoothPlastic : Enum.Material.WoodPlanks;
+    p.Material = glass ? Enum.Material.Glass : pumpkin ? Enum.Material.SmoothPlastic : kind === 'cloth' ? Enum.Material.Fabric : SOFT.has(kind) ? Enum.Material.SmoothPlastic : Enum.Material.WoodPlanks;
     p.Transparency = glass ? 0.3 : 0;
     p.CanTouch = false;
     p.CanQuery = false;
@@ -282,8 +308,9 @@ function stepLights(dt: number): void {
     if (w.want && !w.on) {
       w.on = true;
       w.warm = 0;
-      p.Material = Enum.Material.Neon;
-      p.Transparency = 0.25;
+      const soft = p.GetAttribute('Soft') === true;
+      p.Material = soft ? Enum.Material.SmoothPlastic : Enum.Material.Neon;
+      p.Transparency = soft ? 0 : 0.25;
     } else if (!w.want && w.on) {
       w.on = false;
       p.Color = w.day.color;
@@ -295,7 +322,7 @@ function stepLights(dt: number): void {
     // The glow comes up over half a second, like a lamp being turned up inside.
     w.warm += dt;
     const k = math.min(1, w.warm / 0.5);
-    p.Color = DIM.Lerp(w.tint, k * k * (3 - 2 * k));
+    p.Color = DIM.Lerp(w.tint, k * k * (3 - 2 * k) * (p.GetAttribute('Soft') === true ? 0.55 : 1));
     if (k >= 1) pendingWindows.delete(w);
   }
 }
@@ -1267,7 +1294,7 @@ export function startPropFx(): void {
     else if (what === 'break') chunks(at, size, color, tostring(kind));
     else if (what === 'crack') dust.fire(new CFrame(at), 0.4, new Color3(0.9, 0.95, 1));
   });
-  lit = currentLook().night;
+  lit = currentLook().night || matchState().GetAttribute('cityMood') === 'evening';
   for (const p of CollectionService.GetTagged('Lamp')) addLamp(p);
   for (const p of CollectionService.GetTagged('Window')) addWindow(p);
   CollectionService.GetInstanceAddedSignal('Lamp').Connect(addLamp);
@@ -1301,7 +1328,8 @@ export function startPropFx(): void {
     check -= dt;
     if (check <= 0) {
       check = 1;
-      setNight(currentLook().night);
+      // The city's evening is lit before it is dark.
+      setNight(currentLook().night || matchState().GetAttribute('cityMood') === 'evening');
       nearestLights();
     }
     stepLights(dt);

@@ -146,6 +146,8 @@ export function startOps(): void {
     const stay = button(card, { Text: 'STAY HERE', Position: new UDim2(1, -184, 1, -50), Size: UDim2.fromOffset(160, 38) }, C.secondary);
     go.Activated.Connect(() => {
       go.Text = 'GOING…';
+      // A city match is behind a code only the server has (server/game/cityrooms.ts).
+      if (job === 'city') return remote('City').FireServer('back');
       const [sent] = pcall(() => TeleportService.TeleportToPlaceInstance(place, job, player));
       if (!sent) go.Text = 'TRY AGAIN';
     });

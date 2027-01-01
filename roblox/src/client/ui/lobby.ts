@@ -5,7 +5,7 @@ import { yardStatus } from '../yardStatus';
 import { sackIcon } from './season';
 import { talks } from 'shared/lines';
 import { heroMoment } from '../herovoice';
-import { GuiService, Players, RunService, SocialService, UserInputService, Workspace } from '@rbxts/services';
+import { GuiService, Players, RunService, SocialService, TeleportService, UserInputService, Workspace } from '@rbxts/services';
 import { NEW_AUTO_JOIN, isNewPlayer } from 'shared/onboarding';
 import { heroPortrait } from './portrait';
 import { ANIMALS, ANIMAL_IDS, type AnimalId } from 'shared/animals';
@@ -131,6 +131,12 @@ function defaultPick(): PlaylistId {
 }
 
 let watchingReturn = false;
+/** Sent here from another server to play this (server/game/cityrooms.ts): straight in, once. */
+let arriving: PlaylistId | undefined = (() => {
+  const [ok, data] = pcall(() => TeleportService.GetLocalPlayerTeleportData() as { cluckGo?: unknown } | undefined);
+  const pick = ok && typeIs(data, 'table') ? data.cluckGo : undefined;
+  return isPickable(pick) ? pick : undefined;
+})();
 
 export function startLobby(): void {
   // Sent back from a match (UX audit K1, K2, E2): the server marks you as in the lobby, and the
@@ -410,6 +416,11 @@ export function startLobby(): void {
   const countLine = title(list, { Text: '', AnchorPoint: new Vector2(1, 0), Position: UDim2.fromOffset(LIST_W, 0), Size: UDim2.fromOffset(140, 20), TextSize: TYPE.small + 1, TextScaled: false, TextColor3: C.cream, TextXAlignment: Enum.TextXAlignment.Right });
   // Your pick is filled in for you (UX audit O2, L1) and sent when you press PLAY, unless you choose.
   let voted = false;
+  if (arriving) {
+    player.SetAttribute('MyVote', arriving);
+    remote('Vote').FireServer(arriving);
+    voted = true;
+  }
   if (!isPickable(player.GetAttribute('MyVote'))) player.SetAttribute('MyVote', defaultPick());
   const rows = new Map<PlaylistId, { row: TextButton; edge: UIStroke; votes: TextLabel; check: TextLabel }>();
   const vote = (id: PlaylistId) => {
@@ -780,6 +791,8 @@ export function startLobby(): void {
   };
   applyFresh();
 
+  /** What PLAY says while a place is being found, or while you're on your way; undefined otherwise. */
+  let trip: string | undefined = arriving ? 'JOINING…' : undefined;
   // ---- live state ------------------------------------------------------------------------
   let shownFaces = '';
   const refresh = () => {
@@ -790,8 +803,12 @@ export function startLobby(): void {
     const phase = state.GetAttribute('phase');
     const busy = (phase === 'live' || phase === 'countdown') && modeId !== undefined;
     // A battle royale under way can't be joined: PLAY says you'll watch until the next (UX audit L19).
-    const watchOnly = phase === 'live' && modeId !== undefined && MODES[modeId].respawnSeconds < 0;
     const picked = PICKABLE.find((p) => p.id === player.GetAttribute('MyVote'));
+    // Bad Egg has servers of its own, so what is on here only matters if it is that (cityrooms.ts).
+    const cityHere = modeId === 'bad_egg';
+    const inCity = state.GetAttribute('cityRoom') === true;
+    const away = customWords() === undefined && (inCity ? picked !== undefined && picked.id !== 'city' : picked?.id === 'city' && busy && !cityHere);
+    const watchOnly = phase === 'live' && modeId !== undefined && MODES[modeId].respawnSeconds < 0 && !cityHere && !away;
     const counts = new Map<string, number>();
     for (const part of ((state.GetAttribute('votes') as string | undefined) ?? '').split(',')) {
       const [id, n] = part.split(':');
@@ -817,7 +834,11 @@ export function startLobby(): void {
     const scores = ((state.GetAttribute('scores') as string | undefined) ?? '').split(',');
     const score = busy && MODES[modeId].teams === 2 && scores.size() === 2 ? `  ${scores[0]}-${scores[1]}` : '';
     const cm = customWords();
-    const joins = busy
+    const joins = away
+      ? inCity ? 'BACK TO THE FARM' : 'IN THE CITY, 5 AGAINST 5'
+      : busy && cityHere && phase === 'live'
+      ? `IN FROM THE NEXT ROUND${score}`
+      : busy
       ? phase === 'countdown'
         ? `STARTING: ${MODES[modeId].name.upper()} IN ${math.ceil((left as number | undefined) ?? 0)}`
         : `NOW: ${MODES[modeId].name.upper()}${score}  ·  ${clock} LEFT`
@@ -840,9 +861,10 @@ export function startLobby(): void {
     // With few people here, AI animals fill the match (UX audit L7).
     countLine.Text = count < 4 && state.GetAttribute('customAI') !== 'none' ? `${count} HERE + AI` : `${count} HERE`;
     const ready = picked !== undefined;
-    playWord.Text = !ready ? 'PICK A MODE' : watchOnly ? 'WATCH' : 'PLAY';
+    playWord.Text = trip !== undefined ? trip : !ready ? 'PICK A MODE' : watchOnly ? 'WATCH' : 'PLAY';
     playLine.Text = !ready ? 'Pick one from the cards above' : watchOnly ? 'YOU PLAY IN THE NEXT MATCH' : cm && !busy ? `NEXT: ${cm.mode.upper()}` : joins;
-    setDisabled(play, !ready);
+    if (trip !== undefined) playLine.Text = '';
+    setDisabled(play, !ready || trip !== undefined);
     const mine = player.GetAttribute('MyVote');
     for (const [id, r] of rows) {
       const n = counts.get(id) ?? 0;
@@ -1072,8 +1094,33 @@ export function startLobby(): void {
   yardStatus.open = () => join('yardOnly');
   // Never played: shown how first, unless they know already.
   const offerHome = make('Frame', { Name: 'Offer', BackgroundTransparency: 1, Size: UDim2.fromScale(1, 1), ZIndex: 20 }, canvas);
+  // Bad Egg asks the server where it will be: here, or a journey to a server of ten.
+  let asked = 0;
+  const settle = (say?: string) => {
+    trip = say;
+    if (!closed) refresh();
+  };
+  /** True if PLAY means asking first; the answer comes back on the City remote. */
+  const askCity = (): boolean => {
+    const pick = player.GetAttribute('MyVote');
+    if (customWords() !== undefined || !isPickable(pick)) return false;
+    const inCity = state.GetAttribute('cityRoom') === true;
+    if (inCity === (pick === 'city')) return false;
+    if (trip !== undefined) return true;
+    if (!voted) remote('Vote').FireServer(pick);
+    voted = true;
+    if (playerSettings().playlist !== pick) changeSettings({ playlist: pick });
+    remote('ChooseAnimal').FireServer(hero);
+    settle(inCity ? 'OFF YOU GO…' : 'FINDING A MATCH…');
+    remote('City').FireServer(inCity ? 'farm' : 'go');
+    const mine = ++asked;
+    // No answer, or a journey that never leaves: PLAY comes back.
+    task.delay(25, () => mine === asked && trip !== undefined && settle());
+    return true;
+  };
   const press = () => {
-    if (closed) return;
+    if (closed || trip !== undefined) return;
+    if (askCity()) return;
     if (!fresh() || !onboard.known || onboard.tips.has('coach') || !isPickable(player.GetAttribute('MyVote'))) return join();
     if (offerHome.FindFirstChild('Card')) return join('yard');
     const card = plate(offerHome, { Name: 'Card', AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.5), Size: UDim2.fromOffset(520, 214), ZIndex: 21 }, C.hay);
@@ -1091,6 +1138,35 @@ export function startLobby(): void {
     padPopup(card, LAYER.lobby, () => card.Destroy());
     popIn(card);
   };
+  links.push(
+    remote('City').OnClientEvent.Connect((what: unknown, why: unknown) => {
+      if (closed) return;
+      if (what === 'here' && trip !== undefined) {
+        trip = undefined;
+        join();
+      } else if (what === 'going') settle('OFF YOU GO…');
+      else if (what === 'fail') {
+        asked++;
+        settle();
+        toast("COULDN'T GO", typeIs(why, 'string') ? why : 'Try again in a moment.', C.bad);
+      }
+    }),
+    // (The reason is said by social.ts; here PLAY only has to work again.)
+    TeleportService.TeleportInitFailed.Connect((p) => p === player && settle()),
+  );
+  // Sent here to play: in as soon as who you are has arrived, without another press.
+  if (arriving) {
+    arriving = undefined;
+    task.spawn(() => {
+      const from = os.clock();
+      while (!closed && os.clock() - from < 6 && (!typeIs(player.GetAttribute('Matches'), 'number') || state.GetAttribute('mode') === undefined)) task.wait(0.1);
+      trip = undefined;
+      if (closed) return;
+      hero = myHero();
+      // (Sent somewhere that turned out to be the wrong kind of server: PLAY sorts it out.)
+      if (!askCity()) join();
+    });
+  }
   play.Activated.Connect(press);
   tooltip(play, 'Or press Enter');
   // Enter plays, for keyboard players (UX audit L24); not while typing in chat or over a menu.
@@ -1133,7 +1209,8 @@ export function startLobby(): void {
       const pick = isPickable(playlist) ? playlist : isPickable(player.GetAttribute('MyVote')) ? player.GetAttribute('MyVote') : FIRST_PICK;
       remote('Vote').FireServer(pick);
       player.SetAttribute('MyVote', pick);
-      join();
+      voted = true;
+      if (!askCity()) join();
     };
     go.Activated.Connect(come);
     stay.Activated.Connect(() => {
@@ -1204,7 +1281,10 @@ export function startLobby(): void {
         return;
       }
       const left = autoAt - os.clock();
-      if (left <= 0) join();
+      if (left <= 0) {
+        engaged = true;
+        if (!askCity()) join();
+      }
       else if (playWord.Text.sub(1, 4) === 'PLAY') playWord.Text = `PLAY  ·  ${math.ceil(left)}`;
     }),
   );
@@ -1213,7 +1293,7 @@ export function startLobby(): void {
     const c = Workspace.GetAttributeChangedSignal('DevJoin').Connect(() => {
       if (Workspace.GetAttribute('DevJoin') !== true) return;
       c.Disconnect();
-      join();
+      if (!askCity()) join();
     });
   }
 }

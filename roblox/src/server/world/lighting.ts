@@ -28,11 +28,12 @@ export class SkyClock {
     if (hour !== undefined) clock = hour;
     const dusky = clock > 16.8 && clock < 18.4;
     // Time drifts about an hour over a round, or three when dusk is turning to night.
-    const rate = (royale && dusky ? 3 : 1) / math.max(timeLimit, 60);
+    // In the city the look is picked before the match and holds to its end.
+    const rate = plan.city ? 0 : (royale && dusky ? 3 : 1) / math.max(timeLimit, 60);
     this.weather = plan.weather;
     this.stormDone = false;
     // Some rounds' weather turns partway through.
-    this.changeIn = !royale && this.rng.range(0, 1) < 0.3 ? timeLimit * this.rng.range(0.35, 0.7) : -1;
+    this.changeIn = !plan.city && !royale && this.rng.range(0, 1) < 0.3 ? timeLimit * this.rng.range(0.35, 0.7) : -1;
     const now = Workspace.GetServerTimeNow();
     this.state.SetAttribute('clock', clock);
     this.state.SetAttribute('clockAt', now);

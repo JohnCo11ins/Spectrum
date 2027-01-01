@@ -1,6 +1,6 @@
 import { Players, RunService } from '@rbxts/services';
 import { ANIMAL_IDS, type AnimalId } from 'shared/animals';
-import { CALLS, CALL_ORDER, HERO_LINES, TALKERS, bannerCall, leadCall, nearCall, streakCall, talks, type CallId, type HeroMoment } from 'shared/lines';
+import { CALLS, CALL_ORDER, HERO_LINES, TALKERS, badEggCall, bannerCall, leadCall, nearCall, streakCall, talks, type CallId, type HeroMoment } from 'shared/lines';
 import { MODES, type ModeDef, type ModeId } from 'shared/modes';
 import { matchState, remote } from 'shared/net';
 import { playerById } from 'shared/roster';
@@ -102,6 +102,7 @@ function matchNews(): void {
   let scores = scoresOf(state);
   let left = 999;
   let twisterAt = -99;
+  let lastLeft: string | undefined;
   on('phase', () => {
     const now = state.GetAttribute('phase');
     if (now === phase) return;
@@ -131,6 +132,11 @@ function matchNews(): void {
     const def = mode();
     const near = def ? nearCall(was, now, def.scoreLimit, mySide()) : undefined;
     // A captured egg is called by its banner, so who leads now waits its turn after it.
+    if (def?.objective === 'bomb') {
+      // One round from it, for either side.
+      if (now.some((n) => n === def.scoreLimit - 1) && !now.some((n) => n >= def.scoreLimit)) call('badPoint', 2.5);
+      return;
+    }
     call(near ?? leadCall(was, now, mySide()), 0.2);
   });
   on('timeLeft', () => {
@@ -139,10 +145,29 @@ function matchNews(): void {
     const was = left;
     left = t;
     if (was - t > 5) return;
+    if (mode()?.objective === 'bomb') {
+      if (phase === 'live' && state.GetAttribute('badStage') === 'planted' && was > 10 && t <= 10) call('badTen');
+      return;
+    }
     if (phase === 'countdown' && was > 4 && t <= 4) call('ready');
     if (phase !== 'live' || state.GetAttribute('overtime') === true) return;
     if (was > 60 && t <= 60) call('lastMinute');
     else if (was > 30 && t <= 30) call('halfMinute');
+  });
+  on('badStage', () => {
+    const stage = state.GetAttribute('badStage');
+    const site = state.GetAttribute('badSite');
+    const how = state.GetAttribute('badHow');
+    if (!typeIs(stage, 'string') || mySide() < 0) return;
+    call(badEggCall(stage, state.GetAttribute('badAttack') === mySide(), typeIs(site, 'string') ? site : undefined, typeIs(how, 'string') ? how : undefined), stage === 'ready' ? 1 : 0.3);
+  });
+  // The last of a team standing hears so; nobody else does.
+  on('teamAlive', () => {
+    if (mode()?.objective !== 'bomb' || (state.GetAttribute('badStage') !== 'live' && state.GetAttribute('badStage') !== 'planted')) return;
+    const left = ((state.GetAttribute('teamAlive') as string | undefined) ?? '').split(',')[mySide()];
+    const hum = player.Character?.FindFirstChildOfClass('Humanoid');
+    if (left === '1' && lastLeft !== '1' && hum && hum.Health > 0) call('badLast', 0.5);
+    lastLeft = left;
   });
   on('zoneClosing', () => {
     if (state.GetAttribute('zoneClosing') !== true || phase !== 'live' || os.clock() - twisterAt < 60) return;

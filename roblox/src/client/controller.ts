@@ -9,8 +9,10 @@ import {
 import { CARRIER_SPEED, CARRYING_ATTR } from 'shared/flag';
 import { ABILITIES, ABILITY_UNTIL, CARRY_SHARE, DOOR_WALK, MUD_WALK, RUSH_SPEED, dashEnd, dashVelocity } from 'shared/abilities';
 import { inRushMud } from 'shared/patches';
+import { ROLL_WAIT, STREET_RUSH, canRoll, rollSpeed } from 'shared/roll';
 import { GAS_SLOW } from 'shared/horde';
-import { actionDown, inputGate, onAction, takenElsewhere } from './binds';
+import { actionDown, inputGate, inputKind, onAction, takenElsewhere } from './binds';
+import { onFootNow } from './foot';
 import { playerSettings } from './settings';
 import { impulses } from './camshake';
 import { play } from './sound';
@@ -40,6 +42,9 @@ export interface MoveStatus {
   speed: number;
   /** Camera in the animal's head (V / R3). */
   firstPerson: boolean;
+  /** Bad Egg: in the middle of a roll, and how ready the next one is (0 to 1). */
+  rolling: boolean;
+  rollReady: number;
 }
 
 export const moveStatus: MoveStatus = {
@@ -53,6 +58,8 @@ export const moveStatus: MoveStatus = {
   free: false,
   speed: 0,
   firstPerson: false,
+  rolling: false,
+  rollReady: 1,
 };
 
 const player = Players.LocalPlayer;
@@ -69,6 +76,8 @@ const SKID_FRICTION = 0.4;
 const EYE_Y = { first: 0.6, third: 1.4 };
 /** Pushing at a ledge on foot this long, without firing, starts a climb: cover isn't hopped over by accident. */
 const LEAN_SECONDS = 0.25;
+/** In the city the phone's JET button jumps on a tap and rolls when held this long. */
+const HOLD_TO_ROLL = 0.2;
 
 function animalOf(character: Model): AnimalId {
   const a = character.GetAttribute('Animal');
@@ -133,6 +142,13 @@ class Controller {
   /** Flap Dash: the speed held until it ends. Mud Rush: its heading, turned by looking. */
   private dash?: { v: Vector3; until: number };
   private rush?: { way: Vector3; speed: number; until: number };
+  /** Bad Egg's roll: which way, since when, and whether the egg slows it. */
+  private roll?: { way: Vector3; began: number; carrying: boolean };
+  private rolledAt?: number;
+  /** When the phone's JET button went down, until it is known for a tap or a hold. */
+  private tapAt?: number;
+  /** On foot everyone plays in first person; this is the view they had before. */
+  private viewBefore?: boolean;
   private mudAt = 0;
   private inMud = false;
 
@@ -142,8 +158,12 @@ class Controller {
     player.CharacterAdded.Connect((c) => this.attach(c));
     if (player.Character) this.attach(player.Character);
     RunService.Stepped.Connect((_, dt) => this.step(dt));
-    onAction('view', () => this.setFirstPerson(!this.firstPerson));
+    onAction('view', () => !onFootNow() && this.setFirstPerson(!this.firstPerson));
     onAction('jet', () => {
+      if (onFootNow() && inputKind() === 'touch') {
+        this.tapAt = os.clock();
+        return;
+      }
       if (playerSettings().jetToggle) this.jetLatched = !this.jetLatched;
       this.jumpPressed();
     });
@@ -153,6 +173,7 @@ class Controller {
     });
     // Slide as a toggle (UX audit C6): a press starts it and the next stops it.
     onAction('slide', () => {
+      if (onFootNow() && (this.humanoid?.MoveDirection.Magnitude ?? 0) > 0.3 && this.startRoll()) return;
       this.slideAt = os.clock();
       this.jetBurst();
       if (!playerSettings().slideToggle) return;
@@ -167,6 +188,7 @@ class Controller {
       this.climb = undefined;
       this.dash = undefined;
       this.rush = undefined;
+      this.roll = undefined;
       this.steerUntil = os.clock() + BLAST_STEER_SECONDS;
       // Never more than a big blast's worth in one moment, however many land together (2.16).
       this.root.AssemblyLinearVelocity = this.root.AssemblyLinearVelocity.add(v.Magnitude > KNOCK_MAX ? v.Unit.mul(KNOCK_MAX) : v);
@@ -194,6 +216,9 @@ class Controller {
     this.climb = undefined;
     this.dash = undefined;
     this.rush = undefined;
+    this.roll = undefined;
+    this.rolledAt = undefined;
+    this.tapAt = undefined;
     this.crouching = false;
     this.slideLatched = false;
     this.runT = 0;
@@ -302,6 +327,33 @@ class Controller {
     return flat.Magnitude > 0.01 ? flat.Unit : new Vector3(0, 0, -1);
   }
 
+  /** Bad Egg: a quick roll along the ground, the way you are moving. Returns whether it began. */
+  private startRoll(): boolean {
+    const root = this.root;
+    const hum = this.humanoid;
+    const now = os.clock();
+    if (!root || !hum || hum.Health <= 0 || root.Anchored || this.climb || this.dash || this.rush || this.roll || inputGate.blocked) return false;
+    if (!this.grounded() || !canRoll(now, this.rolledAt)) return false;
+    this.rolledAt = now;
+    this.roll = { way: this.heading(), began: now, carrying: player.GetAttribute(CARRYING_ATTR) === true };
+    this.slideLatched = false;
+    remote('Roll').FireServer();
+    play('slideLanding', { at: root });
+    return true;
+  }
+
+  /** On a phone in the city: JET jumps when tapped and rolls when held. */
+  private stepTap(): void {
+    if (this.tapAt === undefined) return;
+    if (!actionDown('jet')) {
+      this.tapAt = undefined;
+      this.jumpPressed();
+    } else if (os.clock() - this.tapAt >= HOLD_TO_ROLL) {
+      this.tapAt = undefined;
+      if (!this.startRoll()) this.jumpPressed();
+    }
+  }
+
   /** Eggbert's Flap Dash (5.2): off at once the way you are moving; in the air, up or down with the view when heading that way. */
   private startDash(): void {
     const root = this.root;
@@ -329,7 +381,7 @@ class Controller {
     const v = this.root?.AssemblyLinearVelocity ?? Vector3.zero;
     // Already sliding faster than that: it doesn't slow you down.
     const speed = math.max(RUSH_SPEED * share, math.min(new Vector3(v.X, 0, v.Z).Magnitude, RUSH_SPEED * 1.4));
-    this.rush = { way: this.heading(), speed, until: os.clock() + ABILITIES.Pig.seconds * share };
+    this.rush = { way: this.heading(), speed, until: os.clock() + ABILITIES.Pig.seconds * share * (onFootNow() ? STREET_RUSH : 1) };
   }
 
   /** Turn a rush towards where the camera looks, not too sharply. */
@@ -359,7 +411,7 @@ class Controller {
     this.jumpAt = now;
     const hum = this.humanoid;
     const root = this.root;
-    if (!hum || !root || hum.Health <= 0 || this.climb) return;
+    if (!hum || !root || hum.Health <= 0 || this.climb || this.roll || root.Anchored) return;
     const v = root.AssemblyLinearVelocity;
     if (this.free) {
       // Out of a slide: the speed comes along, and a little more (3.5).
@@ -373,6 +425,12 @@ class Controller {
       return;
     }
     if (this.jumped) return;
+    // With no jetpack the jump is all this key does, whichever key it is on.
+    if (onFootNow() && this.grounded()) {
+      this.leap(hum, root);
+      hum.ChangeState(Enum.HumanoidStateType.Jumping);
+      return;
+    }
     // Coyote time: a jump pressed just after walking off an edge still jumps.
     if (hum.GetState() === Enum.HumanoidStateType.Freefall && now - this.groundAt < COYOTE_SECONDS) this.leap(hum, root);
   }
@@ -483,6 +541,15 @@ class Controller {
       moveStatus.crouching = false;
       return;
     }
+    const foot = onFootNow();
+    if (foot && !this.firstPerson) {
+      this.viewBefore ??= false;
+      this.setFirstPerson(true);
+    } else if (!foot && this.viewBefore !== undefined) {
+      this.setFirstPerson(this.viewBefore);
+      this.viewBefore = undefined;
+    }
+    moveStatus.rollReady = this.rolledAt === undefined ? 1 : math.clamp((os.clock() - this.rolledAt) / ROLL_WAIT, 0, 1);
     // Held where you start until GO (server/game/round.ts): look and aim about, but stay put.
     if (root.Anchored) {
       const cam = Workspace.CurrentCamera;
@@ -497,6 +564,7 @@ class Controller {
       moveStatus.thrusting = false;
       moveStatus.sliding = false;
       moveStatus.crouching = false;
+      moveStatus.rolling = false;
       moveStatus.energy = this.energy;
       moveStatus.speed = 0;
       return;
@@ -511,6 +579,7 @@ class Controller {
     }
     moveStatus.climbing = false;
     this.leapT = math.max(0, this.leapT - dt);
+    if (foot) this.stepTap();
     const grounded = this.grounded();
     // A toggled slide ends by itself once it has run out of speed on the ground.
     if (this.slideLatched && grounded && this.slid && os.clock() - this.slideSince > 0.8) {
@@ -520,12 +589,14 @@ class Controller {
     const slideHeld = playerSettings().slideToggle ? this.slideLatched : actionDown('slide');
     const v1 = root.AssemblyLinearVelocity;
     const under = slideHeld && grounded ? this.groundHit(hum.HipHeight + root.Size.Y / 2 + 1.5) : undefined;
+    if (this.roll && (rollSpeed(os.clock() - this.roll.began) === undefined || !foot)) this.roll = undefined;
     this.crouching =
-      slideHeld && grounded && this.rush === undefined && under !== undefined && !this.thrusting && this.freeLock <= 0 && this.leapT <= 0 &&
-      crouches(new Vector3(v1.X, 0, v1.Z).Magnitude, this.def.walkSpeed, under.Normal.Y, this.crouching);
+      slideHeld && grounded && this.roll === undefined && this.rush === undefined && under !== undefined && !this.thrusting && this.freeLock <= 0 && this.leapT <= 0 &&
+      (foot || crouches(new Vector3(v1.X, 0, v1.Z).Magnitude, this.def.walkSpeed, under.Normal.Y, this.crouching));
     if (this.rush && (os.clock() >= this.rush.until || this.thrusting)) this.rush = undefined;
     this.turnRush(dt);
-    const wantSlide = (slideHeld && !this.crouching) || this.rush !== undefined;
+    // (On foot there is no slide: a roll, or Hamhock's rush, and holding the key is a crouch.)
+    const wantSlide = (slideHeld && !this.crouching && !foot) || this.rush !== undefined || this.roll !== undefined;
     if (wantSlide) this.slid = true;
     if (grounded) {
       this.groundAt = os.clock();
@@ -543,7 +614,7 @@ class Controller {
     }
     this.airTime = grounded ? 0 : this.airTime + dt;
     if (this.jetLatched && (landed || this.heat.overheated)) this.jetLatched = false;
-    const wantJet = playerSettings().jetToggle ? this.jetLatched : actionDown('jet');
+    const wantJet = foot ? false : playerSettings().jetToggle ? this.jetLatched : actionDown('jet');
     const jet = updateJet(this.energy, wantJet, grounded, this.thrusting, this.def, dt, this.heat);
     this.energy = jet.energy;
     // On the ground a jump starts the flight; thrust only lifts once airborne or after the jump.
@@ -617,7 +688,8 @@ class Controller {
         let sv = v;
         const into = sv.Dot(n);
         if (into < 0) sv = sv.sub(n.mul(into));
-        if (this.rush) sv = this.rush.way.sub(n.mul(this.rush.way.Dot(n))).Unit.mul(this.rush.speed);
+        if (this.roll) sv = this.roll.way.sub(n.mul(this.roll.way.Dot(n))).Unit.mul(rollSpeed(os.clock() - this.roll.began, this.roll.carrying) ?? 0);
+        else if (this.rush) sv = this.rush.way.sub(n.mul(this.rush.way.Dot(n))).Unit.mul(this.rush.speed);
         else if (wantSlide) sv = this.slideStart(sv, mdir, root);
         this.wasRideSlide = wantSlide;
         this.airFall = 0;
@@ -662,6 +734,9 @@ class Controller {
           const d = this.dash.v;
           root.AssemblyLinearVelocity = over ? new Vector3(dashEnd(d.X), dashEnd(d.Y), dashEnd(d.Z)) : d;
           if (over) this.dash = undefined;
+        } else if (this.roll) {
+          const s = rollSpeed(os.clock() - this.roll.began, this.roll.carrying) ?? 0;
+          root.AssemblyLinearVelocity = new Vector3(this.roll.way.X * s, root.AssemblyLinearVelocity.Y, this.roll.way.Z * s);
         } else if (this.rush) root.AssemblyLinearVelocity = new Vector3(this.rush.way.X * this.rush.speed, root.AssemblyLinearVelocity.Y, this.rush.way.Z * this.rush.speed);
       }
     } else if (!cam || cam.CameraType === Enum.CameraType.Custom) {
@@ -673,12 +748,14 @@ class Controller {
     if (this.firstPerson && this.character) for (const d of this.bodyParts) d.LocalTransparencyModifier = 1;
 
     // Mud is heavy going on foot; carrying a golden egg, a little quicker (launch phase 5, item 5).
-    const carrying = Players.LocalPlayer.GetAttribute(CARRYING_ATTR) === true ? CARRIER_SPEED : 1;
+    // (The stink egg in the city gives no such help.)
+    const wearing = player.GetAttribute(CARRYING_ATTR) === true;
+    const carrying = wearing && !foot ? CARRIER_SPEED : 1;
     // Three seconds of running with nobody to shoot at builds to a sprint (3.18); firing ends it, and
     // so do stopping, crouching and the golden egg. A short hop doesn't.
     const ahead = new Vector3(look.X, 0, look.Z);
     const onward = mdir.Magnitude > 0.7 && ahead.Magnitude > 0.01 && mdir.Unit.Dot(ahead.Unit) > 0.4;
-    const running = onward && !this.free && !this.crouching && carrying === 1 && flat > this.def.walkSpeed * 0.8 && os.clock() - impulses.firedAt > 0.5;
+    const running = onward && !this.free && !this.crouching && !wearing && flat > this.def.walkSpeed * 0.8 && os.clock() - impulses.firedAt > 0.5;
     if (running) this.runT += dt;
     else if (grounded || !onward) this.runT = 0;
     if (os.clock() >= this.mudAt) {
@@ -693,7 +770,7 @@ class Controller {
     if (!this.free)
       hum.WalkSpeed = this.def.walkSpeed * carrying * runScale(this.runT) * (this.crouching ? CROUCH_SPEED : 1) * (hum.FloorMaterial === Enum.Material.Mud || this.inMud ? MUD_WALK : 1) * door * gas;
     // Crouching brings the camera down with the body.
-    this.low += ((this.crouching ? 1 : 0) - this.low) * math.min(1, dt * 12);
+    this.low += ((this.crouching || this.roll ? 1 : 0) - this.low) * math.min(1, dt * 12);
     const offset = hum.CameraOffset;
     hum.CameraOffset = new Vector3(offset.X, (this.firstPerson ? EYE_Y.first : EYE_Y.third) - this.low * CROUCH_DROP[this.animal], offset.Z);
 
@@ -704,6 +781,7 @@ class Controller {
     moveStatus.thrusting = this.thrusting;
     moveStatus.sliding = this.free && wantSlide;
     moveStatus.crouching = this.crouching;
+    moveStatus.rolling = this.roll !== undefined;
     moveStatus.free = this.free;
     moveStatus.speed = v.Magnitude;
   }

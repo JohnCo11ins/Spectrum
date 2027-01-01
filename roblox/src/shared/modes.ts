@@ -1,3 +1,5 @@
+import { READY_SECONDS } from './badegg';
+
 /**
  * The modes. Each is a data row; the match framework (match.ts) and the objective modules
  * (zone.ts, hill.ts, flag.ts) read these values, so a new mode or playlist is mostly a new row.
@@ -10,13 +12,15 @@ export type ModeId =
   | 'team_4v4'
   | 'team_8v8'
   | 'capture_the_flag'
-  | 'zombie_survival';
+  | 'zombie_survival'
+  | 'bad_egg';
 
 /**
  * What wins: being last alive, holding the hill, knockouts, golden egg captures, or (zombie
- * survival) holding out together until the rescue chopper takes everyone off the hill.
+ * survival) holding out together until the rescue chopper takes everyone off the hill, or (Bad Egg)
+ * rounds won by setting the stink egg off at a site, or stopping it.
  */
-export type Objective = 'survival' | 'hill' | 'knockouts' | 'flag' | 'extract';
+export type Objective = 'survival' | 'hill' | 'knockouts' | 'flag' | 'extract' | 'bomb';
 
 export interface ModeDef {
   id: ModeId;
@@ -47,8 +51,8 @@ export interface ModeDef {
 }
 
 /**
- * The modes the lobby rotates through. Last Chopper Out (zombie survival) is not in it yet: in
- * phase 1 it is a test, started in Studio with the Workspace attribute DevMode = zombie_survival.
+ * Every mode there is. What the lobby offers is playlists.ts; Bad Egg is here but hidden until
+ * citygate.ts opens it.
  */
 export const MODE_IDS: readonly ModeId[] = [
   'battle_royale',
@@ -60,6 +64,7 @@ export const MODE_IDS: readonly ModeId[] = [
   'capture_the_flag',
   // Listed since Dec 21, so the lobby's Last Chopper Out pick can start it (it was Studio-only).
   'zombie_survival',
+  'bad_egg',
 ];
 
 export const MODES: Record<ModeId, ModeDef> = {
@@ -172,4 +177,29 @@ export const MODES: Record<ModeId, ModeDef> = {
     timeLimit: 1200,
     respawnSeconds: 8,
   },
+  /**
+   * The city mode. Its rounds are in badegg.ts, who can see it in citygate.ts, and its servers of
+   * ten in cityrooms.ts.
+   */
+  bad_egg: {
+    id: 'bad_egg',
+    name: 'Bad Egg',
+    tagline: 'Set the stink egg at A or B, or stop them. Sides swap every round. First to 3.',
+    teams: 2,
+    teamSize: 5,
+    minPlayers: 2,
+    maxPlayers: 10,
+    objective: 'bomb',
+    scoreLimit: 3,
+    // The rounds end it (13 minutes at the very longest); the clock is only a backstop.
+    timeLimit: 1200,
+    respawnSeconds: -1,
+    // The first round's get-ready.
+    countdown: READY_SECONDS,
+  },
 };
+
+/** On foot: no jetpack and no slide, a roll instead, and first person only (the city). */
+export function onFoot(mode: ModeDef | undefined): boolean {
+  return mode?.objective === 'bomb';
+}

@@ -12,6 +12,7 @@ import { PHRASES, PING_WORDS, type PingKind } from './social';
 export type CallId =
   | 'ready' | 'go' | 'ahead' | 'behind' | 'level' | 'lastMinute' | 'halfMinute' | 'nearOurs' | 'nearTheirs' | 'suddenDeath'
   | 'first' | 'streak2' | 'streak3' | 'streak4' | 'streak5' | 'streakEnd' | 'ourEgg' | 'theirEgg' | 'weScore' | 'theyScore'
+  | 'badAttack' | 'badDefend' | 'badSetA' | 'badSetB' | 'badTen' | 'badSafe' | 'badBoom' | 'badLast' | 'badPoint'
   | 'hill' | 'finalCircle' | 'twister' | 'supply' | 'fewLeft' | 'win' | 'lose' | 'draw';
 
 export interface Call {
@@ -41,6 +42,16 @@ export const CALLS: Record<CallId, Call> = {
   theirEgg: { lines: ['You have their egg!', 'Their egg is on the move. Bring it home!'], rank: 7 },
   weScore: { lines: ['Your team scores!', 'Egg delivered!'], rank: 8 },
   theyScore: { lines: ['They score!', 'They got one home.'], rank: 8 },
+  // Bad Egg.
+  badAttack: { lines: ['Attack! Plant the Bad Egg.'], rank: 8 },
+  badDefend: { lines: ['Defend both sites.'], rank: 8 },
+  badSetA: { lines: ['The egg is down at A!'], rank: 9 },
+  badSetB: { lines: ['The egg is down at B!'], rank: 9 },
+  badTen: { lines: ['Ten seconds!'], rank: 8 },
+  badSafe: { lines: ['Egg defused.'], rank: 9 },
+  badBoom: { lines: ['That is one stinky plaza.'], rank: 9 },
+  badLast: { lines: ['Last one standing.'], rank: 7 },
+  badPoint: { lines: ['Match point.'], rank: 7 },
   hill: { lines: ['The haystack is moving!', 'New haystack. Go and find it!'], rank: 6 },
   finalCircle: { lines: ['Final circle!'], rank: 8 },
   twister: { lines: ['The twister is closing in!'], rank: 6 },
@@ -56,6 +67,7 @@ export const CALL_ORDER: readonly CallId[] = [
   'go', 'win', 'lose', 'lastMinute', 'ahead', 'behind', 'streak2', 'first', 'ourEgg', 'theirEgg', 'weScore', 'theyScore', 'suddenDeath',
   'hill', 'finalCircle', 'twister', 'ready', 'level', 'halfMinute', 'streak3', 'nearOurs', 'nearTheirs', 'supply', 'fewLeft', 'draw',
   'streak4', 'streak5', 'streakEnd',
+  'badAttack', 'badDefend', 'badSetA', 'badSetB', 'badTen', 'badSafe', 'badBoom', 'badLast', 'badPoint',
 ];
 
 /** What a banner from the server is called out as, if anything. `team` is whose egg, or who scored. */
@@ -66,6 +78,14 @@ export function bannerCall(style: string, text: string, team: number, mine: numb
   if (text.find('SUDDEN DEATH')[0] !== undefined) return 'suddenDeath';
   if (text.find('SUPPLY')[0] !== undefined) return 'supply';
   if (text.find('SCORES')[0] !== undefined && mine >= 0 && team >= 0) return team === mine ? 'weScore' : 'theyScore';
+  return undefined;
+}
+
+/** What a new stage of a round of Bad Egg is called out as. */
+export function badEggCall(stage: string, attacking: boolean, site: string | undefined, how: string | undefined): CallId | undefined {
+  if (stage === 'ready') return attacking ? 'badAttack' : 'badDefend';
+  if (stage === 'planted') return site === 'B' ? 'badSetB' : 'badSetA';
+  if (stage === 'over') return how === 'defused' ? 'badSafe' : how === 'boom' ? 'badBoom' : undefined;
   return undefined;
 }
 

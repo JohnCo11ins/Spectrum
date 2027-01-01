@@ -4,6 +4,7 @@ import { COMBAT_AT, RECOVER_DELAY } from 'shared/recovery';
 import { Move } from 'shared/rig';
 import { HINT_MATCHES, isNewPlayer } from 'shared/onboarding';
 import { inputKind, keyLabel } from '../binds';
+import { onFootNow } from '../foot';
 import { moveStatus } from '../controller';
 import { markTip, onboard } from '../onboarding';
 import { healSlot, hostile, weaponStatus } from '../weapons';
@@ -11,7 +12,7 @@ import { aimZoom } from '../aimarc';
 import { isVanished } from '../vanish';
 import type { HudContext } from './context';
 import { C, LAYER, body, button, calmUi, corner, glass, isPhone, make, popIn, screen, stroke, title } from './style';
-import { MATCH_STEPS, StepWatch, YARD_STEPS, stepText, stepWhere, touchSteps, type Doings, type StepId, type TouchWhere } from 'shared/coach';
+import { MATCH_STEPS, STREET_STEPS, StepWatch, YARD_STEPS, stepText, stepWhere, touchSteps, type Doings, type StepId, type TouchWhere } from 'shared/coach';
 import { everyone } from 'shared/roster';
 import { touchShown, type BindAction, type TouchButton } from 'shared/settings';
 import { playerSettings } from '../settings';
@@ -56,6 +57,8 @@ const GOAL_SECONDS = 4;
 
 /** The three keys most worth knowing after a spawn, as caps (UI audit E14). */
 function hintKeys(i: Input): [string, string][] {
+  // In the streets there is no jetpack and no slide.
+  if (onFootNow()) return [[keyLabel('jet'), 'Jump'], [keyLabel('slide'), 'Roll'], [keyLabel('ability'), 'Ability'], [keyLabel('reload'), 'Reload'], [keyLabel('ping'), 'Ping'], [keyLabel('chat'), 'Tell your team']];
   if (i === 'pad') return [[keyLabel('jet'), 'Hold to fly'], [keyLabel('slide'), 'Slide'], [keyLabel('ability'), 'Ability'], [keyLabel('reload'), 'Reload'], [keyLabel('ping'), 'Ping']];
   // Slide early (UX audit C1); ping and quick chat for talking to the team (M26).
   return [[keyLabel('jet'), 'Hold in the air to fly'], [keyLabel('slide'), 'Slide'], [keyLabel('ability'), 'Ability'], [keyLabel('reload'), 'Reload'], [keyLabel('ping'), 'Ping'], [keyLabel('chat'), 'Quick chat']];
@@ -348,7 +351,7 @@ export class Coach {
     if (!this.yard && !inYard() && this.step < 0 && live && now - this.liveAt > 1.5 && onboard.known && (this.replaying || (isNewPlayer(onboard.matches) && !onboard.tips.has('coach')))) {
       this.replaying = false;
       this.goalUntil = now + GOAL_SECONDS;
-      this.begin(MATCH_STEPS, now + GOAL_SECONDS);
+      this.begin(onFootNow() ? STREET_STEPS : MATCH_STEPS, now + GOAL_SECONDS);
     }
 
     const at = this.coaching() && live && now >= this.goalUntil ? this.steps[this.step] : undefined;
@@ -374,7 +377,7 @@ export class Coach {
     // top of it covered the middle of the view for no gain (playtest #135).
 
     // Downhill for the first time: how sliding works (item 94).
-    if (live && (kind !== 'touch' || touchWhere('slide') === 'screen') && ctx.hum && ctx.root && !moveStatus.sliding && !moveStatus.free && ctx.hum.MoveDirection.Magnitude > 0.5 && now - this.slopeChecked > 0.3) {
+    if (live && !onFootNow() && (kind !== 'touch' || touchWhere('slide') === 'screen') && ctx.hum && ctx.root && !moveStatus.sliding && !moveStatus.free && ctx.hum.MoveDirection.Magnitude > 0.5 && now - this.slopeChecked > 0.3) {
       this.slopeChecked = now;
       const params = new RaycastParams();
       params.FilterDescendantsInstances = ctx.character ? [ctx.character] : [];
@@ -427,7 +430,7 @@ export class Coach {
       const id = this.steps[this.step];
       const gun = weaponStatus.current;
       const full = !weaponStatus.reloading.get(gun) && (weaponStatus.ammo.get(gun) ?? 0) >= WEAPONS[gun].magazine;
-      this.text.Text = stepText(id, kind, this.yard, full, stepWhere(id, touchWhere) === 'drawer', healSlot() !== undefined);
+      this.text.Text = id === 'jump' && kind === 'touch' && onFootNow() ? 'Tap JUMP to jump' : stepText(id, kind, this.yard, full, stepWhere(id, touchWhere) === 'drawer', healSlot() !== undefined);
       const bind = id === 'reload' && full ? 'fire' : STEP_KEYS[id];
       // The space bar jumps too, and is the key everyone knows.
       const key = kind === 'touch' || bind === undefined ? undefined : id === 'jump' && kind === 'keys' ? 'Space' : keyLabel(bind);

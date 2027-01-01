@@ -1,3 +1,4 @@
+import { CITY_SHOWN } from './citygate';
 import { MODES, type ModeDef, type ModeId } from './modes';
 
 /**
@@ -5,7 +6,7 @@ import { MODES, type ModeDef, type ModeId } from './modes';
  * playlist with the most votes among the players in the server; ties and no votes play
  * everything in turn.
  */
-export type PlaylistId = 'everything' | 'teams' | 'solo' | 'storm' | 'war' | 'heist' | 'quick' | 'zombie';
+export type PlaylistId = 'everything' | 'teams' | 'solo' | 'storm' | 'war' | 'heist' | 'quick' | 'zombie' | 'city';
 
 export interface Playlist {
   id: PlaylistId;
@@ -32,6 +33,8 @@ export const PLAYLISTS: Playlist[] = [
   { id: 'war', name: 'Barnyard War', blurb: 'Team battle royale: 32 against 32.', modes: ['royale_teams'] },
   // Zombie survival, co-op against the Rotters (it was only reachable from Studio until Dec 21).
   { id: 'zombie', name: 'Last Chopper Out', blurb: 'Co-op: hold the hill against the Rotters until the chopper lands.', modes: ['zombie_survival'] },
+  // The city (shared/citygate.ts says who can see it).
+  { id: 'city', name: 'Bad Egg', blurb: 'Team rounds in the city, 5 against 5: set the stink egg, or stop it. No jetpacks.', modes: ['bad_egg'], hidden: !CITY_SHOWN },
   { id: 'heist', name: 'Egg Heists', blurb: 'Objective modes: steal the egg, hold the haystack.', modes: ['capture_the_flag', 'king_of_the_hill'] },
   // Launch phase 5, item 56: for players with only a few minutes.
   { id: 'quick', name: 'Quick Matches', blurb: '5 minutes, half the score: 20 knockouts to win.', modes: ['team_4v4', 'free_for_all', 'king_of_the_hill'], short: true, hidden: true },
@@ -82,6 +85,11 @@ export function winningPlaylist(votes: PlaylistId[]): PlaylistId {
   return tie ? 'everything' : best;
 }
 
+/** Could any of a playlist's modes hold this many people? If not, a vote for it can't win there. */
+export function holds(id: PlaylistId, people: number): boolean {
+  return PLAYLISTS.find((p) => p.id === id)?.modes.some((m) => MODES[m].maxPlayers >= people) === true;
+}
+
 /** Vote counts as "id:n,id:n" for the lobby to show. */
 export function tally(votes: PlaylistId[]): string {
   const parts: string[] = [];
@@ -105,6 +113,8 @@ export function playlistFacts(p: Playlist): { size: string; time: string } {
     const m = MODES[p.modes[0]];
     return { size: `CO-OP, ${m.minPlayers}-${m.maxPlayers}`, time: `ABOUT 8 MIN` };
   }
+  // Rounds, so the clock says nothing: about a minute and a half each, three to five of them and the swaps.
+  if (p.modes.every((id) => MODES[id].objective === 'bomb')) return { size: '5 V 5', time: 'ABOUT 8 MIN' };
   for (const id of p.modes) {
     const m = MODES[id];
     const n = m.teams > 0 ? m.teamSize : m.maxPlayers;

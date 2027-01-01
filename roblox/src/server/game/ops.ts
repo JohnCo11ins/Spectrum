@@ -2,6 +2,7 @@ import {
   AnalyticsService, BadgeService, DataStoreService, Players, PolicyService, RunService, ScriptContext, TextChatService,
 } from '@rbxts/services';
 import { BADGES, MODERATORS, REPORT_REASONS, type BadgeKey } from 'shared/live';
+import { CITY_TESTER } from 'shared/citygate';
 import { matchState, remote } from 'shared/net';
 import { onCapture, onKnockout, type ProfileApi } from './events';
 import { allow } from './limits';
@@ -54,6 +55,10 @@ export function startOps(api: ProfileApi): void {
     const [ok, rank] = pcall(() => p.GetRankInGroupAsync(game.CreatorId));
     return ok && typeIs(rank, 'number') && rank >= 254;
   };
+  // Whoever runs the game can try the city with friends before it opens (shared/citygate.ts).
+  const tester = (p: Player) => task.spawn(() => isMod(p) && p.SetAttribute(CITY_TESTER, true));
+  Players.PlayerAdded.Connect(tester);
+  for (const p of Players.GetPlayers()) tester(p);
   const find = (name: string) => {
     const n = name.lower();
     return Players.GetPlayers().find((o) => o.Name.lower() === n || o.DisplayName.lower() === n)

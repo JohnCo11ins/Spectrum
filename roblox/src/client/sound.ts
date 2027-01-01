@@ -206,6 +206,10 @@ export const CUES = C({
   stepGrass: { ids: [119730810852311, 111372507214150, 121813596376904, 123042932911772, 85983585446155], vol: 0.3, pitch: [0.9, 1.1], range: 50, voices: 6, gap: 0.05 },
   stepWood: { ids: [111942687360576, 102803323018443, 131145139892175, 125474652345570, 77578258093341], vol: 0.22, pitch: [0.9, 1.1], range: 55, voices: 6, gap: 0.05 },
   stepStone: { ids: [101633979153080, 70979861237659, 76443996414014, 94915381798840, 76099149162657], vol: 0.22, pitch: [0.9, 1.1], range: 55, voices: 6, gap: 0.05 },
+  // New Yolk City's floors: a dull road, bright marble and tiles, ringing iron.
+  stepRoad: { ids: [101633979153080, 70979861237659, 76443996414014, 94915381798840, 76099149162657], vol: 0.2, pitch: [0.8, 0.92], range: 55, voices: 6, gap: 0.05 },
+  stepMarble: { ids: [101633979153080, 70979861237659, 76443996414014, 94915381798840, 76099149162657], vol: 0.24, pitch: [1.12, 1.24], range: 55, voices: 6, gap: 0.05 },
+  stepIron: { ids: [101633979153080, 70979861237659, 76443996414014, 94915381798840, 76099149162657], vol: 0.26, pitch: [1.3, 1.45], range: 55, voices: 6, gap: 0.05 },
   stepSnow: { ids: [105804367537524, 119406879343985, 87242497807446, 103221818884783], vol: 0.26, pitch: [0.95, 1.1], range: 45, voices: 6, gap: 0.05 },
   stepWater: { ids: [9125703162, 9125702803, 9125702439, 9125703168], vol: 0.25, pitch: [1.2, 1.4], range: 50, voices: 6, gap: 0.05 },
   land: { ids: [9113480915, 9113470020], vol: 0.55, pitch: [0.95, 1.1], range: 90, gap: 0.15 },
@@ -325,6 +329,13 @@ export const CUES = C({
   ambNight: { ids: [9112764546], vol: 0.45, bus: 'amb' },
   ambWind: { ids: [9116258071], vol: 0.35, bus: 'amb', loop: [1, 20] },
   ambWinter: { ids: [9113286782], vol: 0.45, bus: 'amb' },
+  // New Yolk City (Bad Egg): traffic a few streets away, all of it under the footsteps.
+  ambCity: { ids: [9112891352], vol: 0.3, bus: 'amb', loop: [1, 44] },
+  farSiren: { ids: [9112871933], vol: 0.12, bus: 'amb', slice: [2, 40, 9], tail: 3, voices: 1, gap: 20 },
+  drip: { ids: [9126190654, 9126190860, 9126190492, 9126190343], vol: 0.3, bus: 'amb', range: 70, slice: [0, 4, 3], tail: 0.8, voices: 2, gap: 2 },
+  hydrant: { ids: [9126200774], vol: 0.45, range: 110, slice: [0, 0.5, 6], tail: 1, voices: 2 },
+  breakMetal: { ids: [9116634633], vol: 0.6, pitch: [0.9, 1.1], range: 130, voices: 3 },
+  stink: { ids: [9119512290, 9119512683, 9119512857], vol: 0.7, pitch: [0.6, 0.7], range: 400, voices: 1 },
   ambRain: { ids: [9112853422], vol: 0.6, bus: 'amb' },
   ambCreek: { ids: [9119646409], vol: 0.5, bus: 'amb', range: 110 },
   // ------------------------------------------------------------------ Last Chopper Out's hill (plan phase 4)
@@ -390,6 +401,9 @@ export type CueName = keyof typeof CUES;
  * volume sets the mix (measured in Studio from each take's loudest moment).
  */
 const GAIN: Record<number, number> = {
+  // New Yolk City (Jan 1 2027).
+  9112871933: 6, 9112891352: 6, 9116634633: 0.46, 9119512290: 1.34, 9119512683: 1.38, 9119512857: 1.33, 9126190343: 1.11, 9126190492: 1.66, 9126190654: 0.9,
+  9126190860: 0.95, 9126200774: 2.94,
   1841324058: 0.41, 1841324084: 0.48, 1841714843: 0.39, 9040342373: 0.48, 9045132691: 1, 9112764546: 6, 9112766176: 2.67,
   9112777716: 6, 9112780743: 6.88, 9112824481: 6, 9112824496: 6, 9112853422: 2.9, 9112881890: 4.23, 9112882161: 4.78,
   9112909615: 1.43, 9112910013: 1.27, 9112913483: 1.53, 9112913564: 1.33, 9113050770: 0.75, 9113050965: 0.56, 9113051158: 0.56,
@@ -840,7 +854,7 @@ export const captionHook: { fn?: (text: string, at?: Vector3) => void } = {};
 /** What the sound ring marks (AAA audit 10.15): other people's feet, shots and jetpacks. */
 export type HeardKind = 'steps' | 'shot' | 'jet';
 const HEARD: Partial<Record<string, HeardKind>> = {
-  stepSoft: 'steps', stepHoof: 'steps', stepSnow: 'steps', stepWater: 'steps', stepGrass: 'steps', stepWood: 'steps', stepStone: 'steps', jetIgnite: 'jet', jetRoar: 'jet',
+  stepSoft: 'steps', stepHoof: 'steps', stepSnow: 'steps', stepWater: 'steps', stepGrass: 'steps', stepWood: 'steps', stepStone: 'steps', stepRoad: 'steps', stepMarble: 'steps', stepIron: 'steps', jetIgnite: 'jet', jetRoar: 'jet',
   fireEgg: 'shot', fireCorn: 'shot', fireThresher: 'shot', burstThresher: 'shot', fireRail: 'shot', fireTurnip: 'shot', fireLob: 'shot', fireThump: 'shot',
   fireChili: 'shot', firePip: 'shot', fireZap: 'shot', firePatch: 'shot', fireHay: 'shot', fireStar: 'shot',
 };

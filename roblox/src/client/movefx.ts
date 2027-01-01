@@ -1,3 +1,4 @@
+import { matchState } from 'shared/net';
 import { Debris, RunService, Workspace } from '@rbxts/services';
 import type { AnimalId } from 'shared/animals';
 import { Move } from 'shared/rig';
@@ -46,6 +47,12 @@ function stepCue(m: Enum.Material, animal: AnimalId): CueName {
   if (m === Enum.Material.Snow || m === Enum.Material.Glacier) return 'stepSnow';
   if (animal === 'Chicken') return 'stepSoft';
   if (BOARDS.has(m)) return 'stepWood';
+  if (matchState().GetAttribute('cityMood') !== undefined) {
+    if (m === Enum.Material.Asphalt) return 'stepRoad';
+    if (m === Enum.Material.SmoothPlastic) return 'stepMarble';
+    if (m === Enum.Material.Metal) return 'stepIron';
+    if (m === Enum.Material.Fabric) return 'stepSoft';
+  }
   if (ROCK.has(m)) return 'stepStone';
   return talks(animal) ? 'stepGrass' : 'stepHoof';
 }

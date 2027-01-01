@@ -20,7 +20,7 @@ export const HINT_MATCHES = 3;
 export const NEW_AUTO_JOIN = 15;
 
 /** One-time explanations, each shown once per player and remembered in their profile. */
-export const TIP_IDS = ['coach', 'overheat', 'recover', 'slide', 'cursor', 'skydive', 'firstko', 'firstwin', 'firstmatch'] as const;
+export const TIP_IDS = ['coach', 'overheat', 'recover', 'slide', 'cursor', 'skydive', 'firstko', 'firstwin', 'firstmatch', 'badCarry', 'badPlant', 'badDefuse', 'badRoll'] as const;
 export type TipId = (typeof TIP_IDS)[number];
 
 export function isTipId(x: unknown): x is TipId {

@@ -2,12 +2,16 @@ import { CollectionService, PathfindingService, RunService, Workspace } from '@r
 import { arcDirection, leadPoint } from 'shared/aim';
 import { ANIMALS, type AnimalDef } from 'shared/animals';
 import { CARRIER_SPEED, CARRYING_ATTR, type Egg } from 'shared/flag';
+import type { BadEgg } from 'shared/badegg';
 import { HILL_RADIUS } from 'shared/hill';
+import { cityOpen, nearestOpen } from 'shared/city';
+import { eggOrder, newRole, siteNear, type Mate } from 'shared/eggplay';
 import { heightAt, type FarmPlan } from 'shared/mapgen';
+import { ROLL_SECONDS, STREET_RUSH, WEARS_EGG, rollReach } from 'shared/roll';
 import type { Phase } from 'shared/match';
 import type { ModeDef } from 'shared/modes';
 import { extraAccel, GRAVITY, newJetHeat, spoolJet, updateJet } from 'shared/movement';
-import { fighterFromPart, type AIPlayer, type Fighter } from 'shared/roster';
+import { fighterFromPart, isAI, type AIPlayer, type Fighter } from 'shared/roster';
 import { WEAPONS, type WeaponId } from 'shared/weapons';
 import { hasShot } from 'shared/charge';
 import { healOf, heals } from 'shared/kits';
@@ -17,6 +21,8 @@ import type { Combat } from '../game/combat';
 import { ABILITIES, DOORS, RUSH_SPEED, CARRY_SHARE, DOOR_WALK, VANISH_UNTIL, dashEnd, dashVelocity, vanished } from 'shared/abilities';
 import { inRushMud } from 'shared/patches';
 import { animalOf } from '../game/characters';
+import { askedOf } from '../game/asks';
+import { startRoll } from '../game/roll';
 import type { ZoneCircle, ZoneStage } from 'shared/zone';
 
 /**
@@ -56,6 +62,8 @@ interface SkillDef {
 }
 
 /** How well bots hold each weapon on target, times the skill's aim error (combat audit 11.01). */
+/** Studs a plant can be heard from. */
+const HEAR_PLANT = 110;
 const AIM_BY_WEAPON: Partial<Record<string, number>> = { PeaRailgun: 2.2, SunflowerPip: 1.3, Haybaler: 0.8, CornPopper: 1, Thresher: 1 };
 
 export const SKILLS: Record<Skill, SkillDef> = {
@@ -108,6 +116,7 @@ export interface AIWorld {
   canHurt: (a: Fighter, v: Fighter) => boolean;
   others: () => Fighter[];
   eggs: () => Egg[];
+  badEgg: () => BadEgg | undefined;
   hillTop: () => Vector3 | undefined;
   zone: () => ZoneCircle | undefined;
   zoneNext: () => ZoneStage | undefined;
@@ -262,6 +271,10 @@ export class Brain {
   private stuckFor = 0;
   /** Carrying the enemy's golden egg home (it jets when it can, item 63). */
   private carrying = false;
+  /** Bad Egg: its job this round, standing still to plant or defuse, and where to look from its post. */
+  private readonly eggRole = newRole();
+  private still = false;
+  private watch?: Vector3;
   /** Carrying the egg: past the barn doors, walking in to the base. */
   private inDoor = false;
   /** Low on health: where it is taking cover, and until when (item 69). */
@@ -381,7 +394,8 @@ export class Brain {
         this.urgent = false;
       }
     }
-    this.mood(now, live);
+    // (No dancing in the street while a round is on.)
+    if (!this.round()) this.mood(now, live);
     if (now < this.showUntil) {
       // Busy celebrating: stand and enjoy it (the emote plays on every screen).
       this.hum.Move(Vector3.zero, false);
@@ -389,7 +403,53 @@ export class Brain {
     }
     this.move(dt, now, live);
     this.stepBurst(now);
-    if (live) this.shoot(dt, now);
+    if (live && !this.still) this.shoot(dt, now);
+  }
+
+  /** A round of Bad Egg being played. */
+  private round(): BadEgg | undefined {
+    const r = this.world.badEgg();
+    return r && (r.stage === 'live' || r.stage === 'planted') ? r : undefined;
+  }
+
+  /** Bad Egg: where to be and what to do there (shared/eggplay.ts). */
+  private playEgg(rules: BadEgg, now: number): void {
+    this.still = false;
+    this.watch = undefined;
+    const team = this.world.teamOf(this.ai);
+    const mates: Mate[] = [];
+    for (const f of this.world.others()) {
+      if (this.world.teamOf(f) !== team || !aliveOf(f)) continue;
+      const r = rootOf(f);
+      if (r) mates.push({ id: f.UserId, person: !isAI(f), x: r.Position.X, z: r.Position.Z });
+    }
+    const hit = this.ai.GetAttribute('LastAttackedAt');
+    const attacking = rules.attacking(team);
+    // A plant can be heard from anywhere on the site.
+    if (!attacking && rules.work?.kind === 'plant' && mates.some((m) => math.sqrt((m.x - rules.egg.x) ** 2 + (m.z - rules.egg.z) ** 2) < HEAR_PLANT))
+      rules.sighted = { at: now, x: rules.egg.x, z: rules.egg.z };
+    // A person's word goes: "Going B!", or a ping near a site, and the whole side means that one.
+    const asked = askedOf(team);
+    if (asked && attacking && asked.ago < 14) {
+      const [site, far] = siteNear(asked.x, asked.z);
+      if (far < 60) rules.call = site;
+    }
+    const sight = rules.sighted;
+    const order = eggOrder({
+      id: this.ai.UserId, attacking, asked, round: rules.round, stage: rules.stage, timeLeft: rules.timeLeft,
+      egg: rules.egg, call: rules.call, mates, now, defusing: rules.work?.kind === 'defuse', luck: math.random(),
+      seen: sight && !attacking ? { x: sight.x, z: sight.z, ago: now - sight.at } : undefined,
+      foes: attacking ? 0 : rules.foesNear(this.root.Position.X, this.root.Position.Z, now),
+      calm: now - this.seenAt > 1.2 && !(typeIs(hit, 'number') && now - hit < 1.5),
+    }, this.eggRole);
+    if (!order) return this.setGoal(undefined);
+    this.still = order.still === true;
+    if (order.watch) this.watch = new Vector3(order.watch.x, this.root.Position.Y, order.watch.z);
+    // Nearly out and being shot at: behind something first, unless the egg can't wait.
+    const hp = this.hum.Health / math.max(this.hum.MaxHealth, 1);
+    if (!this.still && !order.urgent && this.takeCover(now, hp)) return;
+    const [x, z] = nearestOpen(order.x, order.z, 1.5);
+    this.setGoal(order.urgent && order.arrive < 4 ? this.spot(order.x, order.z) : this.spot(x, z), order.arrive, order.urgent);
   }
 
   // ---- personality -----------------------------------------------------------------------
@@ -494,6 +554,9 @@ export class Brain {
       this.healing = false;
       this.seenAt = now;
       this.lastSeen = best.at;
+      // Calls out the egg to its own side.
+      const rules = this.round();
+      if (rules && !rules.attacking(this.world.teamOf(this.ai))) rules.spot(best.f.UserId, now, best.at.X, best.at.Z);
     } else if (this.target && (now - this.seenAt > 2.5 || !aliveOf(this.target))) this.target = undefined;
 
     this.lookForHurt(now);
@@ -535,7 +598,10 @@ export class Brain {
     }
 
     this.pickWeapon();
-    this.tryAbility(now, typeIs(attackedAt, 'number') && os.clock() - attackedAt < 1);
+    const shotAt = typeIs(attackedAt, 'number') && os.clock() - attackedAt < 1;
+    if (!this.still) this.tryAbility(now, shotAt);
+    // On foot: a roll aside when shot at, now and then.
+    if (!this.still && shotAt && this.target && this.world.badEgg() && math.random() < sk.dodge * 2) this.rollAside(now);
     // A quick jet hop now and then mid-fight, harder to hit.
     if (this.target && !this.healing && math.random() < sk.dodge && this.energy > this.def.jetEnergy * 0.5) this.jetHold = 0.35;
   }
@@ -729,6 +795,8 @@ export class Brain {
 
   /** Inside the twister's circle (and the one it is closing to), with `margin` of its radius spare. */
   private safe(x: number, z: number, margin: number): boolean {
+    // In the city, somewhere with a street under it.
+    if (this.world.plan()?.city) return cityOpen(x, z, 2);
     const zone = this.world.zone();
     if (!zone) return true;
     const inNow = new Vector2(x - zone.x, z - zone.z).Magnitude < zone.radius * margin;
@@ -752,6 +820,10 @@ export class Brain {
     const hp = this.hum.Health / math.max(this.hum.MaxHealth, 1);
     const myTeam = this.world.teamOf(this.ai);
     this.carrying = false;
+    const rules = this.world.badEgg();
+    if (rules) return this.playEgg(rules, now);
+    this.still = false;
+    this.watch = undefined;
 
     // The twister comes first: get inside the circle it is closing to.
     const zone = this.world.zone();
@@ -956,6 +1028,16 @@ export class Brain {
 
   /** Move to open ground within about 20 studs: the first spot round about with terrain under it. */
   private stepOut(me: Vector3): void {
+    if (this.world.plan()?.city) {
+      const a = math.random() * math.pi * 2;
+      const [x, z] = nearestOpen(me.X + math.cos(a) * 9, me.Z + math.sin(a) * 9, 3);
+      this.model.PivotTo(new CFrame(x, this.ground(x, z) + 4, z).mul(this.root.CFrame.Rotation));
+      this.root.AssemblyLinearVelocity = Vector3.zero;
+      this.stuck = 0;
+      this.stuckFor = 0;
+      this.pathFor = undefined;
+      return;
+    }
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * math.pi * 2;
       const d = 14 + (i % 3) * 6;
@@ -1021,7 +1103,8 @@ export class Brain {
       const hit = Workspace.Raycast(eye, spot.add(new Vector3(0, 0.5, 0)).sub(eye), this.params);
       if (hit && fighterFromPart(hit.Instance) === undefined && hit.Position.sub(spot).Magnitude > 4) pick = spot;
     }
-    this.cover = pick ?? this.spot(me.X + back.X * 30, me.Z + back.Z * 30);
+    const [bx, bz] = this.world.plan()?.city ? nearestOpen(me.X + back.X * 20, me.Z + back.Z * 20) : [me.X + back.X * 30, me.Z + back.Z * 30];
+    this.cover = pick ?? this.spot(bx, bz);
     this.hideUntil = now + 6 + math.random() * 3;
     this.setGoal(this.cover, 3);
     return true;
@@ -1107,7 +1190,7 @@ export class Brain {
     } else if (id === 'mudRush') {
       if (!to || !seen || d < 9 || d > 42 || !this.grounded() || math.abs(this.lastSeen!.Y - me.Y) > 6) return;
       if (!abilities.use(this.ai, to.Unit)) return;
-      this.burst = { v: to.Unit.mul(RUSH_SPEED * carry), until: now + ABILITIES.Pig.seconds * carry, ground: true };
+      this.burst = { v: to.Unit.mul(RUSH_SPEED * carry), until: now + ABILITIES.Pig.seconds * carry * (this.world.badEgg() ? STREET_RUSH : 1), ground: true };
     } else if (id === 'barnDoor') {
       if (to && seen && hitLately && d > 14 && hp < 0.85) abilities.use(this.ai);
     } else if (id === 'vanish') {
@@ -1117,6 +1200,18 @@ export class Brain {
       const pressed = hitLately || (this.mend !== undefined && this.mend.f !== this.ai && (rootOf(this.mend.f)?.Position.sub(me).Magnitude ?? 99) < 12);
       if (to && seen && d < 90 && pressed && me.Y - this.ground(me.X, me.Z) < 10) abilities.use(this.ai);
     } else if (to && seen && (this.world.combat.arsenal(this.ai)?.mag.get(this.weapon) ?? 9) <= 1) abilities.use(this.ai, undefined, this.weapon);
+  }
+
+  /** A roll to one side of whoever it is fighting, where there is room. */
+  private rollAside(now: number): void {
+    if (this.burst || !this.lastSeen || !this.grounded()) return;
+    const me = this.root.Position;
+    const to = flat(this.lastSeen.sub(me));
+    if (to.Magnitude < 1) return;
+    const way = to.Unit.Cross(UP).mul(this.strafeSign);
+    const far = rollReach(this.ai.GetAttribute(CARRYING_ATTR) === true);
+    if (!cityOpen(me.X + way.X * far, me.Z + way.Z * far, 1.5) || Workspace.Raycast(me, way.mul(far + 2), this.params)) return;
+    if (startRoll(this.model)) this.burst = { v: way.mul(far / ROLL_SECONDS), until: now + ROLL_SECONDS, ground: true };
   }
 
   /** One frame of a dash or a rush. */
@@ -1207,8 +1302,10 @@ export class Brain {
       if (d.Magnitude > 3) return d.Unit;
     }
     // Paths for longer trips; recomputed when the goal moves or the path goes stale.
-    if (toGoal.Magnitude > 30) {
-      const stale = !this.pathFor || this.pathFor.sub(goal).Magnitude > 25 || now - this.pathAt > 8;
+    // (In the city there is a corner between most places, so short trips get one too.)
+    const city = this.world.plan()?.city !== undefined;
+    if (toGoal.Magnitude > (city ? 9 : 30)) {
+      const stale = !this.pathFor || this.pathFor.sub(goal).Magnitude > (city ? 6 : 25) || now - this.pathAt > 8;
       if (stale) this.requestPath(goal, now);
     } else if (this.path.size() > 0) {
       this.path = [];
@@ -1233,8 +1330,8 @@ export class Brain {
     const me = this.root.Position;
     const v = this.root.AssemblyLinearVelocity;
     const sk = this.skill();
-    let dir = live ? this.heading(now) : undefined;
-    const fighting = this.target !== undefined && now - this.seenAt < 0.6 && this.lastSeen !== undefined;
+    let dir = live && !this.still ? this.heading(now) : undefined;
+    const fighting = !this.still && this.target !== undefined && now - this.seenAt < 0.6 && this.lastSeen !== undefined;
 
     if (fighting && this.lastSeen && !this.healing) {
       const to = flat(this.lastSeen.sub(me));
@@ -1268,7 +1365,7 @@ export class Brain {
     }
     // Personal space: ease away from animals too close, moving or standing (playtest #80). Not
     // while carrying the egg or pushing onto the haystack, where being in the spot matters most.
-    if (live && !this.carrying && this.world.mode().objective !== 'hill') {
+    if (live && !this.carrying && !this.still && this.world.mode().objective !== 'hill') {
       const push = this.spacing(me, now);
       if (push.Magnitude > 0.05) dir = (dir ?? Vector3.zero).add(push.mul(1.2));
     }
@@ -1322,6 +1419,7 @@ export class Brain {
     }
 
     // Jetpack: held hops, up to a goal well above us, and a cushion when dropping from the plane.
+    const foot = this.world.badEgg() !== undefined;
     const grounded = this.grounded();
     this.jetHold = math.max(0, this.jetHold - dt);
     let wantJet = this.jetHold > 0;
@@ -1337,6 +1435,8 @@ export class Brain {
       const below = Workspace.Raycast(me, new Vector3(0, -(math.abs(v.Y) * 0.45 + 10), 0), this.params);
       if (below) wantJet = true;
     }
+    // (No jetpacks in the city.)
+    if (foot) wantJet = false;
     const jet = updateJet(this.energy, wantJet, grounded, this.thrusting, this.def, dt, this.heat);
     this.energy = jet.energy;
     this.thrusting = jet.thrusting && (!grounded || this.free || this.hum.GetState() === Enum.HumanoidStateType.Jumping);
@@ -1350,7 +1450,7 @@ export class Brain {
     else if (grounded && this.free) this.setFree(false);
 
     // Face the aim while fighting, else where it's going.
-    const lookDir = fighting ? flat(this.aim) : dir ? flat(dir) : flat(this.root.CFrame.LookVector);
+    const lookDir = fighting ? flat(this.aim) : dir ? flat(dir) : this.watch && !this.still ? flat(this.watch.sub(me)) : flat(this.root.CFrame.LookVector);
     const yaw = lookDir.Magnitude > 0.05 ? math.atan2(-lookDir.X, -lookDir.Z) : undefined;
     const input = dir ?? Vector3.zero;
     if (this.free) {
@@ -1368,7 +1468,7 @@ export class Brain {
     }
     // Like a player, an animal slows down to aim while it fights (harder on Hard).
     const aiming = fighting && !this.healing && !this.urgent ? this.skill().aimSlow : 1;
-    const carrier = this.ai.GetAttribute(CARRYING_ATTR) === true ? CARRIER_SPEED : 1;
+    const carrier = this.ai.GetAttribute(CARRYING_ATTR) === true && !foot ? CARRIER_SPEED : 1;
     this.hum.WalkSpeed = this.def.walkSpeed * aiming * carrier * (this.hum.FloorMaterial === Enum.Material.Mud || this.muddy(now) ? 0.6 : 1) * (this.world.combat.doors.holding(this.ai) ? DOOR_WALK : 1);
     const move = this.thrusting ? 1 : this.burst?.ground ? 2 : grounded ? 0 : 3;
     if (this.model.GetAttribute('Move') !== move) this.model.SetAttribute('Move', move);

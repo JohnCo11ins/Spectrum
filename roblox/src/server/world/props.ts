@@ -2,6 +2,7 @@ import { planCourse } from 'shared/course';
 import { mapOf } from 'shared/farmmap';
 import { CollectionService, HttpService, Workspace } from '@rbxts/services';
 import { breathe } from './breathe';
+import { buildCity } from './city';
 import { contactShadow } from './ground';
 import { BALE, HOME_BARN, TREE, heightAt, homeBarnFloor, homeBarnPoint, type FarmPlan, type Prop } from 'shared/mapgen';
 import { TEAM_COLORS } from 'shared/net';
@@ -151,6 +152,10 @@ export function buildProps(plan: FarmPlan): Folder {
   folder.SetAttribute('Map', HttpService.JSONEncode(mapOf(plan)));
   // In the world from the start, so the farm streams to players piece by piece as it is built.
   folder.Parent = Workspace;
+  if (plan.city) {
+    buildCity(plan.city, folder, plan.seed, plan.mood);
+    return folder;
+  }
   let coopTeam = 0;
   let index = 0;
   for (const p of plan.props) {

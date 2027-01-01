@@ -18,6 +18,7 @@ import { backToLobby } from './ui/menus';
 import { openReport } from './ops';
 import { inputKind, usingPad } from './binds';
 import { playerSettings } from './settings';
+import { onFootNow } from './foot';
 
 /** Spectating with a view that wants the mouse pointer out, for its lobby button (hud.ts reads it). */
 /** `film`: the kill cam's replay or close-up has the screen, and A skips it. */
@@ -60,7 +61,7 @@ type View = 'follow' | 'free' | 'top';
 const VIEWS: View[] = ['follow', 'free', 'top'];
 const VIEW_NAME: Record<View, string> = { follow: 'FOLLOW VIEW', free: 'FREE FLY', top: 'TOP-DOWN VIEW' };
 /** The views on offer: free fly needs keys or a stick, so a touch screen goes without it. */
-const viewsNow = (): View[] => (inputKind() === 'touch' ? ['follow', 'top'] : VIEWS);
+const viewsNow = (): View[] => (onFootNow() ? ['follow'] : inputKind() === 'touch' ? ['follow', 'top'] : VIEWS);
 const viewAfter = (v: View): View => {
   const list = viewsNow();
   return list[(list.indexOf(v) + 1) % list.size()];
@@ -69,7 +70,7 @@ const viewAfter = (v: View): View => {
 function viewHint(v: View): string {
   const kind = inputKind();
   // A touch screen has the button for the next view, and no key to name.
-  const nextUp = kind === 'touch' ? '' : `  ·  ${kind === 'pad' ? 'Y' : 'F'} for ${viewAfter(v) === 'free' ? 'free fly' : viewAfter(v) === 'top' ? 'top-down' : 'follow view'}`;
+  const nextUp = kind === 'touch' || onFootNow() ? '' : `  ·  ${kind === 'pad' ? 'Y' : 'F'} for ${viewAfter(v) === 'free' ? 'free fly' : viewAfter(v) === 'top' ? 'top-down' : 'follow view'}`;
   if (v === 'free') return `${kind === 'pad' ? 'Sticks to fly and look' : 'WASD to fly, E up, Q down'}${nextUp}`;
   return `${kind === 'touch' ? 'Tap or swipe for someone else' : kind === 'pad' ? 'RB and LB for next and back' : 'Click for the next, right click to go back'}${nextUp}`;
 }
@@ -337,6 +338,8 @@ export function startKillCam(): void {
     const list = everyone().filter((p) => p !== player && alive(p.Character));
     if (!typeIs(mine, 'number') || mine < 0) return list;
     const mates = list.filter((p) => p.GetAttribute('Team') === mine);
+    // One life a round: nobody watches the other side and tells.
+    if (onFootNow()) return mates;
     const pool = mates.size() > 0 ? mates : list;
     // Friends at the front, so a fresh spectate starts on one.
     return [...pool.filter((p) => isFriend(p)), ...pool.filter((p) => !isFriend(p))];
@@ -428,10 +431,18 @@ export function startKillCam(): void {
     takeCamera();
     mode = 'spectate';
     watching = undefined;
+    if (onFootNow()) {
+      view = 'follow';
+      // Out of their own eyes, or the camera sits inside the teammate's head.
+      player.CameraMinZoomDistance = 12;
+      task.defer(() => (player.CameraMinZoomDistance = 0.5));
+    }
     // The close-up's soft focus is not for watching a fight.
     setCinematic(false);
     endFilm();
     spectate(0);
+    // No replay in Bad Egg, so the card of who got you comes up over your teammate's view.
+    if (onFootNow() && recapRows.size() > 0) showRecap();
     // Only when you're out for a while: in modes that respawn you're back in a few seconds.
     const back = player.GetAttribute('RespawnAt');
     const wait = typeIs(back, 'number') ? back - Workspace.GetServerTimeNow() : -1;
@@ -532,10 +543,11 @@ export function startKillCam(): void {
       if (state.GetAttribute('phase') === 'ended') return;
       const by = player.GetAttribute('KnockedOutBy');
       const killer = typeIs(by, 'number') ? playerById(by) : undefined;
-      if (killer && killer !== player && replay(killer, mine, died)) return;
+      const foot = onFootNow();
+      if (!foot && killer && killer !== player && replay(killer, mine, died)) return;
       task.delay(FALL_SECONDS - REPLAY_TAIL, () => {
         if (session !== mine) return;
-        if (killer && killer !== player && alive(killer.Character)) killCam(killer, mine);
+        if (!foot && killer && killer !== player && alive(killer.Character)) killCam(killer, mine);
         else startSpectating();
       });
     });
@@ -589,7 +601,7 @@ export function startKillCam(): void {
     if (mode === 'spectate' && input.KeyCode === Enum.KeyCode.ButtonSelect) return backToLobby();
     if (processed || mode !== 'spectate') return;
     if (input.KeyCode === Enum.KeyCode.F || input.KeyCode === Enum.KeyCode.ButtonY) {
-      nextView();
+      if (!onFootNow()) nextView();
       return;
     }
     if (view === 'free') return;
@@ -615,7 +627,7 @@ export function startKillCam(): void {
     spectateStatus.pointer = mode === 'spectate' && view !== 'free' && leave.Visible;
     spectateStatus.film = mode === 'replay' || mode === 'kill';
     report.Visible = mode === 'spectate' && view !== 'free' && watching !== undefined && watching.GetAttribute('AI') !== true;
-    viewButton.Visible = mode === 'spectate';
+    viewButton.Visible = mode === 'spectate' && !onFootNow();
     const many = mode === 'spectate' && view !== 'free' && others().size() > 1;
     prevButton.Visible = many;
     nextButton.Visible = many;

@@ -9,6 +9,7 @@ import type { Objective } from './modes';
  * - last animal standing: whoever was still in, then the later you were knocked out the better;
  * - king of the haystack: seconds on the haystack;
  * - golden egg heist: eggs captured, then eggs grabbed and returned;
+ * - bad egg: knockouts, with an egg set or made safe worth two;
  * - knockout modes: knockouts;
  *
  * then knockouts, fewer times knocked out, and splats break ties, and the id keeps it steady.
@@ -26,7 +27,7 @@ export interface ResultRow {
   hill: number;
   /** Golden eggs captured. */
   captures: number;
-  /** Golden eggs grabbed from the other coop or sent home. */
+  /** Golden eggs grabbed from the other coop or sent home; stink eggs set or made safe. */
   plays: number;
 }
 
@@ -34,6 +35,7 @@ export interface ResultRow {
 export function goalOf(objective: Objective, r: ResultRow): number[] {
   if (objective === 'survival') return [r.alive ? 1 : 0, r.out > 0 ? -r.out : 0];
   if (objective === 'hill') return [math.floor(r.hill)];
+  if (objective === 'bomb') return [r.knockouts + r.plays * 2, r.plays];
   if (objective === 'flag') return [r.captures, r.plays];
   return [r.knockouts];
 }

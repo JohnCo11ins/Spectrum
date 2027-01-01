@@ -80,6 +80,10 @@ function goalLine(p: Player): string {
     const caps = numAttr(p, 'Captures');
     return caps > 0 ? `${caps} EGG${caps === 1 ? '' : 'S'} · ${ko}` : `${numAttr(p, 'EggPlays')} GRAB${numAttr(p, 'EggPlays') === 1 ? '' : 'S'} · ${ko}`;
   }
+  if (o === 'bomb') {
+    const eggs = numAttr(p, 'EggPlays');
+    return eggs > 0 ? `${eggs} EGG${eggs === 1 ? '' : 'S'} · ${ko}` : ko;
+  }
   return ko;
 }
 
@@ -303,10 +307,10 @@ const CALM = Color3.fromRGB(150, 186, 236);
 
 /** The picture beside each award. */
 const AWARD_ICON: Record<AwardId, GlyphId | DrawnIcon> = {
-  Knockouts: 'crown', HillTime: 'haystack', Captures: 'egg', Damage: 'crackedEgg', Healed: 'heart', Saves: 'tank', Assists: 'support',
+  Knockouts: 'crown', HillTime: 'haystack', Captures: 'egg', EggPlays: 'egg', Damage: 'crackedEgg', Healed: 'heart', Saves: 'tank', Assists: 'support',
   LongestShot: 'long', BestStreak: 'star', Accuracy: 'crosshair', HeadHits: 'eye', Splats: 'close', LongestSlide: 'boot', HighestJet: 'jetpack',
 };
-const GLYPHS: AwardId[] = ['Knockouts', 'HillTime', 'Captures', 'Damage', 'Healed', 'LongestSlide', 'HighestJet'];
+const GLYPHS: AwardId[] = ['Knockouts', 'HillTime', 'Captures', 'EggPlays', 'Damage', 'Healed', 'LongestSlide', 'HighestJet'];
 
 function accuracyOf(p: Player): number | undefined {
   const shots = numAttr(p, 'Shots');
@@ -719,7 +723,7 @@ export class EndScreen {
     this.cards.clear();
     const [w, each, tight] = this.voteRow();
     const row = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(tight ? 0 : 0.5, 1), Position: new UDim2(tight ? 0 : 0.5, tight ? 12 : 0, 1, -12), Size: UDim2.fromOffset(w, VOTE_H + 20), ZIndex: 5 }, this.root);
-    this.voteTimer = title(row, { Text: 'VOTE FOR THE NEXT MODE', Size: new UDim2(1, 0, 0, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.hay, ZIndex: 6 });
+    this.voteTimer = title(row, { Text: state.GetAttribute('cityRoom') === true ? 'PICK WHAT TO PLAY NEXT' : 'VOTE FOR THE NEXT MODE', Size: new UDim2(1, 0, 0, 16), TextScaled: false, TextSize: TYPE.small, TextColor3: C.hay, ZIndex: 6 });
     PICKABLE.forEach((list, i) => {
       const b = make('TextButton', { Name: `Vote_${list.id}`, Text: '', AutoButtonColor: false, BackgroundColor3: C.pill, BorderSizePixel: 0, Position: UDim2.fromOffset(i * (each + 8), 20), Size: UDim2.fromOffset(each, VOTE_H), ZIndex: 5 }, row);
       corner(b, 10);
@@ -768,7 +772,7 @@ export class EndScreen {
   private awards(top: Player[]): Frame {
     const rows: AwardRow[] = top.map((p) => {
       const stats: Partial<Record<AwardId, number>> = {};
-      for (const key of ['Knockouts', 'HillTime', 'Captures', 'Damage', 'Healed', 'Saves', 'Assists', 'LongestShot', 'BestStreak', 'HeadHits', 'Splats', 'LongestSlide', 'HighestJet'] as AwardId[]) stats[key] = numAttr(p, key);
+      for (const key of ['Knockouts', 'HillTime', 'Captures', 'EggPlays', 'Damage', 'Healed', 'Saves', 'Assists', 'LongestShot', 'BestStreak', 'HeadHits', 'Splats', 'LongestSlide', 'HighestJet'] as AwardId[]) stats[key] = numAttr(p, key);
       if (numAttr(p, 'Shots') >= ACCURACY_SHOTS) stats.Accuracy = accuracyOf(p) ?? 0;
       return { id: p.UserId, stats };
     });
@@ -929,7 +933,7 @@ export class EndScreen {
         const [p] = toCanvas(this.canvas, ctx.cam, at);
         f.frame.Position = UDim2.fromOffset(p.X, p.Y);
       }
-      if (this.voteTimer) this.voteTimer.Text = `VOTE FOR THE NEXT MODE  ·  ${math.max(0, math.ceil(ctx.timeLeft))}`;
+      if (this.voteTimer) this.voteTimer.Text = `${state.GetAttribute('cityRoom') === true ? 'PICK WHAT TO PLAY NEXT' : 'VOTE FOR THE NEXT MODE'}  ·  ${math.max(0, math.ceil(ctx.timeLeft))}`;
     }
     // The next match's XP is its own (it arrives as that match ends).
     if (!on && this.shown) {

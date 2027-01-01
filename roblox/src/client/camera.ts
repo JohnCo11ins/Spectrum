@@ -15,6 +15,7 @@ import { matchState } from 'shared/net';
 import { AIM_ASSIST_SCALE, gyroFlips, gyroOn, motionScale, type StickCurve } from 'shared/settings';
 import { WEAPONS } from 'shared/weapons';
 import { aimZoom } from './aimarc';
+import { onFootNow } from './foot';
 import { moveStatus } from './controller';
 import { pickerStatus } from './pickerStage';
 import { noteSettings, playerSettings } from './settings';
@@ -225,7 +226,7 @@ export function startCamera(): void {
     const lobbed = def.mode === 'projectile' && def.splashRadius > 0;
     let line: string | undefined;
     if (id === 'PeaRailgun' && !first) line = `It aims best in first person: press ${keyLabel('view')}`;
-    else if (lobbed && first) line = `Lobbed shots are easier to judge in third person: press ${keyLabel('view')}`;
+    else if (lobbed && first && !onFootNow()) line = `Lobbed shots are easier to judge in third person: press ${keyLabel('view')}`;
     if (line === undefined || hinted.has(id)) return;
     hinted.add(id);
     toast(def.displayName.upper(), line);

@@ -41,6 +41,7 @@ const MODE_GLYPH: Record<ModeId, GlyphId> = {
   team_8v8: 'flag',
   capture_the_flag: 'egg',
   zombie_survival: 'clock',
+  bad_egg: 'egg',
 };
 
 function part(model: Model, props: Partial<WritableInstanceProperties<Part>>): Part {

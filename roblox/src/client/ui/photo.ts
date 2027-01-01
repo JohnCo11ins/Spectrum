@@ -2,6 +2,7 @@ import { PHONE_ROOM } from 'shared/uifit';
 import { cornerButtons, customStatus, lockerStatus, settingsStatus } from './menus';
 import { CaptureService, ContextActionService, Players, RunService, StarterGui, UserInputService, Workspace } from '@rbxts/services';
 import { inputGate, keyLabel, onAction } from '../binds';
+import { onFootNow } from '../foot';
 import { animTime } from '../animals';
 import { BODY, C, DISPLAY, button, corner, make, screen, stroke, guiOf, LAYER } from './style';
 import { drawIcon } from './draw';
@@ -241,7 +242,8 @@ export function startPhoto(): void {
     setHelp(frozen);
   };
 
-  onAction('photo', () => (photoStatus.open ? leave() : enter()));
+  // Not mid-match in Bad Egg, where a camera round the corner is worth a round.
+  onAction('photo', () => (photoStatus.open ? leave() : onFootNow() ? undefined : enter()));
   // Studio: changing the LocalPlayer attribute DevPhoto toggles it (for scripted store-art captures).
   if (RunService.IsStudio())
     Players.LocalPlayer.GetAttributeChangedSignal('DevPhoto').Connect(() => (photoStatus.open ? leave() : enter()));

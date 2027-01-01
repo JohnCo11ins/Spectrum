@@ -1,6 +1,7 @@
 import { MemoryStoreService, Players, ReplicatedStorage, RunService, TeleportService } from '@rbxts/services';
 import { MODES, type ModeId } from 'shared/modes';
 import { remote } from 'shared/net';
+import { cityRoom, wayBack } from './cityrooms';
 import { custom } from './custom';
 
 /**
@@ -17,6 +18,8 @@ import { custom } from './custom';
 
 /** Seconds a dropped player's match is remembered. */
 const KEEP_SECONDS = 150;
+/** In the store, before a city room's id: those are entered with a code only the server holds. */
+const CITY = 'city:';
 /** Teleport data that marks the holding server. */
 const HOLD = 'cluckHold';
 
@@ -43,16 +46,17 @@ export function startRejoin(): void {
       });
     });
 
-  // A match worth coming back to: under way, in a mode that lets people back in.
+  // A match worth coming back to: under way, in a mode that lets people back in (Bad Egg does, at the next round).
   const inMatch = (p: Player) => {
     const state = ReplicatedStorage.FindFirstChild('MatchState');
     const mode = state?.GetAttribute('mode') as ModeId | undefined;
     const def = mode !== undefined ? MODES[mode] : undefined;
-    return p.GetAttribute('InLobby') !== true && state?.GetAttribute('phase') === 'live' && def !== undefined && def.respawnSeconds >= 0;
+    return p.GetAttribute('InLobby') !== true && state?.GetAttribute('phase') === 'live' && def !== undefined && (def.respawnSeconds >= 0 || def.objective === 'bomb');
   };
   Players.PlayerRemoving.Connect((p) => {
-    if (!store || closing || holding || game.JobId === '' || !inMatch(p)) return;
-    task.spawn(() => pcall(() => store.SetAsync(`u${p.UserId}`, game.JobId, KEEP_SECONDS)));
+    if (!store || closing || (holding && !cityRoom.on) || game.JobId === '' || !inMatch(p)) return;
+    const where = cityRoom.on ? `${CITY}${game.PrivateServerId}` : game.JobId;
+    task.spawn(() => pcall(() => store.SetAsync(`u${p.UserId}`, where, KEEP_SECONDS)));
   });
   Players.PlayerAdded.Connect((p) => {
     if (!store || holding) return;
@@ -62,13 +66,17 @@ export function startRejoin(): void {
       pcall(() => store.RemoveAsync(`u${p.UserId}`));
       // Once the lobby is up, so the card isn't lost under the loading sheet.
       task.wait(6);
-      if (p.Parent) offer.FireClient(p, game.PlaceId, job);
+      if (!p.Parent) return;
+      if (job.sub(1, CITY.size()) === CITY) {
+        wayBack(p, job.sub(CITY.size() + 1));
+        offer.FireClient(p, game.PlaceId, 'city');
+      } else offer.FireClient(p, game.PlaceId, job);
     });
   });
 
   // Closing for an update: a warning, then everyone moves together.
   game.BindToClose(() => {
-    if (holding && !custom.match) return;
+    if (holding && !custom.match && !cityRoom.on) return;
     closing = true;
     const everyone = Players.GetPlayers();
     if (everyone.size() === 0) return;

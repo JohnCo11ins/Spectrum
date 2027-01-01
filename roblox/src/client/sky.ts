@@ -1,3 +1,4 @@
+import { MOODS, type CityMood } from 'shared/citylife';
 import { CollectionService, Lighting, Players, RunService, Workspace } from '@rbxts/services';
 import type { Weather } from 'shared/mapgen';
 import { type Look, NIGHT_CONTRAST, type RGB, WEATHER_LOOKS, airDensity, airHaze, resolveLook, timeAt, weatherBlend } from 'shared/looks';
@@ -327,6 +328,8 @@ function showPuddle(p: BasePart): void {
 
 // ---------------------------------------------------------------- start
 
+const DUSK = Color3.fromRGB(176, 182, 206);
+
 export function startSky(): void {
   // Ours only: a Sky, Atmosphere or post effect saved in the place would fight these.
   const foreign = (c: Instance) =>
@@ -426,7 +429,9 @@ export function startSky(): void {
     const blend = from === weatherNow ? 1 : math.clamp((now - weatherAt) / TURN_SECONDS, 0, 1);
     const eased = blend * blend * (3 - 2 * blend);
     // Mist in early-morning rounds, lifting over the first two minutes or so.
-    const fog = clock0 < 8.5 ? 1 - math.clamp((now - clockAt - 20) / 130, 0, 1) : 0;
+    // (In the city the morning's mist stays as it is all match: see shared/citylife.ts.)
+    const mood = state.GetAttribute('cityMood');
+    const fog = typeIs(mood, 'string') ? MOODS[mood as CityMood].mist : clock0 < 8.5 ? 1 - math.clamp((now - clockAt - 20) / 130, 0, 1) : 0;
     const winter = state.GetAttribute('biome') === 'winter';
     const target = smoothLook(clock, from, weatherNow, eased, fog, winter);
 
@@ -536,7 +541,8 @@ export function startSky(): void {
         const p = cam.CFrame.Position;
         const up = Workspace.Raycast(p, ROOF, farmRay);
         // Under a roof with walls close on at least two sides counts as inside.
-        if (up) {
+        // (The city's lid is no roof.)
+        if (up && up.Instance.Name !== 'Lid') {
           let walls = 0;
           let round = 0;
           let wide = 0;
@@ -568,8 +574,11 @@ export function startSky(): void {
     const blue = hill ? HILL_BLUE : 1;
     Lighting.ColorShift_Top = WHITE.Lerp(MOONLIGHT, nightNow * blue);
     Lighting.Brightness = look.brightness + flashLevel * 2.5;
-    Lighting.Ambient = hill ? lessBlue(color(look.ambient), nightNow) : color(look.ambient);
-    Lighting.OutdoorAmbient = hill ? lessBlue(color(look.outdoor), nightNow) : color(look.outdoor);
+    // New Yolk City on a rainy evening: between tall walls it gets dark at your feet long before the
+    // sky does, so the streets are lifted until everyone in them stands out.
+    const dusk = state.GetAttribute('cityMood') === 'evening';
+    Lighting.Ambient = hill ? lessBlue(color(look.ambient), nightNow) : dusk ? color(look.ambient).Lerp(DUSK, 0.45) : color(look.ambient);
+    Lighting.OutdoorAmbient = hill ? lessBlue(color(look.outdoor), nightNow) : dusk ? color(look.outdoor).Lerp(DUSK, 0.45) : color(look.outdoor);
     Lighting.ExposureCompensation = exposure;
     Lighting.EnvironmentSpecularScale = 1 + look.wet * 0.5;
     Lighting.GlobalShadows = q >= 3;

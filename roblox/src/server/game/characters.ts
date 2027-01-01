@@ -670,7 +670,8 @@ export function spawnAnimal(player: Player, at: Vector3, team: number): Model | 
   dress(character, animal, team, color);
   character.PivotTo(new CFrame(at.add(new Vector3(0, 4, 0))));
   // The client simulates its own animal (smooth movement); the server validates each step.
-  root.SetNetworkOwner(player);
+  // (Held still by a farm being built, it can't have an owner yet: round.ts gives it one on release.)
+  if (!root.Anchored) root.SetNetworkOwner(player);
   return character;
 }
 

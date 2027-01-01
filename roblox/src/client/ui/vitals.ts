@@ -7,6 +7,7 @@ import { JET_COOL_SHARE } from 'shared/movement';
 import { SHIELD_ATTR } from 'shared/match';
 import { COMBAT_AT, RECOVER_DELAY } from 'shared/recovery';
 import { moveStatus } from '../controller';
+import { onFootNow } from '../foot';
 import { modeId } from '../modes/kit';
 import { play } from '../sound';
 import { weaponStatus } from '../weapons';
@@ -99,6 +100,8 @@ export class Vitals {
   private readonly hpText: TextLabel;
   private readonly jetFill: Frame;
   private readonly jetIcon: Frame;
+  private readonly rollIcon: Frame;
+  private wasFoot = false;
   private readonly jetGlow: UIGradient;
   /** Overheated: a red bar, a mark at the half where it unlocks, and a word on the bar. */
   private readonly jetMark: Frame;
@@ -239,6 +242,10 @@ export class Vitals {
     this.jetGroup = make('CanvasGroup', { BackgroundTransparency: 1, Position: UDim2.fromOffset(x - 8, 88), Size: UDim2.fromOffset(220, 42) }, this.root);
     this.jetIcon = glyphIcon('jetpack', 34, this.jetGroup, C.dark);
     this.jetIcon.Position = UDim2.fromOffset(4, 4);
+    this.rollIcon = drawIcon(this.jetGroup, 'slide', 28, C.light);
+    this.rollIcon.AnchorPoint = Vector2.zero;
+    this.rollIcon.Position = UDim2.fromOffset(2, 7);
+    this.rollIcon.Visible = false;
     const back = make('Frame', { Position: UDim2.fromOffset(34, 12), Size: UDim2.fromOffset(176, 18), BackgroundColor3: C.dark, BackgroundTransparency: 0.15, BorderSizePixel: 0 }, this.jetGroup);
     corner(back, 9);
     stroke(back, C.cream, 2, 0.2);
@@ -417,10 +424,17 @@ export class Vitals {
     }
     this.hpScale.Scale += (1 - this.hpScale.Scale) * math.min(1, ctx.dt * 8);
 
-    const fuel = math.clamp(moveStatus.energy / math.max(1, moveStatus.maxEnergy), 0, 1);
+    // On foot in the city the bar is the wait for the next roll.
+    const foot = onFootNow();
+    const fuel = foot ? moveStatus.rollReady : math.clamp(moveStatus.energy / math.max(1, moveStatus.maxEnergy), 0, 1);
     this.jetFill.Size = UDim2.fromScale(fuel, 1);
     this.jetFill.BackgroundTransparency = moveStatus.thrusting ? 0 : 0.1;
-    const hot = moveStatus.overheated;
+    const hot = moveStatus.overheated && !foot;
+    if (foot !== this.wasFoot) {
+      this.wasFoot = foot;
+      this.jetIcon.Visible = !foot;
+      this.rollIcon.Visible = foot;
+    }
     if (hot !== this.wasHot) {
       this.jetGlow.Color = hot ? HOT_COLORS : JET_COLORS;
       this.jetMark.Visible = hot;
@@ -440,7 +454,7 @@ export class Vitals {
     if (hot) this.jetFill.BackgroundTransparency = 0.15 + ((math.sin(os.clock() * 9) + 1) / 2) * 0.35;
     // Running low (UX audit M2): below a quarter while flying the bar flashes red (the beeps are
     // in music.ts), before it overheats rather than after.
-    const lowFuel = !hot && fuel < 0.25 && (moveStatus.thrusting || ctx.hum?.FloorMaterial === Enum.Material.Air);
+    const lowFuel = !foot && !hot && fuel < 0.25 && (moveStatus.thrusting || ctx.hum?.FloorMaterial === Enum.Material.Air);
     if (lowFuel) {
       this.jetFill.BackgroundTransparency = ((math.sin(os.clock() * 14) + 1) / 2) * 0.6;
       this.jetGlow.Color = HOT_COLORS;

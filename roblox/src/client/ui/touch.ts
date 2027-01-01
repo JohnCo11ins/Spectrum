@@ -10,6 +10,7 @@ import { changeSettings, onSettings, playerSettings, touchEditor } from '../sett
 import { healSlot, hostile, setTrigger, weaponStatus } from '../weapons';
 import { fighters } from 'shared/roster';
 import { moveStatus } from '../controller';
+import { onFootNow } from '../foot';
 import { abilityState } from '../abilities';
 import { C, body, button, corner, isPhone, make, popIn, screen, setSelected, stroke, title, LAYER } from './style';
 import { confirm } from './kit';
@@ -292,10 +293,22 @@ export function startTouch(): void {
   const wait = title(abilityBtn, { Name: 'Wait', AnchorPoint: new Vector2(0.5, 0.5), Position: UDim2.fromScale(0.5, 0.44), Size: UDim2.fromScale(0.8, 0.5), ZIndex: abilityBtn.ZIndex + 3, Visible: false });
   const [, abilityFill] = under(abilityBtn, C.hay);
   let abilityIcon: string | undefined;
+  let wasFoot = false;
   RunService.RenderStepped.Connect(() => {
-    const k = math.clamp(moveStatus.energy / math.max(moveStatus.maxEnergy, 0.001), 0, 1);
+    // In the city the JET button is JUMP (hold to roll), its bar the wait for the next roll.
+    const foot = onFootNow();
+    if (foot !== wasFoot) {
+      wasFoot = foot;
+      const b = buttons.get('jet')!;
+      (b.FindFirstChildOfClass('TextLabel') as TextLabel).Text = foot ? 'JUMP / ROLL' : 'JET';
+      b.FindFirstChild('Icon')?.Destroy();
+      drawIcon(b, foot ? 'slide' : 'jet', math.floor(TOUCH_HOMES.jet.size * 0.46), C.light, C.secondary).Position = UDim2.fromScale(0.5, 0.42);
+      const crouch = buttons.get('slide')!.FindFirstChildOfClass('TextLabel');
+      if (crouch) crouch.Text = foot ? 'CROUCH' : 'SLIDE';
+    }
+    const k = foot ? moveStatus.rollReady : math.clamp(moveStatus.energy / math.max(moveStatus.maxEnergy, 0.001), 0, 1);
     fuelFill.Size = UDim2.fromScale(k, 1);
-    fuelFill.BackgroundColor3 = moveStatus.overheated ? C.bad : k < 0.35 ? C.warn : C.hay;
+    fuelFill.BackgroundColor3 = foot ? (k < 1 ? C.warn : C.hay) : moveStatus.overheated ? C.bad : k < 0.35 ? C.warn : C.hay;
     const ab = abilityState();
     if (ab.def.id !== abilityIcon) {
       abilityIcon = ab.def.id;

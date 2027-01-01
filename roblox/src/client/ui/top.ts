@@ -16,6 +16,7 @@ import { beaconBand } from 'shared/horde';
 import { TOP_Y as PAD_Y } from 'shared/mountain';
 import { distanceText, markFade } from 'shared/hud';
 import { livePings } from '../pings';
+import { SITES, attacking, eggFacts, eggSpot, eggStage, rootAt, wearer } from '../modes/eggwatch';
 import { RollNumber } from './roll';
 
 /**
@@ -189,8 +190,10 @@ export class ScoreBar {
   private showGoal(ctx: HudContext, mine: number): void {
     const mode = ctx.mode!;
     const on = ctx.phase === 'live' && ctx.alive && (mode.teams === 0 || ctx.myTeam >= 0);
-    this.goal.Visible = on;
-    if (!on) {
+    // (Nothing to do between rounds of Bad Egg.)
+    const stage = mode.objective === 'bomb' ? eggStage() : 'live';
+    this.goal.Visible = on && (stage === 'live' || stage === 'planted');
+    if (!this.goal.Visible) {
       this.goalText = '';
       return;
     }
@@ -200,6 +203,7 @@ export class ScoreBar {
     const out = p ? new Vector2(p.X - num('zoneX'), p.Z - num('zoneZ')).Magnitude > num('zoneR', 1e6) : false;
     const night = mode.objective === 'extract' ? nightNow() : undefined;
     const [text, urgent] = goalNow({
+      bad: mode.objective === 'bomb' ? eggFacts() : undefined,
       objective: mode.objective, teams: mode.teams, overtime: state.GetAttribute('overtime') === true, myTeam: ctx.myTeam, mine, limit: mode.scoreLimit,
       holder: num('hillHolder', -1), moveIn: num('hillMoveIn', 99),
       ownEgg: (state.GetAttribute(`egg${ctx.myTeam}`) as string | undefined) ?? 'home', carrying: carrier === player, needOwnEgg: REQUIRE_OWN_EGG,
@@ -250,7 +254,7 @@ export class ScoreBar {
     this.time.Text = clockText(ctx.timeLeft);
     this.time.TextColor3 = ctx.phase === 'live' && ctx.timeLeft < 30 ? C.bad : C.light;
     // The last minute, seen as well as heard (UX audit M21): the clock flashes gold and swells for 3 s.
-    const lastMinute = ctx.phase === 'live' && ctx.timeLeft <= 60 && ctx.timeLeft > 57 && state.GetAttribute('overtime') !== true;
+    const lastMinute = mode.objective !== 'bomb' && ctx.phase === 'live' && ctx.timeLeft <= 60 && ctx.timeLeft > 57 && state.GetAttribute('overtime') !== true;
     if (lastMinute) this.time.TextColor3 = C.hay.Lerp(C.light, (math.sin(os.clock() * 14) + 1) / 2);
     // The last 10 seconds: the clock thumps once a second, in time with the tick (UI audit D6).
     if (ctx.phase === 'live' && ctx.timeLeft <= 10 && ctx.timeLeft > 0) {
@@ -264,7 +268,7 @@ export class ScoreBar {
     sideA.Text = '';
     sideB.Text = '';
     const teamWar = mode.objective === 'survival' && mode.teams > 0;
-    const showRace = mode.objective === 'knockouts' || mode.objective === 'hill' || teamWar;
+    const showRace = mode.objective === 'bomb' || mode.objective === 'knockouts' || mode.objective === 'hill' || teamWar;
     for (const g of [a.Parent as Frame, la.holder, lb.holder]) g.Visible = showRace;
     this.eggs.Visible = mode.objective === 'flag';
     this.left.Visible = mode.objective === 'survival' && mode.teams === 0;
@@ -288,6 +292,13 @@ export class ScoreBar {
       this.beaconFill.BackgroundColor3 = hit && !calmUi() ? colour.Lerp(C.light, (math.sin(os.clock() * 5) + 1) * 0.2) : colour;
       obj = beacon <= 0 ? 'Radio beacon: gone dark' : `Radio beacon: ${math.ceil(beacon * 100)}%${hit ? ', under attack!' : ''}`;
       urgent = hit || band >= 2;
+    } else if (mode.objective === 'bomb') {
+      this.showRace(ctx, scores[first] ?? 0, scores[second] ?? 0, math.max(1, mode.scoreLimit), ours, theirs);
+      const stage = eggStage();
+      urgent = stage === 'planted';
+      obj = urgent ? `EGG SET AT ${tostring(state.GetAttribute('badSite'))}!`
+        : ctx.myTeam < 0 ? `Round ${num('badRound', 1)}  ·  First to ${mode.scoreLimit}`
+        : `Round ${num('badRound', 1)}  ·  You ${attacking() ? 'attack' : 'defend'}  ·  First to ${mode.scoreLimit}`;
     } else if (mode.objective === 'knockouts' && mode.teams > 0) {
       const limit = math.max(1, mode.scoreLimit);
       this.showRace(ctx, scores[first] ?? 0, scores[second] ?? 0, limit, ours, theirs);
@@ -438,6 +449,8 @@ export interface Target {
   key: string;
   at: Vector3;
   glyph: 'haystack' | 'egg' | 'twister' | 'here' | 'crate';
+  /** A letter in place of the picture: Bad Egg's sites. */
+  letter?: string;
   color: Color3;
   /** Markers only (the compass shows teammates too). */
   marker: boolean;
@@ -460,6 +473,21 @@ export function targets(ctx: HudContext): Target[] {
     // Where it goes next, for its last 10 seconds here (launch phase 5, item 48).
     if (num('hillMoveIn', 99) <= 20)
       out.push({ key: 'hillNext', at: new Vector3(num('hillNextX'), num('hillY', 50), num('hillNextZ')), glyph: 'haystack', color: C.creamDark, marker: true, label: 'NEXT', dim: true });
+  }
+  if (ctx.mode.objective === 'bomb') {
+    const stage = eggStage();
+    const site = state.GetAttribute('badSite');
+    for (const s of SITES)
+      if (stage !== 'planted' || site !== s.id)
+        out.push({ key: `site${s.id}`, at: new Vector3((s.x0 + s.x1) / 2, s.y + 9, (s.z0 + s.z1) / 2), glyph: 'here', letter: s.id, color: stage === 'planted' ? C.creamDark : s.id === 'A' ? C.hay : C.sky, marker: true, label: '', dim: stage === 'planted' });
+    const egg = eggSpot();
+    // Everyone knows where a set egg is; a dropped or worn one is for its own team to know.
+    if (stage === 'planted' && egg) out.push({ key: 'badEgg', at: egg.add(new Vector3(0, 5, 0)), glyph: 'egg', color: C.bad, marker: true, label: `EGG ${typeIs(site, 'string') ? site : ''}` });
+    else if (stage === 'live' && attacking()) {
+      const has = wearer();
+      const at = has ? (has !== player ? rootAt(has)?.add(new Vector3(0, 7, 0)) : undefined) : state.GetAttribute('badEgg') === 'dropped' ? egg?.add(new Vector3(0, 4, 0)) : undefined;
+      if (at) out.push({ key: 'badEgg', at, glyph: 'egg', color: has ? C.good : C.warn, marker: true, label: 'EGG' });
+    }
   }
   for (let i = 0; i < 2; i++) {
     const pos = state.GetAttribute(`egg${i}Pos`);
@@ -496,6 +524,15 @@ export function targets(ctx: HudContext): Target[] {
   return out;
 }
 
+/** A target's picture, or its letter in the same round badge: sites are told apart by more than colour. */
+export function markIcon(t: Pick<Target, 'glyph' | 'letter' | 'color'>, size: number, parent: Instance): Frame {
+  const f = glyphIcon(t.glyph, size, parent, t.color);
+  if (t.letter === undefined) return f;
+  for (const c of f.GetChildren()) if (c.IsA('GuiObject')) c.Destroy();
+  title(f, { Name: 'Letter', Text: t.letter, Size: UDim2.fromScale(1, 1), TextColor3: C.light, ZIndex: f.ZIndex + 1 });
+  return f;
+}
+
 export class Markers {
   private readonly marks = new Map<string, Mark>();
 
@@ -505,14 +542,14 @@ export class Markers {
     let m = this.marks.get(t.key);
     if (m) return m;
     const holder = make('Frame', { BackgroundTransparency: 1, AnchorPoint: new Vector2(0.5, 0.5), Size: UDim2.fromOffset(60, 64) }, this.canvas);
-    const icon = glyphIcon(t.glyph, 38, holder, t.color);
+    const icon = markIcon(t, 38, holder);
     icon.AnchorPoint = new Vector2(0.5, 0);
     icon.Position = UDim2.fromScale(0.5, 0);
     // The distance on a dark pill, so it reads over snow and sky (UI audit D8).
     // The next haystack is smaller and says NEXT, so it can't pass for the live one (playtest #161).
     if (t.dim) make('UIScale', { Scale: 0.75 }, holder);
     // A word before the number says what it is (the twister's "191" had no label, playtest #109).
-    const dist = title(holder, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 40), Size: UDim2.fromOffset(t.label !== undefined ? 116 : 62, 20), BackgroundColor3: C.pill, BackgroundTransparency: 0.2, TextScaled: false, TextSize: 15 });
+    const dist = title(holder, { AnchorPoint: new Vector2(0.5, 0), Position: new UDim2(0.5, 0, 0, 40), Size: UDim2.fromOffset(t.label !== undefined && t.label !== '' ? 116 : 62, 20), BackgroundColor3: C.pill, BackgroundTransparency: 0.2, TextScaled: false, TextSize: 15 });
     corner(dist, 10);
     const arrow = make('Frame', { AnchorPoint: new Vector2(0.5, 0.5), Position: new UDim2(0.5, 0, 0, 19), Size: UDim2.fromOffset(12, 12), Rotation: 45, BackgroundColor3: t.color, BorderSizePixel: 0, ZIndex: 0 }, holder);
     stroke(arrow, C.dark, 1.5);
@@ -553,8 +590,10 @@ export class Markers {
       if (math.abs(at.X - centre.X) < 260 && at.Y < TOP_Y + 160) at = new Vector2(at.X, TOP_Y + 160);
       m.holder.Position = UDim2.fromOffset(at.X, at.Y);
       m.holder.Visible = true;
-      const d = ctx.root ? math.floor(t.at.sub(ctx.root.Position).Magnitude) : 0;
-      m.dist.Text = t.label !== undefined ? `${t.label} ${distanceText(d)}` : distanceText(d);
+      // (Watching a teammate: from where they are.)
+      const from = ctx.alive && ctx.root ? ctx.root.Position : ctx.cam.CFrame.Position;
+      const d = math.floor(t.at.sub(from).Magnitude);
+      m.dist.Text = t.label !== undefined && t.label !== '' ? `${t.label} ${distanceText(d)}` : distanceText(d);
       // Close up, the marker fades so it doesn't sit on top of the thing itself.
       const fade = edge ? 0 : math.clamp((40 - d) / 25, 0, 0.8);
       m.icon.BackgroundTransparency = t.dim ? math.max(fade, 0.45) : fade;
@@ -624,7 +663,7 @@ export class Compass {
       seen.add(t.key);
       let g = this.dots.get(t.key);
       if (!g) {
-        g = glyphIcon(t.glyph, 22, this.strip, t.color);
+        g = markIcon(t, 22, this.strip);
         g.AnchorPoint = new Vector2(0.5, 0.5);
         g.ZIndex = 4;
         this.dots.set(t.key, g);

@@ -2,6 +2,7 @@ import { YARD_ATTR } from 'shared/yard';
 import { EGG_GUARD_ATTR, EGG_GUARD_SHARE } from 'shared/flag';
 import { SHIELD_ATTR } from 'shared/match';
 import { LEARNING_ATTR } from 'shared/onboarding';
+import { rolling } from './roll';
 import { tallyDamage, tallyKnockout, tallyShot } from 'shared/balance';
 import { knockedOut } from './events';
 import { BalanceLog } from './balance';
@@ -90,6 +91,8 @@ export interface CombatRules {
   splat?: (attacker: Fighter) => void;
   /** Zombie survival: the Rotters, which shots hit as well as animals (server/game/horde.ts). */
   horde?: () => HordeTargets | undefined;
+  /** The city (Bad Egg): on foot, one life a round. Some things hit differently there. */
+  onFoot?: () => boolean;
 }
 
 /** What shots can hit in zombie survival besides animals: the Rotters, as upright capsules. */
@@ -106,6 +109,10 @@ export interface HordeTargets {
 const SELF_DAMAGE = 0.35;
 /** Knockback slower than this (studs/s) from a single hit isn't sent at all (2.15). */
 const MIN_PUSH = 20;
+/** In the city, your own blast barely moves you: no jumping off it, over the cover or up to a balcony. */
+const STREET_SELF_PUSH = 0.3;
+/** In the city a railgun pea to the body doesn't knock anyone out by itself; to the head it still does. */
+const STREET_RAILGUN = 80;
 /** How close (studs) a thrown shot must pass to an animal's hit box to hit it. */
 const SHOT_RADIUS = 1.1;
 /** How much bigger than the head a flying shot's target is (it is a ball, not a line). */
@@ -223,6 +230,7 @@ export class Combat {
       this.arsenals.delete(f);
       this.reloadCount.delete(f);
       this.bonks.delete(f);
+      this.lastFire.delete(f);
       this.recentHits.delete(f);
       this.recentHeals.delete(f);
     };
@@ -233,6 +241,17 @@ export class Combat {
   /** Fire for an AI animal: the same checks and shots as a player's request. */
   fire(who: Fighter, weapon: WeaponId, origin: Vector3, direction: Vector3): void {
     this.onFire(who, weapon, origin, direction);
+  }
+
+  /** No jetpacks in this mode (Bad Egg). */
+  onFoot(): boolean {
+    return this.rules.onFoot?.() === true;
+  }
+
+  private readonly lastFire = new Map<Fighter, number>();
+  /** When an animal last pulled the trigger (os.clock). */
+  firedAt(who: Fighter): number {
+    return this.lastFire.get(who) ?? -math.huge;
   }
 
   reload(who: Fighter, weapon: WeaponId): void {
@@ -365,6 +384,11 @@ export class Combat {
     return true;
   }
 
+  /** The stink egg went off (Bad Egg): windows and stalls near it go with it. */
+  wreck(at: Vector3, radius: number): void {
+    this.props.wreck(at, radius);
+  }
+
   clear(): void {
     this.fights.clear();
     this.watchers.clear();
@@ -491,8 +515,11 @@ export class Combat {
       const aimed = far ? far.Position : origin.add(direction.Unit.mul(1500));
       if (aimed.sub(from).Magnitude > 1) redirect = aimed.sub(from).Unit;
     }
+    // Rolling: no shooting until it's over (Bad Egg).
+    if (rolling(player.Character)) return;
     inCombat(player);
     const now = os.clock();
+    this.lastFire.set(player, now);
     // A little slack for network jitter, and shots that arrive bunched together are still taken
     // (combat audit 2.05): the clock runs on from when this one was due, so sustained fire still
     // can't beat the rate.
@@ -1068,7 +1095,7 @@ export class Combat {
       if (push > 0 && (p === s.shooter || this.rules.canHurt(s.shooter, p))) {
         const away = dist > 0.1 ? offset.Unit : new Vector3(0, 1, 0);
         // Lift a little so knockback launches rather than shoves into the ground.
-        const v = away.add(new Vector3(0, 0.45, 0)).Unit.mul(push);
+        const v = away.add(new Vector3(0, 0.45, 0)).Unit.mul(p === s.shooter && this.rules.onFoot?.() ? push * STREET_SELF_PUSH : push);
         this.push(p, v);
       }
     }
@@ -1101,8 +1128,10 @@ export class Combat {
     const hum = victim.Character?.FindFirstChildOfClass('Humanoid');
     if (!hum || hum.Health <= 0) return 0;
     // Learning the controls in a first match (UX audit O6): safe, and no danger to other people.
-    if (attacker !== victim && victim.GetAttribute(LEARNING_ATTR) === true) return 0;
-    if (attacker !== victim && attacker.GetAttribute(LEARNING_ATTR) === true && !isAI(victim)) return 0;
+    // Not in the city, where somebody who can't be knocked out could walk the egg in.
+    const learning = this.rules.onFoot?.() !== true;
+    if (learning && attacker !== victim && victim.GetAttribute(LEARNING_ATTR) === true) return 0;
+    if (learning && attacker !== victim && attacker.GetAttribute(LEARNING_ATTR) === true && !isAI(victim)) return 0;
     // Just spawned (item 60): nothing gets through until the shield runs out or they fire.
     const shield = victim.Character?.GetAttribute(SHIELD_ATTR);
     if (attacker !== victim && typeIs(shield, 'number') && Workspace.GetServerTimeNow() < shield) {
@@ -1112,6 +1141,7 @@ export class Combat {
       return 0;
     }
     const before = hum.Health;
+    if (def.id === 'PeaRailgun' && this.rules.onFoot?.()) amount *= STREET_RAILGUN / WEAPONS.PeaRailgun.directDamage;
     let dmg = damageTo(ANIMALS[animalOf(victim)], def.damageType, amount);
     // A royale crate's upgrade: never on yourself.
     if (attacker !== victim) dmg *= boostShare(attacker.GetAttribute(KIT_BOOST_ATTR));

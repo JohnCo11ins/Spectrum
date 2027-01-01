@@ -1,5 +1,6 @@
 import { SPOTLIGHT_XP, newHeroRecord, type HeroRecord } from './heroes';
 import { ANIMAL_IDS } from './animals';
+import { CITY_OPEN } from './citygate';
 import { CUSTOM_XP } from './custom';
 import { cleanPairs, healXp } from './arsenal';
 import { isTipId } from './onboarding';
@@ -400,7 +401,7 @@ export function rollSack(rng: Rng, owned: ReadonlySet<string>): Item | undefined
 
 // ---------------------------------------------------------------- challenges
 
-export type ChallengeStat = 'knockouts' | 'wins' | 'rounds' | 'objective' | 'jetTime' | 'slides';
+export type ChallengeStat = 'knockouts' | 'wins' | 'rounds' | 'objective' | 'jetTime' | 'slides' | 'eggs';
 
 export interface ChallengeDef {
   id: string;
@@ -412,7 +413,11 @@ export interface ChallengeDef {
   where?: string;
 }
 
-const POINTS_WHERE = 'Points come from knockouts in the brawls and pen fights, and egg captures in the heist';
+const POINTS_WHERE = CITY_OPEN
+  ? 'Points come from knockouts in the brawls and pen fights, egg captures in the heist, and the stink egg in Bad Egg'
+  : 'Points come from knockouts in the brawls and pen fights, and egg captures in the heist';
+/** Flying and sliding are for the farm: the city has neither. */
+const FARM_WHERE = CITY_OPEN ? 'In any mode on the farm: there are no jetpacks in the city' : undefined;
 
 export const CHALLENGES: ChallengeDef[] = [
   { id: 'ko10', stat: 'knockouts', goal: 10, text: 'Knock out 10 opponents', xp: 300 },
@@ -421,8 +426,10 @@ export const CHALLENGES: ChallengeDef[] = [
   { id: 'win3', stat: 'wins', goal: 3, text: 'Win 3 rounds', xp: 700 },
   { id: 'play3', stat: 'rounds', goal: 3, text: 'Play 3 rounds', xp: 250 },
   { id: 'obj100', stat: 'objective', goal: 100, text: 'Score 100 objective points', xp: 400, where: POINTS_WHERE },
-  { id: 'jet60', stat: 'jetTime', goal: 60, text: 'Fly for 60 seconds', xp: 250 },
-  { id: 'slide20', stat: 'slides', goal: 20, text: 'Slide 20 times', xp: 250 },
+  { id: 'jet60', stat: 'jetTime', goal: 60, text: 'Fly for 60 seconds', xp: 250, where: FARM_WHERE },
+  { id: 'slide20', stat: 'slides', goal: 20, text: 'Slide 20 times', xp: 250, where: FARM_WHERE },
+  // Only once the city is open to everyone (citygate.ts): nobody is asked to play a mode they can't see.
+  ...(CITY_OPEN ? [{ id: 'eggs3', stat: 'eggs' as const, goal: 3, text: 'Set or stop 3 stink eggs', xp: 400, where: 'In Bad Egg, in the city' }] : []),
 ];
 
 /** Weekly challenges (item 23): bigger goals, a week to finish them, for anyone who can't play daily. */
@@ -431,8 +438,9 @@ export const WEEKLY: ChallengeDef[] = [
   { id: 'w_win8', stat: 'wins', goal: 8, text: 'Win 8 rounds this week', xp: 1500 },
   { id: 'w_play12', stat: 'rounds', goal: 12, text: 'Play 12 rounds this week', xp: 1200 },
   { id: 'w_obj500', stat: 'objective', goal: 500, text: 'Score 500 objective points this week', xp: 1500, where: POINTS_WHERE },
-  { id: 'w_jet300', stat: 'jetTime', goal: 300, text: 'Fly for 5 minutes this week', xp: 1000 },
-  { id: 'w_slide80', stat: 'slides', goal: 80, text: 'Slide 80 times this week', xp: 1000 },
+  { id: 'w_jet300', stat: 'jetTime', goal: 300, text: 'Fly for 5 minutes this week', xp: 1000, where: FARM_WHERE },
+  { id: 'w_slide80', stat: 'slides', goal: 80, text: 'Slide 80 times this week', xp: 1000, where: FARM_WHERE },
+  ...(CITY_OPEN ? [{ id: 'w_eggs12', stat: 'eggs' as const, goal: 12, text: 'Set or stop 12 stink eggs this week', xp: 1500, where: 'In Bad Egg, in the city' }] : []),
 ];
 
 /** The week number (weeks start on Monday, 00:00 UTC). Day 0 (1 Jan 1970) was a Thursday. */
